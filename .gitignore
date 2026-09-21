@@ -1,0 +1,31 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+htmlcov/
+dist/
+build/
+*.egg-info/
+
+# The lock file is produced by CI and at release time, not committed from developer machines.
+uv.lock
+
+# Local configuration and secrets never belong in this repository.
+.env
+.env.*
+!.env.example
+*.local.yaml
+*.local.yml
+secrets/
+data/
+logs/
+traces/
+
+# Editors and OS
+.idea/
+.vscode/
+.DS_Store
