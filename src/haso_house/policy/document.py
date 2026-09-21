@@ -1,0 +1,347 @@
+"""policy.yaml, parsed: from an already-loaded mapping to the domain's `PolicyDocument`.
+
+The file schema is docs/CONTRACTS.md section 8. Reading the file is the config loader's job. This
+module is handed the mapping a YAML loader produced and answers with the frozen domain value, or
+with a `PolicyDocumentError` that says WHERE the file is wrong and never WHAT it said: an error
+message ends up in logs and on terminals, and a policy file is not something to quote there.
+
+Three rules are worth knowing before editing this module. A file can only ADD to the NEVER list:
+no key removes or weakens a built-in rule. A rule that could never apply is refused rather than
+loaded (an unknown key, a domain no entity can have, a second clamp for one target), so a
+misspelt protection cannot silently protect nothing. And an entity is only ever named by
+`{domain, platform, unique_id}`, which survives a rename; an entity id has no key here.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Mapping, Sequence
+from types import MappingProxyType
+from typing import Annotated, LiteralString, cast
+
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationError
+from pydantic_core import PydanticCustomError
+
+from haso_house.domain.actions import ActionKind
+from haso_house.domain.challenges import DEFAULT_CHALLENGE_TTL_S, MAX_CHALLENGE_TTL_S
+from haso_house.domain.entities import EntityRef
+from haso_house.domain.errors import HasoError, InvalidValueError
+from haso_house.domain.ids import LabelId, RoutineId
+from haso_house.domain.never import NeverRule
+from haso_house.domain.policy_rules import NumericClamp, PolicyDocument, Routine, SoftConfirmPolicy
+from haso_house.domain.services import HouseService
+from haso_house.ports.telemetry import Telemetry
+from haso_house.ports.telemetry_events import LogEvent
+from haso_house.ports.telemetry_fields import MAX_TOKEN_LENGTH
+
+_ROOT = "policy"
+_RESERVED_ID_PREFIX = "builtin."
+_UNKNOWN_KEY_CODES = ("extra_forbidden", "invalid_key")
+_S = HouseService
+_ACTIONS: Mapping[str, ActionKind] = MappingProxyType({kind.value: kind for kind in ActionKind})
+_CLAMPABLE: Mapping[ActionKind, tuple[str, float, float]] = MappingProxyType(
+    {
+        ActionKind.SET_BRIGHTNESS: (_S.LIGHT_TURN_ON.domain, 0.0, 100.0),
+        ActionKind.SET_TEMPERATURE: (_S.CLIMATE_SET_TEMPERATURE.domain, -30.0, 120.0),
+        ActionKind.SET_VOLUME: (_S.MEDIA_VOLUME_SET.domain, 0.0, 100.0),
+        ActionKind.SET_POSITION: (_S.COVER_SET_POSITION.domain, 0.0, 100.0),
+    }
+)
+"""The actions that take a number: the domain of their targets and the widest range ever sent.
+
+The range is in the unit of the ACTION's value, so a volume is a percentage. A clamp for any
+other action, domain or range could never apply; a test keeps the figures equal to `SERVICE_DATA`.
+"""
+_PROBLEMS: Mapping[str, str] = MappingProxyType(
+    {
+        "missing": "is required",
+        "model_type": "must be a mapping",
+        "list_type": "must be a list",
+        "string_type": "must be text (quote it if it looks like a number)",
+        "int_type": "must be a whole number",
+        "float_type": "must be a number",
+        "bool_type": "must be true or false",
+        "finite_number": "must be a finite number",
+        "string_too_short": "must not be empty",
+        "not_a_name": "must be a lower-case identifier of a-z 0-9 _ (not an entity id)",
+        "not_an_id": f"must be 1 to {MAX_TOKEN_LENGTH} of A-Z a-z 0-9 . _ + -",
+    }
+)
+"""What is wrong, by the validator's error CODE. Its message and the input are never read."""
+
+
+class PolicyDocumentError(HasoError):
+    """policy.yaml is not a valid policy document.
+
+    The message is `<path>: <problem>`, such as `clamps[0].max: must not be below min`. It is
+    safe to log and to print: it is made of the key names this module knows, list positions and
+    fixed phrases, never of a key or a value the file held.
+
+    Attributes:
+        path: Where the file is wrong, in the file's own key names (`never[2].unique_id`).
+        problem: What is wrong there.
+    """
+
+    def __init__(self, path: str, problem: str) -> None:
+        super().__init__(f"{path}: {problem}")
+        self.path = path
+        self.problem = problem
+
+
+def parse_policy(raw: Mapping[str, object]) -> PolicyDocument:
+    """Turn the loaded content of policy.yaml into a `PolicyDocument`. Pure.
+
+    Args:
+        raw: What a YAML loader made of the file. Anything that is not a mapping is refused.
+
+    Raises:
+        PolicyDocumentError: An unknown key, a wrong type, a broken rule or a repeated id. It
+            names the offending path and carries no cause, because the underlying validation
+            error quotes the input.
+    """
+    try:
+        return _validated(raw).to_document()
+    except ValidationError as error:
+        problem = _first_problem(error)
+    except InvalidValueError:
+        # Every invariant of the domain types is checked here first, with its path. This is the
+        # net for one added there later: those messages quote ids, so it is replaced too.
+        problem = PolicyDocumentError(_ROOT, "breaks a rule of the policy model")
+    # Raised OUTSIDE the handlers on purpose: both errors quote the input, and this way neither
+    # is the cause or the context of what a caller may log.
+    raise problem
+
+
+class PolicyDocumentParser:
+    """`parse_policy` for the composition root: the same parse, reported as `policy.loaded`.
+
+    The log line holds counts only. A document that is refused is reported by whoever asked for
+    it, as a configuration error; nothing is logged here.
+    """
+
+    def __init__(self, telemetry: Telemetry) -> None:
+        self._telemetry = telemetry
+
+    def parse(self, raw: Mapping[str, object]) -> PolicyDocument:
+        """Parse `raw` exactly as `parse_policy` does (same errors), then log what was loaded."""
+        document = parse_policy(raw)
+        self._telemetry.event(
+            LogEvent.POLICY_LOADED,
+            serial=document.serial,
+            never_rules=len(document.never),
+            clamps=len(document.clamps),
+            routines=len(document.routines),
+        )
+        return document
+
+
+def _shaped(pattern: str, code: LiteralString) -> AfterValidator:
+    rule = re.compile(pattern)
+
+    def check(value: str) -> str:
+        if not rule.fullmatch(value):
+            raise PydanticCustomError(code, "refused")  # only the code is ever read
+        return value
+
+    return AfterValidator(check)
+
+
+_Text = Annotated[str, Field(min_length=1)]
+_Name = Annotated[_Text, _shaped(r"[a-z0-9_]+", "not_a_name")]
+"""A domain, platform, label or device class. Home Assistant writes all four in this alphabet,
+so anything else (`Light`, an entity id) is a criterion that could never match."""
+_Id = Annotated[_Text, _shaped(rf"[A-Za-z0-9._+-]{{1,{MAX_TOKEN_LENGTH}}}", "not_an_id")]
+"""A rule, clamp or routine id. It is logged as a token and printed in the reach list."""
+
+
+class _Section(BaseModel):
+    """What every part of the file shares: no unknown key, no coercion, no NaN and no infinity."""
+
+    model_config = ConfigDict(extra="forbid", strict=True, frozen=True, allow_inf_nan=False)
+
+
+class _RefSection(_Section):
+    """`{domain, platform, unique_id}`: the only way this file names an entity."""
+
+    domain: _Name
+    platform: _Name
+    unique_id: _Text
+
+    def to_ref(self, path: str, domain: str) -> EntityRef:
+        if self.domain != domain:
+            raise PolicyDocumentError(f"{path}.domain", f"must be `{domain}`")
+        return EntityRef(self.domain, self.platform, self.unique_id)
+
+
+class _NeverSection(_Section):
+    """One ADDITION to the NEVER list. No key of it can reach a built-in rule."""
+
+    rule_id: _Id = Field(alias="id")
+    domain: _Name | None = None
+    device_classes: list[_Name] = Field(default_factory=list[str])
+    label: _Name | None = None
+    platform: _Name | None = None
+    unique_id: _Text | None = None
+
+    def to_rule(self, path: str) -> NeverRule:
+        if self.rule_id.lower().startswith(_RESERVED_ID_PREFIX):
+            # An audit record naming a `builtin.` rule must mean a built-in rule.
+            reserved = f"must not start with `{_RESERVED_ID_PREFIX}`, which names built-in rules"
+            raise PolicyDocumentError(f"{path}.id", reserved)
+        if self.unique_id is not None and self.platform is None:
+            raise PolicyDocumentError(f"{path}.unique_id", "needs `platform` beside it")
+        if not (self.domain or self.device_classes or self.label or self.platform):
+            raise PolicyDocumentError(path, "needs a domain, device_classes, a label or a platform")
+        return NeverRule(
+            self.rule_id,
+            domain=self.domain,
+            device_classes=frozenset(self.device_classes),
+            label=None if self.label is None else LabelId(self.label),
+            platform=self.platform,
+            unique_id=self.unique_id,
+        )
+
+
+class _ClampSection(_Section):
+    """Numeric bounds for one action, optionally for one entity only."""
+
+    clamp_id: _Id = Field(alias="id")
+    action: _Text
+    minimum: float = Field(alias="min")
+    maximum: float = Field(alias="max")
+    stated_maximum: float | None = Field(default=None, alias="stated_max")
+    entity: _RefSection | None = None
+
+    def to_clamp(self, path: str) -> NumericClamp:
+        kind = _ACTIONS.get(self.action)
+        if kind is None:
+            raise PolicyDocumentError(f"{path}.action", "is not an action of the `act` tool")
+        if kind not in _CLAMPABLE:
+            raise PolicyDocumentError(f"{path}.action", "is not an action that takes a number")
+        domain, lowest, highest = _CLAMPABLE[kind]
+        top = self.maximum if self.stated_maximum is None else self.stated_maximum
+        if self.maximum < self.minimum:
+            raise PolicyDocumentError(f"{path}.max", "must not be below min")
+        if top < self.maximum:
+            raise PolicyDocumentError(f"{path}.stated_max", "must not be below max")
+        if self.minimum < lowest or top > highest:
+            span = f"must stay within {lowest:g}..{highest:g}, the range of its action"
+            raise PolicyDocumentError(path, span)
+        entity = None if self.entity is None else self.entity.to_ref(f"{path}.entity", domain)
+        return NumericClamp(
+            self.clamp_id, kind, self.minimum, self.maximum, self.stated_maximum, entity
+        )
+
+
+class _RoutineSection(_Section):
+    """One routine of `run_routine`: an audited script and the sentence that follows it."""
+
+    routine_id: _Id = Field(alias="id")
+    script: _RefSection
+    say: _Text
+    key_alone: bool = False
+
+    def to_routine(self, path: str) -> Routine:
+        script = self.script.to_ref(f"{path}.script", _S.SCRIPT_TURN_ON.domain)
+        return Routine(RoutineId(self.routine_id), script, self.say, self.key_alone)
+
+
+class _SoftConfirmSection(_Section):
+    """When a KEY_ALONE action still asks the client for a yes."""
+
+    when_no_wake_word: bool = True
+    when_media_playing: bool = True
+
+
+class _PolicyFile(_Section):
+    """The whole file, key for key as docs/CONTRACTS.md section 8 lists it."""
+
+    serial: int
+    never: list[_NeverSection] = Field(default_factory=list[_NeverSection])
+    clamps: list[_ClampSection] = Field(default_factory=list[_ClampSection])
+    routines: list[_RoutineSection] = Field(default_factory=list[_RoutineSection])
+    audited_scenes: list[_RefSection] = Field(default_factory=list[_RefSection])
+    soft_confirm: _SoftConfirmSection = Field(default_factory=_SoftConfirmSection)
+    challenge_ttl_s: float = DEFAULT_CHALLENGE_TTL_S
+
+    def to_document(self) -> PolicyDocument:
+        if not 0 < self.challenge_ttl_s <= MAX_CHALLENGE_TTL_S:
+            limit = f"must be above 0 and at most {MAX_CHALLENGE_TTL_S:g}"
+            raise PolicyDocumentError("challenge_ttl_s", limit)
+        _refuse_repeats("never", ".id", [rule.rule_id for rule in self.never])
+        _refuse_repeats("clamps", ".id", [clamp.clamp_id for clamp in self.clamps])
+        _refuse_repeats("routines", ".id", [routine.routine_id for routine in self.routines])
+        clamps = tuple(clamp.to_clamp(f"clamps[{i}]") for i, clamp in enumerate(self.clamps))
+        # The first clamp of a target is the one applied, so a second would be silently dead.
+        targets = [(clamp.kind, clamp.entity) for clamp in clamps]
+        _refuse_repeats("clamps", "", targets, "the target of ")
+        scene = _S.SCENE_TURN_ON.domain
+        return PolicyDocument(
+            serial=self.serial,
+            never=tuple(rule.to_rule(f"never[{i}]") for i, rule in enumerate(self.never)),
+            clamps=clamps,
+            routines=tuple(r.to_routine(f"routines[{i}]") for i, r in enumerate(self.routines)),
+            audited_scenes=frozenset(
+                ref.to_ref(f"audited_scenes[{i}]", scene)
+                for i, ref in enumerate(self.audited_scenes)
+            ),
+            soft_confirm=SoftConfirmPolicy(
+                self.soft_confirm.when_no_wake_word, self.soft_confirm.when_media_playing
+            ),
+            challenge_ttl_s=float(self.challenge_ttl_s),
+        )
+
+
+_SECTIONS: Mapping[tuple[str, ...], type[_Section]] = MappingProxyType(
+    {
+        (): _PolicyFile,
+        ("never",): _NeverSection,
+        ("clamps",): _ClampSection,
+        ("clamps", "entity"): _RefSection,
+        ("routines",): _RoutineSection,
+        ("routines", "script"): _RefSection,
+        ("audited_scenes",): _RefSection,
+        ("soft_confirm",): _SoftConfirmSection,
+    }
+)
+"""Which section sits where, by the key names on the way to it (list positions left out)."""
+
+
+def _validated(raw: object) -> _PolicyFile:
+    # The strict models accept a dict and no other mapping, so any mapping is copied into one.
+    # Whatever is not a mapping goes in as it is, and is refused at the root with a path.
+    content = dict(cast("Mapping[object, object]", raw)) if isinstance(raw, Mapping) else raw
+    return _PolicyFile.model_validate(content)
+
+
+def _first_problem(error: ValidationError) -> PolicyDocumentError:
+    details = error.errors(include_url=False, include_context=False, include_input=False)
+    # A misspelt key is usually WHY another key is missing, so an unknown key is reported first.
+    unknown = [detail for detail in details if detail["type"] in _UNKNOWN_KEY_CODES]
+    if unknown:
+        return _unknown_key(unknown[0]["loc"][:-1])
+    first = details[0]
+    return PolicyDocumentError(_path(first["loc"]), _PROBLEMS.get(first["type"], "is not valid"))
+
+
+def _unknown_key(section: Sequence[int | str]) -> PolicyDocumentError:
+    # The key is the file's own words and is never repeated, however much it looks like a key:
+    # a slip of indentation puts a unique id there. The keys the section DOES know are named.
+    problem = "has a key this file does not know"
+    model = _SECTIONS.get(tuple(part for part in section if isinstance(part, str)))
+    if model is not None:
+        known = ", ".join(field.alias or name for name, field in model.model_fields.items())
+        problem = f"{problem} (it knows: {known})"
+    return PolicyDocumentError(_path(section), problem)
+
+
+def _path(location: Sequence[int | str]) -> str:
+    parts = [f"[{part}]" if isinstance(part, int) else f".{part}" for part in location]
+    return "".join(parts).removeprefix(".") or _ROOT
+
+
+def _refuse_repeats(section: str, field: str, values: Sequence[object], what: str = "") -> None:
+    for index, value in enumerate(values):
+        if value in values[:index]:
+            earlier = f"{section}[{values.index(value)}]{field}"
+            raise PolicyDocumentError(f"{section}[{index}]{field}", f"repeats {what}{earlier}")
