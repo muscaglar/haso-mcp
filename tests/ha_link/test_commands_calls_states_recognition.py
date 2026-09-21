@@ -420,7 +420,7 @@ def test_a_calendar_reply_keeps_start_end_and_a_cut_one_line_summary_and_nothing
     timed = {
         "start": "2026-03-02T10:00:00+00:00",
         "end": "2026-03-02T10:30:00+00:00",
-        "summary": "Dentist\n" + "x" * 200,
+        "summary": "\x1b[31m\x00Den\x07\u202etist\x7f\n" + "\x1b" * 200 + "x" * 200,
         "description": "door code 4711",
         "location": "12 Elm Lane",
         "attendees": ["alice@elm-cottage.example"],
@@ -432,7 +432,9 @@ def test_a_calendar_reply_keeps_start_end_and_a_cut_one_line_summary_and_nothing
     first, second = decode(_calendar_request(), [cast("Any", reply)])
 
     assert (first.all_day, second.all_day, second.summary) == (False, True, "")
-    assert first.summary.startswith("Dentist x") and len(first.summary) == MAX_EVENT_SUMMARY_LENGTH
+    # One printable line: the escape, NUL, bell, direction override and DEL are gone BEFORE the cut.
+    assert first.summary.startswith("[31mDentist x") and first.summary.isprintable()
+    assert len(first.summary) == MAX_EVENT_SUMMARY_LENGTH
     assert "4711" not in repr(first) and "Elm Lane" not in repr(first)
     assert set(CalendarEvent.__slots__) == {"start", "end", "all_day", "summary"}
 

@@ -38,6 +38,7 @@ from haso_house.domain import (
     VerdictRule,
     serves,
 )
+from haso_house.policy.rules import GROUP_PLATFORM
 from haso_house.ports import IdSource, PolicyExplainer
 
 _PROBE_VALUES: Mapping[ActionKind, float | str] = MappingProxyType(
@@ -93,8 +94,8 @@ class KeyAloneReach:
     def _entity_reach(self, client: Client, snapshot: HouseSnapshot) -> Iterator[ReachEntry]:
         for entity_id in sorted(snapshot.entities):
             entity = snapshot.entities[entity_id]
-            if entity.domain not in ACTUATABLE_DOMAINS:
-                continue
+            if entity.domain not in ACTUATABLE_DOMAINS or entity.ref.platform == GROUP_PLATFORM:
+                continue  # a group is judged as its members, and each of them has its own lines
             for kind in ActionKind:
                 work = EntityAction(
                     kind, (entity,), _PROBE_VALUES.get(kind), named_ids=frozenset({entity_id})

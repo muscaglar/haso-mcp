@@ -248,18 +248,22 @@ class _Call:
         if not isinstance(decision, Approved) or _differs(decision, closed):
             # Asked again WITH a proof, policy wants another one, or decided on something else.
             return ToolEnvelope.because(ReasonCode.POLICY_CHANGED)
-        prior = prior_of(proposed.work, snapshot)  # BEFORE anything runs: what `undo` puts back
+        client_id = self.ctx.client.client_id
+        if self.ref.undo_of is not None and not self.deps.undo.claim(client_id, self.ref):
+            return ToolEnvelope.because(ReasonCode.NOTHING_TO_UNDO)  # another undo got here first
+        # BEFORE anything runs: what `undo` puts back.
+        prior = prior_of(proposed.work, snapshot, decision.action.entity_ids)
         dispatched = self.deps.clock.monotonic()
         try:
             report = await self.deps.runner.execute(decision.action)
         except IdempotencyConflictError:
+            self.deps.undo.release(client_id, self.ref)
             return ToolEnvelope.because(ReasonCode.IDEMPOTENCY_CONFLICT)
         except asyncio.CancelledError:
             # The run goes on without its caller, so what was remembered is no longer the LAST
             # action: better nothing to undo than the wrong thing undone.
-            self.deps.undo.forget(self.ctx.client.client_id)
+            self.deps.undo.forget(client_id)
             raise
-        client_id = self.ctx.client.client_id
         self.deps.undo.after_run(client_id, self.ref, report, prior, dispatched=dispatched)
         return _run_answer(report, proposed, decision)
 

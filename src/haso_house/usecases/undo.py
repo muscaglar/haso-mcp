@@ -8,7 +8,7 @@ NEVER, clamps, tiers, taint and rate limits like any other request: undo is no w
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, replace
 from types import MappingProxyType
 
@@ -107,24 +107,26 @@ makes another kind undoable, provided some action kind can bring that state back
 """
 
 
-def prior_of(work: ProposedWork, snapshot: HouseSnapshot) -> Mapping[EntityId, Restore] | None:
+def prior_of(
+    work: ProposedWork, snapshot: HouseSnapshot, entity_ids: Iterable[EntityId]
+) -> Mapping[EntityId, Restore] | None:
     """What would put each target back, read from the mirror; None when the work is not undoable.
 
-    A target the work leaves as it was (a light that is on already) needs no restoring and is
-    left out.
+    `entity_ids` are the APPROVED targets: a group's members, not the group. A target the work
+    leaves as it was (a light that is on already) needs no restoring and is left out.
     """
     if not isinstance(work, EntityAction) or work.kind not in _READERS:
         return None
     reader = _READERS[work.kind]
     asked = Restore(work.kind, work.value if isinstance(work.value, int | float) else None)
     found: dict[EntityId, Restore] = {}
-    for entity in work.entities:
-        state = snapshot.state(entity.entity_id)
+    for entity_id in entity_ids:
+        state = snapshot.state(entity_id)
         restore = None if state is None else reader(state)
         if restore is None:
             return None
         if restore != asked:
-            found[entity.entity_id] = restore
+            found[entity_id] = restore
     return found
 
 
@@ -167,6 +169,8 @@ class UndoMemory:
         before the executor was asked, which is never later than its replay window began.
         """
         if report.replayed or not report.executed_ids:
+            if not report.replayed:
+                self.release(client_id, ref)  # no call was accepted: it is not undone
             return
         if ref.undo_of is not None:
             earlier = self._last.get(client_id)
@@ -203,6 +207,29 @@ class UndoMemory:
             return None
         # One level only. The key that undid it may ask again: the executor replays its report.
         return entry if entry.undone_by in (None, key) else None
+
+    def claim(self, client_id: ClientId, ref: ActuationRef) -> bool:
+        """Make `ref` THE undo of what it reverses, just before it runs. False: another key has.
+
+        `last` is read before admission and policy, which await: two undos in flight both saw
+        "not undone yet". This check and its mark have no await between them.
+        """
+        entry = self._last.get(client_id)
+        if entry is None or entry.decision_id != ref.undo_of:
+            return False  # forgotten, or another action ran since `last` was read
+        if entry.undone_by not in (None, ref.idempotency_key):
+            return False
+        self._last[client_id] = replace(entry, undone_by=ref.idempotency_key)
+        return True
+
+    def release(self, client_id: ClientId, ref: ActuationRef) -> None:
+        """Give back a claim whose run changed nothing, so that another key may try."""
+        entry = self._last.get(client_id)
+        if entry is not None and (entry.decision_id, entry.undone_by) == (
+            ref.undo_of,
+            ref.idempotency_key,
+        ):
+            self._last[client_id] = replace(entry, undone_by=None)
 
     def forget(self, client_id: ClientId) -> None:
         """Drop what the client could undo: its call was abandoned while the run went on."""

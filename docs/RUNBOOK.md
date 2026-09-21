@@ -84,9 +84,11 @@ observes through Home Assistant and a key cannot fake. Revoke first, investigate
 
 If that client's `key_alone` said `areas: all`, "its own room" was the whole house (every area, or every
 entity of its `domains`), still six at a time and still never a NEVER entity. Do not work that out from the
-file: step 2 prints the list, and it is the FIRST thing to read once the key is revoked. Look for GROUP
-lights in it: a group is one line and one target, and Home Assistant acts on all its members, whatever
-their area, labels or NEVER pins (`docs/CONTRACTS.md` section 8 says how to keep a wide group out of reach).
+file: step 2 prints the list, and it is the FIRST thing to read once the key is revoked. A Home Assistant
+GROUP light is not in it: the server judges, counts, calls and audits a group as its members, and each
+member has its own line. An integration's own room or zone light IS in it, as one line and one target,
+and Home Assistant acts on all its members, whatever their area, labels or NEVER pins
+(`docs/CONTRACTS.md` section 8 says how to keep a wide one out of reach).
 
 **1. Delete the client's entry from `clients.yaml`.** Keep a copy of the file as it was; step 2 needs it.
 
@@ -125,7 +127,10 @@ sudo sh -c 'cat /var/lib/haso-mcp/audit*.jsonl' | jq -cs 'map(select(.client_id 
   and (.kind | IN("decision", "execution", "challenge", "auth")))) | sort_by(.at) | .[]'
 ```
 
-Start from when the node was last known to be in the right hands.
+Start from when the node was last known to be in the right hands, and check FIRST that the trail still
+reaches back that far: the `insights` line `the first at ...` (section 7) names the oldest record kept. A
+key running flat out wraps the default 300 MB in about three and a half days, and
+`audit.history.dropped` in the server's log says when that happened and how old the lost records were.
 
 | `kind` | What it tells you |
 |---|---|
@@ -255,14 +260,14 @@ journalctl -u haso-mcp -o cat | jq -cR 'fromjson? | select(.event | startswith("
 | `sender_not_listed` | the From address is not in `mail.allowed_senders` (or there are several) | add the address, restart; nothing else makes a sender welcome |
 | `not_authenticated` | the TOPMOST `Authentication-Results` header is not your provider's, or does not say `dmarc=pass` for the sender's own domain | open a rejected message in the `Rejected` folder and compare the header's first word with `mail.authserv_id`; a sender whose domain publishes no DMARC policy cannot be accepted, by design |
 | `too_large` | more than 256 KB | send text, not attachments |
-| `unreadable` | no text part at all, or a message the parser or the notes store could not take | - |
+| `unreadable` | no text part at all, a `From` or `Content-*` header over 2 KB (long enough to stall the parser), or a message the parser or the notes store could not take | - |
 
 `household.mail.poll_failed` names the cause in `error_type`, never the server's words: `error` is a refused
 log-in (the password, see below); `gaierror`, `TimeoutError` or `ConnectionRefusedError` is the network or
 the host name; `SSLCertVerificationError` is the provider's certificate (verification cannot be switched
 off); `refused_COPY` is a missing `Rejected` folder (create it in the mailbox); `refused_FETCH` or
-`refused_SEARCH` is the mailbox itself, and passes; `NotesError` is the notes directory (full, or not
-writable). The poll retries by itself, doubling its delay up to an hour, and mail it could not store or
+`refused_SEARCH` is the mailbox itself, and passes; `NotesError` is the notes directory (full, not
+writable, or `notes/mail/` has reached 2,000 stored messages: delete old files). The poll retries by itself, doubling its delay up to an hour, and mail it could not store or
 file stays unseen until it can. Accepted mail is a note under `notes/mail/`; delete the file to
 remove it.
 
@@ -287,7 +292,10 @@ sudo systemd-run --pipe --wait --collect --quiet -p User=haso-mcp \
   /opt/haso-mcp/bin/haso-mcp insights            # the last 7 days; --since 36h, --since 30d; --json to graph it
 ```
 
-It reaches as far back as the log does: `audit_max_mb` times `audit_keep_files` plus one. The first line
+It reaches as far back as the log does: `audit_max_mb` times `audit_keep_files` plus one. At the defaults
+that is 300 MB: months of a household's traffic, but only about 3.4 days of ONE voice key running flat
+out at its default limits (about 64 KB a minute). For 8 weeks of that worst case set `audit_keep_files`
+to 100 (about 5 GB), or lower `act_per_minute` and `read_per_minute` for nodes that need less. The first line
 names the first record it read (`the first at ...`): later than the start of the stretch means the log does
 not reach back that far. With no record at all it says on standard error which file it looked in; check
 `HASO_MCP_DATA_DIR` before you believe a quiet week. What to read:

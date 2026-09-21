@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from haso_house.audit import JsonlAuditLog, read_audit_since
-from haso_house.ports import AuditReadError, AuditWriteError, MetricName
+from haso_house.ports import AuditReadError, AuditWriteError, LogEvent, MetricName
 from haso_house.testing import FakeClock, RecordingTelemetry
 from tests.audit_log import disk
 from tests.audit_log.disk import as_line, numbered, numbers
@@ -90,6 +90,26 @@ async def test_at_most_keep_files_old_files_remain(log_path: Path, line_size: in
     assert numbers(await log.tail(50)) == [35, 36, 37, 38, 39], "the oldest records went first"
     budget = line_size * 5 // 2
     assert disk.bytes_on_disk(log_path) <= (2 + 1) * budget, "this log cannot fill the disk"
+
+
+async def test_history_that_rotation_deletes_is_reported_with_how_far_back_it_reached(
+    log_path: Path, line_size: int
+) -> None:
+    clock, telemetry = FakeClock(), RecordingTelemetry()
+    log = JsonlAuditLog(
+        log_path, telemetry, max_bytes=line_size * 5 // 2, keep_files=1, clock=clock
+    )
+    for number in range(1, 5):  # two full files: nothing has been deleted yet
+        await log.record(numbered(number))
+    assert telemetry.events_named(LogEvent.AUDIT_HISTORY_DROPPED) == []
+    three_days_ago = clock.now().timestamp() - 3 * 86400
+    os.utime(log_path.with_name("audit.1.jsonl"), (three_days_ago, three_days_ago))
+
+    await log.record(numbered(5))  # rotates again, and records 1 and 2 are gone
+
+    (dropped,) = telemetry.events_named(LogEvent.AUDIT_HISTORY_DROPPED)
+    assert dropped.fields == {"age_s": 3 * 86400}  # days, not months: the trail is being wrapped
+    assert numbers(await log.tail(50)) == [3, 4, 5]
 
 
 async def test_keeping_no_old_files_discards_the_full_file(log_path: Path, line_size: int) -> None:

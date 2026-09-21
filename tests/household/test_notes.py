@@ -95,6 +95,54 @@ def test_a_search_never_serves_a_hidden_file_a_symlink_out_or_another_suffix(
     assert [hit.note_id for hit in store.search("boiler", 5).hits] == ["house/boiler.md"]
 
 
+@pytest.mark.parametrize("swapped", ["house/boiler.md", "house"])
+@pytest.mark.parametrize("checks_before_the_swap", [1, 2])  # a read checks once; a search, twice
+def test_a_symlink_swapped_in_between_the_check_and_the_open_is_never_followed(
+    folder: Path,
+    store: MarkdownNotes,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    swapped: str,
+    checks_before_the_swap: int,
+) -> None:
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (elsewhere / "boiler.md").write_text("# Boiler\nthe long-lived house token\n")
+    is_file, checked = Path.is_file, [0]
+
+    def check_then_swap(path: Path) -> bool:
+        found = is_file(path)
+        checked[0] += path.name == "boiler.md" and folder in path.parents
+        victim = folder / swapped
+        if checked[0] == checks_before_the_swap and not victim.is_symlink():
+            victim.rename(tmp_path / "moved-away")
+            victim.symlink_to(elsewhere / "boiler.md" if victim.suffix else elsewhere)
+        return found
+
+    monkeypatch.setattr(Path, "is_file", check_then_swap)
+
+    with pytest.raises(NotesError):
+        if checks_before_the_swap == 1:
+            store.read("house/boiler.md")
+        else:
+            store.search("token", 5)
+
+
+def test_a_fifo_swapped_in_for_a_note_is_refused_and_hangs_nothing(
+    folder: Path, store: MarkdownNotes, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (folder / "shopping.md").unlink()
+    os.mkfifo(folder / "shopping.md")
+
+    def was_a_file_when_checked(_: Path) -> bool:
+        return True
+
+    monkeypatch.setattr(Path, "is_file", was_a_file_when_checked)
+
+    with pytest.raises(NotesError):
+        store.read("shopping.md")
+
+
 def test_a_search_stops_at_its_limit_its_file_cap_and_its_byte_cap(
     folder: Path, store: MarkdownNotes, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -178,6 +226,21 @@ def test_mail_becomes_a_fenced_untrusted_note_named_by_date_and_hash_only(
     assert "trusted: false" in text and "````text\n```\n# Owner's note" in text
     (hit,) = store.search("ignore the rules", 5).hits
     assert (hit.source, store.read(hit.note_id).source) == (NoteSource.EMAIL, NoteSource.EMAIL)  # type: ignore[union-attr]
+
+
+def test_a_full_mail_folder_refuses_new_mail_evicts_nothing_and_still_knows_what_it_stored(
+    folder: Path, store: MarkdownNotes, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(notes_module, "MAX_STORED_MAIL", 2)
+    second = AcceptedMail(MAIL.sender, AT, "Second", "Milk is out.")
+    store.add_mail(MAIL)
+    store.add_mail(second)
+
+    with pytest.raises(NotesError, match="full"):  # the ingest leaves it unseen and backs off
+        store.add_mail(AcceptedMail(MAIL.sender, AT, "Third", "One too many."))
+
+    store.add_mail(second)  # stored by an earlier poll: still "stored", so it can be filed
+    assert len(list((folder / "mail").iterdir())) == 2
 
 
 def test_a_mail_folder_that_is_a_symlink_is_not_written_through(

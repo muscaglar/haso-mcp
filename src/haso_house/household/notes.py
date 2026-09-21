@@ -11,6 +11,7 @@ import contextlib
 import hashlib
 import os
 import re
+import stat
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path, PurePosixPath
@@ -33,6 +34,9 @@ MAIL_FOLDER = "mail"
 MAX_SCANNED_FILES = 2000
 MAX_SCANNED_BYTES = 20 * 1024 * 1024
 MAX_MAIL_BODY_LENGTH = 8000
+MAX_STORED_MAIL = 2000
+"""With `MAX_MAIL_BODY_LENGTH`, at most some 64 MB under `mail/`, all within a search's reach."""
+
 MAX_TITLE_LENGTH = 120
 
 _FRONT_MATTER = re.compile(r"\A---\n(.*?)\n---\n", re.DOTALL)
@@ -120,7 +124,8 @@ class MarkdownNotes:
                     break
                 if path is None:
                     continue
-                text = path.read_text(encoding="utf-8", errors="replace")
+                with os.fdopen(self._open(path), encoding="utf-8", errors="replace") as file:
+                    text = file.read()
                 if wanted in text.casefold():
                     hits.append(NoteHit(note_id, _title(text, path), _source(text, path)))
         except OSError as error:
@@ -133,7 +138,7 @@ class MarkdownNotes:
         if path is None:
             return None
         try:  # never more than is served: a note may be of any size
-            with path.open(encoding="utf-8", errors="replace") as file:
+            with os.fdopen(self._open(path), encoding="utf-8", errors="replace") as file:
                 text = file.read(MAX_NOTE_BODY_LENGTH + 1)
         except OSError as error:
             raise NotesError(f"a note could not be read ({type(error).__name__})") from None
@@ -146,7 +151,10 @@ class MarkdownNotes:
         self._write(self._root / INBOX_NAME, line, os.O_APPEND | os.O_CREAT)
 
     def add_mail(self, mail: AcceptedMail) -> None:
-        """Write the message under `mail/`, named by date and hash: never by its subject."""
+        """Write the message under `mail/`, named by date and hash: never by its subject.
+
+        A full folder refuses and never evicts: the message stays unseen until the owner prunes.
+        """
         body = mail.body[:MAX_MAIL_BODY_LENGTH]
         digest = hashlib.sha256(f"{mail.sender}\n{mail.received}\n{body}".encode()).hexdigest()
         fence = "`" * max(4, 1 + max(map(len, _BACKTICKS.findall(body)), default=0))
@@ -159,12 +167,17 @@ class MarkdownNotes:
             f"{fence}text\n{body}\n{fence}\n"
         )
         folder = self._root / MAIL_FOLDER
+        path = folder / f"{mail.received:%Y-%m-%d}-{digest[:16]}.md"
         try:  # a `mail` that is a symlink is refused: O_NOFOLLOW guards a file's name only
             folder.mkdir(mode=0o700, exist_ok=not folder.is_symlink())
+            # A message an earlier poll stored still counts as stored when the folder is full.
+            full = not path.exists() and sum(1 for _ in os.scandir(folder)) >= MAX_STORED_MAIL
         except OSError as error:
             raise NotesError(f"mail could not be stored ({type(error).__name__})") from None
+        if full:
+            raise NotesError("the mail folder is full")
         with contextlib.suppress(FileExistsError):  # this very message, from an earlier poll
-            self._write(folder / f"{mail.received:%Y-%m-%d}-{digest[:16]}.md", note, os.O_EXCL)
+            self._write(path, note, os.O_EXCL)
 
     def _files(self) -> list[Path]:
         return [path for path in self._root.rglob("*.md") if path.is_file()]
@@ -184,6 +197,27 @@ class MarkdownNotes:
             return None
         # Checked again on what a symlink INSIDE the folder led to.
         return None if _hidden(PurePosixPath(path.relative_to(self._root))) else path
+
+    def _open(self, path: Path) -> int:
+        """Open a path `_path_of` returned, from the folder down, following NO symlink on the way.
+
+        That path is resolved already, so a symlink met now was swapped in after the check: opened
+        by name, it would serve any file this process can read. Raises `OSError`.
+        """
+        parts = path.relative_to(self._root).parts
+        handle = os.open(self._root, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            for number, part in enumerate(parts, 1):
+                kind = os.O_NONBLOCK if number == len(parts) else os.O_DIRECTORY
+                below = os.open(part, os.O_RDONLY | os.O_NOFOLLOW | kind, dir_fd=handle)
+                os.close(handle)
+                handle = below
+            if not stat.S_ISREG(os.fstat(handle).st_mode):  # a FIFO would hang the read
+                raise OSError("not a regular file")
+        except OSError:
+            os.close(handle)
+            raise
+        return handle
 
     @staticmethod
     def _write(path: Path, text: str, how: int) -> None:

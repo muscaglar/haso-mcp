@@ -67,6 +67,19 @@ async def test_reach_over_elm_cottage_is_the_reviewed_golden_list_summed_up_on_s
     assert haso.link.service_calls == ()
 
 
+async def test_reach_gives_a_group_no_line_of_its_own_its_members_have_theirs(
+    haso: CommandLine,
+) -> None:
+    members = ["light.kitchen_ceiling", "light.kitchen_counter"]
+    group = make_entity("light.kitchen_pair", area="kitchen", platform="group")
+    haso.house.add_entity(group, entity_id=[*members])
+
+    ended = await haso("reach")
+
+    assert ended.code == cli.EXIT_OK  # asked about as ONE target, it has no verdict of its own
+    assert ended.out.encode("utf-8") == GOLDEN_REACH.read_bytes()
+
+
 # --------------------------------------------------------------------------------- policy-explain
 
 

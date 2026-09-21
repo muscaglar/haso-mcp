@@ -11,9 +11,30 @@ from typing import Any
 
 import pytest
 
-from haso_house.domain import AuditKind, EntityId, LabelId, Recognition, RecognitionSource
-from haso_house.ports import LogEvent
-from haso_house.testing import KITCHEN_NODE_KEY, LOUNGE_NODE_KEY, Elm, FakeHouse
+from haso_house.domain import (
+    ActuationRef,
+    AuditKind,
+    CallService,
+    ClientId,
+    DecisionId,
+    EntityId,
+    IdempotencyKey,
+    LabelId,
+    Recognition,
+    RecognitionSource,
+    RequestId,
+    args_digest,
+)
+from haso_house.ports import HaRequestFailedError, LogEvent
+from haso_house.testing import (
+    KITCHEN_NODE_KEY,
+    LOUNGE_NODE_KEY,
+    Elm,
+    FakeClock,
+    FakeHouse,
+    RecordingTelemetry,
+)
+from haso_house.usecases import UndoMemory
 from tests.e2e.harness import Cottage, act, open_cottage, turn
 
 COUNTER = EntityId("light.kitchen_counter")
@@ -254,6 +275,52 @@ async def test_only_the_last_action_is_undone_and_only_once(cottage: Cottage) ->
     assert stale.outcome == ("refused", "nothing_to_undo")
     assert cottage.state_of(COUNTER) == "on"
     assert len(cottage.link.service_calls) == 3
+
+
+async def test_two_undos_in_flight_under_two_keys_run_the_inverse_once(cottage: Cottage) -> None:
+    await cottage.call(KITCHEN_NODE_KEY, "act", CEILING_ON)
+
+    racing = [cottage.begin(cottage.call(KITCHEN_NODE_KEY, "undo", undo(key))) for key in "ab"]
+    outcomes = sorted([(await answer).outcome for answer in racing], key=str)
+
+    assert outcomes == [("ok", None), ("refused", "nothing_to_undo")]
+    undone = [r for r in cottage.records(AuditKind.EXECUTION) if r.undo_of is not None]
+    assert len(undone) == 1 and cottage.state_of(Elm.kitchen_ceiling) == "off"
+    assert len(cottage.link.service_calls) == 2  # the action and ONE undo
+
+
+async def test_an_undo_that_was_refused_has_claimed_nothing_another_key_still_undoes(
+    cottage: Cottage,
+) -> None:
+    await cottage.call(KITCHEN_NODE_KEY, "act", CEILING_ON)
+    refused = await cottage.call(KITCHEN_NODE_KEY, "undo", undo("a"), claims=turn(tainted=True))
+
+    later = await cottage.call(KITCHEN_NODE_KEY, "undo", undo("b"), claims=turn("kitchen-s2"))
+
+    assert (refused.outcome, later.outcome) == (("refused", "tainted_session"), ("ok", None))
+    assert cottage.state_of(Elm.kitchen_ceiling) == "off"
+
+
+async def test_an_undo_home_assistant_refused_has_undone_nothing_and_another_key_may_try(
+    cottage: Cottage,
+) -> None:
+    await cottage.call(KITCHEN_NODE_KEY, "act", CEILING_ON)
+    cottage.link.fail_next(CallService, HaRequestFailedError("unknown_error"))
+
+    failed = await cottage.call(KITCHEN_NODE_KEY, "undo", undo("a"))
+    again = await cottage.call(KITCHEN_NODE_KEY, "undo", undo("b"))
+
+    assert failed.outcome[0] != "ok" and again.outcome == ("ok", None)
+    assert cottage.state_of(Elm.kitchen_ceiling) == "off"
+
+
+def test_an_undo_cannot_claim_an_action_that_was_forgotten_or_replaced_since_it_was_read() -> None:
+    memory = UndoMemory(FakeClock(), RecordingTelemetry())
+    ref = ActuationRef(
+        RequestId("r-1"), IdempotencyKey("undo-1"), args_digest({}), DecisionId("d-gone")
+    )
+
+    assert memory.claim(ClientId("kitchen-node"), ref) is False
 
 
 async def test_only_what_the_action_really_changed_is_put_back(cottage: Cottage) -> None:

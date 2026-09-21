@@ -302,7 +302,10 @@ restart forgets it), so one client can never undo another's action.
   dry run leaves nothing to undo, and neither does a call whose connection dropped while it ran.
 - Repeating the SAME `undo` (same key) within the idempotency window (60 seconds) replays the first answer
   (`detail.replayed: true`) and calls nothing; after it, the same key is answered `nothing_to_undo` like any
-  other. An undo is never run a second time.
+  other. An undo is never run a second time: of two undos in flight under two keys, the one that reaches
+  the executor first runs, and the other is answered `nothing_to_undo` (its approved DECISION record then
+  has no EXECUTION record, like a call refused for an idempotency conflict). An undo that was refused, or
+  whose run changed nothing, has claimed nothing: another key may still undo.
 
 `say` on `ok` is "Undone."; `detail` as `act`. There is no `dry_run`. Reasons: as `act` (a `no_match` here
 means a target has left the caller's scope), plus `nothing_to_undo`, `not_undoable`.
@@ -447,9 +450,9 @@ stored yesterday taints the fresh session that reads it today. `notes_append` is
 
 | Tool | Scope, bucket | Input | `detail` |
 |---|---|---|---|
-| `agenda` | `household:read`, the `read_per_minute` bucket | `{"range": "today" \| "tomorrow" \| "week"}`, whole days of `calendar.timezone` | `{"untrusted": true, "range", "events": [{"start", "end", "all_day", "summary"}]}`: at most 20 events, oldest first, of the LISTED calendars only; `summary` is cut to 120 characters. Description, location, attendees, links and organiser are dropped where the reply is decoded. There are no calendar writes |
+| `agenda` | `household:read`, the `read_per_minute` bucket | `{"range": "today" \| "tomorrow" \| "week"}`, whole days of `calendar.timezone` | `{"untrusted": true, "range", "events": [{"start", "end", "all_day", "summary"}]}`: at most 20 events, oldest first, of the LISTED calendars only; `summary` is one printable line (control and invisible characters are dropped) cut to 120 characters. Description, location, attendees, links and organiser are dropped where the reply is decoded. There are no calendar writes |
 | `notes_search` | `household:read`, `read_per_minute` | `{"query": 1..80 characters, "limit"?: 1..5 (5)}`. A case-insensitive SUBSTRING, never a pattern | `{"untrusted": true, "notes": [{"note_id", "title", "source"}]}`; nothing found is `miss / no_match`. Scans at most 2,000 files and 20 MB: the folder's own notes in name order, then `mail/` newest first; `"truncated": true` in `detail` when a cap cut the scan, on a miss too (the key is absent otherwise) |
-| `notes_read` | `household:read`, `read_per_minute` | `{"note_id": 1..200 characters}`, an opaque id a search answered | `{"untrusted": true, "note_id", "source": "voice" \| "email" \| "file", "body", "truncated"}`; the body is cut to 2,000 characters. ANY id that does not resolve to a regular `.md` file inside the notes directory (`..`, an absolute path, a symlink out, a hidden file, another suffix) is `miss / no_match`, exactly like a note that does not exist |
+| `notes_read` | `household:read`, `read_per_minute` | `{"note_id": 1..200 characters}`, an opaque id a search answered | `{"untrusted": true, "note_id", "source": "voice" \| "email" \| "file", "body", "truncated"}`; the body is cut to 2,000 characters. ANY id that does not resolve to a regular `.md` file inside the notes directory (`..`, an absolute path, a symlink out, a hidden file, another suffix) is `miss / no_match`, exactly like a note that does not exist. The file is then opened from the directory down with no symlink followed at any step, so a file or folder swapped for a symlink AFTER that check is `unavailable / history_unavailable`, never another file's text |
 | `notes_append` | `household:write`, the `household_write_per_minute` bucket | `{"text": 1..500 characters, not blank}` | none; `say` is "Noted.". Appends `- <date> <time> <text>` to the ONE file `voice-inbox.md`; control characters and line breaks are removed; the client never names a file |
 
 Reasons: `scope_missing`, `client_suspended`, `rate_limited`, `invalid_arguments`, `tainted_session`
@@ -817,11 +820,17 @@ sirens, valves, buttons, automations, updates, and anything labelled `critical_p
 from a state attribute or an owner override and can be missing, so an unclassified cover fails closed: give
 every blind a device class in Home Assistant ("Show as": blind, shade, curtain), and `haso-mcp lint` lists
 the covers that lack one. A door release that an integration exposes as a `light` or a `switch` is known to
-no built-in rule: pin it under `never` by domain, platform and unique id. A GROUP light (a `light` of
-platform `group`, an integration's room or zone) is ONE target: Home Assistant acts on all its members,
-whatever their area, their labels or their NEVER pins, and it counts as one entity against the 6 and 12
-limits. Label a wide group `haso_witness`, pin it under `never`, or leave it without an area (then
-`areas: all` never covers it); `haso-mcp reach` shows every group a key reaches.
+no built-in rule: pin it under `never` by domain, platform and unique id. A GROUP light (any entity of
+Home Assistant's own platform `group`) is never one target: it is replaced by its members, all the way
+down, read from its state attribute `entity_id`. The MEMBERS are counted against the 6 and 12 limits,
+held to scope, labels and NEVER, called one by one and written to the EXECUTION record (the DECISION record
+keeps the id the caller named); `haso-mcp reach` gives a group no line, because each member has its own. A
+group whose member list cannot be read in full (the group is unavailable, or lists an entity the mirror
+does not hold) is answered like a target that is not there, and nothing is sent. What the server CANNOT
+see into is an integration's own room or zone light (a lighting bridge's "zone", for one): that is still
+ONE target, Home Assistant acts on all its members whatever their area, labels or NEVER pins, and it
+counts as one entity. Label a wide one `haso_witness`, pin it under `never`, or leave it without an area
+(then `areas: all` never covers it); `haso-mcp reach` lists it like any light.
 
 Independently, the actuation path can only emit the nineteen (domain, service) pairs of `HouseService`,
 none of which belongs to a NEVER service domain (`NEVER_SERVICE_DOMAINS` in `domain/policy.py`:
@@ -918,7 +927,11 @@ DECISION record of a first-round fast-path `out_of_scope` is answered with the s
 and counted, and the result stands. **Bounded:** the log rotates at `audit_max_mb` and keeps
 `audit_keep_files` old files, so this server alone cannot fill the disk its own fail-closed rule depends
 on; together with the coalescing above, a stolen key cannot switch the house's voice control off by
-flooding the log.
+flooding the log. The same bound is how far back the trail reaches: one voice key running flat out at
+its default limits writes about 64 KB a minute, so the default 300 MB is some 3.4 days of it. Size
+`audit_keep_files` for the history you want (50 MB times 101 files, about 5 GB, is about 8 weeks of
+that worst case), or lower `act_per_minute` and `read_per_minute` for a node that needs less. Every
+rotation that deletes a file logs `audit.history.dropped` with the age of the newest record lost.
 
 ```json
 {"at": "2026-03-02T08:00:03+00:00", "kind": "execution", "request_id": "r-41", "client_id": "kitchen-node",
@@ -1015,12 +1028,20 @@ behind it should not be able to administer the house.
 acts on what a message says. A message is ACCEPTED only when it is at most 256 KB (a message whose size the mailbox does not state
 counts as larger), its one From address is
 on `allowed_senders`, AND the FIRST (topmost) `Authentication-Results` header carries `mail.authserv_id` and
-`dmarc=pass` with `header.from` equal to the From address's own domain. A header further down is ignored
+`dmarc=pass` with `header.from` equal to the From address's own domain. That header is read AS WRITTEN,
+never decoded: an RFC 2047 encoded-word the provider copied from the envelope address stays the inert
+text it is. A header further down is ignored
 (a sender can forge those), a pass for another domain is a rejection, and a bare From match is never
 enough. Rejected mail is moved to `rejected_folder` and counted by reason (`too_large`,
 `sender_not_listed`, `not_authenticated`, `unreadable`); nothing of it is stored. A message that makes the
-parser or the notes store raise is `unreadable` too: no message can stop the server. At most 50 messages
-are handled per poll. Of an accepted message only
+parser or the notes store raise is `unreadable` too: no message can stop the server. Nor may one stall
+it: a `From` or `Content-*` header longer than 2 KB, in the message or in any body part, is `unreadable`
+before anything is parsed (the standard library's parsers take quadratic time on those; a real one is a
+tenth of that, and headers nobody parses may be of any length), and no body part is parsed until the
+sender is believed. At most 50 messages
+are handled per poll, and at most 2,000 stored messages are kept under `mail/`: past that the poll fails
+with `NotesError`, the message stays unseen in the mailbox, and ingest resumes once old files are deleted;
+nothing is ever evicted. Of an accepted message only
 the `text/plain` body is kept (an HTML-only body has its tags stripped; nothing is rendered or fetched;
 attachments are ignored), cut to 8,000 characters and written as a NEW note `mail/<date>-<hash>.md`: the
 subject is never part of a path. The note starts with front matter (`source: email`, `trusted: false`,

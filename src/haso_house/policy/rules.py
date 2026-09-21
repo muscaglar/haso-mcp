@@ -11,7 +11,7 @@ import hashlib
 import json
 import math
 import re
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from types import MappingProxyType
 
 from haso_house.domain import (
@@ -20,7 +20,9 @@ from haso_house.domain import (
     ActionKind,
     Client,
     Entity,
+    EntityId,
     EntityRef,
+    HouseSnapshot,
     JsonValue,
     KeyAloneScope,
     NumericClamp,
@@ -41,6 +43,42 @@ def tier_for_count(count: int) -> Tier | None:
     if count < 1 or count > WITNESS_MAX_ENTITIES:
         return None
     return Tier.KEY_ALONE if count <= KEY_ALONE_MAX_ENTITIES else Tier.WITNESS
+
+
+GROUP_PLATFORM = "group"
+"""Home Assistant's own group platform: its entity forwards every call to its members."""
+
+_MAX_GROUP_WALK = 64
+
+
+def group_leaves(snapshot: HouseSnapshot, targets: Iterable[Entity]) -> tuple[Entity, ...] | None:
+    """`targets` by entity id, with every group replaced by its members, all the way down.
+
+    The members are what Home Assistant acts on, so they are what is counted, scoped, held to
+    NEVER, called and audited. None when a member list cannot be read in full: fail closed.
+    """
+    queue = list(targets)
+    seen = {entity.entity_id for entity in queue}
+    leaves: dict[EntityId, Entity] = {}
+    while queue:
+        entity = queue.pop()
+        if entity.ref.platform != GROUP_PLATFORM:
+            leaves[entity.entity_id] = entity
+            continue
+        state = snapshot.state(entity.entity_id)
+        listed = None if state is None else state.attributes.get("entity_id")
+        if not isinstance(listed, Sequence) or isinstance(listed, str) or not listed:
+            return None  # an unavailable group lists nothing, and would do nothing either
+        for member_id in listed:
+            member = (
+                snapshot.entities.get(EntityId(member_id)) if isinstance(member_id, str) else None
+            )
+            if member is None or len(seen) > _MAX_GROUP_WALK:  # unknown, or runaway nesting
+                return None
+            if member.entity_id not in seen:
+                seen.add(member.entity_id)
+                queue.append(member)
+    return tuple(leaves[entity_id] for entity_id in sorted(leaves))
 
 
 def stated_by_user(value: float, transcript: str) -> bool:

@@ -326,7 +326,8 @@ _WHOLE_FIELDS = (
     "unresolved",
 )  # fmt: skip
 _NUMBER_FIELDS = (
-    "days_left", "duration_ms", "retry_in_s", "seconds", "timeout_s", "ttl_s", "waited_ms",
+    "age_s", "days_left", "duration_ms", "retry_in_s", "seconds", "timeout_s", "ttl_s",
+    "waited_ms",
 )  # fmt: skip
 _FLAG_FIELDS = (
     "compatible", "confirmed", "dry_run", "is_admin", "is_owner", "replayed", "tainted", "tidied",

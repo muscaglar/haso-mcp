@@ -85,7 +85,7 @@ class JsonlAuditLog:
         line = _encode(record)
         started = self._clock.monotonic()
         try:
-            await self._writer.run(partial(self._files.append, line))
+            lost = await self._writer.run(partial(self._files.append, line))
         except _NO_DISK_OR_NO_THREAD as error:
             reason = type(error).__name__
             self._telemetry.observe(MetricName.AUDIT_WRITE_DURATION, self._waited_since(started))
@@ -94,6 +94,10 @@ class JsonlAuditLog:
             raise AuditWriteError(f"{self._name} could not be written: {reason}") from error
         self._telemetry.observe(MetricName.AUDIT_WRITE_DURATION, self._waited_since(started))
         self._telemetry.count(MetricName.AUDIT_RECORDS, kind=record.kind)
+        if lost is not None:
+            # Days, where months are expected, means that something is writing the history out.
+            age_s = round(max(0.0, self._clock.now().timestamp() - lost))
+            self._telemetry.event(LogEvent.AUDIT_HISTORY_DROPPED, age_s=age_s)
 
     async def tail(self, limit: int) -> tuple[AuditRecord, ...]:
         """Return the newest `limit` records, oldest of them first, skipping unreadable lines.
@@ -180,11 +184,13 @@ class _AuditFiles:
             rf"{re.escape(path.stem)}\.([1-9][0-9]*){re.escape(path.suffix)}"
         )
 
-    def append(self, line: bytes) -> None:
-        """Write one whole line to the end of the current file, rotating first when it is full."""
+    def append(self, line: bytes) -> float | None:
+        """Write one whole line to the end of the current file, rotating first when it is full.
+
+        Returns when the newest record that rotating DELETED was written, as a timestamp.
+        """
         with self._locked():
-            if self._is_full(len(line)):
-                self._rotate()
+            lost = self._rotate() if self._is_full(len(line)) else None
             self._path.touch(mode=_OWNER_ONLY)  # only a NEW file gets the mode
             with self._path.open("ab+") as file:
                 if _ends_mid_line(file):
@@ -192,6 +198,7 @@ class _AuditFiles:
                 file.write(line)
                 file.flush()
                 os.fsync(file.fileno())
+        return lost
 
     def newest(self, limit: int) -> tuple[AuditRecord, ...]:
         """Return the newest `limit` readable records, oldest of them first."""
@@ -246,15 +253,18 @@ class _AuditFiles:
         holds_lines = stat.S_ISREG(status.st_mode) and status.st_size > 0
         return holds_lines and status.st_size + incoming > self._max_bytes
 
-    def _rotate(self) -> None:
+    def _rotate(self) -> float | None:
         # From the oldest to the newest, so that a rename never lands on a file still needed.
         files = {0: self._path, **self._rotated()}
+        lost: float | None = None
         for number in sorted(files, reverse=True):
             if number >= self._keep_files:
+                lost = files[number].stat().st_mtime  # the last is the newest of those deleted
                 files[number].unlink()
             else:
                 later = f"{self._path.stem}.{number + 1}{self._path.suffix}"
                 files[number].replace(self._path.with_name(later))
+        return lost
 
     def _rotated(self) -> dict[int, Path]:
         """The rotated files that exist, by number: 1 is the most recent."""

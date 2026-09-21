@@ -193,7 +193,11 @@ def _system_log(result: JsonValue) -> tuple[SystemLogEntry, ...]:
 def _calendar_events(
     request: GetCalendarEvents, results: Sequence[JsonValue]
 ) -> tuple[CalendarEvent, ...]:
-    """Keep each event's start, end and cut summary. Every other field is dropped HERE."""
+    """Keep each event's start, end and cut summary. Every other field is dropped HERE.
+
+    An invitation's title is an outsider's text: it is kept as one PRINTABLE line, so no escape
+    sequence, NUL or direction override reaches a client's terminal or log.
+    """
     reply = as_object(results[0], "the calendar reply")
     calendars = as_object(reply.get("response"), "the calendar response")
     calendar = as_object(calendars.get(request.entity_id), "the calendar's answer")
@@ -201,7 +205,8 @@ def _calendar_events(
     for row in as_list(calendar.get("events"), "the events"):
         event = as_object(row, "an event")
         start = text(event, "start")
-        summary = " ".join((optional_text(event, "summary") or "").split())
+        flat = " ".join((optional_text(event, "summary") or "").split())
+        summary = "".join(ch for ch in flat if ch.isprintable())  # THEN cut: padding buys nothing
         events.append(
             CalendarEvent(
                 start, text(event, "end"), "T" not in start, summary[:MAX_EVENT_SUMMARY_LENGTH]

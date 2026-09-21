@@ -128,4 +128,22 @@ The first version, so everything is new and nothing is marked.
     never logged (it is in the audit log). The unused `hardware` test marker is gone. `mcp` is capped
     below its next major (`docs/ENGINEERING.md` section 9).
 
+- **contract** Fixes after an adversarial review of the household mount, mail ingest, undo and wide scopes.
+  - Mail: the `Authentication-Results` header is judged as written, never decoded, so an encoded-word
+    copied from the envelope address cannot decode into a `dmarc=pass` clause. A `From` or `Content-*`
+    header over 2 KB, anywhere in a message, is `unreadable` before anything is parsed (the standard
+    library takes quadratic time on those), and no body part is parsed until the sender is believed.
+    At most 2,000 stored messages are kept under `mail/`; past that the poll fails with `NotesError`
+    and the message stays unseen.
+  - A Home Assistant group (platform `group`) is judged, counted, called and audited as its members,
+    all the way down; one whose members cannot all be read is answered as not there. Calls now go to
+    the members, `haso-mcp reach` gives a group no line, and an integration's own room or zone light
+    is still one target (`docs/CONTRACTS.md` section 8).
+  - Notes are opened from the folder down with no symlink followed at any step, so a file or directory
+    swapped for a symlink after the id was checked is refused, as is anything that is not a regular file.
+  - Of two undos in flight under two keys, one runs and the other is answered `nothing_to_undo`.
+  - The `summary` of an `agenda` event is one PRINTABLE line: control and invisible characters are dropped.
+  - New log event `audit.history.dropped` (warning, new number field `age_s`) each time rotation deletes
+    an audit file; the documents state how long the default 300 MB lasts under one key running flat out.
+
 What v0.1 has not been verified against is listed in `README.md` under Status.

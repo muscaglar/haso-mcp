@@ -56,7 +56,8 @@ clients:
   # has; an entity with NO area is never covered), and `domains` narrows a scope to those entity
   # types. Pins under `shared`, `labels` and the key-alone routines of policy.yaml are not
   # narrowed. Everything else still applies on top: NEVER, clamps, the 6 and 12 entity limits.
-  # A GROUP light is ONE target, whatever its members are: keep a wide one out of reach with the
+  # A Home Assistant GROUP light is judged and counted as its MEMBERS. An integration's own room or
+  # zone light is ONE target, whatever its members are: keep a wide one out of reach with the
   # label `haso_witness`. `haso-mcp reach` lists the result, and `haso-mcp lint` warns of
   # `areas: all` with no `domains`. A wall panel for every light:
   # - id: wall-panel

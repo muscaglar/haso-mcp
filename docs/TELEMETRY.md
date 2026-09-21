@@ -119,6 +119,7 @@ event has exactly one level; if two are needed, there are two events. "Emitted b
 | `outbox.store.failed` | error | `error_type`, `operation` | `outbox.py`, `usecases/announcements.py` | The durable outbox store failed. The announcement use case reports a bounded enqueue (`put`) or acknowledgement (`discard`) it gave up on (`error_type` `TimeoutError`): the item may then be queued or removed with no audit record. |
 | `outbox.store.repaired` | warning | `lines`, `tidied` | `app/container.py` | At start-up the outbox file had `lines` unreadable lines, or could not be tidied (`tidied` false); the damaged original is kept beside it as `<name>.damaged`. Emitted once after the outbox has loaded, from what the store reports. |
 | `audit.write.failed` | error | `error_type`, `kind` | `audit.py` and every caller of `record_within` | An audit record could not be written. The sink reports a write that FAILED. A caller reports, once, a write it gave up on after its bounded wait (`error_type` `TimeoutError`; the record may still land, a worker thread cannot be cancelled) or an error the port does not declare (its class name); it never repeats the sink's own report. |
+| `audit.history.dropped` | warning | `age_s` | `audit.py` | Rotation deleted the oldest audit file. `age_s` is how long ago its newest record was written: how far back the trail still reaches. |
 | `keys.loaded` | info | `all_area_clients`, `clients`, `serial` | `keys/registry.py` | clients.yaml was (re)loaded. `all_area_clients` counts the clients whose `key_alone` or `witness_scope` says `areas: all`: above zero, read `haso-mcp reach`. |
 | `keys.load.failed` | error | `error_type` | `keys/registry.py` | A reload failed; the previous document stays in force, so revocations in the file on disk are NOT. On the 5-second poll an identical failure is logged at once and then once an hour; a different failure, a forced reload and a failure after a success always log. |
 | `keys.expiring` | warning | `days_left`, `key_owner` | `keys/registry.py` | A client's longest-lived key expires within 14 days, or already has. After every load, and at most once a day between loads. |
@@ -145,6 +146,7 @@ too strict for a sentence. `None` is always allowed.
 
 | Name | May hold |
 |---|---|
+| `age_s` | number |
 | `all_area_clients` | integer |
 | `areas` | integer |
 | `attempt` | integer |
@@ -245,6 +247,7 @@ restricts them to letters, digits and `._+-`. `key_owner` is a client id.
 | `confirmation.state.rejected` | A confirmation state was forged, swapped between tools or clients, or replayed after its seal expired. |
 | `auth.backoff`, `http.gate.refused`, `auth.failed` with `expired_key` or `suspended` | Probing from the network, or a revoked node that is still running. |
 | `audit.write.failed` | Actuation may be failing closed (`audit_unavailable`): look at `kind` and `error_type`. |
+| `audit.history.dropped` with a small `age_s` | Days where you sized `audit_keep_files` for months: something is writing the history out, and with it what it did earlier. `haso-mcp insights` shows which client (`docs/RUNBOOK.md` section 7). |
 | `ha.link.auth_rejected` | The Home Assistant credential stopped working. |
 | `server.service.crashed` | A bug: a background service ended on its own and the server stopped to be restarted. |
 | `house.sync.starved` | Every tool answers `unavailable` while Home Assistant is up: something changes the registries faster than a load completes. |

@@ -289,8 +289,9 @@ def test_the_stolen_node_runbook_revokes_first_and_has_its_four_steps_in_order()
 
 
 def test_the_scoping_rules_name_the_two_things_no_scope_bounds() -> None:
-    # An owner sizes a stolen key from these texts. A key-alone routine and the members of a
-    # group light are reached whatever `areas` and `domains` say, so neither may be left out.
+    # An owner sizes a stolen key from these texts. A key-alone routine and the members of an
+    # integration's zone light are reached whatever `areas` and `domains` say, and a Home Assistant
+    # GROUP light is judged as its members: none of it may be left out.
     contracts = (REPO / "docs" / "CONTRACTS.md").read_text(encoding="utf-8")
     clients_yaml = contracts.split("\n## 7. ", 1)[1].split("\n## ", 1)[0]
     runbook = (REPO / "docs" / "RUNBOOK.md").read_text(encoding="utf-8")
@@ -298,8 +299,8 @@ def test_the_scoping_rules_name_the_two_things_no_scope_bounds() -> None:
 
     assert "nor to `run_routine`" in clients_yaml
     assert "and nothing else" not in clients_yaml
-    assert "GROUP light" in contracts
-    assert "GROUP" in stolen
+    assert "GROUP light" in contracts and "room or zone light" in contracts
+    assert "GROUP" in stolen and "room or zone light" in stolen
 
 
 @pytest.mark.parametrize("guide", GUIDES)

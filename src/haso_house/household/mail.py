@@ -18,6 +18,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from email.message import EmailMessage
+from email.parser import BytesHeaderParser
 from email.utils import parsedate_to_datetime
 from html.parser import HTMLParser
 from typing import Protocol, cast
@@ -28,6 +29,7 @@ from haso_house.household.notes import AcceptedMail, NotesError, NotesStore
 from haso_house.ports import Clock, LogEvent, MailVerdict, MetricName, SpanName, Telemetry
 
 MAX_MESSAGE_BYTES = 256 * 1024
+MAX_PARSED_HEADER_BYTES = 2048  # a real `From` or `Content-*` header is a tenth of this
 MAX_PER_POLL = 50
 MAX_BACKOFF_S = 3600.0
 _MAX_DOUBLINGS = 12  # an hour is reached long before; an unbounded 2**n overflows a float
@@ -91,25 +93,56 @@ def judge(raw: bytes, config: MailConfig, received: datetime) -> AcceptedMail | 
     """
     if len(raw) > MAX_MESSAGE_BYTES:  # whatever size the mailbox announced
         return MailVerdict.TOO_LARGE
-    message = email.message_from_bytes(raw, policy=email.policy.default)
-    written = message.get_all("From") or []
-    senders = written[0].addresses if len(written) == 1 else ()
-    if len(senders) != 1:  # no From, two From headers, or several addresses in one
+    if _stalls_the_parser(raw):
+        return MailVerdict.UNREADABLE
+    # The headers alone at first: no body part is parsed for a sender who is not believed.
+    head = BytesHeaderParser(policy=email.policy.default).parsebytes(raw)
+    sender = _one_sender(head)
+    if sender is None or sender[0] not in {allowed.lower() for allowed in config.allowed_senders}:
         return MailVerdict.SENDER_NOT_LISTED
-    sender = f"{senders[0].username}@{senders[0].domain}".lower()
-    if sender not in {allowed.lower() for allowed in config.allowed_senders}:
-        return MailVerdict.SENDER_NOT_LISTED
-    results = message.get_all("Authentication-Results") or [""]
-    if not _vouches(str(results[0]), config.authserv_id, senders[0].domain):
+    # As WRITTEN, never decoded: the parser would decode an RFC 2047 encoded-word the provider
+    # copied from the envelope address, and that can decode to `;dmarc=pass header.from=...;`.
+    results = [str(v) for k, v in head.raw_items() if k.lower() == "authentication-results"]
+    if not _vouches((results or [""])[0], config.authserv_id, sender[1]):
         return MailVerdict.NOT_AUTHENTICATED
+    message = email.message_from_bytes(raw, policy=email.policy.default)
     body = _plain_text(message)
     if not body.strip():
         return MailVerdict.UNREADABLE
-    return AcceptedMail(sender, _sent(message, received), str(message["Subject"] or ""), body)
+    return AcceptedMail(sender[0], _sent(message, received), str(message["Subject"] or ""), body)
+
+
+def _one_sender(head: EmailMessage) -> tuple[str, str] | None:
+    """The address in lower case, and its domain; None unless ONE From header holds ONE address."""
+    if [name.lower() for name in head].count("from") != 1:  # counted before any is parsed
+        return None
+    addresses = head["From"].addresses
+    if len(addresses) != 1:
+        return None
+    return f"{addresses[0].username}@{addresses[0].domain}".lower(), addresses[0].domain
+
+
+def _stalls_the_parser(raw: bytes) -> bool:
+    """Whether a header the standard library would PARSE is long enough to stall it.
+
+    Its address and parameter parsers take quadratic time, in a body part's headers as well, and
+    anyone can send this mailbox a message. A header nobody parses may be of any length.
+    """
+    size, parsed = 0, False
+    for line in raw.splitlines():
+        if line[:1] in (b" ", b"\t"):  # a folded header goes on
+            size += len(line)
+        else:
+            name, colon, _ = line.partition(b":")
+            parsed = bool(colon) and (name.lower() == b"from" or name.lower()[:8] == b"content-")
+            size = len(line)
+        if parsed and size > MAX_PARSED_HEADER_BYTES:
+            return True
+    return False
 
 
 def _vouches(header: str, authserv_id: str, sender_domain: str) -> bool:
-    """Whether ONE header says: I am `authserv_id`, and DMARC passed for `sender_domain`.
+    """Whether ONE header, AS WRITTEN, says: I am `authserv_id`, DMARC passed for `sender_domain`.
 
     A header holding a quoted string is refused unread: a sender can put `; dmarc=pass ...` inside
     a quoted envelope address, which a provider would copy here.

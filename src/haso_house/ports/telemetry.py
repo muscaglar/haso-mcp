@@ -97,6 +97,7 @@ class LogEvent(StrEnum):
     OUTBOX_STORE_FAILED = "outbox.store.failed"
     OUTBOX_STORE_REPAIRED = "outbox.store.repaired"
     AUDIT_WRITE_FAILED = "audit.write.failed"
+    AUDIT_HISTORY_DROPPED = "audit.history.dropped"
     KEYS_LOADED = "keys.loaded"
     KEYS_LOAD_FAILED = "keys.load.failed"
     KEYS_EXPIRING = "keys.expiring"
@@ -201,6 +202,7 @@ LOG_EVENTS: Mapping[LogEvent, LogEventSpec] = MappingProxyType(
         _E.OUTBOX_STORE_FAILED: _error("operation", "error_type"),
         _E.OUTBOX_STORE_REPAIRED: _warning("lines", "tidied"),
         _E.AUDIT_WRITE_FAILED: _error("kind", "error_type"),
+        _E.AUDIT_HISTORY_DROPPED: _warning("age_s"),
         _E.KEYS_LOADED: _info("serial", "clients", "all_area_clients"),
         _E.KEYS_LOAD_FAILED: _error("error_type"),
         _E.KEYS_EXPIRING: _warning("key_owner", "days_left"),

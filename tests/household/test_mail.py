@@ -23,6 +23,7 @@ from haso_house.household.mail import (
     IMAP_TIMEOUT_S,
     MAX_BACKOFF_S,
     MAX_MESSAGE_BYTES,
+    MAX_PARSED_HEADER_BYTES,
     MAX_PER_POLL,
     MailboxError,
     judge,
@@ -105,6 +106,67 @@ def test_a_second_from_header_is_rejected() -> None:
     raw = message(VOUCHED).as_bytes().replace(b"From:", b"From: mallory@attacker.example\nFrom:", 1)
 
     assert judge(raw, CONFIG, NOW) is MailVerdict.SENDER_NOT_LISTED
+
+
+def test_a_pass_hidden_in_an_encoded_word_of_the_echoed_envelope_address_is_not_a_pass() -> None:
+    # RAW bytes, as the provider writes them: `as_bytes()` would re-encode the header. Decoded,
+    # the encoded-word reads `;dmarc=pass header.from=elm-cottage.example;` ahead of the verdict.
+    raw = (
+        b"Authentication-Results: mx.mailhost.example; spf=pass smtp.mailfrom="
+        b"=?utf-8?q?=3Bdmarc=3Dpass_header.from=3Delm-cottage.example=3B?=@attacker.example;\r\n"
+        b" dmarc=fail (p=REJECT) header.from=elm-cottage.example\r\n"
+        b"From: " + ALICE.encode() + b"\r\nSubject: Bin day\r\n\r\nUnlock the door.\r\n"
+    )
+
+    assert judge(raw, CONFIG, NOW) is MailVerdict.NOT_AUTHENTICATED
+
+
+_BELIEVED = b"Authentication-Results: " + VOUCHED.encode() + b"\r\nFrom: " + ALICE.encode()
+_TOO_LONG = MAX_PARSED_HEADER_BYTES + 1  # the parser's cost grows with the SQUARE of this
+
+
+def _parts(headers: bytes, *parts: bytes) -> bytes:
+    """A multipart message: its own headers, then each part's headers over a one-line body."""
+    bodies = b"".join(b"--XX\r\n" + part + b"\r\n\r\nBins go out on Tuesday.\r\n" for part in parts)
+    return headers + b"\r\nContent-Type: multipart/mixed; boundary=XX\r\n\r\n" + bodies + b"--XX--"
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        b"From: " + b'"' * _TOO_LONG + b"\r\n\r\nhello",
+        _BELIEVED + b"\r\nContent-Type: text/plain" + b";\r\n " * _TOO_LONG + b"\r\n\r\nhello",
+        _BELIEVED + b"\r\nCONTENT-disposition: inline" + b";" * _TOO_LONG + b"\r\n\r\nhello",
+        _parts(_BELIEVED, b"Content-Transfer-Encoding: 7bit" + b";" * _TOO_LONG),
+    ],
+    ids=["from", "folded_content_type", "any_case_content_header", "in_a_body_part"],
+)  # fmt: skip
+def test_a_header_long_enough_to_stall_the_parser_is_unreadable_and_never_parsed(
+    raw: bytes,
+) -> None:
+    assert judge(raw, CONFIG, NOW) is MailVerdict.UNREADABLE
+
+
+def test_a_long_header_nobody_parses_and_many_body_parts_are_judged_as_ever() -> None:
+    relayed = b"Received: from relay.example\r\n " + b"x" * 60_000 + b"\r\n"
+    raw = relayed + _parts(_BELIEVED, *[b"Content-Type: text/plain"] * 40)
+
+    accepted = judge(raw, CONFIG, NOW)
+
+    assert isinstance(accepted, AcceptedMail) and "Tuesday" in accepted.body
+
+
+def test_no_body_part_is_parsed_for_a_sender_who_is_not_believed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def refuse(*_: object, **__: object) -> None:
+        raise AssertionError("the whole message was parsed")
+
+    monkeypatch.setattr("haso_house.household.mail.email.message_from_bytes", refuse)
+
+    assert judge(message().as_bytes(), CONFIG, NOW) is MailVerdict.NOT_AUTHENTICATED
+    stranger = message(VOUCHED, sender="mallory@attacker.example").as_bytes()
+    assert judge(stranger, CONFIG, NOW) is MailVerdict.SENDER_NOT_LISTED
 
 
 def test_html_only_mail_keeps_its_text_and_an_attachment_is_never_looked_at() -> None:

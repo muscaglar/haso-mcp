@@ -68,7 +68,13 @@ from haso_house.domain import (
     outcome_of,
     strictest,
 )
-from haso_house.policy.rules import apply_clamp, clamp_for, policy_hash, tier_for_count
+from haso_house.policy.rules import (
+    apply_clamp,
+    clamp_for,
+    group_leaves,
+    policy_hash,
+    tier_for_count,
+)
 from haso_house.ports import (
     Clock,
     LogEvent,
@@ -252,14 +258,17 @@ class PolicyEngine:
     def _case(
         self, proposal: ProposedAction, snapshot: HouseSnapshot, proof: ConfirmationProof | None
     ) -> _Case:
-        """Gather the inputs. Each DISTINCT target is read from the snapshot where it has it."""
+        """Gather the inputs. Each DISTINCT target is read from the snapshot where it has it.
+
+        A group stands for its members; one that cannot be read leaves nothing to act on.
+        """
         if not proposal.claims.well_formed:
             # Read as "tainted, no wake word, nothing said", whatever the claim's own flags say.
             proposal = replace(proposal, claims=TurnClaims.untrusted())
         work = proposal.work
         if isinstance(work, EntityAction):
-            by_id = {e.entity_id: snapshot.entity(e.entity_id) or e for e in work.entities}
-            entities = tuple(by_id[entity_id] for entity_id in sorted(by_id))
+            named = (snapshot.entity(e.entity_id) or e for e in work.entities)
+            entities = group_leaves(snapshot, named) or ()
         else:  # a routine's one target is its script, which the engine looks up itself
             routine = self._document.routine(work.routine)
             script = None if routine is None else snapshot.by_ref(routine.script)
