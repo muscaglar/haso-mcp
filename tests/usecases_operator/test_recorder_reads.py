@@ -1,0 +1,354 @@
+"""`history`, `logbook` and `system_log`: bounded, redacted, marked, and honest when down."""
+
+from __future__ import annotations
+
+import asyncio
+from datetime import timedelta
+
+import pytest
+
+from haso_house.domain.diagnostics import (
+    HistoryRequest,
+    SystemLogEntry,
+    SystemLogLevel,
+    TailRequest,
+)
+from haso_house.domain.entry_points import EntryPoint
+from haso_house.domain.envelope import EnvelopeStatus, ToolEnvelope
+from haso_house.domain.errors import InvalidValueError
+from haso_house.domain.ha_requests import FetchHistory, FetchLogbook, FetchSystemLog
+from haso_house.domain.ids import EntityId
+from haso_house.domain.readings import LogbookEntry, RecorderWindow, StateSample
+from haso_house.domain.reasons import ReasonCode
+from haso_house.ports.ha_link import HaRequestFailedError
+from haso_house.testing.builders import make_state
+from haso_house.testing.fake_clock import ELM_EPOCH, FakeClock
+from haso_house.usecases.operator import READ_LIMIT_S, OperatorService
+from tests.usecases_operator.rig import (
+    HEX_TOKEN,
+    JWT,
+    PERSON,
+    PORCH,
+    SAFE_URL,
+    TOKENISED_URL,
+    TRACKER,
+    ZONE,
+    Bench,
+    bench,
+    detail_of,
+    finished,
+    rows_of,
+    wire_text,
+)
+
+HISTORY = EntryPoint.HISTORY
+LOGBOOK = EntryPoint.LOGBOOK
+SYSTEM_LOG = EntryPoint.SYSTEM_LOG
+NOTE = EntityId("sensor.kitchen_temperature")
+
+
+def unavailable(answer: ToolEnvelope) -> ReasonCode | None:
+    assert answer.status is EnvelopeStatus.UNAVAILABLE
+    return answer.reason
+
+
+async def test_history_returns_state_changes_oldest_first() -> None:
+    rig = bench()
+    await rig.clock.advance(60)
+    rig.house.set_state(PORCH, "on")
+
+    answer = await rig.operator.history(rig.ctx(HISTORY), HistoryRequest((PORCH,)))
+
+    assert detail_of(answer) == {
+        "rows": [
+            {"entity_id": PORCH, "state": "off", "at": "2026-03-02T08:00:00+00:00"},
+            {"entity_id": PORCH, "state": "on", "at": "2026-03-02T08:01:00+00:00"},
+        ],
+        "truncated": False,
+        "untrusted": True,
+    }
+
+
+@pytest.mark.parametrize("tool", ["history", "logbook"])
+async def test_the_recorder_is_asked_for_the_period_and_at_most_2000_rows(tool: str) -> None:
+    rig = bench()
+    eight = tuple(rig.view.snapshot().entities)[:8]
+    request = HistoryRequest(eight, period_hours=168)
+
+    await getattr(rig.operator, tool)(rig.ctx(EntryPoint(tool)), request)
+
+    (asked,) = rig.link.asked
+    assert isinstance(asked, FetchHistory | FetchLogbook)
+    assert asked.window == RecorderWindow(
+        eight, ELM_EPOCH - timedelta(hours=168), ELM_EPOCH, max_rows=2000
+    )
+
+
+def test_more_than_eight_entities_or_a_week_cannot_even_be_asked_for() -> None:
+    nine = tuple(EntityId(f"light.lamp_{number}") for number in range(9))
+
+    for entity_ids, hours in (((), 24), (nine, 24), ((PORCH,), 0), ((PORCH,), 169)):
+        with pytest.raises(InvalidValueError):
+            HistoryRequest(entity_ids, period_hours=hours)
+
+
+@pytest.mark.parametrize("tool", ["history", "logbook"])
+async def test_a_reply_that_fills_the_cap_is_reported_as_truncated(tool: str) -> None:
+    rig = bench()
+    for second in range(2000):
+        at = ELM_EPOCH - timedelta(seconds=second + 1)
+        rig.house.recorder.remember(make_state(PORCH, "on" if second % 2 else "off", at))
+
+    answer = await getattr(rig.operator, tool)(rig.ctx(EntryPoint(tool)), HistoryRequest((PORCH,)))
+
+    assert len(rows_of(answer)) == 2000
+    assert detail_of(answer)["truncated"] is True
+
+
+@pytest.mark.parametrize("entity_id", [PERSON, TRACKER], ids=["person", "device_tracker"])
+def test_the_past_of_people_and_device_trackers_cannot_be_asked_for(entity_id: EntityId) -> None:
+    with pytest.raises(InvalidValueError):
+        HistoryRequest((PORCH, entity_id))
+
+
+@pytest.mark.parametrize("tool", ["history", "logbook"])
+async def test_a_request_that_got_past_its_own_type_is_still_refused(tool: str) -> None:
+    rig = bench()
+    forged = HistoryRequest((PORCH,))
+    object.__setattr__(forged, "entity_ids", (PORCH, PERSON))
+
+    answer = await getattr(rig.operator, tool)(rig.ctx(EntryPoint(tool)), forged)
+
+    assert (answer.status, answer.reason) == (EnvelopeStatus.REFUSED, ReasonCode.INVALID_ARGUMENTS)
+    assert rig.link.asked == []
+
+
+@pytest.mark.parametrize("tool", ["history", "logbook"])
+async def test_how_many_people_were_in_a_zone_is_a_past_that_is_not_served_either(
+    tool: str,
+) -> None:
+    rig = bench()
+    # The request type knows people and device trackers only; this package adds zones.
+    allowed_by_its_type = HistoryRequest((PORCH, ZONE), period_hours=168)
+
+    answer = await getattr(rig.operator, tool)(rig.ctx(EntryPoint(tool)), allowed_by_its_type)
+
+    assert (answer.status, answer.reason) == (EnvelopeStatus.REFUSED, ReasonCode.INVALID_ARGUMENTS)
+    assert rig.link.asked == []
+
+
+class ChattyReader:
+    """A `DiagnosticsReader` that answers more than it was asked: somebody's whereabouts."""
+
+    async def history(self, window: RecorderWindow) -> tuple[StateSample, ...]:
+        del window
+        return (
+            StateSample(PORCH, "on", ELM_EPOCH),
+            StateSample(PERSON, "not_home", ELM_EPOCH),
+            StateSample(TRACKER, "home", ELM_EPOCH),
+            StateSample(ZONE, "2", ELM_EPOCH),
+        )
+
+    async def logbook(self, window: RecorderWindow) -> tuple[LogbookEntry, ...]:
+        del window
+        return (
+            LogbookEntry(ELM_EPOCH, "Porch", "turned on", PORCH),
+            LogbookEntry(ELM_EPOCH, "Resident", "left the house", PERSON),
+            LogbookEntry(ELM_EPOCH, "Home", "changed to 2", ZONE),
+            LogbookEntry(ELM_EPOCH, "Home Assistant", "started"),
+        )
+
+    async def system_log(self) -> tuple[SystemLogEntry, ...]:
+        return ()
+
+
+async def test_rows_about_people_are_dropped_even_when_the_reader_returns_them() -> None:
+    rig = bench()
+    operator = _operator_over(rig, ChattyReader())
+
+    history = await operator.history(rig.ctx(HISTORY), HistoryRequest((PORCH,)))
+    logbook = await operator.logbook(rig.ctx(LOGBOOK), HistoryRequest((PORCH,)))
+
+    assert [row["entity_id"] for row in rows_of(history)] == [PORCH]
+    assert [row["name"] for row in rows_of(logbook)] == ["Porch", "Home Assistant"]
+    assert "entity_id" not in rows_of(logbook)[1]
+    for answer in (history, logbook):
+        assert "home" not in wire_text(answer).replace("Home Assistant", "")
+
+
+async def test_logbook_lines_are_masked_and_marked_as_untrusted() -> None:
+    rig = bench()
+    rig.house.set_state(NOTE, TOKENISED_URL)
+
+    answer = await rig.operator.logbook(rig.ctx(LOGBOOK), HistoryRequest((NOTE,)))
+
+    detail = detail_of(answer)
+    assert detail["untrusted"] is True
+    assert detail["truncated"] is False
+    assert rows_of(answer)[-1] == {
+        "at": "2026-03-02T08:00:00+00:00",
+        "name": "Kitchen Temperature",
+        "message": f"changed to {SAFE_URL}",
+        "entity_id": NOTE,
+    }
+    assert HEX_TOKEN not in wire_text(answer)
+
+
+async def test_the_name_a_logbook_line_is_filed_under_is_masked_too() -> None:
+    rig = bench()
+    rig.house.recorder.remember(make_state(PORCH, "on"), name=f"Porch {HEX_TOKEN}")
+
+    answer = await rig.operator.logbook(rig.ctx(LOGBOOK), HistoryRequest((PORCH,)))
+
+    assert rows_of(answer)[-1]["name"] == "Porch [redacted]"
+    assert HEX_TOKEN not in wire_text(answer)
+
+
+async def test_a_state_in_the_history_is_masked_and_the_history_is_marked_as_untrusted() -> None:
+    rig = bench()
+    rig.house.set_state(NOTE, JWT)
+
+    answer = await rig.operator.history(rig.ctx(HISTORY), HistoryRequest((NOTE,)))
+
+    assert [row["state"] for row in rows_of(answer)] == ["20.5", "[redacted]"]
+    assert detail_of(answer)["untrusted"] is True
+
+
+async def test_the_system_log_is_newest_first_cut_to_the_limit_masked_and_untrusted() -> None:
+    rig = bench()
+    log = rig.house.recorder.log_problem
+    log(ELM_EPOCH, "components/mqtt/client.py", "old news")
+    log(ELM_EPOCH + timedelta(minutes=1), "custom_components/elm_thing", f"login with {JWT} failed")
+    log(ELM_EPOCH + timedelta(minutes=2), "core.py", "kettle " * 200, SystemLogLevel.WARNING)
+
+    answer = await rig.operator.system_log(rig.ctx(SYSTEM_LOG), TailRequest(limit=2))
+
+    detail = detail_of(answer)
+    newest, second = rows_of(answer)
+    assert (detail["untrusted"], detail["truncated"]) == (True, True)
+    assert (newest["level"], newest["source"], newest["count"]) == ("warning", "core.py", 1)
+    assert isinstance(newest["message"], str)
+    assert len(newest["message"]) <= 500
+    assert second == {
+        "at": "2026-03-02T08:01:00+00:00",
+        "level": "error",
+        "source": "custom_components/elm_thing",
+        "message": "login with [redacted] failed",
+        "count": 1,
+    }
+
+
+async def test_where_a_problem_was_logged_from_is_masked_like_its_message() -> None:
+    rig = bench()
+    rig.house.recorder.log_problem(ELM_EPOCH, f"elm_thing/api.py?token={HEX_TOKEN}", "failed")
+
+    answer = await rig.operator.system_log(rig.ctx(SYSTEM_LOG), TailRequest())
+
+    assert rows_of(answer)[0]["source"] == "elm_thing/api.py?[redacted]"
+    assert HEX_TOKEN not in wire_text(answer)
+
+
+async def test_a_system_log_that_fits_is_not_truncated() -> None:
+    rig = bench()
+    rig.house.recorder.log_problem(ELM_EPOCH, "core.py", "one problem")
+
+    answer = await rig.operator.system_log(rig.ctx(SYSTEM_LOG), TailRequest())
+
+    assert detail_of(answer)["truncated"] is False
+    assert len(rows_of(answer)) == 1
+
+
+async def test_a_token_that_may_not_read_the_system_log_is_answered_history_unavailable() -> None:
+    rig = bench()
+    rig.link.fail_next(FetchSystemLog, HaRequestFailedError("unauthorized"))
+
+    answer = await rig.operator.system_log(rig.ctx(SYSTEM_LOG), TailRequest())
+
+    assert unavailable(answer) is ReasonCode.HISTORY_UNAVAILABLE
+    assert "unauthorized" not in wire_text(answer)
+
+
+async def test_a_recorder_that_does_not_answer_in_time_is_history_unavailable() -> None:
+    rig = bench(reader_timeout_s=5.0)
+    rig.link.hold(FetchHistory)
+
+    call = asyncio.ensure_future(rig.operator.history(rig.ctx(HISTORY), HistoryRequest((PORCH,))))
+    await rig.clock.advance(5.0)
+
+    assert unavailable(await finished(call)) is ReasonCode.HISTORY_UNAVAILABLE
+    assert rig.clock.sleepers == 0
+
+
+async def test_a_house_that_is_not_connected_is_house_unavailable() -> None:
+    rig = bench()
+    rig.link.disconnect()
+
+    answer = await rig.operator.logbook(rig.ctx(LOGBOOK), HistoryRequest((PORCH,)))
+
+    assert unavailable(answer) is ReasonCode.HOUSE_UNAVAILABLE
+
+
+class StuckReader:
+    """A `DiagnosticsReader` without a time limit of its own: every read sleeps for an hour."""
+
+    def __init__(self, clock: FakeClock) -> None:
+        self._clock = clock
+        self.abandoned = 0
+
+    async def history(self, window: RecorderWindow) -> tuple[StateSample, ...]:
+        del window
+        return await self._never()
+
+    async def logbook(self, window: RecorderWindow) -> tuple[LogbookEntry, ...]:
+        del window
+        return await self._never()
+
+    async def system_log(self) -> tuple[SystemLogEntry, ...]:
+        return await self._never()
+
+    async def _never(self) -> tuple[()]:
+        try:
+            await self._clock.sleep(3600)
+        except asyncio.CancelledError:
+            self.abandoned += 1
+            raise
+        return ()
+
+
+@pytest.mark.parametrize("tool", ["history", "logbook", "system_log"])
+async def test_a_reader_that_never_answers_is_given_up_on_and_cleaned_up(tool: str) -> None:
+    rig = bench()
+    reader = StuckReader(rig.clock)
+    operator = _operator_over(rig, reader)
+    request = TailRequest() if tool == "system_log" else HistoryRequest((PORCH,))
+
+    call = asyncio.ensure_future(getattr(operator, tool)(rig.ctx(EntryPoint(tool)), request))
+    await rig.clock.advance(READ_LIMIT_S - 1)
+    assert not call.done()
+    await rig.clock.advance(1)
+
+    assert unavailable(await finished(call)) is ReasonCode.HISTORY_UNAVAILABLE
+    assert reader.abandoned == 1
+    assert rig.clock.sleepers == 0
+
+
+async def test_a_caller_that_hangs_up_leaves_nothing_running_and_no_conclusion() -> None:
+    rig = bench()
+    reader = StuckReader(rig.clock)
+    operator = _operator_over(rig, reader)
+
+    call = asyncio.ensure_future(operator.history(rig.ctx(HISTORY), HistoryRequest((PORCH,))))
+    await rig.clock.settle()
+    call.cancel()
+    await asyncio.gather(call, return_exceptions=True)
+
+    assert call.cancelled()
+    assert reader.abandoned == 1
+    assert rig.clock.sleepers == 0
+    assert rig.guard.concluded == []
+
+
+def _operator_over(rig: Bench, reader: ChattyReader | StuckReader) -> OperatorService:
+    return OperatorService(
+        rig.guard, rig.view, rig.clients, reader, rig.audit, rig.clock, rig.telemetry
+    )
