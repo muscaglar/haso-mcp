@@ -1,0 +1,358 @@
+"""The clients.yaml parser: what it accepts, what it refuses, and what a refusal may say."""
+
+from __future__ import annotations
+
+import dataclasses
+from collections.abc import Sequence
+from datetime import UTC, date, datetime, timedelta
+from typing import Any
+
+import pytest
+
+from haso_house.domain.client_keys import ClientEntry
+from haso_house.domain.clients import ClientLimits
+from haso_house.keys import parse_clients
+from haso_house.testing.builders import (
+    client_entry,
+    clients_document,
+    operator_client,
+    voice_client,
+)
+from haso_house.testing.elm_cottage import elm_clients
+from tests.keys.clients_file import (
+    ALL_HASHES,
+    BUTTON,
+    FIRST_HASH,
+    FIRST_KEY,
+    SECOND_HASH,
+    THIRD_HASH,
+    clients,
+    elm_raw,
+    voice,
+)
+from tests.keys.refusals import refusal_of
+
+LIGHT = {"domain": "light", "platform": "hue", "unique_id": "elm-hallway-ceiling"}
+
+
+def test_the_elm_cottage_file_parses_into_exactly_the_elm_cottage_double() -> None:
+    assert parse_clients(elm_raw()) == elm_clients()
+
+
+def test_a_minimal_entry_gets_the_safe_defaults_of_the_domain() -> None:
+    raw = clients({"id": "laptop", "kind": "operator", "scopes": ["operator:read"]}, serial=9)
+
+    document = parse_clients(raw)
+
+    assert document == clients_document(client_entry(operator_client("laptop")), serial=9)
+    assert document.entries[0].keys == ()
+
+
+def test_absent_scopes_mean_no_scopes_at_all() -> None:
+    document = parse_clients(clients({"id": "kitchen-node", "kind": "voice"}))
+
+    assert document.entries[0].client.scopes == frozenset()
+
+
+def test_clients_keep_the_order_of_the_file() -> None:
+    document = parse_clients(clients(voice("b-node"), voice("a-node"), voice("c-node")))
+
+    assert [entry.client.client_id for entry in document.entries] == ["b-node", "a-node", "c-node"]
+
+
+def test_a_document_without_clients_is_valid_and_lets_nobody_in() -> None:
+    assert parse_clients({"serial": 4}) == clients_document(serial=4)
+
+
+def test_two_keys_are_a_rotation_overlap() -> None:
+    document = parse_clients(clients(voice("kitchen-node", FIRST_HASH, SECOND_HASH)))
+
+    assert [key.sha256 for key in document.entries[0].keys] == [FIRST_HASH, SECOND_HASH]
+
+
+# ------------------------------------------------------------------------------ key expiry
+
+
+def test_an_expiry_is_read_from_text_and_from_a_yaml_timestamp_alike() -> None:
+    new_year = datetime(2027, 1, 1, tzinfo=UTC)
+    expected = client_entry(voice_client(), FIRST_KEY, not_after=new_year).keys
+
+    for written in ("2027-01-01T00:00:00Z", "2027-01-01T01:00:00+01:00", new_year):
+        raw = clients(voice(keys=[{"sha256": FIRST_HASH, "not_after": written}]))
+        stored = parse_clients(raw).entries[0].keys
+
+        assert stored == expected
+        assert stored[0].not_after is not None
+        assert stored[0].not_after.utcoffset() == timedelta(0)
+
+
+@pytest.mark.parametrize(
+    "written",
+    ["2027-01-01T00:00:00", "2027-01-01", datetime(2027, 1, 1), "next spring", ""],  # noqa: DTZ001
+)
+def test_an_expiry_that_does_not_say_which_instant_it_means_is_refused(written: object) -> None:
+    said = refusal_of(clients(voice(keys=[{"sha256": FIRST_HASH, "not_after": written}])))
+
+    assert "clients[0].keys[0].not_after (client 'kitchen-node')" in said
+
+
+@pytest.mark.parametrize(
+    "written",
+    [None, 2027, 1_798_761_600, 1_798_761_600.0, True, "2027", "1798761600", date(2027, 1, 1)],
+    ids=["blank", "year", "seconds", "float", "flag", "year-text", "seconds-text", "bare-date"],
+)
+def test_an_expiry_is_never_guessed_at(written: object) -> None:
+    # A `not_after:` left blank must not come to mean "never expires" (it would quietly widen a
+    # key's lifetime), and a number must not be read as seconds since 1970.
+    said = refusal_of(clients(voice(keys=[{"sha256": FIRST_HASH, "not_after": written}])))
+
+    assert "clients[0].keys[0].not_after (client 'kitchen-node')" in said
+    assert "must be a timestamp with a UTC offset" in said
+    assert "2027" not in said
+    assert "1798761600" not in said
+
+
+def test_only_a_key_without_any_not_after_never_expires() -> None:
+    document = parse_clients(clients(voice("kitchen-node", FIRST_HASH)))
+
+    assert document.entries[0].keys[0].not_after is None
+
+
+# ------------------------------------------------------------------------------ rate limits
+
+
+def test_every_limit_of_the_domain_can_be_set_and_the_others_keep_their_defaults() -> None:
+    for spec in dataclasses.fields(ClientLimits):
+        document = parse_clients(clients(voice(limits={spec.name: 7})))
+
+        assert document.entries[0].client.limits == dataclasses.replace(
+            ClientLimits(), **{spec.name: 7}
+        )
+
+
+def test_the_limit_names_of_the_file_are_the_documented_ones() -> None:
+    # Limits are read straight into the domain's dataclass, so renaming a field there would
+    # rename a key of clients.yaml, which is a public contract (docs/CONTRACTS.md section 7).
+    documented = {
+        "act_per_minute": 1,
+        "read_per_minute": 2,
+        "self_per_minute": 3,
+        "operator_per_minute": 4,
+        "hooks_per_minute": 5,
+        "challenge_mints_per_10_min": 6,
+    }
+
+    document = parse_clients(clients(voice(limits=documented)))
+
+    assert document.entries[0].client.limits == ClientLimits(1, 2, 3, 4, 5, 6)
+    assert set(documented) == {spec.name for spec in dataclasses.fields(ClientLimits)}
+
+
+@pytest.mark.parametrize("limit", [-1, "many", None, [3]])
+def test_a_limit_that_is_not_a_count_is_refused(limit: object) -> None:
+    said = refusal_of(clients(voice(limits={"act_per_minute": limit})))
+
+    assert "clients[0]" in said
+    assert "(client 'kitchen-node')" in said
+
+
+# ------------------------------------------------------------------------------ refusals
+
+TWO_CLIENTS_ONE_HASH = clients(voice("kitchen-node", FIRST_HASH), voice("lounge-node", FIRST_HASH))
+TWO_CLIENTS_ONE_PIN = clients(
+    voice("kitchen-node", FIRST_HASH, witness=BUTTON),
+    voice("lounge-node", SECOND_HASH, witness=BUTTON),
+)
+
+REFUSED: dict[str, tuple[dict[str, Any], tuple[str, ...]]] = {
+    "more than two keys": (
+        clients(voice("kitchen-node", FIRST_HASH, SECOND_HASH, THIRD_HASH)),
+        ("clients[0].keys (client 'kitchen-node')",),
+    ),
+    "an unknown kind": (
+        clients(voice("kitchen-node", FIRST_HASH, kind="butler")),
+        ("clients[0].kind (client 'kitchen-node')",),
+    ),
+    "an unknown scope": (
+        clients(voice("kitchen-node", FIRST_HASH, scopes=["house:act", "house:fly"])),
+        ("clients[0].scopes[1] (client 'kitchen-node')",),
+    ),
+    "a scope the kind may not hold": (
+        clients(voice("kitchen-node", FIRST_HASH, scopes=["house:act", "operator:read"])),
+        ("clients[0] (client 'kitchen-node')", "operator:read"),
+    ),
+    "an operator with a voice scope": (
+        clients({"id": "laptop", "kind": "operator", "scopes": ["house:act"]}),
+        ("clients[0] (client 'laptop')", "house:act"),
+    ),
+    "a hash in upper case": (
+        clients(voice("kitchen-node", FIRST_HASH.upper())),
+        ("clients[0].keys[0].sha256 (client 'kitchen-node')",),
+    ),
+    "a hash that is too short": (
+        clients(voice("kitchen-node", FIRST_HASH, SECOND_HASH[:63])),
+        ("clients[0].keys[1].sha256 (client 'kitchen-node')",),
+    ),
+    "a hash that is not hex": (
+        clients(voice("kitchen-node", "g" + FIRST_HASH[1:])),
+        ("clients[0].keys[0].sha256 (client 'kitchen-node')",),
+    ),
+    "a key where its hash belongs": (
+        clients(voice("kitchen-node", FIRST_KEY)),
+        ("clients[0].keys[0].sha256 (client 'kitchen-node')",),
+    ),
+    "a key without a hash": (
+        clients(voice("kitchen-node", keys=[{"not_after": "2027-01-01T00:00:00Z"}])),
+        ("clients[0].keys[0].sha256 (client 'kitchen-node')",),
+    ),
+    "a witness without domain": (
+        clients(
+            voice("kitchen-node", FIRST_HASH, witness={"platform": "esphome", "unique_id": "b"})
+        ),
+        ("clients[0].witness.domain (client 'kitchen-node')",),
+    ),
+    "an anchor without domain": (
+        clients(voice("kitchen-node", FIRST_HASH, anchor={"platform": "demo", "unique_id": "s"})),
+        ("clients[0].anchor.domain (client 'kitchen-node')",),
+    ),
+    "a shared entity without domain": (
+        clients(
+            voice(
+                "kitchen-node",
+                FIRST_HASH,
+                key_alone={"areas": ["kitchen"], "shared": [LIGHT, {"platform": "hue"}]},
+            )
+        ),
+        ("clients[0].key_alone.shared[1].domain (client 'kitchen-node')",),
+    ),
+    "a reference with a blank part": (
+        clients(voice("kitchen-node", FIRST_HASH, witness=BUTTON | {"unique_id": "  "})),
+        ("clients[0].witness.unique_id (client 'kitchen-node')",),
+    ),
+    "a witness that is not a binary_sensor": (
+        clients(voice("kitchen-node", FIRST_HASH, witness=LIGHT)),
+        ("clients[0] (client 'kitchen-node')", "witness pin"),
+    ),
+    "one hash under two clients": (
+        TWO_CLIENTS_ONE_HASH,
+        (
+            "clients[1].keys[0].sha256 (client 'lounge-node')",
+            "clients[0].keys[0].sha256 (client 'kitchen-node')",
+        ),
+    ),
+    "one hash twice under one client": (
+        clients(voice("kitchen-node", FIRST_HASH, FIRST_HASH)),
+        ("clients[0].keys[1].sha256 (client 'kitchen-node')", "clients[0].keys[0].sha256"),
+    ),
+    "a duplicated client id": (
+        clients(voice("kitchen-node", FIRST_HASH), voice("kitchen-node", SECOND_HASH)),
+        ("clients[1].id (client 'kitchen-node')", "clients[0].id (client 'kitchen-node')"),
+    ),
+    "one witness pin under two clients": (
+        TWO_CLIENTS_ONE_PIN,
+        ("clients[1].witness (client 'lounge-node')", "clients[0].witness (client 'kitchen-node')"),
+    ),
+    "an unknown key in a client": (
+        clients(voice("kitchen-node", FIRST_HASH, colour="green")),
+        ("clients[0].colour (client 'kitchen-node')",),
+    ),
+    "an unknown key in a stored key": (
+        clients(voice("kitchen-node", keys=[{"sha256": FIRST_HASH, "note": "old"}])),
+        ("clients[0].keys[0].note (client 'kitchen-node')",),
+    ),
+    "an unknown key in a reference": (
+        clients(voice("kitchen-node", FIRST_HASH, witness=BUTTON | {"entity_id": "x"})),
+        ("clients[0].witness.entity_id (client 'kitchen-node')",),
+    ),
+    "an unknown key in the key-alone scope": (
+        clients(voice("kitchen-node", FIRST_HASH, key_alone={"labels": ["anything"]})),
+        ("clients[0].key_alone.labels (client 'kitchen-node')",),
+    ),
+    "an unknown key in the witness scope": (
+        clients(voice("kitchen-node", FIRST_HASH, witness_scope={"shared": [LIGHT]})),
+        ("clients[0].witness_scope.shared (client 'kitchen-node')",),
+    ),
+    "an unknown limit": (
+        clients(voice("kitchen-node", FIRST_HASH, limits={"act_per_second": 5})),
+        ("clients[0].limits.act_per_second (client 'kitchen-node')",),
+    ),
+    "a suspension that is not a boolean": (
+        clients(voice("kitchen-node", FIRST_HASH, suspended="no")),
+        ("clients[0].suspended (client 'kitchen-node')",),
+    ),
+    "a client that is not a mapping": (
+        clients(voice("kitchen-node", FIRST_HASH), ["lounge-node"]),  # type: ignore[arg-type]
+        ("clients[1]",),
+    ),
+}
+
+
+@pytest.mark.parametrize("case", REFUSED)
+def test_a_bad_file_is_refused_naming_the_path_and_the_client_and_never_a_hash(case: str) -> None:
+    raw, expected = REFUSED[case]
+
+    said = refusal_of(raw)
+
+    for fragment in expected:
+        assert fragment in said
+    for secret in (*ALL_HASHES, FIRST_HASH.upper(), SECOND_HASH[:63], FIRST_KEY):
+        assert secret not in said
+
+
+@pytest.mark.parametrize("platform", ["mqtt", "template", "group"])
+def test_a_witness_that_software_can_drive_is_refused(platform: str) -> None:
+    said = refusal_of(
+        clients(voice("kitchen-node", FIRST_HASH, witness=BUTTON | {"platform": platform}))
+    )
+
+    assert "clients[0] (client 'kitchen-node')" in said
+    assert "witness pin" in said
+
+
+def test_an_unknown_key_at_the_top_is_refused() -> None:
+    assert "colour:" in refusal_of({"serial": 1, "clients": [], "colour": "green"})
+
+
+@pytest.mark.parametrize("serial", [None, "3", 3.0, True, -1])
+def test_the_serial_is_a_whole_number(serial: object) -> None:
+    raw: dict[str, object] = {"clients": []}
+    if serial is not None:
+        raw["serial"] = serial
+
+    assert "serial:" in refusal_of(raw)
+
+
+@pytest.mark.parametrize("raw", [None, [], "serial: 3", 3])
+def test_a_file_that_is_not_a_mapping_is_refused(raw: object) -> None:
+    assert "the document: must be a mapping" in refusal_of(raw)
+
+
+@pytest.mark.parametrize("client_id", [None, 7, "", "kitchen node", "k" * 65, "tab\tbed"])
+def test_a_client_id_is_a_short_token_and_a_bad_one_is_not_repeated(client_id: object) -> None:
+    entry = voice("kitchen-node", FIRST_HASH)
+    if client_id is None:
+        del entry["id"]
+    else:
+        entry["id"] = client_id
+
+    said = refusal_of(clients(entry))
+
+    assert "clients[0].id:" in said
+    assert "(client" not in said
+    assert client_id in (None, 7, "") or str(client_id) not in said
+
+
+def test_the_domains_own_refusal_of_a_document_is_translated_too(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The parser finds repeats first, because it can say where they are. Should that check ever
+    # be lost, the domain's refusal must still arrive as the port's error, not as a crash.
+    def finds_nothing(raw: object, entries: Sequence[ClientEntry]) -> None:
+        del raw, entries
+
+    monkeypatch.setattr("haso_house.keys._refuse_repeats", finds_nothing)
+
+    said = refusal_of(TWO_CLIENTS_ONE_HASH)
+
+    assert said.startswith("clients: ")
+    assert FIRST_HASH not in said

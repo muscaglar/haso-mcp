@@ -1,0 +1,360 @@
+"""A load that fails, hangs or is cancelled: the document in force stays, and it is said once."""
+
+from __future__ import annotations
+
+import asyncio
+from pathlib import Path
+
+import pytest
+
+from haso_house.domain.client_keys import ClientsDocument, KeyStatus
+from haso_house.keys import FAILURE_REPEAT_S, SOURCE_TIMEOUT_S, KeyRegistry, YamlKeySource
+from haso_house.ports.stores import KeySourceError
+from haso_house.ports.telemetry_events import LogEvent, LogLevel
+from haso_house.testing.elm_cottage import KITCHEN_NODE_KEY, elm_clients, kitchen_node
+from haso_house.testing.fake_clock import FakeClock
+from haso_house.testing.memory_stores import InMemoryKeySource
+from haso_house.testing.recording_telemetry import RecordingTelemetry
+from tests.keys.clients_file import (
+    FIRST_HASH,
+    FIRST_KEY,
+    SECOND_HASH,
+    SECOND_KEY,
+    clients,
+    voice,
+    write,
+)
+from tests.keys.scripted_source import ScriptedSource, outcome_of, without_the_kitchen
+from tests.keys.stuck_path import stuck_path
+
+
+async def test_when_the_source_fails_the_previous_document_stays_in_force(
+    clock: FakeClock, telemetry: RecordingTelemetry
+) -> None:
+    source = InMemoryKeySource(elm_clients())
+    registry = KeyRegistry(source, clock, telemetry)
+    await registry.reload()
+
+    source.replace(without_the_kitchen())
+    source.failing = True
+    with pytest.raises(KeySourceError):
+        await registry.reload()
+
+    assert registry.serial == 3
+    assert registry.authenticate(KITCHEN_NODE_KEY).principal == kitchen_node()
+    failed = telemetry.events_named(LogEvent.KEYS_LOAD_FAILED)
+    assert [event.fields for event in failed] == [{"error_type": "KeySourceError"}]
+    assert failed[0].level is LogLevel.ERROR
+    assert len(telemetry.events_named(LogEvent.KEYS_LOADED)) == 1
+
+
+async def test_when_the_file_turns_invalid_the_previous_document_stays_in_force(
+    tmp_path: Path, clock: FakeClock, telemetry: RecordingTelemetry
+) -> None:
+    path = write(tmp_path / "clients.yaml", clients(voice("kitchen-node", FIRST_HASH), serial=1))
+    registry = KeyRegistry(YamlKeySource(path), clock, telemetry)
+    await registry.reload()
+
+    write(path, clients(voice("kitchen-node", FIRST_HASH, SECOND_HASH, FIRST_HASH), serial=2))
+
+    assert await registry.reload_if_changed() is False
+    assert registry.serial == 1
+    assert registry.authenticate(FIRST_KEY).status is KeyStatus.VALID
+    assert registry.authenticate(SECOND_KEY).status is KeyStatus.UNKNOWN
+    failed = telemetry.events_named(LogEvent.KEYS_LOAD_FAILED)
+    assert [event.fields for event in failed] == [{"error_type": "KeySourceError"}]
+    assert failed[0].level is LogLevel.ERROR
+
+
+async def test_a_date_that_cannot_exist_fails_the_load_and_the_poll_carries_on(
+    tmp_path: Path, clock: FakeClock, telemetry: RecordingTelemetry
+) -> None:
+    # YAML needs no quotes around a timestamp, and its library answers an impossible one with a
+    # bare ValueError. The poll runs in a task of the container's: an error that got out of it
+    # would end either the server or, unnoticed, revocation itself.
+    path = write(tmp_path / "clients.yaml", clients(voice("kitchen-node", FIRST_HASH), serial=1))
+    registry = KeyRegistry(YamlKeySource(path), clock, telemetry)
+    await registry.reload()
+
+    path.write_text(
+        f"serial: 2\nclients:\n  - id: kitchen-node\n    kind: voice\n    keys:\n"
+        f"      - sha256: {SECOND_HASH}\n        not_after: 2027-02-30T00:00:00Z\n"
+    )
+
+    assert await registry.reload_if_changed() is False
+    assert registry.serial == 1
+    assert registry.authenticate(FIRST_KEY).status is KeyStatus.VALID
+    assert registry.authenticate(SECOND_KEY).status is KeyStatus.UNKNOWN
+    failed = telemetry.events_named(LogEvent.KEYS_LOAD_FAILED)
+    assert [event.fields for event in failed] == [{"error_type": "KeySourceError"}]
+    assert failed[0].level is LogLevel.ERROR
+    with pytest.raises(KeySourceError, match="cannot build"):
+        await registry.reload()
+
+
+@pytest.mark.parametrize("raised", [ValueError, TimeoutError, RecursionError])
+@pytest.mark.parametrize("failing", ["fingerprint", "load"])
+async def test_whatever_a_source_raises_is_a_failed_load_and_its_words_go_nowhere(
+    failing: str, raised: type[Exception], clock: FakeClock, telemetry: RecordingTelemetry
+) -> None:
+    # A source that breaks its port must not be able to end the revocation poll, and what it
+    # put into its error (a parser quoting the file, say) must not travel on.
+    class Foreign(ScriptedSource):
+        async def fingerprint(self) -> str:
+            if failing == "fingerprint" and self.loads:
+                raise raised(f"invalid literal: {FIRST_HASH}")
+            return await super().fingerprint()
+
+    source = Foreign(elm_clients())
+    registry = KeyRegistry(source, clock, telemetry)
+    await registry.reload()
+    source.edit(without_the_kitchen())
+    source.load_failures += [raised(f"invalid literal: {FIRST_HASH}")] * 2
+
+    assert await registry.reload_if_changed() is False
+    with pytest.raises(KeySourceError) as refusal:
+        await registry.reload()
+
+    assert registry.serial == 3
+    assert registry.authenticate(KITCHEN_NODE_KEY).status is KeyStatus.VALID
+    failed = telemetry.events_named(LogEvent.KEYS_LOAD_FAILED)
+    assert [event.fields for event in failed] == [{"error_type": raised.__name__}] * 2
+    assert raised.__name__ in str(refusal.value)
+    assert FIRST_HASH not in f"{refusal.value} {refusal.value!r}"
+    assert refusal.value.__cause__ is None
+    assert refusal.value.__context__ is None
+
+
+async def test_a_failed_first_load_raises_and_leaves_nobody_known(
+    clock: FakeClock, telemetry: RecordingTelemetry
+) -> None:
+    source = InMemoryKeySource(elm_clients())
+    source.failing = True
+    registry = KeyRegistry(source, clock, telemetry)
+
+    with pytest.raises(KeySourceError, match="was not loaded"):
+        await registry.reload()
+
+    assert registry.serial == 0
+    assert registry.authenticate(KITCHEN_NODE_KEY).status is KeyStatus.UNKNOWN
+
+
+async def test_the_poll_never_raises_a_key_source_error(
+    clock: FakeClock, telemetry: RecordingTelemetry
+) -> None:
+    source = InMemoryKeySource(elm_clients())
+    source.failing = True
+    registry = KeyRegistry(source, clock, telemetry)
+
+    assert await registry.reload_if_changed() is False
+    assert len(telemetry.events_named(LogEvent.KEYS_LOAD_FAILED)) == 1
+
+
+async def test_a_load_that_failed_is_tried_again_so_a_revocation_is_never_lost(
+    clock: FakeClock, telemetry: RecordingTelemetry
+) -> None:
+    # The fingerprint of the edit was seen, then the read failed. Were that fingerprint
+    # remembered, the next poll would see "no change" and the deleted client would keep its key.
+    source = ScriptedSource(elm_clients())
+    registry = KeyRegistry(source, clock, telemetry)
+    await registry.reload()
+
+    source.edit(without_the_kitchen())
+    source.load_failures.append(KeySourceError("a passing read error"))
+
+    assert await registry.reload_if_changed() is False
+    assert registry.authenticate(KITCHEN_NODE_KEY).status is KeyStatus.VALID
+    assert await registry.reload_if_changed() is True
+    assert registry.authenticate(KITCHEN_NODE_KEY).status is KeyStatus.UNKNOWN
+
+
+async def test_the_poll_logs_one_failure_once_but_a_new_failure_and_a_forced_reload_again(
+    clock: FakeClock, telemetry: RecordingTelemetry
+) -> None:
+    source = ScriptedSource(elm_clients())
+    registry = KeyRegistry(source, clock, telemetry)
+    failures = lambda: len(telemetry.events_named(LogEvent.KEYS_LOAD_FAILED))  # noqa: E731
+
+    source.load_failures += [KeySourceError("broken")] * 3
+    for _ in range(3):
+        assert await registry.reload_if_changed() is False
+    assert failures() == 1  # every poll tried; one line in the log
+
+    source.edit(elm_clients())
+    source.load_failures.append(KeySourceError("broken in another way"))
+    await registry.reload_if_changed()
+    assert failures() == 2  # another edit, another line
+
+    source.load_failures.append(KeySourceError("still broken"))
+    with pytest.raises(KeySourceError):
+        await registry.reload()
+    assert failures() == 3  # somebody asked: always answered
+
+    assert await registry.reload_if_changed() is True
+    source.edit(elm_clients())
+    source.load_failures.append(KeySourceError("broken"))
+    await registry.reload_if_changed()
+    assert failures() == 4  # a success in between forgets the old failure
+
+
+async def test_a_failure_that_lasts_is_said_again_once_an_hour_and_not_never(
+    clock: FakeClock, telemetry: RecordingTelemetry
+) -> None:
+    # One line that scrolled out of the journal would leave nothing to say that the file on disk
+    # is being ignored, revocations included.
+    source = ScriptedSource(elm_clients())
+    registry = KeyRegistry(source, clock, telemetry)
+    failures = lambda: len(telemetry.events_named(LogEvent.KEYS_LOAD_FAILED))  # noqa: E731
+    source.load_failures += [KeySourceError("broken")] * 4
+
+    await registry.reload_if_changed()
+    await clock.advance(FAILURE_REPEAT_S - 5)
+    await registry.reload_if_changed()
+    assert failures() == 1
+
+    await clock.advance(5)
+    await registry.reload_if_changed()
+    assert failures() == 2
+
+    await clock.advance(5)
+    await registry.reload_if_changed()
+    assert failures() == 2
+
+
+async def test_an_edit_that_lands_while_the_file_is_being_read_is_seen_at_the_next_poll(
+    clock: FakeClock, telemetry: RecordingTelemetry
+) -> None:
+    # The fingerprint is taken BEFORE the read. Taken after it, it would be the fingerprint of
+    # the edit, the old content would be in force, and every later poll would say "unchanged":
+    # the deleted client would keep its key until somebody touched the file again.
+    class EditedWhileRead(ScriptedSource):
+        async def load(self) -> ClientsDocument:
+            seen = await super().load()
+            if self.loads == 1:
+                self.edit(without_the_kitchen())  # the owner saves while the read is under way
+            return seen
+
+    registry = KeyRegistry(EditedWhileRead(elm_clients()), clock, telemetry)
+
+    assert await registry.reload_if_changed() is True
+    assert registry.authenticate(KITCHEN_NODE_KEY).status is KeyStatus.VALID
+    assert await registry.reload_if_changed() is True
+    assert registry.authenticate(KITCHEN_NODE_KEY).status is KeyStatus.UNKNOWN
+    assert await registry.reload_if_changed() is False
+
+
+# ------------------------------------------------------------------------------ waits and ownership
+
+
+async def test_a_source_that_does_not_answer_is_given_up_on_and_counts_as_a_failure(
+    clock: FakeClock, telemetry: RecordingTelemetry
+) -> None:
+    source = ScriptedSource(elm_clients())
+    registry = KeyRegistry(source, clock, telemetry)
+    await registry.reload()
+    source.edit(without_the_kitchen())
+    source.hang = True
+
+    poll = asyncio.create_task(registry.reload_if_changed())
+    await clock.advance(SOURCE_TIMEOUT_S - 0.001)
+    assert not poll.done()
+    await clock.advance(0.001)
+
+    assert await outcome_of(poll) is False
+    assert source.cancelled == 1
+    assert clock.sleepers == 0
+    assert registry.serial == 3
+    failed = telemetry.events_named(LogEvent.KEYS_LOAD_FAILED)
+    assert [event.fields for event in failed] == [{"error_type": "TimeoutError"}]
+
+
+async def test_polls_of_a_file_system_that_stopped_answering_park_one_thread_between_them(
+    tmp_path: Path, clock: FakeClock, telemetry: RecordingTelemetry
+) -> None:
+    path = stuck_path(write(tmp_path / "clients.yaml", clients(voice("kitchen-node", FIRST_HASH))))
+    registry = KeyRegistry(YamlKeySource(path), clock, telemetry)
+    await registry.reload()
+    asked_before = path.stats
+    path.entered.clear()
+    path.answering.clear()
+
+    for _ in range(4):
+        poll = asyncio.create_task(registry.reload_if_changed())
+        assert await asyncio.to_thread(path.entered.wait, 10)
+        await clock.advance(SOURCE_TIMEOUT_S)
+        assert await outcome_of(poll) is False
+
+    assert path.stats == asked_before + 1
+    assert registry.authenticate(FIRST_KEY).status is KeyStatus.VALID
+    failed = telemetry.events_named(LogEvent.KEYS_LOAD_FAILED)
+    assert [event.fields for event in failed] == [{"error_type": "TimeoutError"}]
+
+    path.answering.set()
+    write(path, clients(voice("kitchen-node", SECOND_HASH), serial=2))
+    assert await registry.reload_if_changed() is True
+    assert registry.authenticate(FIRST_KEY).status is KeyStatus.UNKNOWN
+
+
+async def test_a_forced_reload_of_a_silent_source_raises_the_ports_error(
+    clock: FakeClock, telemetry: RecordingTelemetry
+) -> None:
+    source = ScriptedSource(elm_clients())
+    source.hang = True
+    registry = KeyRegistry(source, clock, telemetry)
+
+    reload = asyncio.create_task(registry.reload())
+    await clock.advance(SOURCE_TIMEOUT_S)
+
+    with pytest.raises(KeySourceError):
+        await outcome_of(reload)
+
+
+async def test_a_cancelled_reload_cleans_up_and_leaves_the_registry_usable(
+    clock: FakeClock, telemetry: RecordingTelemetry
+) -> None:
+    source = ScriptedSource(elm_clients())
+    registry = KeyRegistry(source, clock, telemetry)
+    await registry.reload()
+    source.hang = True
+
+    reload = asyncio.create_task(registry.reload())
+    await clock.settle()
+    reload.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await reload
+
+    assert source.cancelled == 1
+    assert clock.sleepers == 0
+    assert telemetry.events_named(LogEvent.KEYS_LOAD_FAILED) == []
+    source.hang = False
+    source.edit(without_the_kitchen())
+    assert await registry.reload_if_changed() is True
+
+
+async def test_loads_are_serialised_so_a_slow_old_read_cannot_overwrite_a_newer_document(
+    clock: FakeClock, telemetry: RecordingTelemetry
+) -> None:
+    gate = asyncio.Event()
+    old, new = elm_clients(), without_the_kitchen(serial=4)
+
+    class SlowFirstRead(ScriptedSource):
+        async def load(self) -> ClientsDocument:
+            self.loads += 1
+            document = self.document  # what the file held when THIS read began
+            if self.loads == 1:
+                await gate.wait()
+            return document
+
+    source = SlowFirstRead(old)
+    registry = KeyRegistry(source, clock, telemetry)
+
+    slow = asyncio.create_task(registry.reload())
+    await clock.settle()
+    source.edit(new)
+    fast = asyncio.create_task(registry.reload())
+    await clock.settle()
+    gate.set()
+    await asyncio.gather(slow, fast)
+
+    assert registry.serial == 4
+    assert registry.authenticate(KITCHEN_NODE_KEY).status is KeyStatus.UNKNOWN
