@@ -1,10 +1,7 @@
 """The plain HTTP routes beside the two MCP mounts: liveness, metrics and the announce hook.
 
-`/healthz` and `/metrics` hold no logic. `POST /hooks/announce` is how a Home Assistant automation
-asks a node to say something (docs/CONTRACTS.md section 6). The MCP SDK authenticates its own
-endpoint only, so the hook checks the bearer key ITSELF, builds the `CallContext` from that key and
-maps the use case's `ToolEnvelope` onto the documented HTTP statuses. The pre-authentication gate
-wraps every route and is the one place that logs and audits the 401s and 403s answered here.
+The SDK authenticates its own endpoint only, so `POST /hooks/announce` (docs/CONTRACTS.md
+section 6) checks the bearer key itself; the gate logs and audits the 401s and 403s answered here.
 """
 
 from __future__ import annotations
@@ -21,7 +18,6 @@ from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
 from haso_house.domain import (
-    ENTRY_POINTS,
     REASON_STATUS,
     AnnouncementDraft,
     CallContext,
@@ -34,7 +30,7 @@ from haso_house.domain import (
     RequestId,
     ToolEnvelope,
     TurnClaims,
-    serves,
+    door_refusal,
 )
 from haso_house.ports import (
     AnnounceUseCase,
@@ -52,7 +48,7 @@ PROMETHEUS_CONTENT_TYPE = "text/plain; version=0.0.4; charset=utf-8"
 """The text exposition format every Prometheus scraper reads."""
 
 BODY_READ_TIMEOUT_S = 10.0
-"""How long the hook waits for a request body. A body that stalls is an unusable request."""
+"""Seconds the hook waits for a request body. A body that stalls is an unusable request."""
 
 MAX_TARGET_LENGTH = 128
 """No client id comes near this, so a longer `target` is refused without being looked up."""
@@ -83,9 +79,7 @@ HTTP_STATUS_OF: Mapping[ReasonCode, int] = MappingProxyType(
 )
 """The HTTP status the announce hook answers each reason code with (`ok` is 202).
 
-Complete, so a lookup can never fail: the seven codes of docs/CONTRACTS.md section 6, 503 for any
-other `unavailable` code, and 500 for a code the hook's contract does not allow, because that is
-a slip of the server and must not be presented as the caller's mistake.
+Complete: 503 for any other `unavailable` code, 500 for a code the hook's contract does not allow.
 """
 
 
@@ -101,20 +95,12 @@ def build_routes(
 ) -> list[Route]:
     """Build the three plain routes for the ASGI composition to mount beside the MCP servers.
 
-    Args:
-        announce: The use case behind `POST /hooks/announce`.
-        clients: Who the clients are; the hook authenticates its bearer key here.
-        guard: Admission and accounting for a hook call that never reaches the use case.
-        metrics_page: Renders the Prometheus text page. The composition root supplies it, so
-            this module imports no metrics library.
-        clock: Time, and the bound on reading a request body.
-        ids: Where request ids come from.
-        telemetry: Logs and spans of the hook.
+    `metrics_page` renders the Prometheus text page, so this module imports no metrics library.
     """
     hook = AnnounceHook(announce, clients, guard, clock, ids, telemetry)
 
     async def healthz(_request: Request) -> Response:
-        # Liveness ONLY: no dependency is asked, so it answers while Home Assistant is down, and it
+        # Liveness only: no dependency is asked, so it answers while Home Assistant is down, and it
         # tells an unauthenticated caller nothing but that the process runs.
         return JSONResponse({"status": "ok"})
 
@@ -132,9 +118,8 @@ def build_routes(
 class AnnounceHook:
     """`POST /hooks/announce`: authenticate, build the call context, answer with an envelope.
 
-    The caller is whoever the bearer key belongs to, never anything the body says. The key is
-    checked before a byte of the body is read, and neither the key nor the announcement text is
-    ever handed to telemetry. The fields are the collaborators `build_routes` documents.
+    The caller is whoever the bearer key belongs to, checked before a byte of the body is read;
+    neither the key nor the announcement text reaches telemetry.
     """
 
     announce: AnnounceUseCase
@@ -145,7 +130,7 @@ class AnnounceHook:
     telemetry: Telemetry
 
     async def handle(self, request: Request) -> Response:
-        """Answer one hook call with the HTTP status and the envelope CONTRACTS.md documents."""
+        """Answer one hook call with its documented HTTP status and envelope."""
         key = bearer_key(request.headers.get("authorization"))
         client = self.clients.authenticate(key).principal if key is not None else None
         if client is None:
@@ -176,14 +161,13 @@ class AnnounceHook:
                     LogEvent.HOOK_ANNOUNCE, status=envelope.status, reason=envelope.reason
                 )
         except ClientDisconnect:
-            # The caller hung up before its body was in, or the gate cut a body over its cap
-            # short (the gate then answers 413 itself). An ABANDONED call is not accounted for:
-            # no rate-limit token, no audit record, no `hook.announce` line. The failed span is
-            # its one trace, and nobody is left to read this answer.
+            # The caller hung up, or the gate cut a body over its cap short (and answers 413
+            # itself). An abandoned call is not accounted for: no rate-limit token, no audit
+            # record, no `hook.announce` line; the failed span is its one trace.
             return Response(status_code=_BAD_REQUEST)
         except Exception as error:
-            # A bug in the use case. Starlette answers 500; this line is how an operator who
-            # runs without tracing gets to know. The class name only, never the message.
+            # A bug in the use case. Starlette answers 500; this line tells an operator who runs
+            # without tracing. The class name only, never the message.
             self.telemetry.event(LogEvent.TOOL_CALL_CRASHED, error_type=type(error).__name__)
             raise
         return _response(envelope)
@@ -211,8 +195,7 @@ class AnnounceHook:
 def bearer_key(header: str | None) -> str | None:
     """Return the key of an `Authorization: Bearer <key>` header, or None when there is none.
 
-    Read exactly as the SDK's bearer backend and the gate read it (the scheme in any case, the
-    rest untouched), so that the three can never disagree about which key a request carried.
+    Read exactly as the SDK's bearer backend reads it: the scheme in any case, the rest untouched.
     """
     if header is None or not header.lower().startswith(_BEARER):
         return None
@@ -222,25 +205,16 @@ def bearer_key(header: str | None) -> str | None:
 def mount_refusal(client: Client) -> ReasonCode | None:
     """Why the hook turns an authenticated client away with 403, or None to let it in.
 
-    A suspended client, and a key that is not an automation's with `hooks:announce`. The call
-    guard repeats the check; this one keeps a voice or operator key from getting as far as having
-    its body read. It reads the frozen entry-point catalogue, so the two cannot disagree.
+    The call guard repeats the check; this one runs before the body of a wrong key is read.
     """
-    spec = ENTRY_POINTS[EntryPoint.HOOK_ANNOUNCE]
-    if client.suspended:
-        return ReasonCode.CLIENT_SUSPENDED
-    if not serves(spec.mount, client.kind) or not client.has_scope(spec.scope):
-        return ReasonCode.SCOPE_MISSING
-    return None
+    return door_refusal(client, EntryPoint.HOOK_ANNOUNCE)
 
 
 def parse_announcement(body: bytes | None) -> AnnouncementDraft | None:
-    """Turn the hook's JSON body into a draft, or None when it is unusable.
+    """Turn the hook's JSON body into a draft, or None when it is unusable in any way.
 
-    Unusable: no body, malformed JSON, not an object, an unknown or missing field, a wrong type,
-    text that is not Unicode text, a `target` longer than any client id, or a value
-    `AnnouncementDraft` refuses (text over 300 characters, `ttl_s` outside (0, 3600]). There is
-    one answer for all of them and it never repeats what was sent.
+    Unusable covers malformed JSON, an unknown or missing field, a wrong type and any value
+    `AnnouncementDraft` refuses.
     """
     fields = _json_object(body)
     if fields is None or not fields.keys() <= _BODY_FIELDS:
@@ -267,9 +241,8 @@ def _draft_of(fields: Mapping[str, object]) -> AnnouncementDraft:
         raise ValueError("target and text are strings")
     if not 0 < len(target) <= MAX_TARGET_LENGTH:
         raise ValueError("target is a client id")
-    # `json` lets a lone surrogate through (`"\ud800"`). Such text cannot be encoded, so once
-    # queued it would fail every read of the node's outbox until it expired: refused here, as
-    # the ValueError that encoding it raises.
+    # `json` lets a lone surrogate through (`"\ud800"`). Once queued it would fail every read of
+    # the node's outbox until it expired, so it is refused here: encoding it raises ValueError.
     f"{target}{text}".encode()
     draft = AnnouncementDraft(ClientId(target), text)
     if "priority" in fields:

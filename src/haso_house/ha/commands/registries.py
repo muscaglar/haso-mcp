@@ -1,20 +1,7 @@
 """The registries, merged into `HouseRegistries` the way Home Assistant itself inherits.
 
-Five kinds of reply feed one `Entity`, because no single one carries everything:
-
-    entity registry list      entity id, platform, unique id, area, labels, device, disabled
-    device registry list      the area and labels an entity inherits from its device
-    area registry list        the rooms
-    state dump                supported features, and the friendly name as a fallback
-    extended registry entries aliases and device class, which the plain list leaves out
-
-Where Home Assistant's data can be missing, the merge leaves the field empty rather than
-guessing: an entity without a state has no supported features and, unless the registry knows one,
-no device class, and the NEVER list treats "no device class" as the dangerous case.
-
-Labels are the exception, because for them "empty" is the dangerous guess: a label is how the
-owner says "never touch this" or "always ask for the button". Labels that cannot be read, or a
-device that cannot be found, fail the whole merge, and the house stays unsynced.
+A missing field stays empty rather than guessed, except labels and devices: those fail the whole
+merge, because an empty label set would drop the owner's "never touch this".
 """
 
 from __future__ import annotations
@@ -63,8 +50,6 @@ class _Sources:
 
 def enabled_entity_ids(entity_list: JsonValue) -> tuple[str, ...]:
     """Return the ids of the entities that are not disabled, in registry order.
-
-    These are the ones whose extended entries are worth asking for.
 
     Raises:
         HaDecodeError: Not a list of registry entries.

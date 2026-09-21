@@ -79,31 +79,6 @@ class ScriptedAnnounce:
         return self.answer
 
 
-class TimedCallGuard(RecordingCallGuard):
-    """The frozen recording guard, which drops `started`, plus a memory of it.
-
-    Attributes:
-        started: The `started` reading of every `conclude`, in order.
-    """
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.started: list[float] = []
-
-    async def conclude(
-        self,
-        ctx: CallContext,
-        envelope: ToolEnvelope,
-        started: float,
-        *,
-        tainted: bool | None = None,
-        text: str | None = None,
-    ) -> ToolEnvelope:
-        """Remember when the call says it began, then record it as the frozen guard does."""
-        self.started.append(started)
-        return await super().conclude(ctx, envelope, started, tainted=tainted, text=text)
-
-
 def behind_a_body_cap(app: ASGIApp, limit: int) -> ASGIApp:
     """Put `app` behind a stand-in for the body cap of the pre-authentication gate.
 
@@ -146,7 +121,7 @@ class HookHarness:
     """The routes on their doubles. `app` is what a request goes to; a test may wrap it."""
 
     announce: ScriptedAnnounce = field(default_factory=ScriptedAnnounce)
-    guard: TimedCallGuard = field(default_factory=TimedCallGuard)
+    guard: RecordingCallGuard = field(default_factory=RecordingCallGuard)
     clock: FakeClock = field(default_factory=FakeClock)
     ids: SequentialIdSource = field(default_factory=lambda: SequentialIdSource("request"))
     telemetry: RecordingTelemetry = field(default_factory=RecordingTelemetry)

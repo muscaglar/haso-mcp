@@ -1,12 +1,8 @@
 """Elm Cottage: the fictional house every test, example and document uses.
 
-Five rooms (hallway, kitchen, lounge, study, bedroom), thirteen ordinary lights (enough to cross
-the 6 and 12 entity limits), and at least one entity for every tier and every NEVER rule. One
-"light" is not a light at all: the intercom's door release, which its integration exposes as one.
-No built-in rule can know that, so policy.yaml pins it by domain, platform and unique id, and it
-sits in an ACTUATABLE domain on purpose: take the pin away and `light.turn_on` would open the
-door, which is exactly what the fail-closed tests need to be able to show. Nothing here resembles
-a real home. `Elm` names the entity ids tests reach for most.
+Five rooms, thirteen ordinary lights (enough to cross the 6 and 12 entity limits) and at least one
+entity for every tier and every NEVER rule. The intercom's door release is a `light` on purpose:
+only the policy pin stops `light.turn_on` opening the door, which the fail-closed tests rely on.
 """
 
 from __future__ import annotations

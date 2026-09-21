@@ -162,10 +162,11 @@ def test_operator_history_takes_one_to_eight_entities_and_up_to_a_week() -> None
 
 
 @pytest.mark.parametrize(
-    "entity_id", ["person.resident", "device_tracker.resident_phone", "zone.home"]
+    "entity_id",
+    ["person.resident", "device_tracker.resident_phone", "zone.home", "alarm_control_panel.house"],
 )
 def test_a_week_of_who_was_home_is_not_served_even_to_an_operator(entity_id: str) -> None:
-    assert {"person", "device_tracker", "zone"} == OCCUPANCY_DOMAINS
+    assert {"person", "device_tracker", "zone", "alarm_control_panel"} == OCCUPANCY_DOMAINS
     with pytest.raises(InvalidValueError):
         HistoryRequest((EntityId("light.kitchen_ceiling"), EntityId(entity_id)))
 

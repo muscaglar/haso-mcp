@@ -38,6 +38,9 @@ from tests.http_gate.harness import (
     refusals,
 )
 
+WAIT_S = 5.0
+"""A real-time bound on waits that need no virtual time: a stuck one fails instead of hanging."""
+
 
 @dataclass
 class RecordingJournal:
@@ -208,7 +211,7 @@ async def test_a_cancelled_request_stays_cancelled_and_leaves_a_finished_span(
         await asyncio.Event().wait()
 
     request = asyncio.ensure_future(drive(gate_over(hangs)))
-    await reached.wait()
+    await asyncio.wait_for(reached.wait(), WAIT_S)
     request.cancel()
 
     with pytest.raises(asyncio.CancelledError):
@@ -344,7 +347,7 @@ async def test_a_401_followed_by_cancellation_is_still_counted_and_journaled(
     for _ in range(5):
         answered.clear()
         request = asyncio.ensure_future(drive(gate))
-        await answered.wait()
+        await asyncio.wait_for(answered.wait(), WAIT_S)
         request.cancel()
         with pytest.raises(asyncio.CancelledError):
             await request

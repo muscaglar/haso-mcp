@@ -1,12 +1,7 @@
 """`encode`: a typed request becomes the frames that ask Home Assistant for it.
 
-The set of requests is closed and so is this table: there is no way to send a command that is not
-written down here. Every command below is one a NON-administrator may use, except the system log.
-Sentences are only ever RECOGNISED, through the debugging command that executes nothing; the
-commands that would process or handle a sentence are deliberately absent.
-
-The one actuating frame is checked again on its way out, independently of the `ServiceCall` that
-already checked itself, so that a call forged past its own type still cannot leave the process.
+The table of requests is closed, sentences are only ever RECOGNISED (the commands that process one
+are deliberately absent), and the one actuating frame is checked again on its way out.
 """
 
 from __future__ import annotations
@@ -59,11 +54,9 @@ type _Encoder = Callable[[Any], tuple[JsonObject, ...]]
 
 
 class HaEncodeError(HouseError):
-    """The codec refused to write a frame for a request.
+    """The codec refused to write a frame for a request; nothing was sent.
 
-    For an actuating request this is a security refusal: the frame would not have been the call
-    policy approved (a service outside the frozen table, a target that is not an explicit entity
-    id, service data that Home Assistant would read as a wider target). Nothing was sent.
+    For an actuating request this is a security refusal: the frame was not the call policy approved.
     """
 
 
@@ -71,8 +64,7 @@ def encode(request: HaRequest[Any]) -> tuple[JsonObject, ...]:
     """Return the frames that ask for `request`, in the order their results are decoded.
 
     Raises:
-        HaEncodeError: An unknown request type, or an actuating request that is not exactly a
-            frozen-table service on explicit entity ids with the data that table allows.
+        HaEncodeError: An unknown request type, or an actuating request outside the frozen table.
     """
     encoder = _ENCODERS.get(type(request))
     if encoder is None:
@@ -83,8 +75,7 @@ def encode(request: HaRequest[Any]) -> tuple[JsonObject, ...]:
 def follow_up(request: HaRequest[Any], results: Sequence[JsonValue]) -> tuple[JsonObject, ...]:
     """Return the frames that can only be written once the first results are in.
 
-    Only the registries have any: the extended entries are asked for by entity id, and the ids
-    come from the entity list. `decode` takes the first results and these results together.
+    Only the registries have any: extended entries are asked for by the ids in the entity list.
 
     Raises:
         HaDecodeError: The entity list the ids are read from has the wrong shape.

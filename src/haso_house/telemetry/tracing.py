@@ -1,10 +1,7 @@
 """The OpenTelemetry tracer, with optional OTLP export that can never hold up the work it traces.
 
-Without an endpoint spans are real (they nest and carry the bound context) and go nowhere. With
-one, OpenTelemetry's batch processor sends them from its bounded queue on its own thread, each
-export bounded in time, so no call of the `Telemetry` port waits on the network; the exporter is
-wrapped so that a collector that is down costs spans, never a request. The OTLP exporter is the
-optional `otlp` extra and is imported only when an endpoint is set.
+Spans leave the process on the batch processor's own thread, so no caller waits on the network.
+The OTLP exporter is the optional `otlp` extra, imported only when an endpoint is set.
 """
 
 from __future__ import annotations
@@ -22,8 +19,7 @@ from opentelemetry.sdk.trace.export import BatchSpanProcessor, SpanExporter, Spa
 from haso_house.domain import HasoError
 
 type ExportFailureHook = Callable[[str, bool], None]
-"""Told, on the exporting thread, the class name of what made an export fail and whether the
-export before it failed too: a listener can log an outage once and still count every batch."""
+"""Called on the exporting thread: the error's class name, whether the previous export failed."""
 
 EXPORT_REJECTED = "ExportRejected"
 """The `error_type` reported when an exporter answers FAILURE without raising anything."""
@@ -48,8 +44,7 @@ class OtlpExtraMissingError(HasoError):
 class FailOpenSpanExporter(SpanExporter):
     """Wraps a span exporter so that a failure is reported to the hook, and never raised.
 
-    Shutting down is guarded too: it runs while the interpreter exits, where an escaping error
-    would be printed with its message, past the log pipeline.
+    Shutdown too: at interpreter exit an escaping error would be printed past the log pipeline.
     """
 
     def __init__(self, inner: SpanExporter, on_failure: ExportFailureHook) -> None:
@@ -114,16 +109,9 @@ def build_tracer(
     otlp_endpoint: str | None,
     on_export_failure: ExportFailureHook | None = None,
 ) -> trace.Tracer:
-    """Build the tracer the facade opens spans with.
+    """Build the tracer the facade opens spans with; without an endpoint spans stay in the process.
 
-    Its provider also becomes the process's OpenTelemetry provider when none is registered yet,
-    which lets the MCP SDK's own `tools/call <tool>` span join our traces (docs/TELEMETRY.md
-    section 4).
-
-    Args:
-        service_name: The `service.name` every span is attributed to.
-        otlp_endpoint: Where to send spans, or None to keep them in the process.
-        on_export_failure: Told of each export failure: `ExportFailures.span_export_failed`.
+    Registers its provider process-wide when none is set, so the MCP SDK's spans join our traces.
 
     Raises:
         OtlpExtraMissingError: An endpoint is set and the `otlp` extra is not installed.

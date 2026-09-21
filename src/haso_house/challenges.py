@@ -1,13 +1,7 @@
 """The challenge book: pending confirmations, their deadlines, and the only source of a proof.
 
-Use cases see `ChallengeBook` as a `ChallengeLedger`; the witness watcher sees the same object
-as an `EvidenceInbox` and can do nothing but offer. Four promises make a confirmation worth
-something: the book is an ALLOW-list (an id it does not hold is refused, whatever the client
-presents); its own clock decides expiry, and no step of the wall clock can stretch a deadline;
-a challenge is single use; and the book is the only source of a proof (`consume` takes none and
-hands back the evidence the book itself accepted).
-
-It is in-process state on one event loop, so each synchronous method is atomic.
+`ChallengeBook` is the `ChallengeLedger` of the use cases and the `EvidenceInbox` of the witness
+watcher. It is in-process state on one event loop, so each synchronous method is atomic.
 """
 
 from __future__ import annotations
@@ -60,8 +54,7 @@ from haso_house.ports import (
 class _Pending:
     """One challenge the book holds and what it has learned about it since the mint.
 
-    `changed` is set when evidence is accepted and when the challenge leaves the book (what a
-    long-poll wakes up for); `expiry_logged` the first time the book sees it past its deadline.
+    `changed` wakes a long-poll: it is set when evidence is accepted and when the entry is dropped.
     """
 
     challenge: Challenge
@@ -80,9 +73,8 @@ class _Pending:
 class ChallengeBook:
     """Pending confirmations: at most one per client, each with an absolute deadline.
 
-    Every call first logs, once, what has reached its deadline since the last one. An expired
-    challenge can do nothing any more, but stays until its client retries, mints again or
-    cancels (at most one per client), so that a late retry is told "expired", not "unknown".
+    An expired challenge stays until its client retries, mints again or cancels, so that a late
+    retry is told "expired", not "unknown".
 
     Raises:
         InvalidValueError: `ttl_s` is not positive or exceeds `MAX_CHALLENGE_TTL_S`.
@@ -187,8 +179,7 @@ class ChallengeBook:
     def offer(self, evidence: Evidence) -> bool:
         """Hand in evidence. Returns whether a pending challenge accepted it.
 
-        Every offer gets one verdict, logged and counted here: `accepted`, `outside_window` or
-        `no_pending_challenge`. A later press inside the window replaces an earlier one.
+        A later press inside the window replaces an earlier one.
         """
         self._note_expiries()
         verdict = self._verdict_on(evidence)
@@ -243,8 +234,7 @@ class ChallengeBook:
     def _seconds_left(self, entry: _Pending) -> float:
         """What is left until the deadline, or of `ttl_s` of monotonic time if that is less.
 
-        A host with no real-time clock gets its wall clock stepped. A step forwards ends a
-        challenge early, which fails closed; the monotonic bound stops a step back extending one.
+        The monotonic bound stops a wall clock that is stepped back from extending a challenge.
         """
         by_deadline = (entry.challenge.deadline - self._clock.now()).total_seconds()
         by_age = self._ttl_s - (self._clock.monotonic() - entry.minted_monotonic)

@@ -28,18 +28,13 @@ from haso_house.ports import (
     OutboxStoreError,
 )
 
-# ------------------------------------------------------------------------------------------------
-# In-memory implementations of the storage ports, each able to fail on demand.
-# ------------------------------------------------------------------------------------------------
-
 
 class InMemoryAuditSink:
     """An `AuditSink` that keeps records in a list.
 
     Attributes:
         records: Everything recorded so far, oldest first.
-        failing: While True, `record` raises `AuditWriteError`, to test the fail-closed path,
-            and `tail` raises `AuditReadError`.
+        failing: While True, `record` raises `AuditWriteError` and `tail` raises `AuditReadError`.
     """
 
     def __init__(self) -> None:
@@ -64,12 +59,9 @@ class InMemoryAuditSink:
 
 
 class InMemoryOutboxStore:
-    """An `OutboxStore` that keeps items in a dict. Survives "restarts" within one test.
+    """An `OutboxStore` in a dict. Hand one instance to a second `Outbox` to imitate a restart.
 
-    Hand the same instance to a second `Outbox` to imitate a server restart.
-
-    Attributes:
-        failing: While True, every method raises `OutboxStoreError`.
+    While `failing` is True, every method raises `OutboxStoreError`.
     """
 
     def __init__(self) -> None:
@@ -129,11 +121,6 @@ class InMemoryKeySource:
         self._edits += 1
 
 
-# ------------------------------------------------------------------------------------------------
-# An in-memory `AnnouncementQueue`, for tests of the announce hook and the node's outbox.
-# ------------------------------------------------------------------------------------------------
-
-
 class InMemoryAnnouncementQueue:
     """The test double for `AnnouncementQueue`. Its URIs are PREDICTABLE; never use it for real.
 
@@ -154,7 +141,7 @@ class InMemoryAnnouncementQueue:
         return f"{OUTBOX_URI_PREFIX}test-{client_id}"
 
     async def enqueue(self, draft: AnnouncementDraft, posted_by: ClientId) -> OutboxItem:
-        """Queue one item, stamped tainted, unless the store "fails" or the queue is full."""
+        """Queue one item, stamped tainted; raises `OutboxFullError` when the target is full."""
         self._check()
         if len(self._waiting(draft.target)) >= MAX_OUTBOX_DEPTH:
             raise OutboxFullError("the target's outbox is full")
@@ -201,17 +188,8 @@ class InMemoryAnnouncementQueue:
             raise OutboxStoreError("the in-memory announcement queue was told to fail")
 
 
-# ------------------------------------------------------------------------------------------------
-# A recording `OutboxCue`, for asserting that a queued announcement cued the right outbox.
-# ------------------------------------------------------------------------------------------------
-
-
 class RecordingOutboxCue:
-    """Remembers every cue instead of notifying anyone.
-
-    Attributes:
-        cues: The outbox URIs that were cued, in order.
-    """
+    """An `OutboxCue` that keeps the cued URIs in `cues`, in order, and notifies nobody."""
 
     def __init__(self) -> None:
         self.cues: list[str] = []

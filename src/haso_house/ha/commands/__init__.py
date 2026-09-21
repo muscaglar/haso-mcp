@@ -1,15 +1,7 @@
 """The codec between this project's typed requests and Home Assistant's WebSocket frames.
 
-This package is the ONLY production code that contains Home Assistant command strings; a meta-test
-enforces it. Everything in it is a pure function over JSON-shaped values: nothing here touches a
-socket, a clock or telemetry, so every frame the server can emit is visible, and testable, in one
-place.
-
-    frames       the authentication exchange, the envelope of a command, events
-    requests     `encode`: a typed request becomes frames (and refuses what policy never approved)
-    replies      `decode`: results become domain values (recognition, recorder, system log)
-    registries   the registries, merged the way Home Assistant inherits areas and labels
-    json_fields  checked readers over third-party JSON (fields, times, states) and their error
+The ONLY production code with Home Assistant command strings (a meta-test enforces it), and all of
+it pure functions over JSON-shaped values: no socket, no clock, no telemetry.
 """
 
 from haso_house.ha.commands.frames import (

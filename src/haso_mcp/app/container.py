@@ -1,24 +1,7 @@
 """The composition root: the only module that knows every concrete class.
 
-`Container` builds the object graph once, from validated settings or from the doubles a test
-injects through `Overrides`, and owns everything that runs in the background. Three things here
-are the security design and not mere plumbing:
-
-- ONE `ApprovalSeal`. Its only minter goes to the policy engine and the seal to the executor,
-  so nothing but a policy decision can make the executor act. `claim_minter` is called here
-  and nowhere else in production.
-- ONE `NeverRules` and ONE `AuditedTargets`, shared by the policy engine and `VoiceHa`, so the
-  two independent checks can never read different lists.
-- ONE `KeyRegistry` behind the gate, both mount verifiers and every use case. It is reloaded
-  every `clients_reload_s` and on SIGHUP, which is what makes revoking a key take seconds. A
-  background service that ends on its own, this watcher above all, ends `run` with an error:
-  the process restarts rather than serve without revocation.
-
-The lifecycle lives in the ASGI lifespan, so whatever serves `Container.app` gets a working
-house. Start-up: clients and outbox are loaded and put on record, then the background services
-start in dependency order. Shutdown: the executor drains the runs it shielded from their
-callers WHILE the link, the mirror and the audit sink still run, and only then are the services
-cancelled, newest first. `run` serves the app (`haso_mcp.asgi.serve`) on the loopback address.
+Security rests on sharing one `ApprovalSeal` (its only minter goes to the policy engine), one
+`NeverRules` and `AuditedTargets`, and one `KeyRegistry` between everything that checks them.
 """
 
 from __future__ import annotations
@@ -40,7 +23,7 @@ from starlette.types import ASGIApp
 from haso_house import ha, usecases
 from haso_house.audit import JsonlAuditLog
 from haso_house.challenges import ChallengeBook
-from haso_house.clock import SystemClock
+from haso_house.clock import RandomIdSource, SystemClock
 from haso_house.domain import (
     CONTRACT_VERSION,
     ApprovalSeal,
@@ -53,9 +36,8 @@ from haso_house.domain import (
     PolicyDocument,
 )
 from haso_house.executor import Executor
-from haso_house.fast_path import FastPathPlanner, Recogniser
+from haso_house.fast_path import FastPathPlanner
 from haso_house.house_model import HouseModel
-from haso_house.identifiers import RandomIdSource
 from haso_house.keys import KeyRegistry, YamlKeySource
 from haso_house.outbox import JsonlOutboxStore, Outbox
 from haso_house.policy import PolicyDocumentError, PolicyDocumentParser, PolicyEngine
@@ -63,6 +45,7 @@ from haso_house.ports import (
     AuditSink,
     Clock,
     ConfigSource,
+    ExplainUseCase,
     HaLink,
     IdSource,
     KeySource,
@@ -71,6 +54,7 @@ from haso_house.ports import (
     MetricName,
     OutboxStore,
     OutboxStoreError,
+    PolicyExplainer,
     Telemetry,
     record_within,
     wait_at_most,
@@ -112,8 +96,7 @@ class Overrides:
     """Doubles for the outside world; None means the production implementation.
 
     With `ha_link`, `audit`, `outbox_store`, `key_source` and `policy` all given, the container
-    touches no file and no network, which is how the tests run against the in-memory house.
-    `serve` replaces `haso_mcp.asgi.serve`, so that `run` can be exercised without a socket.
+    touches no file and no network; `serve` lets `run` be exercised without a socket.
     """
 
     ha_link: HaLink | None = None
@@ -138,12 +121,11 @@ class Container:
 
         Raises:
             NonLoopbackBindError: `bind_host` is not a literal loopback address.
-            ConfigError: policy.yaml, the Home Assistant credential, `data_dir`, an owner-written
-                text or the tracing set-up cannot be used.
+            ConfigError: policy.yaml, the credential, `data_dir`, an owner text or tracing fails.
         """
         refuse_public_listener(settings.bind_host)
         self._settings = settings
-        # Logging FIRST: the SDK configures the root logger itself when a server object is
+        # Logging first: the SDK configures the root logger itself when a server object is
         # built before anybody else did, and its handler would print unredacted records.
         telemetry, metrics_page = _telemetry_of(settings, overrides)
         self._telemetry = telemetry
@@ -166,7 +148,11 @@ class Container:
             serve, host=settings.bind_host, port=settings.bind_port, on_exit=self._cue.close
         )
         self._hangup = asyncio.Event()
-        self._background = BackgroundServices()
+        self._background = BackgroundServices(
+            lambda task, error_type: telemetry.event(
+                LogEvent.SERVER_SERVICE_CRASHED, task=task, error_type=error_type
+            )
+        )
         self._start_failure: Exception | None = None
 
         link, services = overrides.ha_link, list[_Service]()
@@ -178,7 +164,7 @@ class Container:
     def _wire(
         self, link: HaLink, services: list[_Service], metrics_page: Callable[[], bytes]
     ) -> ASGIApp:
-        """Wire the core, the use cases and the two mounts, as the module docstring asks."""
+        """Wire the core, the use cases and the two mounts."""
         clock, ids, telemetry = self._clock, self._ids, self._telemetry
         audit, registry, outbox = self._audit, self._registry, self._outbox
         settings, policy = self._settings, self._policy
@@ -197,10 +183,13 @@ class Container:
         watcher = WitnessWatcher(
             feed, [EntityEdgeWitness(feed, telemetry)], book, registry, model, telemetry
         )
+        # What `cli` borrows to evaluate. They read and describe; the executor stays private.
+        self.policy, self.clients, self.house = policy, registry, model
+        self.explainer: PolicyExplainer = engine
+        self.mirror: tuple[_Service, ...] = (*services, ("house-model", model.run))
         # In dependency order; shutdown cancels them newest first.
         self._to_run: list[_Service] = [
-            *services,
-            ("house-model", model.run),
+            *self.mirror,
             ("witness-watcher", watcher.run),
             ("clients-watcher", self._watch_clients),
         ]
@@ -209,41 +198,40 @@ class Container:
         limiter = TokenBucketLimiter(clock, telemetry)
         taint = SessionTaint(clock, telemetry)
         guard = usecases.Admission(limiter, audit, clock, telemetry)
-        planner = FastPathPlanner(Recogniser(voice_ha), telemetry)
+        planner = FastPathPlanner(voice_ha, telemetry)
         deps = usecases.ActuationDeps(
             guard, taint, registry, model, engine, executor, book, limiter, audit, clock, ids,
             telemetry,
         )  # fmt: skip
         announcements = usecases.AnnouncementService(
-            guard, registry, outbox, self._cue, taint, audit, clock, telemetry
+            guard, registry, engine, outbox, self._cue, taint, audit, clock, telemetry
         )
         reads = usecases.ReadService(
             guard, model, resolver, engine, voice_ha, clock, telemetry,
             persona=_owner_text("persona_file", settings.persona_file),
             quirks=_owner_text("quirks_file", settings.quirks_file),
         )  # fmt: skip
-        hello = usecases.HelloService(guard, engine, outbox, clock, telemetry)
         voice = VoiceServices(
             control=usecases.ControlService(deps, resolver, routines=policy.routines),
             fast_path=usecases.FastPathService(deps, planner),
             reads=reads,
-            node=usecases.NodeService(hello, announcements),
+            node=announcements,
             guard=guard,
             clients=registry,
         )
-        explain = usecases.ExplainService(
+        self.explain: ExplainUseCase = usecases.ExplainService(
             guard, model, registry, resolver, planner, engine, ids, telemetry, clock
         )
         operator = OperatorServices(
             usecases.OperatorService(
                 guard, model, registry, ha.OperatorHa(link), audit, clock, telemetry
             ),
-            explain,
+            self.explain,
             guard,
             registry,
         )
 
-        # The adapter. The gate asks the SAME registry as the verifiers behind it.
+        # The adapter. The gate asks the same registry as the verifiers behind it.
         gate_settings = GateSettings(settings.allowed_hosts, settings.max_body_bytes)
         routes = build_routes(
             announce=announcements, clients=registry, guard=guard, metrics_page=metrics_page,
@@ -287,7 +275,7 @@ class Container:
             serving.cancel()
             crashed.cancel()
             await asyncio.gather(serving, crashed, return_exceptions=True)
-        # The app's own account first: of a failed start-up the server knows only THAT it failed.
+        # The app's own account first: of a failed start-up the server knows only that it failed.
         if failure := self._start_failure or self._background.failure:
             raise failure
         serving.result()  # the server ended by itself: with its own error, if it had one
@@ -295,8 +283,7 @@ class Container:
     async def reload_clients(self) -> None:
         """Load the clients document now, changed or not, and put the new serial on record.
 
-        Raises:
-            KeySourceError: It could not be loaded. The previous document stays in force.
+        Raises `KeySourceError` when it cannot be loaded; the previous document stays in force.
         """
         await self._registry.reload()
         await self._clients_loaded()
@@ -348,13 +335,15 @@ class Container:
             policy_serial=self._policy.serial,
             clients_serial=self._registry.serial,
         )
+        if self._settings.ha_token_travels_in_clear:
+            self._telemetry.event(LogEvent.HA_LINK_CLEARTEXT)
         self._telemetry.gauge(MetricName.CONTRACT_VERSION, CONTRACT_VERSION)
 
     async def _shut_down(self) -> None:
         self._telemetry.event(LogEvent.SERVER_STOPPING)
         self._cue.close()
         try:
-            # Drained BEFORE anything stops: a shielded run still needs the link to reach the
+            # Drained before anything stops: a shielded run still needs the link to reach the
             # house and the audit sink to leave its record. Its own time limits bound the wait.
             await self._executor.aclose()
         finally:  # also when an impatient second cancellation cut the drain short
@@ -418,10 +407,9 @@ def _telemetry_of(
 
 
 def _data_file(settings: Settings, name: str) -> Path:
-    """A file of the server's own in `data_dir`, which has to be there and writable NOW.
+    """A file in `data_dir`, which must be writable now or every actuation would fail closed.
 
-    With an audit trail that can never be written every actuation fails closed, for ever, in a
-    process that looks healthy: a missing directory, or the other Unix user's, stops the start.
+    Raises `ConfigError` otherwise.
     """
     if not os.access(settings.data_dir, os.W_OK | os.X_OK):
         told = f"data_dir {settings.data_dir} is missing or cannot be written"
@@ -443,10 +431,7 @@ def _audit_log(settings: Settings, clock: Clock, telemetry: Telemetry) -> JsonlA
 
 
 class _NoRepeatsLoader(yaml.SafeLoader):
-    """The safe YAML loader, but a key written twice is an error, as it is in clients.yaml.
-
-    PyYAML lets the last one win, silently: a second `never:` would drop the owner's first pins.
-    """
+    """The safe YAML loader, but a key written twice is an error: PyYAML lets the last one win."""
 
     def construct_mapping(self, node: yaml.MappingNode, deep: bool = False) -> dict[Any, Any]:
         mapping = super().construct_mapping(node, deep=deep)

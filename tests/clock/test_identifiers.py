@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import re
 
-from haso_house.identifiers import ID_BYTES, RandomIdSource
+from haso_house.clock import ID_BYTES, RandomIdSource
 from haso_house.ports import IdSource
 from haso_house.testing import SequentialIdSource
 

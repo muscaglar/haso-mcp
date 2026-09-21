@@ -88,11 +88,13 @@ def test_history_and_logbook_read_the_documented_shape() -> None:
 
 
 @pytest.mark.parametrize(
-    "occupancy_id", ["person.alex", "device_tracker.alex_phone"], ids=["person", "tracker"]
+    "occupancy_id",
+    ["person.alex", "device_tracker.alex_phone", "alarm_control_panel.house"],
+    ids=["person", "tracker", "alarm"],
 )
 def test_the_history_of_people_and_device_trackers_is_not_served(occupancy_id: str) -> None:
     # A stolen or manipulated operator key must not be a week of who was at home.
-    with pytest.raises(InvalidValueError, match="people and device trackers"):
+    with pytest.raises(InvalidValueError, match="is not served"):
         parse_history({"entity_ids": ["light.kitchen_ceiling", occupancy_id]})
 
 

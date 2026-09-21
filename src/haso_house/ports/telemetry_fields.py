@@ -30,10 +30,6 @@ from haso_house.domain import (
     Tier,
 )
 
-# ------------------------------------------------------------------------------------------------
-# Bounded vocabularies used only by telemetry: every value a metric label or span tag may take.
-# ------------------------------------------------------------------------------------------------
-
 
 class ContextKey(StrEnum):
     """The identifiers bound once per unit of work and inherited by every log line and span."""
@@ -214,15 +210,28 @@ class Exporter(StrEnum):
     METRICS = "metrics"
 
 
-# ------------------------------------------------------------------------------------------------
-# The value type of every log field and span attribute. Mirrors docs/TELEMETRY.md section 3.
-#
-# Declaring the NAMES of fields is not enough: a field called `service` could still be handed an
-# entity id, and one called `reason` a sentence. So every name also declares what it may hold: a
-# closed enum, a number, a flag, or a SHORT token (an exception class name, a rule id). The
-# recording test double enforces it, which is how redaction rule 2 of docs/TELEMETRY.md is checked
-# across every package instead of being a matter of care.
-# ------------------------------------------------------------------------------------------------
+class ErrorEvent(StrEnum):
+    """The error-level log events, as the label of `haso_error_events_total`.
+
+    `LogEvent` cannot be the label type (its module imports the metric catalogue), so the names
+    are repeated here; a test keeps them equal to the catalogue's error-level events.
+    """
+
+    CONFIG_INVALID = "config.invalid"
+    SERVER_SERVICE_CRASHED = "server.service.crashed"
+    TOOL_CALL_CRASHED = "tool.call.crashed"
+    HA_LINK_AUTH_REJECTED = "ha.link.auth_rejected"
+    HA_VOICE_BLOCKED = "ha.voice.blocked"
+    HOUSE_SYNC_FAILED = "house.sync.failed"
+    EXECUTOR_FORGED_APPROVAL = "executor.forged_approval"
+    WITNESS_SOURCE_FAILED = "witness.source.failed"
+    OUTBOX_STORE_FAILED = "outbox.store.failed"
+    AUDIT_WRITE_FAILED = "audit.write.failed"
+    KEYS_LOAD_FAILED = "keys.load.failed"
+
+
+# Every field NAME also declares what it may hold, so that `service` can never be handed an entity
+# id nor `reason` a sentence. Mirrors docs/TELEMETRY.md section 3; the recording double enforces it.
 
 MAX_TOKEN_LENGTH = 64
 
@@ -232,12 +241,7 @@ class TelemetryContractError(HasoError):
 
 
 class Token:
-    """Marker: a string of at most 64 characters with no white space.
-
-    Long enough for an exception class name, a rule id or a version; too short, and too strict,
-    for a sentence. It cannot tell a rule id from an entity id, which is why entity ids have no
-    field at all.
-    """
+    """Marker: a string of at most 64 characters with no white space (a class name, a rule id)."""
 
 
 class TokenList:
@@ -261,10 +265,10 @@ type FieldType = (
 )
 
 _WHOLE_FIELDS = (
-    "areas", "attempt", "candidates", "clamps", "clients", "clients_serial", "contract",
-    "contract_max", "contract_min", "entities", "entity_count", "executed", "failed", "generation",
-    "items", "kept", "lines", "matched", "never_rules", "policy_serial", "redacted", "rounds",
-    "routines", "rows", "serial",
+    "areas", "attempt", "candidates", "clamps", "clients", "clients_serial", "consecutive",
+    "contract", "contract_max", "contract_min", "entities", "entity_count", "executed", "failed",
+    "generation", "items", "kept", "lines", "matched", "never_rules", "policy_serial", "redacted",
+    "rounds", "routines", "rows", "serial",
 )  # fmt: skip
 _NUMBER_FIELDS = (
     "days_left", "duration_ms", "retry_in_s", "seconds", "timeout_s", "ttl_s", "waited_ms",
@@ -272,7 +276,7 @@ _NUMBER_FIELDS = (
 _FLAG_FIELDS = ("compatible", "confirmed", "replayed", "tainted", "tidied")
 _TOKEN_FIELDS = (
     "clamp_id", "error_code", "error_type", "ha_version", "intent", "key_owner", "mode",
-    "node_name", "node_version", "rule_id", "version",
+    "node_name", "node_version", "rule_id", "task", "version",
 )  # fmt: skip
 _ENUM_FIELDS: Mapping[str, tuple[type[Enum], ...]] = {
     "bucket": (RateBucket,),
@@ -309,9 +313,8 @@ FIELD_TYPES: Mapping[str, tuple[FieldType, ...]] = MappingProxyType(
 )
 """What each field or attribute NAME may hold, wherever it appears. None is always allowed.
 
-One name has one meaning across the catalogue, so a few names list several enums (`status` is an
-envelope status on `tool.call.finished` and a call status on `executor.call`). Complete: a test
-asserts that every name used by an event or a span is declared here.
+A name that several events share lists several enums. Complete: a test asserts that every name
+used by an event or a span is declared here.
 """
 
 
@@ -324,7 +327,7 @@ def fits(value: object, kind: FieldType) -> bool:
 def check_values(what: str, values: Mapping[str, object]) -> None:
     """Raise `TelemetryContractError` when a value does not fit the type its name declares.
 
-    Names the catalogue does not know are the caller's business (`check_event` reports them).
+    Names the catalogue does not know pass: `check_event` reports those.
     """
     for name, value in values.items():
         kinds = FIELD_TYPES.get(name, ())

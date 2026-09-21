@@ -222,7 +222,9 @@ async def test_a_broken_call_is_first_admitted_so_it_costs_a_token_and_then_conc
     ((admitted, charged),) = mounts.guard.admitted
     (concluded,) = mounts.guard.concluded
     assert charged is True
-    assert mounts.guard.started == [90.0], "timed from the moment the call came in"
+    assert [c.started for c in mounts.guard.concluded] == [90.0], (
+        "timed from the moment the call came in"
+    )
     assert admitted.tool is EntryPoint.ACT
     assert concluded.ctx is admitted
     assert concluded.envelope == INVALID

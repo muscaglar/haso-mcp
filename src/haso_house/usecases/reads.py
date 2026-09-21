@@ -1,15 +1,7 @@
 """`find`, `query` and the three context documents: everything a voice client may READ.
 
-Deny by default, filter first. What a caller may read is decided by `PolicyDecider.readable` and
-by nothing else, and that filter runs BEFORE anything is searched, counted or fetched. `find`
-hands the lookup only readable entities, so an unreadable match can neither push a readable one
-out nor show up in `total`. `query` drops what it may not read before it looks at a state or at
-the recorder, and an id the caller NAMED but may not read ends the call exactly as an id that
-does not exist does. A question that names nothing is about the caller's own room, from its key.
-One answer lists at most `MAX_QUERY_ENTITIES` entities and says so when that cut something.
-`state`, `last_changed` and `summary` come from the mirror and never touch the recorder;
-`when_was` and `how_long_on` read history; `min_max_avg` reads statistics. Every call, a
-resource read included, is admitted and concluded through the call guard.
+Deny by default, filter first: `PolicyDecider.readable` alone decides what a caller may read, and
+it runs BEFORE anything is searched, counted or fetched.
 """
 
 from __future__ import annotations
@@ -82,19 +74,6 @@ class ReadService:
         persona: str,
         quirks: str,
     ) -> None:
-        """Compose the service.
-
-        Args:
-            guard: Admits and concludes every call, resource reads included.
-            house: Where the ONE snapshot of a call comes from.
-            lookup: Searches and resolves. It applies no permission; `policy.readable` does.
-            policy: The only judge of what a client may read.
-            recorder: History and statistics. Slow, so every wait for it is bounded here.
-            clock: The end of a recorder window, and the bound on the wait for the recorder.
-            telemetry: Where `reads.answered` goes.
-            persona: The owner-written text of `house://persona`.
-            quirks: The owner-written text of `house://quirks`, served like the persona.
-        """
         self._guard = guard
         self._house = house
         self._lookup = lookup
@@ -106,7 +85,7 @@ class ReadService:
 
     async def find(self, ctx: CallContext, request: FindRequest) -> ToolEnvelope:
         """Search for entities the caller may read. Nothing else is searched or counted."""
-        # Admitted and accounted for as the tool this IS, whatever an adapter wrote into `ctx`.
+        # The tool is fixed HERE: admission and audit must not trust what an adapter wrote.
         ctx = replace(ctx, tool=EntryPoint.FIND)
         started = self._clock.monotonic()
         envelope = self._guard.admit(ctx)
@@ -127,8 +106,8 @@ class ReadService:
         """Return the text of a context resource; the read is concluded whether served or not.
 
         Raises:
-            ResourceRefusedError: Admission refused the read (scope, suspension, rate limit), or
-                the house map was asked for while the mirror is unsynced (`house_not_synced`).
+            ResourceRefusedError: Admission refused the read, or the house map was asked for
+                while the mirror is unsynced (`house_not_synced`).
         """
         ctx = replace(ctx, tool=EntryPoint.RESOURCE_CONTEXT)
         started = self._clock.monotonic()
@@ -244,8 +223,7 @@ class ReadService:
         self._telemetry.event(LogEvent.READS_ANSWERED, kind=kind, entities=entities, source=source)
 
 
-# Everything below is a pure function of a snapshot and a recorder reply: no port, no clock and
-# no permission. The entities handed in have already passed `PolicyDecider.readable`.
+# Pure functions from here on: no port, no clock, no permission. Entities are already readable.
 
 
 def _by_id(entities: Iterable[Entity]) -> tuple[Entity, ...]:
@@ -335,7 +313,7 @@ def _history_rows(
     rows: list[JsonValue] = []
     for entity in entities:
         own = [sample for sample in samples if sample.entity_id == entity.entity_id]
-        held = snapshot.state(entity.entity_id)  # what the mirror holds for it right now
+        held = snapshot.state(entity.entity_id)
         row = _named(entity) | {"state": wanted}
         if query.kind is QueryKind.WHEN_WAS:
             row["at"] = _last_became(wanted, own, window, held)
@@ -350,9 +328,8 @@ def _last_became(
 ) -> str | None:
     """When the entity most recently ENTERED `wanted`; None when it did not in the period.
 
-    A row at the start of the period is the state CARRIED INTO it (the recorder is asked for
-    that row, and stamps it with the start), so it is never an entry. An entity that entered
-    the state before the period and is still in it is answered by the mirror's `last_changed`.
+    A row at the start of the period is the state CARRIED INTO it, never an entry. An entity
+    still in the state from before the period is answered by the mirror's `last_changed`.
     """
     entered = None
     previous = None
@@ -370,10 +347,8 @@ def _seconds_in(
 ) -> int:
     """Whole seconds of the period spent in `wanted`. A truncated reply makes it a lower bound.
 
-    Each row holds until the next one, the last until the end of the period, and the row
-    carried into the period counts from its start. Where a reply has no such row, what came
-    before its first row is unknown and is not counted. With no row at all, the mirror's state
-    and its `last_changed` are the only evidence, and are read as one such row.
+    What came before a reply's first row is not counted. With no row at all, the mirror's state
+    and its `last_changed` are read as one row.
     """
     if not samples and held is not None:
         samples = [StateSample(held.entity_id, held.state, held.last_changed)]

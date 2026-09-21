@@ -1,11 +1,7 @@
 """Load the settings once at start-up, and read the Home Assistant credential.
 
-`load_settings` layers the environment over the settings file and validates the result; every
-failure is a `ConfigError` that names the source at fault. `read_ha_token` fetches the credential
-the way the deployment mode says: from the credential FILE in `standalone`, from the Supervisor's
-environment variable in `supervisor`. The environment always arrives as an argument, so nothing
-here reads the process environment behind a caller's back, and no message ever repeats a
-configured VALUE: a settings file is where a token gets pasted under the wrong key.
+No message here ever repeats a configured value: a settings file is where a token gets pasted
+under the wrong key.
 """
 
 from __future__ import annotations
@@ -35,11 +31,9 @@ _MODE_KEY = "mode"
 
 
 class ConfigError(HasoError):
-    """A configuration source failed validation; the process reports it in one line and exits.
+    """A configuration source failed validation.
 
-    Attributes:
-        source: The source at fault, as the `config.invalid` log event names it.
-        error_type: The class name of the underlying failure. Never a message.
+    `source` is the one at fault; `error_type` is a class name, never a message.
     """
 
     def __init__(
@@ -61,16 +55,8 @@ class _Problem:
 def load_settings(path: Path | None, environ: Mapping[str, str]) -> Settings:
     """Return the validated settings: the file at `path`, overridden by `HASO_MCP_*` variables.
 
-    Args:
-        path: The YAML settings file, or None to configure from the environment alone.
-        environ: The environment to read; the caller passes `os.environ`. An empty variable
-            counts as unset.
-
-    Raises:
-        ConfigError: The file cannot be read or is not a YAML mapping, or a value is refused. A
-            refused value is blamed on the environment when a variable supplied it (or when there
-            is no file), otherwise on the settings file; what a MODE lacks is blamed on whichever
-            of the two chose the mode. The message names the key, never a value.
+    `path` None configures from `environ` alone; an empty variable counts as unset. Raises
+    `ConfigError`, which names the source that supplied the refused key and never a value.
     """
     from_file = _read_settings_file(path)
     from_environment = _environment_overrides(environ)
@@ -94,11 +80,7 @@ def load_settings(path: Path | None, environ: Mapping[str, str]) -> Settings:
 def read_ha_token(settings: Settings, environ: Mapping[str, str]) -> str:
     """Return the Home Assistant credential for the configured mode. It is kept nowhere else.
 
-    Raises:
-        ConfigError: `standalone`: the credential file is missing, unreadable, too large or does
-            not hold exactly one token (`credential_file`). `supervisor`: the Supervisor's
-            variable is unset or does not hold exactly one token (`environment`). No message
-            contains any part of a credential.
+    Raises `ConfigError`, quoting no part of a credential, unless it finds exactly one token.
     """
     if settings.mode == "supervisor":
         return _supervisor_credential(environ)
@@ -134,9 +116,8 @@ def _parse_yaml(label: str, raw: bytes) -> object:
     try:
         return yaml.safe_load(raw)
     except (yaml.YAMLError, ValueError, RecursionError) as error:
-        # Not only syntax: PyYAML builds dates and integers while it loads, so a scalar that
-        # merely LOOKS like a date, a number of thousands of digits, or nesting deep enough to
-        # exhaust the stack end here as well.
+        # Not only syntax: PyYAML builds dates and integers while it loads, so a malformed date,
+        # a number of thousands of digits or very deep nesting end here as well.
         failure = _file_error(label, f"is not valid YAML{_line_of(error)}", error)
     # Raised out here for the same reason as above: a YAML error quotes the text it stumbled over.
     raise failure
@@ -211,12 +192,10 @@ def _supervisor_credential(environ: Mapping[str, str]) -> str:
 
 
 def _one_token(text: str) -> str | None:
-    """Return the one token `text` holds, its surrounding white space trimmed, or None.
+    """Return the one token `text` holds, trimmed, or None.
 
-    One token is printable characters with no white space between them, in at most
-    `MAX_CREDENTIAL_BYTES`. Anything else is some other content (two lines, a pasted header, a
-    binary file), and a credential with a line break in it must never reach a frame or a header.
-    The same rule holds wherever the credential comes from.
+    A token is printable, has no inner white space and fits `MAX_CREDENTIAL_BYTES`: a line break
+    must never reach a frame or a header.
     """
     token = text.strip()
     if not token or " " in token or _UNDECODABLE in token or not token.isprintable():

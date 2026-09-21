@@ -1,13 +1,7 @@
 """The Home Assistant client: one connection, and three narrow facades over it.
 
-    transport   JSON frames over a WebSocket: the connection port and its `websockets` adapter
-    commands    the ONLY code with Home Assistant command strings: typed requests <-> frames
-    link        `WsHaLink`: authentication (standalone or supervisor), reply correlation, time
-                limits, reconnection and resubscription, behind the `HaLink` port
-    facades     `VoiceHa`, `OperatorHa`, `WitnessHa`: the role ports. Enforcement sits lowest in
-                `VoiceHa`, the only code that can build the actuating request
-
-Only the composition root imports this package, and only the names below.
+Only the composition root imports this package, and only the names in `__all__`; the map of its
+modules is in docs/ARCHITECTURE.md.
 """
 
 from haso_house.ha.facades import OperatorHa, VoiceHa, WitnessHa

@@ -27,33 +27,19 @@ class ResolutionStatus(StrEnum):
     """How resolving a `TargetSelector` ended."""
 
     MATCHED = "matched"
-    """At least one entity matched; `entities` holds ALL of them."""
-
     NO_MATCH = "no_match"
-    """The selector was understood but nothing in the house fits it."""
-
     UNKNOWN_AREA = "unknown_area"
-    """The named area does not exist."""
-
     UNKNOWN_ENTITY = "unknown_entity"
-    """At least one explicit entity id does not exist; `unknown_ids` lists them."""
-
     EMPTY_SELECTOR = "empty_selector"
-    """The selector named nothing at all."""
 
 
 @dataclass(frozen=True, slots=True)
 class Resolution:
-    """The result of resolving a selector against one snapshot.
-
-    The resolver NEVER truncates: `entities` is every match, however many. Deciding that a set is
-    too large is the policy engine's job, and it refuses rather than trims.
+    """The result of resolving a selector against one snapshot. The resolver NEVER truncates.
 
     Attributes:
-        status: How resolution ended.
-        entities: Every matching entity, ordered by entity id. Empty unless MATCHED.
-        area_id: The area the selector was resolved in, when one applied. For a selector without
-            an area this is the caller's own area, taken from its key.
+        entities: Every match, ordered by entity id; empty unless MATCHED.
+        area_id: The area resolved in; the caller's own (from its key) when the selector had none.
         unknown_ids: Explicit ids that do not exist (UNKNOWN_ENTITY only).
     """
 
@@ -70,13 +56,10 @@ class Resolution:
 
 @dataclass(frozen=True, slots=True)
 class FindRequest:
-    """The arguments of the `find` tool.
+    """The arguments of the `find` tool; an `area` of None searches all the client may read.
 
-    Attributes:
-        query: Free words to match against names and aliases.
-        area: An area as a person would say it; None searches everything the client may read.
-        domain: Restrict to one domain.
-        limit: Most hits to return, 1 to 8.
+    Raises:
+        InvalidValueError: A limit outside 1..`MAX_FIND_LIMIT`.
     """
 
     query: str | None = None
@@ -91,12 +74,7 @@ class FindRequest:
 
 @dataclass(frozen=True, slots=True)
 class FindResult:
-    """The entities a search found, best match first.
-
-    Attributes:
-        hits: At most `limit` entities.
-        total: How many matched in all. `total > len(hits)` is how truncation is made explicit.
-    """
+    """The entities a search found, best match first; `total` counts every match."""
 
     hits: tuple[Entity, ...]
     total: int
@@ -143,16 +121,12 @@ class QueryKind(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class ReadQuery:
-    """The arguments of the `query` tool.
+    """The arguments of the `query` tool; `targets.name` is not used.
 
-    Attributes:
-        kind: The question.
-        targets: What it is about; at most 8 explicit ids. `name` is not used by `query`.
-        state: The state of interest for WHEN_WAS and HOW_LONG_ON.
-        period_hours: How far back to look, 1 to 168.
+    `state` is the state of interest for WHEN_WAS and HOW_LONG_ON.
 
     Raises:
-        InvalidValueError: Too many ids or a period outside 1..168 hours.
+        InvalidValueError: More than 8 ids, or a period outside 1..168 hours.
     """
 
     kind: QueryKind
@@ -169,19 +143,12 @@ class ReadQuery:
 
 @dataclass(frozen=True, slots=True)
 class RecorderWindow:
-    """Which entities and which stretch of time a recorder read covers, and how much of it.
+    """Which entities and which stretch of time (UTC) a recorder read covers, and how much of it.
 
-    Attributes:
-        entity_ids: The entities to read.
-        start: Beginning of the window (UTC).
-        end: End of the window (UTC).
-        max_rows: Most rows to return. When the recorder holds more, the NEWEST `max_rows` are
-            returned, oldest first; a reply of exactly `max_rows` rows may therefore be truncated
-            and callers report it as such. Eight entities over a week can be a very long list.
+    When the recorder holds more than `max_rows`, the NEWEST rows are returned, oldest first.
 
     Raises:
-        InvalidValueError: No entity, an end that is not after the start, or a row cap outside
-            1..`MAX_RECORDER_ROWS`.
+        InvalidValueError: No entity, `end <= start`, or `max_rows` outside 1..`MAX_RECORDER_ROWS`.
     """
 
     entity_ids: tuple[EntityId, ...]
@@ -220,8 +187,7 @@ class NumericSummary:
 class LogbookEntry:
     """One line of Home Assistant's logbook.
 
-    `message` is third-party text. It goes to operators only, after redaction, marked as
-    untrusted data; it is never spoken and never logged by this server.
+    `message` is third-party text: operators only, redacted, marked untrusted, never spoken.
     """
 
     at: datetime
@@ -261,27 +227,24 @@ ATTRIBUTE_ALLOW_LIST = frozenset(
         "battery_level",
     }
 )
-"""State attributes an operator result may contain. Everything else is dropped.
+"""State attributes an operator result may contain; everything else is dropped.
 
-An allow-list, not a block-list: integrations put tokens in attributes (camera access tokens,
-entity pictures with signed URLs, webhook ids) and new ones appear with every release.
+An allow-list because integrations put tokens in attributes, and new ones keep appearing.
 """
 
 THIRD_PARTY_ATTRIBUTES = frozenset({"media_title", "source"})
-"""Allow-listed attributes whose text a third party wrote (a track title, an input's name).
+"""Allow-listed attributes whose text a third party wrote; such a result is marked untrusted."""
 
-A result that carries one is marked `"untrusted": true`, like logbook and system-log text.
+OCCUPANCY_DOMAINS = frozenset({"person", "device_tracker", "zone", "alarm_control_panel"})
+"""Domains whose past states record who was at home and when (a zone's state counts people, an
+alarm panel's `armed_away` says nobody was).
+
+Their history, logbook and current state are not served, even to operators.
 """
 
-OCCUPANCY_DOMAINS = frozenset({"person", "device_tracker", "zone"})
-"""Domains whose past states are a record of who was at home and when.
-
-A zone's state is the number of people in it, so the history of `zone.home` is that record too.
-
-Operators may list these entities and see their registry entry, but their HISTORY and LOGBOOK
-are not served, and `entity_get` leaves their state out: a stolen or manipulated operator key
-must not be a week of occupancy data.
-"""
+OCCUPANCY_PLATFORMS = frozenset({"mobile_app"})
+"""Platforms whose entities are a person's trail under ANY domain: the Companion app's sensors
+hold a phone's street address, its Wi-Fi network and its last notification."""
 
 
 class ListingKind(StrEnum):
@@ -326,7 +289,9 @@ class HistoryRequest:
         if not 0 < len(self.entity_ids) <= MAX_HISTORY_ENTITIES:
             raise InvalidValueError(f"give 1 to {MAX_HISTORY_ENTITIES} entity ids")
         if any(entity_domain(entity_id) in OCCUPANCY_DOMAINS for entity_id in self.entity_ids):
-            raise InvalidValueError("the history of people and device trackers is not served")
+            raise InvalidValueError(
+                "the history of people, trackers, zones and alarm panels is not served"
+            )
         if not 1 <= self.period_hours <= MAX_HISTORY_HOURS:
             raise InvalidValueError(f"period_hours must be 1 to {MAX_HISTORY_HOURS}")
 
@@ -372,10 +337,7 @@ class SystemLogEntry:
 
 @dataclass(frozen=True, slots=True)
 class ExplainedAction:
-    """The action half of a `policy_explain` question: what `act` would be asked, minus the key.
-
-    It has no idempotency key because nothing will ever run.
-    """
+    """The action half of a `policy_explain` question: what `act` takes, minus the key."""
 
     kind: ActionKind
     targets: TargetSelector
@@ -385,16 +347,9 @@ class ExplainedAction:
 
 @dataclass(frozen=True, slots=True)
 class ExplainRequest:
-    """The arguments of `policy_explain`: evaluate as if `client` had asked, and only evaluate.
+    """The arguments of `policy_explain`: evaluate as if `client_id` had asked, and only evaluate.
 
-    Exactly one of `utterance` and `action` is given. The question is evaluated as a clean turn
-    that began with a wake word, so the answer shows the tier and not an incidental taint.
-
-    Attributes:
-        client_id: The client to evaluate as.
-        utterance: A sentence to put through the fast path's planner first.
-        action: An action, as `act` would receive it.
-        language: BCP 47 tag of `utterance`.
+    Exactly one of `utterance` and `action` is given; the turn is assumed clean and wake-worded.
 
     Raises:
         InvalidValueError: Both or neither were given, or the sentence is blank or too long.

@@ -19,13 +19,10 @@ MAX_ANNOUNCEMENT_LENGTH = 300
 MAX_ACK_ANSWER_LENGTH = 300
 """Longest `answer` an `outbox_ack` may carry."""
 MAX_ANNOUNCEMENT_TTL_S = 3600.0
-"""Longest life of an announcement. Nothing said by a house is still worth saying an hour later."""
+"""Longest life of an announcement, in seconds."""
 
 MAX_OUTBOX_DEPTH = 32
-"""Most unexpired announcements one node can have waiting; more is refused as `outbox_full`.
-
-Together with the lifetime cap this bounds the outbox file, whatever a looping automation does.
-"""
+"""Most unexpired announcements one node can have waiting; more is refused as `outbox_full`."""
 OUTBOX_URI_PREFIX = "house://outbox/"
 """A node's outbox resource is `house://outbox/<token>`; the token comes from `node_hello`."""
 
@@ -50,22 +47,16 @@ class AckResult(StrEnum):
     """The node chose not to speak it (do-not-disturb, already expired on arrival)."""
 
     FAILED = "failed"
-    """The node tried and could not (no audio device)."""
 
 
 @dataclass(frozen=True, slots=True)
 class AnnouncementDraft:
     """What an automation asks to have said: the body of the announce hook.
 
-    Attributes:
-        target: The client (node) that should speak.
-        text: The words. Templated by an automation, so ALWAYS treated as untrusted content.
-        priority: How urgently to speak.
-        ttl_s: Seconds until the announcement is no longer worth saying.
+    `text` is templated by an automation, so it is ALWAYS untrusted content.
 
     Raises:
-        InvalidValueError: Empty or over-long text, or a lifetime outside
-            (0, `MAX_ANNOUNCEMENT_TTL_S`].
+        InvalidValueError: Empty or over-long text, or `ttl_s` outside (0, 3600] seconds.
     """
 
     target: ClientId
@@ -82,18 +73,9 @@ class AnnouncementDraft:
 
 @dataclass(frozen=True, slots=True)
 class OutboxItem:
-    """One queued announcement.
+    """One queued announcement; only `client_id` can read or acknowledge it. Times are UTC.
 
-    Attributes:
-        item_id: Unique; the node acknowledges by this id.
-        client_id: The node it is for. No other client can read or acknowledge it.
-        text: What to say.
-        priority: How urgently.
-        created_at: When it was queued (UTC).
-        expires_at: After this instant it is neither delivered nor spoken (UTC).
-        tainted: True when the text did not originate from this server's own code. Delivering a
-            tainted item taints the node's session, here and on the node.
-        posted_by: The automation client that queued it.
+    `tainted` is True when the text did not originate from this server's own code.
     """
 
     item_id: OutboxItemId
@@ -110,11 +92,7 @@ class OutboxItem:
         return moment >= self.expires_at
 
     def to_wire(self) -> dict[str, JsonValue]:
-        """The item as a node sees it in its outbox resource.
-
-        Exactly these six keys in contract 1: no `kind`, and no relative expiry (a node computes
-        the time left from `expires_at` on its own clock).
-        """
+        """The item as a node sees it in its outbox resource: exactly six keys in contract 1."""
         return {
             "id": self.item_id,
             "text": self.text,
@@ -129,11 +107,7 @@ class OutboxItem:
 class OutboxAck:
     """A node's acknowledgement: the arguments of the `outbox_ack` tool.
 
-    Attributes:
-        item_id: The item.
-        result: What the node did with it.
-        answer: Reserved for the deferred `ask` hook. v0.1 accepts it and DISCARDS it: it is
-            something a person said, so it is written nowhere, not even to the audit log.
+    `answer` is accepted and discarded: a person said it, so it is written nowhere.
     """
 
     item_id: OutboxItemId
@@ -146,7 +120,7 @@ class OutboxAck:
 # ------------------------------------------------------------------------------------------------
 
 HEARTBEAT_INTERVAL_S = 30.0
-"""A node repeats `node_hello` this often; the server treats the call as its liveness signal."""
+"""Seconds between a node's `node_hello` calls, which double as its liveness signal."""
 
 MAX_NODE_NAME_LENGTH = 64
 MAX_CONTRACT_NUMBER = 1_000_000
@@ -158,17 +132,11 @@ _NODE_WORD = re.compile(r"^[A-Za-z0-9._+-]{1,64}$")
 class NodeManifest:
     """What a node says about itself in `node_hello`.
 
-    Attributes:
-        name: The node SOFTWARE's name, for logs; never the node's id, which comes from its
-            key. Letters, digits and `._+-` only: these are the only client-supplied strings
-            that reach a log line, so they cannot hold spaces, quotes or line breaks.
-        version: The node software's version, for logs. Same alphabet.
-        contract_min: Oldest envelope contract the node understands.
-        contract_max: Newest envelope contract the node understands.
+    `name` and `version` describe the node SOFTWARE and reach log lines, hence the strict alphabet.
 
     Raises:
-        InvalidValueError: A name or version outside that alphabet or longer than 64
-            characters, or an inverted contract range.
+        InvalidValueError: A name or version that is not 1 to 64 of `A-Z a-z 0-9 . _ + -`, or an
+            inverted contract range.
     """
 
     name: str
@@ -192,16 +160,9 @@ class NodeManifest:
 
 @dataclass(frozen=True, slots=True)
 class HelloReply:
-    """The `detail` of a successful `node_hello`. All four fields are always present.
+    """The `detail` of a successful `node_hello`; all four fields are always present.
 
-    A refused hello (`contract_unsupported` included) carries no `detail` at all.
-
-    Attributes:
-        contract_min: Oldest contract this server serves.
-        contract_max: Newest contract this server serves.
-        outbox_uri: The node's own outbox resource. Unguessable, and still token-checked. It
-            lives as long as the server process, so a node adopts it from EVERY hello.
-        policy_serial: The policy document in force, so a node can notice a change.
+    `outbox_uri` lives as long as the server process, so a node adopts it from EVERY hello.
     """
 
     contract_min: int
@@ -225,19 +186,11 @@ class HelloReply:
 
 
 class ContextDocument(StrEnum):
-    """The fixed context resources of the voice mount. The value is the resource URI.
+    """The fixed context resources of the voice mount; the value is the resource URI.
 
-    All three need scope `house:read`. They are text for a language model's prompt, written by the
-    owner (persona, quirks) or generated by the server from what the caller may read (the map).
-    The per-client outbox resource is not listed here: its URI is unguessable and comes from
-    `node_hello` (see `OUTBOX_URI_PREFIX`).
+    All three need scope `house:read`; the outbox resource's URI comes from `node_hello` instead.
     """
 
     PERSONA = "house://persona"
-    """How the assistant should sound. Owner-written text from the server's configuration."""
-
     HOUSE_MAP = "house://map/self"
-    """The caller's own area and the entities it may read, as a compact listing."""
-
     QUIRKS = "house://quirks"
-    """Owner-written notes about devices that behave oddly."""

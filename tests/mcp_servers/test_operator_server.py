@@ -93,7 +93,9 @@ async def test_a_broken_operator_call_is_admitted_concluded_and_refused_without_
     assert MARKER not in result.model_dump_json() + repr(mounts.telemetry)
     assert [charged for _, charged in mounts.guard.admitted] == [True]
     assert [done.envelope for done in mounts.guard.concluded] == [invalid]
-    assert mounts.guard.started == [90.0], "timed from the moment the call came in"
+    assert [c.started for c in mounts.guard.concluded] == [90.0], (
+        "timed from the moment the call came in"
+    )
     assert mounts.script.asked == []
 
 

@@ -18,6 +18,7 @@ from haso_house.ports import (
     HaRequestTimeoutError,
     HouseNotSyncedError,
     HouseUnavailableError,
+    LogEvent,
     MetricName,
     SpanName,
     SyncResult,
@@ -110,7 +111,7 @@ async def test_the_cap_bounds_the_wait_not_the_outcome_a_change_inside_every_loa
     """The price of failing closed: registries that change faster than a load takes."""
     await runner.start(model)
 
-    for _ in range(3):
+    for _ in range(4):
         link.hold(FetchStates)
         _touch_a_registry(house)
         await clock.advance(REGISTRY_QUIET_S)  # quiet: a load starts, and waits for its states
@@ -119,8 +120,10 @@ async def test_the_cap_bounds_the_wait_not_the_outcome_a_change_inside_every_loa
         await clock.settle()
         assert not model.is_synced
 
-    assert telemetry.total(MetricName.HOUSE_SYNCS, result=SyncResult.SUPERSEDED) == 3
+    assert telemetry.total(MetricName.HOUSE_SYNCS, result=SyncResult.SUPERSEDED) == 4
     assert telemetry.total(MetricName.HOUSE_SYNCS, result=SyncResult.OK) == 1, "the first load only"
+    starved = telemetry.events_named(LogEvent.HOUSE_SYNC_STARVED)
+    assert [event.fields for event in starved] == [{"consecutive": 3}], "said once, at the third"
 
 
 async def test_a_new_connection_in_the_middle_of_a_burst_waits_for_the_burst_too(

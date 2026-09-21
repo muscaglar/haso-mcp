@@ -10,18 +10,13 @@ from types import MappingProxyType
 from typing import cast
 
 from haso_house.domain.clients import Client, ClientKind, Scope
+from haso_house.domain.envelope import ReasonCode
 from haso_house.domain.ids import RequestId, SessionId
 
 # ------------------------------------------------------------------------------------------------
 # The entry-point catalogue: everything a client can call, with its mount, scope and rate bucket.
-#
-# Most entry points are MCP tools. The context resources, the outbox resource and the announce
-# hook are listed too, because they pass the same admission (client kind, scope, suspension, rate
-# limit) and are accounted for under the same name. That name is called `tool` on the wire, in log
-# context and in metric labels, because that is what nearly all of them are.
-#
-# The adapter registers exactly the TOOL entries; the use cases re-check the access rules on every
-# call. docs/CONTRACTS.md describes each entry point's arguments and results.
+# Resources and the announce hook are listed too: they pass the same admission and are counted
+# under the same name, which is called `tool` on the wire, in log context and in metric labels.
 # ------------------------------------------------------------------------------------------------
 
 
@@ -29,13 +24,8 @@ class Mount(StrEnum):
     """One separately served surface. Each mount has its own server object and tool registry."""
 
     VOICE = "voice"
-    """`/voice/mcp`: what a voice node may do."""
-
     OPERATOR = "operator"
-    """`/operator/mcp`: read-only diagnostics."""
-
     HOOKS = "hooks"
-    """Plain HTTP routes for Home Assistant automations."""
 
 
 MOUNT_CLIENT_KINDS: Mapping[Mount, frozenset[ClientKind]] = MappingProxyType(
@@ -45,10 +35,7 @@ MOUNT_CLIENT_KINDS: Mapping[Mount, frozenset[ClientKind]] = MappingProxyType(
         Mount.HOOKS: frozenset({ClientKind.AUTOMATION}),
     }
 )
-"""Which kind of client each mount serves. A key of any other kind is turned away with 403.
-
-Frozen here, once, so that the two adapter packages and the call guard cannot disagree.
-"""
+"""Which kind of client each mount serves; a key of any other kind is turned away with 403."""
 
 
 class EntryKind(StrEnum):
@@ -96,18 +83,10 @@ class EntryPointSpec:
     """The access rules of one entry point.
 
     Attributes:
-        name: Wire name.
-        mount: The only mount that serves it; the caller's kind must be one that mount serves.
-        scope: The scope a key needs. Checked by the use case, not only by the adapter.
-        bucket: The rate bucket a call is charged to.
-        actuates: True when the entry point can change the house; such tools need an idempotency
-            key and are refused for a tainted session.
-        harness_only: True when the tool is meant for a node's own code and must never be declared
-            to a language model. The server cannot enforce this; it documents the contract.
-        kind: TOOL, or RESOURCE / HOOK for an entry point that is not an MCP tool.
-        audited: False for the two entry points a node polls every 30 seconds (`node_hello` and
-            its outbox read): a successful call of those writes no TOOL_CALL audit record, so that
-            heartbeats cannot fill the audit log. A refusal is ALWAYS audited.
+        scope: Checked by the use case, not only by the adapter.
+        actuates: Needs an idempotency key and is refused for a tainted session.
+        harness_only: Never declared to a language model; a contract the server cannot enforce.
+        audited: False for the two polled entry points: only their refusals are audited.
     """
 
     name: EntryPoint
@@ -152,14 +131,11 @@ _SPECS = (
 ENTRY_POINTS: Mapping[EntryPoint, EntryPointSpec] = MappingProxyType(
     {spec.name: spec for spec in _SPECS}
 )
-"""Every entry point's access rules, by name. Complete: a test asserts each name is here."""
+"""Every entry point's access rules, by name."""
 
 
 def tools_of(mount: Mount) -> tuple[EntryPointSpec, ...]:
-    """Return the TOOLS a mount registers, in catalogue order (the order clients see them in).
-
-    Resources and hooks are left out; look them up in `ENTRY_POINTS` by name.
-    """
+    """Return the TOOLS a mount registers, in the order clients see them; no resources or hooks."""
     return tuple(s for s in _SPECS if s.mount is mount and s.kind is EntryKind.TOOL)
 
 
@@ -168,16 +144,25 @@ def serves(mount: Mount, kind: ClientKind) -> bool:
     return kind in MOUNT_CLIENT_KINDS[mount]
 
 
+def door_refusal(client: Client, tool: EntryPoint) -> ReasonCode | None:
+    """The refusal `client` meets at the door of `tool`, before any rate limit; None lets it in.
+
+    Suspension is checked first, so that a suspended client is told the true reason.
+    """
+    spec = ENTRY_POINTS[tool]
+    if client.suspended:
+        return ReasonCode.CLIENT_SUSPENDED
+    # The kind is checked on its own, although today no client can hold a scope of another
+    # kind: this check is the one that counts, and must not lean on how clients are parsed.
+    if not serves(spec.mount, client.kind) or not client.has_scope(spec.scope):
+        return ReasonCode.SCOPE_MISSING
+    return None
+
+
 # ------------------------------------------------------------------------------------------------
 # Turn claims: what a client says about the conversation turn that caused a call.
-#
-# Claims arrive in the request `_meta` under `TURN_META_KEY`. They come from the client, so they
-# are never evidence in the client's favour: a claim can only RAISE the tier of a request. A
-# missing or malformed claim is read as the most suspicious one.
-#
-# A node sends claims with the calls it makes INSIDE a turn. `node_hello`, `outbox_ack` and
-# resource reads are made outside any turn and normally carry none: that is expected, names no
-# session, and is not worth a warning or a taint metric (docs/CONTRACTS.md section 2).
+# Calls made outside a turn (`node_hello`, `outbox_ack`, resource reads) normally carry none;
+# that is expected and not worth a warning or a taint metric.
 # ------------------------------------------------------------------------------------------------
 
 TURN_META_KEY = "io.github.voice-node/turn"
@@ -202,24 +187,18 @@ class TaintCause(StrEnum):
     """The server delivered an announcement whose text it did not write itself."""
 
     FORGOTTEN_TAINT = "forgotten_taint"
-    """A tainted session of this client was pushed out of the ledger early, so for a while its
-    unknown sessions are presumed tainted: forgetting must never clean."""
+    """A tainted session was evicted early, so this client's unknown sessions count as tainted."""
 
 
 @dataclass(frozen=True, slots=True)
 class TurnClaims:
-    """The client's description of the current turn.
+    """The client's description of the current turn; it can only raise a tier.
 
     Attributes:
-        session_id: The client's conversation session; None when the claim was unusable.
-        wake_word: True when the turn began with a wake word heard by the node.
-        tainted: True when the session has consumed untrusted content (a web page, a calendar).
-        sources: Opaque labels for where the session's untrusted content came from (connector
-            ids or tool names, as the client chooses). Never interpreted.
-        transcript: The verbatim words of the turn. The SERVER decides from this whether a value
-            was stated by the person; the client is never asked.
-        media_playing: Optional claim that media is audible in the room; it can only add a soft
-            confirmation.
+        session_id: None when the claim was unusable.
+        sources: Opaque labels of the session's untrusted content; never interpreted.
+        transcript: The turn's verbatim words; the SERVER decides from it what the person stated.
+        media_playing: Can only add a soft confirmation.
         well_formed: False when the claim was missing or malformed and defaults were assumed.
     """
 
@@ -245,11 +224,9 @@ class TurnClaims:
 
     @classmethod
     def attended(cls, transcript: str = "") -> TurnClaims:
-        """The claim of a clean turn that began with a wake word, outside any session.
+        """The claim of a clean wake-word turn, for hypothetical questions only.
 
-        Used ONLY to ask policy a hypothetical question (`policy_explain`, the reach generator), so
-        that the answer shows the tier and not an incidental taint. Never built for a real call:
-        those claims come from the client, through `from_meta`.
+        `policy_explain` and the reach generator use it; a real call's claims come from `from_meta`.
         """
         return cls(
             session_id=None, wake_word=True, tainted=False, sources=(), transcript=transcript
@@ -257,11 +234,9 @@ class TurnClaims:
 
     @classmethod
     def from_meta(cls, value: object) -> TurnClaims:
-        """Parse the value found under `TURN_META_KEY`. Never raises.
+        """Parse the value found under `TURN_META_KEY`; never raises.
 
-        Every one of `session_id`, `wake_word`, `tainted`, `sources` and `transcript` must be
-        present with the right type and within its size limit. Anything else, including a missing
-        key (`value` is None), yields `TurnClaims.untrusted()`.
+        Anything missing, mistyped or over its size limit yields `TurnClaims.untrusted()`.
         """
         if not isinstance(value, Mapping):
             return cls.untrusted()
@@ -308,16 +283,7 @@ def _sources(value: object) -> tuple[str, ...] | None:
 class CallContext:
     """One authenticated call, as the adapter hands it to an application service.
 
-    The adapter builds it after authentication and before any argument is looked at. It carries
-    no transport object, so the application services stay protocol-agnostic. Speaker identity is
-    deliberately absent: it is a personalisation hint and no decision may depend on it.
-
-    Attributes:
-        request_id: Minted by the adapter; bound to every log line and audit record.
-        client: The authenticated principal, looked up from the key, never from an argument.
-        tool: The tool being called.
-        claims: The turn claims from `_meta`; `TurnClaims.untrusted()` when absent or malformed.
-        received_at: When the adapter accepted the request (UTC).
+    It carries no transport object and, deliberately, no speaker identity; `received_at` is UTC.
     """
 
     request_id: RequestId

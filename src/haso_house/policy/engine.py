@@ -1,27 +1,17 @@
 """The policy engine: places a proposed action in a tier, decides, and alone mints approvals.
 
-Every actuation passes through `PolicyEngine.evaluate` with its targets already RESOLVED. The
-checks run in a fixed order, and the order is part of the security design:
+Targets arrive RESOLVED. The checks run in this order, which is part of the security design:
 
 1. size      more than 12 targets is `too_many_targets`; nothing is ever trimmed to fit
 2. scope     a target outside the client's key-alone AND witness scopes is `out_of_scope`
 3. NEVER     a target on the NEVER list is `never_tier`, for every client
-4. services  the frozen service table (`unsupported_action`), then the owner's audited scenes
-             and scripts (`out_of_scope`, `unknown_routine`)
-5. tier      7 to 12 targets, another area, a witness-only service, the `haso_witness` label and
-             a volume or set-point with NO clamp each need a WITNESS; nothing lowers a tier
-6. taint     a tainted session is refused; what a client claims can only raise, never lower,
-             and a claim the server could not use reads as tainted with no wake word
-7. clamps    a number is brought inside the owner's bounds, and the change is reported
-8. confirm   WITNESS needs fresh evidence bound to this client and its pin; KEY_ALONE may owe a
-             soft yes, which must be fresh too
+4. services  the frozen service table, then the owner's audited scenes and scripts
+5. tier      count, scope, service, label or a missing clamp can need a WITNESS; nothing lowers
+6. taint     a tainted session is refused; what a client claims can only raise
+7. clamps    a number is brought inside the owner's bounds, BEFORE step 4 reads it
+8. confirm   the confirmation still owed, or whether the proof given is enough
 
-Scope precedes NEVER, so a refusal never names what the caller could not already see. Size is
-checked before scope, as docs/CONTRACTS.md orders it: `too_many_targets` tells a caller that its
-selector matched more than 12 entities, in or out of its reach, and nothing else. The service
-table refuses a number rather than repairing it, so a value is clamped BEFORE the table reads it
-(steps 4 and 7 share one pass), and the clamp is reported only for an approval. `explain` runs the
-same steps, mints nothing and is silent. No entity id is logged.
+`explain` runs the same steps, mints nothing and logs nothing. No entity id is logged.
 """
 
 from __future__ import annotations
@@ -116,11 +106,7 @@ _ASKED: Mapping[ConfirmationKind, ReasonCode] = MappingProxyType(
 
 @dataclass(frozen=True, slots=True)
 class _Case:
-    """One evaluation's inputs, as the SERVER reads them, with one `now` for every check.
-
-    `entities` are the targets as the SNAPSHOT describes them, and the proposal's claims are the
-    untrusted ones when the client sent none the server could use.
-    """
+    """One evaluation's inputs, as the SERVER reads them, with one `now` for every check."""
 
     proposal: ProposedAction
     snapshot: HouseSnapshot
@@ -165,11 +151,7 @@ class _Allowed:
 
 
 class PolicyEngine:
-    """The gate. Implements the `PolicyDecider` and `PolicyExplainer` ports.
-
-    The NEVER list and the audited targets are the SAME objects the lowest actuation layer checks
-    again. No input type has a field that could carry a speaker identity.
-    """
+    """The gate. Implements the `PolicyDecider` and `PolicyExplainer` ports."""
 
     def __init__(
         self,
@@ -449,9 +431,7 @@ def _owed(case: _Case, tier: Tier, soft: SoftConfirmPolicy) -> ConfirmationKind 
 def _prompt(case: _Case, owed: ConfirmationKind) -> str:
     """Say WHAT a button press will approve, so that a person can refuse the wrong request.
 
-    Every target has passed scope and NEVER here and a routine is one the owner declared, so an
-    action word, a count and a room tell the caller nothing it could not already read. No entity
-    id, name or script is spoken. A room is named only when every target is in it.
+    No entity id, name or script is spoken.
     """
     work = case.proposal.work
     if owed is not ConfirmationKind.WITNESS:
@@ -485,8 +465,6 @@ def _is_enough(proof: ConfirmationProof, client: Client, tier: Tier, now: dateti
 def _is_fresh(stamped: datetime, now: datetime, *, ahead: timedelta = timedelta(0)) -> bool:
     """Whether a proof's time is zoned, at most `ahead` of `now` and one challenge lifetime old.
 
-    Only evidence may be ahead: Home Assistant's clock dated it, the server's own clock dated a
-    soft yes. These are the ledger's and `ApprovedAction`'s own bounds, and may not be wider:
-    the approval would refuse to be minted, and `evaluate` never raises.
+    Never wider than `ApprovedAction`'s own bounds, or minting would raise inside `evaluate`.
     """
     return stamped.utcoffset() is not None and -ahead <= now - stamped <= _MAX_PROOF_AGE

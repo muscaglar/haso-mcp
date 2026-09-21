@@ -62,7 +62,7 @@ import each other.
 ## 6. Structured logging
 
 - `structlog`, JSON lines in production, key-value console output in development.
-- An event name is a stable, dotted, lower-case identifier (`policy.decision`, `ha.reconnect`), never a
+- An event name is a stable, dotted, lower-case identifier (`policy.decision`, `ha.link.down`), never a
   sentence. Everything variable goes in fields.
 - Context is bound once and inherited: `client_id`, `request_id`, and the identifiers listed in
   `docs/TELEMETRY.md`. Do not re-pass them to every call.
@@ -82,8 +82,8 @@ import each other.
 
 ## 8. Tests
 
-- Tests are hermetic: no network, no real clock, no real hardware, no real house. Fakes live in
-  `tests/fakes` or next to the port as `fake.py` when other packages need them.
+- Tests are hermetic: no network, no real clock, no real hardware, no real house. The doubles other packages
+  need live in `src/haso_house/testing/`; a stand-in with a single consumer stays in that package's tests.
 - A test name states the behaviour: `test_never_tier_is_refused_even_when_client_scope_allows_it`.
 - Coverage of new code is at least 90 %, and branch coverage counts. Coverage is a floor, not a goal: test
   behaviour and failure paths, not lines.
@@ -95,7 +95,8 @@ import each other.
 - Add a dependency only when it removes more code and risk than it adds. Pin lower bounds, not exact
   versions, in `pyproject.toml`.
 - Optional capabilities are extras with guarded imports and a clear error that names the extra to install.
-- No vendored models or binaries. Anything downloaded at install or run time is fetched by checksum.
+- No vendored models or binaries, and nothing is downloaded at install or run time beyond the Python
+  packages of `pyproject.toml`.
 
 ## 10. Commits and changes
 
@@ -107,10 +108,10 @@ import each other.
 ## 11. Handing over to the next person
 
 - The README gets a stranger running in five minutes. `docs/ARCHITECTURE.md` explains the shape in one sitting.
-  `docs/MAINTAINING.md` answers the questions a maintainer actually has: how a request or a turn flows through
-  the code (with file names), how to add the common things (a tool, a provider, a peripheral, a policy rule),
-  where to look when something breaks (which log events, which spans, which metrics), how to run and debug the
-  tests, and what is deliberately not built.
+  `docs/MAINTAINING.md` answers the questions a maintainer actually has: how a request flows through the code
+  (with file names), how to add the common things (a tool, a policy rule, a witness source), where to look
+  when something breaks (which log events, which spans, which metrics), how to run and debug the tests, and
+  what is deliberately not built.
 - Every stage hands the next one a typed value, logs one structured event about what it decided, and records
   one span around the work. If you can follow the log of a request from start to finish without reading the
   code, the hand-overs are clean.

@@ -37,7 +37,7 @@ _HA_PATH = re.compile(
     r"|trace|todo|calendar|assist_pipeline|search|backup)/[a-z_/]+$"
 )
 _MINTING_NAMES = frozenset({"_MINT_PERMIT", "claim_minter", "ApprovalMinter"})
-_TEST_DOUBLES = ("haso_house.testing", "haso_house.ha.testing")
+_TEST_DOUBLES = ("haso_house.testing",)
 _PUBLIC_SURFACES = frozenset({"haso_house.domain", "haso_house.ports", "haso_house.testing"})
 
 
@@ -135,7 +135,6 @@ def test_the_rules_recognise_an_offender_when_they_see_one() -> None:
     assert not evidence_constructions("if isinstance(proof, Evidence): ...")
     assert not evidence_constructions("def offer(self, evidence: Evidence) -> bool: ...")
     assert imports_of_test_doubles("from haso_house.testing import FakeClock")
-    assert imports_of_test_doubles("from haso_house.ha.testing import ScriptedTransport")
     assert not imports_of_test_doubles("from haso_house.domain import EntityId")
     assert inner_module_imports("from haso_house.domain.ids import EntityId")
     assert inner_module_imports("from haso_house.ports import clock")
@@ -147,11 +146,7 @@ def test_the_rules_recognise_an_offender_when_they_see_one() -> None:
 
 
 def test_home_assistant_command_strings_live_only_in_the_commands_module() -> None:
-    # The scripted transport in ha.testing plays Home Assistant's side of the conversation, so it
-    # has to speak its words; it is a test double and production code cannot import it.
-    allowed = ("haso_house.ha.commands", "haso_house.ha.testing")
-
-    assert not _offenders(home_assistant_command_strings, *allowed)
+    assert not _offenders(home_assistant_command_strings, "haso_house.ha.commands")
 
 
 def test_only_the_executor_and_the_home_assistant_client_call_services() -> None:

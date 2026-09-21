@@ -354,6 +354,23 @@ async def test_an_impatient_second_cancellation_still_leaves_nothing_running(
     assert asyncio.all_tasks() == {asyncio.current_task()}, "a service outlived the shutdown"
 
 
+@pytest.mark.parametrize(
+    ("ha_url", "warned"),
+    [
+        ("ws://homeassistant.invalid:8123/api/websocket", 1),
+        ("wss://homeassistant.invalid/api/websocket", 0),
+        ("ws://127.0.0.1:8123/api/websocket", 0),
+    ],
+)
+async def test_a_token_that_would_cross_the_network_unencrypted_is_warned_about_at_start_up(
+    elm: Elm, tmp_path: Path, ha_url: str, warned: int
+) -> None:
+    served = await Running.start(elm, elm.container(tmp_path, ha_url=ha_url))
+
+    assert len(elm.telemetry.events_named(LogEvent.HA_LINK_CLEARTEXT)) == warned
+    await served.stop()
+
+
 async def _crash(_self: HouseModel) -> None:
     raise RuntimeError("a bug in the mirror, quoting light.kitchen_ceiling")
 
@@ -377,6 +394,9 @@ async def test_a_service_that_ends_on_its_own_ends_the_serving_with_an_error(
     with pytest.raises(BackgroundServiceError) as stopped:  # nobody cancelled `run`
         await asyncio.wait_for(served.serving, 5.0)
     assert str(stopped.value) == f"haso-house-model ended on its own ({said})"
+    (crashed,) = elm.telemetry.events_named(LogEvent.SERVER_SERVICE_CRASHED)
+    assert crashed.fields["task"] == "haso-house-model", "a class is said, never the message"
+    assert crashed.fields["error_type"] in {"RuntimeError", "Returned"}
     assert elm.telemetry.events_named(LogEvent.SERVER_STOPPING), "the app was shut down first"
     assert elm.server.answers[-1] == "lifespan.shutdown.complete"
     assert asyncio.all_tasks() == {asyncio.current_task()}, "the others were stopped"

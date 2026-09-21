@@ -1,18 +1,7 @@
 """key_alone_reach: everything each key can do with NO witness, generated and rendered for review.
 
-The list answers "what could somebody do with this key if it were stolen?", and reviewing it is
-the acceptance test of the tier model. It is therefore produced by ASKING the policy engine, never
-by re-implementing its rules: for every client admitted to the tool at all, every entity a
-service of the frozen table could target, and every action kind, the generator puts a
-hypothetical single-entity `act` to the `PolicyExplainer`, and one `run_routine` per routine. It
-does not look at the areas and the shared set of the client's entry first. If the engine ever
-let a key reach further than it should, the extra line appears here, where a person reads it.
-
-A line is only useful if the list is complete, so the generator never drops what it cannot state:
-an answer it cannot read, or cannot turn into a truthful line, raises `ReachError`.
-
-Only a `PolicyExplainer` is needed for any of this. It describes a decision and cannot make one,
-so this module holds nothing that could act: no executor, no challenge ledger, no approval.
+The list is produced by ASKING a `PolicyExplainer`, never by re-implementing its rules, so a key
+the engine lets reach too far shows up as a line. What cannot be listed raises `ReachError`.
 """
 
 from __future__ import annotations
@@ -61,9 +50,8 @@ _PROBE_VALUES: Mapping[ActionKind, float | str] = MappingProxyType(
 )
 """The value a hypothetical action carries, for the kinds that are meaningless without one.
 
-Any value the frozen service table accepts will do: a clamp brings the number inside its bounds
-and the BOUNDS are what the list prints, not the probe. A new `ActionKind` that takes a value
-needs a line here, or its reach would go unasked; the golden reach list is the net for that.
+The list prints a clamp's bounds, not the probe. A new `ActionKind` that takes a value needs a
+line here, or its reach would go unasked; the golden reach list is the net for that.
 """
 
 _ACTUATABLE_DOMAINS = frozenset(service.domain for service in HouseService)
@@ -73,9 +61,7 @@ _ACTUATABLE_DOMAINS = frozenset(service.domain for service in HouseService)
 class ReachError(HasoError):
     """The explainer put something within reach that the list cannot state truthfully.
 
-    Leaving the line out would make the list look complete when it is not, and printing a volume
-    or set-point line with no bounds would hide exactly what a reviewer looks for. Either way the
-    explainer has broken its own contract, so the generation fails instead.
+    Generation fails rather than drop the line or print a volume or set-point with no bounds.
     """
 
 
@@ -95,15 +81,8 @@ class KeyAloneReach:
     ) -> tuple[ReachEntry, ...]:
         """List every (client, entity, service) a key can use with no witness, in review order.
 
-        Args:
-            clients: Every client of clients.yaml. One that is not admitted to `act` or to
-                `run_routine` (an operator, an automation, a suspended node) is not asked about
-                that tool and has no reach through it.
-            document: The policy in force; its routines are asked about one by one.
-            snapshot: The house to ask about, handed to the explainer unchanged.
-
-        Raises:
-            ReachError: The explainer placed something within reach that cannot be listed.
+        A client not admitted to `act` or to `run_routine` has no reach through that tool.
+        Raises `ReachError` when something within reach cannot be listed.
         """
         found: set[ReachEntry] = set()
         for client in clients:
@@ -152,20 +131,17 @@ class KeyAloneReach:
 def render_reach(entries: Sequence[ReachEntry]) -> str:
     """Render a reach list as text a person can review and a test can compare byte for byte.
 
-    One self-contained line per entry, so that `grep kitchen-node` is the list of one key and a
-    diff line needs no context: `<client> <entity> <service> <rule>`, then ` [<bounds>]` when a
-    clamp bounds the value and ` via <routine>` when a routine reaches it. Entries are
-    deduplicated and sorted, whatever order they arrive in; no entries render as the empty string.
+    One self-contained line per entry: `<client> <entity> <service> <rule>`, then ` [<bounds>]`
+    when a clamp bounds the value and ` via <routine>` when a routine reaches it. Entries are
+    deduplicated and sorted; no entries render as the empty string.
     """
     ordered = sorted(set(entries), key=_review_order)
     return "".join(f"{_line(entry)}\n" for entry in ordered)
 
 
 def _admitted(client: Client, tool: EntryPointSpec) -> bool:
-    # Admission stands in front of the engine and the explainer knows nothing of it: a key of a
-    # kind the tool's mount does not serve, a suspended client or one without the tool's scope
-    # never gets as far as a policy decision. Each tool is asked about on its OWN catalogue
-    # entry. The fast path proposes the same work as `act` and is admitted exactly as `act` is.
+    # Admission stands in front of the engine, and the explainer knows nothing of it. The fast
+    # path proposes the same work as `act` and is admitted exactly as `act` is.
     return serves(tool.mount, client.kind) and client.has_scope(tool.scope)
 
 

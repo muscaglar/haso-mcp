@@ -1,12 +1,7 @@
 """The three actuating tools: `act`, `run_routine` and the harness-only `handle_utterance`.
 
-All three follow the actuation path of `haso_house.usecases.actuation`. This module only says how
-each request becomes work on a given snapshot: `act` resolves its selector to EVERY matching
-entity, `run_routine` names a routine whose script the policy engine looks up itself, and
-`handle_utterance` asks the house what a plain sentence WOULD do, never to do it, and carries on
-from the plan exactly like `act`. Whether any of them may run, and what has to confirm it first,
-is not decided here. Every miss of the fast path is SILENT, so that the words can go on to the
-client's language model.
+Each only says how its request becomes proposed work on a snapshot. Whether it may run is decided
+on the path in `haso_house.usecases.actuation`.
 """
 
 from __future__ import annotations
@@ -47,16 +42,7 @@ class ControlService:
     def __init__(
         self, deps: ActuationDeps, lookup: TargetLookup, *, routines: Iterable[Routine]
     ) -> None:
-        """Compose the service.
-
-        Args:
-            deps: The ports of the actuation path.
-            lookup: Turns a selector into entities. It applies no permission; policy does.
-            routines: The routines of the policy document in force. REQUIRED, because no port
-                carries a routine's sentence: left out, `run_routine` would run and say nothing,
-                and nothing would fail. Only `say` is read here. Whether a routine exists, and
-                whether it may run, is the policy engine's decision alone.
-        """
+        """Only `say` is read from `routines`; whether one exists or may run is for policy."""
         self._pipeline = ActuationPipeline(deps)
         self._lookup = lookup
         self._sentences = {routine.routine_id: routine.say for routine in routines}
@@ -65,7 +51,7 @@ class ControlService:
         self, ctx: CallContext, request: ActRequest, confirmation: ConfirmationRound
     ) -> ToolOutcome:
         """Resolve, decide and, if allowed, carry out one action. A complete success is silent."""
-        # Admitted, bound and audited as the tool this IS, whatever an adapter wrote into `ctx`.
+        # The tool is fixed HERE: admission and audit must not trust what an adapter wrote.
         ctx = replace(ctx, tool=EntryPoint.ACT)
         ref = ActuationRef(ctx.request_id, request.idempotency_key, request.digest)
 
@@ -111,15 +97,13 @@ class FastPathService:
         self, ctx: CallContext, request: UtteranceRequest, confirmation: ConfirmationRound
     ) -> ToolOutcome:
         """Handle a sentence, or answer a silent `miss` so that the client falls through."""
-        # Admitted, bound and audited as the tool this IS, whatever an adapter wrote into `ctx`.
         ctx = replace(ctx, tool=EntryPoint.HANDLE_UTTERANCE)
         ref = ActuationRef(ctx.request_id, request.idempotency_key, request.digest)
 
         async def propose(snapshot: HouseSnapshot) -> Proposed | ToolEnvelope:
-            # RECOGNISE FIRST, in a tainted session too. Taint is a rule POLICY applies to the
-            # plan, after scope and NEVER. Checked ahead of recognition it would answer every
-            # follow-up sentence of a tainted session with a spoken refusal, whatever it was
-            # about; checked between the plan and policy it would tell a caller which names exist.
+            # Recognise FIRST, in a tainted session too: taint is a rule policy applies to the
+            # plan. Checked earlier it would refuse every follow-up sentence of a tainted session;
+            # checked between the plan and policy it would tell a caller which names exist.
             plan = await self._planner.plan(request.text, request.language, ctx.client, snapshot)
             if isinstance(plan, FastPathMiss):
                 return nothing_there(ctx.tool)  # WHY it missed stays in the planner's telemetry

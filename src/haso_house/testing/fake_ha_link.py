@@ -46,10 +46,6 @@ from haso_house.ports import (
 )
 from haso_house.testing.fake_house import FakeHouse
 
-# ------------------------------------------------------------------------------------------------
-# A `HaLink` over the in-memory house, with the failures a real connection has.
-# ------------------------------------------------------------------------------------------------
-
 type _RequestType = type[HaRequest[Any]]
 
 
@@ -101,8 +97,8 @@ class FakeHaLink:
     async def ask[ReplyT](self, request: HaRequest[ReplyT], *, timeout_s: float) -> ReplyT:
         """Answer from the house, after applying whatever failure the test has injected.
 
-        A held request waits on the fake clock and raises `HaRequestTimeoutError` once
-        `timeout_s` virtual seconds have passed, as the real link does.
+        Raises `HouseUnavailableError` while disconnected, and `HaRequestTimeoutError` when a held
+        request is still held after `timeout_s` virtual seconds.
         """
         self.asked.append(request)
         self.timeouts.append(timeout_s)
@@ -133,10 +129,7 @@ class FakeHaLink:
         self._failures.setdefault(kind, []).extend([error] * times)
 
     def hold(self, kind: _RequestType) -> None:
-        """Make requests of this type hang until `release`, a disconnect, or their time limit.
-
-        This is how a test produces a timeout: hold, start the call, advance the fake clock.
-        """
+        """Make requests of this type hang until `release`, a disconnect, or their time limit."""
         self._held.add(kind)
 
     def release(self, kind: _RequestType) -> None:
@@ -188,23 +181,11 @@ class FakeHaLink:
             listener(event)
 
 
-# ------------------------------------------------------------------------------------------------
-# `UncheckedHa`: every role port, passed straight through to a link, with NO policy re-check.
-#
-# The real facades (`haso_house.ha.facades`) restrict and re-check. This double does
-# neither, on purpose: it lets the consumers of the role ports (the executor, the fast path, the
-# read and operator services, the witness watcher) be tested against the in-memory house without
-# the real facades existing. It must never be used to test that something is BLOCKED, and it
-# cannot reach production: import-linter forbids importing `haso_house.testing` from anywhere
-# else.
-# ------------------------------------------------------------------------------------------------
-
-
 class UncheckedHa:
-    """Every role port over one `HaLink`, unchecked. Test-only.
+    """Every role port passed straight through to one `HaLink`, with NO policy re-check.
 
     Implements `ServiceCaller`, `SentenceRecogniser`, `RecorderReader`, `DiagnosticsReader` and
-    `WitnessFeed`. Every request gets the same `timeout_s`.
+    `WitnessFeed`; every request gets the same `timeout_s`.
     """
 
     def __init__(self, link: HaLink, *, timeout_s: float = 5.0) -> None:

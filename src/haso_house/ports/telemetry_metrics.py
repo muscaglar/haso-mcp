@@ -1,8 +1,7 @@
 """The catalogue of metrics. Mirrors docs/TELEMETRY.md; a meta-test keeps them equal.
 
-Each metric declares its labels together with the TYPE their values must have: an enum, `bool`, or
-`str` for the one label that is allowed to be a string, `client_id` (bounded by clients.yaml).
-Nothing else can be a label, so an entity id or a sentence can never become one.
+A label's values must be an enum, a `bool`, or a `str` for `client_id` alone (bounded by
+clients.yaml), so that an entity id or a sentence can never become a label.
 """
 
 from __future__ import annotations
@@ -33,6 +32,7 @@ from haso_house.domain import (
 from haso_house.ports.telemetry_fields import (
     AuthFailure,
     ChallengeEvent,
+    ErrorEvent,
     EvidenceVerdict,
     Exporter,
     FastPathOutcome,
@@ -120,6 +120,7 @@ class MetricName(StrEnum):
     KEY_DAYS_UNTIL_EXPIRY = "haso_key_days_until_expiry"
     NODE_HELLOS = "haso_node_hellos_total"
     TELEMETRY_EXPORT_FAILURES = "haso_telemetry_export_failures_total"
+    ERROR_EVENTS = "haso_error_events_total"
     CONTRACT_VERSION = "haso_contract_version"
 
 
@@ -177,6 +178,7 @@ METRICS: Mapping[MetricName, MetricSpec] = MappingProxyType(
         _M.KEY_DAYS_UNTIL_EXPIRY: _gauge("d", client_id=str),
         _M.NODE_HELLOS: _counter(client_id=str, compatible=bool),
         _M.TELEMETRY_EXPORT_FAILURES: _counter(exporter=Exporter),
+        _M.ERROR_EVENTS: _counter(event=ErrorEvent),
         _M.CONTRACT_VERSION: _gauge("1"),
     }
 )
@@ -187,7 +189,7 @@ def label_text(value: LabelValue) -> str:
     """Return the text a label value is exported as.
 
     None becomes `none`, a bool `true` or `false`, a string enum its value, and any other enum
-    its lower-cased member name (`HouseService.LIGHT_TURN_ON` becomes `light_turn_on`).
+    its lower-cased member name.
     """
     if value is None:
         return "none"
@@ -201,8 +203,7 @@ def label_text(value: LabelValue) -> str:
 def check_metric(metric: MetricName, kind: MetricKind, given: Mapping[str, LabelValue]) -> None:
     """Raise `TelemetryContractError` unless `given` fits the catalogue entry of `metric`.
 
-    The instrument must match, the label names must be exactly the declared ones, and each value
-    must be None or an instance of the declared type.
+    That is: the same instrument, exactly the declared label names, each value None or of its type.
     """
     spec = METRICS[metric]
     if spec.kind is not kind:

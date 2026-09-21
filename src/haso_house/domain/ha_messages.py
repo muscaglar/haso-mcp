@@ -22,25 +22,15 @@ from haso_house.domain.queries import (
 from haso_house.domain.services import ServiceCall
 
 # ------------------------------------------------------------------------------------------------
-# Requests to Home Assistant: the closed set of things the one connection can be asked.
-#
-# Each request is a small frozen value whose type parameter names its reply, so `await
-# link.ask(FetchStates())` is typed as a tuple of `EntityState`. The classes say WHAT is wanted in
-# this project's own vocabulary; how that becomes Home Assistant frames (one command or several,
-# and their names) is known only to `haso_house.ha.commands`.
-#
-# The set is closed on purpose. There is no "send this raw command" request, so nothing above the
-# connection can reach a Home Assistant command this file does not name.
+# Requests to Home Assistant. The set is closed on purpose: there is no "send this raw command"
+# request, and only `haso_house.ha.commands` knows how a request becomes frames.
 # ------------------------------------------------------------------------------------------------
 
 MAX_SENTENCE_LENGTH = 500
 
 
 class HaRequestKind(StrEnum):
-    """The name of each request type. Bounded, so it is safe as a metric label.
-
-    The values are this project's words, deliberately not Home Assistant's command names.
-    """
+    """The name of each request type, in this project's words; safe as a metric label."""
 
     ACTUATE = "actuate"
     REGISTRIES = "registries"
@@ -57,12 +47,7 @@ class HaRequestKind(StrEnum):
 class HouseRegistries:
     """The registries, merged: the reply to `FetchRegistries`.
 
-    Home Assistant's inheritance is already applied (an entity without an area takes its
-    device's; labels are the entity's plus its device's), and disabled entities are left out.
-    The registry list alone does not carry everything an `Entity` needs: the codec also reads the
-    extended registry entries (aliases, device class) and the states (supported features, friendly
-    name). An entity with no state yet has no supported features and, unless the registry knows
-    better, no device class, which the NEVER list treats as the dangerous case.
+    Home Assistant's inheritance is already applied and disabled entities are left out.
     """
 
     entities: tuple[Entity, ...]
@@ -80,8 +65,7 @@ class HaRequest[ReplyT]:
 class CallService(HaRequest[None]):
     """Actuate: make one service call from the frozen table, on explicit entity ids.
 
-    The ONLY request that changes the house. Only `haso_house.ha` may construct it, in `VoiceHa` (a
-    meta-test enforces that), and it does so only after its own NEVER re-check.
+    The ONLY request that changes the house; only `VoiceHa` builds it, after its NEVER re-check.
     """
 
     kind: ClassVar[HaRequestKind] = HaRequestKind.ACTUATE
@@ -145,12 +129,7 @@ class FetchSystemLog(HaRequest[tuple[SystemLogEntry, ...]]):
 class RecogniseSentence(HaRequest[Recognition]):
     """Ask what Home Assistant WOULD do with a sentence. Nothing is executed.
 
-    Attributes:
-        text: What speech-to-text heard.
-        language: BCP 47 tag, such as `en-GB`.
-        device_id: Home Assistant's id of a device in the speaker's room (the device of the
-            client's anchor entity). It gives sentences that name no area ("turn on the lights")
-            their area; without it Home Assistant does not match them at all.
+    `device_id` is a device in the speaker's room; without it area-less sentences do not match.
 
     Raises:
         InvalidValueError: Empty or over-long text.
@@ -192,14 +171,9 @@ class LinkDownReason(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class StateChanged:
-    """An entity's state changed.
+    """An entity's state changed; `fired_at` is Home Assistant's event time (UTC).
 
-    Attributes:
-        entity_id: The entity.
-        old_state: The state before; None when the entity has just appeared.
-        new_state: The state after; None when the entity was removed.
-        fired_at: Home Assistant's event time (UTC).
-        origin: LOCAL or REMOTE, exactly as Home Assistant reported it. Witness rules need it.
+    `old_state` is None for a new entity and `new_state` for a removed one.
     """
 
     entity_id: EntityId

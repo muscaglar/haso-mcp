@@ -6,14 +6,8 @@ fictional house, Elm Cottage (hallway, kitchen, lounge, study, bedroom).
 
 ## 1. Purpose
 
-haso-mcp is a policy-enforcing Model Context Protocol server in front of Home Assistant. A client (a voice
-node in a room, a diagnostic tool on a laptop, an automation) gets its own revocable API key with scopes.
-The server alone holds the Home Assistant credential, decides server-side what each key may do to which
-entity, asks for confirmation it can verify itself when an action is wide or irreversible, refuses a
-hard-coded NEVER list for everyone, and writes down who asked for what.
-
-It is not a voice assistant, holds no language model and no audio. It assumes its clients can be wrong
-(a prompt-injected model) or hostile (a stolen key), and bounds the harm either can do.
+What the server is and is not: `README.md`. The design follows from one assumption: a client can be wrong
+(a prompt-injected model) or hostile (a stolen key), and the server bounds the harm either can do.
 
 ## 2. Two packages, and why
 
@@ -31,11 +25,12 @@ application services.
 
 ## 3. Package map
 
-One line per module. `(wp: id)` names the work package that owns it; modules without one are frozen
-contracts. Every package directory has a small public surface, its `__init__.py`: everyone else imports a
-package's names from the package itself, never from a module inside it (an import-linter contract enforces
-it), so its inside can be reorganised without touching an importer. `domain`, `ports` and `testing` are the
-SHARED packages that every work package uses; a meta-test holds `tests/` to the same rule for those three.
+One line per module; `[tests/x]` is where its tests are. Modules without one are the shared contracts, tested
+in `tests/domain/`, `tests/ports/`, `tests/clock/` and `tests/testing/`. Every package directory has a small
+public surface, its `__init__.py`: everyone else imports a package's names from the package itself, never
+from a module inside it (an import-linter contract enforces it), so its inside can be reorganised without
+touching an importer. A meta-test holds `tests/` to the same rule for the shared packages `domain`, `ports`
+and `testing`.
 
 ```
 src/haso_house/
@@ -44,8 +39,10 @@ src/haso_house/
     errors.py             HasoError and the errors the domain itself raises
     ids.py                identifier NewTypes, parse_entity_id; JsonValue, JsonObject, frozen_object
     entities.py           EntityRef (domain + platform + unique_id), Entity, Area, EntityState; HouseSnapshot
+                          (`areas_called`: the ONE rule for which areas a name means); folded
     clients.py            Scope; Client, scopes of reach, witness pin rules; key_hash, the clients document, KeyCheck
-    calls.py              EntryPoint/EntryPointSpec catalogue, MOUNT_CLIENT_KINDS; TurnClaims (_meta); CallContext
+    calls.py              EntryPoint/EntryPointSpec catalogue, MOUNT_CLIENT_KINDS, door_refusal (the ONE door rule);
+                          TurnClaims (_meta); CallContext
     envelope.py           reason codes, server-authored wording, ToolEnvelope and the contract version
     actions.py            Tier and the 6 and 12 entity limits; ActionKind, TargetSelector (ALL_AREAS), ActRequest,
                           RoutineRequest, UtteranceRequest; Recognition, FastPathPlan, FastPathMiss
@@ -68,76 +65,77 @@ src/haso_house/
     telemetry_fields.py   bounded label vocabularies; the value type of every field name
     ha.py                 HaLink: the ONE connection, every request carries its caller's time limit; the role
                           ports ServiceCaller, SentenceRecogniser, RecorderReader, DiagnosticsReader, WitnessFeed
-    stores.py             AuditSink, OutboxStore, KeySource, OutboxCue, AnnouncementQueue
+    stores.py             AuditSink, OutboxStore, KeySource, OutboxCue, AnnouncementQueue; the ONE bounded audit
+                          write: record_within, AuditCoalescer + record_all_within
     actuation_path.py     HouseView, TargetLookup, PolicyDecider, PolicyExplainer, ActionRunner, UtterancePlanner;
                           ChallengeLedger (for use cases), EvidenceInbox (for the witness watcher); WitnessSource
     admission.py          ClientDirectory, TaintLedger, RateLimiter; CallGuard: admit, charge, conclude
     application.py        driving ports: one method per tool, called by the adapter
-  clock.py                SystemClock: the real clock
-  identifiers.py          RandomIdSource: unguessable ids from the system CSPRNG
+  clock.py                SystemClock: the real clock; RandomIdSource: unguessable ids from the system CSPRNG
   testing/                a double for EVERY port, grouped by the area they fake (section 13); tests write
                           `from haso_house.testing import X`
     fake_clock.py recording_telemetry.py   FakeClock, SequentialIdSource; the strict telemetry recorder
     fake_house.py fake_ha_link.py          the in-memory house; FakeHaLink over it, UncheckedHa
     fake_actuation_path.py fake_admission.py memory_stores.py   doubles of the collaborator and storage ports
     builders.py elm.py                     builders for domain values; the fictional house "Elm Cottage"
-  telemetry/              the production Telemetry; `from haso_house.telemetry import X`  (wp: telemetry)
+  telemetry/              the production Telemetry; `from haso_house.telemetry import X`  [tests/telemetry]
     logging.py            structlog configuration, the redaction backstop, catalogue levels
     tracing.py metrics.py the tracer with fail-open OTLP export; one Prometheus instrument per catalogue metric
     facade.py             TelemetryFacade: the three behind the one port; ExportFailures
   ha/                     the Home Assistant client; `from haso_house.ha import X`
-    commands/             the ONLY package with Home Assistant command strings    (wp: ha-link)
+    commands/             the ONLY package with Home Assistant command strings    [tests/ha_link]
       frames.py           the authentication exchange, the envelope of a command, events
       requests.py replies.py   encode a typed request into frames; decode the results into its typed reply
       registries.py json_fields.py   the registries merged as Home Assistant inherits; typed readers over its JSON
-    transport.py          WsTransport protocol + websockets implementation        (wp: ha-link)
-    link.py               auth (standalone | supervisor), correlation, reconnect  (wp: ha-link)
-    testing.py            ScriptedTransport: a scripted frame-level transport     (wp: ha-link)
+    transport.py          WsTransport protocol + websockets implementation        [tests/ha_link]
+    link.py               auth (standalone | supervisor), correlation, reconnect  [tests/ha_link]
     facades.py            VoiceHa: actuation + voice reads, own re-checks; OperatorHa: read-only diagnostics;
-                          WitnessHa: state changes with origin                    (wp: ha-facades)
-  executor.py             ApprovedAction -> per-entity calls, 5 s, shielded, audited (wp: executor)
-  house_model.py          registry mirror, resync, no snapshot before first sync  (wp: house-model-resolver)
-  resolver.py             TargetResolver: never truncates silently                (wp: house-model-resolver)
-  service_table.py        ActionKind x domain -> HouseService + data (pure); finite_number (wp: policy-rules)
+                          WitnessHa: state changes with origin                    [tests/ha_facades]
+  executor.py             ApprovedAction -> per-entity calls, 6 s backstop, shielded, audited [tests/executor]
+  house_model.py          registry mirror, resync, no snapshot before first sync  [tests/house_model_resolver]
+  resolver.py             TargetResolver: never truncates silently                [tests/house_model_resolver]
+  service_table.py        ActionKind x domain -> HouseService + data (pure); finite_number [tests/policy_rules]
   policy/                 the gate; `from haso_house.policy import X`
-    rules.py              tier by count, clamps, stated_by_user, the policy hash (pure) (wp: policy-rules)
-    engine.py             tiers, decisions, the only minter                       (wp: policy-engine)
-    document.py reach.py  policy.yaml parser; key-alone reach generator           (wp: policy-document-reach)
+    rules.py              tier by count, clamps, stated_by_user, the policy hash (pure) [tests/policy_rules]
+    engine.py             tiers, decisions, the only minter                       [tests/policy_engine]
+    document.py reach.py  policy.yaml parser; key-alone reach generator           [tests/policy_document_reach]
   fast_path/              from a sentence to a plan, executing nothing; `from haso_house.fast_path import X`
-    intent_table.py       the built-in intents the fast path can plan, and their handlers' filters (wp: fast-path)
-    planner.py            Recogniser (recognise WITHOUT executing), FastPathPlanner (wp: fast-path)
-  challenges.py witness.py  ChallengeBook; WitnessWatcher, EntityEdgeWitness      (wp: challenges-witness)
-  taint.py ratelimit.py   SessionTaint mirror; token buckets                      (wp: admission-limits)
-  audit.py                JSONL audit log with rotation                           (wp: audit-log)
-  outbox.py               Outbox + JSONL store                                    (wp: outbox)
-  keys.py                 KeyRegistry, clients.yaml parser, keygen                (wp: keys)
+    intent_table.py       the built-in intents the fast path can plan, and their handlers' filters [tests/fast_path]
+    planner.py            FastPathPlanner: recognise WITHOUT executing, narrow, settle where [tests/fast_path]
+  challenges.py witness.py  ChallengeBook; WitnessWatcher, EntityEdgeWitness      [tests/challenges_witness]
+  taint.py ratelimit.py   SessionTaint mirror; token buckets                      [tests/admission_limits]
+  audit.py                JSONL audit log with rotation                           [tests/audit_log]
+  outbox.py               Outbox + JSONL store                                    [tests/outbox]
+  keys.py                 KeyRegistry, clients.yaml parser, keygen                [tests/keys]
   usecases/               application services; `from haso_house.usecases import X`
-    admission.py          the CallGuard: admit, charge and conclude               (wp: admission-limits)
-    actuation.py control.py   the one actuation path; act, run_routine, handle_utterance (wp: usecases-actuation)
-    reads.py              find, query and the three context documents             (wp: usecases-reads-node)
-    announcements.py      node_hello, the outbox, the announce hook               (wp: usecases-reads-node)
-    operator.py           operator diagnostics and policy_explain                 (wp: usecases-operator)
-    redaction.py          what an operator result may carry out of the server     (wp: usecases-operator)
+    admission.py          the CallGuard: admit, charge and conclude               [tests/admission_limits]
+    actuation.py control.py   the one actuation path; act, run_routine, handle_utterance [tests/usecases_actuation]
+    reads.py              find, query and the three context documents             [tests/usecases_reads_node]
+    announcements.py      node_hello, the outbox, the announce hook               [tests/usecases_reads_node]
+    operator.py           operator diagnostics and policy_explain                 [tests/usecases_operator]
+    redaction.py          what an operator result may carry out of the server     [tests/usecases_operator]
 src/haso_mcp/
-  envelope.py             ToolEnvelope <-> MCP structured content                 (wp: mcp-plumbing)
-  schemas.py              every tool's published JSON input schema                (wp: mcp-plumbing)
-  arguments.py            raw arguments -> domain requests, validated by US       (wp: mcp-plumbing)
+  envelope.py             ToolEnvelope <-> MCP structured content                 [tests/mcp_plumbing]
+  schemas.py              every tool's published JSON input schema                [tests/mcp_plumbing]
+  arguments.py            raw arguments -> domain requests, validated by US       [tests/mcp_plumbing]
   auth.py                 StaticKeyVerifier; MountDoor, what both mounts do alike: the caller, tool visibility
                           and default-deny `open_call`, the `tool.call` span, crash and denial reports,
-                          safe requests                                           (wp: mcp-plumbing)
-  confirmation.py         confirmation rounds <-> InputRequiredResult; state codec (wp: mcp-plumbing)
-  voice_server.py         the server for /voice/mcp                               (wp: mcp-servers)
-  operator_server.py      the server for /operator/mcp, a SEPARATE object         (wp: mcp-servers)
-  gate.py                 PreAuthGate: pure ASGI, ahead of all SDK parsing        (wp: http-gate)
-  auth_journal.py         every 401 and 403: classified, logged, audited, once    (wp: http-gate)
-  routes.py               /healthz, /metrics, /hooks/announce                     (wp: routes-config)
-  config/models.py loader.py   settings for standalone | supervisor               (wp: routes-config)
-  asgi.py                 Starlette composition: gate, mounts, lifespan           (wp: composition)
-  app/container.py        the composition root                                    (wp: composition)
-  app/cli.py              serve, keygen, policy-explain, reach, lint              (wp: cli)
+                          safe requests                                           [tests/mcp_plumbing]
+  confirmation.py         confirmation rounds <-> InputRequiredResult; state codec [tests/mcp_plumbing]
+  voice_server.py         the server for /voice/mcp                               [tests/mcp_servers]
+  operator_server.py      the server for /operator/mcp, a SEPARATE object         [tests/mcp_servers]
+  gate.py                 PreAuthGate: pure ASGI, ahead of all SDK parsing        [tests/http_gate]
+  auth_journal.py         every 401 and 403: classified, logged, audited, once    [tests/http_gate]
+  routes.py               /healthz, /metrics, /hooks/announce                     [tests/routes_config]
+  config/models.py loader.py   settings for standalone | supervisor               [tests/routes_config]
+  asgi.py                 Starlette composition: gate, mounts, lifespan; BackgroundServices; uvicorn_config and
+                          serve: one loopback worker                              [tests/app]
+  app/container.py        the composition root                                    [tests/app]
+  app/cli.py              serve, keygen, policy-explain, reach, lint              [tests/cli]
 tests/fixtures/           elm_clients.yaml, elm_policy.yaml: the documented example files, frozen
-tests/integration_core/   the real engine, resolver, facades, executor, ledger together (wp: core-smoke)
-tests/e2e/                the real ASGI app, real keys, Elm Cottage               (wp: e2e)
+tests/integration_core/   the real engine, resolver, facades, executor, ledger together
+tests/e2e/                the real ASGI app, real keys, Elm Cottage
+tests/release_docs/       the examples, the deployment files and the guides' file names
 ```
 
 ## 4. Layers
@@ -163,7 +161,7 @@ siblings and may not import each other.
         |
    service_table
         |
-   clock | identifiers     (testing sits here too, and nothing in production may import it)
+   clock                   (testing sits here too, and nothing in production may import it)
         |
    ports
         |
@@ -187,8 +185,7 @@ Four further contracts make the layering useful rather than decorative:
   OpenTelemetry and Prometheus only in `haso_house.telemetry`; `mcp` and `starlette` only in `haso_mcp`.
 
 Rules imports cannot express are AST meta-tests in `tests/meta/test_architecture_rules.py`: Home Assistant
-command strings only in `haso_house.ha.commands` (and the scripted transport that plays Home Assistant's
-part in tests); `.call_service(` called only from `haso_house.executor` and `haso_house.ha`; the
+command strings only in `haso_house.ha.commands`; `.call_service(` called only from `haso_house.executor` and `haso_house.ha`; the
 `CallService` request built only in `haso_house.ha`; a minter reachable only from the policy engine and the
 container (`.mint(` is reserved for it, which is why the challenge ledger's method is `issue`); witnessed
 `Evidence` constructed only in `haso_house.witness`; no production import of a test double.
@@ -248,8 +245,9 @@ A kitchen node calls `act(action="turn_on", targets={"area": "lounge", "domain":
      the caller had named itself.
 9. **Executor.** `ActionRunner.execute` refuses an action its `ApprovalSeal` does not cover, answers a
    repeated (client, idempotency key, digest) from its cache, refuses a reused key with other arguments,
-   and otherwise calls `ServiceCaller.call_service` once per entity, each bounded to 5 seconds with
-   `wait_at_most`, at most four at a time. The run is a task the executor OWNS (its `aclose` drains it at
+   and otherwise calls `ServiceCaller.call_service` once per entity, at most four at a time. The caller's own
+   limit (`VoiceHa`, 4.5 s) reports a dead call; the executor's 6 s `wait_at_most` is a backstop above it, so
+   the worst run of 12 entities takes 20 s, its audit write included. The run is a task the executor OWNS (its `aclose` drains it at
    shutdown), shielded from the client's cancellation, and it writes the EXECUTION audit record itself, so
    the record exists even when the client has hung up.
 10. **VoiceHa, the frozen service table.** `VoiceHa.call_service` looks every target up in the current
@@ -296,7 +294,7 @@ round, a confirmation the ledger stamps). The policy engine still checks that th
 client's, on this client's pin and LOCAL; `ApprovedAction` checks client, origin and age once more.
 
 **A pin cannot confirm itself.** It is always a `binary_sensor`, which no service of the frozen table
-targets; platforms whose sensors software can drive (`mqtt`, `template`, `group`) are refused; two clients
+targets; a platform that software or the clock drives is refused (the list is in CONTRACTS section 7); two clients
 cannot share one.
 
 A retry is free of the rate limit only while it IS the retry of a pending challenge: when the ledger
@@ -386,7 +384,9 @@ server's credential and no policy.
 ## 9. Lifecycle and ownership of tasks
 
 Anything with background work exposes `async def run(self) -> None`, which runs until cancelled and cleans
-up in `finally`. The container starts them in one task group, in dependency order, and is their only owner:
+up in `finally`. The container starts them in dependency order, as tasks it owns and supervises (`BackgroundServices` in
+`src/haso_mcp/asgi.py`): one that ends on its own ends the serving (`server.service.crashed`, and `run()` raises so
+that the process supervisor restarts the server). They are:
 telemetry, `HaLink.run` (connect, authenticate, resubscribe, reconnect with bounded back-off),
 `HouseModel.run` (resync on every `LinkUp` and registry change, once the registries have been quiet for
 0.5 s, 5 s at most; a failed load is retried with a back-off of 2 s doubling to 60 s), `WitnessWatcher.run`,
@@ -394,7 +394,7 @@ the clients-file watcher (`KeyRegistry.reload_if_changed` every `clients_reload_
 what makes revocation take seconds), then the HTTP server. Shutdown: close the outbox cue's listen streams
 and stop the HTTP server first, then `await Executor.aclose()` while the link, the mirror and the audit
 sink are STILL running (it refuses new work and drains the runs it shielded from their callers, at most
-17 s each; a run drained after they stopped would turn every remaining entity into `house_unavailable` and
+20 s each; a run drained after they stopped would turn every remaining entity into `house_unavailable` and
 lose its record), and only then cancel the background tasks in reverse order. Listeners registered with
 `HaLink.listen` are synchronous, quick and non-raising; a component with real work queues the event and
 handles it in its own `run`. Every wait goes through the injected `Clock` (`wait_at_most`, and the time
@@ -440,7 +440,7 @@ explicit read-only allow-list so that a voice node may ask whether the front doo
 | **A manipulated model** on an honest node (prompt injection through a web page, a calendar entry, an announcement) | tool calls, in a session the node marks tainted | The node refuses tainted actuation; the server mirrors the taint and refuses too. Claims can only raise a tier. The fast path never sees model output. Reach is bounded by scope whatever the model asks for. |
 | **A compromised node or a stolen key** | a valid key; its taint claims and soft "yes" answers are worthless | **KEY_ALONE** bounds it to its own room plus a named shared set, six entities, reversible services, values inside a CONFIGURED clamp, under a rate limit that stale confirmation states and malformed calls cannot get around: the generated `key_alone_reach` list is exactly what such a key can do, and reviewing it is the acceptance test. **WITNESS** needs evidence the server observes itself on a button the key cannot press, bound to one request, single use, with a deadline. **NEVER** is refused twice and mostly unrepresentable. It cannot probe what exists (out of scope looks like absent) and cannot fill the audit log to switch the house off (rotation, coalescing). Revocation is deleting one line of clients.yaml and takes seconds, pending confirmations included. |
 | **A network attacker** without a key | packets | Localhost binding in v0.1; the pre-auth gate drops oversized and proxied requests before SDK parsing, pins `Host`, and backs off requests without a valid key (never the valid ones); keys are compared in constant time and only hashes are stored; every 401 and 403 is audited. |
-| **A manipulated operator agent** | an operator key | A separate mount with a disjoint tool registry, read-only, no executor in its object graph; results pass an attribute allow-list, are redacted, and mark third-party text as untrusted data; the history of people and device trackers is not served. |
+| **A manipulated operator agent** | an operator key | A separate mount with a disjoint tool registry, read-only, no executor in its object graph; results pass an attribute allow-list, are redacted, and mark third-party text as untrusted data; the history of people, device trackers, zones, alarm panels and phone-app sensors is not served. |
 | **Forged confirmation** | the ability to fire events into Home Assistant, or a bug in this server | Evidence must be LOCAL-origin, an edge from a settled `off`, on a `binary_sensor` pinned by domain, platform and unique id (never MQTT, template or group), after the mint, confirmed against live state. Only the witness module can construct it, only the ledger hands it on, and the engine and the approval each check it again. |
 | **A television, a visitor, a replayed clip** | sound in the room | A soft confirmation when there was no wake word or media is playing; a witness for anything that matters. |
 | **A bug in this server** | everything | The frozen service table with a property test, the independent NEVER re-check, the facade split, unforgeable approvals, a small dependency set, no language model, no fetch tool, no tool that edits keys or policy, and an audit trail. This is the code that deserves the most review. |
@@ -448,14 +448,17 @@ explicit read-only allow-list so that a voice node may ask whether the front doo
 Speaker identity is a personalisation hint only. No input of the policy engine has a field that could
 carry one, and a test keeps it that way.
 
-Residual risks are stated rather than hidden: a person who does not look can be talked into pressing the
-button for the wrong request (the witness tier stays bounded-harm for that reason); occupancy can be
-inferred from the states a key may read; a Home Assistant administrator can replace this server's inputs.
+Residual risks are stated rather than hidden: a person who does not LISTEN to the prompt can be talked into
+pressing the button for the wrong request (the witness tier stays bounded-harm for that reason), and the
+descriptive prompt helps only an honest node whose model or speech-to-text erred, because a compromised node
+can speak anything; occupancy can be inferred from the states a key may read; a Home Assistant administrator
+can replace this server's inputs; with `ws://` to a Home Assistant on another machine the long-lived token
+crosses the network unencrypted on every connect (the server warns with `ha.link.cleartext` at start-up).
 
 ## 13. Test doubles: one reading of every port
 
-`haso_house.testing` ships a double for EVERY port, so that a work package never writes its own and all of
-them test against the same semantics. A test asserts that each double fits its port.
+`haso_house.testing` ships a double for EVERY port, so that no test writes its own and all of them test
+against the same semantics. A test asserts that each double fits its port.
 
 | Port | Double | What it is |
 |---|---|---|

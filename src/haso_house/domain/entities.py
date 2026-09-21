@@ -18,10 +18,6 @@ from haso_house.domain.ids import (
     entity_domain,
 )
 
-# ------------------------------------------------------------------------------------------------
-# Entities, areas and states: the house as the registry describes it.
-# ------------------------------------------------------------------------------------------------
-
 UNAVAILABLE_STATES = frozenset({"unavailable", "unknown"})
 """State strings that mean "the device is not answering", whatever its domain."""
 
@@ -30,13 +26,8 @@ UNAVAILABLE_STATES = frozenset({"unavailable", "unknown"})
 class EntityRef:
     """The identity of an entity that survives a rename: domain, integration platform, unique id.
 
-    An entity id is a label the owner may change in the user interface. Every rule that must keep
-    holding after a rename (the NEVER list, witness pins, shared sets, routines) names its entity
-    by `EntityRef`, never by entity id.
-
-    All three parts are needed. Home Assistant's registry key is (domain, platform, unique_id),
-    and many integrations reuse one unique id across domains (a relay's light and its power
-    sensor), so a reference without the domain could silently point at the wrong entity.
+    All three are needed: integrations reuse one unique id across domains (a relay's light and its
+    power sensor).
     """
 
     domain: str
@@ -49,21 +40,13 @@ class Entity:
     """One entity of the house, with Home Assistant's inheritance already applied.
 
     Attributes:
-        entity_id: Current entity id; may change when the owner renames the entity.
-        ref: Rename-proof identity.
-        name: Friendly name as spoken by people.
-        area_id: EFFECTIVE area: the entity's own area, else its device's, else None.
-        labels: EFFECTIVE labels: the entity's own plus its device's.
-        aliases: Extra spoken names.
-        device_class: Home Assistant device class (`garage`, `blind`, `tv`). None means Home
-            Assistant reports none, or the entity has no state yet; rules that depend on a device
-            class treat None as the dangerous case (see the NEVER list).
-        supported_features: Home Assistant's feature bit mask for the entity's domain.
-        device_id: Home Assistant's id of the device the entity belongs to, if any. Opaque. Used
-            only to give sentence recognition the area of a client's anchor device.
+        area_id: Effective area: the entity's own, else its device's.
+        labels: Effective labels: the entity's own plus its device's.
+        device_class: None when unknown; rules that key on it treat None as the dangerous case.
+        device_id: Opaque; only gives sentence recognition the area of a client's anchor device.
 
     Raises:
-        InvalidValueError: The reference names another domain than the entity id does.
+        InvalidValueError: `ref` names another domain than `entity_id` does.
     """
 
     entity_id: EntityId
@@ -101,15 +84,9 @@ class Area:
 
 @dataclass(frozen=True, slots=True)
 class EntityState:
-    """The state of one entity at one moment.
+    """The state of one entity at one moment; both timestamps are UTC.
 
-    Attributes:
-        entity_id: The entity this state belongs to.
-        state: Home Assistant's state string (`on`, `off`, `21.5`, `unavailable`).
-        attributes: Home Assistant's attributes, unfiltered. Operator-facing code must pass them
-            through the attribute allow-list before they leave the server.
-        last_changed: When `state` last took a different value (UTC).
-        last_updated: When state or attributes were last written (UTC).
+    `attributes` are unfiltered: operator-facing code applies the attribute allow-list first.
     """
 
     entity_id: EntityId
@@ -131,19 +108,9 @@ class EntityState:
 
 @dataclass(frozen=True, slots=True)
 class HouseSnapshot:
-    """Registries and states as mirrored from Home Assistant, frozen at `synced_at`.
+    """Registries and states as mirrored from Home Assistant, frozen at `synced_at` (UTC).
 
-    Resolution and policy are pure functions of a snapshot, which is what makes "the ids that were
-    checked are the ids that are executed" provable: both steps read the same object. Build one
-    with `HouseSnapshot.build`.
-
-    Attributes:
-        entities: Every enabled entity, by entity id.
-        areas: Every area, by area id.
-        states: Last known state of each entity; an entity may have none yet.
-        synced_at: When the registries were last fully loaded (UTC).
-        connection_id: The Home Assistant connection the snapshot was loaded over.
-        generation: Increases by one on every full registry load.
+    Build one with `HouseSnapshot.build`; `generation` rises by one on every full registry load.
     """
 
     entities: Mapping[EntityId, Entity]
@@ -185,8 +152,7 @@ class HouseSnapshot:
     def by_ref(self, ref: EntityRef) -> Entity | None:
         """Resolve a rename-proof reference to the entity that carries it today.
 
-        Fails closed: None when no entity carries the reference, and also when more than one
-        does (which Home Assistant's registry rules out, so it would mean a corrupt mirror).
+        Fails closed: None when no entity, or more than one, carries the reference.
         """
         found = [entity for entity in self.entities.values() if entity.ref == ref]
         return found[0] if len(found) == 1 else None
@@ -195,6 +161,21 @@ class HouseSnapshot:
         """Return every entity whose effective area is `area_id`, ordered by entity id."""
         found = [entity for entity in self.entities.values() if entity.area_id == area_id]
         return tuple(sorted(found, key=lambda entity: entity.entity_id))
+
+    def areas_called(self, text: str) -> frozenset[AreaId]:
+        """Every area that goes by `text`: its name or one of its aliases, in any case.
+
+        An area's id counts only when nothing is CALLED `text`: a renamed area keeps its old id,
+        which may be another room's name by now.
+        """
+        wanted = folded(text)
+        areas = self.areas.values()
+        called = frozenset(
+            area.area_id
+            for area in areas
+            if wanted in {folded(name) for name in (area.name, *area.aliases)}
+        )
+        return called or frozenset(a.area_id for a in areas if wanted == folded(a.area_id))
 
     def with_state(self, state: EntityState) -> HouseSnapshot:
         """Return a copy in which one entity's state is replaced; registries are shared."""
@@ -208,3 +189,8 @@ class HouseSnapshot:
             connection_id=self.connection_id,
             generation=self.generation,
         )
+
+
+def folded(text: str) -> str:
+    """Fold case and white space, so that "Living  Room" and "living room" compare equal."""
+    return " ".join(text.casefold().split())

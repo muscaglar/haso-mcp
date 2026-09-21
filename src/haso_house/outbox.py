@@ -1,9 +1,7 @@
 """The announcement outbox: a per-client queue of things to say, and the file that keeps it.
 
-An automation posts an announcement for one node; the node reads its outbox, speaks each item and
-acknowledges it. `Outbox` owns every rule: whose item it is, what is still worth saying, in which
-order, and how many may wait. `JsonlOutboxStore` only stores and forgets, so that a restart loses
-nothing. Announcement text is a third party's words: it is written to that file and nowhere else.
+`Outbox` owns every rule; `JsonlOutboxStore` only stores and forgets. Announcement text is a
+third party's words: it is written to that file and nowhere else, never to telemetry.
 """
 
 from __future__ import annotations
@@ -64,21 +62,12 @@ class WeakUriSecretError(HasoError, ValueError):
 class JsonlOutboxStore:
     """An `OutboxStore` in one JSON-lines file: a line for every `put`, a line for every `discard`.
 
-    - CRASHES. The file only grows by appending, synced to the disk, and every record STARTS with
-      its line break, so a torn tail never swallows the record after it. A line that cannot be
-      read is skipped and counted, never fatal: one lost announcement beats a server that cannot
-      start. A damaged file is copied to `<name>.damaged` before the repair erases the evidence.
-    - BOUNDED. Dead lines go when the file is rewritten: at `load`, where a failure only sets
-      `compaction_failed`, and every `COMPACT_AFTER_APPENDS` appends, where a failure fails the
-      `put` before it wrote anything: a file that cannot shrink must not grow.
-    - PRIVATE. The file, its damaged copy and its temporary twin are created for their owner only.
-    - ONE WORKER. File work runs in order on the store's own thread, and a thread cannot be
-      stopped. When the caller of a `put` gives up (time limit, cancellation, error) its line may
-      still land, so the store forgets the item again: right after the late write, or at its
-      next operation. Only a crash between those two lines brings such an item back.
+    File work runs in order on the store's own thread, which cannot be stopped: when the caller
+    of a `put` gives up, its line may still land, so the store discards that item again.
 
     Attributes:
-        unreadable_lines: How many lines the last `load` had to skip.
+        unreadable_lines: How many lines the last `load` had to skip (a damaged file is copied
+            to `<name>.damaged` first).
         compaction_failed: Whether the last `load` read the file but could not tidy it.
     """
 
@@ -99,7 +88,7 @@ class JsonlOutboxStore:
         try:
             await self._on_worker("written", lambda: self._append(_put_line(item)))
         except BaseException:
-            self._abandoned.append(item.item_id)  # Its line may land regardless: see ONE WORKER.
+            self._abandoned.append(item.item_id)  # Its line may land regardless: undone later.
             raise
 
     async def discard(self, item_id: OutboxItemId) -> None:
@@ -158,17 +147,8 @@ class JsonlOutboxStore:
 class Outbox:
     """The `AnnouncementQueue`: what waits for each node, durable through an `OutboxStore`.
 
-    - OWNERSHIP. An outbox URI is an HMAC of the client id under `uri_secret`: unguessable, and
-      stable while the process lives. It is a capability for cues, NOT a credential: a read must
-      present the URI of the AUTHENTICATED reader, and another client's URI, a guess and a
-      malformed one fail identically. Only its owner can acknowledge an item.
-    - TAINT. Every item is stamped tainted, also when it comes back from disk: an automation
-      templated the text, and no file can clean it.
-    - BOUNDS. At most `MAX_OUTBOX_DEPTH` unexpired items wait for one client, whatever `load`
-      found. What is expired or past that cap is neither delivered nor counted, but forgotten.
-    - DURABLE FIRST. Memory changes only after the store confirmed, within `STORE_TIMEOUT_S`, so
-      a store failure queues and removes nothing. Undoing a write that lands late is the store's.
-    - SILENCE. Announcement text, item ids, URIs and a person's answer never reach telemetry.
+    Memory changes only after the store confirmed, within `STORE_TIMEOUT_S`, so a store failure
+    queues and removes nothing. Every item is stamped tainted, also when it comes back from disk.
 
     Raises:
         WeakUriSecretError: `uri_secret` is shorter than `MIN_URI_SECRET_BYTES`.
@@ -197,8 +177,7 @@ class Outbox:
     async def load(self) -> None:
         """Take over what the store kept across a restart; call once, before serving.
 
-        Of more items than the cap for one client (a restored file), those a read delivers
-        first are kept; the rest go the way of expired ones, `outbox.expired` included.
+        Items past one client's cap are forgotten like expired ones.
 
         Raises:
             OutboxStoreError: The store could not be read. Nothing was loaded.

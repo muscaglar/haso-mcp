@@ -1,9 +1,4 @@
-"""Errors the domain itself can raise.
-
-Errors that belong to a port (the house being unreachable, a challenge being unknown) are defined
-next to that port in `haso_house.ports`. Everything this project raises on purpose derives from
-`HasoError`, so a caller can tell a deliberate refusal from a bug.
-"""
+"""Errors the domain itself raises; a port's errors live next to that port in `haso_house.ports`."""
 
 from __future__ import annotations
 
@@ -13,10 +8,9 @@ class HasoError(Exception):
 
 
 class InvalidValueError(HasoError, ValueError):
-    """A domain value was constructed from data that breaks its invariants.
+    """A domain value was built from data that breaks its invariants.
 
-    Raised by `__post_init__` checks and by parsers. It always means the caller passed bad data;
-    adapters translate it into a `refused` envelope with reason `invalid_arguments`.
+    Adapters translate it into a `refused` envelope with reason `invalid_arguments`.
     """
 
 
@@ -25,11 +19,7 @@ class ForgedApprovalError(HasoError):
 
 
 class SealAlreadyClaimedError(HasoError):
-    """The minting right of an `ApprovalSeal` was claimed a second time.
-
-    The composition root claims it exactly once and hands it to the policy engine. A second claim
-    means some other component is trying to approve actions.
-    """
+    """The minting right of an `ApprovalSeal` was claimed a second time."""
 
 
 class EnvelopeFormatError(HasoError, ValueError):

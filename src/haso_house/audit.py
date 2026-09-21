@@ -1,14 +1,7 @@
 """The durable audit trail: append-only JSON lines in a file that rotates at a size budget.
 
-`JsonlAuditLog` is the production `AuditSink` (`haso_house.ports`). Use cases write their
-DECISION record BEFORE they act and refuse to act when that fails, so a record is on the disk
-when `record` returns, and this server alone can never fill that disk: a file the next line
-would take past its budget is rotated (`audit.jsonl` becomes `audit.1.jsonl`, that one
-`audit.2.jsonl`, and so on) and a fixed number of old files is kept. A line is one whole record
-in the wire form of `AuditRecord`, never rewritten and never split across two files.
-
-`JsonlAuditLog` is the async face that reports telemetry, `_WorkerThread` takes blocking work
-off the event loop, and `_AuditFiles` is that work. POSIX only: the files are guarded by `flock`.
+`JsonlAuditLog` is the async face, `_WorkerThread` takes blocking work off the event loop, and
+`_AuditFiles` is that work. POSIX only: the files are guarded by `flock`.
 """
 
 from __future__ import annotations
@@ -50,15 +43,8 @@ _TOOLS_WITHOUT_UTTERANCE = frozenset(
 class JsonlAuditLog:
     """An `AuditSink` over one JSON-lines file and its rotated predecessors.
 
-    Build ONE log per path. The files are locked all the same, so a second log or a second
-    process on the same path takes turns with this one instead of rotating its files away.
-
-    Args:
-        path: The current file, for example `<data_dir>/audit.jsonl`. Its directory must exist.
-        telemetry: Where write failures, record counts and write durations are reported.
-        clock: What a write is timed with. Required, and by keyword like the two limits.
-        max_bytes: The size budget of one file. A line that would pass it starts a new file.
-        keep_files: How many rotated files are kept; anything older is deleted.
+    The directory of `path` must exist. `max_bytes` is the budget of one file; `keep_files` is how
+    many rotated files are kept.
 
     Raises:
         ValueError: `max_bytes` is below 1 or `keep_files` is negative.
@@ -83,8 +69,8 @@ class JsonlAuditLog:
     async def record(self, record: AuditRecord) -> None:
         """Append one record and return once it is on the disk.
 
-        A caller cancelled while it waits its turn has written nothing. One cancelled while its
-        line is being written stops waiting, and the worker thread still finishes the line.
+        Cancelled while waiting its turn, nothing is written; cancelled mid-write, the worker
+        thread still finishes the line.
 
         Raises:
             AuditWriteError: The line could not be written, or the file could not be rotated.
@@ -105,9 +91,7 @@ class JsonlAuditLog:
     async def tail(self, limit: int) -> tuple[AuditRecord, ...]:
         """Return the newest `limit` records, oldest of them first, skipping unreadable lines.
 
-        When the current file holds fewer than `limit`, reading continues into the rotated
-        files, the most recent one first. Writers are not held up while the answer is put
-        together. A log nobody has written to is empty.
+        Reading continues into the rotated files when the current one holds fewer.
 
         Raises:
             AuditReadError: A file exists but could not be read.
@@ -127,10 +111,8 @@ class JsonlAuditLog:
 class _WorkerThread:
     """Runs blocking work in a worker thread, ONE piece at a time; the rest wait on the loop.
 
-    `asyncio.to_thread` alone parks one thread of the loop's shared pool for every call made
-    while the disk hangs, until the key reload and the outbox have none left. Here a turn is
-    waited for without a thread, and a caller cancelled meanwhile leaves without having started.
-    One cancelled while its work RUNS cannot stop the thread: the turn passes on when IT is done.
+    Waiting without a thread keeps a hung disk from using up the loop's shared thread pool.
+    Cancelling a caller whose work RUNS cannot stop the thread: the turn passes on when it is done.
     """
 
     def __init__(self) -> None:
@@ -155,9 +137,8 @@ class _WorkerThread:
 class _AuditFiles:
     """The current file and its rotated predecessors. Every method BLOCKS on the disk.
 
-    Appending, rotating and opening the files for a read exclude each other through `flock` on a
-    lock file beside the log: between the writing and the reading thread, between two logs on
-    one path, and between processes.
+    Appending, rotating and opening for a read exclude each other through `flock` on a lock file
+    beside the log, across threads and processes.
     """
 
     def __init__(self, path: Path, *, max_bytes: int, keep_files: int) -> None:
@@ -244,13 +225,9 @@ class _AuditFiles:
 
 
 def _encode(record: AuditRecord) -> bytes:
-    """One record as one line.
+    """One record as one line, holding only the fields `AuditRecord` itself declares.
 
-    Only the fields `AuditRecord` itself declares are written, so nothing a caller attaches to a
-    record (a key, a hash, a token, state attributes) can reach the disk. Free text is kept only
-    where it can be what a person SAID to the house: on an announcement, a refused key or a
-    reload, on anything an automation did, and on the entry points that carry an announcement or
-    a node's answer to one, it is dropped, with its digest (a templated sentence can be guessed).
+    Free text and its digest are kept only where they can be what a person SAID to the house.
     ASCII-only JSON keeps a line break or a lone surrogate from splitting a line or failing.
     """
     no_utterance = (
@@ -281,11 +258,7 @@ def _ends_mid_line(file: BinaryIO) -> bool:
 
 
 def _lines_from_the_end(file: BinaryIO) -> Generator[bytes]:
-    """Yield the lines of an open file, last line first, reading a block at a time from its end.
-
-    `tail` wants a few dozen records from a file of many megabytes, so the file is never read
-    as a whole, and every byte is handled once however long a line turns out to be.
-    """
+    """Yield the lines of an open file, last line first, reading a block at a time from its end."""
     pieces: list[bytes] = []  # the line being put together, its LAST piece first
     position = file.seek(0, os.SEEK_END)
     while position > 0:

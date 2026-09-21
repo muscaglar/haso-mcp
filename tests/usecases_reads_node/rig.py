@@ -56,7 +56,7 @@ from haso_house.testing import (
     elm_cottage,
     kitchen_node,
 )
-from haso_house.usecases import AnnouncementService, HelloService, NodeService, ReadService
+from haso_house.usecases import AnnouncementService, ReadService
 
 KITCHEN = ClientId("kitchen-node")
 LOUNGE = ClientId("lounge-node")
@@ -228,11 +228,9 @@ class HeldCue(RecordingOutboxCue):
 
 @dataclass(slots=True)
 class NodeRig:
-    """The hello and announcement services, the node facade over both, and their doubles."""
+    """The announcement service (hook, handshake, outbox) and its doubles."""
 
-    hello: HelloService
     announcements: AnnouncementService
-    node: NodeService
     guard: RecordingCallGuard
     clients: StaticClientDirectory
     queue: InMemoryAnnouncementQueue
@@ -253,7 +251,7 @@ def build_node_rig(
     audit: InMemoryAuditSink | None = None,
     clock: FakeClock | None = None,
 ) -> NodeRig:
-    """Build both node-side services on doubles; pass a double in to replace the default one."""
+    """Build the service on doubles; pass a double in to replace the default one."""
     clock = FakeClock() if clock is None else clock
     ids = SequentialIdSource("item")
     guard = RecordingCallGuard() if guard is None else guard
@@ -263,13 +261,12 @@ def build_node_rig(
     clients = StaticClientDirectory(elm_clients(), clock)
     taint = RecordingTaintLedger() if taint is None else taint
     policy, telemetry = ScriptedPolicy(serial=7), RecordingTelemetry()
-    hello = HelloService(guard, policy, queue, clock, telemetry)
-    announcements = AnnouncementService(guard, clients, queue, cue, taint, audit, clock, telemetry)
-    node = NodeService(hello, announcements)
+    announcements = AnnouncementService(
+        guard, clients, policy, queue, cue, taint, audit, clock, telemetry
+    )
     return NodeRig(
-        hello, announcements, node, guard, clients, queue, cue, taint, audit, policy, clock,
-        telemetry,
-    )  # fmt: skip
+        announcements, guard, clients, queue, cue, taint, audit, policy, clock, telemetry
+    )
 
 
 def as_kitchen(tool: EntryPoint) -> CallContext:

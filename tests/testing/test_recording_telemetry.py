@@ -16,6 +16,7 @@ from haso_house.domain import (
     Tier,
 )
 from haso_house.ports import (
+    ErrorEvent,
     LogEvent,
     LogLevel,
     MetricName,
@@ -224,3 +225,13 @@ def test_warnings_and_errors_are_easy_to_assert_on() -> None:
         LogEvent.EXECUTOR_FORGED_APPROVAL,
     ]
     assert telemetry.events_named(LogEvent.EXECUTOR_FORGED_APPROVAL)[0].level is LogLevel.ERROR
+
+
+def test_an_error_level_event_is_counted_as_the_production_facade_counts_it() -> None:
+    telemetry = RecordingTelemetry()
+
+    telemetry.event(LogEvent.RATELIMIT_LIMITED)
+    telemetry.event(LogEvent.TOOL_CALL_CRASHED, error_type="KeyError")
+
+    assert telemetry.total(MetricName.ERROR_EVENTS) == 1.0
+    assert telemetry.total(MetricName.ERROR_EVENTS, event=ErrorEvent.TOOL_CALL_CRASHED) == 1.0

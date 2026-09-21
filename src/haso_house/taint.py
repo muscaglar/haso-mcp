@@ -1,21 +1,8 @@
 """The session taint mirror: the server's own, monotone view of which sessions are tainted.
 
-A voice client says with every call whether its conversation session has consumed untrusted
-content (a web page, a calendar entry, an announcement an automation templated). That claim comes
-from the client, so it can only count AGAINST the client: this mirror remembers every session it
-was told is tainted, or tainted itself, and answers "tainted" from then on whatever later claims
-say. The way back to a clean state is a fresh session, which a wake word starts.
-
-The mirror is bounded, and its bounds never work in a client's favour:
-
-- a session nobody has mentioned for `retention_s` is forgotten, counted from its LAST observation;
-- a client may hold `max_sessions_per_client` sessions. When that cap pushes out a session that is
-  still TAINTED, the mirror can no longer tell that session from a new one, so for `retention_s`
-  every session of that client it does not know counts as tainted. Flooding session ids is
-  therefore not a way to launder a tainted session.
-
-Keys are (client, session): the session id is chosen by the client and means nothing without the
-authenticated client id, so one client can never touch another client's sessions.
+A client's claim can taint a session and never clean one. The mirror is bounded, and when its
+per-client cap pushes out a TAINTED session, that client's unknown sessions count as tainted for
+`retention_s`: flooding session ids does not launder a tainted session.
 """
 
 from __future__ import annotations
@@ -31,9 +18,7 @@ from haso_house.ports import Clock, LogEvent, MetricName, Telemetry
 class _Session:
     """What the mirror holds about one session.
 
-    Attributes:
-        last_seen: `Clock.monotonic()` of the latest `observe` that named this session.
-        cause: Why the session is tainted, or None while it is clean. Set once, never cleared.
+    `last_seen` is monotonic time; `cause` is None while clean, set once and never cleared.
     """
 
     last_seen: float
@@ -44,10 +29,7 @@ class _Session:
 class _ClientSessions:
     """The sessions of one client, and whether its unknown sessions are currently distrusted.
 
-    Attributes:
-        sessions: By session id, least recently observed first.
-        distrust_until: Until this monotonic time an unknown session counts as tainted, because
-            the cap pushed a tainted one out.
+    `sessions` is ordered least recently observed first; `distrust_until` is monotonic time.
     """
 
     sessions: OrderedDict[SessionId, _Session] = field(
@@ -74,13 +56,7 @@ class SessionTaint:
         retention_s: float = 3600.0,
         max_sessions_per_client: int = 64,
     ) -> None:
-        """Create an empty mirror.
-
-        Args:
-            clock: Source of the monotonic time that retention is measured on.
-            telemetry: Where `taint.raised` and `taint.claim.contradicted` are reported.
-            retention_s: How long after its last observation a session is remembered.
-            max_sessions_per_client: How many sessions one client may have remembered at once.
+        """Create an empty mirror; `retention_s` counts from a session's LAST observation.
 
         Raises:
             InvalidValueError: A retention that is not positive, or a cap below one session.
@@ -96,9 +72,7 @@ class SessionTaint:
     def observe(self, client_id: ClientId, claims: TurnClaims) -> bool:
         """Fold this turn's claims in and return whether the session counts as tainted.
 
-        An unusable claim names no session: it counts as tainted (`malformed_claim`), taints no
-        remembered session and cleans none. Only ACTUATING use cases ask: a node's hello, acks
-        and resource reads happen outside a turn, carry no claim by design and never come here.
+        An unusable claim counts as tainted, but taints no remembered session and cleans none.
         """
         session_id = claims.session_id
         if session_id is None or not claims.well_formed:
@@ -124,8 +98,7 @@ class SessionTaint:
     def taint_sessions_of(self, client_id: ClientId, cause: TaintCause) -> None:
         """Taint every session of `client_id` the mirror currently remembers.
 
-        A session that begins afterwards is clean, and no other client is touched. Sweeping is not
-        an observation: it does not extend how long a session is remembered.
+        A session that begins afterwards is clean. This does not extend any session's retention.
         """
         held = self._clients.get(client_id)
         if held is None:

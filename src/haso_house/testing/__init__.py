@@ -1,9 +1,6 @@
-"""Test doubles and builders that every package's tests share. Never imported by production code.
+"""Test doubles for every port, the fictional house "Elm Cottage" and builders for domain values.
 
-One double for EVERY port, grouped by the area they fake, plus the fictional house "Elm Cottage"
-and builders for domain values (docs/ARCHITECTURE.md section 13 has the table). They ship inside
-the package so that a downstream project can test against them; import-linter keeps them out of
-production code. Tests import from THIS package, never from its modules.
+Shipped inside the package so that a downstream project can test against the same doubles.
 """
 
 from haso_house.testing.builders import (

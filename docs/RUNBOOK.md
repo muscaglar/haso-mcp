@@ -14,6 +14,8 @@ Two things to keep in mind throughout:
 
 ## 1. Install as a service (`standalone` mode)
 
+Untried in v0.1: the unit and these steps are checked by tests as text and have not been run on a machine.
+
 ```sh
 # The service user: no login, no home directory.
 sudo useradd --system --no-create-home --shell /usr/sbin/nologin haso-mcp
@@ -35,7 +37,7 @@ sudoedit /etc/haso-mcp/ha_token
 sudo install -m 0644 deploy/systemd/haso-mcp.service /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl enable --now haso-mcp
-curl -s http://127.0.0.1:8765/healthz        # {"status": "ok"}: the process runs (liveness only)
+curl -s http://127.0.0.1:8765/healthz        # {"status":"ok"}: the process runs (liveness only)
 ```
 
 Then edit `/etc/haso-mcp/haso-mcp.env` (the Home Assistant address), `clients.yaml` and `policy.yaml` for your
@@ -43,7 +45,7 @@ house. The example files describe Elm Cottage, and every key hash in them is a p
 authenticates nobody: issue real keys as in section 4.
 
 `supervisor` mode (a Home Assistant app) uses `deploy/addon/config.yaml`; read the comments at its top
-first, because v0.1 listens on loopback only.
+first: v0.1 listens on loopback only, and no container image ships with it.
 
 ### Running a command with the service's settings
 
@@ -61,7 +63,8 @@ haso() {
     /bin/sh -c 'export HASO_MCP_MODE=standalone HASO_MCP_DATA_DIR=/tmp \
                 HASO_MCP_HA_TOKEN_FILE="$CREDENTIALS_DIRECTORY/ha_token"; exec env "$@"' sh "$@"
 }
-haso /opt/haso-mcp/bin/haso-mcp lint         # exit 0 clean, 1 findings, 2 files or Home Assistant unreachable
+haso /opt/haso-mcp/bin/haso-mcp lint         # exit 1: a reference does not resolve; 2: files or Home Assistant unreadable
+                                             # a warning (a cover with no device class) never changes the exit code
 haso /opt/haso-mcp/bin/haso-mcp reach        # everything each key can do with NO witness
 ```
 

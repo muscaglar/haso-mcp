@@ -1,12 +1,7 @@
-"""Ports: the interfaces between the parts of haso-mcp, as small `typing.Protocol`s.
+"""Ports: the small `typing.Protocol`s between the parts of haso-mcp, and the errors they raise.
 
-DRIVEN ports are what the core needs from the outside world (clock, ids, telemetry, the Home
-Assistant link, stores). COLLABORATOR ports are what one core module offers another (the role
-ports, the actuation path, admission). DRIVING ports (`application`) are what the core offers an
-adapter. Every port has a test double in `haso_house.testing`, and a test asserts the fit. Errors
-are defined next to the port that raises them, and the bounded audit write lives beside
-`AuditSink` as `wait_at_most` lives beside `Clock`. Other packages import from THIS package, never
-from its modules; the modules import each other by full path.
+Other packages import from THIS package, never from its modules; the modules import each other by
+full path. Every port has a test double in `haso_house.testing`.
 """
 
 from haso_house.ports.actuation_path import (
@@ -95,6 +90,7 @@ from haso_house.ports.telemetry_fields import (
     ChallengeEvent,
     ConfigSource,
     ContextKey,
+    ErrorEvent,
     EvidenceVerdict,
     Exporter,
     FastPathOutcome,
@@ -140,10 +136,10 @@ __all__ = [
     "check_metric", "label_text",
     # telemetry: label vocabularies and field types
     "FIELD_TYPES", "MAX_TOKEN_LENGTH", "AuthFailure", "ChallengeEvent", "ConfigSource",
-    "ContextKey", "EvidenceVerdict", "Exporter", "FastPathOutcome", "Flag", "GateRule",
-    "Number", "OutboxEvent", "PolicyLayer", "ReadSource", "RequestResult", "StateRejection",
-    "StatusClass", "StoreOperation", "SyncResult", "TelemetryContractError", "Token",
-    "TokenList", "UnsyncCause", "WaitOutcome", "Whole", "check_values", "fits",
+    "ContextKey", "ErrorEvent", "EvidenceVerdict", "Exporter", "FastPathOutcome", "Flag",
+    "GateRule", "Number", "OutboxEvent", "PolicyLayer", "ReadSource", "RequestResult",
+    "StateRejection", "StatusClass", "StoreOperation", "SyncResult", "TelemetryContractError",
+    "Token", "TokenList", "UnsyncCause", "WaitOutcome", "Whole", "check_values", "fits",
     # the Home Assistant link and the role ports
     "ActuationBlockedError", "DiagnosticsReader", "HaLink", "HaRequestFailedError",
     "HaRequestTimeoutError", "HouseError", "HouseEventListener", "HouseUnavailableError",

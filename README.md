@@ -16,6 +16,21 @@ tools in `docs/CONTRACTS.md`, and the server can only emit a frozen table of nin
 pairs. And not yet a network service: **v0.1 binds to localhost only**, has no TLS, and refuses requests
 that arrived through a proxy. Clients run on the same machine, as separate Unix users.
 
+## Status: alpha, and what is not verified yet
+
+v0.1 has been exercised only by its own test-suite, which runs the whole server in memory against a
+fictional house. Not verified:
+
+- **A real Home Assistant.** Nothing here has been run against one; the Home Assistant side of every test
+  is an in-memory double. The first real connection, registry load, recognised sentence and button press
+  are still to come.
+- **Real sockets.** The listener of `haso-mcp serve` and the WebSocket transport are covered only by the
+  tests marked `live`, which are skipped by default (`pytest --run-live`) and have not been run.
+- **Deployment.** `deploy/systemd/haso-mcp.service` and `deploy/addon/config.yaml` are checked as files and
+  have never been installed. `supervisor` mode has no container image either: only the manifest ships.
+- **The `otlp` extra.** Exporting traces is untested; logs and `/metrics` need no extra.
+- **CI.** `.github/workflows/ci.yml` has not run yet. The checks pass locally on Python 3.13; 3.12 is untried.
+
 ## The three tiers
 
 Decided by the server on the entities a request RESOLVES to, never on what the client says about itself.
@@ -66,7 +81,7 @@ export HASO_MCP_DATA_DIR=$PWD/data
 In a second terminal:
 
 ```sh
-curl -s http://127.0.0.1:8765/healthz                     # {"status": "ok"}
+curl -s http://127.0.0.1:8765/healthz                     # {"status":"ok"}
 ```
 
 The examples describe a fictional house, Elm Cottage, so the first `lint` lists every reference your house
@@ -80,27 +95,29 @@ and read every line. A voice client connects to `http://127.0.0.1:8765/voice/mcp
 |---|---|
 | `haso-mcp serve` | Runs the server: one process, one worker, loopback only. SIGHUP re-reads `clients.yaml`. |
 | `haso-mcp keygen` | Prints a new key once, with the hash to store. Nothing is written anywhere. |
-| `haso-mcp lint` | Reports references that do not resolve and covers that lack a device class. Exit 0 clean, 1 findings, 2 when the files or Home Assistant cannot be read. |
+| `haso-mcp lint` | Reports references that do not resolve, and warns of covers that lack a device class. Exit 1 when a reference does not resolve; a warning never changes the exit code; 2 when the files or Home Assistant cannot be read. |
 | `haso-mcp reach` | Prints everything each key can do with no witness. |
-| `haso-mcp policy-explain --client ID (--utterance TEXT \| --action JSON)` | Says what policy would answer, and why. Evaluates only; it cannot act. |
+| `haso-mcp policy-explain --client ID (--utterance TEXT \| --action JSON)` | Says what policy would answer, and why. Evaluates only; it cannot act. Exit 1 when the answer is a refusal, also for a client that is suspended or lacks the scope. |
+| `haso-mcp --config FILE COMMAND` | Names the optional YAML settings file; `HASO_MCP_*` variables override it. |
 
-To run it for real, as its own Unix user with the token as a systemd credential, use
+To run it as its own Unix user with the token as a systemd credential, use
 `deploy/systemd/haso-mcp.service` and follow `docs/RUNBOOK.md` section 1. `deploy/addon/config.yaml` is the
-manifest for running as a Home Assistant app (`supervisor` mode); read the note at its top first.
+manifest for running as a Home Assistant app (`supervisor` mode); read the note at its top first. Both are
+untried (see Status).
 
-## Threat model, in one paragraph
+No Home Assistant at hand? `.venv/bin/pytest tests/e2e -q` (after the Development install below) drives the
+real server, keys and policy included, against the in-memory Elm Cottage.
 
-A manipulated model on an honest node is stopped by session taint (the node refuses, the server mirrors the
-taint and refuses too) and by scopes it cannot talk its way out of. A stolen node or key is bounded to the
-KEY_ALONE tier under a rate limit: a small, reviewable, reversible list; everything wider needs a button
-the key cannot press, NEVER is refused twice and is mostly unrepresentable, a refusal never reveals what
-exists outside the key's scopes, and revoking the key is deleting one entry of `clients.yaml`, effective
-within seconds. A network attacker without a key meets a loopback listener, a gate ahead of all protocol
-parsing, constant-time key checks and an audit record for every 401 and 403. A manipulated operator tool
-gets a separate, read-only mount with redacted results and no path to actuation. Forged confirmations fail
-because evidence must be of local origin, on a pinned `binary_sensor`, after the request, and only the
-server can construct it. The full table, and the residual risks stated rather than hidden, are in
+## Threat model
+
+A manipulated model on an honest node is stopped by session taint and by scopes. A stolen node or key is
+bounded to the KEY_ALONE tier under a rate limit; everything wider needs a button the key cannot press, and
+revoking the key is deleting one entry of `clients.yaml`, effective within seconds. A network attacker
+meets a loopback listener and a gate ahead of all protocol parsing. An operator tool gets a separate,
+read-only mount. The full table, and the residual risks, are in
 [`docs/ARCHITECTURE.md` section 12](docs/ARCHITECTURE.md#12-threat-model-in-brief).
+
+Please report a security problem privately, through the repository's Security tab, not in a public issue.
 
 ## Documents
 
@@ -119,9 +136,8 @@ server can construct it. The full table, and the residual risks stated rather th
 
 ```sh
 uv sync --all-groups
-uv tool install ruff && uv tool install pyright    # once: neither is in the dev group
-ruff check . && ruff format --check . && pyright && .venv/bin/lint-imports && .venv/bin/pytest --cov
-.venv/bin/pytest examples -q                       # the checks of examples/ and deploy/: NOT in the default run
+uv run ruff check . && uv run ruff format --check . && uv run pyright
+.venv/bin/lint-imports && .venv/bin/pytest --cov
 ```
 
 Tests are hermetic and socket-free: an in-memory house, a virtual clock, a strict telemetry recorder.

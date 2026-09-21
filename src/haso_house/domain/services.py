@@ -23,22 +23,13 @@ from haso_house.domain.ids import (
 # ------------------------------------------------------------------------------------------------
 # The frozen table of Home Assistant services this server is able to call, and one call of it.
 #
-# This is a security contract, in two parts. `HouseService` lists EVERY (domain, service) pair
-# that can ever reach Home Assistant through the actuation path, and `SERVICE_DATA` lists EVERY
-# data key each of them may carry, with its type and range. A service that is not a member cannot
-# be represented, and neither can a data key that is not listed. So most of the NEVER list (locks,
-# alarms, `homeassistant.*`, `hassio.*`, `shell_command.*`, updates, automations, pairing) is
-# unreachable by construction, and so is widening a call after policy checked it: Home Assistant
-# merges a call's target with its data, which is why `area_id`, `device_id`, `label_id`,
-# `floor_id` and `entity_id` are never accepted as data. Adding a member or a key is a contract
-# change: it needs a changelog line and a review of the reach list.
+# A security contract: a service that is not a member, or a data key that is not listed, cannot
+# be represented. Home Assistant merges a call's target with its data, which is why target keys
+# are never data. Adding a member or a key needs a changelog line and a reach-list review.
 # ------------------------------------------------------------------------------------------------
 
 TARGET_KEYS = frozenset({"entity_id", "area_id", "device_id", "label_id", "floor_id"})
-"""Keys Home Assistant reads as a call's TARGET. Never accepted as service data.
-
-The codec in `haso_house.ha.commands` refuses them a second time, independently.
-"""
+"""Keys Home Assistant reads as a call's TARGET; never accepted as service data."""
 
 HVAC_MODES = frozenset({"off", "heat", "cool", "heat_cool", "auto", "dry", "fan_only"})
 """Home Assistant's climate modes; the only words `hvac_mode` may hold."""
@@ -87,15 +78,8 @@ class HouseService(Enum):
 class DataField:
     """One data key a service accepts: a number in a range, a flag, or one of a few words.
 
-    Exactly one of the three shapes applies. The ranges are sanity bounds that hold for every
-    house (a percentage is 0 to 100); the owner's tighter bounds are the clamps of policy.yaml.
-
-    Attributes:
-        low: Lowest number accepted (with `high`).
-        high: Highest number accepted; `low == high == 0` means the field is not a number.
-        flag: True when the value must be a JSON boolean.
-        words: The only strings accepted, when the field is a word.
-        required: False when the service may be called without the key.
+    The ranges are sanity bounds for every house; the owner's tighter bounds are policy clamps.
+    `low == high == 0` means the field is not a number.
     """
 
     low: float = 0.0
@@ -131,27 +115,17 @@ SERVICE_DATA: Mapping[HouseService, Mapping[str, DataField]] = MappingProxyType(
 )
 """The ONLY data keys each service may carry, in Home Assistant's own field names.
 
-Complete: every `HouseService` has an entry, most of them empty. The service table
-(`haso_house.service_table`), the codec and the in-memory house all read this one constant, so
-they cannot drift apart.
+Complete: every `HouseService` has an entry, most of them empty.
 """
 
 
 @dataclass(frozen=True, slots=True)
 class ServiceCall:
-    """One service call with explicit targets.
-
-    Attributes:
-        service: A member of the frozen table.
-        entity_ids: The exact entities to act on. Never empty, never an area, device or label
-            target, never "all", and always of the service's own domain.
-        data: Service data (brightness, temperature, position), already clamped by policy. Only
-            the keys `SERVICE_DATA` lists for the service, each inside its range.
+    """One service call with explicit targets and data already clamped by policy.
 
     Raises:
-        InvalidValueError: No target, a target that is not one concrete entity id of the
-            service's domain, a data key the service does not list (every target key included),
-            a value outside its field, or a required key that is missing.
+        InvalidValueError: No target, a target outside the service's domain, a data key
+            `SERVICE_DATA` does not list, a value outside its field, or a missing required key.
     """
 
     service: HouseService
@@ -168,7 +142,11 @@ class ServiceCall:
         object.__setattr__(self, "data", frozen_object(self.data))
 
     def for_entity(self, entity_id: EntityId) -> ServiceCall:
-        """Return the same call narrowed to one of its targets (the executor calls per entity)."""
+        """Return the same call narrowed to one of its targets (the executor calls per entity).
+
+        Raises:
+            InvalidValueError: `entity_id` is not a target of this call.
+        """
         if entity_id not in self.entity_ids:
             raise InvalidValueError("that entity is not a target of this call")
         return ServiceCall(self.service, (entity_id,), self.data)
@@ -199,8 +177,8 @@ class CallStatus(StrEnum):
     """Home Assistant accepted the call."""
 
     FAILED = "failed"
-    """Home Assistant answered with an error, the call raised an error no port declares, or it
-    was cancelled before it ended."""
+    """Home Assistant answered with an error, an undeclared error rose, or the call was cancelled.
+    """
 
     TIMED_OUT = "timed_out"
     """No answer within the per-call timeout. The device may still act later."""
@@ -216,14 +194,7 @@ class CallStatus(StrEnum):
 class EntityOutcome:
     """The result for one entity.
 
-    Attributes:
-        entity_id: The target.
-        service: The service that was called on it.
-        status: How the call ended.
-        error_code: A short stable code when not EXECUTED, never free text from a third party:
-            Home Assistant's own code, the rule id of a block (`malformed_call` included), or one
-            of the executor's: `timeout`, `house_unavailable`, `house_not_synced`, `cancelled`,
-            the class name of an undeclared error, `unknown_error` for a code that is no token.
+    `error_code` is a short stable code when not EXECUTED, never free text from a third party.
     """
 
     entity_id: EntityId
@@ -234,15 +205,10 @@ class EntityOutcome:
 
 @dataclass(frozen=True, slots=True)
 class ExecutionReport:
-    """Everything that happened when an approved action ran.
+    """Everything that happened when an approved action ran; times are UTC.
 
-    Attributes:
-        decision_id: The approval that was executed.
-        outcomes: One entry per entity per call, in dispatch order.
-        started_at: When dispatch began (UTC).
-        finished_at: When the last call ended or timed out (UTC).
-        replayed: True when this is the stored report of an earlier identical request (same
-            client, idempotency key and arguments); nothing was called again.
+    `outcomes` has one entry per entity per call, in dispatch order. `replayed` is True for the
+    stored report of an earlier identical request: nothing was called again.
     """
 
     decision_id: DecisionId

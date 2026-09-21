@@ -21,26 +21,13 @@ from haso_house.domain.ids import AreaId, ClientId, KeyHash, LabelId
 
 
 class Scope(StrEnum):
-    """A coarse permission attached to an API key in clients.yaml.
-
-    A scope opens a group of tools; it never opens an entity. Which entities a client may touch is
-    decided by the policy engine from the client's area scopes, per request.
-    """
+    """A coarse permission attached to an API key; it opens a group of tools, never an entity."""
 
     HOUSE_ACT = "house:act"
-    """Actuation tools on the voice mount: `handle_utterance`, `act`, `run_routine`."""
-
     HOUSE_READ = "house:read"
-    """Read tools on the voice mount: `find`, `query`, and the context resources."""
-
     NODE_SELF = "node:self"
-    """A node's own housekeeping: `node_hello`, `outbox_ack` and its outbox resource."""
-
     OPERATOR_READ = "operator:read"
-    """Every tool of the read-only operator mount."""
-
     HOOKS_ANNOUNCE = "hooks:announce"
-    """The plain HTTP announce hook, used by automation-kind keys."""
 
 
 # ------------------------------------------------------------------------------------------------
@@ -50,8 +37,7 @@ class Scope(StrEnum):
 WITNESS_PIN_DOMAIN = "binary_sensor"
 """The only domain a witness pin may have.
 
-No member of `HouseService` targets it, so a client can never press its own witness through this
-server: the self-confirming pin (a light in the client's own room, say) is unrepresentable.
+No `HouseService` targets it, so a client can never press its own witness through this server.
 """
 
 REFUSED_WITNESS_PLATFORMS = frozenset(
@@ -62,10 +48,7 @@ REFUSED_WITNESS_PLATFORMS = frozenset(
 )
 """Platforms whose binary sensors prove nothing about a finger on a button.
 
-An MQTT entity's state can be published by anything with a broker login, including the node being
-confirmed; derived sensors follow other entities, which may be ones a key can switch. The list is
-a guard-rail against likely mistakes, not a proof: the owner must still pin a physically pressed
-button on a locally integrated platform.
+A guard-rail against likely mistakes, not a proof: the owner must still pin a physical button.
 """
 
 
@@ -73,13 +56,8 @@ class ClientKind(StrEnum):
     """What sort of program holds the key. Bounded, so it is safe as a metric label."""
 
     VOICE = "voice"
-    """A voice node in a room."""
-
     OPERATOR = "operator"
-    """A person's diagnostic tooling; read-only."""
-
     AUTOMATION = "automation"
-    """A Home Assistant automation calling the announce hook."""
 
 
 KIND_SCOPES: Mapping[ClientKind, frozenset[Scope]] = MappingProxyType(
@@ -89,16 +67,14 @@ KIND_SCOPES: Mapping[ClientKind, frozenset[Scope]] = MappingProxyType(
         ClientKind.AUTOMATION: frozenset({Scope.HOOKS_ANNOUNCE}),
     }
 )
-"""The scopes each kind of client may hold. An operator entry with `house:act` is a mistake."""
+"""The scopes each kind of client may hold."""
 
 
 @dataclass(frozen=True, slots=True)
 class KeyAloneScope:
     """The entities a client may actuate with no evidence beyond its key.
 
-    Attributes:
-        areas: Areas whose entities are in reach; normally just the client's own area.
-        shared: A small named set of entities outside those areas, by rename-proof reference.
+    `shared` is a small named set outside `areas`, by rename-proof reference.
     """
 
     areas: frozenset[AreaId] = frozenset()
@@ -107,12 +83,7 @@ class KeyAloneScope:
 
 @dataclass(frozen=True, slots=True)
 class WitnessScope:
-    """The wider, still deny-by-default, set of entities a client may actuate with a witness.
-
-    Attributes:
-        areas: Areas in reach once a witness confirms.
-        labels: Labels whose entities are in reach once a witness confirms.
-    """
+    """The wider, still deny-by-default, set of entities a client may actuate with a witness."""
 
     areas: frozenset[AreaId] = frozenset()
     labels: frozenset[LabelId] = frozenset()
@@ -120,16 +91,9 @@ class WitnessScope:
 
 @dataclass(frozen=True, slots=True)
 class ClientLimits:
-    """Per-client rate limits. A bucket refills continuously up to its per-minute figure.
+    """Per-client rate limits; a bucket refills continuously up to its per-minute figure.
 
-    Attributes:
-        act_per_minute: Calls to actuating tools.
-        read_per_minute: Calls to read tools.
-        self_per_minute: Calls to a node's housekeeping tools (hello is a 30 s heartbeat).
-        operator_per_minute: Calls to operator tools.
-        hooks_per_minute: Calls to the announce hook.
-        challenge_mints_per_10_min: New confirmation challenges; retries of a pending one are free.
-            Counted in an exact sliding window of 600 s, not a refilling bucket.
+    `challenge_mints_per_10_min` is an exact sliding window of 600 s; retries are free.
     """
 
     act_per_minute: int = 30
@@ -145,25 +109,14 @@ class Client:
     """An authenticated caller. Contains no key material, so it is safe to log and audit.
 
     Attributes:
-        client_id: The principal; appears in every audit record.
-        kind: What sort of program this is.
-        scopes: Tool groups the key opens.
-        area: The room the client lives in. The caller's area ALWAYS comes from here, never from a
-            tool argument. None for operators and automations.
-        key_alone: Reach with the key alone.
-        witness_scope: Reach once a witness confirms.
-        witness_pin: The one entity whose off-to-on edge counts as this client's witness, or None
-            when the client can never satisfy the WITNESS tier. Always a `binary_sensor`, never
-            of a platform in `REFUSED_WITNESS_PLATFORMS`, and never shared with another client.
-        anchor: Any entity of a device that stands in the client's room. Its device gives Home
-            Assistant the area for sentences that name none ("turn on the lights"). Without one,
-            such sentences miss the fast path and go to the client's language model instead.
-        limits: Rate limits.
-        suspended: True refuses every request while keeping the entry (and its audit trail).
+        area: The caller's room, ALWAYS from here and never from an argument; None unless a node.
+        witness_pin: The entity whose off-to-on edge is this client's witness; None: no WITNESS.
+        anchor: Any entity of a device in the client's room; gives area-less sentences an area.
+        suspended: True refuses every request while keeping the entry.
 
     Raises:
-        InvalidValueError: A scope the kind may not hold, or a witness pin that could be pressed
-            by something other than a person.
+        InvalidValueError: A scope the kind may not hold, or a pin that is not a
+            `WITNESS_PIN_DOMAIN` entity or is on a refused platform.
     """
 
     client_id: ClientId
@@ -207,26 +160,19 @@ _SHA256_HEX = re.compile(r"^[0-9a-f]{64}$")
 def key_hash(presented_key: str) -> KeyHash:
     """Return the stored form of an API key: the hex SHA-256 of its UTF-8 bytes.
 
-    This is the `sha256` value of a `keys[]` entry in clients.yaml, so it is a public contract.
-    A plain digest is enough because keys are minted by the server's own `keygen` from 32 random
-    bytes; there is no low-entropy secret to stretch. Comparison is the key registry's job and
-    is constant-time.
+    A plain digest suffices because `keygen` mints keys from 32 random bytes.
     """
     return KeyHash(hashlib.sha256(presented_key.encode("utf-8")).hexdigest())
 
 
 @dataclass(frozen=True, slots=True)
 class KeyCredential:
-    """One accepted key of a client, in stored form.
+    """One accepted key of a client, in stored form; the hash is kept out of `repr`.
 
-    Attributes:
-        sha256: Hex SHA-256 of the key. The key itself is never stored, and the hash is kept
-            out of `repr` so that it cannot wander into a log line or an error message.
-        not_after: The key stops working at this instant (UTC); None means no expiry.
+    `not_after` is the instant (UTC) the key stops working; None means no expiry.
 
     Raises:
-        InvalidValueError: `sha256` is not 64 lower-case hex characters. The message never
-            repeats the value.
+        InvalidValueError: `sha256` is not 64 lower-case hex characters.
     """
 
     sha256: KeyHash = field(repr=False)
@@ -245,9 +191,6 @@ class KeyCredential:
 class ClientEntry:
     """A client together with its key hashes: one entry of clients.yaml.
 
-    Two credentials at once is how a key is rotated without downtime: add the next key, move the
-    client over, remove the old one.
-
     Raises:
         InvalidValueError: More than `MAX_KEYS_PER_CLIENT` credentials.
     """
@@ -262,16 +205,10 @@ class ClientEntry:
 
 @dataclass(frozen=True, slots=True)
 class ClientsDocument:
-    """The parsed content of clients.yaml.
-
-    Attributes:
-        serial: Increases with every edit; shown in logs so a reload is traceable.
-        entries: Every client, in file order.
+    """The parsed content of clients.yaml; `serial` increases with every edit.
 
     Raises:
-        InvalidValueError: Two entries share a client id, a key hash or a witness pin. A shared
-            hash would let one key act as two principals; a shared pin would let one press
-            confirm for two clients. The message names client ids only.
+        InvalidValueError: Two entries share a client id, a key hash or a witness pin.
     """
 
     serial: int
@@ -299,20 +236,17 @@ class KeyStatus(StrEnum):
     """It belongs to a client and is inside its lifetime (the client may still be suspended)."""
 
     EXPIRED = "expired"
-    """It belongs to a client, but its `not_after` has passed."""
-
     UNKNOWN = "unknown"
-    """No client has such a key."""
 
 
 @dataclass(frozen=True, slots=True)
 class KeyCheck:
     """The result of checking a presented key. Contains no key material.
 
-    Attributes:
-        status: What the key turned out to be.
-        client: The key's owner, for VALID and for EXPIRED (so that the refusal of an expired key
-            can be attributed in the audit trail). None for UNKNOWN.
+    `client` is set for VALID and for EXPIRED (so the refusal can be attributed), not for UNKNOWN.
+
+    Raises:
+        InvalidValueError: A client without a known key, or a known key without its client.
     """
 
     status: KeyStatus

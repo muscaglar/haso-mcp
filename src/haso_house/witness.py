@@ -1,13 +1,7 @@
 """The witness path: turning something the SERVER saw into evidence, and handing it in.
 
-`EntityEdgeWitness` decides whether one state change is a genuine press of the button pinned to
-a client, and is the only production code that constructs `Evidence` (a meta-test enforces it).
-`WitnessWatcher` is the background service around it: it listens to Home Assistant, shows every
-state change to every `WitnessSource`, and offers what comes back to the `EvidenceInbox`. The
-inbox is all it holds of the challenge ledger: it can offer, and it can do nothing else.
-
-Neither class looks at anything a client sent, and neither decides whether a challenge is
-waiting or whether a press came in time: that is the ledger's decision.
+This is the only production code that constructs `Evidence` (a meta-test enforces it). Whether a
+challenge is waiting, and whether a press came in time, is the ledger's decision, not made here.
 """
 
 from __future__ import annotations
@@ -44,10 +38,7 @@ _PRESSED = "on"
 _RELEASED = "off"
 
 MIN_SETTLE_S = 10.0
-"""How long a button must have rested in `off` before its press counts.
-
-Fixed by the contract (CONTRACTS section 5); no setting changes it.
-"""
+"""Seconds a button must have rested in `off` before its press counts. Fixed by the contract."""
 
 EVENT_BACKLOG_LIMIT = 256
 """Most state changes the watcher keeps waiting while a source is busy; more are dropped."""
@@ -56,17 +47,8 @@ EVENT_BACKLOG_LIMIT = 256
 class EntityEdgeWitness:
     """The v0.1 witness: an off-to-on edge of the `binary_sensor` pinned to a client.
 
-    Only a change TO `on` is a candidate press; a release, or a change on an entity that is
-    nobody's pin, is ignored silently. A candidate must pass every rule, and the first one it
-    fails is logged and counted as its verdict:
-
-    * `not_local`: Home Assistant did not report the event's origin as LOCAL;
-    * `not_an_edge`: the state before was not exactly `off` (on to on, unavailable to on);
-    * `not_settled`: it had been `off` for less than `MIN_SETTLE_S` seconds;
-    * `unconfirmed`: Home Assistant, asked directly, does not say `on`, or cannot be reached.
-
-    The pin is matched by domain, platform and unique id, never by entity id, so it survives a
-    rename and an entity that merely carries the pin's old entity id is nobody's pin.
+    A candidate press is logged and counted under the first rule it fails; anything that is not
+    a change to `on` of somebody's pin is ignored silently.
     """
 
     def __init__(self, feed: WitnessFeed, telemetry: Telemetry) -> None:
@@ -83,8 +65,7 @@ class EntityEdgeWitness:
     ) -> Evidence | None:
         """Return evidence when `event` is a genuine press of one client's pin, else None.
 
-        Never raises for a Home Assistant failure: the live-state check is bounded by the feed's
-        own time limit, and failing it rejects the event.
+        Never raises for a Home Assistant failure: a failed live-state check rejects the event.
         """
         pinned = _pinned(event.entity_id, clients, snapshot) if _claims_a_press(event) else None
         if pinned is None:
@@ -132,11 +113,8 @@ class EntityEdgeWitness:
 class WitnessWatcher:
     """The background service that feeds state changes to the witness sources.
 
-    `run` lasts until cancelled. It sees the challenge ledger only as an `EvidenceInbox`, reads
-    the client list and takes a fresh snapshot for every event (so a reload or a rename counts at
-    once), and keeps going whatever a single event does: an unsynced house, a full backlog or
-    a source that raises costs that one event and nothing else. A press of a pin that is lost
-    this way is reported as `unconfirmed`; everything else is dropped without a word.
+    An unsynced house, a full backlog or a source that raises costs that one event only; a press
+    of a pin lost this way is reported as `unconfirmed`.
     """
 
     def __init__(
@@ -210,8 +188,7 @@ class WitnessWatcher:
     def _may_be_a_pin(self, entity_id: EntityId) -> bool:
         """Whether `entity_id` is some client's pin or, while the house is unsynced, could be one.
 
-        Without a mirror the pin itself cannot be recognised, so every entity of a pin's domain
-        counts: while unsynced, `unconfirmed` is an upper bound on the presses that were lost.
+        Unsynced, every entity of a pin's domain counts: `unconfirmed` is then an upper bound.
         """
         clients = self._clients.everyone()
         try:
@@ -228,8 +205,7 @@ def _pinned(
 ) -> tuple[Entity, Client] | None:
     """The entity behind `entity_id` and the ONE client it is pinned to; None for anything else.
 
-    Fails closed twice over: when two clients claim the pin, and when the pin does not resolve
-    to exactly this entity (two entities carrying one reference means a corrupt mirror).
+    None too when two clients claim the pin, or when the pin resolves to another entity.
     """
     entity = snapshot.entity(entity_id)
     if entity is None:

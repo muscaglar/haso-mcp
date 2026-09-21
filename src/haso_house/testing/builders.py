@@ -1,8 +1,4 @@
-"""Builders for domain values, so a test states only what it cares about.
-
-Every builder takes keyword arguments with sensible defaults and returns an ordinary frozen domain
-value. None of them hides behaviour; read the domain class to know what you got.
-"""
+"""Builders for domain values with defaults, so a test states only what it cares about."""
 
 from __future__ import annotations
 
@@ -181,11 +177,7 @@ def actuation_ref(
 
 
 def approval_authority() -> tuple[ApprovalSeal, ApprovalMinter]:
-    """Create a seal and claim its minter, as the composition root does.
-
-    Tests of an executor give it the seal and mint with the minter. This helper and the policy
-    engine are the only places that may hold a minter; a meta-test enforces it.
-    """
+    """Create a seal and claim its minter: give an executor the seal, mint with the minter."""
     seal = ApprovalSeal()
     return seal, seal.claim_minter()
 

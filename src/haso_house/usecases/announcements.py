@@ -1,20 +1,7 @@
 """A node's housekeeping and the announcements it is sent: `node_hello`, the outbox, the hook.
 
-`HelloService` answers `node_hello`: it checks that the node and this server share at least one
-envelope contract, tells the node where its outbox is and which policy document is in force, and
-doubles as the node's liveness heartbeat (one `node.hello` log line and one count of
-`haso_node_hellos_total` per admitted hello). The outbox URI goes into the answer and NOWHERE
-else; it is never logged.
-
-`AnnouncementService` is the automation hook that queues announcements, and the node's read and
-acknowledgement of them. An automation templates the words, so every announcement is untrusted
-text. Three rules follow. The text is handed to the queue and to nothing else: it reaches no log
-line and no audit record. Delivering a tainted item taints the reader's sessions BEFORE the items
-leave this module, on every read, so that whatever the words talk a language model into is
-refused as actuation. And what a person answered (`OutboxAck.answer`) is dropped on arrival, so
-it is written nowhere. A node reaches only its own outbox: an unknown URI and somebody else's are
-one and the same refusal, as are an unknown item and somebody else's. Every wait on the queue is
-bounded, and a wait that was cut short is never taken to mean that nothing happened.
+An automation templates the words, so every announcement is untrusted text: it goes to the queue
+and to nothing else, neither a log line nor an audit record. A node reaches only its own outbox.
 """
 
 from __future__ import annotations
@@ -43,7 +30,6 @@ from haso_house.domain import (
 from haso_house.ports import (
     AnnouncementQueue,
     AuditSink,
-    AuditWriteError,
     CallGuard,
     ClientDirectory,
     Clock,
@@ -58,6 +44,7 @@ from haso_house.ports import (
     StoreOperation,
     TaintLedger,
     Telemetry,
+    record_within,
     wait_at_most,
 )
 
@@ -67,31 +54,35 @@ QUEUE_WAIT_S = 10.0
 CUE_WAIT_S = 2.0
 """Longest wait for a cue to leave. A lost cue costs latency only: nodes poll every 30 seconds."""
 
-AUDIT_WAIT_S = 5.0
-"""Longest wait for one audit write. These records are written after the fact; the answer stands."""
 
-
-class HelloService:
-    """The handshake half of `NodeUseCase`: contract range, outbox URI, policy serial, heartbeat."""
+class AnnouncementService:
+    """Implements `AnnounceUseCase` and `NodeUseCase`: the hook, the handshake and the outbox."""
 
     def __init__(
         self,
         guard: CallGuard,
+        clients: ClientDirectory,
         policy: PolicyDecider,
         queue: AnnouncementQueue,
+        cue: OutboxCue,
+        taint: TaintLedger,
+        audit: AuditSink,
         clock: Clock,
         telemetry: Telemetry,
     ) -> None:
-        """Compose the service. `policy` is asked only for its serial, `queue` only for a URI."""
         self._guard = guard
+        self._clients = clients
         self._policy = policy
         self._queue = queue
+        self._cue = cue
+        self._taint = taint
+        self._audit = audit
         self._clock = clock
         self._telemetry = telemetry
 
     async def hello(self, ctx: CallContext, manifest: NodeManifest) -> ToolEnvelope:
         """Check the contract range and answer with the outbox URI and the policy serial."""
-        # Admitted and accounted for as the tool this IS, whatever an adapter wrote into `ctx`.
+        # The tool is fixed HERE: admission and audit must not trust what an adapter wrote.
         ctx = replace(ctx, tool=EntryPoint.NODE_HELLO)
         started = self._clock.monotonic()
         envelope = self._guard.admit(ctx)
@@ -123,50 +114,11 @@ class HelloService:
         )
         return ToolEnvelope.ok(detail=reply.to_wire())
 
-
-class AnnouncementService:
-    """Implements `AnnounceUseCase`, and the outbox half of `NodeUseCase`."""
-
-    def __init__(
-        self,
-        guard: CallGuard,
-        clients: ClientDirectory,
-        queue: AnnouncementQueue,
-        cue: OutboxCue,
-        taint: TaintLedger,
-        audit: AuditSink,
-        clock: Clock,
-        telemetry: Telemetry,
-    ) -> None:
-        """Compose the service.
-
-        Args:
-            guard: Admits and concludes every call, the outbox read included.
-            clients: Says whether an announcement's target is a voice client.
-            queue: The per-client queue; it also owns the outbox URIs and checks them.
-            cue: Tells a connected node that its outbox changed.
-            taint: Told whenever untrusted text is handed to a node.
-            audit: Where `announcement` records (queued, acked) go. Never the text.
-            clock: Times calls and records, and bounds every wait.
-            telemetry: Reports a queue or an audit write that HUNG. One that failed has
-                reported itself.
-        """
-        self._guard = guard
-        self._clients = clients
-        self._queue = queue
-        self._cue = cue
-        self._taint = taint
-        self._audit = audit
-        self._clock = clock
-        self._telemetry = telemetry
-
     async def announce(self, ctx: CallContext, draft: AnnouncementDraft) -> ToolEnvelope:
         """Queue an announcement for a voice client, cue that client, and record who asked.
 
-        `house_unavailable` after a queue that HUNG does not promise that nothing was queued: a
-        caller that tries again may be heard twice.
+        `house_unavailable` does not promise that nothing was queued: a retry may be heard twice.
         """
-        # Admitted and accounted for as the entry point this IS, whatever an adapter wrote.
         ctx = replace(ctx, tool=EntryPoint.HOOK_ANNOUNCE)
         started = self._clock.monotonic()
         envelope = self._guard.admit(ctx)
@@ -178,10 +130,8 @@ class AnnouncementService:
         """Return the caller's pending announcements, tainting its sessions if any is tainted.
 
         Raises:
-            ResourceRefusedError: Admission refused the read; the URI is unknown or is not the
-                caller's own (`out_of_scope`; the two cannot be told apart); or the queue did
-                not answer in time (`house_unavailable`). A read that failed is not an empty
-                outbox, and the node reads again at its next beat.
+            ResourceRefusedError: Admission refused the read, the URI is unknown or not the
+                caller's own (`out_of_scope`), or the queue hung (`house_unavailable`).
         """
         ctx = replace(ctx, tool=EntryPoint.RESOURCE_OUTBOX)
         started = self._clock.monotonic()
@@ -254,10 +204,7 @@ class AnnouncementService:
     def _gave_up_on(self, operation: StoreOperation) -> ToolEnvelope:
         """Answer for a queue that HUNG, and say so where an operator looks for a stuck store.
 
-        The port promises "nothing was queued" (or removed) for its own errors only. A wait that
-        was cut short may have been cut AFTER the change took hold, so the item can still be
-        delivered (or be gone) with no `announcement` record to its name. No item is known here,
-        so none is cued or recorded; this log line and the call's own record are the trace.
+        The change may have taken hold all the same; no item is known here, so none is recorded.
         """
         self._telemetry.event(
             LogEvent.OUTBOX_STORE_FAILED, operation=operation, error_type=TimeoutError.__name__
@@ -284,35 +231,4 @@ class AnnouncementService:
             tool=ctx.tool,
             item_id=item.item_id,
         )
-        try:
-            await wait_at_most(self._clock, self._audit.record(record), AUDIT_WAIT_S)
-        except AuditWriteError:
-            return  # The sink has logged and counted its own failure; the answer stands.
-        except TimeoutError:
-            # A sink that hangs has reported nothing, so this is the only trace of the lost record.
-            self._telemetry.event(
-                LogEvent.AUDIT_WRITE_FAILED,
-                kind=AuditKind.ANNOUNCEMENT,
-                error_type=TimeoutError.__name__,
-            )
-            self._telemetry.count(MetricName.AUDIT_WRITE_FAILURES)
-
-
-class NodeService:
-    """Implements `NodeUseCase` by delegation: the handshake above, the outbox with the hook."""
-
-    def __init__(self, hello: HelloService, announcements: AnnouncementService) -> None:
-        self._hello = hello
-        self._announcements = announcements
-
-    async def hello(self, ctx: CallContext, manifest: NodeManifest) -> ToolEnvelope:
-        """Check the contract range and answer with the outbox URI and the policy serial."""
-        return await self._hello.hello(ctx, manifest)
-
-    async def read_outbox(self, ctx: CallContext, uri: str) -> tuple[OutboxItem, ...]:
-        """Return the caller's pending announcements, or raise `ResourceRefusedError`."""
-        return await self._announcements.read_outbox(ctx, uri)
-
-    async def acknowledge(self, ctx: CallContext, ack: OutboxAck) -> ToolEnvelope:
-        """Record what the node did with an announcement and remove it from the queue."""
-        return await self._announcements.acknowledge(ctx, ack)
+        await record_within(self._audit, record, self._clock, self._telemetry)  # the answer stands

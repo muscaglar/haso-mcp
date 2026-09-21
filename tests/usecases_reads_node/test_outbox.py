@@ -227,9 +227,9 @@ async def test_housekeeping_outside_a_turn_consults_no_taint_ledger_and_warns_of
     await _announce(rig)
     outside = replace(READ, claims=TurnClaims.untrusted())
 
-    (item,) = await rig.node.read_outbox(outside, rig.queue.uri_for(KITCHEN))
-    await rig.node.hello(outside, NodeManifest("voice-node", "0.1.0", 1, 1))
-    await rig.node.acknowledge(outside, OutboxAck(item.item_id, AckResult.SPOKEN))
+    (item,) = await rig.announcements.read_outbox(outside, rig.queue.uri_for(KITCHEN))
+    await rig.announcements.hello(outside, NodeManifest("voice-node", "0.1.0", 1, 1))
+    await rig.announcements.acknowledge(outside, OutboxAck(item.item_id, AckResult.SPOKEN))
 
     assert [done.tainted for done in rig.guard.concluded] == [None, None, None]
     levels = {event.level for event in rig.telemetry.events}

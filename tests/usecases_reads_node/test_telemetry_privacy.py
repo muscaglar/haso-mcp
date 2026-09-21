@@ -75,10 +75,10 @@ async def test_no_node_call_puts_announcement_text_answers_or_uris_into_the_tele
     manifest = NodeManifest("voice-node", "0.1.0", contract_min=1, contract_max=1)
 
     queued = await rig.announcements.announce(hook, AnnouncementDraft(KITCHEN, ANNOUNCEMENT))
-    await rig.node.hello(_speaking(EntryPoint.NODE_HELLO), manifest)
+    await rig.announcements.hello(_speaking(EntryPoint.NODE_HELLO), manifest)
     uri = rig.queue.uri_for(KITCHEN)
-    (item,) = await rig.node.read_outbox(_speaking(EntryPoint.RESOURCE_OUTBOX), uri)
-    await rig.node.acknowledge(
+    (item,) = await rig.announcements.read_outbox(_speaking(EntryPoint.RESOURCE_OUTBOX), uri)
+    await rig.announcements.acknowledge(
         _speaking(EntryPoint.OUTBOX_ACK), OutboxAck(item.item_id, AckResult.SPOKEN, answer=ANSWER)
     )
 

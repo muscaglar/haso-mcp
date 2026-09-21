@@ -20,9 +20,8 @@ from haso_house.domain import (
     SoftAnswer,
     Tier,
 )
-from haso_house.ports import LogEvent, MetricName, SpanName
+from haso_house.ports import AUDIT_WRITE_LIMIT_S, LogEvent, MetricName, SpanName
 from haso_house.testing import Elm
-from haso_house.usecases.actuation import AUDIT_WAIT_S
 from tests.usecases_actuation.rig import (
     FIRST,
     Rig,
@@ -114,7 +113,7 @@ async def test_a_slow_trail_costs_a_confirmed_retry_two_bounded_writes_and_no_mo
     light = turn_on(Elm.kitchen_ceiling)
     challenge = pending(await rig.control.act(ctx(), light, FIRST)).challenge
     rig.approves(Elm.kitchen_ceiling)
-    rig.audit.delay_s = AUDIT_WAIT_S - 0.5
+    rig.audit.delay_s = AUDIT_WRITE_LIMIT_S - 0.5
     before = rig.clock.monotonic()
 
     yes = retry_of(challenge, SoftAnswer.ACCEPTED)
@@ -123,7 +122,7 @@ async def test_a_slow_trail_costs_a_confirmed_retry_two_bounded_writes_and_no_mo
 
     assert final(answered(call)).status is EnvelopeStatus.OK
     assert rig.clock.monotonic() - before == 2 * rig.audit.delay_s
-    assert LONG_POLL_S + 2 * AUDIT_WAIT_S + LONGEST_EXECUTION_S < CLIENT_REQUEST_TIMEOUT_S
+    assert LONG_POLL_S + 2 * AUDIT_WRITE_LIMIT_S + LONGEST_EXECUTION_S < CLIENT_REQUEST_TIMEOUT_S
 
 
 async def test_a_challenge_record_lost_to_a_hanging_trail_is_reported_too() -> None:

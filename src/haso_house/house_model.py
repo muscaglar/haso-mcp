@@ -1,16 +1,7 @@
 """The registry mirror: Home Assistant's registries and states as immutable snapshots.
 
-Resolution, policy and the actuation re-check are pure functions of a `HouseSnapshot`, and this
-module is where those snapshots come from. It FAILS CLOSED: a picture of the house that might
-predate a rename, a moved entity or a new label is never served. The mirror therefore stops
-serving the moment the connection drops, a new connection appears or any registry changes, and
-serves again only after registries AND states were loaded in full over the current connection.
-
-A full load is heavy, so the mirror is careful about when it starts one: a burst of registry
-changes is waited out and loaded once, and a load that failed is tried again with a back-off.
-
-Besides the facades in `haso_house.ha`, this is the only holder of the raw link. It asks for two
-things (registries and states) and listens; it has no way to change the house.
+It fails closed: nothing is served from a link drop, a new connection or a registry change until
+registries and states were loaded in full over the current connection.
 """
 
 from __future__ import annotations
@@ -54,9 +45,7 @@ REGISTRY_QUIET_S = 0.5
 REGISTRY_QUIET_CAP_S = 5.0
 """...but a burst that goes on for longer than this is loaded anyway.
 
-The cap bounds the WAIT, not the outcome: a registry change that arrives while that load is in
-flight still supersedes it (fail closed), so registry changes that keep coming faster than one
-load takes keep the mirror unsynced. `haso_house_syncs_total{result="superseded"}` climbs then.
+It bounds the wait only: a change that arrives during that load still supersedes it.
 """
 
 RETRY_FIRST_S = 2.0
@@ -64,6 +53,9 @@ RETRY_FIRST_S = 2.0
 
 RETRY_MAX_S = 60.0
 """The longest wait between two retries. They go on for as long as the link stays up."""
+
+STARVED_AFTER = 3
+"""This many loads superseded in a row is said once: registries change faster than a load takes."""
 
 _MS_PER_SECOND = 1000.0
 _NEVER = float("-inf")
@@ -81,15 +73,7 @@ class _Load:
 class HouseModel:
     """Mirrors the house and hands out snapshots; implements the `HouseView` port.
 
-    The link's listener does the cheap, safety-relevant half of the work at once and in order:
-    it stops the mirror serving, or folds one state change into the next snapshot. The slow half,
-    loading registries and states, happens in `run`, which the composition root owns.
-
-    Args:
-        link: The one connection to Home Assistant.
-        clock: Source of `synced_at`, of durations, waits and the snapshot's age.
-        telemetry: Where syncs and their failures are reported.
-        sync_timeout_s: Time allowed for ONE full load, both requests together.
+    The composition root owns `run`. `sync_timeout_s` covers one full load, both requests together.
 
     Raises:
         InvalidValueError: `sync_timeout_s` is not positive.
@@ -108,6 +92,7 @@ class HouseModel:
         self._synced_monotonic = 0.0
         self._generation = 0
         self._invalidations = 0
+        self._superseded_in_a_row = 0
         self._registry_changed_at = _NEVER
         self._during_load: list[StateChanged] | None = None
         self._load_wanted = asyncio.Event()
@@ -121,8 +106,7 @@ class HouseModel:
         """Return the current immutable picture of the house. Cheap; never blocks.
 
         Raises:
-            HouseNotSyncedError: No load has completed since the connection last came up, or a
-                registry has changed since the last one did.
+            HouseNotSyncedError: No full load since the last connection or registry change.
         """
         self._report_age()  # first: the age matters most while there is nothing to serve
         if self._snapshot is None:
@@ -132,10 +116,7 @@ class HouseModel:
     async def run(self) -> None:
         """Keep the mirror in step with the house until cancelled.
 
-        Loads at once when the link is already up (a listener is not told about a connection
-        already in place), then after every `LinkUp` and registry change, and again, with a
-        back-off, after a load that failed while the link stayed up. On the way out the listener
-        is removed and the snapshot dropped: a mirror that hears of no change must not serve.
+        Cancellation removes the listener and drops the snapshot: a deaf mirror must not serve.
         """
         unsubscribe = self._link.listen(self._on_event)
         try:
@@ -203,11 +184,7 @@ class HouseModel:
         return True
 
     async def _let_a_burst_pass(self) -> None:
-        """Wait until the registries have been quiet for a moment, but never beyond the cap.
-
-        Home Assistant changes registries in bursts (its own start-up, an integration being
-        reloaded). Nothing is served meanwhile; the point is to load once, not once per event.
-        """
+        """Wait until the registries have been quiet for a moment, but never beyond the cap."""
         at_the_latest = self._clock.monotonic() + REGISTRY_QUIET_CAP_S
         while True:
             load_at = min(self._registry_changed_at + REGISTRY_QUIET_S, at_the_latest)
@@ -233,7 +210,13 @@ class HouseModel:
                     # and whatever overtook it asks for the next load.
                     span.set(result=SyncResult.SUPERSEDED)
                     self._telemetry.count(MetricName.HOUSE_SYNCS, result=SyncResult.SUPERSEDED)
+                    self._superseded_in_a_row += 1
+                    if self._superseded_in_a_row == STARVED_AFTER:  # said once per starvation
+                        self._telemetry.event(
+                            LogEvent.HOUSE_SYNC_STARVED, consecutive=STARVED_AFTER
+                        )
                     return False
+                self._superseded_in_a_row = 0
                 if isinstance(load, _Load):
                     self._serve(span, load, during_load, started)
                     return False
@@ -246,8 +229,7 @@ class HouseModel:
     async def _load(self, connection_id: HaConnectionId, started: float) -> _Load | Exception:
         """Ask for registries, then states, within one time budget; hand back what went wrong.
 
-        Anything a load raises is handled the same way, whatever it is: serve nothing and try
-        again. A decode bug in the link must cost a line in the log, not the whole server.
+        Every error is returned, not raised: a decode bug in the link must not stop the server.
         """
         try:
             registries = await self._link.ask(FetchRegistries(), timeout_s=self._left(started))

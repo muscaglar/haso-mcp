@@ -1,19 +1,7 @@
 """The MCP server for `/voice/mcp`: a voice node's tools, its four resources and its outbox cue.
 
-Built on the SDK's low-level `Server`, because the handlers have to be OURS: the high-level server
-cannot publish an explicit input schema, and it validates and echoes arguments before a handler
-runs. Here `tools/list` and `tools/call` decide per caller what exists (default deny on both),
-build the `CallContext` from the KEY, parse arguments with `haso_mcp.arguments`, call one driving
-port and answer with the `ToolEnvelope` or a confirmation round. The module holds no house logic
-and can reach Home Assistant only through the ports in `VoiceServices`.
-
-Three middlewares stand around the handlers, outermost first: `MountDoor.middleware` (nothing a
-client invented reaches the SDK's span or its logs; WHO is calling is bound for everything
-below), the SDK's own OpenTelemetry span, and the confirmation-state boundary, which the
-low-level server does not install by itself.
-
-The operator mount is a separate module and a separate server object. The two are sibling layers:
-what they do alike (who is calling, what that key may see) is `haso_mcp.auth.MountDoor`.
+Built on the SDK's low-level `Server`, because the high-level one cannot publish an explicit
+input schema and echoes arguments before a handler runs.
 """
 
 from __future__ import annotations
@@ -101,10 +89,8 @@ class VoiceServices:
 class BusOutboxCue:
     """`OutboxCue` over the SDK's subscription bus: a payload-free "read your outbox again".
 
-    The composition root builds ONE cue and gives it to the announcement use case AND to
-    `build_voice_server`. It calls `end_streams` after every reload of the clients document,
-    and `close` at shutdown BEFORE the HTTP server stops: an open listen stream otherwise holds
-    the shutdown until it times out.
+    The composition root owns the one cue: it calls `end_streams` after every reload of the
+    clients document, and `close` before the HTTP server stops, or open streams hold the shutdown.
     """
 
     def __init__(self) -> None:
@@ -114,11 +100,7 @@ class BusOutboxCue:
         self._closed = False
 
     async def cue(self, outbox_uri: str) -> None:
-        """Tell whoever listens for `outbox_uri` to fetch it again.
-
-        Never raises and needs no time limit: the in-memory bus isolates its listeners from one
-        another and never makes a publisher wait for a slow stream.
-        """
+        """Tell whoever listens for `outbox_uri` to fetch it again. Never raises, never waits."""
         await self._bus.publish(ResourceUpdated(uri=outbox_uri))
 
     async def serve(
@@ -126,9 +108,7 @@ class BusOutboxCue:
     ) -> types.SubscriptionsListenResult:
         """Serve one cue stream of `node` until it ends. The caller has checked who `node` is.
 
-        A node over its own cap is refused, so one key cannot take the streams of the others.
-        Once the cue is closed nobody is served: a node that listens again during shutdown
-        would hold it up.
+        Raises `MCPError` once the cue is closed, or at `MAX_STREAMS_PER_NODE` open streams.
         """
         if self._closed:
             raise MCPError(types.METHOD_NOT_FOUND, "Method not found")
@@ -141,11 +121,7 @@ class BusOutboxCue:
             self._open[node] -= 1
 
     def end_streams(self) -> None:
-        """End every open stream gracefully.
-
-        A node that is still welcome listens again and is checked again; one that was revoked
-        or suspended in the meantime is refused.
-        """
+        """End every open stream gracefully, so that a node listens again and is checked again."""
         self._streams.close()
 
     def close(self) -> None:
@@ -165,16 +141,8 @@ def build_voice_server(
 ) -> Server[Any]:
     """Build the server object of the voice mount. Build a fresh one per ASGI app.
 
-    Args:
-        services: The driving ports, the call guard and the client directory.
-        clock: Stamps `received_at` and times the calls this module concludes itself.
-        ids: Where request ids come from.
-        telemetry: The log context, the `tool.call` span and this package's three events.
-        cue: The SAME cue the announcement use case was given. Required, because a server
-            that served another one would acknowledge streams nobody ever cues or closes.
-        state_keys: The key ring confirmation states are sealed with, as
-            `haso_mcp.confirmation.state_security` takes it. The SDK refuses a bad ring with
-            `ValueError`.
+    `cue` must be the cue the announcement use case was given; `state_keys` is the key ring of
+    `state_security`, and a ring the SDK refuses raises `ValueError`.
     """
     door = MountDoor(MOUNT, services.clients, services.guard, clock, ids, telemetry)
     mount = _VoiceMount(services, _routes(services), door, cue)
@@ -200,8 +168,8 @@ def _route[RequestT](
 ) -> _Route:
     """Pair a tool's parser with its use case.
 
-    Parsing runs first and ALONE: only an `InvalidValueError` from the ARGUMENTS is the client's
-    mistake. One that comes out of a use case is a bug, and is reported as one.
+    Parsing runs first and alone, so only an `InvalidValueError` from the arguments counts as the
+    client's mistake; one raised by a use case is a bug.
     """
 
     def prepare(raw: Mapping[str, object]) -> _Prepared:
@@ -242,8 +210,8 @@ class _VoiceMount:
         """Answer one tool call: an envelope, a confirmation round, or "unknown tool"."""
         started = self.door.clock.monotonic()
         call = self.door.open_call(ctx, params.name)
-        # A state the seal let through but that this server did not write rises from here to
-        # the state boundary, which reports it and answers like a forged one. No use case runs.
+        # A state this server did not write rises from here to the state boundary, which reports
+        # it and answers like a forged one. No use case runs.
         confirmation = read_round(
             ctx.protocol_version, params.request_state, params.input_responses
         )
@@ -277,7 +245,7 @@ class _VoiceMount:
     async def read_resource(
         self, ctx: _Ctx, params: types.ReadResourceRequestParams
     ) -> types.ReadResourceResult:
-        """Serve one resource. EVERY refusal is the same "Unknown resource", on purpose."""
+        """Serve one resource. Every refusal is the same "Unknown resource", on purpose."""
         started = self.door.clock.monotonic()
         client = self.door.caller()
         outbox = params.uri.startswith(OUTBOX_URI_PREFIX)
@@ -321,7 +289,7 @@ class _VoiceMount:
         try:
             run = self.routes[call.tool](raw)
         except InvalidValueError:
-            # Invalid arguments are OURS to answer. The call still costs a token and is still
+            # Invalid arguments are ours to answer. The call still costs a token and is still
             # audited; the parser's text is dropped, so no value is ever repeated.
             return await self.door.charge_and_conclude(call, ReasonCode.INVALID_ARGUMENTS, started)
         return await run(call, confirmation)

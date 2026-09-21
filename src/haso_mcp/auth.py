@@ -1,19 +1,7 @@
 """Who is calling a mount: static bearer keys, the tools a client gets to see, what may be quoted.
 
-The SDK asks a `TokenVerifier` what a presented bearer token is worth. Here the token is one of
-this server's own API keys, and the answer comes from the `ClientDirectory`, which hashes the key
-and compares it in constant time with every stored hash. The principal is the client id.
-
-Two HTTP answers follow from what the verifier returns. No usable key means no token, which the
-SDK answers 401. A usable key on a mount that does not serve its client gets a token WITHOUT that
-mount's scope, which the SDK (told to require it) answers 403. Every 401 and 403 is classified,
-logged and audited in one place, the gate, so the verifier logs nothing.
-
-`MountDoor` is what both MCP servers do alike once a request is in: find the caller in the CURRENT
-clients document, list the tools its key opens and open a call to one (default deny, reported as
-`tool.call.denied`), run the call inside its `tool.call` span (a crash is `tool.call.crashed`),
-charge and conclude a call that reaches no use case, and make every message safe before the SDK's
-own span quotes it.
+`StaticKeyVerifier` answers the SDK's token check from the client directory; `MountDoor` is what
+both MCP servers do alike for every request.
 """
 
 from __future__ import annotations
@@ -64,11 +52,7 @@ from haso_mcp.schemas import TOOL_DESCRIPTIONS, input_schema
 MOUNT_SCOPE: Mapping[Mount, str] = MappingProxyType(
     {mount: f"mount:{mount.value}" for mount in Mount}
 )
-"""The scope a token must carry to be let onto a mount at all.
-
-A server passes `MOUNT_SCOPE[mount]` to the SDK as its one required scope. It is not a scope of
-clients.yaml and no key can be configured to hold it: only `StaticKeyVerifier` grants it.
-"""
+"""The scope a token needs to get onto a mount. Only `StaticKeyVerifier` grants it, no key file."""
 
 CRASH_TEXT = "The server could not handle this call."
 """All a client is told when a use case raised: never the exception's message."""
@@ -87,11 +71,7 @@ _TRACE_KEYS = frozenset({"traceparent", "tracestate", "baggage"})
 _Ctx = ServerRequestContext[Any, Any]
 
 WITHHELD_KEY = "static-key-withheld"
-"""What an `AccessToken` carries in place of the presented key.
-
-The SDK keeps the token object in the request context, where a handler, a `repr` or a debugger
-can reach it. Nothing needs the key after verification, so it stops here.
-"""
+"""What an `AccessToken` carries in place of the presented key, which nothing needs afterwards."""
 
 
 class StaticKeyVerifier:
@@ -104,8 +84,8 @@ class StaticKeyVerifier:
     async def verify_token(self, token: str) -> AccessToken | None:
         """Return the access token of the key's client, or None for an unknown or expired key.
 
-        The token's scopes are the client's own, plus the mount's scope when this mount serves
-        the client's kind and the client is not suspended. A suspended client holds no scope.
+        Its scopes are the client's own, plus the mount's scope when this mount serves the
+        client's kind and the client is not suspended.
         """
         client = self._clients.authenticate(token).principal
         if client is None:
@@ -119,9 +99,7 @@ class StaticKeyVerifier:
 def visible_tools(client: Client, mount: Mount) -> tuple[EntryPointSpec, ...]:
     """Return the tools of `mount` this client may see and call, in catalogue order.
 
-    Default deny: a tool is visible only when the mount serves the client's kind and the client
-    holds the tool's scope. Anything else is left out of the list and answered "unknown tool", so
-    that its existence is not revealed. The use cases check scope again on every call.
+    Default deny: the mount must serve the client's kind and the client must hold the tool's scope.
     """
     if not serves(mount, client.kind):
         return ()
@@ -140,10 +118,9 @@ class MountDoor:
     telemetry: Telemetry
 
     async def middleware(self, ctx: _Ctx, call_next: CallNext) -> HandlerResult:
-        """The outermost middleware: ahead of the SDK's own span and of any state boundary.
+        """The outermost middleware: makes the message safe and binds who is calling.
 
-        Every message is made safe first (`safe_request`). And WHO is calling is bound here and
-        nowhere else, so that whatever is refused before a handler runs is reported with its sender.
+        It stands ahead of the SDK's own span, so a refusal before any handler names its sender.
         """
         client = self.caller()
         who: dict[str, str] = {}
@@ -153,7 +130,7 @@ class MountDoor:
             return await call_next(safe_request(ctx))
 
     async def list_tools(self, ctx: _Ctx, params: object) -> types.ListToolsResult:
-        """List the tools THIS caller's key opens, in catalogue order. Nobody else's exist."""
+        """List the tools this caller's key opens, in catalogue order."""
         client = self.caller()
         specs = visible_tools(client, self.mount) if client is not None else ()
         tools = [
@@ -167,15 +144,14 @@ class MountDoor:
         return types.ListToolsResult(tools=tools)
 
     def caller(self) -> Client | None:
-        """The caller as the CURRENT clients document has it; its id comes from the key alone."""
+        """The caller as the current clients document has it; its id comes from the key alone."""
         token = get_access_token()
         return None if token is None else self.clients.get(ClientId(token.client_id))
 
     def open_call(self, ctx: _Ctx, name: str) -> CallContext:
-        """The call to the tool of this name, if THIS caller's key opens it. The default: deny.
+        """The call to the tool of this name, if this caller's key opens it.
 
-        No caller, a tool of the other mount, a scope the key lacks and a name no catalogue holds
-        are one case: reported, and answered "Unknown tool" so that nothing reveals what exists.
+        Anything else raises `MCPError` "Unknown tool", so nothing reveals what exists.
         """
         client = self.caller()
         specs = visible_tools(client, self.mount) if client is not None else ()
@@ -186,17 +162,16 @@ class MountDoor:
         return self.context(ctx, client, tool)
 
     def context(self, ctx: _Ctx, client: Client, tool: EntryPoint) -> CallContext:
-        """The call as the use cases see it: the client from the KEY, the claims from `_meta`."""
+        """The call as the use cases see it: the client from the key, the claims from `_meta`."""
         claims = TurnClaims.from_meta((ctx.meta or {}).get(TURN_META_KEY))
         return CallContext(RequestId(self.ids.new_id()), client, tool, claims, self.clock.now())
 
     async def run_observed[AnswerT](
         self, call: CallContext, work: Callable[[], Awaitable[tuple[ToolEnvelope, AnswerT]]]
     ) -> AnswerT:
-        """Run one call inside its log context (`middleware` bound the caller) and `tool.call` span.
+        """Run one call inside its log context and its `tool.call` span.
 
-        A use case that raises has a bug. It is reported with the CLASS name only (a message may
-        quote a client or a third party, so it reaches nobody) and rises as `CrashedError`.
+        If `work` raises, it is reported by class name only and rises as `CrashedError`.
         """
         with self.telemetry.bound(request_id=call.request_id, tool=call.tool.value):
             try:
@@ -218,10 +193,7 @@ class MountDoor:
         return await self.guard.conclude(call, refusal, started)
 
     def report_denial(self, tool: EntryPoint | None) -> None:
-        """Report a call to something this caller's key does not open.
-
-        `tool` is an entry point or nothing: what a client typed is never bound or logged.
-        """
+        """Report a call to something this caller's key does not open, never what a client typed."""
         context = {"request_id": self.ids.new_id()}
         if tool is not None:
             context["tool"] = tool.value
@@ -241,20 +213,11 @@ def entry_point_named(name: object) -> EntryPoint | None:
 
 
 def safe_request(ctx: _Ctx) -> _Ctx:
-    """The message with nothing a client invented where the SDK would quote it.
+    """The message with nothing a client invented where the SDK's span or logs would quote it.
 
-    The SDK names its span `<method> <params.name>` and tags it with the request id for EVERY
-    message, before it validates anything; its listen handler logs that id. So a method the
-    protocol does not define and a name no catalogue holds become `UNKNOWN` (and are turned
-    away as such), and an id that is neither a number nor a short token is withheld: the
-    answer still carries it, only a listen stream cannot be opened under it.
-
-    Arguments of a `tools/call` that are not an object become an object no schema accepts
-    (every schema is closed), so the call is charged, audited and answered `invalid_arguments`
-    by OUR parser, instead of being turned away for free by the SDK's.
-
-    The SDK also parents its span on `_meta.traceparent` and carries `tracestate` onto every
-    span of the call, so the W3C trace keys are dropped: a trace id is the server's to choose.
+    An undefined method or uncatalogued name becomes `UNKNOWN`, an over-long request id is
+    withheld and the W3C trace keys are dropped. Non-object arguments become an object no schema
+    accepts, so our parser charges, audits and answers the call instead of the SDK's refusing it.
     """
     method = ctx.method if ctx.method in _SPEC_METHODS else UNKNOWN
     params = dict(ctx.params or {})

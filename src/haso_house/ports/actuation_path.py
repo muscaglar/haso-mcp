@@ -41,26 +41,11 @@ from haso_house.domain import (
 )
 from haso_house.ports.ha import HouseError
 
-# ------------------------------------------------------------------------------------------------
-# Ports of the actuation path: mirror, resolver, policy, executor and the fast path's planner.
-#
-# These are the interfaces the application services compose, in the order a request meets them:
-#
-#     HouseView -> TargetLookup -> PolicyDecider -> ActionRunner        (act, run_routine)
-#     UtterancePlanner, then the same from PolicyDecider onwards        (handle_utterance)
-#
-# Resolution and policy are pure functions of a `HouseSnapshot`. That is what makes "the ids that
-# were checked are the ids that run" provable: both steps are handed the same object.
-# ------------------------------------------------------------------------------------------------
-
 
 class HouseNotSyncedError(HouseError):
     """The registry mirror has not completed a sync since the connection last came up.
 
-    Nothing may be resolved, evaluated or actuated on a picture of the house that might predate a
-    rename. Use cases answer `unavailable` with reason `house_not_synced`. It is a `HouseError`
-    because it can also strike in the middle of an execution, when Home Assistant restarts
-    between two entities: the executor reports that entity as `CallStatus.UNAVAILABLE`.
+    A `HouseError`, because it can also strike between two entities of one execution.
     """
 
 
@@ -74,9 +59,6 @@ class HouseView(Protocol):
 
     def snapshot(self) -> HouseSnapshot:
         """Return the current immutable picture of the house. Cheap; never blocks.
-
-        Callers take ONE snapshot per request and pass it along, so a request never sees the
-        house change halfway through.
 
         Raises:
             HouseNotSyncedError: No sync has completed since the last (re)connect.
@@ -92,9 +74,8 @@ class TargetLookup(Protocol):
     ) -> Resolution:
         """Resolve `selector` to EVERY entity it names. Pure; never raises; NEVER truncates.
 
-        A selector without an area means the caller's own room, taken from `client.area` and
-        from nowhere else. Resolution applies no permission: an out-of-scope entity resolves
-        like any other and is then refused by policy, without being named to the client.
+        A selector without an area means `client.area`. No permission is applied: that is
+        policy's job.
         """
         ...
 
@@ -107,11 +88,8 @@ class TargetLookup(Protocol):
     ) -> FindResult:
         """Search names and aliases among `searchable` ONLY, best match first. Pure; never raises.
 
-        The caller passes the entities the client may read (`PolicyDecider.readable` over the
-        snapshot), so filtering happens BEFORE ranking and cutting: a readable match can never be
-        pushed out by unreadable ones, and `total` never counts something the caller may not
-        know about. Unlike `resolve`, the result is cut to `request.limit`, and says so through
-        `total`. `snapshot` supplies areas and their aliases.
+        Pass the entities the client may read (`PolicyDecider.readable`). The result is cut to
+        `request.limit`, and says so through `total`.
         """
         ...
 
@@ -119,8 +97,7 @@ class TargetLookup(Protocol):
 class PolicyDecider(Protocol):
     """The gate (`haso_house.policy.engine.PolicyEngine`). Pure: no I/O, only an injected clock.
 
-    It is the only component able to mint an `ApprovedAction`. Speaker identity cannot reach it:
-    no input type has a field for one.
+    It is the only component able to mint an `ApprovedAction`.
     """
 
     @property
@@ -137,35 +114,21 @@ class PolicyDecider(Protocol):
     ) -> Decision:
         """Place the proposal in a tier and decide. Never raises for a well-typed proposal.
 
-        `ref` is copied into an approval and is otherwise ignored: no decision depends on it.
-
-        Without `proof`: `Approved` for a KEY_ALONE request that needs no question, a
-        `NeedsConfirmation` otherwise, `Refused` for oversized, out-of-scope, NEVER, tainted or
-        unsupported requests (checked in that order, so that a refusal never names a target the
-        caller could not already see). With `proof` (the second evaluation, after a challenge
-        was consumed): `Approved` when the proof is strong enough for the tier, else `Refused`
-        with `challenge_mismatch`. Strong enough means: for WITNESS, `Evidence` of THIS client,
-        observed on THIS client's pinned witness, of LOCAL origin; a `SoftConfirmation` only ever
-        for KEY_ALONE. The policy hash does not depend on `proof`, so the caller can compare the
-        two evaluations.
+        `ref` is copied into an approval; no decision depends on it. `proof` comes with the second
+        evaluation, after a challenge was consumed; the policy hash does not depend on it.
         """
         ...
 
     def readable(self, client: Client, entities: Sequence[Entity]) -> tuple[Entity, ...]:
         """Return, in order, the entities this client may READ. Deny by default.
 
-        An entity is readable when it is inside the client's key-alone or witness scope and no
-        NEVER rule matches it. Operators read through their own mount and are not filtered here.
+        Readable means inside the client's key-alone or witness scope, with no NEVER rule matching.
         """
         ...
 
 
 class PolicyExplainer(Protocol):
-    """Evaluation for operators: describes a decision and can never enact one.
-
-    Implemented by the policy engine, but handed to `policy_explain` as THIS type, which has no
-    way to produce an `ApprovedAction` and no reference to an executor.
-    """
+    """Evaluation for operators: describes a decision and can never enact one."""
 
     def explain(self, proposal: ProposedAction, snapshot: HouseSnapshot) -> PolicyExplanation:
         """Return the tier, outcome and per-entity rule the engine would apply. Never raises."""
@@ -180,20 +143,11 @@ class ActionRunner(Protocol):
     """Runs approved actions (`haso_house.executor.Executor`). The only `ServiceCaller` caller."""
 
     async def execute(self, action: ApprovedAction) -> ExecutionReport:
-        """Run every call of `action`, one call per entity, and report each outcome.
+        """Run every call of `action`, one per entity, and report each outcome in dispatch order.
 
-        Each entity's call is bounded by a 5 second timeout, at most four run at once (so twelve
-        dead entities cost fifteen seconds, not sixty, plus at most two for the EXECUTION record),
-        and outcomes are reported in dispatch
-        order. A failure of one entity never stops the others and never raises; it is an
-        `EntityOutcome`. The same client, idempotency key and arguments within 60 seconds return
-        the stored report with `replayed=True` and call nothing.
-
-        The run is shielded from the caller's cancellation: a client that hangs up does not leave
-        half a routine done. The run is a task the RUNNER owns (its `aclose` drains it at
-        shutdown), and the runner writes the EXECUTION audit record itself, inside that task, so
-        the record exists even when nobody is left to receive the report. A failure to write it is
-        logged and counted; the report stands.
+        A failing entity never stops the others and never raises. The run is a task the RUNNER
+        owns, shielded from the caller's cancellation; its `aclose` drains it. The same client,
+        key and arguments within 60 seconds return the stored report with `replayed=True`.
 
         Raises:
             ForgedApprovalError: The action was not minted under the seal this runner trusts.
@@ -211,25 +165,14 @@ class UtterancePlanner(Protocol):
     ) -> FastPathPlan | FastPathMiss:
         """Recognise WITHOUT executing, then keep only candidates the real handler would accept.
 
-        The plan carries explicit entities. From there the sentence is treated exactly like an
-        `act` call: policy, then the executor. House errors are not swallowed. The device of
-        `client.anchor`, when it resolves, gives the recogniser the caller's area.
-
         Raises:
-            HouseUnavailableError: Not connected.
-            HaRequestFailedError: Home Assistant refused the recognition request.
-            HaRequestTimeoutError: No reply in time.
+            HouseError: Any of the three that `HaLink.ask` raises; they are not swallowed.
         """
         ...
 
 
-# ------------------------------------------------------------------------------------------------
-# Ports of the confirmation path: the challenge ledger and the inbox evidence arrives through.
-#
-# All of it is in-process state on one event loop (the server runs exactly one worker), so the
-# synchronous methods here are atomic by construction: nothing else runs between two statements
-# that have no `await` between them.
-# ------------------------------------------------------------------------------------------------
+# The confirmation path is in-process state on one event loop (the server runs one worker), so the
+# synchronous methods below are atomic: nothing else runs between two statements with no `await`.
 
 
 class ChallengeError(HasoError):
@@ -267,18 +210,14 @@ class ChallengeRoundsExceededError(ChallengeError):
 class ChallengeLedger(Protocol):
     """Pending confirmations, as the use cases see them (`haso_house.challenges.ChallengeBook`).
 
-    An allow-list, not a consumed-set: an id the ledger does not hold is refused, whatever the
-    client presents. At most one challenge is pending per client. The ledger is also the ONLY
-    source of a confirmation proof: `consume` hands back the evidence the ledger itself accepted,
-    so a caller cannot present evidence of its own.
+    An allow-list: an id the ledger does not hold is refused. At most one is pending per client.
     """
 
+    # Named `issue` because a meta-test reserves `.mint(` for `ApprovalMinter`.
     def issue(self, binding: ChallengeBinding, prompt: str) -> Challenge:
         """Mint a challenge with an unguessable id and the policy's time limit as its deadline.
 
-        Any challenge the same client still had pending is cancelled: the newest request wins.
-        The mint-rate cap is the caller's job (`RateLimiter.try_mint`), asked for first. The
-        method is called `issue` because a meta-test reserves `.mint(` for `ApprovalMinter`.
+        Any challenge the client still had pending is cancelled. Ask `RateLimiter.try_mint` first.
         """
         ...
 
@@ -296,21 +235,15 @@ class ChallengeLedger(Protocol):
         ...
 
     async def wait_for_evidence(self, challenge_id: ChallengeId, timeout_s: float) -> bool:
-        """Wait up to `timeout_s`, and never past the deadline, for evidence to be accepted.
+        """Wait up to `timeout_s` seconds, never past the deadline, for evidence to be accepted.
 
-        Returns True at once when the challenge already holds evidence, and False on timeout, at
-        the deadline, or when the challenge is no longer pending. The wait runs on the injected
-        clock; cancelling the waiter leaves nothing behind.
+        False also means the challenge is no longer pending. Cancelling the waiter leaves nothing
+        behind.
         """
         ...
 
     def consume(self, challenge_id: ChallengeId) -> ConfirmedChallenge:
         """Close the challenge for good and return it with its proof. Single use.
-
-        A WITNESS challenge closes only when it holds accepted evidence, which becomes the proof.
-        A SOFT challenge is closed by the use case once the client answered yes; the ledger
-        stamps the `SoftConfirmation` itself. The caller then re-resolves, re-evaluates with the
-        proof, and refuses when the policy hash or the entity ids differ from the binding.
 
         Raises:
             ChallengeUnknownError: Not pending (already consumed, cancelled, superseded).
@@ -325,35 +258,25 @@ class ChallengeLedger(Protocol):
 
 
 class EvidenceInbox(Protocol):
-    """Where the witness watcher hands in what it saw. Implemented by the same `ChallengeBook`.
+    """Where the witness watcher hands in what it saw: it can offer evidence and nothing else.
 
-    A separate port on purpose: the watcher can offer evidence and do nothing else. It cannot
-    issue, read or consume a challenge.
+    Implemented by the same `ChallengeBook` as the ledger.
     """
 
     def offer(self, evidence: Evidence) -> bool:
         """Hand in evidence. Returns whether a pending challenge accepted it.
 
-        It is accepted only by a pending WITNESS challenge of `evidence.client_id` whose mint is
-        strictly before `evidence.observed_at` and whose deadline is after it. A press BEFORE the
-        request therefore proves nothing, and a SOFT challenge never takes evidence.
+        Only that client's pending WITNESS challenge accepts it, and only when it was minted
+        strictly before `evidence.observed_at` and its deadline is after it.
         """
         ...
 
 
-# ------------------------------------------------------------------------------------------------
-# The witness source port: one way of turning something the SERVER saw into `Evidence`.
-# ------------------------------------------------------------------------------------------------
-
-
 class WitnessSource(Protocol):
-    """A kind of witness. v0.1 has one: `haso_house.witness.EntityEdgeWitness`.
+    """A kind of witness: turns something the SERVER saw into `Evidence`.
 
-    The witness watcher feeds every state change to every source and offers whatever evidence
-    comes back to the challenge ledger. A source decides only whether an event is GENUINE
-    evidence for some client. Whether a challenge is waiting for it, and whether it came after
-    the mint and before the deadline, is the ledger's decision. Later kinds (a Zigbee remote, a
-    phone approval) are new implementations of this port, not changes to the watcher.
+    v0.1 has one, `haso_house.witness.EntityEdgeWitness`. A source decides only whether an event
+    is genuine; whether a challenge is waiting for it, and in time, is the ledger's decision.
     """
 
     @property
@@ -366,16 +289,6 @@ class WitnessSource(Protocol):
     ) -> Evidence | None:
         """Return evidence when `event` is a genuine confirmation for one of `clients`, else None.
 
-        A pin belongs to exactly one client (the clients document refuses a shared one), so an
-        event can be evidence for at most one of them.
-
-        The rules for an entity edge, ALL of which must hold: the entity is the one pinned to the
-        client by platform and unique id (never by entity id); the change is from exactly `off`
-        to exactly `on`; the entity had been `off`, hence available, for at least 10 seconds
-        before; Home Assistant reports the event's origin as LOCAL; and Home Assistant, asked
-        directly, agrees the state is `on`. Nothing a client sent is ever looked at.
-
-        A rejected event is logged and counted with the rule that failed. Failing to reach Home
-        Assistant for the last check rejects the event: this method does not raise.
+        Never raises: an event that cannot be confirmed with Home Assistant is rejected.
         """
         ...

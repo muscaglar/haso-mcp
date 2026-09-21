@@ -1,12 +1,7 @@
 """The production `Telemetry`: structlog, OpenTelemetry and Prometheus behind the one port.
 
-It FAILS OPEN: whatever a logger, a span processor or a metric raises is caught here, counted and
-logged as `telemetry.export.failed`, and never reaches the code being observed. It is
-TIME-BOUNDED: every call is synchronous and local, and spans leave the process on the batch
-exporter's own thread (see `tracing`). It does not enforce the catalogue's names and field types
-(the strict recording double does): in production a slip must cost a field, not a request. What
-it does keep are the redaction backstop, on log lines AND span attributes, and the label types
-that bound the metrics.
+It fails open: what a telemetry library raises is counted and logged here, never raised to the
+caller. Catalogue names and field types are not checked here; the recording double does that.
 """
 
 from __future__ import annotations
@@ -23,9 +18,12 @@ from opentelemetry import trace
 from structlog.typing import FilteringBoundLogger
 
 from haso_house.ports import (
+    LOG_EVENTS,
+    ErrorEvent,
     Exporter,
     LabelValue,
     LogEvent,
+    LogLevel,
     MetricName,
     Span,
     SpanName,
@@ -43,11 +41,7 @@ _ERROR_TYPE_ATTRIBUTE = "error.type"
 
 
 class ExportFailures:
-    """Where a failed telemetry pipeline is written down: one counter, one log line.
-
-    The facade reports its own failures here. The composition root builds a second one for the
-    span exporter's thread: `build_tracer(on_export_failure=failures.span_export_failed)`.
-    """
+    """Where a failed telemetry pipeline is written down: one counter, one log line."""
 
     def __init__(self, logger: FilteringBoundLogger, metrics: PrometheusMetrics) -> None:
         self._logger = logger
@@ -61,11 +55,9 @@ class ExportFailures:
         *,
         repeated: bool = False,
     ) -> None:
-        """Count that `exporter` failed with an error of class `error_type`, and log it.
+        """Count a failure of `exporter` and log it; a `repeated` one is only counted.
 
-        A `repeated` failure is only counted: a warning every few seconds would bury every other
-        warning. Never raises: the pipeline that failed may be the one needed to say so, and
-        then the other one still gets its half of the report.
+        Never raises: each half is guarded, so a broken logger still leaves the count.
         """
         with suppress(Exception):
             self._metrics.count(MetricName.TELEMETRY_EXPORT_FAILURES, 1.0, {"exporter": exporter})
@@ -95,16 +87,23 @@ class TelemetryFacade:
         )
 
     def event(self, event: LogEvent, /, **fields: TelemetryValue) -> None:
-        """Write one log line at the catalogue's level, with the bound context."""
+        """Write one log line at the catalogue's level, with the bound context.
+
+        An error-level event is also counted, so that each of them can raise an alert. The
+        count has its own guard: a log pipeline that is down does not cost it.
+        """
         with self._failing_open(Exporter.LOGS):
             write_event(self._logger, event, _exportable({**self._context.get(), **fields}))
+        with self._failing_open(Exporter.METRICS):
+            if LOG_EVENTS[event].level is LogLevel.ERROR:
+                labels = {"event": ErrorEvent(event.value)}
+                self._metrics.count(MetricName.ERROR_EVENTS, 1.0, labels)
 
     @contextmanager
     def span(self, name: SpanName, /, **attributes: TelemetryValue) -> Generator[Span]:
         """Open a span under the current one, carrying the bound context as attributes.
 
-        An exception marks the span failed with its class name only (never its message) and is
-        re-raised untouched. Cancellation is not an `Exception`, so it passes unmarked.
+        An exception is recorded by class name, never its message; cancellation passes unmarked.
         """
         span = self._open_span(name, attributes)
         try:
@@ -155,7 +154,7 @@ class TelemetryFacade:
 
     @contextmanager
     def _failing_open(self, exporter: Exporter) -> Generator[None]:
-        """THE guard: nothing a telemetry library raises inside this block gets out of it."""
+        """Nothing a telemetry library raises inside this block gets out of it."""
         try:
             yield
         except Exception as error:
@@ -192,18 +191,12 @@ class _OpenSpan:
 
 
 def _exportable(values: Mapping[str, TelemetryValue]) -> dict[str, _AttributeValue | None]:
-    """Port values as a log line carries them (its processors redact them afterwards).
-
-    None stays, so an event keeps the same keys.
-    """
+    """Port values as a log line carries them. None stays, so an event keeps the same keys."""
     return {name: _exported(value) for name, value in values.items()}
 
 
 def _span_attributes(values: Mapping[str, TelemetryValue]) -> dict[str, _AttributeValue]:
-    """Port values as span attributes, redacted here: no processor stands behind a span.
-
-    OpenTelemetry has no null, so None is left out.
-    """
+    """Port values as redacted span attributes. None is left out: OpenTelemetry has no null."""
     kept = redacted_attributes(_exportable(values))
     # Redaction drops keys and shortens strings: what is left is still an attribute value.
     return {
@@ -214,9 +207,7 @@ def _span_attributes(values: Mapping[str, TelemetryValue]) -> dict[str, _Attribu
 def _exported(value: object) -> _AttributeValue | None:
     """Turn whatever was passed into something every exporter can carry, without raising.
 
-    An enum becomes the text a label gets. The parameter is `object` on purpose: a caller's
-    broken promise must cost this one field (bytes become their length, a stranger its class
-    name), never the whole line.
+    Typed `object` on purpose: a value of the wrong type costs that one field, never the line.
     """
     if isinstance(value, Enum):
         return label_text(value)

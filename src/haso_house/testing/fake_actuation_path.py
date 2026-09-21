@@ -57,16 +57,11 @@ from haso_house.ports import (
     IdSource,
 )
 
-# ------------------------------------------------------------------------------------------------
-# Test doubles for the two read-side ports of the actuation path: the mirror and the resolver.
-# ------------------------------------------------------------------------------------------------
-
 
 class StaticHouseView:
     """A `HouseView` that serves whatever snapshot the test hands it; None means "not synced".
 
-    Attributes:
-        taken: How many snapshots were handed out, to assert that a confirmation took a NEW one.
+    `taken` counts the snapshots handed out, to assert that a confirmation took a NEW one.
     """
 
     def __init__(self, snapshot: HouseSnapshot | None) -> None:
@@ -79,7 +74,7 @@ class StaticHouseView:
         return self._snapshot is not None
 
     def snapshot(self) -> HouseSnapshot:
-        """Return the current snapshot, or raise as an unsynced mirror does."""
+        """Return the current snapshot, or raise `HouseNotSyncedError` when there is none."""
         if self._snapshot is None:
             raise HouseNotSyncedError("the static house view has no snapshot")
         self.taken += 1
@@ -93,9 +88,7 @@ class StaticHouseView:
 class SimpleLookup:
     """A `TargetLookup` without any language: explicit ids, exact area ids, exact names.
 
-    Enough for the tests of whatever USES a resolver. It follows the port's rules (an absent area
-    is the caller's own, `*` is the whole house, nothing is ever truncated) but knows no aliases
-    and no fuzzy matching; those are the real resolver's job and are tested there.
+    It keeps the port's rules but knows no aliases and no fuzzy matching.
     """
 
     def resolve(
@@ -145,11 +138,6 @@ class SimpleLookup:
 
 def _fits(entity: Entity, domain: str | None, name: str | None) -> bool:
     return domain in (None, entity.domain) and (name is None or name.lower() == entity.name.lower())
-
-
-# ------------------------------------------------------------------------------------------------
-# Scripted doubles for the deciding half of the actuation path: policy, executor, planner.
-# ------------------------------------------------------------------------------------------------
 
 
 @dataclass(frozen=True, slots=True)
@@ -262,19 +250,8 @@ class ScriptedPlanner:
         return outcome
 
 
-# ------------------------------------------------------------------------------------------------
-# A small, honest challenge ledger, and a scripted witness source.
-#
-# `FakeChallengeLedger` keeps the promises of the `ChallengeLedger` and `EvidenceInbox` ports (one
-# pending challenge per client, the deadline as the only authority, single use, a WITNESS
-# challenge closes only on evidence it accepted itself) with none of the production ledger's
-# telemetry. It exists so that the use cases can be tested before `haso_house.challenges` is. The
-# tests of the real `ChallengeBook` remain the authority on the fine print.
-# ------------------------------------------------------------------------------------------------
-
-
 class FakeChallengeLedger:
-    """The test double for `ChallengeLedger` and `EvidenceInbox`.
+    """A small honest `ChallengeLedger` and `EvidenceInbox`: the ports' promises, no telemetry.
 
     Attributes:
         pending: The open challenges, by id.
@@ -287,12 +264,10 @@ class FakeChallengeLedger:
         ids: IdSource,
         *,
         ttl_s: float = DEFAULT_CHALLENGE_TTL_S,
-        max_rounds: int = MAX_CHALLENGE_ROUNDS,
     ) -> None:
         self._clock = clock
         self._ids = ids
         self._ttl = timedelta(seconds=ttl_s)
-        self._max_rounds = max_rounds
         self._rounds: dict[ChallengeId, int] = {}
         self._evidence: dict[ChallengeId, Evidence] = {}
         self.pending: dict[ChallengeId, Challenge] = {}
@@ -318,7 +293,7 @@ class FakeChallengeLedger:
         if (binding.client_id, binding.tool, binding.args_digest) != (client_id, tool, digest):
             raise ChallengeMismatchError("the retry does not fit the challenge")
         self._rounds[challenge_id] += 1
-        if self._rounds[challenge_id] > self._max_rounds:
+        if self._rounds[challenge_id] > MAX_CHALLENGE_ROUNDS:
             self.cancel(challenge_id)
             raise ChallengeRoundsExceededError("too many retries")
         return challenge
@@ -326,8 +301,7 @@ class FakeChallengeLedger:
     async def wait_for_evidence(self, challenge_id: ChallengeId, timeout_s: float) -> bool:
         """Sleep on the clock until the time limit or the deadline, then say what is there.
 
-        Simpler than the real ledger: evidence offered DURING the wait is only seen at its end,
-        also when that end is the deadline (so a test can reach a `consume` that finds it passed).
+        Unlike the real ledger, evidence offered DURING the wait is only seen at its end.
         """
         self.waits.append(timeout_s)
         challenge = self.pending.get(challenge_id)

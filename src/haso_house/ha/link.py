@@ -1,14 +1,7 @@
 """The one connection to Home Assistant, behind the `HaLink` port.
 
-`WsHaLink.run` keeps one authenticated connection alive: connect, authenticate, subscribe, serve,
-then wait (bounded, doubling, on the injected clock) and start again under a new connection id.
-`ask` sends a typed request and waits for its replies for as long as its CALLER allows and no
-longer. Listeners hear state and registry changes, and `LinkDown` then `LinkUp` around every gap.
-`Conversation` is what one connection asks of its user: numbered frames, replies paired by number.
-
-The Home Assistant credential lives in `LinkSettings` and goes into exactly one frame. It is in no
-repr, no log field and no exception message. What a frame looks like is the business of
-`haso_house.ha.commands`; this module holds no Home Assistant command string.
+The credential lives in `LinkSettings` and goes into exactly one frame: it is in no repr, no log
+field and no exception message.
 """
 
 from __future__ import annotations
@@ -70,25 +63,15 @@ from haso_house.ports import (
 )
 
 AUTH_RETRY_MAX_S = 3600.0
-"""The longest wait after a REFUSED credential; that wait starts at `backoff_max_s` and doubles.
-
-The credential is fixed for the life of the process, and every retry is a failed login that Home
-Assistant forgets only after a good one. Trying rarely keeps them few; it cannot rule out a ban.
-"""
+"""Longest wait (s) after a REFUSED credential: every retry is a failed login and risks a ban."""
 
 
 @dataclass(frozen=True)
 class LinkSettings:
-    """How to reach Home Assistant, and how patiently.
+    """How to reach Home Assistant, and how patiently; every time is in seconds.
 
-    Attributes:
-        mode: `standalone` (the `url` given, with a long-lived token) or `supervisor` (the
-            Supervisor's Core proxy, with the Supervisor token). The exchange is the same.
-        url: Home Assistant's WebSocket address. Ignored in `supervisor` mode.
-        token: The credential. Never shown by `repr`, never logged, never in an error.
-        connect_timeout_s: Most time one step of bringing a connection up, or closing it, takes.
-        backoff_min_s: The wait before the first retry; it doubles with every failure in a row.
-        backoff_max_s: The longest wait, except after a refused credential (`AUTH_RETRY_MAX_S`).
+    `url` is ignored in `supervisor` mode; the wait between retries doubles from `backoff_min_s`
+    to `backoff_max_s`.
 
     Raises:
         InvalidValueError: No token, no address in `standalone` mode, or unusable times.
@@ -147,11 +130,7 @@ def _observed(telemetry: Telemetry, clock: Clock, request: HaRequest[Any]) -> Ge
 
 
 class Conversation:
-    """One authenticated connection in use: numbers frames, keeps their order, pairs each reply.
-
-    Attributes:
-        connection_id: The id the link gave this connection.
-    """
+    """One authenticated connection in use: numbers frames, keeps their order, pairs each reply."""
 
     def __init__(self, connection: WsConnection, connection_id: HaConnectionId) -> None:
         self.connection_id = connection_id
@@ -194,10 +173,10 @@ class Conversation:
                 asker.cancel()  # also marks a failure nobody awaited as seen: quiet logs
 
     async def receive_until_over(self, on_other: Callable[[JsonObject], None]) -> None:
-        """Pair replies with their askers and hand every other frame to `on_other`, to the end.
+        """Pair replies with their askers and hand every other frame to `on_other`; never returns.
 
-        Never returns normally. However it ends, cancellation included, every request still in
-        flight fails with `HouseUnavailableError` and no further exchange is accepted.
+        However it ends, cancellation included, every request in flight fails with
+        `HouseUnavailableError`.
 
         Raises:
             PeerClosedError: The peer closed the connection.
@@ -258,8 +237,7 @@ class WsHaLink:
 
         Raises:
             HouseUnavailableError: Not connected (raised at once), or the connection dropped.
-            HaRequestFailedError: Home Assistant refused, or the codec did, with the short code
-                `codec_refused_request` or `undecodable_reply`: callers meet three errors only.
+            HaRequestFailedError: Home Assistant refused the request, or the codec did.
             HaRequestTimeoutError: No reply within `timeout_s`.
         """
         live = self._live
@@ -304,7 +282,7 @@ class WsHaLink:
             self._telemetry.event(LogEvent.HA_LINK_DOWN, cause=reason, retry_in_s=wait)
             self._telemetry.count(MetricName.HA_RECONNECTS, cause=reason)
             await self._clock.sleep(wait)
-            self._delay = wait * 2  # every failure in a row doubles it; coming up starts it over
+            self._delay = wait * 2
 
     async def _one_connection(self) -> LinkDownReason:
         """Connect, authenticate and serve until the connection ends; leave the link marked down."""
@@ -360,7 +338,7 @@ class WsHaLink:
                     LogEvent.HA_LINK_UP, attempt=self._attempt, ha_version=version
                 )
                 self._tell(LinkUp(live.connection_id, self._clock.now()))
-                self._attempt, self._delay = 0, self._settings.backoff_min_s  # back-off starts over
+                self._attempt, self._delay = 0, self._settings.backoff_min_s
                 await receiver
             finally:
                 receiver.cancel()

@@ -18,7 +18,15 @@ from haso_house.domain import (
     HouseService,
     Mount,
 )
-from haso_house.ports import METRICS, LabelType, LabelValue, MetricKind, MetricName, StatusClass
+from haso_house.ports import (
+    METRICS,
+    ErrorEvent,
+    LabelType,
+    LabelValue,
+    MetricKind,
+    MetricName,
+    StatusClass,
+)
 from haso_house.telemetry import PrometheusMetrics
 from haso_house.telemetry.metrics import MetricUsageError
 from tests.telemetry.wiring import scrape, value_of
@@ -86,6 +94,15 @@ def test_an_untouched_registry_already_describes_every_metric() -> None:
 
     for metric, spec in METRICS.items():
         assert f"# TYPE {metric.value} {spec.kind.value}" in text
+
+
+def test_every_error_event_is_scraped_at_zero_before_it_first_happens() -> None:
+    # An alert on increase() cannot see a series that is born at 1.
+    samples = [s for s in scrape(PrometheusMetrics()) if s.name == "haso_error_events_total"]
+
+    assert {sample.labels["event"]: sample.value for sample in samples} == dict.fromkeys(
+        (event.value for event in ErrorEvent), 0.0
+    )
 
 
 @pytest.mark.parametrize(

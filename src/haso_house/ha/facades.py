@@ -1,15 +1,7 @@
 """VoiceHa, OperatorHa and WitnessHa: three narrow roles over the one `HaLink`.
 
-Each implements role ports of `haso_house.ports` (which document every method's errors) and passes
-its own time budget to the link. `OperatorHa` only reads and `WitnessHa` only observes: neither has
-a method that changes the house, and neither names the request that does.
-
-Actuation is why `VoiceHa` exists. It is the only code that builds `CallService`, the one request
-that changes the house, and it does not trust what it is handed. Before a frame leaves it looks
-every target up in the CURRENT snapshot and checks, on its own, the NEVER list and (for a script
-or a scene, which can do anything) the owner's audited list. They are the same `NeverRules` and
-`AuditedTargets` objects the policy engine holds, so a refusal here means the two layers disagree:
-it is logged at `error`, counted under `layer="facade"`, and should page someone.
+Only `VoiceHa` builds `CallService`, the one request that changes the house, and it re-checks every
+target itself first; the role ports in `haso_house.ports` document each method's errors.
 """
 
 from __future__ import annotations
@@ -77,29 +69,14 @@ _UNAUDITED_RULE_IDS: Final[Mapping[HouseService, str]] = MappingProxyType(
 _UNAUDITED_FALLBACK: Final = "unaudited_target"
 
 _SHORTEST_USEFUL_READ_S: Final = 0.25
-"""A recorder read whose turn comes with less than this left of its budget is not sent.
-
-Reads that arrive a moment apart behind a dead recorder would otherwise each be sent with a
-moment to live: a query Home Assistant runs for a caller who has already been told "too slow".
-"""
+"""A recorder read whose turn comes with fewer seconds than this left of its budget is not sent."""
 
 
 class VoiceHa:
     """`ServiceCaller`, `SentenceRecogniser` and `RecorderReader`: what a voice client may cause.
 
-    Args:
-        link: The one connection to Home Assistant.
-        house: The registry mirror. Every call is checked against the snapshot it serves NOW,
-            not against whatever the policy engine looked at earlier.
-        never: The NEVER list. The composition root passes the engine's own object.
-        audited: The scripts and scenes the owner reviewed. Again the engine's own object.
-        telemetry: Where a refusal of this layer is reported.
-        clock: Measures how long a recorder read waited for its turn, so that `read_timeout_s`
-            covers the whole read and not only the link's part of it.
-        call_timeout_s: How long the link may wait for Home Assistant to accept a service call.
-            Keep it BELOW the executor's per-call limit: an outer timer that falls due first
-            cancels the request, and the link then reports no `ha.request.timed_out`.
-        read_timeout_s: How long a recognition or a recorder read may take.
+    Keep `call_timeout_s` (seconds) BELOW the executor's per-call limit, or the link reports no
+    timeout; `read_timeout_s` covers a recorder read's wait for its turn too.
     """
 
     def __init__(
@@ -127,18 +104,8 @@ class VoiceHa:
     async def call_service(self, call: ServiceCall) -> None:
         """Re-check every target, then make the call. Nothing is sent unless ALL targets pass.
 
-        The parts of `call` are copied once, checked, and the request is built from those same
-        copies, so what was checked is what is sent. Building it runs the invariants of
-        `ServiceCall` a second time. Every refusal made here is reported as `ha.voice.blocked`, by
-        rule and never by entity. What Home Assistant or the link refuses is NOT: that error
-        reaches the caller as it is.
-
-        Raises:
-            NeverTierError: A target is on the NEVER list, or is unknown to the snapshot.
-            UnauditedTargetError: A script that is no routine, or a scene nobody audited.
-            HouseNotSyncedError: The mirror is unsynced, or its snapshot predates the link's
-                current connection.
-            InvalidValueError: The call does not (or no longer does) satisfy its own invariants.
+        Raises what `ServiceCaller.call_service` documents; a refusal made HERE is also reported as
+        `ha.voice.blocked`, by rule and never by entity.
         """
         request = CallService(self._checked(call))
         await self._link.ask(request, timeout_s=self._call_timeout_s)
@@ -148,9 +115,7 @@ class VoiceHa:
     ) -> Recognition:
         """Ask what Home Assistant WOULD do with `text`. Nothing is executed.
 
-        `RecogniseSentence` is a recognise-only request: the codec maps it to the sentence DEBUG
-        command and never to the one that processes a sentence. The reply's targets are
-        candidates; they reach the house through `call_service` like any other target.
+        The reply's targets are only candidates: they reach the house through `call_service`.
         """
         request = RecogniseSentence(text, language, device_id)
         return await self._link.ask(request, timeout_s=self._read_timeout_s)
@@ -164,17 +129,10 @@ class VoiceHa:
         return await self._read_recorder(FetchStatistics(window))
 
     async def _read_recorder[ReplyT](self, request: HaRequest[ReplyT]) -> ReplyT:
-        # A recorder query is the most expensive thing a voice client can cause, so this server
-        # keeps at most ONE voice read outstanding at the link. The turn belongs to the facade,
-        # so every voice client shares it: the recorder is one database, whoever is asking.
-        # That is no promise about Home Assistant's side. A read that runs out of time gives its
-        # turn up while Home Assistant may still be working on it.
-        #
-        # The budget runs from the moment a read ARRIVES. Turns go in order of arrival, and the
-        # link ends every read ahead within that read's budget, which began earlier. So a turn
-        # comes before this read's time is up, and the wait needs no timer of its own. (A timer
-        # here would fall due together with the link's. Whenever it won, the link would see a
-        # cancellation, report no timeout, and a dead recorder would vanish from its telemetry.)
+        # A recorder query is the most expensive thing a voice client can cause, so every voice
+        # client shares ONE turn at the link. The budget runs from ARRIVAL, and the link ends
+        # every read ahead within its own, earlier budget, so the wait needs no timer of its own
+        # (one here could beat the link's, and a dead recorder would vanish from its telemetry).
         budget = self._read_timeout_s
         arrived = self._clock.monotonic()
         async with self._recorder_turn:
@@ -187,8 +145,8 @@ class VoiceHa:
     def _checked(self, call: ServiceCall) -> ServiceCall:
         """Return `call` rebuilt from parts that passed every check of this layer, or raise.
 
-        The NEVER list is consulted before the call's own invariants, so that a forged call on a
-        lock is reported as what it is and not as a malformed value.
+        The NEVER list comes before the call's own invariants, so a forged call on a lock is
+        reported as that and not as a malformed value.
         """
         service = call.service
         if type(service) is not HouseService:
@@ -211,10 +169,8 @@ class VoiceHa:
     ) -> tuple[tuple[EntityId, ...], dict[str, JsonValue]]:
         """Read the targets and the data of `call` ONCE, into objects nobody else holds.
 
-        Everything after this works on the copies, so a part that answers differently the second
-        time it is read cannot swap a target in behind the check. Targets and data keys decide
-        WHERE a call lands, so each must be exactly a `str`: a subclass can compare equal to a
-        harmless id in the snapshot's lookup and still be written to the wire as another.
+        So a part that reads differently the second time cannot swap a target in behind the check.
+        Each id and key must be exactly a `str`: a subclass can equal one id and encode as another.
         """
         try:
             entity_ids, data = tuple(call.entity_ids), dict(call.data)
@@ -254,9 +210,7 @@ class VoiceHa:
         return InvalidValueError(why)
 
     def _report(self, rule_id: str, service: HouseService | None) -> None:
-        # Whatever this layer refuses, the layers above should have refused first. The entity id
-        # stays out of telemetry (docs/TELEMETRY.md section 6): whoever needs it finds it on the
-        # error, and in the audit record the executor writes.
+        # The entity id stays out of telemetry (docs/TELEMETRY.md section 6): it is on the error.
         self._telemetry.event(LogEvent.HA_VOICE_BLOCKED, rule_id=rule_id, service=service)
         self._telemetry.count(MetricName.NEVER_BLOCKS, layer=PolicyLayer.FACADE)
 
@@ -264,8 +218,7 @@ class VoiceHa:
 class OperatorHa:
     """`DiagnosticsReader`: read-only diagnostics, on an operator's longer time budget.
 
-    What it returns is RAW. Logbook and system-log messages are text a third party wrote, so the
-    operator use case redacts them and marks them untrusted before they leave the server.
+    What it returns is RAW third-party text: the operator use case redacts and marks it untrusted.
     """
 
     def __init__(self, link: HaLink, *, read_timeout_s: float = 15.0) -> None:
@@ -283,8 +236,7 @@ class OperatorHa:
     async def system_log(self) -> tuple[SystemLogEntry, ...]:
         """Return the system log, newest first.
 
-        Home Assistant serves it to administrators only: with any other credential this raises
-        `HaRequestFailedError`.
+        Administrators only: any other credential raises `HaRequestFailedError`.
         """
         return await self._link.ask(FetchSystemLog(), timeout_s=self._read_timeout_s)
 
@@ -292,8 +244,7 @@ class OperatorHa:
 class WitnessHa:
     """`WitnessFeed`: state changes with their reported origin, plus one live state read.
 
-    The component that decides whether a button was pressed has no way of pressing one. The read
-    budget is short because a person stands at the button while the challenge's deadline runs.
+    The read budget is short because a person stands at the button while the deadline runs.
     """
 
     def __init__(self, link: HaLink, *, read_timeout_s: float = 3.0) -> None:
@@ -301,11 +252,9 @@ class WitnessHa:
         self._read_timeout_s = read_timeout_s
 
     def watch(self, listener: Callable[[StateChanged], None]) -> Unsubscribe:
-        """Forward every state change to `listener`; return how to stop.
+        """Forward every state change to `listener`; return how to stop. It survives reconnects.
 
-        Registry changes and the link going up or down are not evidence and are not forwarded.
-        The listener runs inside the connection's receive path: it must be quick and must not
-        raise. The subscription survives reconnects, as the link's own does.
+        The listener runs inside the connection's receive path: it must be quick and must not raise.
         """
 
         def forward_state_changes(event: HouseEvent) -> None:

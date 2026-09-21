@@ -1,8 +1,4 @@
-"""What a client asks the house to do.
-
-Tiers and their entity limits, action kinds, target selectors, the three actuation requests, and
-what Home Assistant says a sentence WOULD do (the fast path's input).
-"""
+"""What a client asks the house to do: tiers, action kinds, selectors, requests, recognition."""
 
 from __future__ import annotations
 
@@ -37,10 +33,9 @@ WITNESS_MAX_ENTITIES = 12
 
 
 class Tier(StrEnum):
-    """How much evidence an action needs, decided server-side on resolved entity ids.
+    """How much evidence an action needs, ordered KEY_ALONE < WITNESS < NEVER.
 
-    Tiers are ordered KEY_ALONE < WITNESS < NEVER. Anything a client says about itself can only
-    move a request up this order, never down.
+    Anything a client says about itself can only move a request up this order.
     """
 
     KEY_ALONE = "key_alone"
@@ -76,19 +71,13 @@ DEFAULT_LANGUAGE = "en-GB"
 """The language of a sentence whose caller names none (BCP 47)."""
 
 ALL_AREAS = "*"
-"""The `area` value that means the whole house. No area can be called this.
-
-It only widens what is RESOLVED. Policy then places the result in a tier as always: anything
-outside the caller's scopes refuses the request, and more than twelve targets are refused.
-"""
+"""The `area` value for the whole house; it widens what is resolved, never what is allowed."""
 
 
 class ActionKind(StrEnum):
-    """The closed set of things `act` can do. The wire value is the `action` argument.
+    """The closed set of things `act` can do; the wire value is the `action` argument.
 
-    A kind says what the person wants, not which service runs: `turn_on` means `light.turn_on` for
-    a light and `scene.turn_on` for a scene. The service table maps kind and entity domain to a
-    `HouseService`; a pair it does not know is refused as `unsupported_action`.
+    A kind says what the person wants; the service table maps kind and entity domain to a service.
     """
 
     TURN_ON = "turn_on"
@@ -150,11 +139,9 @@ class ActionKind(StrEnum):
 
 
 def args_digest(arguments: JsonObject) -> ArgsDigest:
-    """Hash a tool's arguments so that a retry can be recognised and a swap detected.
+    """Hash a tool's arguments: SHA-256 over canonical JSON (sorted keys, no whitespace).
 
-    The digest is SHA-256 over canonical JSON (sorted keys, no whitespace), so key order and
-    formatting do not matter but every value does. The idempotency cache and the challenge ledger
-    both bind to it.
+    The idempotency cache and the challenge ledger both bind to it.
     """
     canonical = json.dumps(arguments, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
     return ArgsDigest(hashlib.sha256(canonical.encode("utf-8")).hexdigest())
@@ -170,15 +157,11 @@ class TargetSelector:
     """How a request names its targets: explicit ids, or a description to resolve.
 
     Attributes:
-        entity_ids: Explicit targets. When given, the other fields are ignored.
-        area: An area as a person would say it (name, alias or id), or `ALL_AREAS` for the whole
-            house. The CALLER's area is never taken from here; an absent `area` means "my own
-            room", decided from the client's key.
-        domain: Restrict to one domain (`light`).
-        name: An entity name or alias as a person would say it.
+        entity_ids: Explicit targets; when given, the other fields are ignored.
+        area: A name, alias or id, or `ALL_AREAS`. None means the CALLER's area, from its key.
 
     Raises:
-        InvalidValueError: More explicit ids than any tier could ever allow.
+        InvalidValueError: More than `WITNESS_MAX_ENTITIES` explicit ids.
     """
 
     entity_ids: tuple[EntityId, ...] = ()
@@ -192,10 +175,7 @@ class TargetSelector:
 
     @property
     def is_empty(self) -> bool:
-        """True when the selector names nothing at all.
-
-        `act` refuses it (its schema has `minProperties: 1`); `query` reads it as the caller's room.
-        """
+        """True when nothing is named: `act` refuses that, `query` reads the caller's room."""
         return not (self.entity_ids or self.area or self.domain or self.name)
 
     @property
@@ -218,12 +198,10 @@ class TargetSelector:
 class ActRequest:
     """The arguments of the `act` tool.
 
-    Attributes:
-        kind: What to do.
-        targets: What to do it to.
-        value: A number (brightness, temperature, volume, position) or a word (an HVAC mode).
-        unit: The unit the value was given in (`%`, `°C`), when one was.
-        idempotency_key: Chosen by the client's harness; a retry re-sends the same key.
+    `value` is a number (brightness, temperature, volume, position) or an HVAC mode word.
+
+    Raises:
+        InvalidValueError: An idempotency key that is empty or over 128 characters.
     """
 
     kind: ActionKind
@@ -267,10 +245,7 @@ class RoutineRequest:
 class UtteranceRequest:
     """The arguments of the `handle_utterance` fast-path tool.
 
-    Attributes:
-        text: What speech-to-text heard, verbatim. Never text produced by a language model.
-        language: BCP 47 tag, such as `en-GB`.
-        idempotency_key: Chosen by the client's harness.
+    `text` is what speech-to-text heard, never model output; `language` is a BCP 47 tag.
 
     Raises:
         InvalidValueError: Empty or over-long text, or a bad idempotency key.
@@ -308,20 +283,13 @@ class RecognitionSource(StrEnum):
     """A sentence trigger of an automation. Never executed by the fast path."""
 
     NONE = "none"
-    """Nothing matched."""
 
 
 @dataclass(frozen=True, slots=True)
 class Recognition:
-    """The house's reading of one sentence. Nothing has been executed.
+    """The house's reading of one sentence; nothing has been executed.
 
-    Attributes:
-        source: What matched.
-        intent: The matched intent's name (`HassTurnOn`); None when nothing matched.
-        slots: Slot values as text (`name`, `area`, `brightness`, ...).
-        candidates: Entities the matcher considered targets. CANDIDATES ONLY: the matcher filters
-            by name, area and domain but not by the features and states the real handler would
-            require, so the fast path filters them again before policy sees them.
+    `candidates` are not filtered by features or state, so the fast path filters them again.
     """
 
     source: RecognitionSource
@@ -338,17 +306,6 @@ class Recognition:
 @dataclass(frozen=True, slots=True)
 class FastPathPlan:
     """A recognised sentence turned into a concrete request, ready for the policy engine.
-
-    Produced by the fast path after it filtered the recogniser's candidates against the snapshot
-    (domain, supported features, current state). From here the sentence is handled exactly like
-    an `act` call with explicit ids, so checked ids equal executed ids.
-
-    Attributes:
-        intent: The Home Assistant intent that matched (`HassTurnOn`); reported in `detail`.
-        kind: What to do.
-        entities: The targets that survived the handler's own filters. Never empty.
-        value: The number or word parsed from the intent's value slot, if it has one.
-        unit: The unit that slot implies.
 
     Raises:
         InvalidValueError: No entity; a plan with nothing to act on is a `FastPathMiss`.
@@ -373,11 +330,6 @@ _MISS_REASONS = frozenset(
 @dataclass(frozen=True, slots=True)
 class FastPathMiss:
     """The fast path has nothing to offer for a sentence; the client falls through to its model.
-
-    Attributes:
-        reason: `not_recognised` (no built-in sentence matched), `not_actionable` (it matched a
-            sentence trigger, a timer or an intent with no house target) or `no_match` (it
-            matched, but no candidate survived the handler's own filters).
 
     Raises:
         InvalidValueError: A reason that does not belong to the `miss` status.

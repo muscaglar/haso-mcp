@@ -1,16 +1,7 @@
 """Every tool's published JSON input schema, and the description a client reads next to it.
 
-docs/CONTRACTS.md section 3 IS the specification: the schemas of the voice mount are printed there
-word for word, and a test compares this module with those blocks. Enumerations and limits are taken
-from the domain types the argument parsers build, so what is published and what is enforced cannot
-drift apart. Every object is closed (`additionalProperties: false`).
-
-The SDK does not validate against these schemas; `haso_mcp.arguments` does. No tool publishes an
-output schema: every tool answers with the same `ToolEnvelope`. Resources and the announce hook are
-entry points too, but they are not tools and have no entry here.
-
-The catalogue is the contract for the life of the process, so nobody is handed its objects: a
-server lists a tool with `input_schema(tool)`, a deep copy the caller owns.
+docs/CONTRACTS.md section 3 is the specification and a test compares the two; the SDK does not
+validate against these schemas, `haso_mcp.arguments` does.
 """
 
 from __future__ import annotations
@@ -193,23 +184,12 @@ _SCHEMAS: Mapping[EntryPoint, JsonObject] = {
 TOOL_SCHEMAS: Mapping[EntryPoint, JsonObject] = MappingProxyType(
     {tool: frozen_object(schema) for tool, schema in _SCHEMAS.items()}
 )
-"""The `inputSchema` of every tool of both mounts, by entry point.
-
-Read-only at the top and plain JSON below it (that is what `json` and the SDK accept). Its
-fragments are shared between properties and tools, so compare against it and hand out
-`input_schema(tool)` instead.
-"""
+"""The `inputSchema` of every tool, by entry point. Its fragments are shared: hand out
+`input_schema(tool)`, never these objects."""
 
 
 def input_schema(tool: EntryPoint) -> dict[str, JsonValue]:
-    """A tool's schema as a plain `dict` the caller owns, deep-copied: what to hand the SDK.
-
-    A shallow `dict(TOOL_SCHEMAS[tool])` would still share every nested object, and whoever
-    edited one (to strip a harness-filled field, say) would change what every client is told.
-
-    Raises:
-        KeyError: The entry point is not a tool.
-    """
+    """A tool's schema as a deep copy the caller owns. Raises `KeyError` for a non-tool."""
     return copy.deepcopy(dict(TOOL_SCHEMAS[tool]))
 
 

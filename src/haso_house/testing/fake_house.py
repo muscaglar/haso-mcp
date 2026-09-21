@@ -32,15 +32,6 @@ from haso_house.domain import (
 )
 from haso_house.ports import Clock
 
-# ------------------------------------------------------------------------------------------------
-# What each service of the frozen table does to an entity in the in-memory house.
-#
-# A deliberately small imitation of Home Assistant, enough for "act, then read it back" tests. The
-# service data keys are Home Assistant's own field names, which the service table must produce
-# anyway: `brightness_pct`, `volume_level`, `is_volume_muted`, `temperature`, `hvac_mode`,
-# `position`.
-# ------------------------------------------------------------------------------------------------
-
 _S = HouseService
 
 _STATE_AFTER: Mapping[HouseService, str] = {
@@ -55,6 +46,7 @@ _STATE_AFTER: Mapping[HouseService, str] = {
     _S.VACUUM_RETURN_TO_BASE: "returning",
 }
 
+# The keys are Home Assistant's own service data field names, which the service table must produce.
 _ATTRIBUTE_OF: Mapping[str, str] = {
     "volume_level": "volume_level",
     "is_volume_muted": "is_volume_muted",
@@ -90,16 +82,10 @@ def attributes_after(data: JsonObject, current: JsonObject) -> dict[str, JsonVal
     return attributes
 
 
-# ------------------------------------------------------------------------------------------------
-# The in-memory house's memory: state history, numeric statistics, logbook and system log.
-# ------------------------------------------------------------------------------------------------
-
-
 class FakeRecorder:
     """Remembers every state the in-memory house has been in, and answers recorder reads from it.
 
-    The house feeds it through `remember`; a test can also back-fill the past with `remember`
-    directly, to ask "when was the porch light last on?" without living through it.
+    The house feeds it; a test may also back-fill the past with `remember`.
     """
 
     def __init__(self) -> None:
@@ -122,8 +108,7 @@ class FakeRecorder:
     def history(self, window: RecorderWindow) -> tuple[StateSample, ...]:
         """Return history shaped like Home Assistant's reply: the newest `max_rows`, oldest first.
 
-        Per entity that is the state it was in when the window BEGAN, stamped with the window's
-        start (the real request sets `include_start_time_state`), then the changes inside it.
+        Per entity, first the state it had when the window BEGAN, stamped with the window's start.
         """
         rows: list[StateSample] = []
         for entity_id in window.entity_ids:
@@ -186,19 +171,13 @@ def _is_number(text: str) -> bool:
     return True
 
 
-# ------------------------------------------------------------------------------------------------
-# An in-memory house: registries, states, a scripted recogniser, and the events a change causes.
-# ------------------------------------------------------------------------------------------------
-
 type HouseSubscriber = Callable[[StateChanged | RegistryChanged], None]
 
 
 class FakeHouse:
     """The house behind a `FakeHaLink`. Holds no policy: it does whatever it is told.
 
-    Attributes:
-        recorder: History, statistics, logbook and system log of this house.
-        service_calls: Every service call the house carried out, in order.
+    `service_calls` lists every call it carried out, in order; `recorder` holds its history.
     """
 
     def __init__(self, clock: Clock) -> None:
@@ -267,10 +246,7 @@ class FakeHouse:
         return self.set_state(entity_id, "off")
 
     def rename(self, entity_id: EntityId, new_entity_id: EntityId) -> None:
-        """Give an entity a new entity id, as an owner can in the user interface.
-
-        Platform and unique id stay the same, which is the whole point of keying rules by them.
-        """
+        """Give an entity a new entity id, as an owner can; platform and unique id stay the same."""
         entity = self._entities.pop(entity_id)
         state = self._states.pop(entity_id)
         self._entities[new_entity_id] = replace(entity, entity_id=new_entity_id)
@@ -287,8 +263,7 @@ class FakeHouse:
     ) -> None:
         """Teach the imitation recogniser one sentence. Matching ignores case and outer spaces.
 
-        With `needs_area_context` the sentence matches only when the request names a device, as
-        Home Assistant's own area-less sentences ("turn on the lights") do.
+        With `needs_area_context` it matches only when the request names a device.
         """
         self._sentences[_normalised(text)] = recognition
         if needs_area_context:
@@ -304,8 +279,7 @@ class FakeHouse:
     def carry_out(self, call: ServiceCall) -> None:
         """Do what a service call says to every one of its targets, and remember the call.
 
-        A target the house does not know raises `KeyError`, which `FakeHaLink` reports the way
-        Home Assistant would.
+        Raises `KeyError` for a target the house does not know.
         """
         unknown = [entity_id for entity_id in call.entity_ids if entity_id not in self._states]
         if unknown:

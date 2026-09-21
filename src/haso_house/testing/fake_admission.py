@@ -25,17 +25,11 @@ from haso_house.domain import (
 )
 from haso_house.ports import Clock
 
-# ------------------------------------------------------------------------------------------------
-# A `ClientDirectory` over a clients document held in memory.
-# ------------------------------------------------------------------------------------------------
-
 
 class StaticClientDirectory:
-    """The test double for `ClientDirectory`: no file, no reload, the same answers.
+    """The test double for `ClientDirectory`: no file, no reload, the same `KeyCheck` outcomes.
 
-    It compares every stored hash in constant time like the real registry, so a test that goes
-    through it exercises the same `KeyCheck` outcomes: VALID (also for a suspended client),
-    EXPIRED with its owner, UNKNOWN.
+    VALID also for a suspended client, EXPIRED with its owner, UNKNOWN otherwise.
     """
 
     def __init__(self, document: ClientsDocument, clock: Clock) -> None:
@@ -73,11 +67,6 @@ class StaticClientDirectory:
         self._document = document
 
 
-# ------------------------------------------------------------------------------------------------
-# Test doubles for admission and per-client state: call guard, rate limiter, taint ledger.
-# ------------------------------------------------------------------------------------------------
-
-
 @dataclass(frozen=True, slots=True)
 class Conclusion:
     """One `conclude` call, as the guard received it."""
@@ -97,8 +86,7 @@ class RecordingCallGuard:
         charge_refusal: When set, `charge` answers with it instead of None.
         admitted: Every `admit`, with the `charge` flag it was given.
         charged: Every `charge`.
-        concluded: Every `conclude`, in order, with the `started` it was given. A use case is
-            correct only when each of its paths ends here exactly once.
+        concluded: Every `conclude`, in order; each path of a use case must end here exactly once.
     """
 
     def __init__(self) -> None:

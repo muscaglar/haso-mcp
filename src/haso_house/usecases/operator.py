@@ -1,12 +1,7 @@
 """Operator diagnostics and `policy_explain`: read-only views for whoever maintains the house.
 
-`OperatorService` answers the six read tools. Policy does not filter what an operator sees (the
-whole mirror is visible), so WHAT leaves the server is decided in one place,
-`haso_house.usecases.redaction`, and this module only says when: admit, read within a time limit,
-hand every row to a `Redactor` a batch at a time, report counts, conclude. `ExplainService`
-answers `policy_explain`; it is a separate class on purpose, built from a port that can describe
-a decision and never enact one. Neither service holds anything that could change the house,
-neither can write, and neither raises for something that can be expected to go wrong.
+WHAT leaves the server is decided in `haso_house.usecases.redaction`; this module says when.
+Neither service holds anything that could change the house.
 """
 
 from __future__ import annotations
@@ -39,6 +34,7 @@ from haso_house.domain import (
     TailRequest,
     ToolEnvelope,
     TurnClaims,
+    door_refusal,
 )
 from haso_house.ports import (
     AuditReadError,
@@ -59,7 +55,6 @@ from haso_house.ports import (
     UtterancePlanner,
     wait_at_most,
 )
-from haso_house.usecases.admission import door_refusal
 from haso_house.usecases.redaction import (
     Redactor,
     Row,
@@ -71,13 +66,11 @@ from haso_house.usecases.redaction import (
 )
 
 READ_LIMIT_S = 20.0
-"""Longest any one answer may take. The house's readers have their own, shorter, budgets; this
-bound is for a reader, a planner or an audit trail that never answers at all."""
+"""Longest any one answer may take: the bound for a collaborator that never answers at all."""
 
 SHAPING_BATCH = 25
-"""Rows shaped without a pause. Masking keeps the processor busy on the one event loop that also
-serves every voice node, so a long reply gives way after each batch, which is also where the
-time limit, or a caller that hung up, can stop it."""
+"""Rows shaped without a pause. Masking is CPU work on the one event loop that also serves every
+voice node, so a long reply gives way after each batch, where a time limit can stop it too."""
 
 type _Served = Row | ToolEnvelope
 """What one read produced: the detail of an `ok` answer, or the answer that takes its place."""
@@ -119,7 +112,6 @@ class OperatorService:
         clock: Clock,
         telemetry: Telemetry,
     ) -> None:
-        """Compose the service from read-only ports. `audit` is only ever asked for its tail."""
         self._guard = guard
         self._house = house
         self._clients = clients
@@ -159,7 +151,7 @@ class OperatorService:
         return await self._serve(ctx, EntryPoint.AUDIT_TAIL, lambda r: self._audit_tail(request, r))
 
     async def _serve(self, ctx: CallContext, tool: EntryPoint, read: _Read) -> ToolEnvelope:
-        # Admitted and audited as the tool this IS, whatever an adapter wrote into `ctx`.
+        # The tool is fixed HERE: admission and audit must not trust what an adapter wrote.
         ctx = replace(ctx, tool=tool)
         return await _guarded(self._guard, self._clock, ctx, lambda: self._answer(read))
 
@@ -200,7 +192,7 @@ class OperatorService:
             clients = [c for c in self._clients.everyone() if request.area in (None, c.area)]
             return await self._page(clients, request.limit, client_row)
         snapshot = self._house.snapshot()
-        named = None if request.area is None else _areas_called(snapshot, request.area)
+        named = None if request.area is None else snapshot.areas_called(request.area)
         if request.kind is ListingKind.AREAS:
             every = sorted(snapshot.areas.items())
             areas = [area for area_id, area in every if named is None or area_id in named]
@@ -271,8 +263,7 @@ class OperatorService:
 class ExplainService:
     """Implements `ExplainUseCase`: what WOULD happen if a named client asked. Nothing can run.
 
-    Everything it holds only reads or describes. There is no runner, no ledger and no caller of
-    services among its collaborators, so no code path from here reaches the house.
+    No runner and no ledger is among its collaborators, so no code path from here reaches the house.
     """
 
     def __init__(
@@ -287,7 +278,6 @@ class ExplainService:
         telemetry: Telemetry,
         clock: Clock,
     ) -> None:
-        """Compose the service. `clock` times the call and bounds the planner."""
         self._guard = guard
         self._house = house
         self._clients = clients
@@ -362,23 +352,3 @@ class ExplainService:
         named = frozenset(action.targets.entity_ids)
         work = EntityAction(action.kind, resolution.entities, action.value, action.unit, named)
         return work, None
-
-
-def _areas_called(snapshot: HouseSnapshot, text: str) -> frozenset[str]:
-    """The areas that go by `text`, by the target resolver's rule: what `act` and `find` reach.
-
-    A name or an alias, with case and white space folded; an id only when nothing is CALLED
-    that, because Home Assistant keeps the id of a room that was renamed.
-    """
-    wanted = _folded(text)
-    areas = snapshot.areas.values()
-    called = frozenset(
-        area.area_id
-        for area in areas
-        if wanted in {_folded(name) for name in (area.name, *area.aliases)}
-    )
-    return called or frozenset(a.area_id for a in areas if wanted == _folded(a.area_id))
-
-
-def _folded(text: str) -> str:
-    return " ".join(text.casefold().split())

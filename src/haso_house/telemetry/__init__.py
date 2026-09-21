@@ -1,13 +1,7 @@
 """The production implementation of the `Telemetry` port: structlog, OpenTelemetry, Prometheus.
 
-It fails open and is time-bounded (see `facade`). This is the only package that imports a
-telemetry library, and only the composition root imports this package. The recording double used
-by tests lives in `haso_house.testing`.
-
-The composition root wires it logging first (see `configure_logging`): the logger, then
-`PrometheusMetrics()` (its `render` is the `/metrics` page), then
-`build_tracer(..., on_export_failure=ExportFailures(logger, metrics).span_export_failed)`, and
-last `TelemetryFacade(logger, tracer, metrics)`.
+The only package that imports a telemetry library. Only the composition root imports it, and
+must call `configure_logging` before it builds anything else.
 """
 
 from haso_house.telemetry.facade import ExportFailures, TelemetryFacade

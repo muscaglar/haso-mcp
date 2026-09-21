@@ -82,6 +82,14 @@ def test_a_log_pipeline_that_raises_costs_the_line_not_the_work() -> None:
     assert value_of(wired.metrics, FAILURES, exporter="logs") == 1.0
 
 
+def test_an_error_is_still_counted_when_its_log_line_could_not_be_written() -> None:
+    wired = wire(before_capture=[standard_error_is_closed])
+
+    wired.telemetry.event(LogEvent.KEYS_LOAD_FAILED, error_type="ScannerError")
+
+    assert value_of(wired.metrics, "haso_error_events_total", event="keys.load.failed") == 1.0
+
+
 def test_a_failed_log_line_is_reported_with_the_error_class_and_the_bound_context() -> None:
     wired = wire(before_capture=[only_the_failure_report_gets_through])
 
@@ -245,7 +253,10 @@ def test_an_unknown_name_is_a_reported_failure_not_an_exception() -> None:
         pass
     wired.telemetry.count(not_a_metric)
 
-    assert [line["exporter"] for line in wired.lines_named(FAILED)] == ["logs", "traces", "metrics"]
+    # An unknown event fails twice: its line cannot be written, and its level cannot be looked up.
+    assert [line["exporter"] for line in wired.lines_named(FAILED)] == [
+        "logs", "metrics", "traces", "metrics",
+    ]  # fmt: skip
 
 
 def test_a_collector_that_stays_down_is_counted_every_time_and_logged_once_per_outage() -> None:

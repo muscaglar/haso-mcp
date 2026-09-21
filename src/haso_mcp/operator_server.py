@@ -1,16 +1,6 @@
 """The MCP server for `/operator/mcp`: read-only diagnostics for a person's tooling.
 
-A SEPARATE server object from the voice mount, with a disjoint tool registry. Its object graph
-holds the operator and explain use cases and nothing else: no actuating use case, no executor, no
-confirmation round, no resource and no listen stream, so a stolen or manipulated operator key has
-nothing here that could change the house.
-
-Like the voice mount it is built on the SDK's low-level `Server`, so that `tools/list` and
-`tools/call` are OURS: per-caller visibility with default deny on both, the `CallContext` built
-from the KEY, arguments validated by `haso_mcp.arguments`, every answer a `ToolEnvelope`. Its
-one middleware, `MountDoor.middleware`, stands ahead of the SDK's own span: nothing a client
-invented reaches that span or the SDK's logs, and WHO is calling is bound for everything
-below. The two mounts are sibling layers; what they do alike is `haso_mcp.auth.MountDoor`.
+A separate server object from the voice mount: its object graph holds nothing that can act.
 """
 
 from __future__ import annotations
@@ -64,14 +54,7 @@ class OperatorServices:
 def build_operator_server(
     services: OperatorServices, clock: Clock, ids: IdSource, telemetry: Telemetry
 ) -> Server[Any]:
-    """Build the server object of the operator mount. Build a fresh one per ASGI app.
-
-    Args:
-        services: The two read-only use cases, the call guard and the client directory.
-        clock: Stamps `received_at` and times the calls this module concludes itself.
-        ids: Where request ids come from.
-        telemetry: The log context, the `tool.call` span and this package's events.
-    """
+    """Build the server object of the operator mount. Build a fresh one per ASGI app."""
     door = MountDoor(MOUNT, services.clients, services.guard, clock, ids, telemetry)
     mount = _OperatorMount(services, _routes(services), door)
     server: Server[Any] = Server(
@@ -90,8 +73,8 @@ def _route[RequestT](
 ) -> _Route:
     """Pair a tool's parser with its use case.
 
-    Parsing runs first and ALONE: only an `InvalidValueError` from the ARGUMENTS is the client's
-    mistake. One that comes out of a use case is a bug, and is reported as one.
+    Parsing runs first and alone, so only an `InvalidValueError` from the arguments counts as the
+    client's mistake; one raised by a use case is a bug.
     """
 
     def prepare(raw: Mapping[str, object]) -> _Prepared:
@@ -145,7 +128,7 @@ class _OperatorMount:
         try:
             run = self.routes[call.tool](raw)
         except InvalidValueError:
-            # Invalid arguments are OURS to answer. The call still costs a token (admit) and is
+            # Invalid arguments are ours to answer. The call still costs a token (admit) and is
             # still audited (conclude); the parser's text is dropped, so no value is repeated.
             return await self.door.charge_and_conclude(call, ReasonCode.INVALID_ARGUMENTS, started)
         return await run(call)

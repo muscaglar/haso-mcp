@@ -75,7 +75,9 @@ answered for a target INSIDE the caller's scopes, and it names only entity ids t
 a NEVER entity reached through a description ("the hallway lights") is refused without being named.
 Checking size first reveals one thing and nothing else: that a selector matched more than 12 entities
 somewhere in the house (`too_many_targets` instead of `no_match`). It never says which, or how many.
-`rate_limited` carries `detail: {"retry_after_s": number}`.
+The fast-path answers are identical byte for byte, but the work behind them is not: a sentence that was
+planned costs one more fsync'd DECISION write than one that was not recognised, so timing can still tell
+them apart. `rate_limited` carries `detail: {"retry_after_s": number}`.
 
 ## 2. Turn claims in request `_meta` (`domain/calls.py`)
 
@@ -332,9 +334,11 @@ A separate server object with a disjoint tool registry. A voice key presented he
 result passes an attribute ALLOW-list (`domain/queries.py`), has token-bearing fields redacted, and
 carries `"untrusted": true` whenever it contains text a third party wrote: logbook and system-log messages,
 and the attributes `media_title` and `source`. Operators see the registry entry of every entity, but the
-HISTORY and LOGBOOK of `person`, `device_tracker` and `zone` entities (a zone's state counts the people in
-it) are not served (`invalid_arguments`) and `entity_get` leaves their state out: a stolen or manipulated operator key must not be a week of who was
-home. All tools share the reasons
+HISTORY and LOGBOOK of `person`, `device_tracker`, `zone` and `alarm_control_panel` entities (a zone's state
+counts the people in it, an alarm panel's `armed_away` says nobody was) and of every entity of the
+`mobile_app` platform are not served (`invalid_arguments`), and `entity_get` leaves their state out: a stolen
+or manipulated operator key must not be a week of who was home. `history` and `logbook` answer `no_match`
+for an id the mirror does not know and `house_not_synced` while the mirror is unsynced. All tools share the reasons
 `scope_missing`, `client_suspended`, `rate_limited`, `invalid_arguments`, `house_unavailable`,
 `house_not_synced`, `history_unavailable`, `no_match`. `untrusted: true` is ALWAYS set on `history`,
 `logbook`, `system_log` and `audit_tail` (which masks the client-written `text` and `session_id` and nothing
@@ -440,8 +444,9 @@ The JSON-RPC `result` of a SOFT round, exactly:
 ```
 
 A WITNESS round is the same, except that `inputRequests` is ABSENT, `reason` is `witness_required`,
-`detail.kind` is `"witness"` and `say` is the prompt to speak (by default "Press the confirm button and
-I'll do it."). The names are fixed: the input-request key is `"confirm"`; the form has the single boolean
+`detail.kind` is `"witness"` and `say` is the prompt to speak. It names the action, a count and a room, or
+the routine: "Press the confirm button to open 1 thing in the Lounge." The constant "Press the confirm
+button and I'll do it." remains only as the `DEFAULT_SAY` fallback. The names are fixed: the input-request key is `"confirm"`; the form has the single boolean
 property `"confirm"` and `requestedSchema` is exactly the object shown; the form's `message` and the
 envelope's `say` are the SAME prompt. The server sends no other pacing hint (no `retry_after_s`). The SDK
 stamps result `_meta` keys of its own beside ours (`io.modelcontextprotocol/serverInfo`); a client ignores
@@ -501,8 +506,8 @@ confirmed against the entity's live state, observed after the mint and before th
 Home Assistant dates more than 1 second ahead of the server's clock is refused by all three layers: a
 house clock that runs ahead would otherwise let a press made just before the request count. Keep both
 hosts on NTP. A momentary button needs a `delayed_off` of about 5 seconds, or a tap shorter than the
-live-state check is rejected as `unconfirmed`. The pin is always a `binary_sensor`, never of platform
-`mqtt`, `template` or `group`, and never shared between clients (section 7); since no service of the
+live-state check is rejected as `unconfirmed`. The pin is always a `binary_sensor`, never of a platform
+that software or the clock drives (the list is in section 7), and never shared between clients; since no service of the
 frozen table targets a `binary_sensor`, a key cannot press its own witness through this server. Three
 layers check the evidence independently: the challenge ledger (which client, which window), the policy
 engine (this client's pin, LOCAL) and the approval itself (this client, LOCAL, no older than a minute and
@@ -524,7 +529,8 @@ re-resolves and re-evaluates on a fresh snapshot; if the entity ids or the polic
 | too many retries / too many mints | `refused / challenge_rounds_exceeded` / `challenge_mint_limited` |
 | the person said no | `refused / confirmation_declined` |
 | the client has no pinned witness, or it does not resolve | `refused / witness_unavailable` |
-| the client was removed or suspended while it waited | `refused / client_suspended` |
+| the client was removed or suspended while it waited, and a press confirmed | `refused / client_suspended` |
+| the client was REMOVED while it waited, and nothing confirmed (its pin went with its entry, so a press is no longer evidence) | the in-flight poll ends as an ordinary unconfirmed round at its 10 s hold; the next request is HTTP 401. Nothing actuates; the challenge expires at its deadline |
 
 ## 6. `POST /hooks/announce` (`domain/outbox.py`)
 
@@ -589,7 +595,7 @@ Holds key HASHES only. `haso-mcp keygen` prints a new key once and its hash; the
 | `clients[].keys[]` | `{sha256, not_after?}` | hex SHA-256 of the key; up to two entries, which is how a key is rotated |
 | `clients[].key_alone` | `{areas: [area id], shared: [{domain, platform, unique_id}]}` | reach with the key alone |
 | `clients[].witness_scope` | `{areas: [area id], labels: [label id]}` | reach once a witness confirms |
-| `clients[].witness` | `{domain, platform, unique_id}` | the ONE entity whose off-to-on edge confirms for this client. Always `domain: binary_sensor`; platforms `mqtt`, `template` and `group` are refused; no two clients may share one |
+| `clients[].witness` | `{domain, platform, unique_id}` | the ONE entity whose off-to-on edge confirms for this client. Always `domain: binary_sensor`; no two clients may share one. Refused platforms (`REFUSED_WITNESS_PLATFORMS` in `src/haso_house/domain/clients.py`): `mqtt`, `tasmota` (state arrives from a broker); `template`, `group`, `threshold`, `trend`, `bayesian` (follow other entities); `tod`, `workday` (follow the clock); `command_line`, `rest`, `ping` (polled by software). A guard-rail against likely mistakes, not a proof: the owner must still pin a physical button. A refused pin is a load error of the whole file, so on a reload the previous file stays in force |
 | `clients[].anchor` | `{domain, platform, unique_id}`, optional | any entity of a device that stands in the client's room; its device gives area-less sentences their area on the fast path. An anchor whose effective area is not the client's `area` is ignored |
 | `clients[].limits` | object | `act_per_minute` 30, `read_per_minute` 60, `self_per_minute` 12, `operator_per_minute` 60, `hooks_per_minute` 12 (buckets that refill continuously), `challenge_mints_per_10_min` 6 (an exact sliding window of 600 s). Never negative |
 | `clients[].suspended` | boolean | refuses everything while keeping the entry and its audit trail |
@@ -760,7 +766,9 @@ announcement, auth and config records, from records of automation clients and fr
 acknowledgement and the outbox read. **Retention of what a person said:** `text` is stored only when the call was handled or refused;
 for a `miss` (the words went on to a language model) only `text_digest` is kept. **Fail closed:** the
 `decision` record is written BEFORE an action runs; if it cannot be written the call is answered
-`unavailable / audit_unavailable` and nothing runs. Records written after the fact that fail are logged
+`unavailable / audit_unavailable` and nothing runs. One exception, where nothing would run anyway: a lost
+DECISION record of a first-round fast-path `out_of_scope` is answered with the silent miss, because
+`audit_unavailable` would tell "not yours" from "not there". Records written after the fact that fail are logged
 and counted, and the result stands. **Bounded:** the log rotates at `audit_max_mb` and keeps
 `audit_keep_files` old files, so this server alone cannot fill the disk its own fail-closed rule depends
 on; together with the coalescing above, a stolen key cannot switch the house's voice control off by
@@ -775,7 +783,8 @@ flooding the log.
 
 ## 10. Server settings (`haso_mcp/config/`)
 
-Validated once at start-up. Environment variables use the prefix `HASO_MCP_` and override the settings file.
+Validated once at start-up. Environment variables use the prefix `HASO_MCP_` and override the settings file,
+which is optional and named on the command line: `haso-mcp --config FILE COMMAND`.
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -799,7 +808,10 @@ Ranges and forms: `bind_host` is a LITERAL loopback IP (`localhost` is refused);
 `otlp_endpoint` `http://` or `https://`, each with a host and no user, password, query or fragment. In the
 environment `allowed_hosts` is a comma-separated list, an empty `HASO_MCP_*` variable counts as unset and an
 unknown one is ignored, while an unknown key in the settings FILE is an error. The credential (the file's
-content, or `SUPERVISOR_TOKEN`) is exactly one token of printable characters, at most 4096 bytes.
+content, or `SUPERVISOR_TOKEN`) is exactly one token of printable characters, at most 4096 bytes. With
+`ws://` to a host other than this machine the long-lived token is sent unencrypted on every connect, and the
+server logs the warning `ha.link.cleartext` at start-up: use `wss://` when Home Assistant offers TLS, or run
+both on one machine.
 
 In `supervisor` mode the URL is the Supervisor's Core proxy and the credential is the Supervisor token from
 the environment; neither is configurable.

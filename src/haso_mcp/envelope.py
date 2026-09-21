@@ -1,11 +1,4 @@
-"""The ToolEnvelope as MCP structured content.
-
-Every tool on every mount answers with one `ToolEnvelope`. This module is the only place that
-knows how that envelope rides on the protocol: as the structured content of a tool result, repeated
-as JSON text for clients that only read text, or under `ENVELOPE_META_KEY` in the `_meta` of a
-confirmation round, which has no tool result to carry it. docs/CONTRACTS.md section 1 fixes the
-shape.
-"""
+"""How a `ToolEnvelope` rides on MCP: as a tool result, or in `_meta` on a confirmation round."""
 
 from __future__ import annotations
 
@@ -18,15 +11,9 @@ from haso_house.domain import ENVELOPE_META_KEY, JsonValue, ToolEnvelope
 
 
 def to_call_result(envelope: ToolEnvelope) -> types.CallToolResult:
-    """Wrap an envelope as the result of a tool call.
+    """Wrap an envelope as a tool result; `is_error` is False for every status, refusals included.
 
-    `is_error` is False for EVERY status: a refusal is a normal result, because the client must be
-    able to read `status` and speak `say`. The protocol's error flag is reserved for a crash of
-    the server, which is not an envelope at all.
-
-    Raises:
-        ValueError: `detail` holds a number JSON cannot carry (NaN or an infinity). That is a bug
-            in the use case that produced it, and is reported as one rather than sent.
+    Raises `ValueError` when `detail` holds NaN or an infinity, which JSON cannot carry.
     """
     wire = _wire_of(envelope)
     text = json.dumps(wire, ensure_ascii=False, allow_nan=False)
@@ -47,12 +34,7 @@ def _wire_of(envelope: ToolEnvelope) -> dict[str, JsonValue]:
 
 
 def _plain(value: JsonValue) -> JsonValue:
-    """Copy a JSON value into plain dicts and lists.
-
-    Domain values are frozen (read-only mappings, tuples), which neither `json` nor the SDK's
-    serialiser is promised to accept. The copy also means nothing the SDK does to a result can
-    reach back into a domain value.
-    """
+    """Copy a frozen domain value into plain dicts and lists, which `json` and the SDK accept."""
     if isinstance(value, Mapping):
         return {key: _plain(item) for key, item in value.items()}
     if isinstance(value, str) or value is None or isinstance(value, bool | int | float):

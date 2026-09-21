@@ -1,15 +1,8 @@
 """The pre-authentication gate: what every HTTP request passes before any SDK code sees it.
 
-`PreAuthGate` is pure ASGI and wraps the whole application. It refuses a request that carries a
-proxy header (nothing sits in front of this server, so that is a misconfiguration or a probe),
-names a `Host` the server was not configured for, or has a body over the cap, declared or not.
-It backs off peers that keep failing authentication, but ONLY their requests without a valid
-key: every client of a one-machine deployment shares `127.0.0.1`, so a back-off that also hit
-valid keys would let one revoked node lock the house out.
-
-It also observes every answer of the app, however the app ends afterwards: the root
-`http.request` span, the request counter, a mount's 401 answers towards the back-off, and the
-auth journal, the one place where a 401 or 403 is classified, logged and audited.
+It refuses proxy headers, foreign hosts and oversized bodies, and backs off peers that keep
+failing authentication, but only their requests without a valid key: clients on one machine
+share `127.0.0.1`, so one revoked node must not lock the others out.
 """
 
 from __future__ import annotations
@@ -39,14 +32,11 @@ _WEBSOCKET_POLICY_VIOLATION = 1008
 
 @dataclass(frozen=True, slots=True)
 class GateSettings:
-    """What the gate enforces; built by the composition root from the validated settings.
+    """What the gate enforces.
 
-    Attributes:
-        allowed_hosts: `Host` values the gate accepts; `name:*` is that name with any port or none.
-        max_body_bytes: The largest request body the wrapped app is ever given.
-        backoff_after: How many 401 answers a peer gets before its first back-off.
-        backoff_base_s: The first back-off; every 401 after a back-off doubles the next one.
-        backoff_max_s: The longest back-off, and how long a peer must stay quiet to be forgotten.
+    In `allowed_hosts`, `name:*` is that name with any port or none. A peer's first back-off
+    comes after `backoff_after` 401 answers and lasts `backoff_base_s`; each later one doubles,
+    up to `backoff_max_s`, which is also how long a peer must stay quiet to be forgotten.
     """
 
     allowed_hosts: tuple[str, ...]
@@ -56,7 +46,7 @@ class GateSettings:
     backoff_max_s: float = 300.0
 
     def __post_init__(self) -> None:
-        """Refuse values that would switch a rule off without a sound: a back-off of no length."""
+        """Refuse, with `InvalidValueError`, values that would silently switch a rule off."""
         if self.max_body_bytes < 0 or self.backoff_after < 1:
             raise InvalidValueError("max_body_bytes must be >= 0 and backoff_after >= 1")
         if not 0 < self.backoff_base_s <= self.backoff_max_s < math.inf:  # false for a NaN too
@@ -64,11 +54,7 @@ class GateSettings:
 
 
 class ResponseJournal(Protocol):
-    """What the gate needs of `haso_mcp.auth_journal.AuthJournal`.
-
-    Declared here because the layer contract keeps the two modules from importing each other;
-    the composition root hands the gate the real journal.
-    """
+    """What the gate needs of `AuthJournal`, which the layer contract keeps it from importing."""
 
     async def observe(
         self, mount: Mount | None, status: int, presented: bool, check: KeyCheck | None
@@ -114,8 +100,8 @@ class _RequestFacts:
             headers.setdefault(name, []).append(bytes(raw_value).decode("latin-1"))
         path, client = str(scope.get("path", "")), scope.get("client")
         mounts = (m for root, m in _MOUNT_ROOTS if path == root or path.startswith(f"{root}/"))
-        # The key is read as the SDK's bearer backend reads it: first header, any-case scheme,
-        # the rest untouched. A scheme with nothing after it is no key at all.
+        # Read as the SDK's bearer backend reads it: first header, any-case scheme, the rest
+        # untouched. A scheme with nothing after it is no key at all.
         credentials = headers.get("authorization", [""])[0]
         has_key = credentials.lower().startswith(_BEARER)
         return cls(
@@ -141,9 +127,8 @@ class _PeerFailures:
 class _PeerBackoff:
     """Per peer address: how many 401 answers it got, and until when it is backed off.
 
-    A peer is forgotten once it has been quiet for `backoff_max_s` AFTER its last block ended,
-    so sitting out one block does not reset the doubling. The table is bounded: a NEW peer that
-    finds it full takes the place of the longest-quiet one; a tracked peer displaces nobody.
+    A peer is forgotten once quiet for `backoff_max_s` after its last block ended. The table is
+    bounded: a new peer that finds it full replaces the longest-quiet one.
     """
 
     def __init__(self, settings: GateSettings) -> None:
@@ -156,10 +141,9 @@ class _PeerBackoff:
         return 0.0 if record is None else max(0.0, record.blocked_until - now)
 
     def unauthorised(self, peer: str, now: float) -> float:
-        """Count one 401 answer; return the length of the back-off it starts, 0.0 for none.
+        """Count one 401 answer; return the seconds of back-off it starts, 0.0 for none.
 
-        An answer that arrives during a back-off belongs to a request from before it, and
-        neither extends nor doubles it.
+        An answer that arrives during a back-off neither extends nor doubles it.
         """
         self._make_room_for(peer, now)
         record = self._peers.setdefault(peer, _PeerFailures())
@@ -186,9 +170,8 @@ class _PeerBackoff:
 class _Exchange:
     """One request on its way through the gate: a capped body in, a watched response out.
 
-    The app is given `receive` and `send`. When the client sends more than the cap, the app is
-    told the client went away (how ASGI says "stop reading"), whatever it then tries to answer
-    is dropped, and `cut_off` tells the gate to answer 413 in its place.
+    Over the cap, the app is told the client went away, its answer is dropped and `cut_off`
+    tells the gate to answer 413 in its place.
     """
 
     def __init__(self, receive: Receive, send: Send, body_limit: int) -> None:
@@ -237,8 +220,8 @@ class _Exchange:
 class PreAuthGate:
     """The outermost ASGI layer: cheap refusals first, then the app, then the accounting.
 
-    `check_key` is `ClientDirectory.authenticate`. It is called at most once per request; its
-    result decides the back-off exemption and goes to the journal, never into a log line.
+    `check_key` is `ClientDirectory.authenticate`, called at most once per request; its result
+    goes to the journal, never into a log line.
     """
 
     def __init__(
@@ -299,7 +282,7 @@ class PreAuthGate:
             try:
                 refusal = await self._let_in(scope, exchange)
             finally:
-                # The client HAS whatever answer the app began, whether the app then returned,
+                # The client has whatever answer the app began, whether the app then returned,
                 # crashed or was cancelled: a 401 counts and is journaled all the same.
                 if exchange.status is not None:
                     await self._account(request, check, exchange.status)
@@ -318,7 +301,7 @@ class PreAuthGate:
         except Exception:
             if not exchange.cut_off:
                 raise
-            # The app failed BECAUSE its read was cut short; the 413 is the answer.
+            # The app failed because its read was cut short; the 413 is the answer.
         return _TOO_LARGE if exchange.cut_off else None
 
     def _broken_rule(self, request: _RequestFacts) -> _Refusal | None:
@@ -338,10 +321,9 @@ class PreAuthGate:
         return host in self._exact_hosts or portless in self._any_port
 
     def _backing_off(self, request: _RequestFacts, check: KeyCheck | None) -> _Refusal | None:
-        """Turn away a request WITHOUT a valid key while its peer is backed off.
+        """Turn away a request without a valid key while its peer is backed off.
 
-        A path outside the mounts authenticates nobody, so it is never backed off: a failing
-        node must not be able to starve the liveness probe either.
+        A path outside the mounts is never backed off, so a failing node cannot starve `/healthz`.
         """
         if request.mount is None or (check is not None and check.principal is not None):
             return None

@@ -32,12 +32,10 @@ from starlette.types import Message
 
 from haso_house.domain import (
     TURN_META_KEY,
-    CallContext,
     ClientsDocument,
     EntryPoint,
     Mount,
     Scope,
-    ToolEnvelope,
 )
 from haso_house.ports import ClientDirectory
 from haso_house.testing import (
@@ -131,26 +129,6 @@ def as_meta(meta: Mapping[str, Any]) -> types.RequestParamsMeta:
     return cast("types.RequestParamsMeta", dict(meta))
 
 
-class TimingCallGuard(RecordingCallGuard):
-    """The recording guard, which also keeps the `started` reading each conclusion came with."""
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.started: list[float] = []
-
-    async def conclude(
-        self,
-        ctx: CallContext,
-        envelope: ToolEnvelope,
-        started: float,
-        *,
-        tainted: bool | None = None,
-        text: str | None = None,
-    ) -> ToolEnvelope:
-        self.started.append(started)
-        return await super().conclude(ctx, envelope, started, tainted=tainted, text=text)
-
-
 class Stream:
     """One HTTP response of a mount as it arrives: its status, then its server-sent messages."""
 
@@ -199,7 +177,7 @@ class Mounts:
     ) -> None:
         self.clock = FakeClock()
         self.telemetry = RecordingTelemetry()
-        self.guard = TimingCallGuard()
+        self.guard = RecordingCallGuard()
         self.ids = SequentialIdSource("request")
         self.script = Script()
         self.cue = BusOutboxCue()

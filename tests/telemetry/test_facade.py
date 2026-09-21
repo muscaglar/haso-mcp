@@ -31,9 +31,10 @@ from haso_house.telemetry import (
     build_tracer,
     configure_logging,
 )
-from tests.telemetry.wiring import FORBIDDEN, LONG, json_lines, value_of, wire
+from tests.telemetry.wiring import FORBIDDEN, LONG, json_lines, scrape, value_of, wire
 
 FRAME: Any = b"\x01\x02\x03" * 200
+ERROR_EVENTS = "haso_error_events_total"
 
 
 class HouseUnreachableError(Exception):
@@ -278,6 +279,28 @@ def test_metrics_reach_the_registry_with_their_labels() -> None:
     assert value_of(metrics, "haso_tool_call_duration_seconds_sum", tool="act") == 0.2
     assert value_of(metrics, "haso_ha_link_up") == 1.0
     assert wired.lines == [], "nothing failed, so nothing was logged"
+
+
+_ERRORS = [event for event, spec in LOG_EVENTS.items() if spec.level is LogLevel.ERROR]
+
+
+@pytest.mark.parametrize("event", _ERRORS)
+def test_an_error_level_event_is_also_counted_under_its_own_name(event: LogEvent) -> None:
+    wired = wire()
+
+    wired.telemetry.event(event)
+
+    assert value_of(wired.metrics, ERROR_EVENTS, event=event.value) == 1.0
+    assert [line["event"] for line in wired.lines] == [event.value], "counted without a failure"
+
+
+def test_an_event_below_error_level_moves_no_error_counter() -> None:
+    wired = wire()
+
+    for event in set(LogEvent) - set(_ERRORS):
+        wired.telemetry.event(event)
+
+    assert sum(sample.value for sample in scrape(wired.metrics) if sample.name == ERROR_EVENTS) == 0
 
 
 def test_bytes_passed_as_a_field_are_logged_as_their_length_never_as_their_content(

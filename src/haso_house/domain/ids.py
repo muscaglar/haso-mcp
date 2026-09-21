@@ -10,12 +10,7 @@ from typing import NewType
 from haso_house.domain.errors import InvalidValueError
 
 # ------------------------------------------------------------------------------------------------
-# Identifier types.
-#
-# Each identifier is a `NewType` over `str`, so the type checker refuses a client id where an
-# entity id is expected while the run-time cost stays zero. Identifiers are opaque: nothing may
-# parse meaning out of one, with the single exception of `entity_domain`, because Home Assistant
-# itself defines an entity id as `<domain>.<object_id>`.
+# Identifier types. Opaque: nothing parses meaning out of one, except `entity_domain`.
 # ------------------------------------------------------------------------------------------------
 
 ClientId = NewType("ClientId", str)
@@ -67,10 +62,7 @@ _ENTITY_ID = re.compile(r"^[a-z0-9_]+\.[a-z0-9_]+$")
 
 
 def parse_entity_id(text: str) -> EntityId:
-    """Validate `text` as an entity id.
-
-    Wildcards, the word `all`, upper case and anything else Home Assistant would not accept as one
-    concrete entity are refused, which is what lets the lower layers promise "explicit ids only".
+    """Validate `text` as one concrete entity id: no wildcard, no `all`, no upper case.
 
     Raises:
         InvalidValueError: `text` is not `<domain>.<object_id>` in lower-case ASCII.
@@ -100,9 +92,5 @@ EMPTY_OBJECT: JsonObject = MappingProxyType({})
 
 
 def frozen_object(value: JsonObject) -> JsonObject:
-    """Return a read-only view over a copy of `value`.
-
-    Only the top level is protected. That is enough to stop a holder of a frozen dataclass from
-    adding or replacing keys by accident; it is not a security boundary.
-    """
+    """Return a read-only view over a copy of `value`; only the top level is protected."""
     return MappingProxyType(dict(value))

@@ -32,7 +32,7 @@ each stage is `docs/ARCHITECTURE.md` section 5.
 | Resolve the selector on one snapshot; never truncates | `src/haso_house/house_model.py`, `src/haso_house/resolver.py` | every matching `Entity` | `resolver.resolved` (debug) | span `resolver.resolve`; `haso_resolver_duration_seconds` |
 | Policy: size, scope, NEVER, service table, tier, taint, clamps, confirmation | `src/haso_house/policy/engine.py`, `src/haso_house/policy/rules.py`, `src/haso_house/service_table.py` | a `Decision`: `Approved` (the only way to an `ApprovedAction`), `NeedsConfirmation` or `Refused` | `policy.decision`, `policy.never.blocked`, `policy.clamped` | span `policy.evaluate`; `haso_policy_decisions_total`, `haso_never_blocks_total{layer="engine"}` |
 | Confirmation, when owed: mint, long-poll, consume; evidence from Home Assistant only | `src/haso_house/challenges.py`, `src/haso_house/witness.py`, `src/haso_mcp/confirmation.py` | an input-required round to the client, later a `ConfirmedChallenge` | `challenge.*`, `witness.evidence.*`, `confirmation.requested`, `confirmation.state.rejected` | span `challenge.wait`; `haso_challenges_total`, `haso_witness_evidence_total` |
-| Execute: seal check, idempotency, one call per entity, 5 s each, shielded; the EXECUTION audit record | `src/haso_house/executor.py` | an `ExecutionReport` | `executor.finished`, `executor.call.failed`, `executor.idempotency.conflict`, `executor.forged_approval` | spans `executor.execute` > `executor.call`; `haso_executor_calls_total` |
+| Execute: seal check, idempotency, one call per entity (the facade's 4.5 s limit; the executor's 6 s is a backstop; 20 s for the worst run), shielded; the EXECUTION audit record | `src/haso_house/executor.py` | an `ExecutionReport` | `executor.finished`, `executor.call.failed`, `executor.idempotency.conflict`, `executor.forged_approval` | spans `executor.execute` > `executor.call`; `haso_executor_calls_total` |
 | Last line of defence: own NEVER and audited-target re-check, the frozen (domain, service) table | `src/haso_house/ha/facades.py` (`VoiceHa`), `src/haso_house/domain/services.py` | the one actuating request, `CallService` | `ha.voice.blocked` (should never fire) | `haso_never_blocks_total{layer="facade"}` |
 | The one connection | `src/haso_house/ha/link.py`, `src/haso_house/ha/commands/` (the only Home Assistant command strings) | the typed reply | `ha.request.failed`, `ha.request.timed_out` | span `ha.request`; `haso_ha_requests_total` |
 | Answer | `src/haso_mcp/envelope.py` | the `ToolEnvelope` as MCP structured content | - | - |
@@ -128,7 +128,8 @@ Read-only by construction: the operator mount has no executor in its object grap
    (`src/haso_house/testing/fake_house.py`).
 2. The use case in `src/haso_house/usecases/operator.py`. EVERY value leaves through
    `src/haso_house/usecases/redaction.py`: an attribute ALLOW-list, token-bearing fields masked, third-party
-   text marked `untrusted`. Occupancy (`person`, `device_tracker`, `zone`) is not served.
+   text marked `untrusted`. Occupancy (`OCCUPANCY_DOMAINS` and `OCCUPANCY_PLATFORMS` in
+   `src/haso_house/domain/queries.py`) is not served.
 3. Then the steps of "A tool", with `src/haso_mcp/operator_server.py` in place of the voice server.
 
 ## 3. Where to look when something breaks
@@ -148,7 +149,7 @@ sudo jq -c 'select(.request_id == "r-41")' /var/lib/haso-mcp/audit.jsonl   # the
 
 | Symptom | Read first | Then |
 |---|---|---|
-| Every tool answers `unavailable` | `ha.link.down`, `ha.link.auth_rejected`, `house.sync.failed`; gauges `haso_ha_link_up`, `haso_house_entities` (0 = unsynced) | `src/haso_house/ha/link.py`, `src/haso_house/house_model.py`. `/healthz` is liveness only and stays 200. |
+| Every tool answers `unavailable` | `ha.link.down`, `ha.link.auth_rejected`, `house.sync.failed`; gauges `haso_ha_link_up`, `haso_house_entities` (0 = unsynced) | `src/haso_house/ha/link.py`, `src/haso_house/house_model.py`. `/healthz` is liveness only and stays 200. `haso_house_syncs_total{result="superseded"}` climbing while `haso_ha_link_up` is 1 (and `house.sync.starved`) means the registries change faster than a load completes: look for an integration that spams registry updates. |
 | Actuation answers `audit_unavailable` | `audit.write.failed` (`kind`, `error_type`) | `docs/RUNBOOK.md` section 3 |
 | A node gets 401 or 403 | `auth.failed` (`failure`), `keys.load.failed`, `keys.expiring` | `docs/RUNBOOK.md` sections 2 and 4 |
 | "It refused and I do not know why" | `policy.decision` (`reason`, `tier`); the DECISION audit record | `haso-mcp policy-explain --client ID --action JSON` shows the TRUE reason and the rule per entity |
@@ -169,7 +170,6 @@ ruff check . && ruff format --check .
 pyright
 .venv/bin/lint-imports                     # the layer contracts of pyproject.toml
 .venv/bin/pytest -q                        # all of tests/; CI adds --cov for the 90 % branch-coverage floor
-.venv/bin/pytest examples -q               # NOT in that run: the checks of examples/, deploy/ and the guides
 .venv/bin/pytest tests/policy_engine -q    # one package's tests: directories mirror the modules
 .venv/bin/pytest tests/meta -q             # repository rules: secrets, paths, layering, the telemetry catalogue
 ```
@@ -199,8 +199,7 @@ pyright
   `Clock` (`wait_at_most` in `src/haso_house/ports/clock.py`).
 - **Two runs at once** collide on the coverage file: give each its own, `COVERAGE_FILE=$(mktemp) .venv/bin/pytest ...`.
 - **The example and deployment files** (`examples/`, `deploy/`, this document's file names) are checked by
-  `examples/test_release_files.py`. `testpaths` is `tests`, so neither the default run nor CI collects it:
-  run it by name after touching any of those files, until it moves under `tests/`.
+  `tests/release_docs/test_release_files.py`, which also runs `haso-mcp lint` over the two example files.
 
 ## 5. What is deliberately not built, and why
 

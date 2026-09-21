@@ -14,7 +14,7 @@ from haso_house.domain import (
     Recognition,
     RecognitionSource,
 )
-from haso_house.fast_path import FastPathPlanner, Recogniser
+from haso_house.fast_path import FastPathPlanner
 from haso_house.testing import (
     FakeClock,
     FakeHaLink,
@@ -80,7 +80,7 @@ def build_rig() -> Rig:
     clock = FakeClock()
     link = FakeHaLink(elm_cottage(clock), clock)
     telemetry = RecordingTelemetry()
-    planner = FastPathPlanner(Recogniser(UncheckedHa(link)), telemetry)
+    planner = FastPathPlanner(UncheckedHa(link), telemetry)
     return Rig(clock, link, telemetry, planner)
 
 

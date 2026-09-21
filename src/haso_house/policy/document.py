@@ -1,15 +1,7 @@
-"""policy.yaml, parsed: from an already-loaded mapping to the domain's `PolicyDocument`.
+"""Turns the loaded content of policy.yaml into the domain's `PolicyDocument`.
 
-The file schema is docs/CONTRACTS.md section 8. Reading the file is the config loader's job. This
-module is handed the mapping a YAML loader produced and answers with the frozen domain value, or
-with a `PolicyDocumentError` that says WHERE the file is wrong and never WHAT it said: an error
-message ends up in logs and on terminals, and a policy file is not something to quote there.
-
-Three rules are worth knowing before editing this module. A file can only ADD to the NEVER list:
-no key removes or weakens a built-in rule. A rule that could never apply is refused rather than
-loaded (an unknown key, a domain no entity can have, a second clamp for one target), so a
-misspelt protection cannot silently protect nothing. And an entity is only ever named by
-`{domain, platform, unique_id}`, which survives a rename; an entity id has no key here.
+The schema is docs/CONTRACTS.md section 8. An error names a path and never quotes the file, so
+it is safe to log.
 """
 
 from __future__ import annotations
@@ -55,8 +47,8 @@ _CLAMPABLE: Mapping[ActionKind, tuple[str, float, float]] = MappingProxyType(
 )
 """The actions that take a number: the domain of their targets and the widest range ever sent.
 
-The range is in the unit of the ACTION's value, so a volume is a percentage. A clamp for any
-other action, domain or range could never apply; a test keeps the figures equal to `SERVICE_DATA`.
+The range is in the unit of the action's value (percent for a volume); a test keeps it equal to
+`SERVICE_DATA`.
 """
 _PROBLEMS: Mapping[str, str] = MappingProxyType(
     {
@@ -79,13 +71,8 @@ _PROBLEMS: Mapping[str, str] = MappingProxyType(
 class PolicyDocumentError(HasoError):
     """policy.yaml is not a valid policy document.
 
-    The message is `<path>: <problem>`, such as `clamps[0].max: must not be below min`. It is
-    safe to log and to print: it is made of the key names this module knows, list positions and
-    fixed phrases, never of a key or a value the file held.
-
-    Attributes:
-        path: Where the file is wrong, in the file's own key names (`never[2].unique_id`).
-        problem: What is wrong there.
+    The message is `<path>: <problem>` (`clamps[0].max: must not be below min`), made of known
+    key names, list positions and fixed phrases, never of what the file held: safe to log.
     """
 
     def __init__(self, path: str, problem: str) -> None:
@@ -97,13 +84,7 @@ class PolicyDocumentError(HasoError):
 def parse_policy(raw: Mapping[str, object]) -> PolicyDocument:
     """Turn the loaded content of policy.yaml into a `PolicyDocument`. Pure.
 
-    Args:
-        raw: What a YAML loader made of the file. Anything that is not a mapping is refused.
-
-    Raises:
-        PolicyDocumentError: An unknown key, a wrong type, a broken rule or a repeated id. It
-            names the offending path and carries no cause, because the underlying validation
-            error quotes the input.
+    Raises `PolicyDocumentError`, with no cause or context, for anything but a valid mapping.
     """
     try:
         return _validated(raw).to_document()
@@ -119,10 +100,9 @@ def parse_policy(raw: Mapping[str, object]) -> PolicyDocument:
 
 
 class PolicyDocumentParser:
-    """`parse_policy` for the composition root: the same parse, reported as `policy.loaded`.
+    """`parse_policy` for the composition root: the same parse, logged as `policy.loaded`.
 
-    The log line holds counts only. A document that is refused is reported by whoever asked for
-    it, as a configuration error; nothing is logged here.
+    The event holds counts only; a refused document is not logged here.
     """
 
     def __init__(self, telemetry: Telemetry) -> None:
@@ -154,8 +134,7 @@ def _shaped(pattern: str, code: LiteralString) -> AfterValidator:
 
 _Text = Annotated[str, Field(min_length=1)]
 _Name = Annotated[_Text, _shaped(r"[a-z0-9_]+", "not_a_name")]
-"""A domain, platform, label or device class. Home Assistant writes all four in this alphabet,
-so anything else (`Light`, an entity id) is a criterion that could never match."""
+"""A domain, platform, label or device class, in the alphabet Home Assistant writes them in."""
 _Id = Annotated[_Text, _shaped(rf"[A-Za-z0-9._+-]{{1,{MAX_TOKEN_LENGTH}}}", "not_an_id")]
 """A rule, clamp or routine id. It is logged as a token and printed in the reach list."""
 

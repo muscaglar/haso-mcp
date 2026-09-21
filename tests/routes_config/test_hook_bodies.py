@@ -215,7 +215,7 @@ async def test_a_refused_call_is_timed_from_before_its_body_was_waited_for(
         await asyncio.wait_for(request, timeout=5)
 
     # What the guard turns into `duration_ms` and the call-duration histogram.
-    assert harness.guard.started == [began]
+    assert [c.started for c in harness.guard.concluded] == [began]
     assert harness.clock.monotonic() - began == BODY_READ_TIMEOUT_S
 
 

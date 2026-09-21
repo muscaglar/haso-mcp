@@ -1,31 +1,8 @@
-"""The pure rules under the engine: blast radius, clamps and the policy hash.
+"""The pure rules under the engine: tier by entity count, clamps and the policy hash.
 
-No I/O, no clock, no telemetry: the policy engine calls these and emits what they decide.
-
-BLAST RADIUS. The COUNT of resolved entities alone places a request in a tier: a handful runs on
-the key, a roomful needs a witness, more is refused. Other rules can raise that tier; none lowers.
-
-CLAMPS. A clamp of policy.yaml has a `maximum` and, optionally, a higher `stated_maximum` that
-applies only when the person said the number themselves. A language model that was talked into
-asking for 28 degrees gets 21; a person who says "twenty three" gets 23. Whether the number was
-said is decided HERE, from the verbatim turn transcript. No client flag is an input. The
-transcript still comes from the client, so the check stops a manipulated model on an honest node,
-not a stolen key, which is why `stated_maximum` is a bound the owner chose too.
-
-Reading numbers out of a transcript errs on the side of NOT finding one. Digits count in any
-language and any script; number words count in English, from zero to one hundred. A phrase that
-means a number outside that range ("two hundred", "one hundred and five", "5,000") counts as
-nothing at all, so that a part of it is never mistaken for the whole. And two words are only ever
-read as ONE number when nothing but white space or a hyphen stands between them: "twenty. Three
-lamps" and "twenty and three" say twenty and three, never twenty-three.
-
-POLICY HASH. A confirmation takes time: the person walks to the button. The server then resolves
-and evaluates the request AGAIN and compares hashes; a label added, an entity moved, a reach
-edited or policy.yaml reloaded in between makes them differ, and the action is refused as
-`policy_changed`. So the hash covers what a decision READS (the policy serial, the client's
-reach, what the registry says about each target) and what it PRODUCES (the tier and the exact
-calls, clamped data included), and nothing that differs between a call and its retry: no proof,
-no decision id, no request id, no idempotency key. None of those is even a parameter.
+No I/O, no clock, no telemetry. Whether a person stated a number is read from the turn transcript,
+never from a client flag, and errs towards NOT finding one: digits count in any script, number
+words in English from zero to one hundred.
 """
 
 from __future__ import annotations
@@ -57,8 +34,7 @@ from haso_house.service_table import finite_number
 def tier_for_count(count: int) -> Tier | None:
     """Return the lowest tier for a call touching `count` resolved entities; None when none exists.
 
-    Count EVERY entity the selector resolved to: trimming a list to fit a limit would turn
-    "refused" (`too_many_targets`) into "did something else than asked".
+    Count EVERY entity the selector resolved to; never trim a list to fit a limit.
     """
     if count < 1 or count > WITNESS_MAX_ENTITIES:
         return None
@@ -68,8 +44,7 @@ def tier_for_count(count: int) -> Tier | None:
 def stated_by_user(value: float, transcript: str) -> bool:
     """Whether the person said the number `value` in this turn, judged from the transcript alone.
 
-    Never raises, and never finds a number that is not in the transcript: when in doubt the
-    answer is False, which only ever means the LOWER of a clamp's two maxima applies.
+    Never raises; when in doubt the answer is False.
     """
     asked = finite_number(value)
     if asked is None:
@@ -85,9 +60,7 @@ def clamp_for(
 ) -> NumericClamp | None:
     """Return the clamp that bounds `kind` on `entity`, or None when the owner configured none.
 
-    A clamp pinned to the entity (by its rename-proof reference) wins over a general one of the
-    same kind; among equals the first in the document wins. None is not "unbounded": for a
-    volume or a set-point the policy engine answers a missing clamp with the WITNESS tier.
+    A clamp pinned to the entity wins over a general one; among equals the first wins.
     """
     applicable = [
         clamp for clamp in clamps if clamp.kind == kind and clamp.entity in (None, entity.ref)
@@ -101,14 +74,8 @@ def apply_clamp(
 ) -> tuple[float, ValueAdjustment | None]:
     """Bring `value` inside `clamp` and report the change, if there was one.
 
-    The ceiling is `clamp.maximum`, or `clamp.stated_maximum` when there is one AND the server
-    finds `value` in the transcript. Bounds and value are in the unit of the ACTION's value
-    (percent for a volume), so clamp first and convert to service data afterwards.
-
-    A value that is not a finite number (NaN, an infinity, an integer too large for a float, a
-    flag, text) cannot be ordered against a bound. It is handed back untouched and unreported on
-    purpose: the service table refuses it (`plan_service` answers None), an adjustment must never
-    carry a NaN into an envelope, and a "35" that became 35.0 here would pass that refusal.
+    Bounds and value are in the unit of the action's value (percent for a volume).
+    A value that is not a finite number comes back untouched, for the service table to refuse.
     """
     requested = finite_number(value)
     if requested is None:
@@ -123,12 +90,10 @@ def apply_clamp(
 
 
 _TOKEN = re.compile(r"(?<![\w.,:])[-\N{MINUS SIGN}]?\d+(?:[.,]\d{1,2})?(?![.,:]?\d)|[^\W\d_]+")
-"""One number written in digits, or one word.
+"""One number written in digits (a sign, one or two decimals), or one word.
 
-A number may carry a sign and one or two decimals after a point or a comma. It may not start
-inside a word or another number, so `23` is not found in `123`, `a23`, `1.2.23` or the time
-`23:00`. Three digits after a separator could be thousands as well as decimals, so such a number
-is not read at all.
+A number never starts inside a word, another number or a time (`a23`, `1.2.23`, `23:00`), and
+`5,000` is not read at all: the three digits could be thousands as well as decimals.
 """
 
 _MINUS_SIGN = "\N{MINUS SIGN}"
@@ -170,8 +135,7 @@ def _numbers_in(transcript: str) -> Iterator[float]:
 def _stretches(text: str) -> Iterator[list[str]]:
     """Yield the tokens of each stretch of text that only white space or one hyphen interrupts.
 
-    Anything else between two tokens (a full stop, a comma, a quote, digits that are no number)
-    ends the stretch. Number words are joined inside a stretch and never across two of them.
+    Number words are joined inside a stretch and never across two of them.
     """
     stretch: list[str] = []
     end = 0
@@ -195,9 +159,8 @@ def _is_numeric(token: str) -> bool:
 def _runs(words: Sequence[str]) -> Iterator[tuple[list[str], bool]]:
     """Yield each unbroken phrase of number tokens, and whether "minus" came right before it.
 
-    "point" belongs to a phrase when a number follows it. "and" belongs to one only between
-    "hundred" and a number, so that "one hundred and five" is read as one phrase (and dropped).
-    Every other "and" ends the phrase: "twenty and three" says twenty and three.
+    "point" joins a phrase when a number follows; "and" only between "hundred" and a number, so
+    "one hundred and five" is one phrase (and dropped) and "twenty and three" is two numbers.
     """
     run: list[str] = []
     negative = False
@@ -247,8 +210,7 @@ def _value_of(token: str) -> float:
         return float(_SMALL[token])
     if token in _TENS:
         return float(_TENS[token])
-    # `float` reads the decimal digits of every script, which is what makes digits work "in any
-    # language" without a table per language.
+    # `float` reads the decimal digits of every script, so no table per language is needed.
     return float(token.replace(",", ".").replace(_MINUS_SIGN, "-"))
 
 
@@ -277,8 +239,8 @@ def policy_hash(
 ) -> PolicyHash:
     """Return the hash a confirmation is bound to: SHA-256 over canonical JSON.
 
-    The order of `entities`, of `calls` and of the targets inside a call does not matter, because
-    a resolver may list the same entities in another order on the second pass; every value does.
+    It covers what a decision reads and produces, and nothing that differs between a call and its
+    retry. The order of `entities`, of `calls` and of the targets inside a call does not matter.
     """
     material: dict[str, JsonValue] = {
         "format": _FORMAT,

@@ -1,4 +1,7 @@
-"""The Telemetry port and the catalogue of log events and spans it accepts."""
+"""The Telemetry port and the catalogue of log events and spans it accepts.
+
+The catalogue mirrors docs/TELEMETRY.md; a meta-test keeps the two equal.
+"""
 
 from __future__ import annotations
 
@@ -12,17 +15,9 @@ from typing import Protocol
 from haso_house.ports.telemetry_fields import ContextKey, TelemetryContractError, check_values
 from haso_house.ports.telemetry_metrics import LabelValue, MetricName
 
-# ------------------------------------------------------------------------------------------------
-# The catalogue of log events and spans. Mirrors docs/TELEMETRY.md; a meta-test keeps them equal.
-# ------------------------------------------------------------------------------------------------
-
 
 class LogLevel(StrEnum):
-    """The four levels, used as docs/ENGINEERING.md section 6 defines them.
-
-    `debug` is for developers, `info` for an operator's timeline, `warning` for something degraded
-    that recovered, `error` for something that failed and needs a human.
-    """
+    """The four levels, used as docs/ENGINEERING.md section 6 defines them."""
 
     DEBUG = "debug"
     INFO = "info"
@@ -43,6 +38,7 @@ class LogEvent(StrEnum):
 
     SERVER_STARTED = "server.started"
     SERVER_STOPPING = "server.stopping"
+    SERVER_SERVICE_CRASHED = "server.service.crashed"
     CONFIG_LOADED = "config.loaded"
     CONFIG_INVALID = "config.invalid"
     HTTP_GATE_REFUSED = "http.gate.refused"
@@ -58,12 +54,14 @@ class LogEvent(StrEnum):
     HA_LINK_UP = "ha.link.up"
     HA_LINK_DOWN = "ha.link.down"
     HA_LINK_AUTH_REJECTED = "ha.link.auth_rejected"
+    HA_LINK_CLEARTEXT = "ha.link.cleartext"
     HA_REQUEST_FAILED = "ha.request.failed"
     HA_REQUEST_TIMED_OUT = "ha.request.timed_out"
     HA_EVENT_DROPPED = "ha.event.dropped"
     HA_VOICE_BLOCKED = "ha.voice.blocked"
     HOUSE_SYNC_FINISHED = "house.sync.finished"
     HOUSE_SYNC_FAILED = "house.sync.failed"
+    HOUSE_SYNC_STARVED = "house.sync.starved"
     HOUSE_UNSYNCED = "house.unsynced"
     RESOLVER_RESOLVED = "resolver.resolved"
     POLICY_LOADED = "policy.loaded"
@@ -130,6 +128,7 @@ LOG_EVENTS: Mapping[LogEvent, LogEventSpec] = MappingProxyType(
     {
         _E.SERVER_STARTED: _info("mode", "version", "contract", "mounts"),
         _E.SERVER_STOPPING: _info(),
+        _E.SERVER_SERVICE_CRASHED: _error("task", "error_type"),
         _E.CONFIG_LOADED: _info("mode", "policy_serial", "clients_serial"),
         _E.CONFIG_INVALID: _error("source", "error_type"),
         _E.HTTP_GATE_REFUSED: _warning("mount", "rule"),
@@ -145,12 +144,14 @@ LOG_EVENTS: Mapping[LogEvent, LogEventSpec] = MappingProxyType(
         _E.HA_LINK_UP: _info("attempt", "ha_version"),
         _E.HA_LINK_DOWN: _warning("cause", "retry_in_s"),
         _E.HA_LINK_AUTH_REJECTED: _error("mode"),
+        _E.HA_LINK_CLEARTEXT: _warning(),
         _E.HA_REQUEST_FAILED: _warning("request", "error_code"),
         _E.HA_REQUEST_TIMED_OUT: _warning("request", "timeout_s"),
         _E.HA_EVENT_DROPPED: _warning("error_type"),
         _E.HA_VOICE_BLOCKED: _error("rule_id", "service"),
         _E.HOUSE_SYNC_FINISHED: _info("generation", "entities", "areas", "duration_ms"),
         _E.HOUSE_SYNC_FAILED: _error("error_type"),
+        _E.HOUSE_SYNC_STARVED: _warning("consecutive"),
         _E.HOUSE_UNSYNCED: _warning("cause"),
         _E.RESOLVER_RESOLVED: _debug("status", "matched"),
         _E.POLICY_LOADED: _info("serial", "never_rules", "clamps", "routines"),
@@ -237,10 +238,7 @@ CONTEXT_KEYS = frozenset(key.value for key in ContextKey)
 
 
 def check_event(event: LogEvent, fields: Mapping[str, object]) -> None:
-    """Raise `TelemetryContractError` when a field is undeclared, or holds the wrong kind of value.
-
-    The value check is what keeps an entity id out of `service` and a sentence out of `reason`.
-    """
+    """Raise `TelemetryContractError` when a field is undeclared or wrongly typed."""
     _check_names(f"event {event.value}", set(fields), LOG_EVENTS[event].fields)
     check_values(f"event {event.value}", fields)
 
@@ -262,10 +260,6 @@ def _check_names(what: str, given: set[str], declared: frozenset[str]) -> None:
         raise TelemetryContractError(f"{what}: undeclared {unknown}; add them to the catalogue")
 
 
-# ------------------------------------------------------------------------------------------------
-# The telemetry port: the one way code reports what it is doing.
-# ------------------------------------------------------------------------------------------------
-
 type TelemetryValue = str | int | float | bool | Enum | Sequence[str] | None
 """What a log field or span attribute may hold. Never a secret, never what a person said."""
 
@@ -274,23 +268,19 @@ class Span(Protocol):
     """A unit of work in progress, as handed out by `Telemetry.span`."""
 
     def set(self, **attributes: TelemetryValue) -> None:
-        """Add attributes learned while the work ran (its outcome, a count).
-
-        Only attributes the catalogue declares for this span are allowed.
-        """
+        """Add attributes learned while the work ran; only those the catalogue declares for it."""
         ...
 
 
 class Telemetry(Protocol):
     """Structured logs, traces and metrics behind one small interface.
 
-    All methods are synchronous, cheap and never raise in production. None of them may be given a
-    secret, a token, audio, or free text from a person or a third party; see the redaction rules
-    in docs/TELEMETRY.md.
+    All methods are synchronous, cheap and never raise in production. None may be given a secret,
+    a token, audio, or free text from a person or a third party (docs/TELEMETRY.md section 6).
     """
 
     def event(self, event: LogEvent, /, **fields: TelemetryValue) -> None:
-        """Write one structured log line. The level is fixed by the catalogue, not by the caller.
+        """Write one structured log line, at the level the catalogue fixes.
 
         Bound context (see `bound`) is added automatically; do not pass it again.
         """
@@ -299,8 +289,8 @@ class Telemetry(Protocol):
     def span(self, name: SpanName, /, **attributes: TelemetryValue) -> AbstractContextManager[Span]:
         """Open a span around a unit of work; it nests under whichever span is current.
 
-        An exception passing through marks the span failed with the exception's type name and is
-        re-raised untouched. Cancellation passes through as cancellation, not as a failure.
+        An exception passing through marks the span failed and is re-raised untouched.
+        Cancellation passes through as cancellation, not as a failure.
         """
         ...
 
@@ -319,8 +309,6 @@ class Telemetry(Protocol):
     def bound(self, **context: str) -> AbstractContextManager[None]:
         """Bind context identifiers for the enclosed block, for this task and those it starts.
 
-        Keys are the values of `ContextKey`. Bind each identifier once, where it becomes known
-        (the adapter binds `request_id`, `client_id`, `client_kind` and `tool`; the use case binds
-        `decision_id`), and never re-pass it to individual calls.
+        Keys are the values of `ContextKey`. Bind each once, where it becomes known.
         """
         ...

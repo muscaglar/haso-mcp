@@ -1,20 +1,6 @@
 """The ASGI composition: the gate around everything, the two MCP mounts, the plain routes.
 
-    gate( Starlette( /healthz  /metrics  /hooks/announce
-                     /voice/mcp      the voice server, behind its own key verifier
-                     /operator/mcp   the operator server, behind its own key verifier ) )
-
-Each mount is the SDK's streamable-HTTP app of one low-level `Server`: stateless (every request
-is a single exchange), answering JSON or an event stream as the SDK decides (only the stream
-path notices a client that hung up), with the SDK's own Host check switched on for the
-configured hosts. A key gets onto a mount only with that mount's scope, which nothing but its
-`StaticKeyVerifier` grants. Starlette does not run the lifespan of a mounted app, so the
-parent's lifespan runs both session managers itself, inside the container's.
-
-Beside the app, what keeps it alive: `BackgroundServices`, the tasks its lifespan owns, and
-`serve`, which runs it under uvicorn as `uvicorn_config` says: one worker, on a literal loopback
-address and nowhere else. This module sits below the composition root and knows no concrete
-class of the core.
+Also what keeps the app alive: `BackgroundServices` and `serve` (uvicorn, one worker, loopback).
 """
 
 from __future__ import annotations
@@ -44,8 +30,7 @@ MCP_PATH = "/mcp"
 """The MCP endpoint inside each mount: `/voice/mcp` and `/operator/mcp`."""
 
 GRACEFUL_SHUTDOWN_S = 5
-"""How long uvicorn lets open requests finish once an exit began. A run cut off by it is not
-lost: the executor shields it, and the app's shutdown drains it."""
+"""Seconds uvicorn lets open requests finish once an exit began."""
 
 _ISSUER = AnyHttpUrl("https://haso.invalid")
 """The SDK insists on an issuer. Keys are static, so there is none, and this one cannot resolve."""
@@ -63,17 +48,8 @@ def build_asgi_app(
 ) -> ASGIApp:
     """Compose the server's one ASGI app. Build it once: a session manager runs only once.
 
-    Args:
-        voice: The server object of `/voice/mcp`.
-        operator: The server object of `/operator/mcp`, a separate object.
-        verifiers: The key verifier of each of the two mounts, over the SAME client directory.
-        routes: The plain HTTP routes served beside the mounts.
-        gate: Wraps the finished app in the pre-authentication gate, so nothing is served
-            around it.
-        allowed_hosts: The `Host` values the SDK accepts (`name:*` is any port). A request
-            that carries an `Origin` is refused: no browser is a client of this server.
-        lifespan: The container's own start-up and shutdown. Entered first and left last, so
-            the house is ready before a request is served and outlives the last one.
+    `lifespan` is entered first and left last, around both session managers; `allowed_hosts`
+    takes `name:*` for any port, and a request that carries an `Origin` is refused.
     """
     security = TransportSecuritySettings(
         enable_dns_rebinding_protection=True, allowed_hosts=list(allowed_hosts), allowed_origins=[]
@@ -117,14 +93,12 @@ class BackgroundServiceError(HasoError):
 class BackgroundServices:
     """The tasks an app's lifespan owns: started in order, watched, stopped newest first.
 
-    A service is a coroutine function that runs until it is cancelled. One that ends any other
-    way, with an error or by returning, has crashed: `failure` keeps the first such end and
-    `crashed` is set, so that whoever serves the app can stop serving. Nothing is restarted
-    here: the process restarts as a whole, which is better than serving without, say, the task
-    that revokes keys.
+    A service runs until cancelled; one that ends any other way sets `crashed` and the first such
+    end is kept in `failure` and told to `on_crash(task name, error class)`. Nothing is restarted.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, on_crash: Callable[[str, str], None] | None = None) -> None:
+        self._on_crash = on_crash
         self.crashed = asyncio.Event()
         self.failure: BackgroundServiceError | None = None
         self._tasks: list[asyncio.Task[None]] = []
@@ -138,8 +112,7 @@ class BackgroundServices:
     async def stop(self) -> None:
         """Cancel every service, newest first, and return once all of them have ended.
 
-        EVERY one is cancelled before any is awaited, so that a caller which is itself cancelled
-        while it waits here cannot leave one running.
+        All are cancelled before any is awaited, so a cancelled caller cannot leave one running.
         """
         tasks, self._tasks = self._tasks[::-1], []
         for task in tasks:
@@ -153,6 +126,8 @@ class BackgroundServices:
         how = type(cause).__name__ if cause else "it returned"  # a class, never a message
         failure = BackgroundServiceError(f"{task.get_name()} ended on its own ({how})")
         failure.__cause__ = cause
+        if self._on_crash is not None:
+            self._on_crash(task.get_name(), type(cause).__name__ if cause else "Returned")
         self.failure = self.failure or failure
         self.crashed.set()
 
@@ -164,8 +139,7 @@ class NonLoopbackBindError(HasoError):
 def refuse_public_listener(host: str) -> None:
     """Raise `NonLoopbackBindError` unless `host` is a literal loopback address.
 
-    The settings model says the same. Said again by the container and where the listener is
-    made, so that settings built without validation cannot open the house to the network.
+    Repeats the settings model's rule, for settings that were built without validation.
     """
     try:
         loopback = ipaddress.ip_address(host).is_loopback
@@ -176,15 +150,10 @@ def refuse_public_listener(host: str) -> None:
 
 
 def uvicorn_config(app: ASGIApp, *, host: str, port: int) -> uvicorn.Config:
-    """How uvicorn serves `app`. Binds nothing, so every choice here can be asserted in a test.
+    """How uvicorn serves `app`; binds nothing. Raises `NonLoopbackBindError` off loopback.
 
-    ONE worker, because challenges, taint and rate limits are in-process state. The lifespan is
-    required: without it the house never starts. uvicorn gets no logging configuration of its
-    own, so its records reach the redacting root logger. No proxy is ever in front, so no
-    `X-Forwarded-*` header is believed.
-
-    Raises:
-        NonLoopbackBindError: `host` is not a literal loopback address.
+    One worker, because challenges, taint and rate limits are in-process state, and no logging
+    configuration of its own, so its records reach the redacting root logger.
     """
     refuse_public_listener(host)
     return uvicorn.Config(
@@ -208,19 +177,8 @@ class ServerStartError(HasoError):
 async def serve(app: ASGIApp, *, host: str, port: int, on_exit: Callable[[], None]) -> None:
     """Serve `app`, its lifespan included, until cancelled or signalled (SIGINT, SIGTERM).
 
-    A cancellation asks uvicorn to exit and WAITS for it: its exit runs the app's shutdown.
-
-    Args:
-        app: The application `build_asgi_app` returned.
-        host: The literal loopback address to listen on.
-        port: The TCP port.
-        on_exit: Called as soon as an exit begins, BEFORE uvicorn waits for open connections.
-            A node's listen stream never ends by itself and would hold every shutdown until
-            `GRACEFUL_SHUTDOWN_S`; closing the outbox cue here ends those streams first.
-
-    Raises:
-        ServerStartError: uvicorn gave up before it served. It has logged why; when it was the
-            app's start-up that failed, the app knows better and the caller should say that.
+    Cancellation waits for uvicorn's exit, which runs the app's shutdown; `on_exit` is called
+    before uvicorn waits for open connections. Raises `ServerStartError` if it never served.
     """
     server = _Uvicorn(uvicorn_config(app, host=host, port=port), on_exit)
     serving = asyncio.ensure_future(_without_exiting(server))
@@ -233,7 +191,7 @@ async def serve(app: ASGIApp, *, host: str, port: int, on_exit: Callable[[], Non
 
 
 async def _without_exiting(server: uvicorn.Server) -> None:
-    # uvicorn EXITS THE PROCESS when it cannot start. Caught here, inside its own task: a
+    # uvicorn exits the process when it cannot start. Caught here, inside its own task: a
     # SystemExit that leaves a task stops the whole event loop, and with it every shutdown.
     try:
         await server.serve()

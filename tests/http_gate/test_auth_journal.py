@@ -247,18 +247,6 @@ async def test_a_quiet_window_is_forgotten_and_the_next_failure_starts_afresh(
     assert counts(audit) == [1, 1]
 
 
-async def test_the_window_is_configurable(
-    audit: InMemoryAuditSink, clock: FakeClock, telemetry: RecordingTelemetry
-) -> None:
-    journal = AuthJournal(audit, clock, telemetry, coalesce_s=5.0)
-
-    await fail(journal, 2)
-    await clock.advance(5.0)
-    await fail(journal, 1)
-
-    assert counts(audit) == [1, 2]
-
-
 async def test_flush_puts_the_waiting_tallies_on_record_at_once(
     journal: AuthJournal, audit: InMemoryAuditSink
 ) -> None:

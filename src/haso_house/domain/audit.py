@@ -33,110 +33,46 @@ class AuditKind(StrEnum):
     """What a record is about. One record per event; `request_id` links the events of a call."""
 
     TOOL_CALL = "tool_call"
-    """A tool call ended: the final envelope status and reason."""
-
     DECISION = "decision"
-    """The policy engine decided: tier, outcome, targets and services."""
-
     EXECUTION = "execution"
-    """An approved action ran: which entities changed and which did not."""
-
     CHALLENGE = "challenge"
-    """A confirmation challenge changed state; `event` says how."""
-
     ANNOUNCEMENT = "announcement"
-    """An announcement was queued or acknowledged; `event` says which."""
-
     AUTH = "auth"
-    """A request was turned away before it had a principal."""
-
     CONFIG = "config"
-    """clients.yaml or policy.yaml was (re)loaded; `event` names the file, `serial` its version."""
 
 
 class AuditEvent(StrEnum):
-    """The closed set of words that refine an `AuditKind`. One spelling, for every writer."""
+    """The closed set of words that refine an `AuditKind`, grouped below by the kind they refine."""
 
+    # challenge
     MINTED = "minted"
-    """CHALLENGE: a confirmation challenge was opened."""
-
     CONSUMED = "consumed"
-    """CHALLENGE: it was confirmed and closed."""
-
     DECLINED = "declined"
-    """CHALLENGE: the person said no."""
-
     REFUSED = "refused"
-    """CHALLENGE: a retry was refused; `reason` says why (unknown, expired, mismatch, rounds)."""
-
+    # announcement
     QUEUED = "queued"
-    """ANNOUNCEMENT: an automation queued one."""
-
     ACKED = "acked"
-    """ANNOUNCEMENT: the node acknowledged one."""
-
+    # auth
     MISSING_KEY = "missing_key"
-    """AUTH: a request carried no bearer key."""
-
     UNKNOWN_KEY = "unknown_key"
-    """AUTH: no client has the presented key."""
-
     EXPIRED_KEY = "expired_key"
-    """AUTH: the key is past its `not_after`; `client_id` names its owner."""
-
     SUSPENDED = "suspended"
-    """AUTH: the key's client is suspended."""
-
     WRONG_MOUNT = "wrong_mount"
-    """AUTH: a valid key was presented on a mount that does not serve its kind."""
-
+    # config
     CLIENTS_LOADED = "clients_loaded"
-    """CONFIG: clients.yaml was (re)loaded; `serial` is its version."""
-
     POLICY_LOADED = "policy_loaded"
-    """CONFIG: policy.yaml was loaded; `serial` is its version."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class AuditRecord:
-    """One line of the audit log. Every field except `at` and `kind` is optional.
+    """One line of the audit log; every field except `at` (UTC) and `kind` is optional.
 
-    Never recorded: keys, tokens, key hashes, state attributes, or anything a client sent other
-    than the fields below. Attribution lives here because Home Assistant sees every action as
-    coming from one user.
+    It never holds keys, tokens, key hashes or state attributes (docs/CONTRACTS.md section 9).
 
     Attributes:
-        at: When the event happened (UTC).
-        kind: What the record is about.
-        event: What happened, for the kinds that need more than their name.
-        count: How many identical events this one record stands for. Repeated AUTH refusals and
-            repeated `rate_limited` calls are coalesced so that a flood cannot fill the log.
-        request_id: The inbound request that caused it.
-        client_id: The authenticated principal.
-        target_client_id: The node an announcement is for (ANNOUNCEMENT).
-        client_kind: Its kind.
-        session_id: The client's conversation session, from its turn claims.
-        tool: The tool that was called.
-        mount: The mount a request was refused on (AUTH).
-        status: The final envelope status (TOOL_CALL).
-        reason: The envelope or refusal reason.
-        decision_id: The policy evaluation.
-        outcome: The decision (DECISION).
-        tier: The tier the request was placed in.
-        entity_ids: Targets (DECISION), or entities that changed (EXECUTION).
-        failed_ids: Entities that did not change (EXECUTION).
-        services: Dotted service names that were approved or called.
-        policy_hash: What the decision depended on.
-        serial: Policy or clients document serial.
-        challenge_id: The challenge concerned.
-        evidence_kind: The kind of witness that satisfied it.
-        evidence_entity: The entity that was observed.
-        item_id: The outbox item concerned.
-        tainted: The SERVER's view of the session when the call was served (what the taint
-            ledger answered), not the client's claim.
-        wake_word: The client's wake-word claim.
-        text: The utterance, stored ONLY when the call was handled or refused (see `audit_text`).
-        text_digest: SHA-256 of the utterance, always stored when there was one.
+        count: How many identical events this record stands for (coalesced floods).
+        tainted: The SERVER's view of the session, not the client's claim.
+        text: The utterance, stored only when `audit_text` says so; `text_digest` always is.
     """
 
     at: datetime
@@ -180,9 +116,7 @@ class AuditRecord:
 
     @classmethod
     def from_wire(cls, wire: Mapping[str, JsonValue]) -> AuditRecord:
-        """Parse one line of the audit log back into a record. Unknown keys are ignored.
-
-        Ignoring unknown keys lets an older build tail a log that a newer build has written to.
+        """Parse one audit log line; unknown keys are ignored, so an old build reads a new log.
 
         Raises:
             InvalidValueError: `at` or `kind` is missing, or a value has the wrong shape.
@@ -274,9 +208,7 @@ _READERS: Mapping[str, Callable[[JsonValue], object]] = {
 def audit_text(text: str, status: EnvelopeStatus) -> tuple[str | None, str]:
     """Apply the utterance retention rule: return `(text to store, digest)`.
 
-    What a person said is kept only when the server acted on it or refused it, because those are
-    the records someone may have to explain later. For a `miss` (the words meant nothing to the
-    house and went on to a language model) only the digest is kept.
+    The text is dropped for a `miss`, whose words went on to a language model.
     """
     digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
     return (None if status is EnvelopeStatus.MISS else text), digest

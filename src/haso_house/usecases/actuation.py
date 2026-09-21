@@ -1,14 +1,7 @@
-"""The actuation path, in the one fixed order every actuating tool follows. Ports only.
+"""The actuation path: the one fixed order every actuating tool follows, first call and retry.
 
-A FIRST call is admitted, has its taint observed, takes ONE snapshot, proposes, is evaluated, has
-the decision audited BEFORE anything runs, and then executes, opens a challenge or refuses. A
-RETRY validates its challenge (and pays for the call after all when the ledger refuses it),
-long-polls for a witness, looks the client up again, consumes the challenge, and only then decides
-again: on a NEW snapshot, with the proof the ledger handed out. Any difference from what the
-challenge was bound to cancels the action. Every call is concluded exactly once.
-
-Top to bottom: the ORDER of both rounds (`ActuationPipeline`, `_Call`), the WORDING of answers
-(from `nothing_there` on), and the DECISION record.
+docs/ARCHITECTURE.md sections 5 and 6 give the order. A decision is audited BEFORE anything runs,
+and every call is concluded exactly once.
 """
 
 from __future__ import annotations
@@ -57,7 +50,6 @@ from haso_house.domain import (
 from haso_house.ports import (
     ActionRunner,
     AuditSink,
-    AuditWriteError,
     CallGuard,
     ChallengeError,
     ChallengeLedger,
@@ -68,30 +60,19 @@ from haso_house.ports import (
     HouseView,
     IdempotencyConflictError,
     IdSource,
-    LogEvent,
-    MetricName,
     PolicyDecider,
     RateLimiter,
     TaintLedger,
     Telemetry,
-    wait_at_most,
+    record_within,
 )
-
-AUDIT_WAIT_S = 2.0
-"""Longest wait for one audit write; a trail that does not answer counts as one that failed."""
 
 
 @dataclass(frozen=True, slots=True)
 class Proposed:
     """A request resolved on one snapshot: the work, and what only its proposer can say of it.
 
-    Who asks, and in how tainted a session, is NOT a proposer's to say: the path adds that
-    itself, from the admitted call and from what the taint ledger answered.
-
-    Attributes:
-        work: What would be done, on RESOLVED entities; or the routine to run.
-        detail: Keys the `detail` of a run gains (`routine`, `intent`).
-        say: What a voice client says after a COMPLETE success. None stays silent.
+    `detail` is merged into the `detail` of a run; `say` is spoken after a COMPLETE success only.
     """
 
     work: ProposedWork
@@ -105,11 +86,7 @@ type Propose = Callable[[HouseSnapshot], Awaitable[Proposed | ToolEnvelope]]
 
 @dataclass(frozen=True, slots=True)
 class ActuationDeps:
-    """Every port the actuation path is composed of, handed over by the composition root.
-
-    `policy` is the only source of an approval, `challenges` the only source of a proof, and
-    `clients` is asked again after a wait, because a reload may have revoked the caller.
-    """
+    """Every port the actuation path is composed of, handed over by the composition root."""
 
     guard: CallGuard
     taint: TaintLedger
@@ -142,10 +119,8 @@ class ActuationPipeline:
     ) -> ToolOutcome:
         """Admit, decide and, if allowed, act. Never raises for an expected condition.
 
-        `propose` resolves the request on the snapshot it is given, and is asked again on a NEW
-        snapshot once a challenge was consumed. `ref` ties an approval to this call, and its
-        argument digest binds a challenge. `text` is what the person said, when the tool carries
-        it: it goes to the call guard, for the call's audit record, and nowhere else.
+        `propose` is asked again, on a NEW snapshot, once a challenge was consumed. `text` is what
+        the person said: it goes to the call's audit record and nowhere else.
         """
         deps = self._deps
         started = deps.clock.monotonic()
@@ -335,26 +310,13 @@ class _Call:
     async def _record(self, record: AuditRecord) -> bool:
         """Write one audit record within a time limit. False means it is NOT on the trail."""
         deps = self.deps
-        try:
-            await wait_at_most(deps.clock, deps.audit.record(record), AUDIT_WAIT_S)
-        except AuditWriteError:
-            return False  # the sink has logged and counted its own failure
-        except TimeoutError:
-            # A sink that hangs has reported nothing, so this is the only trace of the lost record.
-            deps.telemetry.event(
-                LogEvent.AUDIT_WRITE_FAILED, kind=record.kind, error_type="TimeoutError"
-            )
-            deps.telemetry.count(MetricName.AUDIT_WRITE_FAILURES)
-            return False
-        return True
+        return await record_within(deps.audit, record, deps.clock, deps.telemetry)
 
 
 def nothing_there(tool: EntryPoint) -> ToolEnvelope:
     """The ONE answer to "nothing there", so that out of scope and absent cannot be told apart.
 
-    `act` and `run_routine` speak it. On the fast path it is silent (the words go on to a model)
-    and it answers EVERY miss: a planner knows no scopes, so its own reasons would tell a caller
-    which names exist anywhere in the house. Why a sentence missed stays in its telemetry.
+    Spoken for `act` and `run_routine`; silent on the fast path, where it answers EVERY miss.
     """
     if tool is EntryPoint.HANDLE_UTTERANCE:
         return ToolEnvelope.silent(ReasonCode.NOT_RECOGNISED)
@@ -364,10 +326,9 @@ def nothing_there(tool: EntryPoint) -> ToolEnvelope:
 def _hidden_on_the_fast_path(
     decision: Decision, tool: EntryPoint, closed: ConfirmedChallenge | None
 ) -> bool:
-    """Whether a lost DECISION record may be answered as if it had been written.
+    """Whether a lost DECISION record may be passed over: a first-round fast-path "not yours" only.
 
-    Only a first-round "not yours" on the fast path: nothing will run, and `audit_unavailable`
-    would tell it from the silent "not there", which a sentence that plans nothing never records.
+    Nothing will run, and `audit_unavailable` would tell it from the silent "not there".
     """
     return (
         tool is EntryPoint.HANDLE_UTTERANCE

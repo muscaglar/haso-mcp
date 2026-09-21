@@ -1,9 +1,7 @@
 """Typed readers over JSON that Home Assistant sent, and the error they raise.
 
-Every field is checked before it is used. A REQUIRED reader raises `HaDecodeError`, naming the
-field and never its content: replies are third-party data and must not travel in exception
-messages or logs. An OPTIONAL reader answers None (or nothing) for a field that is absent, null
-or of another type, because an optional field Home Assistant left out is not an error.
+A REQUIRED reader raises `HaDecodeError`; an OPTIONAL one answers None (or nothing) for a field
+that is absent, null or of another type.
 """
 
 from __future__ import annotations
@@ -30,8 +28,8 @@ UNDECODABLE_REPLY = "undecodable_reply"
 class HaDecodeError(HouseError):
     """Home Assistant sent something that cannot be turned into a domain value.
 
-    The message names the field that was wrong and never its content: replies are third-party
-    data and must not travel in exception messages or logs.
+    The message names the field and never its content: replies are third-party data and must not
+    travel in exception messages or logs.
     """
 
 
@@ -141,11 +139,9 @@ def state_from(value: JsonValue) -> EntityState:
 
 
 def states_from(value: JsonValue) -> tuple[EntityState, ...]:
-    """Turn the state dump into states.
+    """Turn the state dump into states, leaving out any whose entity id this project cannot name.
 
-    A state whose entity id this project cannot name is left out: such an entity can never be
-    acted on, and one odd row must not take the whole house offline. A row of the wrong SHAPE
-    is different: it means the format changed, and that must be loud (`HaDecodeError`).
+    A row of the wrong SHAPE means the format changed, and that must be loud: `HaDecodeError`.
     """
     states: list[EntityState] = []
     for row in as_list(value, "the state dump"):

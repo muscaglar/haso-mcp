@@ -22,6 +22,7 @@ _SECRET_PATTERNS = [
     re.compile(r"\b(?:10|192\.168|172\.(?:1[6-9]|2\d|3[01]))\.\d{1,3}\.\d{1,3}(?:\.\d{1,3})?\b"),
 ]
 _TEXT_SUFFIXES = {
+    ".env",
     ".py",
     ".md",
     ".toml",
@@ -123,8 +124,7 @@ def test_the_package_version_matches_the_project_metadata() -> None:
 
 
 def test_every_top_level_module_has_a_place_in_the_layer_contract() -> None:
-    # Planned modules are OPTIONAL layers, so a module under an unexpected name would otherwise
-    # sit outside the layering without anybody noticing.
+    # A module the contract does not name would sit outside the layering without anybody noticing.
     config = tomllib.loads((REPO / "pyproject.toml").read_text(encoding="utf-8"))
     contracts = config["tool"]["importlinter"]["contracts"]
     layers = next(contract["layers"] for contract in contracts if contract["id"] == "layers")

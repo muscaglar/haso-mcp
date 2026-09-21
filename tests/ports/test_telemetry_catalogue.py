@@ -16,8 +16,10 @@ from haso_house.ports import (
     SPANS,
     AuthFailure,
     ContextKey,
+    ErrorEvent,
     Flag,
     LogEvent,
+    LogLevel,
     MetricKind,
     MetricName,
     MetricSpec,
@@ -56,6 +58,12 @@ def test_every_event_span_and_metric_has_a_catalogue_entry() -> None:
     assert set(LOG_EVENTS) == set(LogEvent)
     assert set(SPANS) == set(SpanName)
     assert set(METRICS) == set(MetricName)
+
+
+def test_the_error_event_label_names_exactly_the_error_level_events() -> None:
+    errors = {event.value for event, spec in LOG_EVENTS.items() if spec.level is LogLevel.ERROR}
+
+    assert {event.value for event in ErrorEvent} == errors
 
 
 def test_names_are_stable_dotted_lower_case_identifiers() -> None:

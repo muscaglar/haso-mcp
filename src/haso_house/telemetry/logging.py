@@ -1,10 +1,6 @@
 """Structured log output: the structlog configuration, the redaction backstop, catalogue levels.
 
-One line per event on standard error (standard out stays the command's own), JSON in production
-and key-value text in development. Our lines and the records of libraries that use the standard
-`logging` module pass the same processors, the redaction rules of docs/TELEMETRY.md section 6
-among them. structlog's global configuration is never touched; the one process-wide thing owned
-here is the root logger's handlers (see `configure_logging`).
+The one process-wide thing owned here is the root logger's handlers (see `configure_logging`).
 """
 
 from __future__ import annotations
@@ -44,10 +40,9 @@ _LEADING_KEYS = ("timestamp", "level", "event")
 
 
 def redact(logger: object, method_name: str, event_dict: EventDict) -> EventDict:
-    """Drop secret and content keys and shorten long values: the structlog processor of rule 4.
+    """Drop secret and content keys and shorten long values (docs/TELEMETRY.md section 6).
 
-    Keys are matched by their exact name, case-insensitively: `key_owner` is a legitimate field
-    and `key` is not.
+    Keys match by exact name, case-insensitively: `key_owner` stays, `key` goes.
     """
     return _scrubbed(event_dict, SECRET_KEYS | CONTENT_KEYS)
 
@@ -69,24 +64,10 @@ def write_event(
 def configure_logging(
     *, log_format: Literal["json", "console"], level: LogLevel, log_content: bool
 ) -> FilteringBoundLogger:
-    """Build the process's logger and route the standard `logging` module through it.
+    """Build the process's logger and route the standard `logging` module through it, redacted.
 
-    Call this FIRST, before any server object is constructed: the MCP SDK calls
-    `logging.basicConfig` when its server is created, and that does nothing once the root logger
-    has a handler. This function OWNS the root logger: it takes off every handler it finds (an
-    earlier one would print the same records unredacted next to ours) and installs its own, so
-    records from libraries are rendered and REDACTED like our own lines. Called late, or twice,
-    it still ends with one handler. Run the HTTP server without a logging configuration of its
-    own, so that its records reach the root logger.
-
-    Args:
-        log_format: `json` for one JSON object per line, `console` for key-value text.
-        level: Lines below it are not written, whatever level a library set on its own logger.
-        log_content: Let `transcript`, `text` and `say` through on DEBUG lines. Secrets are
-            dropped regardless.
-
-    Returns:
-        The logger to hand to `TelemetryFacade`.
+    Call it before any server object exists: the MCP SDK's `logging.basicConfig` then does
+    nothing. It owns the root logger: every handler found there is replaced by its own.
     """
     # TextIOBase has everything a log stream needs; typing.TextIO merely cannot express that.
     stream = cast("TextIO", _StandardError())
@@ -124,10 +105,7 @@ def _redact_keeping_debug_content(
 
 
 def _summarise_exception(logger: object, method_name: str, event_dict: EventDict) -> EventDict:
-    """Keep a logged exception's class name; keep its traceback on debug lines only (rule 5).
-
-    An exception message can quote anything: an entity name, a URL with a credential.
-    """
+    """Keep a logged exception's class name, and its traceback on debug lines only."""
     exc_info = event_dict.get("exc_info")
     error = _exception_in(exc_info)
     if error is not None:
@@ -140,8 +118,7 @@ def _summarise_exception(logger: object, method_name: str, event_dict: EventDict
 class _StandardError(io.TextIOBase):
     """Standard error as it is when a line is written, not as it was when logging was configured.
 
-    A logger that holds on to the stream object outlives whatever replaces `sys.stderr` later (a
-    test's capture, a supervisor re-opening the output) and then writes to a closed file.
+    A held stream object would outlive a replaced `sys.stderr` and write to a closed file.
     """
 
     def write(self, s: str, /) -> int:
@@ -157,9 +134,7 @@ class _StandardError(io.TextIOBase):
 class _LibraryLogHandler(logging.StreamHandler[TextIO]):
     """The root handler: a library's record goes through the shared processors to the stream.
 
-    The stock handler answers a record it cannot format (bad arguments, a processor bug) by
-    printing the record's raw message and arguments to standard error, past every processor.
-    This one says that a line was lost, and nothing of what the line held.
+    A record that cannot be formatted is reported as lost; the stock handler would print it raw.
     """
 
     def __init__(self, stream: TextIO, logger: FilteringBoundLogger) -> None:

@@ -18,10 +18,9 @@ from haso_house.domain.ids import ArgsDigest, ChallengeId, ClientId, EntityId, P
 
 
 class EventOrigin(StrEnum):
-    """Where Home Assistant says an event came from.
+    """Where Home Assistant says an event came from; only LOCAL events count as evidence.
 
-    Only LOCAL events count as evidence. A REMOTE event can be injected by anyone who holds an
-    integration's webhook credentials, so it proves nothing about a person being in the room.
+    A REMOTE event can be injected by anyone who holds an integration's webhook credentials.
     """
 
     LOCAL = "local"
@@ -39,21 +38,12 @@ class EvidenceKind(StrEnum):
 class Evidence:
     """Something the SERVER observed through Home Assistant that shows a person confirmed.
 
-    It is never built from anything a client sent. ONLY `haso_house.witness` constructs one (a
-    meta-test enforces that), after checking every evidence rule: pinned entity, off-to-on edge
-    from a real `off`, the entity available beforehand, LOCAL origin, confirmed against live
-    state. The challenge ledger additionally requires `observed_at` to fall between the
-    challenge's mint and its deadline, and is the only thing that hands evidence onwards (inside
-    a `ConfirmedChallenge`). The policy engine and `ApprovedAction` still check that it belongs to
-    the approved client and its pin, is LOCAL and is fresh: three layers, none trusting another.
+    Never built from anything a client sent; only `haso_house.witness` constructs one.
 
     Attributes:
-        kind: Which kind of witness produced it.
-        client_id: The client whose pinned witness this is.
         witness: The pinned identity that was observed.
-        entity_id: The entity id that identity carried when observed (for the audit record).
+        entity_id: The entity id that identity carried when observed, for the audit record.
         observed_at: When Home Assistant fired the event (UTC).
-        origin: Always LOCAL for accepted evidence; recorded so the audit trail can show it.
     """
 
     kind: EvidenceKind
@@ -66,10 +56,9 @@ class Evidence:
 
 @dataclass(frozen=True, slots=True)
 class SoftConfirmation:
-    """The client's own "yes" to a soft confirmation.
+    """The client's own "yes" to a soft confirmation; accepted for the KEY_ALONE tier only.
 
-    It shows only that the client answered. It defeats a television talking to the node; it does
-    not defeat a compromised node, which is why it is accepted for the KEY_ALONE tier only.
+    It defeats a television talking to the node, not a compromised node.
     """
 
     challenge_id: ChallengeId
@@ -85,34 +74,25 @@ type ConfirmationProof = SoftConfirmation | Evidence
 # ------------------------------------------------------------------------------------------------
 
 DEFAULT_CHALLENGE_TTL_S = 45.0
-"""How long a person has to confirm."""
+"""How long a person has to confirm, in seconds."""
 
 MAX_CHALLENGE_TTL_S = 60.0
-"""The longest deadline any configuration may set."""
+"""The longest deadline any configuration may set, in seconds."""
 
 LONG_POLL_S = 10.0
-"""How long one retry of a WITNESS challenge waits for evidence before answering "still waiting".
-
-Never past the deadline. With up to 15 s of execution after it, one retry can take 25 s, which is
-why docs/CONTRACTS.md asks clients for a request timeout above that.
-"""
+"""Seconds one retry of a WITNESS challenge waits for evidence; never past the deadline."""
 
 EVIDENCE_CLOCK_TOLERANCE_S = 1.0
-"""How far ahead of the server's clock Home Assistant may date a press before it is refused.
+"""Seconds Home Assistant may date a press ahead of the server's clock.
 
-One bound for all three layers that check evidence (the ledger, the policy engine, the approval):
-with different bounds the ledger would consume a challenge that the engine then refuses.
+One bound for every layer that checks evidence, so they cannot disagree about a press.
 """
 
 MAX_CHALLENGE_ROUNDS = 8
 """Most retries of one challenge; more is refused as `challenge_rounds_exceeded`."""
 
 STATE_SEAL_TTL_S = MAX_CHALLENGE_TTL_S + LONG_POLL_S
-"""How long an adapter lets a sealed confirmation state live: one deadline plus one long-poll.
-
-The challenge ledger's deadline is the only authority on expiry. This bound only stops a stale
-state from being replayed for minutes as a free, unauthenticated-looking call.
-"""
+"""Seconds an adapter lets a sealed confirmation state live; the ledger's deadline still rules."""
 
 
 class ConfirmationKind(StrEnum):
@@ -127,16 +107,9 @@ class ConfirmationKind(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class ChallengeBinding:
-    """Everything a challenge is bound to. A retry must present the same binding.
+    """Everything a challenge is bound to; a retry must present the same binding.
 
-    Attributes:
-        client_id: Only this client may answer.
-        tool: Only through this tool.
-        args_digest: Only with these arguments.
-        kind: Which confirmation is awaited.
-        entity_ids: The resolved targets at mint time, sorted.
-        policy_hash: The decision at mint time. If re-evaluation at confirm time gives another
-            hash (a label changed, an entity moved, the policy was reloaded) the action is refused.
+    `entity_ids` are sorted; another `policy_hash` at confirm time refuses the action.
     """
 
     client_id: ClientId
@@ -151,12 +124,7 @@ class ChallengeBinding:
 class Challenge:
     """One pending confirmation.
 
-    Attributes:
-        challenge_id: Unguessable; the only thing the client holds (sealed in `request_state`).
-        binding: What the challenge is bound to.
-        minted_at: Evidence must be observed after this instant (UTC).
-        deadline: The ONLY authority on expiry (UTC); no seal or client timer can extend it.
-        prompt: The server-authored sentence describing what will happen once confirmed.
+    Evidence must be observed after `minted_at`; `deadline` is the only authority on expiry (UTC).
     """
 
     challenge_id: ChallengeId
@@ -172,17 +140,9 @@ class Challenge:
 
 @dataclass(frozen=True, slots=True)
 class ConfirmedChallenge:
-    """A challenge that was consumed, with the proof that closed it. Produced by the ledger only.
+    """A consumed challenge with the proof that closed it; produced by the ledger only.
 
-    The caller never supplies the proof: for a WITNESS challenge it is the evidence the ledger
-    itself accepted from the witness watcher, for a SOFT challenge it is stamped by the ledger
-    when the use case reports the client's yes. A use case therefore has no way to present
-    evidence of its own making, or evidence that belongs to another client or challenge.
-
-    Attributes:
-        challenge: The challenge, with the binding to compare the re-evaluation against.
-        proof: `Evidence` for a WITNESS challenge, a `SoftConfirmation` for a SOFT one.
-        rounds: How many retries it took.
+    The proof is `Evidence` for a WITNESS challenge and a `SoftConfirmation` for a SOFT one.
     """
 
     challenge: Challenge
@@ -199,7 +159,6 @@ class SoftAnswer(StrEnum):
     """The client's answer to a soft confirmation."""
 
     ACCEPTED = "accepted"
-    """The person confirmed (a spoken code word, a knob press)."""
 
     DECLINED = "declined"
     """The person said no, or the client cancelled the question."""
@@ -210,15 +169,12 @@ class ConfirmationRound:
     """Where a call stands in the confirmation protocol, as the adapter read it off the transport.
 
     Attributes:
-        supported: False when the transport cannot carry a second round (a legacy-era client).
-            The use case then refuses with `confirmation_unsupported` instead of minting a
-            challenge nobody could answer. An adapter decides it from the protocol era ALONE: no
-            client capability is required.
-        challenge_id: The challenge this call retries; None on a first call. The adapter only
-            passes an id it has verified came from this server, for this client, tool and
-            arguments. The challenge ledger still treats it as untrusted.
-        answer: The client's answer to a soft confirmation; None when it sent none (always, for a
-            witness challenge: a client cannot answer those, it can only wait).
+        supported: False when the transport cannot carry a second round (decided by protocol era).
+        challenge_id: The challenge this call retries; verified by the adapter, still untrusted.
+        answer: The client's soft answer; always None for a witness challenge.
+
+    Raises:
+        InvalidValueError: An answer without the challenge it answers.
     """
 
     supported: bool = True
@@ -245,11 +201,7 @@ _REASON_OF = {
 class PendingConfirmation:
     """A use case's answer "not yet": the challenge to carry, and what to tell the client.
 
-    Attributes:
-        challenge: The open challenge. The adapter seals `challenge.challenge_id` into the state
-            the client must echo; nothing else about the challenge leaves the server.
-        envelope: What the client sees this round: status `needs_confirmation`, the reason that
-            names the kind, and `say` holding the server-authored prompt.
+    Only `challenge.challenge_id` leaves the server, sealed by the adapter.
 
     Raises:
         InvalidValueError: The envelope is not a `needs_confirmation` of the challenge's kind.
@@ -267,10 +219,7 @@ class PendingConfirmation:
 
     @classmethod
     def of(cls, challenge: Challenge, now: datetime) -> PendingConfirmation:
-        """Build the standard answer for `challenge`: its prompt, its kind, and the time left.
-
-        `detail` is `{"kind": "soft" | "witness", "expires_in_s": whole seconds, never negative}`.
-        """
+        """Build the standard answer for `challenge`: its prompt, its kind, whole seconds left."""
         kind = challenge.binding.kind
         left = max(0, round((challenge.deadline - now).total_seconds()))
         detail = {"kind": kind.value, "expires_in_s": left}

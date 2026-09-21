@@ -1,19 +1,7 @@
 """Per-client rate limits: token buckets, and the cap on new confirmation challenges.
 
-Every call is charged to one bucket of its client (`RateBucket`, from the entry-point catalogue).
-A bucket starts full, holds at most the client's per-minute figure and refills CONTINUOUSLY on the
-injected clock: thirty a minute is one token every two seconds, not thirty at the top of the
-minute. A key that was stolen, or a client that loops, is therefore slowed down without an honest
-burst being punished.
-
-Opening a confirmation challenge has a cap of its own (six in ten minutes by default), because
-each one asks a person in the room to do something. That cap is EXACT, a sliding window and not a
-bucket: no ten minutes, wherever they start, hold more mints than the figure. It is independent
-of the call buckets.
-
-The figures come from the `Client` handed in with each call, so a reloaded clients.yaml takes
-effect on the next call. State is in-process and bounded: clients times buckets, plus one mint
-time per client and allowed mint.
+Call buckets start full and refill continuously; the mint cap is an exact sliding window. The
+figures come from the `Client` handed in, so a reloaded clients.yaml counts from the next call.
 """
 
 from __future__ import annotations
@@ -39,12 +27,7 @@ _MILLISECOND = 1000.0
 
 @dataclass(slots=True)
 class _Bucket:
-    """The state of one token bucket.
-
-    Attributes:
-        tokens: Tokens held at `updated`.
-        updated: The `Clock.monotonic()` reading `tokens` was computed for.
-    """
+    """The state of one token bucket: the tokens held at the monotonic time `updated`."""
 
     tokens: float
     updated: float
@@ -57,12 +40,7 @@ class TokenBucketLimiter:
     """
 
     def __init__(self, clock: Clock, telemetry: Telemetry) -> None:
-        """Create a limiter whose buckets are all full.
-
-        Args:
-            clock: Source of the monotonic time buckets refill on.
-            telemetry: Where `ratelimit.limited` is reported.
-        """
+        """Create a limiter whose buckets are all full."""
         self._clock = clock
         self._telemetry = telemetry
         self._calls: dict[tuple[ClientId, RateBucket], _Bucket] = {}
@@ -71,8 +49,7 @@ class TokenBucketLimiter:
     def try_acquire(self, client: Client, bucket: RateBucket) -> float:
         """Take one token from the client's bucket.
 
-        Returns 0.0 when a token was taken. Otherwise nothing was taken and the result is the
-        number of seconds, rounded up to a millisecond, until a token will be there.
+        Returns 0.0 when a token was taken; otherwise none was, and the seconds until one is there.
         """
         now = self._clock.monotonic()
         capacity = _per_minute(client.limits, bucket)
@@ -86,10 +63,7 @@ class TokenBucketLimiter:
     def try_mint(self, client: Client) -> bool:
         """Note one challenge mint; False means answer `challenge_mint_limited`.
 
-        A mint is allowed while fewer than the client's figure were allowed in the last
-        `MINT_WINDOW_S`; a refused mint is not noted, and a figure below one allows none. The use
-        case that asked answers with that reason, and the call guard counts it under
-        `haso_tool_refusals_total`; `ratelimit.limited` is about call buckets only.
+        A refused mint is not noted, and is not reported here: the caller answers and counts it.
         """
         now = self._clock.monotonic()
         minted = self._mints.setdefault(client.client_id, deque())
@@ -124,8 +98,7 @@ def _per_minute(limits: ClientLimits, bucket: RateBucket) -> int:
 def _take(state: _Bucket, capacity: int, now: float) -> float:
     """Refill `state` up to `now`, then take one token or say how long until there is one.
 
-    A capacity below one is a closed bucket: it never has a token, and the caller is told to come
-    back after a whole window (by when an edited clients.yaml may have opened it).
+    A capacity below one is a closed bucket: the wait is a whole window.
     """
     if capacity < 1:
         return CALL_WINDOW_S

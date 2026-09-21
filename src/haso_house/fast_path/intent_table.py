@@ -1,14 +1,6 @@
 """The intent table: which built-in intents the fast path can plan, and their handlers' filters.
 
-Home Assistant's sentence matcher answers with CANDIDATES. It filters by name, area and domain,
-but the handler that would really run adds filters of its own: the domains it serves, a feature
-the entity must support, a state it must be in. Each `IntentRow` repeats those filters for one
-intent, and `narrow` applies them to the candidates against a `HouseSnapshot`, so that the
-entities a plan names are the ones the stock handler would have acted on.
-
-An intent without a row (a timer, a question, a greeting) is not something the fast path acts on.
-A row only says what a sentence MEANS. Whether the caller may do it is decided later, by the
-policy engine, on the explicit entities the plan carries. Nothing here applies policy.
+An intent without a row is not something the fast path acts on. Nothing here applies policy.
 """
 
 from __future__ import annotations
@@ -39,9 +31,8 @@ _MEDIA_STATES = frozenset({"off", "on", "idle", "playing", "paused", "standby", 
 _KNOWN_STATES: Mapping[str, frozenset[str]] = MappingProxyType({"media_player": _MEDIA_STATES})
 """The states a domain is known to report, for every domain that has a row with `skip_states`.
 
-A handler REQUIRES a state, and `skip_states` can only say which states it does not accept. The
-vocabulary closes that gap: a state string of an integration's own making (`sleeping`) is in
-neither set, and is dropped as the real handler would drop it, instead of slipping through.
+A state of an integration's own making (`sleeping`) is in neither set, so it is dropped, as the
+handler that REQUIRES a state would drop it, instead of slipping through.
 """
 
 
@@ -50,19 +41,12 @@ class IntentRow:
     """One built-in intent the fast path can plan, with the filters its stock handler applies.
 
     Attributes:
-        intent: Home Assistant's name of the intent (`HassTurnOn`).
-        kind: What a sentence of this intent asks for.
-        domains: The entity domains this intent is planned for. `narrow` drops a candidate of
-            any other domain. Home Assistant's own handler often serves more (it turns off a
-            television as readily as a light), so the planner goes further: a sentence that
-            matched a target of another domain is not planned at all, because acting on the
-            rest would report a different action from the one asked for as done.
+        domains: Often fewer than the stock handler serves; the planner does not plan a sentence
+            that matched a target of any other domain.
         required_features: Feature bits a candidate must support, all of them; 0 requires none.
-        skip_states: States in which a candidate is dropped. A handler that REQUIRES a state is
-            written as every other state of its domain (see `_only_while`). A row that has any
-            keeps a candidate only in a state its domain is known to report (`_KNOWN_STATES`).
-        value_slot: The slot that holds the sentence's value; None for an intent without one.
-        unit: The unit that slot implies; None when the house decides it (a temperature).
+        skip_states: States in which a candidate is dropped. A row that has any keeps a candidate
+            only in a state its domain is known to report (`_KNOWN_STATES`).
+        unit: The unit `value_slot` implies; None when the house decides it (a temperature).
     """
 
     intent: str
@@ -166,11 +150,8 @@ def narrow(
 ) -> tuple[Entity, ...]:
     """Keep the candidates the stock handler of `row` would act on, in order, each one once.
 
-    Every entity returned is the SNAPSHOT's own record of it, so a candidate the snapshot does
-    not hold is dropped, and features are read from the picture policy will be shown. A row with
-    `skip_states` fails closed: it also drops a candidate whose state the snapshot does not
-    know, or whose state is not one its domain is known to report, because a state the handler
-    requires cannot be shown to hold. Pure; applies no policy.
+    Returns the SNAPSHOT's own records, so a candidate the snapshot does not hold is dropped.
+    A row with `skip_states` fails closed: an unknown state drops the candidate. Pure.
     """
     kept: dict[EntityId, Entity] = {}
     for candidate in candidates:

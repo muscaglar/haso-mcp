@@ -1,22 +1,7 @@
 """Confirmation rounds on the protocol: `PendingConfirmation` out, `ConfirmationRound` back in.
 
-A use case answers "not yet" with a `PendingConfirmation`. On the wire that is the protocol's
-input-required result (docs/CONTRACTS.md section 5): a SOFT round carries one yes/no form, a
-WITNESS round carries state only, and both carry the envelope in the result `_meta`. The client
-retries the same call and echoes the state; `read_round` turns what it echoed into the
-`ConfirmationRound` the use case is given.
-
-The state this module writes holds the challenge id and nothing else. The SDK's boundary seals
-it to the client, the tool and the arguments, here for 70 seconds. Neither the seal nor this
-module enforces single use or the deadline: the challenge ledger is the only authority, and it
-treats the id as untrusted.
-
-Every state refused before a use case runs is logged and counted as
-`confirmation.state.rejected`, in ONE place: the `ReportingStateBoundary` a server installs with
-`state_boundary`. It stands around the SDK's boundary and not inside its codec, because the SDK
-refuses most states AFTER the codec has unsealed them (the seal's age, the tool, the arguments,
-the client, the audience), where a codec never sees the refusal. The report is a log event and a
-counter; an audit record for it is deferred (docs/ARCHITECTURE.md section 11).
+The sealed state holds the challenge id and nothing else; single use and the deadline are the
+challenge ledger's to enforce, not the seal's (docs/CONTRACTS.md section 5).
 """
 
 from __future__ import annotations
@@ -55,16 +40,14 @@ _REFUSAL_REASON = "invalid_request_state"
 class InvalidConfirmationState(HasoError):  # noqa: N818  the name is part of the adapter's contract
     """An echoed state unsealed, but it is not a state this server wrote.
 
-    A handler lets it rise: the `ReportingStateBoundary` reports it and answers exactly like a
-    state the seal refused, a protocol error, so no use case runs.
+    A handler lets it rise; `ReportingStateBoundary` reports it and answers with a protocol error.
     """
 
 
 def to_input_required(pending: PendingConfirmation) -> types.InputRequiredResult:
     """Turn a use case's "not yet" into the round the client sees.
 
-    Only the challenge id goes into the state. The form's message is the envelope's `say`, so
-    that both carry the same server-authored sentence (a client speaks one of them, never both).
+    The form's message is the envelope's `say`: a client speaks one of them, never both.
     """
     requests: dict[str, types.InputRequest] | None = None
     if pending.challenge.binding.kind is ConfirmationKind.SOFT:
@@ -84,16 +67,8 @@ def read_round(
 ) -> ConfirmationRound:
     """Read where a call stands in the confirmation protocol.
 
-    Args:
-        protocol_version: The version the request was made under. Only the modern era can carry
-            a second round; anything else, None included, is answered `supported=False`.
-        request_state: The echoed state, ALREADY unsealed by the boundary; None on a first call.
-        input_responses: The client's answers by input-request key, as models or as JSON.
-
-    Raises:
-        InvalidConfirmationState: The state is not one `to_input_required` wrote. Its text never
-            quotes the state. Let it rise out of the handler: the boundary reports it with
-            cause `parse` and answers the client.
+    `request_state` is already unsealed (None on a first call); an old protocol version gets
+    `supported=False`. Raises `InvalidConfirmationState` for a state this server did not write.
     """
     if protocol_version not in MODERN_PROTOCOL_VERSIONS:
         return ConfirmationRound(supported=False)
@@ -106,19 +81,10 @@ def read_round(
 
 
 def state_security(*, keys: Sequence[str] | None = None) -> RequestStateSecurity:
-    """Build the policy confirmation states are sealed with: 70 seconds, bound to the client.
+    """Build the sealing policy of confirmation states, which live `STATE_SEAL_TTL_S` seconds.
 
-    The seal lives `STATE_SEAL_TTL_S` (one deadline plus one long-poll), not the SDK's ten
-    minutes. The policy alone reports nothing: a server installs `state_boundary`, which seals
-    with this policy AND reports every state it refuses.
-
-    Args:
-        keys: The sealing key ring, each at least 32 bytes; the first seals, all unseal. None
-            means a key made for this process: a restart then invalidates pending rounds, which
-            the 70-second life makes harmless.
-
-    Raises:
-        ValueError: The SDK refused the key ring (empty, a short key, a duplicate).
+    `keys` is the key ring, each at least 32 bytes (the first seals, all unseal); None makes a
+    key for this process. Raises `ValueError` when the SDK refuses the ring.
     """
     if keys is None:
         return RequestStateSecurity.ephemeral(ttl=STATE_SEAL_TTL_S)
@@ -130,14 +96,8 @@ def state_boundary(
 ) -> ReportingStateBoundary:
     """Build the middleware a server appends so that states are sealed and refusals reported.
 
-    Args:
-        telemetry: Where refused states are reported.
-        audience: The server's own name. A state sealed by another service that shares the keys
-            is refused.
-        keys: The sealing key ring, as `state_security` takes it.
-
-    Raises:
-        ValueError: The SDK refused the key ring.
+    `audience` is the server's own name: a state sealed for another service is refused. Raises
+    `ValueError` when the SDK refuses the key ring.
     """
     sealing = RequestStateBoundary(state_security(keys=keys), default_audience=audience)
     return ReportingStateBoundary(sealing, telemetry)
@@ -146,13 +106,8 @@ def state_boundary(
 class ReportingStateBoundary:
     """The SDK's request-state boundary, with every refused confirmation state reported.
 
-    It is a server middleware. A state the SDK refuses never reaches a handler: that is cause
-    `seal` (forged, altered, under another key, too old, or sealed for another client, tool,
-    arguments or service). A state that unsealed but that a handler refused with
-    `InvalidConfirmationState` is cause `parse`, and is answered with the SDK's own refusal, so
-    the two cannot be told apart on the wire. The report holds the cause and nothing a client
-    sent. Anything else that rises passes through untouched, and nothing is awaited but the rest
-    of the chain.
+    Cause `seal` is a state the SDK refused, `parse` one a handler refused; both get the same
+    answer on the wire, and the report holds nothing a client sent.
     """
 
     def __init__(self, sealing: RequestStateBoundary, telemetry: Telemetry) -> None:
@@ -218,10 +173,9 @@ def _challenge_id_of(state: str) -> ChallengeId | None:
 
 
 def _answer_of(responses: Mapping[str, object] | None) -> SoftAnswer | None:
-    """Read the answer to the SOFT form: a yes needs `accept` AND `confirm: true`, exactly.
+    """Read the answer to the SOFT form: a yes needs `accept` and `confirm: true`, exactly.
 
-    No response under the form's key is no answer at all (a witness poll never has one). Any
-    other response, however malformed, is a decline: a confirmation is never inferred.
+    No response under the form's key is no answer; anything malformed is a decline.
     """
     if responses is None or CONFIRM_KEY not in responses:
         return None

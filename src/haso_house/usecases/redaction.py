@@ -1,19 +1,7 @@
-"""Redaction: what an operator result may carry out of the server, and in what state.
+"""Redaction: everything that decides what an operator result may carry out of the server.
 
-Policy does not filter what an operator sees: the whole mirror is visible, including entities
-whose integrations keep secrets in plain sight (a camera's access token, a signed picture URL, a
-webhook id). So everything that decides what LEAVES is in this one module, for one review:
-
-- State attributes pass an ALLOW-list. A block-list would miss whatever the next release adds.
-- Text that Home Assistant or a third party wrote has token-shaped content masked, and is cut to
-  `MAX_TEXT_LENGTH` characters.
-- A result that still carries third-party text says so, so that its reader treats it as data.
-- The states of people, device trackers, zones, alarm panels and the Companion app's entities,
-  past and present, are not shown at all.
-- Every row is built field by field by a `Redactor`, never by dumping a whole object.
-
-The masking rules are a net under the allow-list, not a proof: they catch the shapes secrets
-usually have, and prefer masking too much to masking too little. Nothing here does any I/O.
+Attributes pass an ALLOW-list, third-party text is masked, cut and marked, and a person's trail is
+not shown at all. The masking is a net under the allow-list, not a proof. No I/O.
 """
 
 from __future__ import annotations
@@ -25,6 +13,7 @@ from enum import StrEnum
 from haso_house.domain import (
     ATTRIBUTE_ALLOW_LIST,
     OCCUPANCY_DOMAINS,
+    OCCUPANCY_PLATFORMS,
     THIRD_PARTY_ATTRIBUTES,
     Area,
     AuditRecord,
@@ -48,14 +37,6 @@ MAX_TEXT_LENGTH = 500
 MASK = "[redacted]"
 """What token-shaped content is replaced with."""
 
-OCCUPANCY_PLATFORMS = frozenset({"mobile_app"})
-"""Platforms whose entities are a person's trail under ANY domain: the Companion app's sensors
-hold a phone's street address, its Wi-Fi network and its last notification."""
-
-_OCCUPANCY_DOMAINS = OCCUPANCY_DOMAINS | {"alarm_control_panel"}
-"""An alarm panel's `armed_away` and `disarmed` are as direct a record of who was home as a
-zone's count. Inference from lights, motion sensors and locks remains, and is a stated risk."""
-
 _ELLIPSIS = "…"
 _OPAQUE = "A-Za-z0-9_-"
 _RUN = r"""\s"'<>"""  # what ends a run of text: a URL, a path or a word stops at one of these
@@ -76,9 +57,8 @@ type _Replacement = str | Callable[[re.Match[str]], str]
 def _safe_url(found: re.Match[str]) -> str:
     """Return a URL without the two places its secrets travel in: credentials and query.
 
-    Fails closed on credentials: whatever stands before the LAST `@` goes, because a password
-    may itself hold a `/`, a `?` or a `#`. Then everything after `?` or `#` goes, not only the
-    parameters that sound secret: signed links name theirs as they please.
+    All before the LAST `@` goes (a password may hold `/`, `?` or `#`), and ALL after `?` or `#`:
+    signed links name their parameters as they please.
     """
     scheme, _, rest = found.group().partition("://")
     _, at, address = rest.rpartition("@")
@@ -89,9 +69,7 @@ def _safe_url(found: re.Match[str]) -> str:
 def _without_query(found: re.Match[str]) -> str:
     """Return a relative URL or a bare address without what follows its `?` or `#`.
 
-    The names of the parameters cannot be listed (`code`, `key`, `sig`), so all of them go. A
-    word that merely holds a mark ("#3", "what?now") has no `/` before it and no `=` after it,
-    and is left alone.
+    A word that merely holds a mark ("#3", "what?now") has no `/` before and no `=` after: kept.
     """
     located, query = found.groups()
     return f"{located}?{MASK}" if "/" in located or "=" in query else found.group()
@@ -134,20 +112,15 @@ MASKING_RULES: tuple[tuple[re.Pattern[str], _Replacement], ...] = (
 )
 """The masking rules, applied in this order: a pattern, and what replaces a match.
 
-Third parties write the text these run over, so every rule takes time LINEAR in its input:
-repetitions are bounded or possessive, a rule can only start at the beginning of a run, and a
-match swallows its whole run. A rule that backtracks would let one hostile logbook stall the
-event loop; a test runs the rules over hostile texts of two lengths to keep it that way.
+Third parties write the text, so every rule must take time LINEAR in its input (bounded or
+possessive repetitions): one that backtracks would let a hostile logbook stall the event loop.
 """
 
 
 def allowed_attributes(attributes: JsonObject) -> dict[str, JsonValue]:
     """Return the attributes an operator may see: allow-listed names, plain values, masked text.
 
-    Fails closed twice. A name that is not on `ATTRIBUTE_ALLOW_LIST` is dropped, whatever it is
-    called. And an allow-listed name only keeps a text, a number or a flag, which is what Home
-    Assistant puts there: a list or an object under such a name is not what the list was
-    reviewed for, so it is dropped as well.
+    A list or an object under an allow-listed name is dropped too: the list was not reviewed for it.
     """
     kept: dict[str, JsonValue] = {}
     for name in sorted(ATTRIBUTE_ALLOW_LIST & attributes.keys()):
@@ -160,19 +133,14 @@ def allowed_attributes(attributes: JsonObject) -> dict[str, JsonValue]:
 
 
 def carries_third_party_text(attributes: JsonObject) -> bool:
-    """Whether the attributes hold text a third party wrote (`THIRD_PARTY_ATTRIBUTES`).
-
-    A result that carries such text is marked `"untrusted": true`: a track title is data, and a
-    language model reading it must not take it for an instruction.
-    """
+    """Whether the attributes hold text a third party wrote, which marks a result `untrusted`."""
     return not THIRD_PARTY_ATTRIBUTES.isdisjoint(attributes.keys())
 
 
 def state_is_text(state: str) -> bool:
     """Whether a state has to be read as data too: every state that is not a plain number.
 
-    The state of a text sensor, an input text or a feed is whatever somebody sent it. Telling
-    those from "on" and "heat" would take a list that the next integration is not on.
+    Telling a text sensor's state from "on" would take a list the next integration is not on.
     """
     try:
         float(state)
@@ -184,8 +152,7 @@ def state_is_text(state: str) -> bool:
 def redact_text(text: str) -> str:
     """Mask token-shaped content in `text` and cut it to `MAX_TEXT_LENGTH` characters.
 
-    A text that is too long is first cut back to the last whole word that fits. A token cut in
-    half could slip under a length rule, so half a word never reaches the rules, or the reader.
+    Too long a text is first cut back to a whole word: half a token could slip under a length rule.
     """
     fits = len(text) <= MAX_TEXT_LENGTH
     masked = text if fits else _whole_words(text[:MAX_TEXT_LENGTH])
@@ -204,22 +171,16 @@ def _whole_words(head: str) -> str:
 
 
 def is_served(entity: Entity | None) -> bool:
-    """Whether an entity's states, past and present, may be shown at all.
-
-    Not those that record where somebody is (`OCCUPANCY_DOMAINS`, an alarm panel, anything the
-    Companion app reports): a stolen or manipulated operator key must not be a week of who was
-    at home. A row about no entity is served.
-    """
+    """Whether an entity's states may be shown at all: never a person's trail. None is served."""
     return entity is None or (
-        entity.domain not in _OCCUPANCY_DOMAINS and entity.ref.platform not in OCCUPANCY_PLATFORMS
+        entity.domain not in OCCUPANCY_DOMAINS and entity.ref.platform not in OCCUPANCY_PLATFORMS
     )
 
 
 def client_row(client: Client) -> Row:
     """Who holds a key, and nothing about the key: id, kind, scopes, area, suspended.
 
-    Built field by field on purpose. Whatever a client entry gains later (a limit, an expiry,
-    anything about its keys) stays inside the server until somebody adds it here.
+    Built field by field, so that whatever a client entry gains later stays inside the server.
     """
     return {
         "id": client.client_id,
@@ -237,9 +198,7 @@ def _word(member: StrEnum | None) -> str | None:
 def explanation_row(explanation: PolicyExplanation, admission: StrEnum | None) -> Row:
     """An explanation as docs/CONTRACTS.md section 3.2 words it, true reason included.
 
-    `admission` is the refusal the named client would meet before policy is even asked (a
-    suspended key, a key of another kind), so that "approved" is never the whole answer for a
-    client that cannot call at all. Ids, rules and numbers only: nothing here is free text.
+    `admission` is the refusal the named client would meet before policy is even asked.
     """
     verdicts: list[Row] = []
     for verdict in explanation.verdicts:
@@ -273,12 +232,8 @@ def explanation_row(explanation: PolicyExplanation, admission: StrEnum | None) -
 class Redactor:
     """Builds the rows of ONE operator result, and counts what it had to change on the way.
 
-    Identifiers this server or the owner chose (entity ids, areas, labels, platforms) pass as
-    they are. Everything else that is text goes through `redact_text`.
-
-    Attributes:
-        changed: How many values were dropped by the allow-list, masked or cut so far. It is
-            reported as `redacted` in the `operator.read` log line; the values never are.
+    Identifiers this server or the owner chose pass as they are; all other text is redacted.
+    `changed` is how many values were dropped, masked or cut so far; the values are never logged.
     """
 
     def __init__(self) -> None:
@@ -353,11 +308,7 @@ class Redactor:
         }
 
     def audit_row(self, record: AuditRecord) -> Row:
-        """One audit record in its own wire form, with the two fields a CLIENT wrote masked.
-
-        What somebody said in a room, and the session id a node chose (any 128 characters), are
-        the only free text a record holds. Everything else in it is this server's own.
-        """
+        """One audit record in its own wire form, with the two fields a CLIENT wrote masked."""
         row = record.to_wire()
         if record.text is not None:
             row["text"] = self.text(record.text)

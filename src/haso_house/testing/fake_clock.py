@@ -6,10 +6,6 @@ import asyncio
 import heapq
 from datetime import UTC, datetime, timedelta
 
-# ------------------------------------------------------------------------------------------------
-# A virtual clock: time moves only when a test says so.
-# ------------------------------------------------------------------------------------------------
-
 ELM_EPOCH = datetime(2026, 3, 2, 8, 0, tzinfo=UTC)
 """Where a `FakeClock` starts unless told otherwise: a Monday morning at Elm Cottage."""
 
@@ -19,10 +15,8 @@ _SETTLE_ROUNDS = 25
 class FakeClock:
     """A `Clock` whose `sleep` returns only when `advance` has moved time far enough.
 
-    Tests never wait in real time. A typical test starts the code under test as a task, calls
-    `await clock.advance(5)` to let five virtual seconds pass, and asserts on what happened.
-    Sleepers wake in deadline order (ties in the order they went to sleep), and each gets the
-    chance to run, and to go back to sleep, before the next one wakes.
+    Sleepers wake in deadline order, ties in the order they went to sleep, and each runs (and may
+    sleep again) before the next one wakes.
     """
 
     def __init__(self, start: datetime = ELM_EPOCH) -> None:
@@ -57,11 +51,9 @@ class FakeClock:
         await waiter
 
     async def advance(self, seconds: float) -> None:
-        """Move time forward by `seconds`, waking every sleeper that falls due on the way.
+        """Move time forward by `seconds`, waking every sleeper that falls due and letting it run.
 
-        Returns once the woken tasks have had the chance to run. Time stops exactly at each
-        sleeper's deadline while that sleeper runs, so code that reads the clock on waking sees
-        the moment it asked for.
+        Time stops at each sleeper's deadline while it runs, so it reads the moment it asked for.
         """
         if seconds < 0:
             raise ValueError("time only moves forward")
@@ -77,26 +69,13 @@ class FakeClock:
         await self.settle()
 
     async def settle(self) -> None:
-        """Yield to the event loop until tasks that are ready to run have run.
-
-        Useful on its own after poking a fake (a button press, a disconnect) to let listeners
-        and tasks react before asserting.
-        """
+        """Yield to the event loop until ready tasks have run; call it after poking a fake."""
         for _ in range(_SETTLE_ROUNDS):
             await asyncio.sleep(0)
 
 
-# ------------------------------------------------------------------------------------------------
-# A predictable `IdSource`, so a test can say which id it expects.
-# ------------------------------------------------------------------------------------------------
-
-
 class SequentialIdSource:
-    """Mints `id-1`, `id-2`, ... in order. NOT unguessable; test-only.
-
-    Attributes:
-        minted: Every id handed out so far, in order.
-    """
+    """A predictable `IdSource`: mints `id-1`, `id-2`, ... and keeps them, in order, in `minted`."""
 
     def __init__(self, prefix: str = "id") -> None:
         self._prefix = prefix

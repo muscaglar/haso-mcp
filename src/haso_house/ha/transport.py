@@ -1,10 +1,7 @@
 """JSON frames over a WebSocket: the connection port, and its adapter over `websockets`.
 
-The link never sees the `websockets` library. It sees two small protocols, which the scripted
-transport in `tests/ha_link` also implements, and one error with one subclass. Whatever
-the library raises is translated here, and the translation keeps only the CLASS NAME of what went
-wrong: an address can carry credentials and a peer can say anything, so neither reaches a message.
-Nothing here knows what Home Assistant says in a frame.
+Library errors are translated here and keep only their CLASS NAME: an address can carry credentials
+and a peer can say anything, so neither reaches a message.
 """
 
 from __future__ import annotations
@@ -54,8 +51,7 @@ class WsConnection(Protocol):
 
         Raises:
             PeerClosedError: The peer closed the connection.
-            TransportError: The connection failed, or the peer sent something that is not a
-                JSON object.
+            TransportError: The connection failed, or what arrived is not a JSON object.
         """
         ...
 
@@ -101,10 +97,9 @@ class _VendorConnect(Protocol):
 
 
 class DirectConnect(websockets_connect):
-    """The library's `connect`, which never follows a redirect.
+    """The library's `connect`, made to never follow a redirect.
 
-    The link presents its credential to whoever answers, so the answer has to come from the
-    address that was configured. A redirect of the opening handshake is a failed connection.
+    The link presents its credential to whoever answers, so only the configured address may answer.
     """
 
     def process_redirect(self, exc: Exception) -> Exception | str:
@@ -115,9 +110,8 @@ class DirectConnect(websockets_connect):
 def quiet_vendor_logger() -> logging.Logger:
     """Return the logger the library gets, with everything below a warning switched off.
 
-    At DEBUG the library logs the head and tail of every frame, both ways: the credential, entity
-    ids, states and Home Assistant's free text. It decides that per connection from this logger,
-    so the level is pinned again before every connection, whatever the root logger is set to.
+    At DEBUG the library logs every frame, the credential included, so the level is pinned again
+    before every connection.
     """
     logger = logging.getLogger(VENDOR_LOGGER)
     logger.setLevel(logging.WARNING)
@@ -127,11 +121,8 @@ def quiet_vendor_logger() -> logging.Logger:
 class WebsocketsTransport:
     """The production `WsTransport`, over the `websockets` library.
 
-    The connection carries the server's one Home Assistant credential. So it never goes through
-    a proxy taken from the environment, never follows a redirect, and the library never logs a
-    frame. Opening has no timer of its own: the link bounds it, and one timer means one cause.
-    Keepalive pings stay on: they turn a peer that silently went away into a `TransportError`,
-    which is what ends the link's wait for the next frame.
+    Because the connection carries the credential it uses no environment proxy, follows no redirect
+    and logs no frame; opening has no timer of its own, the link bounds it.
     """
 
     def __init__(self, *, connector: _VendorConnect = DirectConnect) -> None:
@@ -185,8 +176,7 @@ class _WebsocketsConnection:
         try:
             await self._socket.close()
         except (OSError, WebSocketException):
-            # Closing is the last thing done to a connection, often because it already failed.
-            # There is nothing left to do about a failure to close, and nobody to tell.
+            # The connection is being dropped anyway: a failure to close leaves nothing to do.
             return
 
 

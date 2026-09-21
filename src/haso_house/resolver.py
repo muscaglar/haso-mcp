@@ -1,12 +1,6 @@
 """From what a person said to concrete entities: target resolution and entity search.
 
-Both operations are pure functions of a `HouseSnapshot`. `resolve` serves the actuation path and
-is deliberately literal: it returns EVERY entity a selector names and never trims the set, because
-deciding that a set is too large is the policy engine's job, and the engine refuses rather than
-trims. It applies no permission either; policy runs afterwards, on the resolved ids. `find` serves
-reading: it ranks and cuts, but only among the entities its caller says the client may read.
-
-Text from a caller is only ever folded (case, white space) and compared. Nothing is built from it.
+Both are pure functions of a `HouseSnapshot` and apply no permission: policy runs afterwards.
 """
 
 from __future__ import annotations
@@ -26,6 +20,7 @@ from haso_house.domain import (
     Resolution,
     ResolutionStatus,
     TargetSelector,
+    folded,
 )
 from haso_house.ports import Clock, LogEvent, MetricName, SpanName, Telemetry
 
@@ -45,12 +40,7 @@ _NO_MATCH = 0
 
 
 class TargetResolver:
-    """Resolves selectors and searches entities; implements the `TargetLookup` port.
-
-    Args:
-        clock: Measures how long a resolution took, and is read for nothing else.
-        telemetry: Where each resolution is reported, as a status and a COUNT, never as ids.
-    """
+    """Resolves selectors and searches entities; implements the `TargetLookup` port."""
 
     def __init__(self, clock: Clock, telemetry: Telemetry) -> None:
         self._clock = clock
@@ -61,11 +51,8 @@ class TargetResolver:
     ) -> Resolution:
         """Resolve `selector` to EVERY entity it names, ordered by entity id. Never truncates.
 
-        Explicit ids must all exist, and then nothing else in the selector is looked at.
-        Otherwise the area decides where to look: absent means the caller's own room, which
-        comes from `client.area` and from nowhere else; `*` means the whole house; any other
-        text is an area's name or alias, in any case, or else its id. `domain` and `name` then
-        narrow the set, the name being an exact name or alias of the entity, in any case.
+        Explicit ids must all exist and override the rest of the selector. `name` is an exact
+        name or alias, in any case.
         """
         started = self._clock.monotonic()
         with self._telemetry.span(SpanName.RESOLVER_RESOLVE) as span:
@@ -86,15 +73,12 @@ class TargetResolver:
     ) -> FindResult:
         """Search `searchable`, and nothing else, best match first; cut to `request.limit`.
 
-        The caller hands in what the client may read, so an entity it may not read can neither
-        push a readable match out of the result nor be counted in `total`. `snapshot` is only
-        asked what the areas are called. A match ranks by whether the query is a name or alias,
-        starts one, appears inside one, or has all its words somewhere in the entity's names,
-        area or domain. Equal matches list the caller's own room first, then go by entity id.
+        `searchable` is what the client may read; `snapshot` only supplies the areas' names.
+        Equal matches list the caller's own room first, then go by entity id.
         """
         areas = _area_filter(request.area, snapshot)
-        domain = None if request.domain is None else _folded(request.domain)
-        query = _folded(request.query or "")
+        domain = None if request.domain is None else folded(request.domain)
+        query = folded(request.query or "")
         ranked: list[tuple[int, bool, EntityId, Entity]] = []
         for entity in searchable:
             score = _score(query, entity, snapshot) if _passes(entity, domain, areas) else _NO_MATCH
@@ -116,7 +100,7 @@ def _resolve(selector: TargetSelector, client: Client, snapshot: HouseSnapshot) 
     areas = (
         _own_room(client, snapshot)
         if selector.area is None
-        else _areas_called(selector.area, snapshot)
+        else snapshot.areas_called(selector.area)
     )
     if not areas:
         return Resolution(ResolutionStatus.UNKNOWN_AREA)
@@ -137,8 +121,8 @@ def _matched(
     candidates: Iterable[Entity], selector: TargetSelector, area_id: AreaId | None
 ) -> Resolution:
     """Keep every candidate that fits the selector's domain and name. All of them, always."""
-    domain = None if selector.domain is None else _folded(selector.domain)
-    name = None if selector.name is None else _folded(selector.name)
+    domain = None if selector.domain is None else folded(selector.domain)
+    name = None if selector.name is None else folded(selector.name)
     found = sorted(
         (
             entity
@@ -167,21 +151,7 @@ def _area_filter(text: str | None, snapshot: HouseSnapshot) -> frozenset[AreaId]
     """The areas a search is limited to; None when it is not limited to any."""
     if text is None or text == ALL_AREAS:
         return None
-    return _areas_called(text, snapshot)
-
-
-def _areas_called(text: str, snapshot: HouseSnapshot) -> frozenset[AreaId]:
-    """Every area that goes by `text`: its name or one of its aliases, in any case.
-
-    Usually one. Two rooms may share an alias ("upstairs"); then both are meant. An area's id is
-    looked at only when nothing is CALLED `text`: Home Assistant keeps an area's id when the area
-    is renamed, so the id of a room that became the guest room can be the name of the new study,
-    and whoever asks for the study must not get the guest room with it.
-    """
-    wanted = _folded(text)
-    areas = snapshot.areas.values()
-    called = frozenset(area.area_id for area in areas if wanted in _names_of_area(area))
-    return called or frozenset(area.area_id for area in areas if wanted == _folded(area.area_id))
+    return snapshot.areas_called(text)
 
 
 def _score(query: str, entity: Entity, snapshot: HouseSnapshot) -> int:
@@ -202,13 +172,8 @@ def _score(query: str, entity: Entity, snapshot: HouseSnapshot) -> int:
 
 
 def _names_of(entity: Entity) -> tuple[str, ...]:
-    return tuple(_folded(name) for name in (entity.name, *entity.aliases))
+    return tuple(folded(name) for name in (entity.name, *entity.aliases))
 
 
 def _names_of_area(area: Area) -> tuple[str, ...]:
-    return tuple(_folded(name) for name in (area.name, *area.aliases))
-
-
-def _folded(text: str) -> str:
-    """Fold case and white space, so that "Living  Room" and "living room" compare equal."""
-    return " ".join(text.casefold().split())
+    return tuple(folded(name) for name in (area.name, *area.aliases))

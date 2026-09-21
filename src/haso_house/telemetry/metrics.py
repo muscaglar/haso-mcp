@@ -1,10 +1,6 @@
 """The Prometheus side of telemetry: one instrument per catalogue metric, and the scrape text.
 
-Every metric of `haso_house.ports.METRICS` is registered up front with exactly its declared label
-names, so `/metrics` shows the whole catalogue from the first scrape and nothing else. Every
-label VALUE is checked against its declared type by the catalogue's own `check_metric`: a closed
-enum, a boolean or a client id can become a series, an entity id or an error message cannot.
-That check bounds the number of series, so it runs in production and not only in tests.
+Label values are checked against the catalogue here too: that bounds the number of series.
 """
 
 from __future__ import annotations
@@ -19,6 +15,7 @@ from prometheus_client.metrics_core import Metric
 from haso_house.domain import HasoError
 from haso_house.ports import (
     METRICS,
+    ErrorEvent,
     LabelValue,
     MetricKind,
     MetricName,
@@ -57,19 +54,20 @@ class PrometheusMetrics:
         self._gauges: dict[MetricName, Gauge] = {}
         for metric, spec in METRICS.items():
             self._register(metric, spec)
+        # A labelled series does not exist until its first use, and an alert on an INCREASE
+        # cannot see a series that is born at 1: every error event is scraped at zero from the
+        # start.
+        for event in ErrorEvent:
+            self._counters[MetricName.ERROR_EVENTS].labels(event=label_text(event))
 
     def count(self, metric: MetricName, amount: float, labels: Mapping[str, LabelValue]) -> None:
-        """Add `amount` to the counter `metric`.
-
-        A NaN or infinite amount is refused like a negative one: it would be the counter's value
-        for the life of the process.
-        """
+        """Add `amount` to the counter `metric`. It must be finite and not below zero."""
         if not 0 <= amount < math.inf:
             raise MetricUsageError(f"{metric}: a counter takes a finite amount, never below zero")
         _child(self._counters, metric, MetricKind.COUNTER, labels).inc(amount)
 
     def observe(self, metric: MetricName, value: float, labels: Mapping[str, LabelValue]) -> None:
-        """Record `value` in the histogram `metric`. It must be finite: the sum never forgets."""
+        """Record `value` in the histogram `metric`. It must be finite."""
         if not math.isfinite(value):
             raise MetricUsageError(f"{metric}: a histogram takes finite values only")
         _child(self._histograms, metric, MetricKind.HISTOGRAM, labels).observe(value)
@@ -104,8 +102,7 @@ class PrometheusMetrics:
 class _CatalogueOnly:
     """A view of a registry without the client library's `*_created` series.
 
-    The catalogue does not list them. They are dropped here, not with the library's process-wide
-    switch, to keep this module free of global state.
+    Dropped here, not with the library's process-wide switch, to keep global state out.
     """
 
     def __init__(self, registry: CollectorRegistry) -> None:
@@ -126,10 +123,9 @@ def _child[Instrument: MetricWrapperBase](
     kind: MetricKind,
     labels: Mapping[str, LabelValue],
 ) -> Instrument:
-    """Return the series of `metric` for `labels`, which must fit the catalogue entry.
+    """Return the series of `metric` for `labels`; `MetricUsageError` when they do not fit.
 
-    The refusal never quotes a value: what was wrongly offered as a label must not reach a log
-    line either.
+    The message never quotes a label value: it may end up in a log line.
     """
     instrument = registered.get(metric)
     if instrument is None:

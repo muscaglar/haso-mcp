@@ -1,29 +1,8 @@
 """The `haso-mcp` command: `serve`, `keygen`, and three commands that evaluate and cannot act.
 
-    haso-mcp [--config FILE] serve | keygen | reach | lint
-    haso-mcp [--config FILE] policy-explain --client ID (--utterance TEXT | --action JSON)
-
-Settings come from `HASO_MCP_*` variables, over the optional settings FILE (docs/CONTRACTS.md
-section 10). `keygen` needs no settings at all: it prints a key once and stores nothing.
-
-`policy-explain`, `reach` and `lint` build the same container as `serve` and borrow only what
-reads and describes: the policy, the clients, the mirror of the house, the policy explainer and
-the explain use case. They serve nothing, start no watcher and hold no executor, so they cannot
-change the house. `--action` takes exactly what the operator tool `policy_explain` takes, and
-the answer is printed as that tool would give it.
-
-Exit codes:
-
-- 0: clean. A `lint` WARNING never changes the exit code: a cover with no device class is refused
-  already, so the line is advice and not a fault.
-- 1: `lint` found a reference that does not resolve, or `policy-explain` was answered with a
-  refusal or a miss, or named a client that is turned away at the door (suspended, no scope).
-- 2: the configuration or a file cannot be used, a background service ended on its own, or Home
-  Assistant cannot be reached.
-
-A failure this project raises on purpose is ONE line on standard error, never a traceback; a
-`ConfigError` is the `config.invalid` log event first. Logs go to standard error as well, so
-standard output holds the command's answer and nothing else.
+Exit codes: 0 clean (a `lint` warning does not change it), 1 `lint` or `policy-explain` found
+something refused, 2 nothing could be evaluated or served. A `HasoError` is one line on standard
+error; standard output holds the command's answer and nothing else.
 """
 
 from __future__ import annotations
@@ -39,7 +18,7 @@ from dataclasses import astuple, dataclass
 from pathlib import Path
 from typing import Any, TextIO
 
-from haso_house.clock import SystemClock
+from haso_house.clock import RandomIdSource, SystemClock
 from haso_house.domain import (
     CallContext,
     Client,
@@ -57,7 +36,6 @@ from haso_house.domain import (
     ToolEnvelope,
     TurnClaims,
 )
-from haso_house.identifiers import RandomIdSource
 from haso_house.keys import generate_key
 from haso_house.policy import KeyAloneReach, render_reach
 from haso_house.ports import (
@@ -83,18 +61,18 @@ EXIT_OK = 0
 EXIT_FINDINGS = 1
 """`lint` found an error, or `policy-explain` named a request or a client that is turned away."""
 EXIT_UNUSABLE = 2
-"""Nothing could be evaluated or served: the module docstring lists why."""
+"""Nothing could be evaluated or served: bad configuration, a crashed service, no house."""
 
 SYNC_LIMIT_S = 30.0
-"""How long an evaluating command waits for the first complete load of the house."""
+"""Seconds an evaluating command waits for the first complete load of the house."""
 
 _SYNC_POLL_S = 0.1
 
 _CLI_OPERATOR = Client(
     ClientId("haso-mcp-cli"), ClientKind.OPERATOR, frozenset({Scope.OPERATOR_READ})
 )
-"""Who `policy-explain` asks as, in the audit trail too. Whoever runs this command can already
-read every file the server can, so it needs no key of its own."""
+"""Who `policy-explain` asks as, in the audit trail too. It needs no key: whoever runs the
+command can already read every file the server can."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -146,10 +124,7 @@ async def run(
 
 
 def _start_up_telemetry() -> Telemetry:
-    """The log for a `config.invalid` that no container lived to write.
-
-    Shaped by the DEFAULTS of the settings, since the settings may be the very thing that failed.
-    """
+    """The log for a `config.invalid` that no container lived to write, on the default settings."""
     logger = configure_logging(log_format="json", level=LogLevel.INFO, log_content=False)
     tracer = build_tracer(service_name="haso-mcp", otlp_endpoint=None)
     return TelemetryFacade(logger, tracer, PrometheusMetrics())
@@ -227,7 +202,7 @@ async def _policy_explain(call: _Call) -> int:
 
 
 def _explained_exit(envelope: ToolEnvelope) -> int:
-    """0 only when the client would be let in AND policy would not refuse what it asked for."""
+    """0 only when the client would be let in and policy would not refuse what it asked for."""
     if envelope.status is EnvelopeStatus.UNAVAILABLE:
         return EXIT_UNUSABLE
     detail = envelope.detail or {}
@@ -272,7 +247,7 @@ async def _lint(call: _Call) -> int:
 async def _mirrored(container: Container, clock: Clock) -> AsyncGenerator[HouseSnapshot]:
     """Load the clients and mirror the house while the block runs; lend its first full snapshot.
 
-    Only the link and the mirror run: nothing is served, and no watcher starts.
+    It owns the link and mirror tasks and stops them on exit; nothing is served.
 
     Raises:
         KeySourceError: clients.yaml cannot be loaded.

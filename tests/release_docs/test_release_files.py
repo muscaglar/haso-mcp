@@ -1,13 +1,13 @@
 """Keeps the files a stranger copies honest: the examples, the deployment files, the documents.
 
 An example that no longer parses, a unit that sets a variable the server does not know, or a
-guide that names a file which has moved would each cost that stranger an evening. The default
-test run does not collect this directory: run `.venv/bin/pytest examples -q`.
+guide that names a file which has moved would each cost that stranger an evening.
 """
-# ruff: noqa: S101, S105, D103, PLR2004  (a test module outside tests/, where these are waived)
 
 from __future__ import annotations
 
+import asyncio
+import io
 import re
 import tomllib
 from pathlib import Path
@@ -18,7 +18,19 @@ import yaml
 
 from haso_house.keys import parse_clients
 from haso_house.policy import parse_policy
-from haso_house.testing import elm_clients, elm_policy
+from haso_house.testing import (
+    FakeClock,
+    FakeHaLink,
+    InMemoryAuditSink,
+    InMemoryOutboxStore,
+    RecordingTelemetry,
+    SequentialIdSource,
+    elm_clients,
+    elm_cottage,
+    elm_policy,
+)
+from haso_mcp.app import cli
+from haso_mcp.app.container import Overrides
 from haso_mcp.config import Settings, load_settings
 
 REPO = next(p for p in Path(__file__).resolve().parents if (p / "pyproject.toml").is_file())
@@ -34,13 +46,6 @@ ADDON_KEYS = {
 }
 """Every key the add-on manifest may hold. `homeassistant_api` is its ONE privilege: a key that
 is not listed here (`hassio_api`, `host_network`, `privileged`, `ports`, ...) would be another."""
-
-NOT_IN_THE_TREE_YET = {
-    "src/haso_mcp/app/cli.py",
-    "tests/e2e/",
-}
-"""Written by the cli and e2e work of the same release. A test below goes red the day one of them
-lands, so that the excuse is removed and the guides are held to the whole tree."""
 
 _A_REAL_MACHINE = re.compile(r"\b\d{1,3}(?:\.\d{1,3}){3}\b|/(?:Users|home|private)/")
 """An IPv4 address or a path under somebody's home directory."""
@@ -189,15 +194,36 @@ def test_the_stolen_node_runbook_revokes_first_and_has_its_four_steps_in_order()
 def test_every_file_a_guide_names_is_in_the_tree(guide: str) -> None:
     named = set(_REPO_PATH.findall((REPO / guide).read_text(encoding="utf-8")))
 
-    missing = sorted(path for path in named - NOT_IN_THE_TREE_YET if not (REPO / path).exists())
+    missing = sorted(path for path in named if not (REPO / path).exists())
     assert named, "the pattern found nothing: it no longer matches how the guides quote a path"
     assert not missing, f"{guide} names files that are not there: {missing}"
 
 
-def test_an_excuse_ends_the_day_its_file_lands() -> None:
-    landed = sorted(path for path in NOT_IN_THE_TREE_YET if (REPO / path).exists())
+async def test_lint_passes_the_example_files_over_elm_cottage(tmp_path: Path) -> None:
+    clock = FakeClock()
+    overrides = Overrides(
+        ha_link=FakeHaLink(elm_cottage(clock), clock),
+        clock=clock,
+        ids=SequentialIdSource(),
+        telemetry=RecordingTelemetry(),
+        audit=InMemoryAuditSink(),
+        outbox_store=InMemoryOutboxStore(),
+    )  # policy.yaml and clients.yaml are NOT injected: the examples are read from disk
+    environ = {
+        "HASO_MCP_MODE": "standalone",
+        "HASO_MCP_HA_URL": "ws://homeassistant.invalid:8123/api/websocket",
+        "HASO_MCP_HA_TOKEN_FILE": str(tmp_path / "ha-token"),
+        "HASO_MCP_POLICY_FILE": str(EXAMPLES / "policy.yaml"),
+        "HASO_MCP_CLIENTS_FILE": str(EXAMPLES / "clients.yaml"),
+        "HASO_MCP_DATA_DIR": str(tmp_path),
+    }
+    out, err = io.StringIO(), io.StringIO()
 
-    assert not landed, f"landed: take it out of NOT_IN_THE_TREE_YET: {landed}"
+    linting = asyncio.ensure_future(cli.run(cli.parse(["lint"]), overrides, environ, out, err))
+    await clock.advance(1.0)
+
+    assert await asyncio.wait_for(linting, 5.0) == cli.EXIT_OK, err.getvalue()
+    assert all(line.startswith("warning: ") for line in out.getvalue().splitlines())
 
 
 def test_the_maintainers_guide_stays_short_enough_to_read_in_one_sitting() -> None:

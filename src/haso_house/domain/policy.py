@@ -14,13 +14,9 @@ from haso_house.domain.services import HouseService
 # ------------------------------------------------------------------------------------------------
 # The NEVER list: what no client, operators included, can ever actuate.
 #
-# This is a security contract. The rules are evaluated twice, independently: by the policy engine
-# when it places a request in a tier, and again by the lowest actuation layer just before a frame
-# leaves for Home Assistant. Both call `NeverRules.match` on the same object, which is why the
-# rule data and its matching logic live here, below both of them.
-#
-# Rules are keyed by what survives a rename: domain, device class, label, integration platform and
-# unique id. An entity id is never a key, because the owner can change it in the user interface.
+# The policy engine and the lowest actuation layer both call `NeverRules.match` on the same
+# object, which is why rule data and matching live here, below both. Rules are keyed by what
+# survives a rename, never by entity id.
 # ------------------------------------------------------------------------------------------------
 
 CRITICAL_LABEL = LabelId("critical_power")
@@ -51,10 +47,7 @@ NEVER_SERVICE_DOMAINS = frozenset(
 )
 """Service domains the actuation path must never emit.
 
-None of them appears in `HouseService`, so they are unrepresentable rather than merely refused; a
-test asserts the two sets stay disjoint. Widening `HouseService` into one of these is a contract
-break. `zha`, `matter`, `zwave_js` and `mqtt` are here because their services pair new devices
-or publish arbitrary messages.
+None appears in `HouseService`, so they are unrepresentable; a test keeps the sets disjoint.
 """
 
 
@@ -64,17 +57,12 @@ class NeverRule:
 
     Attributes:
         rule_id: Stable name, shown in audit records and in `policy_explain`.
-        domain: Entity domain (`lock`).
-        device_classes: Any of these device classes (`garage`, `door`, `gate`).
-        unclassified: With `device_classes`: ALSO match an entity that has no device class at
-            all. A device class comes from a state attribute or an owner override and can be
-            missing, so a rule that protects by device class must fail closed without one.
-        label: This label is among the entity's effective labels.
-        platform: Integration platform; with `unique_id` it pins one entity through renames.
-        unique_id: Requires `platform`.
+        unclassified: Also match an entity with NO device class, so the rule fails closed.
+        unique_id: Requires `platform`; together they pin one entity through renames.
 
     Raises:
-        InvalidValueError: No criterion at all, or a unique id without its platform.
+        InvalidValueError: No criterion, a unique id without its platform, or `unclassified`
+            without device classes.
     """
 
     rule_id: str
@@ -130,11 +118,7 @@ BUILT_IN_NEVER: tuple[NeverRule, ...] = (
 )
 """The hard-coded part of the NEVER list. policy.yaml can add rules; nothing can remove these.
 
-House-specific entries (an intercom's door release, say) are added in policy.yaml by domain,
-platform and unique id, because no built-in rule can know them.
-
-`builtin.entry_cover` fails closed: a cover with NO device class is treated as a way into the
-house until the owner gives it one in Home Assistant (`blind`, `shade`, `curtain`, ...).
+`builtin.entry_cover` fails closed: a cover with NO device class counts as a way into the house.
 """
 
 
@@ -142,8 +126,7 @@ house until the owner gives it one in Home Assistant (`blind`, `shade`, `curtain
 class NeverRules:
     """The complete NEVER list: the built-in rules followed by the policy document's additions.
 
-    Build it with `NeverRules.with_additions`; the plain constructor exists for tests of the
-    matching logic and does not add the built-in rules.
+    Build it with `NeverRules.with_additions`; the plain constructor adds no built-in rules.
     """
 
     rules: tuple[NeverRule, ...]
@@ -179,18 +162,15 @@ KEY_ALONE_SERVICES = frozenset(
         _S.CLIMATE_SET_TEMPERATURE,
     }
 )
-"""The reversible, bounded-harm services a key alone may ever reach.
+"""The reversible, bounded-harm services a key alone may ever reach. Not configurable.
 
-Every other member of `HouseService` needs a witness at the least. `script.turn_on` joins this set
-only for a routine the policy document marks `key_alone`. Not configurable: widening it is a code
-change with a review of the generated reach list.
+`script.turn_on` joins only for a routine the policy document marks `key_alone`.
 """
 
 CLAMPED_KEY_ALONE_SERVICES = frozenset({_S.MEDIA_VOLUME_SET, _S.CLIMATE_SET_TEMPERATURE})
-"""Key-alone services whose number is only bounded by a clamp of policy.yaml.
+"""Key-alone services whose number is bounded only by a clamp of policy.yaml.
 
-With NO applicable clamp such a call needs a witness: an empty policy file must not let a stolen
-key set the heating to its maximum. Brightness is not listed; it is 0 to 100 by nature.
+With NO applicable clamp such a call needs a witness, so an empty policy file is safe.
 """
 
 WITNESS_LABEL = LabelId("haso_witness")
@@ -201,15 +181,15 @@ WITNESS_LABEL = LabelId("haso_witness")
 class NumericClamp:
     """Bounds for a numeric value, applied server-side before anything is approved.
 
+    Bounds are in the unit of the ACTION's value (percent, the house's temperature unit).
+
     Attributes:
-        clamp_id: Stable name, reported in `detail` when it changes a value.
-        kind: The action whose value is bounded (`set_temperature`, `set_volume`, ...).
-        minimum: Lowest value ever sent. Like the other bounds it is in the unit of the ACTION's
-            value (percent for volume, the house's temperature unit), not of the service data.
         maximum: Highest value sent when the person did not say the number themselves.
-        stated_maximum: Highest value sent when the turn transcript contains the number, which
-            the SERVER checks; None means `maximum` applies regardless.
+        stated_maximum: Highest value when the transcript has the number; None means `maximum`.
         entity: Restrict the clamp to one entity; None applies it to every target of `kind`.
+
+    Raises:
+        InvalidValueError: Not `minimum <= maximum <= stated_maximum`.
     """
 
     clamp_id: str
@@ -227,14 +207,9 @@ class NumericClamp:
 
 @dataclass(frozen=True, slots=True)
 class Routine:
-    """A named whole-house routine: one audited script.
+    """A named whole-house routine: one audited script, by rename-proof reference.
 
-    Attributes:
-        routine_id: The value of the `routine` argument of `run_routine`.
-        script: The script entity, by rename-proof reference.
-        say: What a voice client says once it has run.
-        key_alone: True only for a routine that is safe with no witness (it only turns things
-            off). The default is the WITNESS tier.
+    `key_alone` is True only for a routine that is safe with no witness; the default is WITNESS.
     """
 
     routine_id: RoutineId
@@ -253,16 +228,12 @@ class SoftConfirmPolicy:
 
 @dataclass(frozen=True, slots=True)
 class PolicyDocument:
-    """The parsed content of policy.yaml.
+    """The parsed content of policy.yaml; `serial` increases with every edit.
 
-    Attributes:
-        serial: Increases with every edit; reported by `node_hello` and part of every policy hash.
-        never: Additions to the built-in NEVER list. The built-in list cannot be shortened.
-        clamps: Numeric bounds.
-        routines: The routines `run_routine` offers.
-        audited_scenes: Scenes reviewed by the owner; any other scene is out of scope.
-        soft_confirm: Soft confirmation triggers.
-        challenge_ttl_s: Seconds a person has to confirm; at most `MAX_CHALLENGE_TTL_S`.
+    `never` only adds to the built-in list; a scene outside `audited_scenes` is out of scope.
+
+    Raises:
+        InvalidValueError: `challenge_ttl_s` outside (0, `MAX_CHALLENGE_TTL_S`] seconds.
     """
 
     serial: int
@@ -286,14 +257,7 @@ class PolicyDocument:
 class AuditedTargets:
     """The scripts and scenes the owner has reviewed: the only ones that can ever be turned on.
 
-    A script or a scene can do anything, including what the NEVER list forbids, so both
-    enforcement layers hold this list: the policy engine, and the actuation facade, which checks
-    it again just before a frame leaves. The composition root builds ONE object from the policy
-    document and hands it to both.
-
-    Attributes:
-        scripts: The scripts of the declared routines.
-        scenes: The audited scenes.
+    The composition root builds ONE object and hands it to both enforcement layers.
     """
 
     scripts: frozenset[EntityRef]

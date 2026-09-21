@@ -1,4 +1,5 @@
 # haso-mcp as a Home Assistant app (add-on): `supervisor` mode.
+# UNTRIED in v0.1: no Supervisor has loaded this manifest, and no image ships with it.
 #
 # The manifest asks for ONE privilege, the Home Assistant Core API. The Supervisor then gives
 # the container SUPERVISOR_TOKEN, and the server talks to Core through the Supervisor's proxy;

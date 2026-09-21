@@ -12,11 +12,7 @@ from haso_house.domain.errors import EnvelopeFormatError, InvalidValueError
 from haso_house.domain.ids import JsonObject, JsonValue, frozen_object
 
 # ------------------------------------------------------------------------------------------------
-# Reason codes: the stable machine-readable explanation inside a `ToolEnvelope`.
-#
-# A client branches on these strings, so they are a public contract: a code may be added, never
-# renamed or reused. Each code belongs to exactly one envelope status (`REASON_STATUS`,
-# below), and docs/CONTRACTS.md lists which tool can return which code.
+# Reason codes. Clients branch on these strings: a code may be added, never renamed or reused.
 # ------------------------------------------------------------------------------------------------
 
 
@@ -68,12 +64,8 @@ class ReasonCode(StrEnum):
 
 
 # ------------------------------------------------------------------------------------------------
-# Server-authored wording for every reason code (en-GB).
-#
-# A voice client speaks `say` verbatim and never writes house wording of its own, so the sentences
-# live here, next to the codes they explain, and stay consistent across tools. They are short,
-# contain no entity ids, and never reveal whether something outside the caller's scope exists.
-# Application services may pass more specific wording; these are the defaults.
+# Server-authored default wording for every reason code (en-GB). Keep it short, free of entity
+# ids, and silent about whether something outside the caller's scope exists.
 # ------------------------------------------------------------------------------------------------
 
 _NOT_ALLOWED = "Sorry, I'm not able to do that from here."
@@ -138,32 +130,18 @@ CONTRACT_MIN = 1
 """The oldest contract this build still serves. Changes to a contract are additive only."""
 
 ENVELOPE_META_KEY = "io.github.haso-mcp/envelope"
-"""The result `_meta` key that carries the envelope on a confirmation round (no tool result).
-
-Set on BOTH kinds of round. On a witness round its `say` is the only place the prompt travels.
-"""
+"""The result `_meta` key that carries the envelope on a confirmation round (no tool result)."""
 
 
 class EnvelopeStatus(StrEnum):
-    """How a call ended. Exhaustive: a client can switch on it."""
+    """How a call ended (docs/CONTRACTS.md section 1). Exhaustive: a client can switch on it."""
 
     OK = "ok"
-    """Done, completely."""
-
     PARTIAL = "partial"
-    """Some of it was done; `detail` says which part."""
-
     REFUSED = "refused"
-    """The server decided not to. Retrying the same call will not help."""
-
     NEEDS_CONFIRMATION = "needs_confirmation"
-    """A confirmation round is open; see the confirmation protocol."""
-
     UNAVAILABLE = "unavailable"
-    """The request was fine but the house could not serve it. Retrying later may help."""
-
     MISS = "miss"
-    """Understood, but nothing matched. On the fast path: fall through to the language model."""
 
 
 _S = EnvelopeStatus
@@ -195,11 +173,9 @@ class ToolEnvelope:
     """The connector-neutral result of every tool.
 
     Attributes:
-        status: How the call ended.
-        say: Server-authored text a voice client may speak verbatim. None means stay silent.
-        detail: Opaque data for the client's language model; its shape per tool is in CONTRACTS.md.
-        reason: Stable machine code. Required for every status except `ok`.
-        contract: The contract version the envelope was written for.
+        say: Server-authored text a voice client may speak verbatim; None means stay silent.
+        detail: Opaque data for the client's language model.
+        reason: Stable machine code; required for every status except `ok`.
 
     Raises:
         InvalidValueError: The reason is missing, or belongs to another status.
@@ -231,8 +207,7 @@ class ToolEnvelope:
     ) -> ToolEnvelope:
         """Build any non-`ok` envelope: the status follows from the reason.
 
-        When `say` is omitted the default wording of the reason is used, so that refusals sound
-        the same whichever tool produced them.
+        Without `say`, the reason's default wording is used.
         """
         wording = say if say is not None else say_for(reason)
         return cls(REASON_STATUS[reason], say=wording, detail=detail, reason=reason)
@@ -241,8 +216,7 @@ class ToolEnvelope:
     def silent(cls, reason: ReasonCode, detail: JsonObject | None = None) -> ToolEnvelope:
         """Build a non-`ok` envelope with NO `say`, whatever the reason's default wording is.
 
-        The fast path uses it for every miss: the words go on to the client's language model, so
-        the speaker must not say "I couldn't find anything like that" first.
+        The fast path uses it for every miss, whose words go on to the client's language model.
         """
         return cls(REASON_STATUS[reason], say=None, detail=detail, reason=reason)
 

@@ -1,9 +1,7 @@
 """The vocabulary of the house: frozen dataclasses, enums and identifier types, and nothing else.
 
-Every value that crosses a layer boundary is defined here. Nothing in it performs I/O, reads a
-clock or imports another layer. Other packages import from THIS package (`from haso_house.domain
-import EntityId`), never from its modules, so the inside can be reorganised freely; the modules
-import each other by full path.
+Nothing here performs I/O, reads a clock or imports another layer; other packages import from
+THIS package, never from its modules.
 """
 
 from haso_house.domain.actions import (
@@ -39,6 +37,7 @@ from haso_house.domain.calls import (
     RateBucket,
     TaintCause,
     TurnClaims,
+    door_refusal,
     serves,
     tools_of,
 )
@@ -109,6 +108,7 @@ from haso_house.domain.entities import (
     EntityRef,
     EntityState,
     HouseSnapshot,
+    folded,
 )
 from haso_house.domain.envelope import (
     CONTRACT_MIN,
@@ -219,6 +219,7 @@ from haso_house.domain.queries import (
     MAX_RECORDER_ROWS,
     MAX_TAIL_LIMIT,
     OCCUPANCY_DOMAINS,
+    OCCUPANCY_PLATFORMS,
     THIRD_PARTY_ATTRIBUTES,
     ExplainedAction,
     ExplainRequest,
@@ -262,14 +263,15 @@ __all__ = [
     "frozen_object", "parse_entity_id",
     # entities and the snapshot
     "UNAVAILABLE_STATES", "Area", "Entity", "EntityRef", "EntityState", "HouseSnapshot",
+    "folded",
     # clients, scopes and keys
     "KIND_SCOPES", "MAX_KEYS_PER_CLIENT", "REFUSED_WITNESS_PLATFORMS", "WITNESS_PIN_DOMAIN",
     "Client", "ClientEntry", "ClientKind", "ClientLimits", "ClientsDocument", "KeyAloneScope",
     "KeyCheck", "KeyCredential", "KeyStatus", "Scope", "WitnessScope", "key_hash",
     # entry points, turn claims and the call context
     "ENTRY_POINTS", "MOUNT_CLIENT_KINDS", "TURN_META_KEY", "CallContext", "EntryKind",
-    "EntryPoint", "EntryPointSpec", "Mount", "RateBucket", "TaintCause", "TurnClaims", "serves",
-    "tools_of",
+    "EntryPoint", "EntryPointSpec", "Mount", "RateBucket", "TaintCause", "TurnClaims",
+    "door_refusal", "serves", "tools_of",
     # the envelope, reason codes and wording
     "CONTRACT_MIN", "CONTRACT_VERSION", "DEFAULT_SAY", "ENVELOPE_META_KEY", "REASON_STATUS",
     "EnvelopeStatus", "ReasonCode", "ToolEnvelope", "say_for",
@@ -300,10 +302,11 @@ __all__ = [
     "ATTRIBUTE_ALLOW_LIST", "DEFAULT_PERIOD_HOURS", "DEFAULT_RECORDER_ROWS", "DEFAULT_ROWS",
     "MAX_FIND_LIMIT", "MAX_HISTORY_ENTITIES", "MAX_HISTORY_HOURS", "MAX_LISTING_LIMIT",
     "MAX_PERIOD_HOURS", "MAX_QUERY_ENTITIES", "MAX_RECORDER_ROWS", "MAX_TAIL_LIMIT",
-    "OCCUPANCY_DOMAINS", "THIRD_PARTY_ATTRIBUTES", "ExplainRequest", "ExplainedAction",
-    "FindRequest", "FindResult", "HistoryRequest", "ListingKind", "ListingRequest",
-    "LogbookEntry", "NumericSummary", "QueryKind", "ReadQuery", "RecorderWindow", "Resolution",
-    "ResolutionStatus", "StateSample", "SystemLogEntry", "SystemLogLevel", "TailRequest",
+    "OCCUPANCY_DOMAINS", "OCCUPANCY_PLATFORMS", "THIRD_PARTY_ATTRIBUTES", "ExplainRequest",
+    "ExplainedAction", "FindRequest", "FindResult", "HistoryRequest", "ListingKind",
+    "ListingRequest", "LogbookEntry", "NumericSummary", "QueryKind", "ReadQuery", "RecorderWindow",
+    "Resolution", "ResolutionStatus", "StateSample", "SystemLogEntry", "SystemLogLevel",
+    "TailRequest",
     # requests and events of the Home Assistant link
     "CallService", "FetchHistory", "FetchLogbook", "FetchRegistries", "FetchState",
     "FetchStates", "FetchStatistics", "FetchSystemLog", "HaRequest", "HaRequestKind",

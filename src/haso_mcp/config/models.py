@@ -1,10 +1,6 @@
-"""The server's settings: every key of docs/CONTRACTS.md section 10, validated once at start-up.
+"""The server's settings model: every key of docs/CONTRACTS.md section 10, for both modes.
 
-One model serves both deployment modes. `standalone` needs the Home Assistant URL and the FILE
-that holds its long-lived token; `supervisor` ignores both, because the address and the credential
-come from the Supervisor. The token itself is never a setting, so it cannot turn up in a `repr`,
-a dump or a validation message. There is deliberately NO `workers` setting: challenges, session
-taint and rate limits are in-process state, so the server always runs as one worker.
+The token itself is never a setting, so it cannot turn up in a `repr`, a dump or a message.
 """
 
 from __future__ import annotations
@@ -29,8 +25,7 @@ MAX_CLIENTS_RELOAD_S = 300.0
 """The slowest poll of clients.yaml. Revoking a key must take effect in minutes, never "never"."""
 
 MAX_AUDIT_MB = 1024
-"""The largest audit file. Actuation fails closed when the log cannot be written, so the log must
-never be allowed to fill the disk it lives on."""
+"""The largest audit file: actuation fails closed when the log cannot be written to a full disk."""
 
 MAX_AUDIT_KEEP_FILES = 100
 """The most rotated audit files that are kept, for the same reason."""
@@ -44,33 +39,8 @@ _NOTHING_BUT_AN_ADDRESS = "with a host and no user, password, query or fragment"
 class Settings(BaseSettings):
     """Everything an operator configures. Frozen, and unknown keys are refused.
 
-    Build it with `haso_mcp.config.load_settings`, which layers the environment over the
-    settings file. Constructed directly, it reads NOTHING but its arguments: the loader is the one
-    reader of the environment, so that a test or a second call cannot pick up stray variables.
-
-    Attributes:
-        mode: `standalone` (a systemd service with its own token) or `supervisor` (an add-on).
-        ha_url: The Home Assistant WebSocket URL, an address and nothing else (see
-            `_is_plain_url`). Required in `standalone`, ignored otherwise.
-        ha_token_file: A FILE holding the long-lived token (a systemd credential). Required in
-            `standalone`, ignored otherwise.
-        bind_host: Where the server listens. v0.1 accepts a literal loopback address only.
-        bind_port: The TCP port.
-        allowed_hosts: `Host` values the gate accepts. In the environment, separate with commas.
-        max_body_bytes: The gate's body cap.
-        policy_file: The path of policy.yaml.
-        clients_file: The path of clients.yaml.
-        data_dir: Where `audit.jsonl` and `outbox.jsonl` live.
-        audit_max_mb: The audit log rotates at this size (at most `MAX_AUDIT_MB`).
-        audit_keep_files: How many rotated audit files are kept (at most `MAX_AUDIT_KEEP_FILES`).
-        clients_reload_s: How often clients.yaml is checked for changes: a finite number of
-            seconds, at most `MAX_CLIENTS_RELOAD_S`, because this is how fast a key is revoked.
-        persona_file: The text of `house://persona`, if any.
-        quirks_file: The text of `house://quirks`, if any.
-        log_format: `json` lines for production, `console` key-values for development.
-        log_level: The lowest level that is written.
-        log_content: Allow personal content at `debug`. v0.1 declares no event that carries any.
-        otlp_endpoint: Export traces to this http(s) address when set (needs the `otlp` extra).
+    Constructed directly it reads nothing but its arguments; `load_settings` is the one reader of
+    the environment.
     """
 
     model_config = SettingsConfigDict(env_prefix=ENV_PREFIX, extra="forbid", frozen=True)
@@ -104,16 +74,15 @@ class Settings(BaseSettings):
         dotenv_settings: PydanticBaseSettingsSource,
         file_secret_settings: PydanticBaseSettingsSource,
     ) -> tuple[PydanticBaseSettingsSource, ...]:
-        """Read the constructor's arguments and nothing else (see the class docstring)."""
+        """Read the constructor's arguments and nothing else."""
         del settings_cls, env_settings, dotenv_settings, file_secret_settings
         return (init_settings,)
 
     @model_validator(mode="before")
     @classmethod
     def _supervisor_ignores_the_standalone_keys(cls, data: object) -> object:
-        # Dropped BEFORE validation, so that in supervisor mode both end up None and nothing
-        # further down can connect to, or read a credential from, a place the Supervisor did not
-        # choose.
+        # Dropped before validation, so that in supervisor mode nothing further down can connect
+        # to, or read a credential from, a place the Supervisor did not choose.
         if not isinstance(data, dict):
             return data
         values = cast("dict[str, object]", data)
@@ -167,11 +136,7 @@ class Settings(BaseSettings):
 
     @property
     def ha_token_travels_in_clear(self) -> bool:
-        """Whether the long-lived token crosses a network unencrypted on every connect.
-
-        True for `ws://` to anything but this machine. It is allowed, because Home Assistant
-        serves no TLS on a home network by default, and the composition root warns about it.
-        """
+        """Whether the token crosses a network unencrypted: `ws://` to anything but this machine."""
         if self.ha_url is None:
             return False
         parts = urlsplit(self.ha_url)
@@ -179,10 +144,7 @@ class Settings(BaseSettings):
 
 
 def _is_loopback_literal(host: str) -> bool:
-    """Whether `host` is a loopback IP address.
-
-    A NAME is not, "localhost" included: what it resolves to is decided elsewhere.
-    """
+    """Whether `host` is a literal loopback IP address; a name, "localhost" included, is not."""
     try:
         return ipaddress.ip_address(host).is_loopback
     except ValueError:
@@ -192,10 +154,7 @@ def _is_loopback_literal(host: str) -> bool:
 def _is_plain_url(value: str, schemes: frozenset[str]) -> bool:
     """Whether `value` is `scheme://host[:port][/path]` of one of `schemes`, and nothing more.
 
-    A URL is where a credential gets pasted by mistake (`user:password@`, `?access_token=`), and
-    the settings are shown by `repr` and by dumps. So anything that could hold one is refused,
-    and the refusal never repeats the value. A port that is not a port is refused here too,
-    at start-up, instead of surfacing later as a connection that never comes up.
+    User, password, query and fragment are refused because a credential gets pasted there.
     """
     try:
         parts = urlsplit(value)

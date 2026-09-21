@@ -1,5 +1,6 @@
 # haso-mcp in `standalone` mode, as a systemd service. Install steps: docs/RUNBOOK.md section 1.
 # Needs systemd 247 or newer (LoadCredential= and the %d specifier).
+# UNTRIED in v0.1: tests read this unit as text; no machine has run it yet.
 #
 # What this unit is for:
 #   - the server runs as its OWN Unix user, never as root and never as the voice node's user;

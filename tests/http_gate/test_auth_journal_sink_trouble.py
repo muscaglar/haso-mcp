@@ -12,9 +12,16 @@ import asyncio
 import pytest
 
 from haso_house.domain import AuditKind, Mount
-from haso_house.ports import AuditWriteError, AuthFailure, LogEvent, LogLevel, MetricName
+from haso_house.ports import (
+    AUDIT_WRITE_LIMIT_S,
+    AuditWriteError,
+    AuthFailure,
+    LogEvent,
+    LogLevel,
+    MetricName,
+)
 from haso_house.testing import FakeClock, RecordingTelemetry
-from haso_mcp.auth_journal import AUDIT_WRITE_LIMIT_S, AuthJournal
+from haso_mcp.auth_journal import AuthJournal
 from tests.http_gate.harness import TroubledSink
 
 WINDOW_S = 60.0

@@ -1,7 +1,7 @@
 """Approvals and decisions.
 
-`ApprovedAction` is the only thing the executor will run, and only a policy engine can make one.
-The second half is what the engine is asked (`ProposedAction`) and the three things it can answer.
+`ApprovedAction` is the only thing the executor runs, and only a policy engine can make one;
+`ProposedAction` is what the engine is asked and `Decision` what it answers.
 """
 
 from __future__ import annotations
@@ -40,22 +40,9 @@ from haso_house.domain.services import HouseService, ServiceCall
 # ------------------------------------------------------------------------------------------------
 # ApprovedAction: the only thing the executor will run, and the seal that proves its origin.
 #
-# The rule this module enforces: NOTHING BUT A POLICY ENGINE CAN MAKE AN `ApprovedAction` THAT AN
-# EXECUTOR ACCEPTS. It is enforced in three independent ways, each with a test that goes red when
-# the guard is removed:
-#
-# 1. Construction needs a module-private permit. `ApprovedAction(...)` called from anywhere else
-# raises `ForgedApprovalError`, and so does `dataclasses.replace` on an existing action. The class
-# is frozen, so an action cannot be edited after the fact either. 2. The right to mint belongs to
-# an `ApprovalSeal` and can be claimed exactly once. The composition root creates the seal, claims
-# the `ApprovalMinter` for the policy engine, and gives the executor the seal alone, which can
-# verify (`covers`) but never mint. An action minted under any other seal is not covered, and the
-# executor refuses it. 3. A meta-test asserts that the permit, `claim_minter` and `.mint(` are
-# referenced only in this module, the composition root, the policy engine and the test helpers.
-#
-# This guards against mistakes (a tool handler that builds its own approval, a refactor that skips
-# the engine), not against hostile code already running inside the process, which Python cannot
-# stop.
+# Three independent guards, each with its own test: construction needs a module-private permit,
+# the right to mint is claimed once from an `ApprovalSeal`, and a meta-test limits which modules
+# may name either. They guard against mistakes, not against hostile code inside the process.
 # ------------------------------------------------------------------------------------------------
 
 _MINT_PERMIT = object()
@@ -66,12 +53,9 @@ _CLOCK_TOLERANCE = timedelta(seconds=EVIDENCE_CLOCK_TOLERANCE_S)
 
 @dataclass(frozen=True, slots=True)
 class ActuationRef:
-    """What ties an approval to the call that asked for it. Policy never reads it.
+    """What ties an approval to the call that asked for it; policy never reads it.
 
-    Attributes:
-        request_id: The inbound request; lets the executor's audit record name it.
-        idempotency_key: The client's key for this actuation.
-        args_digest: Digest of the tool arguments; a reused key with another digest is refused.
+    A reused `idempotency_key` with another `args_digest` is refused.
     """
 
     request_id: RequestId
@@ -80,10 +64,9 @@ class ActuationRef:
 
 
 class ApprovalSeal:
-    """The identity of one approving authority. Compared by identity, never by value.
+    """The identity of one approving authority, compared by identity.
 
-    Holding a seal lets a component RECOGNISE approvals (`covers`). Only the single
-    `ApprovalMinter` claimed from it can CREATE them.
+    Holding a seal lets a component recognise approvals; only its one `ApprovalMinter` creates them.
     """
 
     __slots__ = ("_claimed",)
@@ -111,28 +94,12 @@ class ApprovalSeal:
 class ApprovedAction:
     """A decision to act, with the exact service calls to make. Immutable and unforgeable.
 
-    The calls carry explicit entity ids and already-clamped data, so what policy checked is what
-    runs. The invariants below hold for every instance, whoever minted it:
+    The calls carry explicit entity ids and clamped data: what policy checked is what runs.
 
-    - the tier is KEY_ALONE or WITNESS, never NEVER;
-    - a WITNESS action carries `Evidence`; a soft confirmation is never enough for it;
-    - that evidence belongs to THIS client, is of LOCAL origin, and was observed no more than
-      one challenge lifetime before the approval and not after it;
-    - a KEY_ALONE action touches at most 6 entities, through key-alone services only;
-    - a script is turned on only by `run_routine`, never by `act` or the fast path;
-    - no action touches more than 12 entities, or none.
-
-    Attributes:
-        decision_id: The evaluation that produced it.
-        client_id: The client it was approved for; part of the idempotency cache key.
-        tool: The tool that was called.
-        tier: The tier the request was placed in.
-        calls: The service calls to make, in order.
-        ref: The call that asked for it: request id, idempotency key and argument digest.
-        policy_hash: Everything the decision depended on.
-        approved_at: When the engine approved (UTC).
-        proof: The confirmation that unlocked it; None when the key alone sufficed.
-        seal: The authority that minted it. Executors refuse an action their seal does not cover.
+    Raises:
+        ForgedApprovalError: Not minted through an `ApprovalMinter`, the NEVER tier, no entity or
+            more than 12, a key-alone action beyond key-alone reach, a script outside
+            `run_routine`, or WITNESS evidence that is missing, foreign, not LOCAL or stale.
     """
 
     decision_id: DecisionId
@@ -232,14 +199,7 @@ class ApprovalMinter:
 class EntityAction:
     """What `act` and the fast path propose: one kind of action on RESOLVED entities.
 
-    Attributes:
-        kind: What to do.
-        entities: The resolved targets, every one of them.
-        value: Requested number or word, before clamping.
-        unit: Unit of `value`, when given.
-        named_ids: The entity ids the caller wrote out itself (empty for a description such as
-            "the hallway lights", and always for the fast path). ONLY these may ever be named back
-            to the caller in a refusal, so that a refusal cannot list what it did not know.
+    `named_ids` are the ids the caller wrote out itself; ONLY these may be named back in a refusal.
     """
 
     kind: ActionKind
@@ -264,22 +224,9 @@ type ProposedWork = EntityAction | RoutineRun
 class ProposedAction:
     """A request with its targets resolved, put to the policy engine: everything it may look at.
 
-    The story of an actuation is told by three types: an `ActRequest` (what the client asked for)
-    is resolved into a `ProposedAction` (what that would touch), which the engine may turn into an
-    `ApprovedAction` (what will run). Nothing here concerns execution: the idempotency key and
-    the argument digest travel separately, in an `ActuationRef`, so that `policy_explain` and the
-    reach generator can ask the same question without inventing one. There is deliberately no
-    speaker identity either: it is a personalisation hint, and a test asserts this type has no
-    field that could carry one.
-
     Attributes:
-        decision_id: Minted by the caller; ties decision, execution and audit together.
-        client: The authenticated caller, with its scopes and area.
-        tool: The entry point being served.
-        claims: The client's turn claims. They can only raise the tier.
-        session_tainted: The SERVER's own view of the session (the taint mirror). True refuses
-            `act` and `run_routine`, and `handle_utterance` when the turn had no wake word.
-        work: What is proposed.
+        claims: The client's turn claims; they can only raise the tier.
+        session_tainted: The SERVER's own view of the session, from the taint mirror.
     """
 
     decision_id: DecisionId
@@ -301,10 +248,9 @@ class ValueAdjustment:
 
 @dataclass(frozen=True, slots=True)
 class Approved:
-    """Go ahead. `action` is ready for the executor.
+    """Go ahead; `action` is ready for the executor.
 
-    `adjustment` reports the first adjusted target in entity-id order: a clamp pinned to one
-    entity can adjust two targets of one request differently, and every call carries its own.
+    `adjustment` reports the first adjusted target in entity-id order; every call carries its own.
     """
 
     action: ApprovedAction
@@ -313,15 +259,9 @@ class Approved:
 
 @dataclass(frozen=True, slots=True)
 class NeedsConfirmation:
-    """Allowed, but only once confirmed. The caller mints a challenge bound to these values.
+    """Allowed, but only once confirmed; the caller mints a challenge bound to these values.
 
-    Attributes:
-        decision_id: The evaluation that produced it.
-        kind: SOFT for a KEY_ALONE action that still wants a yes; WITNESS for the WITNESS tier.
-        tier: The tier the request was placed in.
-        entity_ids: The resolved targets, sorted.
-        policy_hash: Compare with the hash of the re-evaluation at confirm time.
-        prompt: Server-authored sentence describing what will happen once confirmed.
+    `entity_ids` are sorted; `prompt` is the server-authored sentence the client speaks.
     """
 
     decision_id: DecisionId
@@ -336,13 +276,7 @@ class NeedsConfirmation:
 class Refused:
     """No. `reason` says why; nothing will make the same request succeed.
 
-    Attributes:
-        decision_id: The evaluation that produced it.
-        reason: A refusal reason code.
-        tier: The tier the request was placed in, when it got that far.
-        blocked: NEVER targets the caller had NAMED ITSELF (`EntityAction.named_ids`). Empty
-            for every other reason, and for a NEVER target reached through a description: naming
-            it would tell the caller about an entity it did not know.
+    `blocked` lists only NEVER targets the caller had named itself (`EntityAction.named_ids`).
     """
 
     decision_id: DecisionId
@@ -393,13 +327,7 @@ class VerdictRule(StrEnum):
 class EntityVerdict:
     """The tier of one target and the rule that put it there.
 
-    Attributes:
-        entity_id: The target.
-        tier: Its tier; None when it is out of scope or unsupported.
-        rule: The rule that decided.
-        rule_id: The NEVER rule that matched, for `VerdictRule.NEVER_RULE`.
-        clamp: The clamp that bounds a numeric value for this target, when one applies. The reach
-            list prints it as the entry's bounds.
+    `tier` is None when the target is out of scope or unsupported; `rule_id` names a NEVER rule.
     """
 
     entity_id: EntityId
@@ -411,17 +339,9 @@ class EntityVerdict:
 
 @dataclass(frozen=True, slots=True)
 class PolicyExplanation:
-    """A decision described, never enacted. It contains no approval and nothing executable.
+    """A decision described, never enacted: it contains no approval and nothing executable.
 
-    Attributes:
-        outcome: Which of the three decisions the engine would take.
-        tier: The request's tier: the strictest of its targets', raised by blast radius.
-        reason: The refusal or confirmation reason, when there is one.
-        confirmation: Which confirmation would be asked for.
-        verdicts: One entry per target.
-        policy_serial: The policy document that was applied.
-        services: The services that WOULD be called, as names only. Empty when refused.
-        adjustment: What a clamp would do to the requested value, when it would change it.
+    `tier` is the strictest of the targets', raised by blast radius; `services` are names only.
     """
 
     outcome: DecisionOutcome
@@ -438,16 +358,7 @@ class PolicyExplanation:
 class ReachEntry:
     """One line of the generated key-alone reach list: what a stolen key could do.
 
-    Reviewing the full list for every client is the acceptance test of the tier model.
-
-    Attributes:
-        client_id: Whose key.
-        entity_id: What it reaches.
-        service: Through which service.
-        rule: Why it is in reach (own area, shared set, key-alone routine).
-        bounds: The clamp on its value, as text (`16..21, 23 when stated`). Always present for a
-            service in `CLAMPED_KEY_ALONE_SERVICES`: without a clamp those need a witness.
-        routine: The routine that reaches it, for `VerdictRule.KEY_ALONE_ROUTINE`.
+    `bounds` is the clamp as text (`16..21, 23 when stated`); always set for a clamped service.
     """
 
     client_id: ClientId

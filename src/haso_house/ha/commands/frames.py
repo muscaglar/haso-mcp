@@ -1,11 +1,7 @@
 """The frames of a connection: the authentication exchange, the envelope of a command, events.
 
-Home Assistant opens every connection by asking for a credential; a long-lived token against Home
-Assistant itself (`standalone`) and the Supervisor token against the Supervisor's Core proxy
-(`supervisor`) use the same three frames. After that the link numbers every command and pairs each
-reply with its asker, and Home Assistant pushes the events the link subscribed to. A
-non-administrator may subscribe to exactly the event types here, which is all the server needs:
-state changes (the mirror and the witness watcher) and the registry updates (the mirror reloads).
+Both deployment modes authenticate with the same three frames, and the event types subscribed to
+here are ones a non-administrator may have.
 """
 
 from __future__ import annotations
@@ -67,8 +63,7 @@ def is_auth_invalid(frame: JsonObject) -> bool:
 def ha_version(frame: JsonObject) -> str | None:
     """Return the Home Assistant version an authentication frame reports, if it looks like one.
 
-    The value goes into a log line, so anything that is not a short version-shaped word is
-    dropped rather than trusted.
+    It goes into a log line, so anything that is not a short version-shaped word is dropped.
     """
     version = frame.get("ha_version")
     if isinstance(version, str) and _VERSION.fullmatch(version):
@@ -94,12 +89,9 @@ class ResultFrame:
 
 @dataclass(frozen=True, slots=True)
 class ErrorFrame:
-    """Home Assistant refused a command.
+    """Home Assistant refused a command; `code` is its SHORT error code (`not_found`).
 
-    Attributes:
-        message_id: The command it answers.
-        code: Home Assistant's SHORT error code (`not_found`, `unauthorized`). The free-text
-            message next to it is third-party content and is dropped here, at the edge.
+    The free-text message next to the code is third-party content and is dropped here, at the edge.
     """
 
     message_id: int

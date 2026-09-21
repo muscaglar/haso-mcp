@@ -1,9 +1,7 @@
 """`decode`: the results Home Assistant sent back become the typed reply of the request.
 
-Two rules hold for what Home Assistant remembers (history, statistics, the logbook, the system
-log). A reply only ever yields rows about the entities the request named, whatever else it
-contains. And a row of the wrong shape raises instead of being skipped: an empty answer would
-read as "it never happened", which is worse than no answer.
+Recorder replies yield rows only about the entities the request named, and a row of the wrong shape
+raises instead of being skipped: an empty answer would read as "it never happened".
 """
 
 from __future__ import annotations
@@ -58,13 +56,10 @@ _TRIGGER = "trigger"
 
 
 def decode[ReplyT](request: HaRequest[ReplyT], results: Sequence[JsonValue]) -> ReplyT:
-    """Return the typed reply of `request` from the results of its frames, in frame order.
-
-    `results` holds one result per frame of `encode`, then one per frame of `follow_up`.
+    """Return the typed reply of `request` from `results`: those of `encode`, then of `follow_up`.
 
     Raises:
-        HaDecodeError: An unknown request type, a missing result, or a result whose shape is not
-            what Home Assistant is known to send. The message never repeats the content.
+        HaDecodeError: An unknown request type, a missing result, or a result of the wrong shape.
     """
     decoder = _DECODERS.get(type(request))
     if decoder is None:
@@ -82,9 +77,7 @@ def _one_state(request: FetchState, results: Sequence[JsonValue]) -> EntityState
 def _recognition(_: RecogniseSentence, results: Sequence[JsonValue]) -> Recognition:
     """Read the debugging recogniser's verdict on the one sentence that was sent.
 
-    A sentence trigger is reported as such and never as an intent. A sentence written by the
-    owner (`custom`) is an intent like a built-in one: what may be done with an intent is the
-    fast path's decision, by intent name. The targets are CANDIDATES (see `Recognition`).
+    A sentence trigger is never reported as an intent, and the targets are only CANDIDATES.
     """
     verdicts = as_list(as_object(results[0], "the recognition reply").get("results"), "results")
     verdict = verdicts[0] if verdicts else None
@@ -102,8 +95,8 @@ def _recognition(_: RecogniseSentence, results: Sequence[JsonValue]) -> Recognit
 def _slots(verdict: JsonObject) -> Mapping[str, str]:
     """Read every slot's CANONICAL value, as text.
 
-    `slots` holds the words as they were SPOKEN ("fifty"); what an intent would receive (50) is
-    under `details`. The spoken words are only the fallback.
+    `slots` holds the words as SPOKEN ("fifty"), `details` what an intent would receive (50); the
+    spoken words are only the fallback.
     """
     slots, details = verdict.get("slots"), verdict.get("details")
     found: dict[str, str] = {}
@@ -138,9 +131,8 @@ def _candidates(verdict: JsonObject) -> tuple[EntityId, ...]:
 def _history(window: RecorderWindow, result: JsonValue) -> tuple[StateSample, ...]:
     """Return the state CHANGES in a history reply: the newest `max_rows`, oldest first.
 
-    The reply is keyed by entity and uses short field names: `s` the state, `lu` when the row
-    was written, `lc` when the state last changed (left out when it equals `lu`). A row that
-    repeats the state before it is an attribute update and is not a change.
+    Rows use short names (`s` state, `lu` written, `lc` last changed, left out when equal to `lu`);
+    a row that repeats the state before it is an attribute update, not a change.
     """
     samples: list[StateSample] = []
     for entity_id in window.entity_ids:
@@ -156,8 +148,7 @@ def _history(window: RecorderWindow, result: JsonValue) -> tuple[StateSample, ..
 def _statistics(window: RecorderWindow, result: JsonValue) -> tuple[NumericSummary, ...]:
     """Return minimum, maximum and mean per entity; an entity without numbers is absent.
 
-    The reply holds one row per period. The mean of the rows' means is the mean of the window,
-    because the periods are equally long. The reply carries no unit, so none is reported.
+    The mean of the rows' means is the window's mean because the periods are equally long.
     """
     by_entity = as_object(result, "the statistics reply")
     summaries: list[NumericSummary] = []
@@ -179,7 +170,7 @@ def _statistics(window: RecorderWindow, result: JsonValue) -> tuple[NumericSumma
 def _logbook(window: RecorderWindow, result: JsonValue) -> tuple[LogbookEntry, ...]:
     """Return the logbook lines of a reply: the newest `max_rows`, oldest first.
 
-    A line about an entity the request did not name is left out. `message` is third-party text.
+    `message` is third-party text.
     """
     entries: list[LogbookEntry] = []
     for value in as_list(result, "the logbook reply"):

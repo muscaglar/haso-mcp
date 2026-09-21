@@ -1,9 +1,7 @@
 """Who may call the server: the clients.yaml parser, its file source, the key registry, keygen.
 
-Only HASHES of keys exist here. A presented key is hashed and compared in constant time with every
-stored hash. No error, log line or `repr` of this module repeats a value from the file, because a
-value may be a hash, or a key pasted into the wrong field: complaints name the path inside the
-document and the client id, and the id only where it cannot be key material itself.
+Only HASHES of keys exist here. No error, log line or `repr` repeats a value from the file, which
+may be a hash, or a key pasted into the wrong field: complaints name a path and a client id.
 """
 
 from __future__ import annotations
@@ -86,11 +84,7 @@ def _instant(written: object) -> datetime:
 
 
 class _Shape(BaseModel):
-    """What a mapping of clients.yaml may hold: no unknown key, text trimmed and never blank.
-
-    The domain's dataclasses that serve as fields (scopes of reach, references, limits) are read
-    under the same settings, so there the file's keys ARE the domain's field names.
-    """
+    """What a mapping of clients.yaml may hold: no unknown key, text trimmed and never blank."""
 
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True, str_min_length=1)
 
@@ -149,8 +143,7 @@ def parse_clients(raw: Mapping[str, object]) -> ClientsDocument:
     """Validate the content of a clients.yaml (docs/CONTRACTS.md section 7), all or nothing.
 
     Raises:
-        KeySourceError: Something is missing, unknown, mistyped, repeated or not allowed. The
-            message names the path and the client id, and never repeats a value.
+        KeySourceError: The document is invalid; the message names the path, never a value.
     """
     shape = _shaped(raw)
     entries: list[ClientEntry] = []
@@ -191,9 +184,7 @@ def _place(raw: object, loc: Sequence[int | str]) -> str:
 def _may_be_shown(client_id: str, raw: object) -> bool:
     """Whether a client id may go into a message: never when it is, or could be, a key or a hash.
 
-    People paste things into the wrong field. Shown is only a short token that holds nothing shaped
-    like a generated key or a hash, whose own hash occurs nowhere in the file, and which the file
-    does not also hold as a `sha256` value. The file is searched as text: its shape cannot matter.
+    People paste things into the wrong field. The file is searched as text: its shape cannot matter.
     """
     if not _CLIENT_ID.fullmatch(client_id) or _KEY_MATERIAL.search(client_id):
         return False
@@ -208,8 +199,7 @@ def _may_be_shown(client_id: str, raw: object) -> bool:
 def _refuse_repeats(raw: object, entries: Sequence[ClientEntry]) -> None:
     """Refuse an id that is a key or a hash of the file, then whatever is used twice, naming both.
 
-    Such an id would carry the key into every log line. A shared hash would let one key act as two
-    principals, a shared pin one press confirm for two clients; the domain cannot say where.
+    A shared hash would let one key act as two principals, a shared pin one press confirm for two.
     """
     hashes = {key.sha256 for entry in entries for key in entry.keys}
     for at, entry in enumerate(entries):
@@ -241,9 +231,8 @@ class _NoRepeatsLoader(yaml.SafeLoader):
 class YamlKeySource:
     """The `KeySource` over a clients.yaml on disk. Both methods raise `KeySourceError`, naming it.
 
-    The blocking file work runs in ONE thread of the source's own: a thread stuck in a file system
-    that stopped answering cannot be interrupted, and were every poll to park another in the event
-    loop's shared pool, it would run dry for everybody else. A job given up on in time never runs.
+    File work runs in ONE thread of the source's own, so a hung file system cannot use up the
+    event loop's shared thread pool.
     """
 
     def __init__(self, path: pathlib.Path) -> None:
@@ -286,9 +275,8 @@ class YamlKeySource:
 class _ExpiryReport:
     """Says how long each client can still authenticate: a gauge each, a warning near the end.
 
-    The figure is the days until the client's LONGEST-lived key expires, so a rotation under way
-    does not warn. It is infinite when nothing of the client can expire and, so that no stale
-    figure keeps an alert firing, for a client that left the document.
+    The figure is in days, to the client's LONGEST-lived key; infinite when nothing can expire
+    and, so that no stale figure keeps an alert firing, for a client that left the document.
     """
 
     def __init__(self, clock: Clock, telemetry: Telemetry) -> None:
@@ -322,9 +310,8 @@ def _days_left(entry: ClientEntry, now: datetime) -> float:
 class KeyRegistry:
     """The `ClientDirectory`: who the clients are, by the document in force (at first, nobody).
 
-    It runs no task of its own: the composition root calls `reload` at start-up and on SIGHUP, and
-    `reload_if_changed` every few seconds. A failed load never takes a working document away, and
-    loads are serialised, so a slow old read cannot overwrite a newer document.
+    It runs no task of its own: the composition root calls `reload` and `reload_if_changed`.
+    A failed load never takes a working document away.
     """
 
     def __init__(self, source: KeySource, clock: Clock, telemetry: Telemetry) -> None:
@@ -349,8 +336,7 @@ class KeyRegistry:
     def authenticate(self, presented_key: str) -> KeyCheck:
         """Check a presented key against EVERY stored hash in constant time. Never raises.
 
-        The loop has no early exit, so its duration says nothing about which hash matched, if
-        any. The key is neither logged nor kept, and the result holds no key material.
+        The loop has no early exit, so its duration says nothing about which hash matched.
         """
         try:
             presented = key_hash(presented_key)
@@ -377,8 +363,7 @@ class KeyRegistry:
         """Load the document and put it in force, changed or not: for start-up and SIGHUP.
 
         Raises:
-            KeySourceError: The source failed, took too long or served an invalid document. The
-                previous document stays in force; at start-up that is the empty one.
+            KeySourceError: The load failed or timed out; the previous document stays in force.
         """
         outcome = await self._refresh(polled=False)
         if isinstance(outcome, KeySourceError):
@@ -387,9 +372,8 @@ class KeyRegistry:
     async def reload_if_changed(self) -> bool:
         """Reload when the source's fingerprint changed; return whether a new document is in force.
 
-        The container's revocation poll calls this, so nothing its source raises gets out. A failure
-        is retried at the next poll (a fingerprint is remembered only on success, so a passing read
-        error loses no revocation); one that lasts is logged at once, then every `FAILURE_REPEAT_S`.
+        Never raises: a failure is logged (a lasting one every `FAILURE_REPEAT_S`) and retried
+        at the next poll.
         """
         installed = await self._refresh(polled=True) is True
         if not installed:  # the one call made on a timer also keeps the expiry gauges current
@@ -435,9 +419,6 @@ class KeyRegistry:
 
 
 def generate_key() -> tuple[str, KeyHash]:
-    """Mint a new API key (32 bytes from the system's CSPRNG, URL-safe) and its stored form.
-
-    The key exists only in the return value: it is shown once, and clients.yaml gets the hash.
-    """
+    """Mint a new API key (32 bytes from the system's CSPRNG, URL-safe) and its stored hash."""
     key = secrets.token_urlsafe(KEY_ENTROPY_BYTES)
     return key, key_hash(key)

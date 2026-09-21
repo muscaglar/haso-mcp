@@ -1,8 +1,7 @@
 """A `Telemetry` that remembers everything and enforces the catalogue.
 
-Production telemetry fails open. This one fails LOUDLY: an undeclared log field, span attribute,
-metric label or context key raises `TelemetryContractError`, so a slip against docs/TELEMETRY.md
-breaks a test instead of shipping. Give it to the code under test and assert on what it recorded.
+Unlike production telemetry it fails LOUDLY: an undeclared log field, span attribute, metric label
+or context key raises `TelemetryContractError`.
 """
 
 from __future__ import annotations
@@ -15,6 +14,7 @@ from types import MappingProxyType
 
 from haso_house.ports import (
     LOG_EVENTS,
+    ErrorEvent,
     LabelValue,
     LogEvent,
     LogLevel,
@@ -87,10 +87,12 @@ class RecordingTelemetry:
     )
 
     def event(self, event: LogEvent, /, **fields: TelemetryValue) -> None:
-        """Record one log line after checking its fields against the catalogue."""
+        """Record one log line after checking its fields, and count it when it is an error."""
         check_event(event, fields)
         level = LOG_EVENTS[event].level
         self.events.append(RecordedEvent(event, level, dict(fields), self._context.get()))
+        if level is LogLevel.ERROR:
+            self.count(MetricName.ERROR_EVENTS, event=ErrorEvent(event.value))
 
     @contextmanager
     def span(self, name: SpanName, /, **attributes: TelemetryValue) -> Generator[RecordedSpan]:
@@ -139,11 +141,7 @@ class RecordingTelemetry:
         return [span for span in self.spans if span.name is name]
 
     def total(self, metric: MetricName, **labels: LabelValue) -> float:
-        """Sum the recorded values of `metric` whose labels include all of `labels`.
-
-        For a counter this is its value. Labels not mentioned are not compared, so
-        `total(MetricName.TOOL_CALLS, tool=EntryPoint.ACT)` adds up every status.
-        """
+        """Sum the recorded values of `metric` whose labels include all of `labels`."""
         wanted = {name: label_text(value) for name, value in labels.items()}
         return sum(
             recorded.value
@@ -160,7 +158,7 @@ class RecordingTelemetry:
         return None
 
     def at_or_above(self, level: LogLevel) -> list[RecordedEvent]:
-        """Return the log lines at `level` or worse; `at_or_above(LogLevel.WARNING)` is handy."""
+        """Return the log lines at `level` or worse."""
         order = list(LogLevel)
         return [r for r in self.events if order.index(r.level) >= order.index(level)]
 

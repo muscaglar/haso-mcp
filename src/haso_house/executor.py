@@ -1,16 +1,6 @@
-"""The executor: an `ApprovedAction` becomes one service call per entity, and an audit record.
+"""The executor: runs an `ApprovedAction` as one service call per entity and audits the result.
 
-It is the only caller of the actuation role (`ServiceCaller`). Five rules, each with a test:
-
-1. It runs nothing its `ApprovalSeal` does not cover: only the policy engine can approve.
-2. A repeated (client, idempotency key, argument digest) is answered from memory for 60 seconds
-   and calls nothing; the same key with another digest is refused.
-3. Every entity gets its own call with its own time limit, at most four at a time, and one
-   entity's failure is that entity's outcome: it never stops the others.
-4. The run is a task the executor OWNS. It is shielded from the caller's cancellation, so a client
-   that hangs up does not leave half a routine done, and `aclose` drains it at shutdown.
-5. The EXECUTION audit record is written inside that task, so it exists even when nobody is left
-   to receive the report; whatever becomes of that write, the report of what changed stands.
+Each run is a task the executor owns: shielded from the caller's cancellation, drained by `aclose`.
 """
 
 from __future__ import annotations
@@ -38,7 +28,6 @@ from haso_house.domain import (
 from haso_house.ports import (
     ActuationBlockedError,
     AuditSink,
-    AuditWriteError,
     Clock,
     HaRequestFailedError,
     HaRequestTimeoutError,
@@ -52,11 +41,10 @@ from haso_house.ports import (
     Telemetry,
     Token,
     fits,
+    record_within,
     wait_at_most,
 )
 
-_AUDIT_WRITE_LIMIT_S = 2.0
-"""How long a run waits for its EXECUTION record. A local append that needs longer is failing."""
 _CANCELLED = "cancelled"
 """The error code an entity keeps when its call was cancelled before it ended."""
 
@@ -73,9 +61,7 @@ class _Remembered:
 class _ReplayBook:
     """The idempotency memory, keyed by (client, idempotency key), on the monotonic clock.
 
-    The client id comes from the approval, never from an argument, so one client can neither
-    replay nor block another client's key. A run still in flight is never forgotten, whatever
-    the window: forgetting it would let a retry start the same action a second time.
+    A run still in flight is never forgotten: a retry would start the same action a second time.
     """
 
     def __init__(self, clock: Clock, window_s: float) -> None:
@@ -101,15 +87,9 @@ class _ReplayBook:
 class Executor:
     """Runs approved actions through a `ServiceCaller`. Implements the `ActionRunner` port.
 
-    Create one in the composition root and give it the seal (never the minter). At shutdown call
-    `aclose` once the adapters have stopped taking calls and BEFORE the Home Assistant link and
-    the audit sink stop: a run in flight needs both. With the default limits a run lasts at most
-    20 s: twelve entities, four at a time, 6 s each, then 2 s for its audit record.
-
-    `call_timeout_s` is a BACKSTOP: keep it strictly longer than the caller's own limit
-    (`VoiceHa`'s `call_timeout_s`). Were the two equal, this timer would fall due first and cancel
-    the link's request, and the link would report no timeout: a dead `call_service` would vanish
-    from its telemetry.
+    Call `aclose` at shutdown BEFORE the Home Assistant link and the audit sink stop.
+    `call_timeout_s` is a backstop: keep it longer than the `ServiceCaller`'s own limit, so that
+    the link, not this timer, reports a dead call.
     """
 
     def __init__(
@@ -140,8 +120,8 @@ class Executor:
     async def execute(self, action: ApprovedAction) -> ExecutionReport:
         """Run every call of `action`, one call per entity, and report each outcome.
 
-        No entity's failure raises: it is an `EntityOutcome`. Cancelling the caller abandons the
-        wait and nothing else; the run goes on, is audited, and still answers a retry.
+        An entity's failure is its `EntityOutcome`, never raised. Cancelling the caller abandons
+        only the wait: the run goes on, is audited, and still answers a retry.
 
         Raises:
             ForgedApprovalError: The action was not minted under this executor's seal.
@@ -163,10 +143,9 @@ class Executor:
         return await self._replay(action, earlier)
 
     async def aclose(self) -> None:
-        """Refuse new work, then wait for the runs still in flight; at once when there are none.
+        """Refuse new work, then wait for the runs still in flight.
 
-        Each run is bounded by its own time limits, so this needs none. Cancelling `aclose` cancels
-        those runs: each still records what it HAD changed, and is awaited before that rises.
+        Cancelling `aclose` cancels those runs; each still audits what it had changed.
         """
         self._closed = True
         await asyncio.gather(*self._in_flight, return_exceptions=True)
@@ -251,20 +230,9 @@ class Executor:
         return CallStatus.EXECUTED, None
 
     async def _write_audit(self, action: ApprovedAction, report: ExecutionReport) -> None:
+        # The entities changed anyway, so the report stands whatever becomes of its record.
         record = _execution_record(action, report)
-        try:
-            await wait_at_most(self._clock, self._audit.record(record), _AUDIT_WRITE_LIMIT_S)
-        except AuditWriteError:
-            # The sink reported its own failure; the entities changed anyway, so the report stands.
-            return
-        except Exception as error:
-            # Cut off, or an error the port does not declare: the sink has reported nothing, so
-            # it is reported here. Letting it rise would lose the report of what DID change.
-            error_type = _short_code(type(error).__name__)
-            self._telemetry.event(
-                LogEvent.AUDIT_WRITE_FAILED, kind=AuditKind.EXECUTION, error_type=error_type
-            )
-            self._telemetry.count(MetricName.AUDIT_WRITE_FAILURES)
+        await record_within(self._audit, record, self._clock, self._telemetry)
 
     def _log_finished(self, action: ApprovedAction, report: ExecutionReport, took_s: float) -> None:
         self._telemetry.event(

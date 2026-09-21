@@ -1,13 +1,7 @@
-"""Raw tool arguments into domain requests, validated by this server and nobody else.
+"""Raw tool arguments into domain requests, validated against each tool's published schema.
 
-The SDK's low-level server hands a handler whatever JSON the client sent. Each parser enforces the
-tool's published schema (`haso_mcp.schemas`, docs/CONTRACTS.md section 3): required fields, exact
-JSON types, ranges, closed objects. Then it builds the frozen domain request, whose own invariants
-apply on top. The caller's identity and area never come from arguments: they come from its key.
-
-Every refusal is an `InvalidValueError`, which the servers answer `refused / invalid_arguments`.
-Its text is made of THIS project's words only: the path of a field and the rule it broke. It never
-repeats a value or an unknown key: the client wrote both, and the text may travel back or be logged.
+Every refusal is an `InvalidValueError` whose text names a field's path and the rule it broke,
+never a value or an unknown key: the client wrote both.
 """
 
 from __future__ import annotations
@@ -69,8 +63,8 @@ _TARGET_KEYS = ("entity_ids", "area", "domain", "name")
 class _Fields:
     """One JSON object of arguments, read field by field against its schema.
 
-    Construction refuses anything that is not an object, and any key the schema does not list.
-    Each reader refuses a missing required field, a wrong JSON type and a value out of range.
+    Construction refuses a non-object and any key not in `allowed`; every reader raises
+    `InvalidValueError`.
     """
 
     def __init__(self, raw: object, path: str, *allowed: str) -> None:
@@ -99,7 +93,7 @@ class _Fields:
         return self.text(key, most=most) if self.has(key) else None
 
     def sentence(self, key: str) -> str:
-        """Read what a person said: 1 to 500 characters, not blank. One rule for every tool."""
+        """Read what a person said: 1 to `MAX_UTTERANCE_LENGTH` characters, not blank."""
         value = self.text(key, least=1, most=MAX_UTTERANCE_LENGTH)
         if not value.strip():
             raise self._broken(key, "must not be blank")
@@ -129,7 +123,7 @@ class _Fields:
         raise self._broken(key, f"must be one of: {', '.join(kind)}")
 
     def amount_or_word(self, key: str) -> float | str | None:
-        """Read an optional string or FINITE number: NaN compares false with every clamp bound."""
+        """Read an optional string or finite number: NaN compares false with every clamp bound."""
         if not self.has(key):
             return None
         value = self._raw[key]
@@ -175,8 +169,7 @@ def _span(least: int, most: int | None) -> str:
 
 
 def _entity_id(value: object, path: str) -> EntityId:
-    # The domain's own refusal quotes the text it was given, so it is dropped, not re-raised:
-    # the error below is raised outside the handler and carries no trace of the value.
+    # The domain's own refusal quotes the text it was given, so it is dropped, not re-raised.
     if isinstance(value, str):
         with contextlib.suppress(InvalidValueError):
             return parse_entity_id(value)
@@ -271,11 +264,7 @@ def parse_node_hello(arguments: Mapping[str, object]) -> NodeManifest:
 
 
 def parse_outbox_ack(arguments: Mapping[str, object]) -> OutboxAck:
-    """Parse the arguments of `outbox_ack`.
-
-    `answer` is checked, then DROPPED here at the edge: a person said it, v0.1 has no use for
-    it, and what is never passed on cannot reach a log or the audit trail.
-    """
+    """Parse the arguments of `outbox_ack`; `answer` is checked, then dropped, so never logged."""
     fields = _Fields(arguments, _ROOT, "id", "result", "answer")
     fields.optional_text("answer", most=MAX_ACK_ANSWER_LENGTH)
     result = fields.choice("result", AckResult)

@@ -302,7 +302,7 @@ def test_a_bad_file_is_refused_naming_the_path_and_the_client_and_never_a_hash(c
         assert secret not in said
 
 
-@pytest.mark.parametrize("platform", ["mqtt", "template", "group"])
+@pytest.mark.parametrize("platform", ["mqtt", "tasmota", "template", "group", "threshold"])
 def test_a_witness_that_software_can_drive_is_refused(platform: str) -> None:
     said = refusal_of(
         clients(voice("kitchen-node", FIRST_HASH, witness=BUTTON | {"platform": platform}))

@@ -155,7 +155,9 @@ async def test_a_uri_no_resource_has_costs_a_token_and_is_audited_like_any_call(
     (concluded,) = mounts.guard.concluded
     assert charged is True and admitted.tool is EntryPoint.RESOURCE_CONTEXT
     assert concluded.envelope == ToolEnvelope.because(ReasonCode.OUT_OF_SCOPE)
-    assert mounts.guard.started == [90.0], "timed from the moment the read came in"
+    assert [c.started for c in mounts.guard.concluded] == [90.0], (
+        "timed from the moment the read came in"
+    )
     assert mounts.script.asked == []
     assert "zzMARKERzz" not in repr(mounts.telemetry)
 
