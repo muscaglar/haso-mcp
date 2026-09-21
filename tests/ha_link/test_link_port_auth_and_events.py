@@ -20,7 +20,6 @@ from haso_house.domain import (
 )
 from haso_house.ha import LinkSettings, WebsocketsTransport, WsHaLink, WsTransport
 from haso_house.ha import link as link_module
-from haso_house.ha.testing import ScriptedTransport
 from haso_house.ports import HaLink, LogEvent, LogLevel
 from tests.ha_link.harness import (
     ELM_TOKEN,
@@ -30,6 +29,7 @@ from tests.ha_link.harness import (
     settings,
     state_changed_data,
 )
+from tests.ha_link.scripted_transport import ScriptedTransport
 
 
 def test_the_websocket_link_is_a_ha_link(harness: Harness) -> None:

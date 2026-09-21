@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import re
+from pathlib import Path
+
 import pytest
 
 from haso_house.domain import (
@@ -28,10 +31,27 @@ def test_the_statuses_are_exactly_the_six_of_the_contract() -> None:
     }  # fmt: skip
 
 
-def test_every_reason_belongs_to_exactly_one_status_and_has_wording() -> None:
-    assert set(REASON_STATUS) == set(ReasonCode)
+def test_every_reason_has_wording_and_none_belongs_to_ok() -> None:
     assert set(DEFAULT_SAY) == set(ReasonCode)
     assert EnvelopeStatus.OK not in REASON_STATUS.values()
+
+
+def test_the_documented_reason_codes_and_their_statuses_are_exactly_the_ones_in_the_code() -> None:
+    """A code is never renamed or moved: the table of docs/CONTRACTS.md pins the wire strings."""
+    contracts = Path(__file__).resolve().parents[2] / "docs" / "CONTRACTS.md"
+    text = contracts.read_text(encoding="utf-8")
+    table = text.split("\n### Reason codes\n", 1)[1].split("\n**", 1)[0]
+    documented: dict[str, str] = {}
+    for line in table.splitlines():
+        cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+        status = re.match(r"`([^`]+)`", cells[0])  # "`refused` (not allowed)" -> refused
+        if status is None or len(cells) != 2:
+            continue
+        for code in re.findall(r"`([^`]+)`", cells[1]):
+            assert code not in documented, f"{code} is documented twice"
+            documented[code] = status.group(1)
+
+    assert documented == {code.value: REASON_STATUS[code].value for code in ReasonCode}
 
 
 @pytest.mark.parametrize(

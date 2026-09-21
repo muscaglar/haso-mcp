@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import contextvars
 from dataclasses import dataclass, field
 from datetime import timedelta
 
@@ -84,8 +85,7 @@ class ChallengeBook:
     cancels (at most one per client), so that a late retry is told "expired", not "unknown".
 
     Raises:
-        InvalidValueError: `ttl_s` is not positive or exceeds `MAX_CHALLENGE_TTL_S`, or
-            `max_rounds` is not within 1..`MAX_CHALLENGE_ROUNDS`.
+        InvalidValueError: `ttl_s` is not positive or exceeds `MAX_CHALLENGE_TTL_S`.
     """
 
     def __init__(
@@ -95,15 +95,13 @@ class ChallengeBook:
         telemetry: Telemetry,
         *,
         ttl_s: float = DEFAULT_CHALLENGE_TTL_S,
-        max_rounds: int = MAX_CHALLENGE_ROUNDS,
     ) -> None:
-        if not (0 < ttl_s <= MAX_CHALLENGE_TTL_S and 1 <= max_rounds <= MAX_CHALLENGE_ROUNDS):
-            raise InvalidValueError(f"out of range: ttl_s={ttl_s}, max_rounds={max_rounds}")
+        if not 0 < ttl_s <= MAX_CHALLENGE_TTL_S:
+            raise InvalidValueError(f"out of range: ttl_s={ttl_s}")
         self._clock = clock
         self._ids = ids
         self._telemetry = telemetry
         self._ttl_s = ttl_s
-        self._max_rounds = max_rounds
         self._pending: dict[ChallengeId, _Pending] = {}
 
     def issue(self, binding: ChallengeBinding, prompt: str) -> Challenge:
@@ -139,7 +137,7 @@ class ChallengeBook:
             error = ChallengeMismatchError("the retry does not fit the challenge")
             raise self._refusal(error, entry.kind)
         entry.rounds += 1
-        if entry.rounds > self._max_rounds:
+        if entry.rounds > MAX_CHALLENGE_ROUNDS:
             self._drop(entry)
             error = ChallengeRoundsExceededError("too many retries")
             raise self._refusal(error, entry.kind)
@@ -263,7 +261,12 @@ class ChallengeBook:
         for entry in self._pending.values():
             if self._expired(entry) and not entry.expiry_logged:
                 entry.expiry_logged = True
-                self._step(ChallengeEvent.EXPIRED, entry.kind, rounds=entry.rounds)
+                # Whoever calls next finds it: the line must not borrow that caller's identifiers.
+                contextvars.Context().run(self._log_expiry, entry)
+
+    def _log_expiry(self, entry: _Pending) -> None:
+        with self._telemetry.bound(challenge_id=entry.challenge.challenge_id):
+            self._step(ChallengeEvent.EXPIRED, entry.kind, rounds=entry.rounds)
 
     def _drop(self, entry: _Pending, step: ChallengeEvent | None = None) -> None:
         """Take `entry` out of the book, waking its long-poll; log `step` unless it had expired."""

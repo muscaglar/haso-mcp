@@ -160,6 +160,35 @@ async def test_red_team_no_miss_tells_a_name_that_exists_from_one_that_does_not(
     assert [done.envelope for done in rig.guard.concluded] == [final(not_yours)] * 2
 
 
+async def test_red_team_a_failing_trail_does_not_turn_a_sentence_into_a_map_of_the_house() -> None:
+    # A sentence that plans nothing writes no DECISION record, so it cannot fail closed on one.
+    # Were "not yours" still answered audit_unavailable with the disk full, that answer (spoken,
+    # even) would say which names exist for as long as the fault lasts.
+    rig = Rig()
+    rig.planner.outcomes += [_plan(rig, Elm.server_rack), FastPathMiss(ReasonCode.NOT_RECOGNISED)]
+    rig.refuses(ReasonCode.OUT_OF_SCOPE)
+    rig.audit.failing = True
+
+    not_yours = await rig.fast_path.handle_utterance(HEARD, utterance(), FIRST)
+    not_there = await rig.fast_path.handle_utterance(HEARD, utterance(), FIRST)
+
+    assert _wire(not_yours) == _wire(not_there)
+    assert final(not_yours) == ToolEnvelope.silent(ReasonCode.NOT_RECOGNISED)
+    assert rig.runner.executed == []
+
+
+async def test_a_sentence_that_would_run_still_fails_closed_on_a_failing_trail() -> None:
+    rig = Rig()
+    rig.planner.outcomes.append(_plan(rig))
+    rig.approves(Elm.kitchen_ceiling, tool=EntryPoint.HANDLE_UTTERANCE)
+    rig.audit.failing = True
+
+    envelope = final(await rig.fast_path.handle_utterance(HEARD, utterance(), FIRST))
+
+    assert envelope.reason is ReasonCode.AUDIT_UNAVAILABLE
+    assert rig.runner.executed == []
+
+
 async def test_the_decision_record_still_says_out_of_scope_for_a_sentence() -> None:
     rig = Rig()
     rig.planner.outcomes.append(_plan(rig, Elm.server_rack))

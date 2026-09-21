@@ -55,6 +55,11 @@ CAMERA = EntityId("camera.driveway")
 PERSON = EntityId("person.resident")
 TRACKER = EntityId("device_tracker.resident_phone")
 ZONE = EntityId("zone.home")
+ALARM = EntityId("alarm_control_panel.house")
+PHONE = EntityId("sensor.phone_geocoded_location")
+"""A Companion app sensor: a person's trail under the `sensor` domain."""
+WHEREABOUTS = [PERSON, TRACKER, ZONE, ALARM, PHONE]
+"""Every entity of the house whose states say where somebody is, or was."""
 PORCH = EntityId("light.hallway_porch")
 
 HEX_TOKEN = "0123456789abcdef" * 4
@@ -146,6 +151,11 @@ class Bench:
     def ctx(self, tool: EntryPoint) -> CallContext:
         """A call by the laptop, the operator of Elm Cottage."""
         return call_context(operator_client("laptop"), tool)
+
+    def add_phone(self) -> None:
+        """Pair a phone: the Companion app reports its street address as a `sensor`."""
+        self.house.add_entity(make_entity(PHONE, platform="mobile_app"), "1 Elm Lane")
+        self.resync()
 
     def resync(self) -> None:
         """Let the mirror catch up with the house, as a state change would make it."""

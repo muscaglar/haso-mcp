@@ -1,15 +1,19 @@
 """Storage ports: the audit trail, the outbox store and its cue, the key source, the queue.
 
 Each has a durable implementation in the core (`haso_house.audit`, `haso_house.outbox`,
-`haso_house.keys`) and an in-memory double in `haso_house.testing`.
+`haso_house.keys`) and an in-memory double in `haso_house.testing`. The ONE way a caller writes to
+the audit trail without hanging on it (`record_within`, `record_all_within`) lives beside its port.
 """
 
 from __future__ import annotations
 
+from collections.abc import Hashable, Sequence
+from dataclasses import dataclass, replace
 from typing import Protocol
 
 from haso_house.domain import (
     AnnouncementDraft,
+    AuditKind,
     AuditRecord,
     ClientId,
     ClientsDocument,
@@ -18,6 +22,9 @@ from haso_house.domain import (
     OutboxItem,
     OutboxItemId,
 )
+from haso_house.ports.clock import Clock, wait_at_most
+from haso_house.ports.telemetry import LogEvent, Telemetry
+from haso_house.ports.telemetry_metrics import MetricName
 
 # ------------------------------------------------------------------------------------------------
 # Storage ports: the audit trail, the outbox's durable store, and where client keys come from.
@@ -60,6 +67,173 @@ class AuditSink(Protocol):
             AuditReadError: The trail exists but could not be read.
         """
         ...
+
+
+# ------------------------------------------------------------------------------------------------
+# Writing to the audit trail without hanging on it: one bounded wait, one report of a lost record.
+# ------------------------------------------------------------------------------------------------
+
+AUDIT_WRITE_LIMIT_S = 2.0
+"""How long a caller waits for the audit sink, for all it writes, before it answers anyway."""
+
+
+async def record_within(
+    sink: AuditSink,
+    record: AuditRecord,
+    clock: Clock,
+    telemetry: Telemetry,
+    limit_s: float = AUDIT_WRITE_LIMIT_S,
+) -> bool:
+    """Write one record within `limit_s`; False: it is NOT on the trail. Only cancellation rises.
+
+    A sink that raises `AuditWriteError` has logged and counted the failure itself, so nothing is
+    reported again. A wait that ran out (the record may still land: a worker thread cannot be
+    cancelled) and an error the port does not declare are reported here, once, as
+    `audit.write.failed` with the error's class name: a message could quote the record.
+    """
+    try:
+        return await wait_at_most(clock, _written(sink, record, telemetry), limit_s)
+    except TimeoutError:
+        _report_lost(telemetry, record.kind, TimeoutError.__name__)
+        return False
+
+
+@dataclass(frozen=True, slots=True)
+class Outgoing[KeyT: Hashable]:
+    """A record on its way to the audit trail.
+
+    Attributes:
+        record: What to write.
+        key: The tally `record.count` was taken from, and goes back to when the write does not
+            complete. None for a record that stands for itself only.
+    """
+
+    record: AuditRecord
+    key: KeyT | None = None
+
+
+@dataclass(slots=True)
+class _Tally:
+    """The identical records of one key since one of them was last attempted.
+
+    Attributes:
+        opened: `Clock.monotonic()` of that attempt; the window runs from here.
+        pending: The latest record that is not on the trail yet, or None.
+        suppressed: How many records `pending` stands for.
+    """
+
+    opened: float
+    pending: AuditRecord | None = None
+    suppressed: int = 0
+
+
+class AuditCoalescer[KeyT: Hashable]:
+    """Turns a burst of identical records into one audit record a window, carrying `count`.
+
+    The first record of a key is handed over at once, so the trail shows when the burst began.
+    Later ones inside the window are only tallied; the tally is handed over, with its count, by
+    the first such record after the window or by `due`, whichever comes first, and describes the
+    latest of them. A count leaves its tally for good only when its record reached the trail
+    (`put_back` otherwise), and a failed attempt still opens a new window, so a sink in trouble
+    sees one attempt a window per key. Bounded by the caller's keys; a window that closes empty is
+    forgotten.
+    """
+
+    def __init__(self, window_s: float) -> None:
+        self._window_s = window_s
+        self._tallies: dict[KeyT, _Tally] = {}
+
+    def offer(self, key: KeyT, record: AuditRecord, now: float) -> Outgoing[KeyT] | None:
+        """Return the record to write for this one, or None when it was only tallied."""
+        tally = self._tallies.get(key)
+        if tally is None or now - tally.opened >= self._window_s:
+            carried = 0 if tally is None else tally.suppressed
+            self._tallies[key] = _Tally(opened=now)
+            return Outgoing(replace(record, count=carried + 1), key)
+        tally.pending = record
+        tally.suppressed += 1
+        return None
+
+    def due(self, now: float, *, even_open: bool = False) -> list[Outgoing[KeyT]]:
+        """Hand over the tallies of closed windows (`even_open`: of all); forget the empty ones."""
+        outgoing: list[Outgoing[KeyT]] = []
+        for key, tally in list(self._tallies.items()):
+            if now - tally.opened < self._window_s and not even_open:
+                continue
+            del self._tallies[key]
+            if tally.pending is not None:
+                self._tallies[key] = _Tally(opened=now)
+                outgoing.append(Outgoing(replace(tally.pending, count=tally.suppressed), key))
+        return outgoing
+
+    def put_back(self, lost: Outgoing[KeyT], now: float) -> None:
+        """Take back a record that did not reach the trail: its count waits for the next one."""
+        if lost.key is None:
+            return
+        tally = self._tallies.setdefault(lost.key, _Tally(opened=now))
+        if tally.pending is None:  # otherwise a later record is waiting, and describes them all
+            tally.pending = lost.record
+        tally.suppressed += lost.record.count or 1
+
+
+async def record_all_within[KeyT: Hashable](
+    sink: AuditSink,
+    outgoing: Sequence[Outgoing[KeyT]],
+    coalescer: AuditCoalescer[KeyT],
+    clock: Clock,
+    telemetry: Telemetry,
+    limit_s: float = AUDIT_WRITE_LIMIT_S,
+) -> None:
+    """Write the records in turn within ONE bounded wait, however many. Only cancellation rises.
+
+    A count that does not reach the trail goes back to `coalescer`, however the writing ends: a
+    failure, the wait running out or the caller hanging up. A write that was cut short may still
+    reach a durable sink later; its count is then on record twice. The trail errs towards
+    counting twice, never towards losing a count. Lost records are reported as `record_within`
+    reports them; a wait that ran out is reported once, under the kind of the first record.
+    """
+    if not outgoing:
+        return
+    try:
+        await wait_at_most(clock, _write_all(sink, outgoing, coalescer, clock, telemetry), limit_s)
+    except TimeoutError:
+        _report_lost(telemetry, outgoing[0].record.kind, TimeoutError.__name__)
+
+
+async def _write_all[KeyT: Hashable](
+    sink: AuditSink,
+    outgoing: Sequence[Outgoing[KeyT]],
+    coalescer: AuditCoalescer[KeyT],
+    clock: Clock,
+    telemetry: Telemetry,
+) -> None:
+    lost = list(outgoing)
+    try:
+        for item in outgoing:
+            if await _written(sink, item.record, telemetry):
+                lost.remove(item)
+    finally:
+        now = clock.monotonic()  # read afresh: the window of a lost count opens when it was lost
+        for item in lost:
+            coalescer.put_back(item, now)
+
+
+async def _written(sink: AuditSink, record: AuditRecord, telemetry: Telemetry) -> bool:
+    """Write one record, unbounded, and say whether it reached the trail."""
+    try:
+        await sink.record(record)
+    except AuditWriteError:
+        return False  # the sink has logged and counted its own failure
+    except Exception as error:
+        # The work the record describes is done, so no fault of a sink may replace its answer.
+        _report_lost(telemetry, record.kind, type(error).__name__)
+        return False
+    return True
+
+
+def _report_lost(telemetry: Telemetry, kind: AuditKind, error_type: str) -> None:
+    telemetry.event(LogEvent.AUDIT_WRITE_FAILED, kind=kind, error_type=error_type)
+    telemetry.count(MetricName.AUDIT_WRITE_FAILURES)
 
 
 class OutboxStoreError(HasoError):

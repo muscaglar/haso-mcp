@@ -9,6 +9,7 @@ import pytest
 from haso_house.domain import (
     TURN_META_KEY,
     ActRequest,
+    CallContext,
     ConfirmationRound,
     EntryPoint,
     FindRequest,
@@ -99,6 +100,12 @@ async def test_no_meta_field_can_set_the_callers_identity_or_area() -> None:
         "client": "lounge-node",
         "area": "lounge",
         "kind": "operator",
+        # What a voice-node sends with `identity: pass`. It personalises and must decide nothing.
+        "io.github.voice-node/speaker": {
+            "level": "verified",
+            "profile": "resident",
+            "score": 0.99,
+        },
     }
     meta = as_meta({**impostor, TURN_META_KEY: {**CLEAN_TURN, **impostor}})
     mounts = Mounts()
@@ -110,6 +117,14 @@ async def test_no_meta_field_can_set_the_callers_identity_or_area() -> None:
     assert ctx.client == kitchen_node()
     assert ctx.client.area == "kitchen"
     assert ctx.claims == TurnClaims.from_meta(CLEAN_TURN), "unknown claim fields are ignored"
+    honest = CallContext(
+        ctx.request_id,
+        kitchen_node(),
+        EntryPoint.ACT,
+        TurnClaims.from_meta(CLEAN_TURN),
+        ctx.received_at,
+    )
+    assert ctx == honest, "nothing in the context came from anything but the key and the claim"
 
 
 @pytest.mark.parametrize("field", ["client_id", "client", "area", "caller"])

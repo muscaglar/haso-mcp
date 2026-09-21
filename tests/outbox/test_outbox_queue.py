@@ -408,6 +408,20 @@ async def test_expiry_is_logged_once_with_a_count_and_brings_the_depth_back() ->
     assert (_depth(rig, KITCHEN), _depth(rig, LOUNGE)) == (1, 0)
 
 
+async def test_expiry_is_housekeeping_and_does_not_borrow_the_identifiers_of_whoever_found_it() -> (
+    None
+):
+    rig = build_rig()
+    await rig.outbox.enqueue(draft("for the lounge", target=LOUNGE, ttl_s=30), HOOKS)
+    await rig.clock.advance(30)
+
+    with rig.telemetry.bound(client_id=KITCHEN, request_id="req-kitchen-poll"):
+        await waiting(rig, KITCHEN)
+
+    (line,) = rig.telemetry.events_named(LogEvent.OUTBOX_EXPIRED)
+    assert dict(line.context) == {}, "the kitchen's poll found it; it was never the kitchen's"
+
+
 async def test_an_item_delivered_again_after_a_restart_counts_for_the_new_process() -> None:
     first = build_rig()
     await first.outbox.enqueue(draft("read, never acknowledged"), HOOKS)

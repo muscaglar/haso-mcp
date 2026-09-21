@@ -142,8 +142,13 @@ def test_a_witness_pin_is_a_binary_sensor_a_person_must_touch() -> None:
         voice_client(witness_pin=EntityRef("light", "hue", "elm-kitchen-ceiling"))
 
 
-@pytest.mark.parametrize("platform", sorted(REFUSED_WITNESS_PLATFORMS))
+# Written out: a name dropped from the constant must turn the test below red.
+_SOFTWARE_DRIVEN = ("mqtt", "tasmota", "template", "group", "threshold", "trend", "bayesian")
+_CLOCK_OR_POLLED = ("tod", "workday", "command_line", "rest", "ping")
+
+
+@pytest.mark.parametrize("platform", _SOFTWARE_DRIVEN + _CLOCK_OR_POLLED)
 def test_a_witness_pin_cannot_be_something_software_can_switch(platform: str) -> None:
-    assert "mqtt" in REFUSED_WITNESS_PLATFORMS
+    assert platform in REFUSED_WITNESS_PLATFORMS
     with pytest.raises(InvalidValueError):
         voice_client(witness_pin=EntityRef("binary_sensor", platform, "elm-kitchen-confirm"))

@@ -354,8 +354,7 @@ class PolicyEngine:
         digest = policy_hash(self.serial, client, case.entities, tier, calls)
         if owed is not None:
             ids = tuple(entity.entity_id for entity in case.entities)
-            prompt = DEFAULT_SAY[_ASKED[owed]]
-            return NeedsConfirmation(decision_id, owed, tier, ids, digest, prompt)
+            return NeedsConfirmation(decision_id, owed, tier, ids, digest, _prompt(case, owed))
         action = self._minter.mint(
             decision_id=decision_id,
             client_id=client.client_id,
@@ -445,6 +444,29 @@ def _owed(case: _Case, tier: Tier, soft: SoftConfirmPolicy) -> ConfirmationKind 
     unattended = soft.when_no_wake_word and not claims.wake_word
     over_media = soft.when_media_playing and claims.media_playing
     return ConfirmationKind.SOFT if unattended or over_media else None
+
+
+def _prompt(case: _Case, owed: ConfirmationKind) -> str:
+    """Say WHAT a button press will approve, so that a person can refuse the wrong request.
+
+    Every target has passed scope and NEVER here and a routine is one the owner declared, so an
+    action word, a count and a room tell the caller nothing it could not already read. No entity
+    id, name or script is spoken. A room is named only when every target is in it.
+    """
+    work = case.proposal.work
+    if owed is not ConfirmationKind.WITNESS:
+        return DEFAULT_SAY[_ASKED[owed]]
+    if isinstance(work, RoutineRun):
+        return f"Press the confirm button to run {work.routine.replace('_', ' ')}."
+    rooms = {entity.area_id for entity in case.entities}
+    names = [area.name for area in case.snapshot.areas.values() if area.area_id in rooms]
+    if len(names) > 1:
+        where = f" in {len(names)} rooms"
+    else:
+        where = f" in the {names[0]}" if names and len(rooms) == 1 else ""
+    count, action = len(case.entities), work.kind.value.replace("_", " ")
+    things = "thing" if count == 1 else "things"
+    return f"Press the confirm button to {action} {count} {things}{where}."
 
 
 def _is_enough(proof: ConfirmationProof, client: Client, tier: Tier, now: datetime) -> bool:

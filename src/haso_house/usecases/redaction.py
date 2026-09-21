@@ -8,7 +8,8 @@ webhook id). So everything that decides what LEAVES is in this one module, for o
 - Text that Home Assistant or a third party wrote has token-shaped content masked, and is cut to
   `MAX_TEXT_LENGTH` characters.
 - A result that still carries third-party text says so, so that its reader treats it as data.
-- The states of people, device trackers and zones, past and present, are not shown at all.
+- The states of people, device trackers, zones, alarm panels and the Companion app's entities,
+  past and present, are not shown at all.
 - Every row is built field by field by a `Redactor`, never by dumping a whole object.
 
 The masking rules are a net under the allow-list, not a proof: they catch the shapes secrets
@@ -29,7 +30,6 @@ from haso_house.domain import (
     AuditRecord,
     Client,
     Entity,
-    EntityId,
     EntityState,
     JsonObject,
     JsonValue,
@@ -37,7 +37,6 @@ from haso_house.domain import (
     PolicyExplanation,
     StateSample,
     SystemLogEntry,
-    entity_domain,
 )
 
 type Row = dict[str, JsonValue]
@@ -48,6 +47,14 @@ MAX_TEXT_LENGTH = 500
 
 MASK = "[redacted]"
 """What token-shaped content is replaced with."""
+
+OCCUPANCY_PLATFORMS = frozenset({"mobile_app"})
+"""Platforms whose entities are a person's trail under ANY domain: the Companion app's sensors
+hold a phone's street address, its Wi-Fi network and its last notification."""
+
+_OCCUPANCY_DOMAINS = OCCUPANCY_DOMAINS | {"alarm_control_panel"}
+"""An alarm panel's `armed_away` and `disarmed` are as direct a record of who was home as a
+zone's count. Inference from lights, motion sensors and locks remains, and is a stated risk."""
 
 _ELLIPSIS = "…"
 _OPAQUE = "A-Za-z0-9_-"
@@ -196,13 +203,16 @@ def _whole_words(head: str) -> str:
     return head[: max(0, *(head.rfind(space) for space in " \n\t"))]
 
 
-def is_served(entity_id: EntityId | None) -> bool:
+def is_served(entity: Entity | None) -> bool:
     """Whether an entity's states, past and present, may be shown at all.
 
-    Not those of people, device trackers and zones (`OCCUPANCY_DOMAINS`): a stolen or manipulated
-    operator key must not be a week of who was at home. A row about no entity is served.
+    Not those that record where somebody is (`OCCUPANCY_DOMAINS`, an alarm panel, anything the
+    Companion app reports): a stolen or manipulated operator key must not be a week of who was
+    at home. A row about no entity is served.
     """
-    return entity_id is None or entity_domain(entity_id) not in OCCUPANCY_DOMAINS
+    return entity is None or (
+        entity.domain not in _OCCUPANCY_DOMAINS and entity.ref.platform not in OCCUPANCY_PLATFORMS
+    )
 
 
 def client_row(client: Client) -> Row:

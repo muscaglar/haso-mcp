@@ -209,7 +209,8 @@ class _Call:
             )
             proof = None if closed is None else closed.proof
             decision = deps.policy.evaluate(asked, self.ref, snapshot, proof)
-            if not await self._record(_decision_record(base, proposal.work, decision)):
+            recorded = await self._record(_decision_record(base, proposal.work, decision))
+            if not recorded and not _hidden_on_the_fast_path(decision, ctx.tool, closed):
                 # FAIL CLOSED: attribution lives only in the trail, so without it nothing runs.
                 return ToolEnvelope.because(ReasonCode.AUDIT_UNAVAILABLE)
             if isinstance(decision, NeedsConfirmation) and closed is None:
@@ -358,6 +359,22 @@ def nothing_there(tool: EntryPoint) -> ToolEnvelope:
     if tool is EntryPoint.HANDLE_UTTERANCE:
         return ToolEnvelope.silent(ReasonCode.NOT_RECOGNISED)
     return ToolEnvelope.because(ReasonCode.NO_MATCH)
+
+
+def _hidden_on_the_fast_path(
+    decision: Decision, tool: EntryPoint, closed: ConfirmedChallenge | None
+) -> bool:
+    """Whether a lost DECISION record may be answered as if it had been written.
+
+    Only a first-round "not yours" on the fast path: nothing will run, and `audit_unavailable`
+    would tell it from the silent "not there", which a sentence that plans nothing never records.
+    """
+    return (
+        tool is EntryPoint.HANDLE_UTTERANCE
+        and closed is None
+        and isinstance(decision, Refused)
+        and decision.reason is ReasonCode.OUT_OF_SCOPE
+    )
 
 
 def _refusal(decision: Refused, tool: EntryPoint, *, confirmed: bool) -> ToolEnvelope:

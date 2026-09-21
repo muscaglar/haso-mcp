@@ -106,7 +106,7 @@ async def test_an_ordinary_light_goes_through_with_the_call_budget() -> None:
     await rig.voice.call_service(KITCHEN_ON)
 
     assert rig.sent == [KITCHEN_ON]
-    assert rig.link.timeouts == [5.0]
+    assert rig.link.timeouts == [4.5]
     assert rig.state(Elm.kitchen_ceiling) == "on"
     assert rig.telemetry.events == []
     assert rig.telemetry.metrics == []
@@ -208,7 +208,7 @@ async def test_a_declared_routines_script_and_an_audited_scene_go_through() -> N
     await rig.voice.call_service(scene)
 
     assert rig.sent == [script, scene]
-    assert rig.link.timeouts == [5.0, 5.0]
+    assert rig.link.timeouts == [4.5, 4.5]
 
 
 @pytest.mark.parametrize(

@@ -24,7 +24,9 @@ from haso_house.domain import (
     AuditKind,
     AuditRecord,
     CallContext,
+    Client,
     ClientId,
+    EntryPoint,
     EnvelopeStatus,
     RateBucket,
     ReasonCode,
@@ -135,6 +137,21 @@ class _RefusalCoalescer:
         tally.suppressed += record.count or 1
 
 
+def door_refusal(client: Client, tool: EntryPoint) -> ReasonCode | None:
+    """The refusal `client` meets at the door of `tool`, before any rate limit; None lets it in.
+
+    Suspension first: a suspended client holds no scope, and must be told the true reason.
+    """
+    spec = ENTRY_POINTS[tool]
+    if client.suspended:
+        return ReasonCode.CLIENT_SUSPENDED
+    # The kind is checked on its own, although today no client can hold a scope of another
+    # kind: this check is the one that counts, and must not lean on how clients are parsed.
+    if not serves(spec.mount, client.kind) or not client.has_scope(spec.scope):
+        return ReasonCode.SCOPE_MISSING
+    return None
+
+
 class Admission:
     """The `CallGuard`: admission before a use case does any work, accounting once it has an answer.
 
@@ -164,14 +181,9 @@ class Admission:
         Checked in this order: suspension, then the client's kind and scope, then (only when
         `charge` is True) the rate bucket. A caller that is turned away never costs a token.
         """
-        spec = ENTRY_POINTS[ctx.tool]
-        client = ctx.client
-        if client.suspended:
-            return ToolEnvelope.because(ReasonCode.CLIENT_SUSPENDED)
-        # The kind is checked on its own, although today no client can hold a scope of another
-        # kind: this check is the one that counts, and must not lean on how clients are parsed.
-        if not serves(spec.mount, client.kind) or not client.has_scope(spec.scope):
-            return ToolEnvelope.because(ReasonCode.SCOPE_MISSING)
+        refusal = door_refusal(ctx.client, ctx.tool)
+        if refusal is not None:
+            return ToolEnvelope.because(refusal)
         return self.charge(ctx) if charge else None
 
     def charge(self, ctx: CallContext) -> ToolEnvelope | None:

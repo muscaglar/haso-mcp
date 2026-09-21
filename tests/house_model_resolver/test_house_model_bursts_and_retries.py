@@ -85,9 +85,10 @@ async def test_registry_changes_spread_over_seconds_still_cost_one_reload(
     assert len(telemetry.spans_named(SpanName.HOUSE_SYNC)) == 2, "no load was started and dropped"
 
 
-async def test_a_burst_that_does_not_end_is_loaded_anyway_so_that_it_cannot_starve_the_mirror(
+async def test_a_burst_that_does_not_end_is_waited_out_for_five_seconds_at_most(
     model: HouseModel, house: FakeHouse, link: FakeHaLink, clock: FakeClock, runner: MirrorRunner
 ) -> None:
+    """The fake link answers in no time, so no change can land inside these loads."""
     await runner.start(model)
 
     for _ in range(40):  # ten seconds of changes, four a second
@@ -96,6 +97,30 @@ async def test_a_burst_that_does_not_end_is_loaded_anyway_so_that_it_cannot_star
 
     assert link.asked == FULL_LOAD * 3, "the first load, then one every five seconds: not 41"
     assert model.is_synced
+
+
+async def test_the_cap_bounds_the_wait_not_the_outcome_a_change_inside_every_load_starves_it(
+    model: HouseModel,
+    house: FakeHouse,
+    link: FakeHaLink,
+    clock: FakeClock,
+    telemetry: RecordingTelemetry,
+    runner: MirrorRunner,
+) -> None:
+    """The price of failing closed: registries that change faster than a load takes."""
+    await runner.start(model)
+
+    for _ in range(3):
+        link.hold(FetchStates)
+        _touch_a_registry(house)
+        await clock.advance(REGISTRY_QUIET_S)  # quiet: a load starts, and waits for its states
+        _touch_a_registry(house)  # ...and the registries move again before they are back
+        link.release(FetchStates)
+        await clock.settle()
+        assert not model.is_synced
+
+    assert telemetry.total(MetricName.HOUSE_SYNCS, result=SyncResult.SUPERSEDED) == 3
+    assert telemetry.total(MetricName.HOUSE_SYNCS, result=SyncResult.OK) == 1, "the first load only"
 
 
 async def test_a_new_connection_in_the_middle_of_a_burst_waits_for_the_burst_too(

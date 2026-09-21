@@ -1,0 +1,76 @@
+# clients.yaml: who may call the server, and how far each key reaches.
+# Schema and rules: docs/CONTRACTS.md section 7. This example is Elm Cottage, the fictional house
+# of every test and document (hallway, kitchen, lounge, study, bedroom).
+#
+# The file holds key HASHES only. Every `sha256` below is a PLACEHOLDER (one repeated digit): it
+# is the hash of no known key, so this file authenticates nobody until you replace them.
+#   haso-mcp keygen     prints a new key ONCE, and the sha256 line to paste here
+#
+# Entities are named by {domain, platform, unique_id}, never by entity id, so a rename in
+# Home Assistant changes nothing. `haso-mcp lint` lists every reference that does not resolve to
+# exactly one entity of YOUR house; the operator tool `entity_get` shows an entity's platform and
+# unique id.
+#
+# The server re-reads this file every 5 seconds and on SIGHUP. Raise `serial` with every edit: it
+# is what the `keys.loaded` log line and the audit record of a reload show.
+serial: 3
+clients:
+  # A voice node in the kitchen.
+  - id: kitchen-node            # the principal: appears in every audit record
+    kind: voice                 # voice | operator | automation: which mount the key works on
+    scopes: [house:act, house:read, node:self]
+    area: kitchen               # the caller's room ALWAYS comes from here, never from an argument
+    keys:                       # at most two: two at once is how a key is rotated
+      - sha256: "1111111111111111111111111111111111111111111111111111111111111111"
+      - sha256: "2222222222222222222222222222222222222222222222222222222222222222"
+      # - sha256: "..."
+      #   not_after: "2027-01-01T00:00:00+00:00"   # ISO 8601 WITH a UTC offset; absent = never
+    key_alone:                  # reach with the key alone: keep it small, `haso-mcp reach` lists it
+      areas: [kitchen]
+      shared:
+        - {domain: light, platform: hue, unique_id: elm-hallway-ceiling}
+    witness_scope:              # reach once the pinned witness confirms
+      areas: [hallway, lounge]
+      labels: [haso_witness]
+    # The ONE entity whose off-to-on edge confirms for this client: a physical button near the
+    # node, on a locally integrated platform. Always a binary_sensor, never shared, and platforms
+    # whose state software can set are refused: docs/CONTRACTS.md section 7.
+    witness: {domain: binary_sensor, platform: esphome, unique_id: elm-kitchen-confirm}
+    # Optional: any entity of a device that stands in the room. It gives sentences that name no
+    # area ("turn on the lights") their area on the fast path.
+    anchor: {domain: media_player, platform: demo, unique_id: elm-kitchen-speaker}
+
+  # A second node with no witness: it can never do more than its key alone allows.
+  - id: lounge-node
+    kind: voice
+    scopes: [house:act, house:read, node:self]
+    area: lounge
+    keys:
+      - sha256: "3333333333333333333333333333333333333333333333333333333333333333"
+    key_alone:
+      areas: [lounge]
+
+  # A diagnostic client for /operator/mcp: read-only, no area, no reach.
+  - id: laptop
+    kind: operator
+    scopes: [operator:read]
+    keys:
+      - sha256: "4444444444444444444444444444444444444444444444444444444444444444"
+
+  # Home Assistant automations that announce through POST /hooks/announce.
+  - id: house-automations
+    kind: automation
+    scopes: [hooks:announce]
+    keys:
+      - sha256: "5555555555555555555555555555555555555555555555555555555555555555"
+
+  # `suspended: true` refuses everything while keeping the entry and its audit trail.
+  - id: retired-node
+    kind: voice
+    scopes: [house:act, house:read, node:self]
+    area: study
+    keys:
+      - sha256: "6666666666666666666666666666666666666666666666666666666666666666"
+    key_alone:
+      areas: [study]
+    suspended: true

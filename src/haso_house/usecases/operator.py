@@ -16,7 +16,6 @@ from dataclasses import replace
 from datetime import timedelta
 
 from haso_house.domain import (
-    ENTRY_POINTS,
     MAX_RECORDER_ROWS,
     CallContext,
     Client,
@@ -40,7 +39,6 @@ from haso_house.domain import (
     TailRequest,
     ToolEnvelope,
     TurnClaims,
-    serves,
 )
 from haso_house.ports import (
     AuditReadError,
@@ -61,6 +59,7 @@ from haso_house.ports import (
     UtterancePlanner,
     wait_at_most,
 )
+from haso_house.usecases.admission import door_refusal
 from haso_house.usecases.redaction import (
     Redactor,
     Row,
@@ -134,7 +133,7 @@ class OperatorService:
         return await self._serve(ctx, EntryPoint.REGISTRY_LIST, lambda r: self._listing(request, r))
 
     async def entity_get(self, ctx: CallContext, entity_id: EntityId) -> ToolEnvelope:
-        """Describe one entity. A person, a device tracker or a zone is described WITHOUT state."""
+        """Describe one entity. One that records where somebody is, is described WITHOUT state."""
         return await self._serve(ctx, EntryPoint.ENTITY_GET, lambda r: self._entity(entity_id, r))
 
     async def history(self, ctx: CallContext, request: HistoryRequest) -> ToolEnvelope:
@@ -222,7 +221,7 @@ class OperatorService:
         detail: Row = {"entity": redactor.entity_row(entity)}
         state = snapshot.state(entity_id)
         # Where somebody is, is not an operator's business: the registry entry has to do.
-        if state is not None and is_served(entity_id):
+        if state is not None and is_served(entity):
             detail["state"] = redactor.state_row(state)
             if carries_third_party_text(state.attributes) or state_is_text(state.state):
                 detail["untrusted"] = True
@@ -235,14 +234,21 @@ class OperatorService:
         row: Callable[[ItemT], Row],
     ) -> _Served:
         """Read the recorder for `history` and `logbook`: at most a week, the newest 2000 rows."""
+        snapshot = self._house.snapshot()
+        asked = [snapshot.entity(entity_id) for entity_id in request.entity_ids]
+        if any(entity is None for entity in asked):
+            # FAIL CLOSED: what the mirror does not know (a removed phone's sensor) has no
+            # platform to judge it by, and the recorder still holds its past.
+            return ToolEnvelope.because(ReasonCode.NO_MATCH)
         # The request type refuses people and device trackers already. This check, and the one on
         # the rows that come back, are the ones that do not lean on it.
-        if not all(is_served(entity_id) for entity_id in request.entity_ids):
+        if not all(is_served(entity) for entity in asked):
             return ToolEnvelope.because(ReasonCode.INVALID_ARGUMENTS)
         end = self._clock.now()
         start = end - timedelta(hours=request.period_hours)
         found = await read(RecorderWindow(request.entity_ids, start, end, MAX_RECORDER_ROWS))
-        rows = await self._rows([item for item in found if is_served(item.entity_id)], row)
+        served = {None, *request.entity_ids}
+        rows = await self._rows([item for item in found if item.entity_id in served], row)
         # The recorder returns the NEWEST rows up to its cap, so a full reply may have lost some.
         # A state is as much somebody else's text as a logbook line is: both are marked.
         return {"rows": rows, "truncated": len(found) >= MAX_RECORDER_ROWS, "untrusted": True}
@@ -302,7 +308,9 @@ class ExplainService:
         if client is None:
             return ToolEnvelope.because(ReasonCode.UNKNOWN_CLIENT)
         tool = EntryPoint.HANDLE_UTTERANCE if request.action is None else EntryPoint.ACT
-        admission = _admission(client, tool)
+        # Without it, the explanation for a stolen and suspended node would read "approved".
+        # A rate limit is a matter of the moment and left out.
+        admission = door_refusal(client, tool)
         decision_id = DecisionId(self._ids.new_id())
         with self._telemetry.bound(decision_id=decision_id):
             try:
@@ -356,25 +364,21 @@ class ExplainService:
         return work, None
 
 
-def _admission(client: Client, tool: EntryPoint) -> ReasonCode | None:
-    """The refusal `client` would meet at the door of `tool`, before policy is ever asked.
-
-    Without it, the explanation for a stolen and suspended node would read "approved". Same
-    table and same order as the call guard; a rate limit is a matter of the moment and left out.
-    """
-    spec = ENTRY_POINTS[tool]
-    if client.suspended:
-        return ReasonCode.CLIENT_SUSPENDED
-    if not serves(spec.mount, client.kind) or not client.has_scope(spec.scope):
-        return ReasonCode.SCOPE_MISSING
-    return None
-
-
 def _areas_called(snapshot: HouseSnapshot, text: str) -> frozenset[str]:
-    """The ids of the areas a person could mean by `text`: an id, a name or an alias."""
-    wanted = text.strip().lower()
-    return frozenset(
+    """The areas that go by `text`, by the target resolver's rule: what `act` and `find` reach.
+
+    A name or an alias, with case and white space folded; an id only when nothing is CALLED
+    that, because Home Assistant keeps the id of a room that was renamed.
+    """
+    wanted = _folded(text)
+    areas = snapshot.areas.values()
+    called = frozenset(
         area.area_id
-        for area in snapshot.areas.values()
-        if wanted in {area.area_id.lower(), area.name.lower(), *(a.lower() for a in area.aliases)}
+        for area in areas
+        if wanted in {_folded(name) for name in (area.name, *area.aliases)}
     )
+    return called or frozenset(a.area_id for a in areas if wanted == _folded(a.area_id))
+
+
+def _folded(text: str) -> str:
+    return " ".join(text.casefold().split())

@@ -83,6 +83,7 @@ UNKNOWN = "unknown"
 
 _SPEC_METHODS = spec.SPEC_CLIENT_METHODS | spec.SPEC_CLIENT_NOTIFICATION_METHODS
 _SHORT_ID = re.compile(r"[A-Za-z0-9_.:-]{1,64}")
+_TRACE_KEYS = frozenset({"traceparent", "tracestate", "baggage"})
 _Ctx = ServerRequestContext[Any, Any]
 
 WITHHELD_KEY = "static-key-withheld"
@@ -251,6 +252,9 @@ def safe_request(ctx: _Ctx) -> _Ctx:
     Arguments of a `tools/call` that are not an object become an object no schema accepts
     (every schema is closed), so the call is charged, audited and answered `invalid_arguments`
     by OUR parser, instead of being turned away for free by the SDK's.
+
+    The SDK also parents its span on `_meta.traceparent` and carries `tracestate` onto every
+    span of the call, so the W3C trace keys are dropped: a trace id is the server's to choose.
     """
     method = ctx.method if ctx.method in _SPEC_METHODS else UNKNOWN
     params = dict(ctx.params or {})
@@ -263,6 +267,9 @@ def safe_request(ctx: _Ctx) -> _Ctx:
     request_id = ctx.request_id
     if isinstance(request_id, str) and not _SHORT_ID.fullmatch(request_id):
         request_id = None
+    meta = ctx.meta
+    if meta:
+        meta = {key: value for key, value in meta.items() if key not in _TRACE_KEYS}
     return dataclasses.replace(
-        ctx, method=method, params=params or ctx.params, request_id=request_id
+        ctx, method=method, params=params or ctx.params, request_id=request_id, meta=meta
     )

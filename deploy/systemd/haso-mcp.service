@@ -1,0 +1,65 @@
+# haso-mcp in `standalone` mode, as a systemd service. Install steps: docs/RUNBOOK.md section 1.
+# Needs systemd 247 or newer (LoadCredential= and the %d specifier).
+#
+# What this unit is for:
+#   - the server runs as its OWN Unix user, never as root and never as the voice node's user;
+#   - the Home Assistant token reaches it as a systemd CREDENTIAL, not through the environment
+#     and not as a file the service user owns;
+#   - it listens on loopback only;
+#   - `systemctl reload haso-mcp` sends SIGHUP, which re-reads clients.yaml at once: that is how
+#     a key is revoked without waiting for the 5-second poll.
+
+[Unit]
+Description=haso-mcp: a policy-enforcing MCP server in front of Home Assistant
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=exec
+User=haso-mcp
+Group=haso-mcp
+
+# The token file is root-owned, mode 0600. systemd reads it and gives the service a private,
+# read-only copy under %d (the credentials directory); the server reads that FILE.
+LoadCredential=ha_token:/etc/haso-mcp/ha_token
+Environment=HASO_MCP_HA_TOKEN_FILE=%d/ha_token
+
+Environment=HASO_MCP_MODE=standalone
+# v0.1 has no TLS, so it refuses at start-up any address that is not a literal loopback one.
+Environment=HASO_MCP_BIND_HOST=127.0.0.1
+# The other non-secret settings (docs/CONTRACTS.md section 10): deploy/systemd/haso-mcp.env.
+EnvironmentFile=/etc/haso-mcp/haso-mcp.env
+
+ExecStart=/opt/haso-mcp/bin/haso-mcp serve
+ExecReload=/bin/kill -HUP $MAINPID
+# `always`, not `on-failure`: a reload that arrives while the server is still starting meets no
+# SIGHUP handler yet and ends the process, and systemd counts a death by SIGHUP as a CLEAN exit.
+# `systemctl stop` still stops it.
+Restart=always
+RestartSec=5
+
+# /var/lib/haso-mcp holds the audit log and the outbox. Owner-only: audit lines hold entity ids
+# and what a person said. /etc/haso-mcp stays root-owned: the server can read its policy and
+# its key hashes, and can change neither.
+StateDirectory=haso-mcp
+StateDirectoryMode=0700
+UMask=0077
+
+# The server needs the network and its state directory, and nothing else of the machine.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+# AF_NETLINK: the resolver reads the interface list through it when it looks a host name up.
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+RestrictNamespaces=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

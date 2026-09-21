@@ -12,6 +12,7 @@ from haso_house.domain import (
     EntityId,
     EntryPoint,
     EnvelopeStatus,
+    HouseSnapshot,
     ListingKind,
     ListingRequest,
     ReasonCode,
@@ -33,6 +34,7 @@ from tests.usecases_operator.rig import (
     JWT,
     PERSON,
     TRACKER,
+    WHEREABOUTS,
     ZONE,
     bench,
     column,
@@ -144,13 +146,12 @@ async def test_a_state_is_masked_like_any_other_text() -> None:
     assert JWT not in wire_text(answer)
 
 
-@pytest.mark.parametrize(
-    "entity_id", [PERSON, TRACKER, ZONE], ids=["person", "device_tracker", "zone"]
-)
-async def test_a_person_a_device_tracker_or_a_zone_is_described_without_its_state(
+@pytest.mark.parametrize("entity_id", WHEREABOUTS)
+async def test_whatever_records_where_somebody_is_is_described_without_its_state(
     entity_id: EntityId,
 ) -> None:
     rig = bench()
+    rig.add_phone()
     assert rig.view.snapshot().state(entity_id) is not None
 
     answer = await rig.operator.entity_get(rig.ctx(GET), entity_id)
@@ -210,6 +211,34 @@ async def test_an_area_can_be_named_as_a_person_would_say_it() -> None:
     by_id = await rig.operator.registry_list(rig.ctx(LIST), _entities(area="lounge"))
 
     assert rows_of(by_alias) == rows_of(by_id) != []
+
+
+async def test_the_old_id_of_a_renamed_room_lists_only_the_room_now_called_that() -> None:
+    # Home Assistant keeps an area's id for good: the room with the id "study" is the guest room
+    # now, and a NEW room is called "Study". `act` and `find` reach the new one; so must this.
+    rig = bench()
+    snapshot = rig.view.snapshot()
+    renamed = [Area(AreaId("study"), "Guest Room"), Area(AreaId("study_2"), "Study")]
+    areas = {**snapshot.areas, **{area.area_id: area for area in renamed}}
+    rig.view.replace(
+        HouseSnapshot.build(
+            entities=[*snapshot.entities.values(), make_entity("light.desk", area="study_2")],
+            areas=areas.values(),
+            states=snapshot.states.values(),
+            synced_at=snapshot.synced_at,
+            connection_id=snapshot.connection_id,
+        )
+    )
+
+    study = await rig.operator.registry_list(rig.ctx(LIST), _entities(area="Study"))
+    rooms = await rig.operator.registry_list(
+        rig.ctx(LIST), ListingRequest(ListingKind.AREAS, area="study")
+    )
+    by_id = await rig.operator.registry_list(rig.ctx(LIST), _entities(area="STUDY_2"))
+
+    assert column(study, "entity_id") == ["light.desk"]
+    assert column(rooms, "area_id") == ["study_2"]
+    assert rows_of(by_id) == rows_of(study), "an id still works when nothing is CALLED that"
 
 
 async def test_a_name_somebody_pasted_a_token_into_is_masked_in_listings_and_descriptions() -> None:

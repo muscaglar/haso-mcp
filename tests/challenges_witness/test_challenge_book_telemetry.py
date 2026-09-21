@@ -103,6 +103,20 @@ def test_a_cancelled_challenge_is_logged_as_declined_and_an_unknown_id_is_not() 
     assert _counted(desk, ChallengeEvent.DECLINED) == 1
 
 
+async def test_an_expiry_is_logged_under_its_own_challenge_not_under_whoever_found_it() -> None:
+    desk = open_book(ttl_s=30)
+    expired = desk.book.issue(binding(WITNESS), PROMPT).challenge_id
+    await desk.clock.advance(31)
+
+    found_by = {"client_id": LOUNGE, "request_id": "req-lounge", "challenge_id": "challenge-9"}
+    with desk.telemetry.bound(**found_by):
+        desk.book.issue(binding(SOFT, LOUNGE), PROMPT)
+
+    (line,) = desk.telemetry.events_named(LogEvent.CHALLENGE_EXPIRED)
+    assert dict(line.context) == {"challenge_id": expired}
+    assert dict(line.fields) == {"kind": WITNESS, "rounds": 0}
+
+
 async def test_every_refusal_is_a_warning_with_its_reason_code() -> None:
     desk = open_book()
     book = desk.book

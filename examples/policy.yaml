@@ -1,0 +1,44 @@
+# policy.yaml: what the house allows, for every client. Schema and rules: docs/CONTRACTS.md
+# section 8. This example is Elm Cottage, the fictional house of every test and document.
+#
+# v0.1 reads this file at start-up: a change needs a restart. After every change, run
+#   haso-mcp lint       references that do not resolve; covers with no device class
+#   haso-mcp reach      everything each key can do with NO witness: review it line by line
+serial: 7                       # raise with every edit; part of every policy hash
+
+# ADDITIONS to the built-in NEVER list, which no file can shorten (locks, alarm panels, garage,
+# door and gate covers, covers with no device class, cameras, trackers, persons, sirens, valves,
+# buttons, automations, updates, anything labelled `critical_power`). Pin here what no built-in
+# rule can know, such as a door release that an integration exposes as a light.
+never:
+  - {id: elm.door_release, domain: light, platform: intercom, unique_id: elm-door-release}
+
+# Numeric bounds, in the unit of the action's value (percent for volume). A requested value is
+# brought inside min..max; `stated_max` applies when the SERVER finds the number in the words of
+# the turn. WITHOUT a clamp, set_volume and set_temperature need a witness.
+clamps:
+  - {id: elm.heating, action: set_temperature, min: 16, max: 21, stated_max: 23}
+  - {id: elm.volume, action: set_volume, min: 0, max: 40, stated_max: 60}
+
+# What `run_routine` offers, and the ONLY scripts that can ever run. A routine needs a witness
+# unless `key_alone: true`; a key-alone routine is reachable by EVERY voice client with
+# `house:act`, whatever its area, so read the script before you mark it.
+routines:
+  - id: goodnight
+    script: {domain: script, platform: script, unique_id: elm-goodnight}
+    say: "Good night."
+    key_alone: true
+  - id: welcome_home
+    script: {domain: script, platform: script, unique_id: elm-welcome-home}
+    say: "Welcome home."
+
+# Scenes the owner has read. Any other scene is out of scope, because a scene can set anything.
+audited_scenes:
+  - {domain: scene, platform: homeassistant, unique_id: elm-kitchen-cooking}
+  - {domain: scene, platform: homeassistant, unique_id: elm-lounge-movie}
+
+# When a KEY_ALONE action still asks the person for a spoken or pressed "yes".
+soft_confirm: {when_no_wake_word: true, when_media_playing: true}
+
+# Seconds a person has to confirm (at most 60).
+challenge_ttl_s: 45

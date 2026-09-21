@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 
 from haso_house.ha import PeerClosedError, TransportError, WsConnection
-from haso_house.ha.testing import ScriptedTransport
+from tests.ha_link.scripted_transport import ScriptedTransport
 
 AUTH = {"type": "auth", "access_token": "elm-token"}
 

@@ -250,19 +250,19 @@ async def test_a_sink_that_never_answers_holds_a_run_for_two_seconds_and_no_long
     assert desk.clock.sleepers == 0
 
 
-async def test_the_worst_run_is_over_in_seventeen_seconds(stalled: _StalledSink) -> None:
-    """Twelve dead entities and a dead disk: 15 s of calls, then 2 s for the record."""
+async def test_the_worst_run_is_over_in_twenty_seconds(stalled: _StalledSink) -> None:
+    """Twelve entities whose caller ignores its own limit, and a dead disk: 18 s, then 2 s."""
     desk = _Desk.over(stalled, every_call_takes=3600.0)
     running = asyncio.ensure_future(desk.executor.execute(witnessed(desk.minter, *TWELVE_LIGHTS)))
 
-    await desk.clock.advance(16.9)
+    await desk.clock.advance(19.9)
     still_running = not running.done()
     await desk.clock.advance(0.1)
 
     assert still_running
     report = report_of(running)
     assert report.failed_ids == TWELVE_LIGHTS
-    assert (report.finished_at - report.started_at).total_seconds() == 15.0
+    assert (report.finished_at - report.started_at).total_seconds() == 18.0
 
 
 async def test_a_sink_error_the_port_does_not_declare_leaves_the_report_unchanged() -> None:

@@ -84,6 +84,7 @@ class Conclusion:
 
     ctx: CallContext
     envelope: ToolEnvelope
+    started: float
     tainted: bool | None
     text: str | None
 
@@ -96,8 +97,8 @@ class RecordingCallGuard:
         charge_refusal: When set, `charge` answers with it instead of None.
         admitted: Every `admit`, with the `charge` flag it was given.
         charged: Every `charge`.
-        concluded: Every `conclude`, in order. A use case is correct only when each of its paths
-            ends here exactly once.
+        concluded: Every `conclude`, in order, with the `started` it was given. A use case is
+            correct only when each of its paths ends here exactly once.
     """
 
     def __init__(self) -> None:
@@ -127,8 +128,7 @@ class RecordingCallGuard:
         text: str | None = None,
     ) -> ToolEnvelope:
         """Remember the conclusion and return the envelope unchanged."""
-        del started
-        self.concluded.append(Conclusion(ctx, envelope, tainted, text))
+        self.concluded.append(Conclusion(ctx, envelope, started, tainted, text))
         return envelope
 
 

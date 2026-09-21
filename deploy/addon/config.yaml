@@ -1,0 +1,38 @@
+# haso-mcp as a Home Assistant app (add-on): `supervisor` mode.
+#
+# The manifest asks for ONE privilege, the Home Assistant Core API. The Supervisor then gives
+# the container SUPERVISOR_TOKEN, and the server talks to Core through the Supervisor's proxy;
+# neither the address nor the credential is configurable (docs/CONTRACTS.md section 10).
+# Everything else stays off on purpose: no Supervisor API, no host network, no devices, no
+# ingress, no published port. A test keeps this file to the keys below.
+#
+# v0.1 listens on loopback only and has no TLS. Inside a container that is the CONTAINER's own
+# loopback, so a client has to share this container's network namespace until the LAN listener
+# with TLS arrives (docs/ARCHITECTURE.md section 11). On one machine, `standalone` mode under
+# deploy/systemd/ is the mode that is ready today.
+#
+# The repository ships the manifest only: build an image that installs the package and runs
+# `haso-mcp serve`.
+name: haso-mcp
+version: "0.1.0"
+slug: haso_mcp
+description: A policy-enforcing Model Context Protocol server in front of Home Assistant
+arch: [aarch64, amd64]
+init: false
+startup: application
+boot: auto
+
+homeassistant_api: true
+
+# The add-on's OWN configuration folder, read-only, mounted at /config: put policy.yaml and
+# clients.yaml there. The server has no tool that edits either, and cannot write them here.
+map:
+  - type: addon_config
+    read_only: true
+
+# /data is every add-on's private, persistent folder: the audit log and the outbox live there.
+environment:
+  HASO_MCP_MODE: supervisor
+  HASO_MCP_POLICY_FILE: /config/policy.yaml
+  HASO_MCP_CLIENTS_FILE: /config/clients.yaml
+  HASO_MCP_DATA_DIR: /data

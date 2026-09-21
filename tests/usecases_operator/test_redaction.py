@@ -11,7 +11,7 @@ import time
 
 import pytest
 
-from haso_house.domain import ATTRIBUTE_ALLOW_LIST, THIRD_PARTY_ATTRIBUTES, EntityId
+from haso_house.domain import ATTRIBUTE_ALLOW_LIST, THIRD_PARTY_ATTRIBUTES, Entity
 from haso_house.testing import elm_clients, make_entity
 from haso_house.usecases.redaction import (
     MASK,
@@ -131,15 +131,25 @@ def test_masks_that_lengthen_a_text_cannot_push_it_past_the_cap() -> None:
 
 
 @pytest.mark.parametrize(
-    "entity_id", ["person.resident", "device_tracker.resident_phone", "zone.home"]
+    "entity",
+    [
+        make_entity("person.resident"),
+        make_entity("device_tracker.resident_phone"),
+        make_entity("zone.home"),
+        make_entity("alarm_control_panel.house"),
+        make_entity("sensor.phone_geocoded_location", platform="mobile_app"),
+    ],
+    ids=lambda entity: entity.entity_id,
 )
-def test_the_states_of_people_device_trackers_and_zones_are_not_served(entity_id: str) -> None:
-    assert not is_served(EntityId(entity_id))
+def test_the_states_of_whatever_records_where_somebody_is_are_not_served(entity: Entity) -> None:
+    assert not is_served(entity)
 
 
-@pytest.mark.parametrize("entity_id", ["light.kitchen_ceiling", "lock.front_door", None])
-def test_every_other_entity_and_a_row_about_no_entity_is_served(entity_id: str | None) -> None:
-    assert is_served(None if entity_id is None else EntityId(entity_id))
+@pytest.mark.parametrize(
+    "entity", [make_entity("sensor.kitchen_temperature"), make_entity("lock.front_door"), None]
+)
+def test_every_other_entity_and_a_row_about_no_entity_is_served(entity: Entity | None) -> None:
+    assert is_served(entity)
 
 
 def test_a_client_row_has_five_fields_and_nothing_about_keys() -> None:

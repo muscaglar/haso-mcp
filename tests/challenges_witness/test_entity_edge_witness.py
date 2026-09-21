@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import math
 from dataclasses import replace
 
 import pytest
@@ -14,7 +13,6 @@ from haso_house.domain import (
     Evidence,
     EvidenceKind,
     FetchState,
-    InvalidValueError,
     StateChanged,
 )
 from haso_house.ports import (
@@ -26,7 +24,6 @@ from haso_house.ports import (
     WitnessSource,
 )
 from haso_house.testing import KITCHEN_BUTTON, Elm, make_entity, voice_client
-from haso_house.witness import EntityEdgeWitness
 from tests.challenges_witness.rig import KITCHEN, Kitchen, finished, kitchen
 
 # ------------------------------------------------------------------------------------------------
@@ -44,6 +41,7 @@ def _assert_rejected_as(room: Kitchen, verdict: EvidenceVerdict) -> None:
     (line,) = room.telemetry.events_named(LogEvent.WITNESS_EVIDENCE_REJECTED)
     assert line.fields == {"evidence_kind": EvidenceKind.ENTITY_EDGE, "verdict": verdict}
     assert line.level is LogLevel.WARNING
+    assert dict(line.context) == {"client_id": KITCHEN}, "the pin's owner: whose button it was"
     assert room.telemetry.total(MetricName.WITNESS_EVIDENCE) == 1
     assert room.telemetry.total(MetricName.WITNESS_EVIDENCE, verdict=verdict) == 1
 
@@ -60,46 +58,6 @@ def test_it_fits_the_witness_source_port() -> None:
     source: WitnessSource = kitchen().witness
 
     assert source.kind is EvidenceKind.ENTITY_EDGE
-
-
-@pytest.mark.parametrize("settle_s", [9.999, 0.0, -1.0, math.inf, math.nan])
-def test_a_settle_time_below_the_contracts_ten_seconds_is_rejected_at_construction(
-    settle_s: float,
-) -> None:
-    room = kitchen()
-
-    with pytest.raises(InvalidValueError):
-        EntityEdgeWitness(room.feed, room.telemetry, settle_s=settle_s)
-
-
-async def test_a_witness_built_with_no_settle_time_of_its_own_asks_for_ten_seconds() -> None:
-    room = kitchen()
-    as_deployed = EntityEdgeWitness(room.feed, room.telemetry)
-    await room.let_the_button_settle()
-
-    too_soon = await _press_again_after(room, 9)
-    assert await as_deployed.examine(too_soon, room.clients, room.snapshot()) is None
-    _assert_rejected_as(room, EvidenceVerdict.NOT_SETTLED)
-
-    room.house.release(BUTTON)
-    await room.clock.advance(10)
-    settled = room.house.press(BUTTON)
-    assert await as_deployed.examine(settled, room.clients, room.snapshot()) is not None
-
-
-async def test_a_longer_settle_time_is_honoured() -> None:
-    room = kitchen()
-    patient = EntityEdgeWitness(room.feed, room.telemetry, settle_s=30.0)
-    await room.clock.advance(30)
-
-    too_soon = await _press_again_after(room, 29)
-    assert await patient.examine(too_soon, room.clients, room.snapshot()) is None
-    _assert_rejected_as(room, EvidenceVerdict.NOT_SETTLED)
-
-    room.house.release(BUTTON)
-    await room.clock.advance(30)
-    settled = room.house.press(BUTTON)
-    assert await patient.examine(settled, room.clients, room.snapshot()) is not None
 
 
 async def test_a_settled_local_press_of_the_pinned_button_is_evidence_for_its_client() -> None:

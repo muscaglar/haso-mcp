@@ -1,13 +1,17 @@
-"""The ledger double keeps the ports' promises; ChallengeBook's own tests hold the fine print."""
+"""The ledger's promises, held against the double AND the real ChallengeBook so they cannot drift.
+
+ChallengeBook's own tests hold the fine print (telemetry, the monotonic bound, clock tolerance).
+"""
 
 from __future__ import annotations
 
 import asyncio
 from dataclasses import replace
-from datetime import timedelta
+from typing import Protocol
 
 import pytest
 
+from haso_house.challenges import ChallengeBook
 from haso_house.domain import (
     MAX_CHALLENGE_ROUNDS,
     ArgsDigest,
@@ -37,6 +41,7 @@ from haso_house.testing import (
     Elm,
     FakeChallengeLedger,
     FakeClock,
+    RecordingTelemetry,
     ScriptedWitnessSource,
     SequentialIdSource,
     elm_clients,
@@ -45,7 +50,12 @@ from haso_house.testing import (
 )
 
 KITCHEN = ClientId("kitchen-node")
+LOUNGE = ClientId("lounge-node")
 DIGEST = ArgsDigest("digest-1")
+
+
+class _Ledger(ChallengeLedger, EvidenceInbox, Protocol):
+    """Both sides of a ledger: what a use case sees and what the witness watcher sees."""
 
 
 def _binding(kind: ConfirmationKind, client_id: ClientId = KITCHEN) -> ChallengeBinding:
@@ -54,9 +64,17 @@ def _binding(kind: ConfirmationKind, client_id: ClientId = KITCHEN) -> Challenge
     )
 
 
-def _ledger() -> tuple[FakeChallengeLedger, FakeClock]:
-    clock = FakeClock()
-    return FakeChallengeLedger(clock, SequentialIdSource("challenge")), clock
+@pytest.fixture
+def clock() -> FakeClock:
+    return FakeClock()
+
+
+@pytest.fixture(params=["double", "real"])
+def ledger(request: pytest.FixtureRequest, clock: FakeClock) -> _Ledger:
+    ids = SequentialIdSource("challenge")
+    if request.param == "double":
+        return FakeChallengeLedger(clock, ids)
+    return ChallengeBook(clock, ids, RecordingTelemetry())
 
 
 def _press(clock: FakeClock, client_id: ClientId = KITCHEN) -> Evidence:
@@ -70,16 +88,9 @@ def _press(clock: FakeClock, client_id: ClientId = KITCHEN) -> Evidence:
     )
 
 
-def test_it_fits_both_ports() -> None:
-    ledger, _ = _ledger()
-    for_use_cases: ChallengeLedger = ledger
-    for_the_watcher: EvidenceInbox = ledger
-
-    assert for_use_cases is for_the_watcher
-
-
-async def test_a_soft_challenge_is_closed_once_with_a_confirmation_the_ledger_stamps() -> None:
-    ledger, clock = _ledger()
+async def test_a_soft_challenge_is_closed_once_with_a_confirmation_the_ledger_stamps(
+    ledger: _Ledger, clock: FakeClock
+) -> None:
     challenge = ledger.issue(_binding(ConfirmationKind.SOFT), "Shall I go ahead?")
     await clock.advance(3)
 
@@ -93,8 +104,9 @@ async def test_a_soft_challenge_is_closed_once_with_a_confirmation_the_ledger_st
         ledger.consume(challenge.challenge_id)
 
 
-async def test_a_witness_challenge_closes_only_on_evidence_the_ledger_accepted() -> None:
-    ledger, clock = _ledger()
+async def test_a_witness_challenge_closes_only_on_evidence_the_ledger_accepted(
+    ledger: _Ledger, clock: FakeClock
+) -> None:
     challenge = ledger.issue(_binding(ConfirmationKind.WITNESS), "Press the button.")
 
     with pytest.raises(ChallengeMismatchError):
@@ -107,24 +119,40 @@ async def test_a_witness_challenge_closes_only_on_evidence_the_ledger_accepted()
     assert ledger.consume(challenge.challenge_id).proof is press
 
 
-async def test_a_press_before_the_request_or_for_somebody_else_proves_nothing() -> None:
-    ledger, clock = _ledger()
+async def test_a_press_outside_the_window_or_for_somebody_else_proves_nothing(
+    ledger: _Ledger, clock: FakeClock
+) -> None:
     early = _press(clock)
     await clock.advance(1)
-    ledger.issue(_binding(ConfirmationKind.WITNESS), "Press the button.")
-    soft, _ = _ledger()
-    soft.issue(_binding(ConfirmationKind.SOFT), "Shall I go ahead?")
+    challenge = ledger.issue(_binding(ConfirmationKind.WITNESS), "Press the button.")
+    ledger.issue(_binding(ConfirmationKind.SOFT, LOUNGE), "Shall I go ahead?")
     await clock.advance(1)
+    in_time = _press(clock)
 
     assert not ledger.offer(early), "observed before the mint"
-    assert not ledger.offer(_press(clock, ClientId("lounge-node"))), "another client's button"
-    assert not soft.offer(replace(_press(clock), observed_at=early.observed_at + timedelta(1)))
+    assert not ledger.offer(_press(clock, ClientId("study-node"))), "nobody's challenge"
+    assert not ledger.offer(_press(clock, LOUNGE)), "a soft challenge takes no evidence"
     await clock.advance(60)
     assert not ledger.offer(_press(clock)), "observed after the deadline"
+    assert not ledger.offer(in_time), "observed in time, handed in after the deadline"
+    assert await ledger.wait_for_evidence(challenge.challenge_id, 10.0) is False
 
 
-async def test_the_long_poll_runs_on_the_clock_and_never_past_the_deadline() -> None:
-    ledger, clock = _ledger()
+async def test_evidence_held_at_the_deadline_confirms_nothing(
+    ledger: _Ledger, clock: FakeClock
+) -> None:
+    challenge = ledger.issue(_binding(ConfirmationKind.WITNESS), "Press the button.")
+    await clock.advance(2)
+    assert ledger.offer(_press(clock))
+
+    await clock.advance((challenge.deadline - clock.now()).total_seconds())
+
+    assert await ledger.wait_for_evidence(challenge.challenge_id, 10.0) is False
+
+
+async def test_the_long_poll_runs_on_the_clock_and_never_past_the_deadline(
+    ledger: _Ledger, clock: FakeClock
+) -> None:
     challenge = ledger.issue(_binding(ConfirmationKind.WITNESS), "Press the button.")
     waiting = asyncio.ensure_future(ledger.wait_for_evidence(challenge.challenge_id, 10.0))
 
@@ -137,12 +165,10 @@ async def test_the_long_poll_runs_on_the_clock_and_never_past_the_deadline() -> 
     last = asyncio.ensure_future(ledger.wait_for_evidence(challenge.challenge_id, 10.0))
     await clock.advance(5)
     assert await last is False, "five seconds were left, so it waited five"
-    assert ledger.waits == [10.0, 10.0]
     assert await ledger.wait_for_evidence(ChallengeId("never-issued"), 10.0) is False
 
 
-async def test_the_deadline_is_the_only_authority() -> None:
-    ledger, clock = _ledger()
+async def test_the_deadline_is_the_only_authority(ledger: _Ledger, clock: FakeClock) -> None:
     challenge = ledger.issue(_binding(ConfirmationKind.SOFT), "Shall I go ahead?")
 
     await clock.advance(45)
@@ -153,13 +179,12 @@ async def test_the_deadline_is_the_only_authority() -> None:
         ledger.consume(challenge.challenge_id)
 
 
-def test_a_retry_must_fit_the_binding_and_the_rounds_are_capped() -> None:
-    ledger, _ = _ledger()
+def test_a_retry_must_fit_the_binding_and_the_rounds_are_capped(ledger: _Ledger) -> None:
     challenge = ledger.issue(_binding(ConfirmationKind.SOFT), "Shall I go ahead?")
     challenge_id = challenge.challenge_id
 
     for client, tool, digest in (
-        (ClientId("lounge-node"), EntryPoint.ACT, DIGEST),
+        (LOUNGE, EntryPoint.ACT, DIGEST),
         (KITCHEN, EntryPoint.RUN_ROUTINE, DIGEST),
         (KITCHEN, EntryPoint.ACT, ArgsDigest("other")),
     ):
@@ -169,20 +194,37 @@ def test_a_retry_must_fit_the_binding_and_the_rounds_are_capped() -> None:
         ledger.retry(challenge_id, KITCHEN, EntryPoint.ACT, DIGEST)
     with pytest.raises(ChallengeRoundsExceededError):
         ledger.retry(challenge_id, KITCHEN, EntryPoint.ACT, DIGEST)
-    assert challenge_id not in ledger.pending
+    with pytest.raises(ChallengeUnknownError):  # one retry too many closed it for good
+        ledger.retry(challenge_id, KITCHEN, EntryPoint.ACT, DIGEST)
 
 
-def test_a_new_request_supersedes_the_clients_pending_challenge_and_nobody_elses() -> None:
-    ledger, _ = _ledger()
+def test_a_new_request_supersedes_the_clients_pending_challenge_and_nobody_elses(
+    ledger: _Ledger,
+) -> None:
     first = ledger.issue(_binding(ConfirmationKind.SOFT), "First?")
-    other = ledger.issue(_binding(ConfirmationKind.SOFT, ClientId("lounge-node")), "Theirs?")
+    other = ledger.issue(_binding(ConfirmationKind.SOFT, LOUNGE), "Theirs?")
 
     second = ledger.issue(_binding(ConfirmationKind.WITNESS), "Second?")
 
-    assert set(ledger.pending) == {other.challenge_id, second.challenge_id}
+    with pytest.raises(ChallengeUnknownError):
+        ledger.retry(first.challenge_id, KITCHEN, EntryPoint.ACT, DIGEST)
+    assert ledger.retry(second.challenge_id, KITCHEN, EntryPoint.ACT, DIGEST) is second
     ledger.cancel(first.challenge_id)
     ledger.cancel(second.challenge_id)
-    assert set(ledger.pending) == {other.challenge_id}
+    with pytest.raises(ChallengeUnknownError):
+        ledger.retry(second.challenge_id, KITCHEN, EntryPoint.ACT, DIGEST)
+    assert ledger.retry(other.challenge_id, LOUNGE, EntryPoint.ACT, DIGEST) is other
+
+
+async def test_the_double_shows_what_is_pending_and_how_long_each_wait_was() -> None:
+    double = FakeChallengeLedger(FakeClock(), SequentialIdSource("challenge"))
+    challenge = double.issue(_binding(ConfirmationKind.SOFT), "Shall I go ahead?")
+
+    assert set(double.pending) == {challenge.challenge_id}
+    assert await double.wait_for_evidence(ChallengeId("never-issued"), 10.0) is False
+    double.cancel(challenge.challenge_id)
+
+    assert (double.pending, double.waits) == ({}, [10.0])
 
 
 async def test_the_scripted_witness_source_answers_in_order_then_with_nothing() -> None:

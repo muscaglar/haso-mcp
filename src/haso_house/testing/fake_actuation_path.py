@@ -326,14 +326,16 @@ class FakeChallengeLedger:
     async def wait_for_evidence(self, challenge_id: ChallengeId, timeout_s: float) -> bool:
         """Sleep on the clock until the time limit or the deadline, then say what is there.
 
-        Simpler than the real ledger: evidence offered DURING the wait is only seen at its end.
+        Simpler than the real ledger: evidence offered DURING the wait is only seen at its end,
+        also when that end is the deadline (so a test can reach a `consume` that finds it passed).
         """
         self.waits.append(timeout_s)
         challenge = self.pending.get(challenge_id)
-        if challenge is None or challenge_id in self._evidence:
-            return challenge is not None
-        left = (challenge.deadline - self._clock.now()).total_seconds()
-        await self._clock.sleep(min(timeout_s, max(0.0, left)))
+        if challenge is None or challenge.is_expired(self._clock.now()):
+            return False  # asked at the deadline, nothing counts: not even evidence it holds
+        if challenge_id not in self._evidence:
+            left = (challenge.deadline - self._clock.now()).total_seconds()
+            await self._clock.sleep(min(timeout_s, left))
         return challenge_id in self._evidence and challenge_id in self.pending
 
     def offer(self, evidence: Evidence) -> bool:
@@ -344,6 +346,7 @@ class FakeChallengeLedger:
                 binding.client_id == evidence.client_id
                 and binding.kind is ConfirmationKind.WITNESS
                 and challenge.minted_at < evidence.observed_at < challenge.deadline
+                and not challenge.is_expired(self._clock.now())  # handed in late proves nothing
             ):
                 self._evidence[challenge.challenge_id] = evidence
                 return True

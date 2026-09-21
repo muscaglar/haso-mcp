@@ -54,11 +54,18 @@ No member of `HouseService` targets it, so a client can never press its own witn
 server: the self-confirming pin (a light in the client's own room, say) is unrepresentable.
 """
 
-REFUSED_WITNESS_PLATFORMS = frozenset({"mqtt", "template", "group"})
+REFUSED_WITNESS_PLATFORMS = frozenset(
+    {"mqtt", "tasmota"}  # state arrives from the broker
+    | {"template", "group", "threshold", "trend", "bayesian"}  # follow other entities
+    | {"tod", "workday"}  # follow the clock
+    | {"command_line", "rest", "ping"}  # polled by software
+)
 """Platforms whose binary sensors prove nothing about a finger on a button.
 
 An MQTT entity's state can be published by anything with a broker login, including the node being
-confirmed; template and group sensors follow other entities, which may be ones a key can switch.
+confirmed; derived sensors follow other entities, which may be ones a key can switch. The list is
+a guard-rail against likely mistakes, not a proof: the owner must still pin a physically pressed
+button on a locally integrated platform.
 """
 
 

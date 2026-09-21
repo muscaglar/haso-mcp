@@ -3,18 +3,24 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 
 import pytest
 
 from haso_house.domain import (
+    AuditedTargets,
     AuditKind,
     CallService,
     CallStatus,
     EntityOutcome,
+    HaRequestKind,
     HouseService,
     InvalidValueError,
+    NeverRules,
     ServiceCall,
 )
+from haso_house.executor import Executor
+from haso_house.ha import VoiceHa
 from haso_house.ports import (
     HaRequestFailedError,
     HaRequestTimeoutError,
@@ -22,10 +28,22 @@ from haso_house.ports import (
     HouseNotSyncedError,
     HouseUnavailableError,
     LogEvent,
+    MetricName,
     NeverTierError,
+    RequestResult,
+    SpanName,
     UnauditedTargetError,
 )
-from haso_house.testing import Elm, FakeClock, approved_action
+from haso_house.testing import (
+    Elm,
+    FakeClock,
+    InMemoryAuditSink,
+    StaticHouseView,
+    approval_authority,
+    approved_action,
+    elm_policy,
+    elm_snapshot,
+)
 from tests.executor.rig import (
     ATTIC,
     KITCHEN_LIGHTS,
@@ -37,6 +55,7 @@ from tests.executor.rig import (
     report_of,
     witnessed,
 )
+from tests.ha_link.harness import Harness
 
 # ------------------------------------------------------------------------------------------------
 # What a service call can raise, and the outcome each becomes. None of it raises from execute().
@@ -85,6 +104,48 @@ async def test_the_executors_limit_holds_even_when_the_link_would_wait_longer() 
 
     assert report_of(running).outcomes == (_outcome(CallStatus.TIMED_OUT, "timeout"),)
     assert rig.link.service_calls == ()
+
+
+async def test_the_link_reports_a_dead_service_call_before_the_executors_backstop_falls_due() -> (
+    None
+):
+    """The real link under `VoiceHa` with the contract's 5 s, and an executor with its DEFAULT
+    limit. Were that 5 s too, its timer would fall due first, cancel the request, and the
+    timeout would vanish from the link's telemetry.
+    """
+    harness = Harness()
+    harness.transport.hold("call_service")
+    clock, telemetry = harness.clock, harness.telemetry
+    async with harness.running():
+        connection_id = harness.link.connection_id
+        assert connection_id is not None
+        view = StaticHouseView(replace(elm_snapshot(clock), connection_id=connection_id))
+        policy = elm_policy()
+        never, audited = NeverRules.with_additions(policy.never), AuditedTargets.of(policy)
+        voice = VoiceHa(
+            harness.link, view, never, audited, telemetry, clock=clock, call_timeout_s=5.0
+        )
+        seal, minter = approval_authority()
+        executor = Executor(voice, seal, InMemoryAuditSink(), clock, telemetry)
+        action = approved_action(minter, lights_on(Elm.kitchen_ceiling))
+        running = asyncio.ensure_future(executor.execute(action))
+
+        await clock.advance(5.1)
+
+        assert report_of(running).outcomes == (_outcome(CallStatus.TIMED_OUT, "timeout"),)
+    (timed_out,) = telemetry.events_named(LogEvent.HA_REQUEST_TIMED_OUT)
+    assert timed_out.fields == {"request": HaRequestKind.ACTUATE, "timeout_s": 5.0}
+    labels = {"request": HaRequestKind.ACTUATE, "result": RequestResult.TIMED_OUT}
+    assert telemetry.total(MetricName.HA_REQUESTS, **labels) == 1
+    durations = [m.value for m in telemetry.metrics if m.metric is MetricName.HA_REQUEST_DURATION]
+    assert durations[-1:] == [5.0]
+    actuations = [
+        span
+        for span in telemetry.spans_named(SpanName.HA_REQUEST)
+        if span.attributes["request"] is HaRequestKind.ACTUATE
+    ]
+    assert [span.attributes.get("result") for span in actuations] == [RequestResult.TIMED_OUT]
+    assert len(telemetry.events_named(LogEvent.EXECUTOR_CALL_FAILED)) == 1
 
 
 @pytest.mark.parametrize(

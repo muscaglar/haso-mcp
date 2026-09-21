@@ -52,7 +52,12 @@ REGISTRY_QUIET_S = 0.5
 """No load starts until the registries have been quiet for this long: a burst costs one load."""
 
 REGISTRY_QUIET_CAP_S = 5.0
-"""...but a burst that goes on for longer than this is loaded anyway, so that it cannot starve."""
+"""...but a burst that goes on for longer than this is loaded anyway.
+
+The cap bounds the WAIT, not the outcome: a registry change that arrives while that load is in
+flight still supersedes it (fail closed), so registry changes that keep coming faster than one
+load takes keep the mirror unsynced. `haso_house_syncs_total{result="superseded"}` climbs then.
+"""
 
 RETRY_FIRST_S = 2.0
 """How long after a failed load the first retry comes. Each further one waits twice as long."""

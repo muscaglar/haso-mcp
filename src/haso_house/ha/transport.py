@@ -1,7 +1,7 @@
 """JSON frames over a WebSocket: the connection port, and its adapter over `websockets`.
 
 The link never sees the `websockets` library. It sees two small protocols, which the scripted
-transport in `haso_house.ha.testing` also implements, and one error with one subclass. Whatever
+transport in `tests/ha_link` also implements, and one error with one subclass. Whatever
 the library raises is translated here, and the translation keeps only the CLASS NAME of what went
 wrong: an address can carry credentials and a peer can say anything, so neither reaches a message.
 Nothing here knows what Home Assistant says in a frame.

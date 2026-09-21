@@ -15,9 +15,9 @@ from haso_house.domain import (
     LinkUp,
 )
 from haso_house.ha import WsConnection
-from haso_house.ha.testing import ScriptedTransport
 from haso_house.ports import HouseUnavailableError, LogEvent, LogLevel, MetricName
 from tests.ha_link.harness import ELM_TOKEN, ELM_URL, SUPERVISOR_TOKEN, Harness, settings
+from tests.ha_link.scripted_transport import ScriptedTransport
 
 
 def reasons(events: list[HouseEvent]) -> list[LinkDownReason]:

@@ -13,7 +13,6 @@ waiting or whether a press came in time: that is the ledger's decision.
 from __future__ import annotations
 
 import asyncio
-import math
 from collections.abc import Sequence
 
 from haso_house.domain import (
@@ -24,7 +23,6 @@ from haso_house.domain import (
     Evidence,
     EvidenceKind,
     HouseSnapshot,
-    InvalidValueError,
     StateChanged,
     entity_domain,
 )
@@ -48,7 +46,7 @@ _RELEASED = "off"
 MIN_SETTLE_S = 10.0
 """How long a button must have rested in `off` before its press counts.
 
-It is the contract's floor: configuration may ask for longer, never for less.
+Fixed by the contract (CONTRACTS section 5); no setting changes it.
 """
 
 EVENT_BACKLOG_LIMIT = 256
@@ -64,24 +62,16 @@ class EntityEdgeWitness:
 
     * `not_local`: Home Assistant did not report the event's origin as LOCAL;
     * `not_an_edge`: the state before was not exactly `off` (on to on, unavailable to on);
-    * `not_settled`: it had been `off` for less than `settle_s` seconds;
+    * `not_settled`: it had been `off` for less than `MIN_SETTLE_S` seconds;
     * `unconfirmed`: Home Assistant, asked directly, does not say `on`, or cannot be reached.
 
     The pin is matched by domain, platform and unique id, never by entity id, so it survives a
     rename and an entity that merely carries the pin's old entity id is nobody's pin.
-
-    Raises:
-        InvalidValueError: `settle_s` is below `MIN_SETTLE_S`, or is not a finite number.
     """
 
-    def __init__(
-        self, feed: WitnessFeed, telemetry: Telemetry, *, settle_s: float = MIN_SETTLE_S
-    ) -> None:
-        if not MIN_SETTLE_S <= settle_s < math.inf:
-            raise InvalidValueError(f"a settle time is {MIN_SETTLE_S} s or longer: {settle_s}")
+    def __init__(self, feed: WitnessFeed, telemetry: Telemetry) -> None:
         self._feed = feed
         self._telemetry = telemetry
-        self._settle_s = settle_s
 
     @property
     def kind(self) -> EvidenceKind:
@@ -104,7 +94,9 @@ class EntityEdgeWitness:
         if verdict is None:
             verdict = await self._live_state_disagrees(entity.entity_id)
         if verdict is not None:
-            _report_rejected(self._telemetry, self.kind, verdict)
+            # The watcher's task has no request: the pin's owner is the only identifier there is.
+            with self._telemetry.bound(client_id=owner.client_id):
+                _report_rejected(self._telemetry, self.kind, verdict)
             return None
         return Evidence(
             kind=self.kind,
@@ -122,7 +114,7 @@ class EntityEdgeWitness:
         before = event.old_state
         if before is None or before.state != _RELEASED:
             return EvidenceVerdict.NOT_AN_EDGE
-        if (event.fired_at - before.last_changed).total_seconds() < self._settle_s:
+        if (event.fired_at - before.last_changed).total_seconds() < MIN_SETTLE_S:
             return EvidenceVerdict.NOT_SETTLED
         return None
 
@@ -191,7 +183,8 @@ class WitnessWatcher:
         for source in self._sources:
             evidence = await self._ask(source, event, clients, snapshot)
             if evidence is not None:
-                self._inbox.offer(evidence)
+                with self._telemetry.bound(client_id=evidence.client_id):
+                    self._inbox.offer(evidence)
 
     async def _ask(
         self,

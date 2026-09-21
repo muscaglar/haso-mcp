@@ -141,7 +141,7 @@ async def test_a_read_that_could_not_be_served_is_not_reported_as_one() -> None:
     rig.link.disconnect()
 
     await rig.operator.entity_get(rig.ctx(EntryPoint.ENTITY_GET), CAMERA)
-    await rig.operator.history(rig.ctx(EntryPoint.HISTORY), HistoryRequest((PORCH,)))
+    await rig.operator.system_log(rig.ctx(EntryPoint.SYSTEM_LOG), TailRequest())
 
     assert rig.telemetry.events == []
     assert [conclusion.envelope.reason for conclusion in rig.guard.concluded] == [

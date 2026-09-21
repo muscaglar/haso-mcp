@@ -240,16 +240,16 @@ async def test_a_call_home_assistant_refuses_is_an_error_and_not_a_facade_block(
     assert rig.telemetry.metrics == []
 
 
-async def test_a_held_call_runs_out_of_time_after_five_virtual_seconds() -> None:
+async def test_a_held_call_runs_out_of_time_after_four_and_a_half_virtual_seconds() -> None:
     rig = voice_rig()
     rig.link.hold(CallService)
     call = asyncio.ensure_future(rig.voice.call_service(KITCHEN_ON))
 
-    await rig.clock.advance(4.9)
+    await rig.clock.advance(4.4)
     assert not call.done()
     await rig.clock.advance(0.1)
 
-    assert call.done(), "five virtual seconds are the whole call budget"
+    assert call.done(), "4.5 virtual seconds are the whole call budget"
     with pytest.raises(HaRequestTimeoutError):
         await call
     assert rig.state(Elm.kitchen_ceiling) == "off"

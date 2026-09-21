@@ -10,8 +10,8 @@ from typing import Any, Literal
 
 from haso_house.domain import HouseEvent
 from haso_house.ha import LinkSettings, WsHaLink
-from haso_house.ha.testing import ScriptedTransport
 from haso_house.testing import FakeClock, RecordingTelemetry, SequentialIdSource
+from tests.ha_link.scripted_transport import ScriptedTransport
 
 ELM_URL = "ws://homeassistant.test:8123/api/websocket"
 ELM_TOKEN = "elm-cottage-long-lived-test-token"

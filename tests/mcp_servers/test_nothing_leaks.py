@@ -19,7 +19,7 @@ from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
-from haso_house.domain import Mount, ReasonCode, ToolEnvelope, key_hash
+from haso_house.domain import Mount, ReasonCode, ToolEnvelope, TurnClaims, key_hash
 from haso_house.ports import (
     CallGuard,
     ClientDirectory,
@@ -31,7 +31,15 @@ from haso_house.ports import (
 )
 from haso_house.testing import KITCHEN_NODE_KEY, LAPTOP_KEY
 from haso_mcp.voice_server import VoiceServices
-from tests.mcp_servers.harness import KEY_OF, LIGHT_ON, OUTBOX_URI, Mounts, post, turn_meta
+from tests.mcp_servers.harness import (
+    CLEAN_TURN,
+    KEY_OF,
+    LIGHT_ON,
+    OUTBOX_URI,
+    Mounts,
+    post,
+    turn_meta,
+)
 from tests.meta.source_scan import imported_modules
 
 HEADER_MARKER = "zzHEADERzz"
@@ -125,6 +133,17 @@ QUOTABLE: dict[str, tuple[str, dict[str, Any], int | str, str, str]] = {
 """Per case: method, params, request id, what must not be quoted, and the SDK span's name."""
 
 
+def _watched_sdk_tracer(
+    monkeypatch: pytest.MonkeyPatch,
+) -> tuple[TracerProvider, InMemorySpanExporter]:
+    """A real provider behind the SDK's tracer, as in production, and what it exports."""
+    exported = InMemorySpanExporter()
+    provider = TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(exported))
+    monkeypatch.setattr("mcp.shared._otel._tracer", provider.get_tracer("mcp-python-sdk"))
+    return provider, exported
+
+
 @pytest.mark.parametrize("case", list(QUOTABLE))
 @pytest.mark.parametrize(("mount", "key"), list(KEY_OF.items()))
 async def test_nothing_a_client_sent_is_quoted_by_the_sdks_own_span_or_by_a_log(
@@ -139,10 +158,7 @@ async def test_nothing_a_client_sent_is_quoted_by_the_sdks_own_span_or_by_a_log(
     # in production) that span is exported, so all three are made safe before it opens.
     method, params, request_id, marker, span_name = QUOTABLE[case]
     caplog.set_level(logging.DEBUG)
-    exported = InMemorySpanExporter()
-    provider = TracerProvider()
-    provider.add_span_processor(SimpleSpanProcessor(exported))
-    monkeypatch.setattr("mcp.shared._otel._tracer", provider.get_tracer("mcp-python-sdk"))
+    _, exported = _watched_sdk_tracer(monkeypatch)
     mounts = Mounts()
 
     async with mounts.http(mount, key) as http:
@@ -161,10 +177,7 @@ async def test_nothing_a_client_sent_is_quoted_by_the_sdks_own_span_or_by_a_log(
 async def test_a_number_or_a_short_token_is_an_id_like_any_other(
     request_id: int | str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    exported = InMemorySpanExporter()
-    provider = TracerProvider()
-    provider.add_span_processor(SimpleSpanProcessor(exported))
-    monkeypatch.setattr("mcp.shared._otel._tracer", provider.get_tracer("mcp-python-sdk"))
+    _, exported = _watched_sdk_tracer(monkeypatch)
     mounts = Mounts()
 
     async with mounts.http(Mount.VOICE, KITCHEN_NODE_KEY) as http:
@@ -172,6 +185,34 @@ async def test_a_number_or_a_short_token_is_an_id_like_any_other(
 
     (span,) = exported.get_finished_spans()
     assert dict(span.attributes or {})["jsonrpc.request.id"] == str(request_id)
+
+
+CLIENT_TRACE_ID = "0af7651916cd43dd8448eb211c80319c"
+
+
+async def test_a_clients_trace_context_neither_parents_nor_marks_the_sdks_span(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The SDK parents its span on `_meta.traceparent` and copies `tracestate`, client free text
+    # that OTLP exports, onto every span below it. Names and attributes would not show either.
+    provider, exported = _watched_sdk_tracer(monkeypatch)
+    trace = {
+        "traceparent": f"00-{CLIENT_TRACE_ID}-b7ad6b7169203331-01",
+        "tracestate": "x=call 07700 900123",
+    }
+    act = {"name": "act", "arguments": LIGHT_ON, "_meta": {**turn_meta(), **trace}}
+    mounts = Mounts()
+
+    async with mounts.http(Mount.VOICE, KITCHEN_NODE_KEY) as http:
+        with provider.get_tracer("elm").start_as_current_span("http.request") as ambient:
+            await post(http, "tools/call", act)
+
+    (span,) = [span for span in exported.get_finished_spans() if span.name == "tools/call act"]
+    assert span.parent == ambient.get_span_context(), "the trace stays the server's own"
+    assert span.context is not None
+    assert format(span.context.trace_id, "032x") != CLIENT_TRACE_ID
+    assert not span.context.trace_state
+    assert mounts.script.only.ctx.claims == TurnClaims.from_meta(CLEAN_TURN), "the claim survives"
 
 
 def test_the_voice_mount_is_given_ports_and_nothing_that_holds_a_credential() -> None:

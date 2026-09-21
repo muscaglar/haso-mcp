@@ -34,7 +34,12 @@ def root_logging_is_given_back() -> Iterator[None]:
 
 @pytest.fixture(autouse=True)
 def registered_providers(monkeypatch: pytest.MonkeyPatch) -> list[TracerProvider]:
-    """Catch what `build_tracer` registers globally, instead of changing the real global."""
+    """Catch what `build_tracer` registers globally, instead of changing the real global.
+
+    Every test starts with no provider registered, whatever an earlier test of this process
+    (one that built the whole server) left in the real global.
+    """
     registered: list[TracerProvider] = []
+    monkeypatch.setattr(trace, "get_tracer_provider", trace.ProxyTracerProvider)
     monkeypatch.setattr(trace, "set_tracer_provider", registered.append)
     return registered

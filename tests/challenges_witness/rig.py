@@ -107,14 +107,12 @@ class Desk:
     telemetry: RecordingTelemetry
 
 
-def open_book(*, ttl_s: float = 45.0, max_rounds: int = 8, clock: FakeClock | None = None) -> Desk:
+def open_book(*, ttl_s: float = 45.0, clock: FakeClock | None = None) -> Desk:
     """A fresh book on a fake clock whose ids read `challenge-1`, `challenge-2`, ..."""
     clock = clock or FakeClock()
     telemetry = RecordingTelemetry()
     ids = SequentialIdSource("challenge")
-    return Desk(
-        ChallengeBook(clock, ids, telemetry, ttl_s=ttl_s, max_rounds=max_rounds), clock, telemetry
-    )
+    return Desk(ChallengeBook(clock, ids, telemetry, ttl_s=ttl_s), clock, telemetry)
 
 
 async def finished[ResultT](task: asyncio.Future[ResultT]) -> ResultT:

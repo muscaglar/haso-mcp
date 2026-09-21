@@ -138,12 +138,7 @@ class Settings(BaseSettings):
     @field_validator("bind_host")
     @classmethod
     def _loopback_only(cls, value: str) -> str:
-        # A NAME is refused too, "localhost" included: what it resolves to is decided elsewhere.
-        try:
-            loopback = ipaddress.ip_address(value).is_loopback
-        except ValueError:
-            loopback = False
-        if not loopback:
+        if not _is_loopback_literal(value):
             raise ValueError("v0.1 binds to a literal loopback address only (127.0.0.1 or ::1)")
         return value
 
@@ -169,6 +164,29 @@ class Settings(BaseSettings):
             if missing:
                 raise ValueError(f"standalone mode needs {' and '.join(missing)}")
         return self
+
+    @property
+    def ha_token_travels_in_clear(self) -> bool:
+        """Whether the long-lived token crosses a network unencrypted on every connect.
+
+        True for `ws://` to anything but this machine. It is allowed, because Home Assistant
+        serves no TLS on a home network by default, and the composition root warns about it.
+        """
+        if self.ha_url is None:
+            return False
+        parts = urlsplit(self.ha_url)
+        return parts.scheme == "ws" and not _is_loopback_literal(parts.hostname or "")
+
+
+def _is_loopback_literal(host: str) -> bool:
+    """Whether `host` is a loopback IP address.
+
+    A NAME is not, "localhost" included: what it resolves to is decided elsewhere.
+    """
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
 
 
 def _is_plain_url(value: str, schemes: frozenset[str]) -> bool:

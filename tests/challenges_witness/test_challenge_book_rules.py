@@ -183,12 +183,6 @@ def test_the_maximum_time_limit_itself_is_accepted() -> None:
     assert challenge.deadline - challenge.minted_at == timedelta(seconds=MAX_CHALLENGE_TTL_S)
 
 
-@pytest.mark.parametrize("max_rounds", [0, -1, MAX_CHALLENGE_ROUNDS + 1])
-def test_a_round_limit_outside_the_contract_is_rejected_at_construction(max_rounds: int) -> None:
-    with pytest.raises(InvalidValueError):
-        open_book(max_rounds=max_rounds)
-
-
 def test_a_second_request_supersedes_the_clients_first_and_nobody_elses() -> None:
     book = open_book().book
     first = book.issue(binding(SOFT), PROMPT)

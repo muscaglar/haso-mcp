@@ -7,8 +7,8 @@ only to a connection that subscribed to them, and can drop the connection in the
 call or right behind a reply. A test scripts it, runs the real link against it, and asserts on
 `sent`.
 
-It speaks Home Assistant's words, which is why it lives with the other test doubles: production
-code cannot import it, and a meta-test keeps those words out of everything else.
+It speaks Home Assistant's words, which is why it lives here and not in `src`: a meta-test keeps
+those words out of everything there but `haso_house.ha.commands`.
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ import asyncio
 from collections.abc import Callable
 
 from haso_house.domain import JsonObject, JsonValue
-from haso_house.ha.transport import PeerClosedError, TransportError, WsConnection
+from haso_house.ha import PeerClosedError, TransportError, WsConnection
 
 type Answer = JsonValue | Callable[[JsonObject], JsonValue]
 """A scripted result: a value, or a function of the command frame that asked for it."""

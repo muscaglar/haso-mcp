@@ -1,0 +1,206 @@
+"""Keeps the files a stranger copies honest: the examples, the deployment files, the documents.
+
+An example that no longer parses, a unit that sets a variable the server does not know, or a
+guide that names a file which has moved would each cost that stranger an evening. The default
+test run does not collect this directory: run `.venv/bin/pytest examples -q`.
+"""
+# ruff: noqa: S101, S105, D103, PLR2004  (a test module outside tests/, where these are waived)
+
+from __future__ import annotations
+
+import re
+import tomllib
+from pathlib import Path
+from typing import Any, cast
+
+import pytest
+import yaml
+
+from haso_house.keys import parse_clients
+from haso_house.policy import parse_policy
+from haso_house.testing import elm_clients, elm_policy
+from haso_mcp.config import Settings, load_settings
+
+REPO = next(p for p in Path(__file__).resolve().parents if (p / "pyproject.toml").is_file())
+EXAMPLES = REPO / "examples"
+UNIT = REPO / "deploy" / "systemd" / "haso-mcp.service"
+UNIT_ENV_FILE = REPO / "deploy" / "systemd" / "haso-mcp.env"
+ADDON = REPO / "deploy" / "addon" / "config.yaml"
+GUIDES = ("README.md", "docs/RUNBOOK.md", "docs/MAINTAINING.md")
+
+ADDON_KEYS = {
+    *("name", "version", "slug", "description", "arch", "init", "startup", "boot"),
+    *("homeassistant_api", "map", "environment"),
+}
+"""Every key the add-on manifest may hold. `homeassistant_api` is its ONE privilege: a key that
+is not listed here (`hassio_api`, `host_network`, `privileged`, `ports`, ...) would be another."""
+
+NOT_IN_THE_TREE_YET = {
+    "src/haso_mcp/app/cli.py",
+    "tests/e2e/",
+}
+"""Written by the cli and e2e work of the same release. A test below goes red the day one of them
+lands, so that the excuse is removed and the guides are held to the whole tree."""
+
+_A_REAL_MACHINE = re.compile(r"\b\d{1,3}(?:\.\d{1,3}){3}\b|/(?:Users|home|private)/")
+"""An IPv4 address or a path under somebody's home directory."""
+
+_REPO_PATH = re.compile(
+    r"`((?:src|tests|docs|deploy|examples)/[\w./-]*|(?:README|CHANGELOG)\.md|LICENSE|pyproject\.toml)`"
+)
+
+
+def _yaml(path: Path) -> dict[str, Any]:
+    return cast("dict[str, Any]", yaml.safe_load(path.read_text(encoding="utf-8")))
+
+
+def _pair(assignment: str) -> tuple[str, str]:
+    name, _, value = assignment.partition("=")
+    return name, value
+
+
+def _assignments(path: Path) -> list[tuple[str, str]]:
+    """The `Key=value` lines of a systemd unit or environment file, comments left out."""
+    lines = (line.strip() for line in path.read_text(encoding="utf-8").splitlines())
+    return [_pair(line) for line in lines if "=" in line and not line.startswith("#")]
+
+
+def _known_settings() -> set[str]:
+    """Every variable the server reads. `load_settings` IGNORES any other, typos included."""
+    return {f"HASO_MCP_{name.upper()}" for name in Settings.model_fields}
+
+
+def _unit_environment() -> dict[str, str]:
+    """What the server's process sees: `Environment=`, overridden by the file as systemd does."""
+    from_unit = [_pair(value) for key, value in _assignments(UNIT) if key == "Environment"]
+    return dict(from_unit + _assignments(UNIT_ENV_FILE))
+
+
+# ------------------------------------------------------------------ examples/
+
+
+def test_the_example_clients_are_elm_cottages_clients_with_other_keys() -> None:
+    example = parse_clients(_yaml(EXAMPLES / "clients.yaml"))
+    elm = elm_clients()
+
+    assert example.serial == elm.serial
+    assert [entry.client for entry in example.entries] == [entry.client for entry in elm.entries]
+    assert [len(entry.keys) for entry in example.entries] == [len(e.keys) for e in elm.entries]
+
+
+def test_every_example_key_hash_is_a_placeholder_nobody_holds_the_key_of() -> None:
+    # The fixtures carry the hashes of PUBLISHED test keys. Copied into an example, they would
+    # hand the house of whoever deploys that example to anyone who has read this repository.
+    example = parse_clients(_yaml(EXAMPLES / "clients.yaml"))
+    hashes = [key.sha256 for entry in example.entries for key in entry.keys]
+
+    assert hashes, "the example shows where a hash goes"
+    assert all(len(set(sha256)) == 1 for sha256 in hashes), "one repeated digit: plainly no key's"
+
+
+def test_the_example_policy_is_elm_cottages_policy() -> None:
+    assert parse_policy(_yaml(EXAMPLES / "policy.yaml")) == elm_policy()
+
+
+# ------------------------------------------------------------------ deploy/
+
+
+def test_the_unit_runs_as_its_own_user_and_reloads_with_sighup() -> None:
+    unit = dict(_assignments(UNIT))
+
+    assert unit["User"] == unit["Group"] == "haso-mcp"
+    assert unit["ExecReload"] == "/bin/kill -HUP $MAINPID"
+    assert unit["ExecStart"].endswith("haso-mcp serve")
+
+
+def test_a_reload_during_start_up_cannot_leave_the_unit_dead() -> None:
+    # Until `serve` has installed its handler, SIGHUP ends the process, and systemd counts a death
+    # by SIGHUP as a CLEAN exit: `Restart=on-failure` would leave voice control off for good.
+    assert dict(_assignments(UNIT))["Restart"] == "always"
+
+
+def test_the_unit_hands_over_the_token_as_a_credential_file_and_never_as_a_value() -> None:
+    unit = dict(_assignments(UNIT))
+    environment = _unit_environment()
+
+    assert unit["LoadCredential"].startswith("ha_token:/")
+    assert environment["HASO_MCP_HA_TOKEN_FILE"] == "%d/ha_token", "%d: the credentials directory"
+    assert [name for name in environment if "TOKEN" in name] == ["HASO_MCP_HA_TOKEN_FILE"]
+
+
+def test_the_units_environment_is_settings_the_server_accepts_on_loopback() -> None:
+    environment = _unit_environment()
+
+    assert set(environment) <= _known_settings()
+    settings = load_settings(None, environment)
+    assert (settings.mode, settings.bind_host) == ("standalone", "127.0.0.1")
+
+
+def test_the_environment_file_cannot_undo_what_the_unit_pins() -> None:
+    # systemd lets EnvironmentFile= override Environment=, whatever the order of the two.
+    pinned = {"HASO_MCP_MODE", "HASO_MCP_BIND_HOST", "HASO_MCP_HA_TOKEN_FILE"}
+
+    assert not pinned & {name for name, _ in _assignments(UNIT_ENV_FILE)}
+
+
+def test_the_environment_file_names_no_real_machine() -> None:
+    # The repository's own scan (tests/meta) picks files by suffix, and `.env` is not one of
+    # them; yet this is the file where somebody's own address is most likely to be pasted.
+    assert not _A_REAL_MACHINE.findall(UNIT_ENV_FILE.read_text(encoding="utf-8"))
+
+
+def test_the_addon_asks_for_the_home_assistant_api_and_nothing_else() -> None:
+    manifest = _yaml(ADDON)
+
+    assert set(manifest) <= ADDON_KEYS, "a new key is a new privilege until shown otherwise"
+    assert manifest["homeassistant_api"] is True
+    assert manifest["map"] == [{"type": "addon_config", "read_only": True}]
+
+
+def test_the_addons_environment_is_settings_the_server_accepts() -> None:
+    environment = cast("dict[str, str]", _yaml(ADDON)["environment"])
+
+    assert set(environment) <= _known_settings()
+    assert load_settings(None, environment).mode == "supervisor"
+
+
+def test_the_addon_is_the_version_of_the_package_it_installs() -> None:
+    project = tomllib.loads((REPO / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+
+    assert _yaml(ADDON)["version"] == project["version"]
+
+
+# ------------------------------------------------------------------ the guides
+
+
+def test_the_stolen_node_runbook_revokes_first_and_has_its_four_steps_in_order() -> None:
+    runbook = (REPO / "docs" / "RUNBOOK.md").read_text(encoding="utf-8")
+    stolen = runbook.split("## 2. A node was stolen", 1)[1].split("\n## ", 1)[0]
+    steps = ("**1. Delete the client's entry", "**2. Read what the key could do", "haso-mcp reach")
+    steps += ("**3. Read the audit trail", "**4. Issue a new key", "haso-mcp keygen")
+
+    assert [stolen.index(step) for step in steps] == sorted(stolen.index(step) for step in steps)
+    headings = [line for line in runbook.splitlines() if line.startswith("## ")]
+    for other in ("`audit.write.failed` fires", "about to expire", "a cover a device class"):
+        assert any(other in heading for heading in headings), other
+
+
+@pytest.mark.parametrize("guide", GUIDES)
+def test_every_file_a_guide_names_is_in_the_tree(guide: str) -> None:
+    named = set(_REPO_PATH.findall((REPO / guide).read_text(encoding="utf-8")))
+
+    missing = sorted(path for path in named - NOT_IN_THE_TREE_YET if not (REPO / path).exists())
+    assert named, "the pattern found nothing: it no longer matches how the guides quote a path"
+    assert not missing, f"{guide} names files that are not there: {missing}"
+
+
+def test_an_excuse_ends_the_day_its_file_lands() -> None:
+    landed = sorted(path for path in NOT_IN_THE_TREE_YET if (REPO / path).exists())
+
+    assert not landed, f"landed: take it out of NOT_IN_THE_TREE_YET: {landed}"
+
+
+def test_the_maintainers_guide_stays_short_enough_to_read_in_one_sitting() -> None:
+    lines = (REPO / "docs" / "MAINTAINING.md").read_text(encoding="utf-8").splitlines()
+
+    assert len(lines) <= 300

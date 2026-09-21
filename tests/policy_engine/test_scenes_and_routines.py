@@ -131,6 +131,7 @@ def test_a_routine_is_witness_unless_the_owner_marked_it_key_alone() -> None:
     no_pin = refused(bench.evaluate(propose(lounge_node(), routine("welcome_home"))))
 
     assert (first.kind, first.tier) == (ConfirmationKind.WITNESS, Tier.WITNESS)
+    assert first.prompt == "Press the confirm button to run welcome home."  # never its script
     assert first.entity_ids == second.action.entity_ids == ("script.welcome_home",)
     assert second.action.tier is Tier.WITNESS
     assert no_pin.reason is ReasonCode.WITNESS_UNAVAILABLE

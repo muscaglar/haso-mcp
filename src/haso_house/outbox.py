@@ -9,6 +9,7 @@ nothing. Announcement text is a third party's words: it is written to that file 
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import hmac
 import json
 import os
@@ -306,7 +307,9 @@ class Outbox:
             self._forget(item)
             gone.append(item)
         if gone:
-            self._telemetry.event(LogEvent.OUTBOX_EXPIRED, items=len(gone))
+            # Housekeeping for every client: the line must not borrow this caller's identifiers.
+            expired = LogEvent.OUTBOX_EXPIRED
+            contextvars.Context().run(self._telemetry.event, expired, items=len(gone))
             self._count(OutboxEvent.EXPIRED, len(gone))
             self._report_depth({item.client_id for item in gone})
 

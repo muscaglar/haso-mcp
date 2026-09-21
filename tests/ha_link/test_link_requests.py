@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 from datetime import timedelta
 from typing import Any
 
 import pytest
 
 from haso_house.domain import (
+    AuditedTargets,
     CallService,
+    CallStatus,
     EntityId,
     FetchHistory,
     FetchRegistries,
@@ -19,9 +22,12 @@ from haso_house.domain import (
     HaRequestKind,
     HouseService,
     JsonObject,
+    NeverRules,
     RecorderWindow,
     ServiceCall,
 )
+from haso_house.executor import Executor
+from haso_house.ha import VoiceHa
 from haso_house.ports import (
     HaRequestFailedError,
     HaRequestTimeoutError,
@@ -31,6 +37,15 @@ from haso_house.ports import (
     MetricName,
     RequestResult,
     SpanName,
+)
+from haso_house.testing import (
+    Elm,
+    InMemoryAuditSink,
+    StaticHouseView,
+    approval_authority,
+    approved_action,
+    elm_policy,
+    elm_snapshot,
 )
 from tests.ha_link.harness import Harness, entity_row, extended_entry, state_json
 
@@ -175,6 +190,43 @@ async def test_the_time_limit_is_the_callers_three_seconds_for_one_fifteen_for_a
         m.value for m in harness.telemetry.metrics if m.metric is MetricName.HA_REQUEST_DURATION
     ]
     assert waited == [3, 15]  # every wait is a histogram, and this is how long each really was
+
+
+async def test_a_held_service_call_is_the_links_timeout_under_the_default_executor(
+    harness: Harness,
+) -> None:
+    # The executor bounds every call too. Were its timer due first, the link would see a
+    # cancellation, which it reports as nothing, and a wedged Home Assistant would leave no
+    # `ha.request.timed_out`. So the DEFAULTS of `VoiceHa` and `Executor` are tested together.
+    harness.transport.hold("call_service")
+    policy = elm_policy()
+    seal, minter = approval_authority()
+    call = ServiceCall(HouseService.LIGHT_TURN_ON, (Elm.kitchen_ceiling,))
+
+    async with harness.running():
+        connection_id = harness.link.connection_id
+        assert connection_id is not None
+        voice = VoiceHa(
+            harness.link,
+            StaticHouseView(replace(elm_snapshot(harness.clock), connection_id=connection_id)),
+            NeverRules.with_additions(policy.never),
+            AuditedTargets.of(policy),
+            harness.telemetry,
+            clock=harness.clock,
+        )
+        executor = Executor(voice, seal, InMemoryAuditSink(), harness.clock, harness.telemetry)
+        run = asyncio.ensure_future(executor.execute(approved_action(minter, (call,))))
+        await harness.clock.advance(5)
+        report = await run
+
+    assert [outcome.status for outcome in report.outcomes] == [CallStatus.TIMED_OUT]
+    assert len(harness.telemetry.events_named(LogEvent.HA_REQUEST_TIMED_OUT)) == 1
+    assert (
+        harness.telemetry.total(
+            MetricName.HA_REQUESTS, request=HaRequestKind.ACTUATE, result=RequestResult.TIMED_OUT
+        )
+        == 1
+    )
 
 
 async def test_a_reply_that_comes_after_its_asker_gave_up_disturbs_nobody(

@@ -5,7 +5,7 @@ It is the only caller of the actuation role (`ServiceCaller`). Five rules, each 
 1. It runs nothing its `ApprovalSeal` does not cover: only the policy engine can approve.
 2. A repeated (client, idempotency key, argument digest) is answered from memory for 60 seconds
    and calls nothing; the same key with another digest is refused.
-3. Every entity gets its own call with its own 5 second limit, at most four at a time, and one
+3. Every entity gets its own call with its own time limit, at most four at a time, and one
    entity's failure is that entity's outcome: it never stops the others.
 4. The run is a task the executor OWNS. It is shielded from the caller's cancellation, so a client
    that hangs up does not leave half a routine done, and `aclose` drains it at shutdown.
@@ -104,7 +104,12 @@ class Executor:
     Create one in the composition root and give it the seal (never the minter). At shutdown call
     `aclose` once the adapters have stopped taking calls and BEFORE the Home Assistant link and
     the audit sink stop: a run in flight needs both. With the default limits a run lasts at most
-    17 s: twelve entities, four at a time, 5 s each, then 2 s for its audit record.
+    20 s: twelve entities, four at a time, 6 s each, then 2 s for its audit record.
+
+    `call_timeout_s` is a BACKSTOP: keep it strictly longer than the caller's own limit
+    (`VoiceHa`'s `call_timeout_s`). Were the two equal, this timer would fall due first and cancel
+    the link's request, and the link would report no timeout: a dead `call_service` would vanish
+    from its telemetry.
     """
 
     def __init__(
@@ -115,7 +120,7 @@ class Executor:
         clock: Clock,
         telemetry: Telemetry,
         *,
-        call_timeout_s: float = 5.0,
+        call_timeout_s: float = 6.0,
         replay_window_s: float = 60.0,
         max_concurrent: int = 4,
     ) -> None:

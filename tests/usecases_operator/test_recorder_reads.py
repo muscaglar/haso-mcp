@@ -32,10 +32,12 @@ from tests.usecases_operator.rig import (
     HEX_TOKEN,
     JWT,
     PERSON,
+    PHONE,
     PORCH,
     SAFE_URL,
     TOKENISED_URL,
     TRACKER,
+    WHEREABOUTS,
     ZONE,
     Bench,
     bench,
@@ -120,14 +122,32 @@ def test_the_past_of_people_device_trackers_and_zones_cannot_be_asked_for(
 
 
 @pytest.mark.parametrize("tool", ["history", "logbook"])
-async def test_a_request_that_got_past_its_own_type_is_still_refused(tool: str) -> None:
+@pytest.mark.parametrize("entity_id", WHEREABOUTS)
+async def test_the_past_of_whatever_records_where_somebody_is_is_refused_by_the_use_case(
+    tool: str, entity_id: EntityId
+) -> None:
+    # Whatever the request type let through: a week of `armed_away`, or of a phone's street
+    # address (a `sensor` of the Companion app), is a week of who was home.
     rig = bench()
-    forged = HistoryRequest((PORCH,))
-    object.__setattr__(forged, "entity_ids", (PORCH, PERSON))
+    rig.add_phone()
+    forged = HistoryRequest((PORCH,), period_hours=168)
+    object.__setattr__(forged, "entity_ids", (PORCH, entity_id))
 
     answer = await getattr(rig.operator, tool)(rig.ctx(EntryPoint(tool)), forged)
 
     assert (answer.status, answer.reason) == (EnvelopeStatus.REFUSED, ReasonCode.INVALID_ARGUMENTS)
+    assert rig.link.asked == []
+
+
+@pytest.mark.parametrize("tool", ["history", "logbook"])
+async def test_the_past_of_an_entity_the_mirror_does_not_know_is_a_miss(tool: str) -> None:
+    # A phone that was removed has no platform left to judge it by; the recorder still has its past.
+    rig = bench()
+    gone = HistoryRequest((PORCH, PHONE))
+
+    answer = await getattr(rig.operator, tool)(rig.ctx(EntryPoint(tool)), gone)
+
+    assert (answer.status, answer.reason) == (EnvelopeStatus.MISS, ReasonCode.NO_MATCH)
     assert rig.link.asked == []
 
 
@@ -141,6 +161,7 @@ class ChattyReader:
             StateSample(PERSON, "not_home", ELM_EPOCH),
             StateSample(TRACKER, "home", ELM_EPOCH),
             StateSample(ZONE, "2", ELM_EPOCH),
+            StateSample(PHONE, "1 Elm Lane", ELM_EPOCH),
         )
 
     async def logbook(self, window: RecorderWindow) -> tuple[LogbookEntry, ...]:
@@ -168,6 +189,7 @@ async def test_rows_about_people_are_dropped_even_when_the_reader_returns_them()
     assert "entity_id" not in rows_of(logbook)[1]
     for answer in (history, logbook):
         assert "home" not in wire_text(answer).replace("Home Assistant", "")
+        assert "Elm Lane" not in wire_text(answer)
 
 
 async def test_logbook_lines_are_masked_and_marked_as_untrusted() -> None:

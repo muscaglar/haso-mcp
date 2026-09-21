@@ -13,7 +13,7 @@ import pytest
 
 from haso_house.challenges import ChallengeBook
 from haso_house.domain import ConfirmationKind, EntryPoint, EventOrigin, Evidence, EvidenceKind
-from haso_house.ports import ChallengeMismatchError, EvidenceVerdict, MetricName
+from haso_house.ports import ChallengeMismatchError, EvidenceVerdict, LogEvent, MetricName
 from haso_house.testing import KITCHEN_BUTTON, Elm, SequentialIdSource
 from tests.challenges_witness.rig import (
     DIGEST,
@@ -80,6 +80,8 @@ async def test_a_press_after_the_request_becomes_the_proof_the_book_hands_out() 
         EvidenceKind.ENTITY_EDGE, KITCHEN, KITCHEN_BUTTON, BUTTON, pressed_at, EventOrigin.LOCAL
     )
     assert home.verdicts(EvidenceVerdict.ACCEPTED) == 1
+    (accepted,) = room.telemetry.events_named(LogEvent.WITNESS_EVIDENCE_ACCEPTED)
+    assert dict(accepted.context) == {"client_id": KITCHEN}, "whose press: its task has no request"
 
 
 async def test_a_press_in_the_middle_of_a_long_poll_ends_it() -> None:

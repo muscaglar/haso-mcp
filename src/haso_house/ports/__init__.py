@@ -4,8 +4,9 @@ DRIVEN ports are what the core needs from the outside world (clock, ids, telemet
 Assistant link, stores). COLLABORATOR ports are what one core module offers another (the role
 ports, the actuation path, admission). DRIVING ports (`application`) are what the core offers an
 adapter. Every port has a test double in `haso_house.testing`, and a test asserts the fit. Errors
-are defined next to the port that raises them. Other packages import from THIS package, never from
-its modules; the modules import each other by full path.
+are defined next to the port that raises them, and the bounded audit write lives beside
+`AuditSink` as `wait_at_most` lives beside `Clock`. Other packages import from THIS package, never
+from its modules; the modules import each other by full path.
 """
 
 from haso_house.ports.actuation_path import (
@@ -56,7 +57,9 @@ from haso_house.ports.ha import (
     WitnessFeed,
 )
 from haso_house.ports.stores import (
+    AUDIT_WRITE_LIMIT_S,
     AnnouncementQueue,
+    AuditCoalescer,
     AuditReadError,
     AuditSink,
     AuditWriteError,
@@ -67,6 +70,9 @@ from haso_house.ports.stores import (
     OutboxFullError,
     OutboxStore,
     OutboxStoreError,
+    Outgoing,
+    record_all_within,
+    record_within,
 )
 from haso_house.ports.telemetry import (
     CONTEXT_KEYS,
@@ -143,10 +149,11 @@ __all__ = [
     "HaRequestTimeoutError", "HouseError", "HouseEventListener", "HouseUnavailableError",
     "NeverTierError", "RecorderReader", "SentenceRecogniser", "ServiceCaller",
     "UnauditedTargetError", "Unsubscribe", "WitnessFeed",
-    # stores and the announcement queue
+    # stores and the announcement queue; the bounded audit write and its coalescer
     "AnnouncementQueue", "AuditReadError", "AuditSink", "AuditWriteError", "KeySource",
     "KeySourceError", "OutboxAccessError", "OutboxCue", "OutboxFullError", "OutboxStore",
     "OutboxStoreError",
+    "AUDIT_WRITE_LIMIT_S", "AuditCoalescer", "Outgoing", "record_all_within", "record_within",
     # the actuation path, challenges and witnesses
     "ActionRunner", "ChallengeError", "ChallengeExpiredError", "ChallengeLedger",
     "ChallengeMismatchError", "ChallengeRoundsExceededError", "ChallengeUnknownError",

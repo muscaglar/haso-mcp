@@ -34,12 +34,13 @@ async def test_the_guard_admits_everything_and_remembers_every_call() -> None:
     assert port.admit(CTX) is None
     assert port.admit(CTX, charge=False) is None
     assert port.charge(CTX) is None
-    assert await port.conclude(CTX, answer, 0.0, tainted=True, text="lights on") is answer
+    assert await port.conclude(CTX, answer, 90.0, tainted=True, text="lights on") is answer
 
     assert guard.admitted == [(CTX, True), (CTX, False)]
     assert guard.charged == [CTX]
     (conclusion,) = guard.concluded
-    assert (conclusion.envelope, conclusion.tainted, conclusion.text) == (answer, True, "lights on")
+    assert (conclusion.envelope, conclusion.started) == (answer, 90.0)
+    assert (conclusion.tainted, conclusion.text) == (True, "lights on")
 
 
 def test_the_guard_can_be_told_to_refuse() -> None:

@@ -58,7 +58,16 @@ KITCHEN_VACUUM = make_entity("vacuum.kitchen", area="kitchen")
 KITCHEN_THERMOSTAT = make_entity("climate.kitchen_thermostat", area="kitchen")
 KITCHEN_SAFE_LIGHT = make_entity("light.kitchen_safe", area="kitchen", labels=["haso_witness"])
 STUDY_LABELLED = make_entity("light.study_cabinet", area="study", labels=["haso_witness"])
-FURNITURE = (KITCHEN_BLIND, KITCHEN_VACUUM, KITCHEN_THERMOSTAT, KITCHEN_SAFE_LIGHT, STUDY_LABELLED)
+LABELLED_NOWHERE = make_entity("light.meter_cupboard", labels=["haso_witness"])
+"""In no area at all: the kitchen node reaches it through its witness label only."""
+FURNITURE = (
+    KITCHEN_BLIND,
+    KITCHEN_VACUUM,
+    KITCHEN_THERMOSTAT,
+    KITCHEN_SAFE_LIGHT,
+    STUDY_LABELLED,
+    LABELLED_NOWHERE,
+)
 
 
 def test_six_kitchen_entities_run_on_the_key_alone() -> None:
@@ -84,7 +93,7 @@ def test_seven_to_twelve_entities_need_a_witness_and_none_is_trimmed(count: int)
 
     assert (decision.kind, decision.tier) == (ConfirmationKind.WITNESS, Tier.WITNESS)
     assert decision.entity_ids == tuple(sorted(targets))
-    assert decision.prompt == "Press the confirm button and I'll do it."
+    assert decision.prompt == f"Press the confirm button to turn on {count} things in the Kitchen."
 
 
 def test_the_same_target_listed_twice_is_one_target() -> None:
@@ -151,6 +160,27 @@ def test_one_witness_target_raises_the_whole_request() -> None:
 
     assert decision.tier is Tier.WITNESS
     assert decision.entity_ids == (Elm.kitchen_ceiling, Elm.lounge_lamp)
+
+
+@pytest.mark.parametrize(
+    ("kind", "targets", "approves"),
+    [
+        (K.OPEN, (Elm.lounge_blind,), "open 1 thing in the Lounge"),
+        (K.TURN_ON, (Elm.kitchen_ceiling, Elm.lounge_lamp), "turn on 2 things in 2 rooms"),
+        (K.TURN_ON, (LABELLED_NOWHERE.entity_id,), "turn on 1 thing"),
+        # A room is named only when EVERY target is in it.
+        (K.TURN_ON, (Elm.kitchen_ceiling, LABELLED_NOWHERE.entity_id), "turn on 2 things"),
+    ],
+)
+def test_a_witness_prompt_says_what_the_press_will_approve_and_names_no_entity(
+    kind: ActionKind, targets: tuple[str, ...], approves: str
+) -> None:
+    # The node speaks the prompt verbatim: it is the person's one chance to refuse a wrong request.
+    bench = Bench.build(extra=FURNITURE)
+
+    decision = asked(bench.evaluate(propose(kitchen_node(), bench.act(kind, *targets))))
+
+    assert decision.prompt == f"Press the confirm button to {approves}."
 
 
 @pytest.mark.parametrize(

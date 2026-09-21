@@ -245,6 +245,28 @@ def test_a_secure_websocket_url_is_accepted() -> None:
     assert _standalone(ha_url=url).ha_url == url
 
 
+@pytest.mark.parametrize(
+    ("url", "in_clear"),
+    [
+        ("ws://homeassistant.local:8123/api/websocket", True),
+        ("ws://192.0.2.20:8123/api/websocket", True),
+        ("ws://localhost:8123/api/websocket", True),
+        ("ws://127.0.0.1:8123/api/websocket", False),
+        ("ws://[::1]:8123/api/websocket", False),
+        ("wss://homeassistant.local/api/websocket", False),
+    ],
+    ids=["name", "lan-address", "localhost-is-a-name", "loopback", "loopback-v6", "tls"],
+)
+def test_the_token_travels_in_clear_over_ws_to_anything_but_this_machine(
+    url: str, in_clear: bool
+) -> None:
+    assert _standalone(ha_url=url).ha_token_travels_in_clear is in_clear
+
+
+def test_the_supervisors_own_link_is_never_called_cleartext() -> None:
+    assert _standalone(mode="supervisor").ha_token_travels_in_clear is False
+
+
 def test_allowed_hosts_may_be_a_comma_separated_string() -> None:
     settings = _supervisor(allowed_hosts="127.0.0.1:*, elm-cottage.example:* ,")
 

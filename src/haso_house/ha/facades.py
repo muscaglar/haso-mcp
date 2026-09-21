@@ -97,6 +97,8 @@ class VoiceHa:
         clock: Measures how long a recorder read waited for its turn, so that `read_timeout_s`
             covers the whole read and not only the link's part of it.
         call_timeout_s: How long the link may wait for Home Assistant to accept a service call.
+            Keep it BELOW the executor's per-call limit: an outer timer that falls due first
+            cancels the request, and the link then reports no `ha.request.timed_out`.
         read_timeout_s: How long a recognition or a recorder read may take.
     """
 
@@ -109,7 +111,7 @@ class VoiceHa:
         telemetry: Telemetry,
         *,
         clock: Clock,
-        call_timeout_s: float = 5.0,
+        call_timeout_s: float = 4.5,
         read_timeout_s: float = 3.0,
     ) -> None:
         self._link = link

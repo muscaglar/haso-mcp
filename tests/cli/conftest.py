@@ -1,0 +1,113 @@
+"""The command line over Elm Cottage: every double injected through `Overrides`, time virtual.
+
+A command runs as a task while the test moves the fake clock, because an evaluating command
+waits (on that clock) for the mirror's first load of the house.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import io
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import pytest
+
+from haso_house.domain import ClientsDocument, PolicyDocument
+from haso_house.testing import (
+    FakeClock,
+    FakeHaLink,
+    FakeHouse,
+    InMemoryAuditSink,
+    InMemoryKeySource,
+    InMemoryOutboxStore,
+    RecordingTelemetry,
+    SequentialIdSource,
+    elm_clients,
+    elm_cottage,
+    elm_policy,
+)
+from haso_mcp.app import cli
+from haso_mcp.app.container import Overrides, Serve
+
+
+@dataclass(frozen=True, slots=True)
+class Ended:
+    """How a command ended: its exit code, and what it wrote to each stream."""
+
+    code: int
+    out: str
+    err: str
+
+
+@dataclass(slots=True)
+class CommandLine:
+    """Runs `haso-mcp` commands against Elm Cottage. Change a double BEFORE running a command."""
+
+    root: Path
+    clock: FakeClock = field(default_factory=FakeClock)
+    clients: ClientsDocument = field(default_factory=elm_clients)
+    policy: PolicyDocument = field(default_factory=elm_policy)
+    serve: Serve | None = None
+    clients_from_file: bool = False
+    """True leaves the key source to production: `root / "clients.yaml"` is read for real."""
+    telemetry: RecordingTelemetry = field(default_factory=RecordingTelemetry)
+    house: FakeHouse = field(init=False)
+    link: FakeHaLink = field(init=False)
+    key_source: InMemoryKeySource = field(init=False)
+
+    def __post_init__(self) -> None:
+        self.house = elm_cottage(self.clock)
+        self.link = FakeHaLink(self.house, self.clock)
+        self.key_source = InMemoryKeySource(self.clients)
+
+    def environ(self) -> dict[str, str]:
+        """Valid settings, as variables. Nothing under `root` is read: every double is injected."""
+        return {
+            "HASO_MCP_MODE": "standalone",
+            "HASO_MCP_HA_URL": "ws://homeassistant.invalid:8123/api/websocket",
+            "HASO_MCP_HA_TOKEN_FILE": str(self.root / "ha-token"),
+            "HASO_MCP_POLICY_FILE": str(self.root / "policy.yaml"),
+            "HASO_MCP_CLIENTS_FILE": str(self.root / "clients.yaml"),
+            "HASO_MCP_DATA_DIR": str(self.root),
+            "HASO_MCP_BIND_PORT": "8899",
+        }
+
+    def overrides(self) -> Overrides:
+        self.key_source.replace(self.clients)
+        return Overrides(
+            ha_link=self.link,
+            clock=self.clock,
+            ids=SequentialIdSource(),
+            telemetry=self.telemetry,
+            audit=InMemoryAuditSink(),
+            outbox_store=InMemoryOutboxStore(),
+            key_source=None if self.clients_from_file else self.key_source,
+            policy=self.policy,
+            serve=self.serve,
+        )
+
+    async def __call__(
+        self, *argv: str, environ: dict[str, str] | None = None, passing_s: float = 1.0
+    ) -> Ended:
+        """Run one command to its end, while `passing_s` virtual seconds pass."""
+        out, err = io.StringIO(), io.StringIO()
+        settings = self.environ() if environ is None else environ
+        running = asyncio.ensure_future(
+            cli.run(cli.parse(argv), self.overrides(), settings, out, err)
+        )
+        await self.clock.advance(passing_s)
+        code = await asyncio.wait_for(running, 5.0)  # real time: a stuck command fails the test
+        left = [task.get_name() for task in asyncio.all_tasks() if _is_a_service(task)]
+        assert not left, "however it ended, a command stops every service it started"
+        assert self.clock.sleepers == 0
+        return Ended(code, out.getvalue(), err.getvalue())
+
+
+def _is_a_service(task: asyncio.Task[object]) -> bool:
+    return task.get_name().startswith("haso-")  # how `BackgroundServices` names its tasks
+
+
+@pytest.fixture
+def haso(tmp_path: Path) -> CommandLine:
+    return CommandLine(tmp_path)

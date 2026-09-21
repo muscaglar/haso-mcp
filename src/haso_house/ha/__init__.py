@@ -6,7 +6,6 @@
                 limits, reconnection and resubscription, behind the `HaLink` port
     facades     `VoiceHa`, `OperatorHa`, `WitnessHa`: the role ports. Enforcement sits lowest in
                 `VoiceHa`, the only code that can build the actuating request
-    testing     `ScriptedTransport`, a scripted Home Assistant for frame-level tests of this package
 
 Only the composition root imports this package, and only the names below.
 """
