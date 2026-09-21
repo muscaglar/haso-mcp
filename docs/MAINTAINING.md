@@ -83,7 +83,7 @@ give it a `CHANGELOG.md` line marked **contract**.
 
 ### A policy rule
 
-Decide first which of three things you mean.
+Decide first which of four things you mean.
 
 - **Something one house forbids or bounds:** no code. `never`, `clamps`, `routines` and `audited_scenes` in
   policy.yaml (`docs/CONTRACTS.md` section 8, `examples/policy.yaml`).
@@ -91,6 +91,10 @@ Decide first which of three things you mean.
   `NEVER_SERVICE_DOMAINS`, both in `src/haso_house/domain/policy.py`. The engine and `VoiceHa` share the
   resulting `NeverRules` object, so the rule is enforced twice with no further code. Test it in
   `tests/domain/test_never.py`.
+- **What a client's scope covers** (areas or `all`, `domains`, `shared` pins, labels): ONE function, `covers` in
+  `src/haso_house/domain/clients.py`. The engine, `reach` and the reads all ask it, so change it there and
+  nowhere else; its table is in `tests/domain/test_policy_rules_and_clients.py`. A new field of a scope is
+  parsed in `src/haso_house/keys.py` and MUST enter `policy_hash` too.
 - **A new reason to raise a tier or to refuse:** the ordered steps in the docstring of
   `src/haso_house/policy/engine.py`; keep the order, it is part of the security design. A pure helper belongs
   in `src/haso_house/policy/rules.py`; a new `VerdictRule` (`src/haso_house/domain/decisions.py`) names the

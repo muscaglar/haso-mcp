@@ -593,8 +593,8 @@ Holds key HASHES only. `haso-mcp keygen` prints a new key once and its hash; the
 | `clients[].scopes` | list | `house:act`, `house:read`, `node:self`, `operator:read`, `hooks:announce` |
 | `clients[].area` | area id | the caller's room (voice only) |
 | `clients[].keys[]` | `{sha256, not_after?}` | hex SHA-256 of the key; up to two entries, which is how a key is rotated |
-| `clients[].key_alone` | `{areas: [area id], shared: [{domain, platform, unique_id}]}` | reach with the key alone |
-| `clients[].witness_scope` | `{areas: [area id], labels: [label id]}` | reach once a witness confirms |
+| `clients[].key_alone` | `{areas: [area id] \| all, domains?: [domain], shared: [{domain, platform, unique_id}]}` | reach with the key alone |
+| `clients[].witness_scope` | `{areas: [area id] \| all, domains?: [domain], labels: [label id]}` | reach once a witness confirms |
 | `clients[].witness` | `{domain, platform, unique_id}` | the ONE entity whose off-to-on edge confirms for this client. Always `domain: binary_sensor`; no two clients may share one. Refused platforms (`REFUSED_WITNESS_PLATFORMS` in `src/haso_house/domain/clients.py`): `mqtt`, `tasmota` (state arrives from a broker); `template`, `group`, `threshold`, `trend`, `bayesian` (follow other entities); `tod`, `workday` (follow the clock); `command_line`, `rest`, `ping` (polled by software). A guard-rail against likely mistakes, not a proof: the owner must still pin a physical button. A refused pin is a load error of the whole file, so on a reload the previous file stays in force |
 | `clients[].anchor` | `{domain, platform, unique_id}`, optional | any entity of a device that stands in the client's room; its device gives area-less sentences their area on the fast path. An anchor whose effective area is not the client's `area` is ignored |
 | `clients[].limits` | object | `act_per_minute` 30, `read_per_minute` 60, `self_per_minute` 12, `operator_per_minute` 60, `hooks_per_minute` 12 (buckets that refill continuously), `challenge_mints_per_10_min` 6 (an exact sliding window of 600 s). Never negative |
@@ -604,6 +604,42 @@ Entities are always referenced by `{domain, platform, unique_id}`, never by enti
 nothing. The domain is part of the reference because integrations reuse one unique id across domains (a
 relay's light and its power sensor). A reference that does not resolve, or resolves to more than one
 entity, fails closed (a witness that cannot be found can never be satisfied).
+
+**Scoping by area and by type.** In both scopes `areas` is a list of area ids or the one word `all`, and
+the optional `domains` narrows the areas to those Home Assistant domains ("all lights" is
+`{areas: all, domains: [light]}`). One rule decides what a scope covers (`covers` in
+`src/haso_house/domain/clients.py`), and the policy engine, `haso-mcp reach` and what `find` and `query`
+may return all ask it:
+
+- `areas: all` means every area the mirrored registry HAS when the decision is taken. An entity with no
+  area, or with one the registry does not know, is NOT covered, so an orphaned or newly added, unassigned
+  device never becomes reachable by accident; pin it under `shared` if it should be. (`areas: [all]`, a
+  list, is still the one area whose id is `all`.)
+- `domains` is ANDed with the areas. It does NOT apply to `shared` pins or to `labels` (each of those
+  names its entities one by one), nor to `run_routine`: a key-alone routine stays within EVERY voice key's
+  reach, whatever its scopes say (section 8). ABSENT means any domain; an empty or blank `domains` is
+  refused (it would grant nothing by area), and so is a domain no scope can grant: one no service of the
+  frozen table acts on (`lock`, `switch`, `sensor`, ...), and `script` (scripts run only as routines), so
+  that nobody takes it for a grant. It narrows READS too: a client of `domains: [light]` finds and queries
+  lights only; pin the one sensor it should read under `shared`.
+- Nothing else moves. The NEVER list (twice), `critical_power`, `haso_witness`, the service table, the
+  clamps, the 6 and 12 entity limits, the rate limits and the taint rule apply on top, unchanged. What is
+  hidden by `domains` is answered exactly like a name that does not exist.
+
+`key_alone: {areas: all}` with no `domains` is the widest reach a key alone can have: `haso-mcp lint`
+warns of it, naming the client, and `keys.loaded` counts such clients (`all_area_clients`).
+
+```yaml
+  - id: wall-panel                # every light of the house on the key alone (and, like every voice
+                                  # key, the key-alone routines, which no scope narrows)
+    kind: voice
+    scopes: [house:act, house:read, node:self]
+    area: hallway
+    keys: [{sha256: "5e1b07…"}]
+    key_alone: {areas: all, domains: [light]}
+    witness_scope: {areas: [lounge], domains: [cover], labels: [haso_witness]}
+    witness: {domain: binary_sensor, platform: esphome, unique_id: elm-hallway-confirm}
+```
 
 The file is refused as a whole when: a client id, a key hash or a witness pin appears twice; a client holds
 more than two keys or a scope its kind may not hold (`voice`: `house:act`, `house:read`, `node:self`;
@@ -678,7 +714,11 @@ sirens, valves, buttons, automations, updates, and anything labelled `critical_p
 from a state attribute or an owner override and can be missing, so an unclassified cover fails closed: give
 every blind a device class in Home Assistant ("Show as": blind, shade, curtain), and `haso-mcp lint` lists
 the covers that lack one. A door release that an integration exposes as a `light` or a `switch` is known to
-no built-in rule: pin it under `never` by domain, platform and unique id.
+no built-in rule: pin it under `never` by domain, platform and unique id. A GROUP light (a `light` of
+platform `group`, an integration's room or zone) is ONE target: Home Assistant acts on all its members,
+whatever their area, their labels or their NEVER pins, and it counts as one entity against the 6 and 12
+limits. Label a wide group `haso_witness`, pin it under `never`, or leave it without an area (then
+`areas: all` never covers it); `haso-mcp reach` shows every group a key reaches.
 
 Independently, the actuation path can only emit the nineteen (domain, service) pairs of `HouseService`,
 none of which belongs to a NEVER service domain (`NEVER_SERVICE_DOMAINS` in `domain/policy.py`:

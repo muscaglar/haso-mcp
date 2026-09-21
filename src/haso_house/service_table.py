@@ -87,7 +87,9 @@ def _percent(value: float | str | None, unit: str | None) -> float | None:
 
 def _percent_as_fraction(value: float | str | None, unit: str | None) -> float | None:
     percent = _percent(value, unit)
-    return None if percent is None else percent / _PERCENT
+    # The range is checked BEFORE dividing: the smallest negative float divides to -0.0, which
+    # the field's own 0..1 check would let through.
+    return None if percent is None or not 0 <= percent <= _PERCENT else percent / _PERCENT
 
 
 def _degrees(value: float | str | None, unit: str | None) -> float | None:

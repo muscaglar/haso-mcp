@@ -15,6 +15,7 @@ from haso_house import service_table
 from haso_house.domain import (
     HVAC_MODES,
     NEVER_SERVICE_DOMAINS,
+    SCOPE_DOMAINS,
     SERVICE_DATA,
     ActionKind,
     DataField,
@@ -119,6 +120,11 @@ def test_act_can_never_yield_a_script_call() -> None:
         assert plan_service(kind, "script", VALUE_FOR_KIND[kind], None) is None
 
 
+def test_the_domains_a_scope_may_name_are_exactly_the_ones_act_can_plan_a_service_for() -> None:
+    # clients.yaml refuses any other domain: a scope naming it (scripts included) grants nothing.
+    assert {domain for _, domain, _, _, _ in SUPPORTED} == SCOPE_DOMAINS
+
+
 def test_a_script_row_added_to_the_table_by_mistake_is_still_refused(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -149,6 +155,7 @@ def test_a_volume_in_percent_becomes_a_volume_level_between_zero_and_one(
         (K.SET_BRIGHTNESS, "light", -1),
         (K.SET_VOLUME, "media_player", 101),
         (K.SET_VOLUME, "media_player", -0.5),
+        (K.SET_VOLUME, "media_player", -5e-324),  # divides to -0.0, which a 0..1 check lets through
         (K.SET_POSITION, "cover", 150),
         (K.SET_TEMPERATURE, "climate", 121),
         (K.SET_TEMPERATURE, "climate", -31),

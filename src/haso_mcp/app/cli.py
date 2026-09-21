@@ -141,7 +141,7 @@ def parse(argv: Sequence[str] | None) -> argparse.Namespace:
         ("serve", _serve, "run the server: one worker, loopback only; SIGHUP re-reads clients"),
         ("keygen", _keygen, "print a new key ONCE, with the hash to store; nothing is written"),
         ("reach", _reach, "print everything each key can do with NO witness"),
-        ("lint", _lint, "report references that do not resolve (exit 1), and warn of covers"),
+        ("lint", _lint, "report references that do not resolve (exit 1); warn of wide reach"),
         ("policy-explain", _policy_explain, "say what policy would answer, and why"),
     )
     for name, command, summary in described:
@@ -235,6 +235,12 @@ async def _lint(call: _Call) -> int:
             "until you give it one (in Home Assistant: Show as blind, shade, curtain, ...)"
             for entity in snapshot.entities.values()
             if entity.domain == "cover" and entity.device_class is None
+        )
+        warnings += sorted(
+            f"warning: client {client.client_id}: key_alone says `areas: all` with no `domains`, "
+            "the widest reach a key alone can have; `haso-mcp reach` lists it"
+            for client in container.clients.everyone()
+            if client.key_alone.all_areas and client.key_alone.domains is None
         )
         call.out.writelines(f"{line}\n" for line in [*errors, *warnings])
         return EXIT_FINDINGS if errors else EXIT_OK

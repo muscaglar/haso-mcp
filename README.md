@@ -44,6 +44,12 @@ Decided by the server on the entities a request RESOLVES to, never on what the c
 More than 12 entities is refused, never trimmed. What each key can do with NO witness is generated as a
 list (`haso-mcp reach`); reading that list is the acceptance test of your configuration.
 
+"The client's own area" is what `clients.yaml` usually says, not a limit of the file: either scope may list
+several areas or say `areas: all`, and `domains: [light]` narrows it to those entity types ("all lights").
+That only widens WHERE a key reaches: NEVER, `critical_power`, `haso_witness`, the service table, the clamps,
+the 6 and 12 entity limits, the rate limits and the taint rule apply on top, unchanged, and an entity with no
+area is never covered by `all`. `docs/CONTRACTS.md` section 7 has the rules; `reach` shows the result.
+
 ## Five-minute start (`standalone` mode)
 
 You need Python 3.12 or newer, a Home Assistant you can reach, and a long-lived access token for a
@@ -95,7 +101,7 @@ and read every line. A voice client connects to `http://127.0.0.1:8765/voice/mcp
 |---|---|
 | `haso-mcp serve` | Runs the server: one process, one worker, loopback only. SIGHUP re-reads `clients.yaml`. |
 | `haso-mcp keygen` | Prints a new key once, with the hash to store. Nothing is written anywhere. |
-| `haso-mcp lint` | Reports references that do not resolve, and warns of covers that lack a device class. Exit 1 when a reference does not resolve; a warning never changes the exit code; 2 when the files or Home Assistant cannot be read. |
+| `haso-mcp lint` | Reports references that do not resolve, and warns of covers that lack a device class and of a client whose `key_alone` says `areas: all` with no `domains`. Exit 1 when a reference does not resolve; a warning never changes the exit code; 2 when the files or Home Assistant cannot be read. |
 | `haso-mcp reach` | Prints everything each key can do with no witness. |
 | `haso-mcp policy-explain --client ID (--utterance TEXT \| --action JSON)` | Says what policy would answer, and why. Evaluates only; it cannot act. Exit 1 when the answer is a refusal, also for a client that is suspended or lacks the scope. |
 | `haso-mcp --config FILE COMMAND` | Names the optional YAML settings file; `HASO_MCP_*` variables override it. |

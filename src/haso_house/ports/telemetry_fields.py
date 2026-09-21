@@ -265,10 +265,10 @@ type FieldType = (
 )
 
 _WHOLE_FIELDS = (
-    "areas", "attempt", "candidates", "clamps", "clients", "clients_serial", "consecutive",
-    "contract", "contract_max", "contract_min", "entities", "entity_count", "executed", "failed",
-    "generation", "items", "kept", "lines", "matched", "never_rules", "policy_serial", "redacted",
-    "rounds", "routines", "rows", "serial",
+    "all_area_clients", "areas", "attempt", "candidates", "clamps", "clients", "clients_serial",
+    "consecutive", "contract", "contract_max", "contract_min", "entities", "entity_count",
+    "executed", "failed", "generation", "items", "kept", "lines", "matched", "never_rules",
+    "policy_serial", "redacted", "rounds", "routines", "rows", "serial",
 )  # fmt: skip
 _NUMBER_FIELDS = (
     "days_left", "duration_ms", "retry_in_s", "seconds", "timeout_s", "ttl_s", "waited_ms",

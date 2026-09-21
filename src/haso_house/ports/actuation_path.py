@@ -119,10 +119,13 @@ class PolicyDecider(Protocol):
         """
         ...
 
-    def readable(self, client: Client, entities: Sequence[Entity]) -> tuple[Entity, ...]:
+    def readable(
+        self, client: Client, entities: Sequence[Entity], snapshot: HouseSnapshot
+    ) -> tuple[Entity, ...]:
         """Return, in order, the entities this client may READ. Deny by default.
 
         Readable means inside the client's key-alone or witness scope, with no NEVER rule matching.
+        `snapshot` says which areas the house has, which is what a scope of ALL areas means.
         """
         ...
 

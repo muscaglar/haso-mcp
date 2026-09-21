@@ -17,6 +17,7 @@ from haso_house.domain import (
     ActionKind,
     Approved,
     Client,
+    ClientId,
     ConfirmationProof,
     DecisionId,
     EntityAction,
@@ -25,6 +26,7 @@ from haso_house.domain import (
     EventOrigin,
     Evidence,
     HouseService,
+    KeyAloneScope,
     NeedsConfirmation,
     NeverRules,
     PolicyDocument,
@@ -78,7 +80,14 @@ ROAMING_NODE = voice_client(
 )
 """A node that reaches every room with a witness: all the lights, and the NEVER entities too."""
 
-VOICE_NODES = (kitchen_node(), lounge_node(), ROAMING_NODE)
+EVERY_LIGHT_NODE = replace(
+    lounge_node(),
+    client_id=ClientId("every-light-node"),
+    key_alone=KeyAloneScope(all_areas=True, domains=frozenset({"light"})),
+)
+"""All areas, lights only, on the key alone: the door release is a light, and in an area."""
+
+VOICE_NODES = (kitchen_node(), lounge_node(), ROAMING_NODE, EVERY_LIGHT_NODE)
 CLIENTS = (*VOICE_NODES, operator_client(), automation_client())
 REQUESTS: tuple[tuple[str, ActionKind, float | str | None], ...] = (
     ("light", K.TURN_ON, None),
@@ -250,7 +259,8 @@ def test_evaluate_never_raises_and_whatever_it_allows_stays_inside_every_limit(
     never = NeverRules.with_additions(document.never)
     assert all(never.match(target) is None for target in targets)
     if isinstance(proposal.work, EntityAction):
-        assert len(bench.engine.readable(proposal.client, targets)) == len(targets)
+        readable = bench.engine.readable(proposal.client, targets, bench.snapshot)
+        assert len(readable) == len(targets)
     if isinstance(decision, Approved):
         check_approval(decision, proposal, proof, bench)
 

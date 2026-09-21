@@ -221,6 +221,28 @@ async def test_lint_names_the_file_and_the_entry_of_everything_the_house_does_no
     assert not [sha256 for sha256 in hashes if sha256 in ended.out]
 
 
+@pytest.mark.parametrize(
+    ("key_alone", "warned"),
+    [
+        (KeyAloneScope(all_areas=True), True),
+        (KeyAloneScope(all_areas=True, domains=frozenset({"light"})), False),
+    ],
+    ids=["all-areas", "all-areas-of-one-domain"],
+)
+async def test_lint_warns_of_a_key_that_reaches_all_areas_of_every_domain_and_never_fails(
+    haso: CommandLine, key_alone: KeyAloneScope, warned: bool
+) -> None:
+    haso.clients = _kitchen_node(haso.clients, key_alone=key_alone)
+
+    ended = await haso("lint")
+
+    wide = [line for line in ended.out.splitlines() if "client kitchen-node" in line]
+    assert ended.code == cli.EXIT_OK
+    assert [line.startswith("warning: ") and "areas: all" in line for line in wide] == (
+        [True] if warned else []
+    )
+
+
 async def test_a_witness_that_is_not_a_binary_sensor_is_refused_with_the_file_and_the_client(
     haso: CommandLine,
 ) -> None:

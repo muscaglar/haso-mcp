@@ -1,6 +1,10 @@
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
 
 from haso_house.domain import (
     CLAMPED_KEY_ALONE_SERVICES,
@@ -9,17 +13,23 @@ from haso_house.domain import (
     REFUSED_WITNESS_PLATFORMS,
     WITNESS_LABEL,
     ActionKind,
+    AreaId,
     AuditedTargets,
     Client,
     ClientId,
     ClientKind,
+    Entity,
     EntityRef,
     HouseService,
     InvalidValueError,
+    KeyAloneScope,
+    LabelId,
     NumericClamp,
     PolicyDocument,
     RoutineId,
     Scope,
+    WitnessScope,
+    covers,
 )
 from haso_house.testing import (
     GOODNIGHT_SCRIPT,
@@ -152,3 +162,94 @@ def test_a_witness_pin_cannot_be_something_software_can_switch(platform: str) ->
     assert platform in REFUSED_WITNESS_PLATFORMS
     with pytest.raises(InvalidValueError):
         voice_client(witness_pin=EntityRef("binary_sensor", platform, "elm-kitchen-confirm"))
+
+
+# ------------------------------------------------------------------------------------------------
+# `covers`: THE rule for what a scope reaches. The engine, `reach` and the reads all ask it.
+# ------------------------------------------------------------------------------------------------
+
+HOUSE = frozenset({AreaId("kitchen"), AreaId("lounge")})
+LIGHTS = frozenset({"light"})
+KITCHEN_ONLY = frozenset({AreaId("kitchen")})
+WITNESSED = frozenset({LabelId("haso_witness")})
+KITCHEN_LIGHT = make_entity("light.kitchen_ceiling", area="kitchen")
+LOUNGE_TV = make_entity("media_player.lounge_tv", area="lounge")
+SPARE_LIGHT = make_entity("light.loft_spare")
+ATTIC_LIGHT = make_entity("light.attic_ceiling", area="attic")
+LABELLED_HATCH = make_entity("cover.meter_hatch", labels=["haso_witness"])
+
+COVERING: dict[str, tuple[KeyAloneScope | WitnessScope, Entity, bool]] = {
+    "an empty scope": (KeyAloneScope(), KITCHEN_LIGHT, False),
+    "a listed area": (KeyAloneScope(KITCHEN_ONLY), KITCHEN_LIGHT, True),
+    "an area that is not listed": (KeyAloneScope(KITCHEN_ONLY), LOUNGE_TV, False),
+    "all: any area of the house": (KeyAloneScope(all_areas=True), LOUNGE_TV, True),
+    "all: an entity with no area": (KeyAloneScope(all_areas=True), SPARE_LIGHT, False),
+    "all: an area the house lacks": (KeyAloneScope(all_areas=True), ATTIC_LIGHT, False),
+    "all, of its domains": (KeyAloneScope(all_areas=True, domains=LIGHTS), KITCHEN_LIGHT, True),
+    "all, of another domain": (KeyAloneScope(all_areas=True, domains=LIGHTS), LOUNGE_TV, False),
+    "a listed area, of another domain": (
+        KeyAloneScope(frozenset({AreaId("lounge")}), domains=LIGHTS),
+        LOUNGE_TV,
+        False,
+    ),
+    "a shared pin ignores the domains": (
+        KeyAloneScope(shared=frozenset({LOUNGE_TV.ref}), domains=LIGHTS),
+        LOUNGE_TV,
+        True,
+    ),
+    "a label ignores the domains, and needs no area": (
+        WitnessScope(labels=WITNESSED, domains=LIGHTS),
+        LABELLED_HATCH,
+        True,
+    ),
+    "witness: all, of another domain": (
+        WitnessScope(all_areas=True, domains=LIGHTS),
+        LOUNGE_TV,
+        False,
+    ),
+    "witness: all never reaches the area-less": (
+        WitnessScope(all_areas=True),
+        SPARE_LIGHT,
+        False,
+    ),
+}
+
+
+@pytest.mark.parametrize("case", COVERING)
+def test_what_a_scope_covers(case: str) -> None:
+    scope, entity, expected = COVERING[case]
+
+    assert covers(scope, entity, HOUSE) is expected
+
+
+_ENTITIES = (KITCHEN_LIGHT, LOUNGE_TV, SPARE_LIGHT, ATTIC_LIGHT, LABELLED_HATCH)
+_AREAS = st.frozensets(st.sampled_from([AreaId("kitchen"), AreaId("lounge"), AreaId("attic")]))
+_DOMAINS = st.frozensets(st.sampled_from(["light", "media_player", "cover"]))
+_SCOPES = st.one_of(
+    st.builds(
+        KeyAloneScope,
+        areas=_AREAS,
+        shared=st.frozensets(st.sampled_from([entity.ref for entity in _ENTITIES])),
+        all_areas=st.booleans(),
+        domains=_DOMAINS,
+    ),
+    st.builds(
+        WitnessScope,
+        areas=_AREAS,
+        labels=st.sampled_from([frozenset[LabelId](), WITNESSED]),
+        all_areas=st.booleans(),
+        domains=_DOMAINS,
+    ),
+)
+
+
+@settings(derandomize=True, database=None, deadline=None, max_examples=400)
+@given(scope=_SCOPES)
+def test_domains_only_ever_narrow_what_the_same_areas_reach(
+    scope: KeyAloneScope | WitnessScope,
+) -> None:
+    unfiltered = replace(scope, domains=None)
+
+    narrowed = {e.entity_id for e in _ENTITIES if covers(scope, e, HOUSE)}
+
+    assert narrowed <= {e.entity_id for e in _ENTITIES if covers(unfiltered, e, HOUSE)}

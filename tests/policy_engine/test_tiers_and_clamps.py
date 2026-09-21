@@ -8,21 +8,30 @@ import pytest
 
 from haso_house.domain import (
     ActionKind,
+    Approved,
+    Client,
     ConfirmationKind,
+    DecisionOutcome,
     Entity,
     EntityRef,
     HouseService,
+    KeyAloneScope,
+    LabelId,
     NumericClamp,
     PolicyDocument,
     ProposedAction,
     ReasonCode,
+    Refused,
     Tier,
     ValueAdjustment,
     VerdictRule,
+    WitnessScope,
+    outcome_of,
 )
 from haso_house.ports import LogEvent
 from haso_house.testing import (
     KITCHEN_BUTTON,
+    KITCHEN_SPEAKER,
     Elm,
     clean_claims,
     elm_policy,
@@ -369,3 +378,81 @@ def test_a_clamp_pinned_to_one_entity_wins_and_each_target_gets_its_own_call() -
     }
     # The first target, in entity id order, whose value a clamp changed.
     assert decision.adjustment == ValueAdjustment("elm.radio", requested=90.0, applied=20.0)
+
+
+# ------------------------------------------------------------------------------------------------
+# A scope of ALL areas, narrowed by domain: it only widens WHERE; every other rule stays on top.
+# ------------------------------------------------------------------------------------------------
+
+ONLY_LIGHTS = frozenset({"light"})
+WALL_PANEL = replace(
+    voice_client("wall-panel", area="hallway", witness_pin=KITCHEN_BUTTON),
+    key_alone=KeyAloneScope(
+        shared=frozenset({KITCHEN_SPEAKER}), all_areas=True, domains=ONLY_LIGHTS
+    ),
+    witness_scope=WitnessScope(labels=frozenset({LabelId("haso_witness")}), domains=ONLY_LIGHTS),
+)
+"""Every light of the house on the key alone, one pinned speaker, and whatever is labelled."""
+EVERYWHERE = replace(WALL_PANEL, key_alone=KeyAloneScope(all_areas=True))
+UNBOUNDED = replace(elm_policy(), clamps=())
+"""Elm's policy, door-release pin included, with no clamp at all."""
+WIDE_FURNITURE = (
+    make_entity("light.loft_spare", platform="hue"),  # nobody gave it an area
+    make_entity("light.attic_ceiling", area="attic", platform="hue"),  # the house has no attic
+    make_entity("light.server_rack_strip", area="study", labels=["critical_power"]),
+    make_entity("cover.meter_hatch", device_class="blind", labels=["haso_witness"]),
+)
+ALL_13_LIGHTS = (
+    *("light.bedroom_ceiling", "light.bedroom_lamp", "light.bedroom_wardrobe"),
+    *("light.hallway_ceiling", "light.hallway_porch"),
+    *("light.kitchen_ceiling", "light.kitchen_counter", "light.kitchen_table"),
+    *("light.lounge_ceiling", "light.lounge_lamp", "light.lounge_shelf"),
+    *("light.study_ceiling", "light.study_desk"),
+)
+"""Written out: the ordinary lights of Elm Cottage, which span all five rooms."""
+
+_ALONE = (DecisionOutcome.APPROVED, Tier.KEY_ALONE)
+_WITNESS = (DecisionOutcome.NEEDS_CONFIRMATION, Tier.WITNESS)
+_HIDDEN = (DecisionOutcome.REFUSED, ReasonCode.OUT_OF_SCOPE)
+_NEVER = (DecisionOutcome.REFUSED, ReasonCode.NEVER_TIER)
+_TOO_MANY = (DecisionOutcome.REFUSED, ReasonCode.TOO_MANY_TARGETS)
+ALL_AREAS_CASES: dict[str, tuple[Client, ActionKind, tuple[str, ...], tuple[object, object]]] = {
+    "a light in any room": (WALL_PANEL, K.TURN_ON, ("light.bedroom_lamp",), _ALONE),
+    "a light with no area": (WALL_PANEL, K.TURN_ON, ("light.loft_spare",), _HIDDEN),
+    "a light of an area the house lacks": (
+        WALL_PANEL,
+        K.TURN_ON,
+        ("light.attic_ceiling",),
+        _HIDDEN,
+    ),
+    "another domain": (WALL_PANEL, K.MEDIA_PAUSE, ("media_player.lounge_tv",), _HIDDEN),
+    "a shared pin outside the domains": (WALL_PANEL, K.MEDIA_PAUSE, (Elm.kitchen_speaker,), _ALONE),
+    "a witness label outside the domains": (WALL_PANEL, K.OPEN, ("cover.meter_hatch",), _WITNESS),
+    "a light the owner pinned NEVER": (WALL_PANEL, K.TURN_ON, (Elm.door_release,), _NEVER),
+    "a critical_power light": (WALL_PANEL, K.TURN_ON, ("light.server_rack_strip",), _NEVER),
+    "a lock, with no domains at all": (EVERYWHERE, K.TURN_ON, (Elm.front_door,), _NEVER),
+    "a set-point no clamp bounds": (
+        EVERYWHERE,
+        K.SET_TEMPERATURE,
+        (Elm.lounge_thermostat,),
+        _WITNESS,
+    ),
+    "six lights across the house": (WALL_PANEL, K.TURN_OFF, ALL_13_LIGHTS[:6], _ALONE),
+    "seven lights across the house": (WALL_PANEL, K.TURN_OFF, ALL_13_LIGHTS[:7], _WITNESS),
+    "thirteen lights": (WALL_PANEL, K.TURN_OFF, ALL_13_LIGHTS, _TOO_MANY),
+}
+
+
+@pytest.mark.parametrize("case", ALL_AREAS_CASES)
+def test_all_areas_widens_where_a_key_reaches_and_no_other_rule(case: str) -> None:
+    client, kind, targets, expected = ALL_AREAS_CASES[case]
+    bench = Bench.build(UNBOUNDED, extra=WIDE_FURNITURE)
+    value = 35.0 if kind is K.SET_TEMPERATURE else None
+
+    decision = bench.evaluate(propose(client, bench.act(kind, *targets, value=value, named=True)))
+
+    if isinstance(decision, Refused):
+        found: object = decision.reason
+    else:
+        found = decision.action.tier if isinstance(decision, Approved) else decision.tier
+    assert (outcome_of(decision), found) == expected

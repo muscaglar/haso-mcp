@@ -40,14 +40,15 @@ src/haso_house/
     ids.py                identifier NewTypes, parse_entity_id; JsonValue, JsonObject, frozen_object
     entities.py           EntityRef (domain + platform + unique_id), Entity, Area, EntityState; HouseSnapshot
                           (`areas_called`: the ONE rule for which areas a name means); folded
-    clients.py            Scope; Client, scopes of reach, witness pin rules; key_hash, the clients document, KeyCheck
+    clients.py            Scope; Client, scopes of reach and `covers` (the ONE rule for what a scope reaches: areas
+                          or all, domains, pins, labels), witness pin rules; key_hash, the clients document, KeyCheck
     calls.py              EntryPoint/EntryPointSpec catalogue, MOUNT_CLIENT_KINDS, door_refusal (the ONE door rule);
                           TurnClaims (_meta); CallContext
     envelope.py           reason codes, server-authored wording, ToolEnvelope and the contract version
     actions.py            Tier and the 6 and 12 entity limits; ActionKind, TargetSelector (ALL_AREAS), ActRequest,
                           RoutineRequest, UtteranceRequest; Recognition, FastPathPlan, FastPathMiss
-    services.py           HouseService: THE frozen table of (domain, service); SERVICE_DATA; ServiceCall;
-                          CallStatus, EntityOutcome, ExecutionReport
+    services.py           HouseService: THE frozen table of (domain, service); ACTUATABLE_DOMAINS, SCOPE_DOMAINS;
+                          SERVICE_DATA; ServiceCall; CallStatus, EntityOutcome, ExecutionReport
     policy.py             NeverRule, the built-in NEVER list, NEVER_SERVICE_DOMAINS; PolicyDocument, clamps,
                           routines, KEY_ALONE_SERVICES, AuditedTargets
     challenges.py         server-observed evidence and proofs; Challenge, ConfirmedChallenge; confirmation rounds

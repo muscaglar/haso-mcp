@@ -74,6 +74,13 @@ class HouseService(Enum):
         return f"{self.value[0]}.{self.value[1]}"
 
 
+ACTUATABLE_DOMAINS = frozenset(service.domain for service in HouseService)
+"""Domains some service of the frozen table can target. No call can name any other entity."""
+
+SCOPE_DOMAINS = ACTUATABLE_DOMAINS - {HouseService.SCRIPT_TURN_ON.domain}
+"""Domains a client's scope can grant. A script runs only as a routine, which no scope narrows."""
+
+
 @dataclass(frozen=True, slots=True)
 class DataField:
     """One data key a service accepts: a number in a range, a flag, or one of a few words.

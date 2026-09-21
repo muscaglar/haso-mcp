@@ -14,10 +14,10 @@ import math
 import pathlib
 import re
 import secrets
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
-from typing import Annotated, Any, cast
+from typing import Annotated, Any, Literal, cast
 
 import yaml
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, ValidationError
@@ -25,6 +25,7 @@ from pydantic_core import PydanticCustomError
 
 from haso_house.domain import (
     MAX_KEYS_PER_CLIENT,
+    SCOPE_DOMAINS,
     AreaId,
     Client,
     ClientEntry,
@@ -39,6 +40,7 @@ from haso_house.domain import (
     KeyCredential,
     KeyHash,
     KeyStatus,
+    LabelId,
     Scope,
     WitnessScope,
     key_hash,
@@ -62,6 +64,8 @@ FAILURE_REPEAT_S = 3_600.0  # a poll that keeps failing in the same way says so 
 _PLAIN_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,31}")
 _CLIENT_ID = re.compile(r"\S{1,64}")  # also a log token and a metric label, hence short, no spaces
 _KEY_MATERIAL = re.compile(r"[A-Za-z0-9_-]{43}")  # a generated key is 43 such characters, a hash 64
+_DOMAIN = re.compile(r"[a-z0-9_]+")  # as Home Assistant writes a domain
+_ALL = "all"  # the one word `areas` takes in place of a list
 _WORDING = {  # our words for the validator's commonest complaints; its own wording otherwise
     "missing": "is required",
     "extra_forbidden": "is not a known key",
@@ -83,6 +87,38 @@ def _instant(written: object) -> datetime:
     raise PydanticCustomError("not_an_instant", "must be a timestamp with a UTC offset")
 
 
+def _names(written: object) -> list[str] | None:
+    """The trimmed texts of a YAML list (or `!!set`); None when it is not one of non-blank texts."""
+    if not isinstance(written, list | set):
+        return None
+    items = list(cast("Iterable[object]", written))
+    names = [item.strip() for item in items if isinstance(item, str)]
+    return names if len(names) == len(items) and all(names) else None
+
+
+def _areas(written: object) -> frozenset[AreaId] | Literal["all"]:
+    """Read `areas`: a list of area ids, or the word `all` for every area the house has."""
+    if written == _ALL:
+        return _ALL
+    names = _names(written)
+    if names is None:
+        raise PydanticCustomError("not_areas", "must be a list of area ids, or the word all")
+    return frozenset(AreaId(name) for name in names)
+
+
+def _domains(written: object) -> frozenset[str]:
+    """Read `domains`. Only an ABSENT key means any domain: a blank or empty one grants nothing."""
+    names = _names(written)
+    if not names:
+        raise PydanticCustomError("no_domains", "must list at least one domain (absent: any)")
+    if not all(_DOMAIN.fullmatch(name) for name in names):
+        raise PydanticCustomError("not_a_domain", "holds a name that is not a-z, 0-9 and _ only")
+    if not SCOPE_DOMAINS.issuperset(names):  # a lock, a switch, a script: the owner would be misled
+        told = "holds a domain no scope can grant (routines are never scoped): would grant nothing"
+        raise PydanticCustomError("idle_domain", told)
+    return frozenset(names)
+
+
 class _Shape(BaseModel):
     """What a mapping of clients.yaml may hold: no unknown key, text trimmed and never blank."""
 
@@ -97,6 +133,36 @@ class _KeyShape(_Shape):
     not_after: Annotated[datetime | None, BeforeValidator(_instant)] = None
 
 
+class _WhereShape(_Shape):
+    """What both scopes say of WHERE they reach: listed areas or `all`, narrowed by `domains`."""
+
+    areas: Annotated[frozenset[AreaId] | Literal["all"], BeforeValidator(_areas)] = frozenset()
+    domains: Annotated[frozenset[str] | None, BeforeValidator(_domains)] = None
+
+    @property
+    def listed(self) -> frozenset[AreaId]:
+        """The areas written out one by one; none when the word `all` stands for them."""
+        return frozenset() if isinstance(self.areas, str) else self.areas
+
+
+class _KeyAloneShape(_WhereShape):
+    """`key_alone`: where, and the entities pinned one by one."""
+
+    shared: frozenset[EntityRef] = frozenset()
+
+    def scope(self) -> KeyAloneScope:
+        return KeyAloneScope(self.listed, self.shared, self.areas == _ALL, self.domains)
+
+
+class _WitnessShape(_WhereShape):
+    """`witness_scope`: where, and the labels that grant their entities one by one."""
+
+    labels: frozenset[LabelId] = frozenset()
+
+    def scope(self) -> WitnessScope:
+        return WitnessScope(self.listed, self.labels, self.areas == _ALL, self.domains)
+
+
 class _ClientShape(_Shape):
     """One entry of `clients`, under the names docs/CONTRACTS.md section 7 gives its keys."""
 
@@ -105,8 +171,8 @@ class _ClientShape(_Shape):
     scopes: frozenset[Scope] = frozenset()
     area: AreaId | None = None
     keys: Annotated[tuple[_KeyShape, ...], Field(max_length=MAX_KEYS_PER_CLIENT)] = ()
-    key_alone: KeyAloneScope = KeyAloneScope()
-    witness_scope: WitnessScope = WitnessScope()
+    key_alone: _KeyAloneShape = _KeyAloneShape()
+    witness_scope: _WitnessShape = _WitnessShape()
     witness: EntityRef | None = None
     anchor: EntityRef | None = None
     limits: ClientLimits = ClientLimits()
@@ -121,8 +187,8 @@ class _ClientShape(_Shape):
             kind=self.kind,
             scopes=self.scopes,
             area=self.area,
-            key_alone=self.key_alone,
-            witness_scope=self.witness_scope,
+            key_alone=self.key_alone.scope(),
+            witness_scope=self.witness_scope.scope(),
             witness_pin=self.witness,
             anchor=self.anchor,
             limits=self.limits,
@@ -393,8 +459,10 @@ class KeyRegistry:
                 return self._failed(error, fingerprint, polled=polled)
             self._install(document)
             self._fingerprint, self._last_failure = fingerprint, None
-            clients = len(document.entries)
-            self._telemetry.event(LogEvent.KEYS_LOADED, serial=document.serial, clients=clients)
+            clients = [entry.client for entry in document.entries]
+            wide = sum(c.key_alone.all_areas or c.witness_scope.all_areas for c in clients)
+            counts = {"clients": len(clients), "all_area_clients": wide}
+            self._telemetry.event(LogEvent.KEYS_LOADED, serial=document.serial, **counts)
             self._expiry.publish(document, loaded=True)
             return True
 

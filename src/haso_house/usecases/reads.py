@@ -125,7 +125,7 @@ class ReadService:
         if snapshot is None:
             return ToolEnvelope.because(ReasonCode.HOUSE_NOT_SYNCED)
         # FILTER FIRST: the lookup never sees an entity the caller may not read.
-        readable = self._policy.readable(client, _by_id(snapshot.entities.values()))
+        readable = self._policy.readable(client, _by_id(snapshot.entities.values()), snapshot)
         result = self._lookup.find(request, client, readable, snapshot)
         self._log(len(result.hits), ReadSource.MIRROR)
         if not result.hits:
@@ -139,7 +139,7 @@ class ReadService:
         if snapshot is None:
             return ToolEnvelope.because(ReasonCode.HOUSE_NOT_SYNCED)
         named = self._asked_about(client, query, snapshot)
-        entities = self._policy.readable(client, named)
+        entities = self._policy.readable(client, named, snapshot)
         if query.targets.entity_ids and len(entities) != len(named):
             # NO ORACLE: an id the caller NAMED but may not read ends the call exactly as an id
             # that does not exist does (the resolver answers that one with no entities at all).
@@ -205,7 +205,7 @@ class ReadService:
             # No placeholder text: it would look like a good read and be quoted to a model as
             # the map. A read that fails is left out by the node, and read again later.
             return ToolEnvelope.because(ReasonCode.HOUSE_NOT_SYNCED)
-        readable = self._policy.readable(client, _by_id(snapshot.entities.values()))
+        readable = self._policy.readable(client, _by_id(snapshot.entities.values()), snapshot)
         self._log(len(readable), ReadSource.MIRROR)
         return _house_map(client, readable, snapshot)
 

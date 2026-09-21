@@ -78,6 +78,7 @@ from haso_house.domain.clients import (
     KeyStatus,
     Scope,
     WitnessScope,
+    covers,
     key_hash,
 )
 from haso_house.domain.decisions import (
@@ -241,7 +242,9 @@ from haso_house.domain.queries import (
     TailRequest,
 )
 from haso_house.domain.services import (
+    ACTUATABLE_DOMAINS,
     HVAC_MODES,
+    SCOPE_DOMAINS,
     SERVICE_DATA,
     TARGET_KEYS,
     CallStatus,
@@ -267,7 +270,7 @@ __all__ = [
     # clients, scopes and keys
     "KIND_SCOPES", "MAX_KEYS_PER_CLIENT", "REFUSED_WITNESS_PLATFORMS", "WITNESS_PIN_DOMAIN",
     "Client", "ClientEntry", "ClientKind", "ClientLimits", "ClientsDocument", "KeyAloneScope",
-    "KeyCheck", "KeyCredential", "KeyStatus", "Scope", "WitnessScope", "key_hash",
+    "KeyCheck", "KeyCredential", "KeyStatus", "Scope", "WitnessScope", "covers", "key_hash",
     # entry points, turn claims and the call context
     "ENTRY_POINTS", "MOUNT_CLIENT_KINDS", "TURN_META_KEY", "CallContext", "EntryKind",
     "EntryPoint", "EntryPointSpec", "Mount", "RateBucket", "TaintCause", "TurnClaims",
@@ -281,8 +284,8 @@ __all__ = [
     "FastPathPlan", "Recognition", "RecognitionSource", "RoutineRequest", "TargetSelector",
     "Tier", "UtteranceRequest", "args_digest", "strictest",
     # the frozen service table and execution reports
-    "HVAC_MODES", "SERVICE_DATA", "TARGET_KEYS", "CallStatus", "DataField", "EntityOutcome",
-    "ExecutionReport", "HouseService", "ServiceCall",
+    "ACTUATABLE_DOMAINS", "HVAC_MODES", "SCOPE_DOMAINS", "SERVICE_DATA", "TARGET_KEYS",
+    "CallStatus", "DataField", "EntityOutcome", "ExecutionReport", "HouseService", "ServiceCall",
     # the NEVER list and the policy document
     "BUILT_IN_NEVER", "CLAMPED_KEY_ALONE_SERVICES", "CRITICAL_LABEL", "KEY_ALONE_SERVICES",
     "NEVER_SERVICE_DOMAINS", "WITNESS_LABEL", "AuditedTargets", "NeverRule", "NeverRules",

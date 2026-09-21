@@ -181,9 +181,11 @@ class ScriptedPolicy:
         self.evaluations.append(Evaluation(proposal, ref, snapshot, proof))
         return self.decisions.pop(0)
 
-    def readable(self, client: Client, entities: Sequence[Entity]) -> tuple[Entity, ...]:
+    def readable(
+        self, client: Client, entities: Sequence[Entity], snapshot: HouseSnapshot
+    ) -> tuple[Entity, ...]:
         """Let everything through except the ids in `unreadable`."""
-        del client
+        del client, snapshot
         return tuple(entity for entity in entities if entity.entity_id not in self.unreadable)
 
     def explain(self, proposal: ProposedAction, snapshot: HouseSnapshot) -> PolicyExplanation:

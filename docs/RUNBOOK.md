@@ -82,6 +82,12 @@ reversible services, numbers inside your clamps, and the routines you marked `ke
 key runs those, whatever its room). Anything wider needed a press of the confirm button, which the server
 observes through Home Assistant and a key cannot fake. Revoke first, investigate afterwards.
 
+If that client's `key_alone` said `areas: all`, "its own room" was the whole house (every area, or every
+entity of its `domains`), still six at a time and still never a NEVER entity. Do not work that out from the
+file: step 2 prints the list, and it is the FIRST thing to read once the key is revoked. Look for GROUP
+lights in it: a group is one line and one target, and Home Assistant acts on all its members, whatever
+their area, labels or NEVER pins (`docs/CONTRACTS.md` section 8 says how to keep a wide group out of reach).
+
 **1. Delete the client's entry from `clients.yaml`.** Keep a copy of the file as it was; step 2 needs it.
 
 ```sh
@@ -108,7 +114,9 @@ haso HASO_MCP_CLIENTS_FILE=/etc/haso-mcp/clients.before.yaml /opt/haso-mcp/bin/h
 
 One line per (entity, service), with the clamp that bounds a number and the routine that reaches a script:
 `kitchen-node light.kitchen_ceiling light.turn_on key_alone_area`. This is the upper bound of the harm
-without a button press. If a line surprises you, the policy was too wide: fix it before step 4.
+without a button press. If a line surprises you, the policy was too wide: fix it before step 4. A scope of
+`areas: all` prints one line per entity it covers TODAY, in every room; an entity that has no area is not
+among them.
 
 **3. Read the audit trail for its client id.**
 

@@ -17,7 +17,7 @@ Targets arrive RESOLVED. The checks run in this order, which is part of the secu
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Container, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from types import MappingProxyType
@@ -32,6 +32,7 @@ from haso_house.domain import (
     ActuationRef,
     ApprovalMinter,
     Approved,
+    AreaId,
     AuditedTargets,
     Client,
     ConfirmationKind,
@@ -63,6 +64,7 @@ from haso_house.domain import (
     TurnClaims,
     ValueAdjustment,
     VerdictRule,
+    covers,
     outcome_of,
     strictest,
 )
@@ -209,9 +211,14 @@ class PolicyEngine:
         self._telemetry.observe(MetricName.POLICY_EVALUATE_DURATION, elapsed)
         return decision
 
-    def readable(self, client: Client, entities: Sequence[Entity]) -> tuple[Entity, ...]:
+    def readable(
+        self, client: Client, entities: Sequence[Entity], snapshot: HouseSnapshot
+    ) -> tuple[Entity, ...]:
         """Return, in order, the entities `client` may READ: inside a scope and not NEVER."""
-        return tuple(e for e in entities if _reach(client, e) and self._never.match(e) is None)
+        areas = snapshot.areas
+        return tuple(
+            e for e in entities if _reach(client, e, areas) and self._never.match(e) is None
+        )
 
     def explain(self, proposal: ProposedAction, snapshot: HouseSnapshot) -> PolicyExplanation:
         """Describe the decision `evaluate` would take, with the TRUE reason. Mints nothing."""
@@ -289,7 +296,7 @@ class PolicyEngine:
         """Steps 2 to 5, and the clamp, for one target of `act` or of the fast path."""
         entity_id, value, adjustment = entity.entity_id, work.value, None
         known = entity_id in case.snapshot.entities
-        reach = _reach(case.proposal.client, entity) if known else None
+        reach = _reach(case.proposal.client, entity, case.snapshot.areas) if known else None
         if reach is None:
             return _Target(EntityVerdict(entity_id, None, _V.OUT_OF_SCOPE))
         never = self._never.match(entity)
@@ -361,14 +368,15 @@ class PolicyEngine:
             self._telemetry.count(MetricName.NEVER_BLOCKS, layer=PolicyLayer.ENGINE)
 
 
-def _reach(client: Client, entity: Entity) -> VerdictRule | None:
-    """Return the scope that puts `entity` within the client's reach. None denies: the default."""
-    if entity.area_id is not None and entity.area_id in client.key_alone.areas:
-        return _V.KEY_ALONE_AREA
-    if entity.ref in client.key_alone.shared:
-        return _V.KEY_ALONE_SHARED
-    wider = client.witness_scope
-    if entity.area_id in wider.areas or entity.labels & wider.labels:
+def _reach(client: Client, entity: Entity, areas: Container[AreaId]) -> VerdictRule | None:
+    """Return the scope that puts `entity` within the client's reach. None denies: the default.
+
+    `covers` decides; this only names the scope, for the verdict and the reach list.
+    """
+    if covers(client.key_alone, entity, areas):
+        pinned = entity.ref in client.key_alone.shared
+        return _V.KEY_ALONE_SHARED if pinned else _V.KEY_ALONE_AREA
+    if covers(client.witness_scope, entity, areas):
         return _V.WITNESS_SCOPE
     return None
 

@@ -81,7 +81,7 @@ def test_the_scripted_policy_hides_what_a_test_marks_unreadable() -> None:
     policy = ScriptedPolicy()
     policy.unreadable.add(COUNTER.entity_id)
 
-    assert policy.readable(kitchen_node(), (CEILING, COUNTER)) == (CEILING,)
+    assert policy.readable(kitchen_node(), (CEILING, COUNTER), SNAPSHOT) == (CEILING,)
 
 
 def test_the_scripted_policy_explains_without_being_able_to_approve() -> None:

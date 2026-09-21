@@ -9,7 +9,7 @@ from __future__ import annotations
 from dataclasses import replace
 from datetime import timedelta
 
-from haso_house.domain import AuditEvent, AuditKind, LabelId, ReasonCode
+from haso_house.domain import AuditEvent, AuditKind, KeyAloneScope, LabelId, ReasonCode
 from haso_house.ports import LogEvent, MetricName
 from haso_house.testing import (
     AUTOMATIONS_KEY,
@@ -21,7 +21,7 @@ from haso_house.testing import (
     client_entry,
     lounge_node,
 )
-from tests.e2e.harness import OPERATOR, VOICE, Cottage, act, edited_clients, turn
+from tests.e2e.harness import OPERATOR, VOICE, Answer, Cottage, act, edited_clients, turn
 
 OPEN_BLIND = act("open", ids=[Elm.lounge_blind])
 LOUNGE_TURN = turn("lounge-s1")
@@ -62,6 +62,33 @@ async def test_find_neither_lists_nor_counts_what_the_key_may_not_read(cottage: 
     assert found.detail["total"] == 8
     assert found.detail["truncated"] is True
     assert len(found.detail["entities"]) == 2
+
+
+async def test_a_key_narrowed_to_lights_cannot_tell_a_hidden_thing_from_an_absent_one(
+    cottage: Cottage,
+) -> None:
+    # All areas, lights only: the television of its OWN room is now as absent as a made-up one,
+    # to `act` and to `query` alike, and `find` neither lists nor counts it.
+    lights_only = KeyAloneScope(all_areas=True, domains=frozenset({"light"}))
+    narrowed = client_entry(replace(lounge_node(), key_alone=lights_only), LOUNGE_NODE_KEY)
+    await cottage.edit_clients(edited_clients("lounge-node", narrowed))
+
+    for tool in ("act", "query"):
+        answers: list[Answer] = []
+        for entity_id in ("media_player.lounge_tv", "media_player.no_such_tv"):
+            asked = {"kind": "state", "entity_ids": [entity_id]}
+            arguments = act("media_pause", ids=[entity_id]) if tool == "act" else asked
+            answers.append(await cottage.call(LOUNGE_NODE_KEY, tool, arguments, claims=LOUNGE_TURN))
+        hidden, absent = answers
+        assert hidden.outcome == ("miss", "no_match"), tool
+        assert hidden.body == absent.body, tool
+    players = await cottage.call(
+        LOUNGE_NODE_KEY, "find", {"domain": "media_player"}, claims=LOUNGE_TURN
+    )
+    lights = await cottage.call(LOUNGE_NODE_KEY, "find", {"domain": "light"}, claims=LOUNGE_TURN)
+    assert players.outcome == ("miss", "no_match")
+    assert lights.detail["total"] == 13  # every ordinary light of the house; not the door release
+    assert cottage.link.service_calls == ()
 
 
 # ------------------------------------------------------------------------------------- taint

@@ -22,11 +22,13 @@ from haso_house.domain import (
     Entity,
     EntityRef,
     JsonValue,
+    KeyAloneScope,
     NumericClamp,
     PolicyHash,
     ServiceCall,
     Tier,
     ValueAdjustment,
+    WitnessScope,
 )
 from haso_house.service_table import finite_number
 
@@ -226,7 +228,7 @@ def _spelled_decimal(words: Sequence[str]) -> float | None:
     return float(f"{int(whole[0])}.{''.join(str(digit) for digit in digits)}")
 
 
-_FORMAT = 1
+_FORMAT = 2
 """Raised whenever the material below changes shape, so that old and new hashes never collide."""
 
 
@@ -270,14 +272,20 @@ def _client_material(client: Client) -> JsonValue:
         "scopes": sorted(scope.value for scope in client.scopes),
         "area": client.area,
         "suspended": client.suspended,
-        "key_alone_areas": sorted(client.key_alone.areas),
+        "key_alone": _where_material(client.key_alone),
         "key_alone_shared": sorted(
             _canonical(_ref_material(ref)) for ref in client.key_alone.shared
         ),
-        "witness_areas": sorted(client.witness_scope.areas),
+        "witness": _where_material(client.witness_scope),
         "witness_labels": sorted(client.witness_scope.labels),
         "witness_pin": _ref_material(client.witness_pin),
     }
+
+
+def _where_material(scope: KeyAloneScope | WitnessScope) -> JsonValue:
+    # The areas a scope names, or all of them, and the domains that narrow them (None: any).
+    domains = None if scope.domains is None else sorted(scope.domains)
+    return {"all": scope.all_areas, "areas": sorted(scope.areas), "domains": domains}
 
 
 def _entity_material(entity: Entity) -> JsonValue:

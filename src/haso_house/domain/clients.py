@@ -5,13 +5,13 @@ from __future__ import annotations
 import hashlib
 import re
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Container, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
 from types import MappingProxyType
 
-from haso_house.domain.entities import EntityRef
+from haso_house.domain.entities import Entity, EntityRef
 from haso_house.domain.errors import InvalidValueError
 from haso_house.domain.ids import AreaId, ClientId, KeyHash, LabelId
 
@@ -74,11 +74,14 @@ KIND_SCOPES: Mapping[ClientKind, frozenset[Scope]] = MappingProxyType(
 class KeyAloneScope:
     """The entities a client may actuate with no evidence beyond its key.
 
-    `shared` is a small named set outside `areas`, by rename-proof reference.
+    `shared` is a small named set outside `areas`, by rename-proof reference. `all_areas` stands
+    for every area of the house; `domains`, when given, narrows the areas to those domains.
     """
 
     areas: frozenset[AreaId] = frozenset()
     shared: frozenset[EntityRef] = frozenset()
+    all_areas: bool = False
+    domains: frozenset[str] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -87,6 +90,29 @@ class WitnessScope:
 
     areas: frozenset[AreaId] = frozenset()
     labels: frozenset[LabelId] = frozenset()
+    all_areas: bool = False
+    domains: frozenset[str] | None = None
+
+
+def covers(
+    scope: KeyAloneScope | WitnessScope, entity: Entity, house_areas: Container[AreaId]
+) -> bool:
+    """THE covering rule: whether `scope` puts `entity` within reach. Deny by default.
+
+    A `shared` pin and a label name their entities one by one, so `domains` does not narrow them.
+    `all_areas` means the areas the house HAS (`house_areas`): an entity with no area, or with
+    one the registry does not know, is never covered by it.
+    """
+    if isinstance(scope, KeyAloneScope):
+        if entity.ref in scope.shared:
+            return True
+    elif entity.labels & scope.labels:
+        return True
+    if scope.domains is not None and entity.domain not in scope.domains:
+        return False
+    if scope.all_areas:
+        return entity.area_id is not None and entity.area_id in house_areas
+    return entity.area_id in scope.areas
 
 
 @dataclass(frozen=True, slots=True)

@@ -3,10 +3,17 @@
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 from datetime import timedelta
 from pathlib import Path
 
-from haso_house.domain import ClientEntry, ClientsDocument, KeyStatus
+from haso_house.domain import (
+    ClientEntry,
+    ClientsDocument,
+    KeyAloneScope,
+    KeyStatus,
+    WitnessScope,
+)
 from haso_house.keys import EXPIRY_WARNING_DAYS, WARNING_REPEAT_S, KeyRegistry, YamlKeySource
 from haso_house.ports import LogEvent, LogLevel, MetricName
 from haso_house.testing import (
@@ -52,10 +59,24 @@ async def test_a_reload_puts_the_new_document_in_force_and_says_so(
     assert registry.serial == 4
     loaded = telemetry.events_named(LogEvent.KEYS_LOADED)
     assert [event.fields for event in loaded] == [
-        {"serial": 3, "clients": 5},
-        {"serial": 4, "clients": 4},
+        {"serial": 3, "clients": 5, "all_area_clients": 0},
+        {"serial": 4, "clients": 4, "all_area_clients": 0},
     ]
     assert {event.level for event in loaded} == {LogLevel.INFO}
+
+
+async def test_a_load_counts_the_clients_that_reach_all_areas(
+    clock: FakeClock, telemetry: RecordingTelemetry
+) -> None:
+    by_key = replace(kitchen_node(), key_alone=KeyAloneScope(all_areas=True))
+    by_witness = replace(lounge_node(), witness_scope=WitnessScope(all_areas=True))
+    entries = (client_entry(by_key, FIRST_KEY), client_entry(by_witness, SECOND_KEY))
+    registry = KeyRegistry(InMemoryKeySource(clients_document(*entries)), clock, telemetry)
+
+    await registry.reload()
+
+    (loaded,) = telemetry.events_named(LogEvent.KEYS_LOADED)
+    assert loaded.fields == {"serial": 1, "clients": 2, "all_area_clients": 2}
 
 
 async def test_after_a_reload_that_removed_a_client_its_key_is_unknown_and_it_is_gone(

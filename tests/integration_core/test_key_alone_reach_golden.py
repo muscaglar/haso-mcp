@@ -14,24 +14,32 @@ constants are the rule under guard, and an oracle that moves with the rule guard
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 
 from haso_house.domain import (
     AuditedTargets,
     ClientId,
     HouseService,
+    KeyAloneScope,
     NeverRules,
     PolicyDocument,
     ReachEntry,
 )
 from haso_house.policy import KeyAloneReach, PolicyEngine, render_reach
 from haso_house.ports import PolicyExplainer
-from haso_house.testing import Elm, approval_authority, elm_clients
+from haso_house.testing import Elm, approval_authority, elm_clients, voice_client
 from tests.integration_core.conftest import Core
 
 GOLDEN = Path(__file__).parent / "golden" / "key_alone_reach.txt"
 CLIENTS = tuple(entry.client for entry in elm_clients().entries)
 KITCHEN, LOUNGE = ClientId("kitchen-node"), ClientId("lounge-node")
+GOLDEN_ALL_LIGHTS = GOLDEN.with_name("key_alone_reach_all_lights.txt")
+WALL_PANEL = replace(
+    voice_client("wall-panel", area="hallway"),
+    key_alone=KeyAloneScope(all_areas=True, domains=frozenset({"light"})),
+)
+"""A client Elm Cottage does not ship: `key_alone: {areas: all, domains: [light]}`."""
 
 _S = HouseService
 WITHIN_REACH_OF_A_KEY = frozenset(
@@ -100,6 +108,23 @@ async def test_the_reach_list_holds_what_its_reviewer_checked(core: Core) -> Non
         if entities[entry.entity_id].area_id != home[entry.client_id]
     }
     assert elsewhere == {(KITCHEN, Elm.hallway_ceiling)}
+
+
+async def test_a_key_for_all_areas_and_lights_reaches_every_light_and_the_key_alone_routine(
+    core: Core,
+) -> None:
+    # The widest scope the file can spell for one domain. Reviewed like the list above. `domains`
+    # does not narrow `run_routine`: the house-wide goodnight line is part of what the key reaches.
+    entries = KeyAloneReach(core.engine, core.ids).generate(
+        (WALL_PANEL,), core.policy, core.snapshot()
+    )
+
+    assert render_reach(entries).encode("utf-8") == GOLDEN_ALL_LIGHTS.read_bytes()
+    in_a_room = [entry for entry in entries if entry.routine is None]
+    assert {entry.service for entry in in_a_room} == {_S.LIGHT_TURN_ON, _S.LIGHT_TURN_OFF}
+    assert len({entry.entity_id for entry in in_a_room}) == 13  # the door release is not one
+    assert Elm.door_release not in {entry.entity_id for entry in entries}
+    assert [entry.routine for entry in entries if entry.routine] == ["goodnight"]
 
 
 async def test_without_clamps_no_volume_and_no_set_point_is_within_reach_of_a_key(

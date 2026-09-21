@@ -9,6 +9,7 @@ of them.
 from __future__ import annotations
 
 from collections.abc import Mapping
+from dataclasses import replace
 
 import pytest
 
@@ -23,6 +24,7 @@ from haso_house.domain import (
     EvidenceKind,
     ExecutionReport,
     HouseService,
+    KeyAloneScope,
     ReasonCode,
     Refused,
     ServiceCall,
@@ -36,6 +38,10 @@ from tests.integration_core.conftest import Core, lounge_node_with_a_button
 
 KITCHEN = kitchen_node()
 LOUNGE = lounge_node_with_a_button()
+EVERY_LIGHT = replace(
+    KITCHEN, key_alone=KeyAloneScope(all_areas=True, domains=frozenset({"light"}))
+)
+"""The kitchen node, had its owner written `key_alone: {areas: all, domains: [light]}`."""
 PROBE_VALUES: Mapping[ActionKind, float | str] = {
     ActionKind.SET_BRIGHTNESS: 50.0,
     ActionKind.SET_TEMPERATURE: 20.0,
@@ -102,6 +108,7 @@ async def test_nothing_the_kitchen_key_can_do_alone_presses_its_own_witness(core
 async def test_whatever_the_engine_approves_the_facade_lets_through(core: Core) -> None:
     ran = await _run_everything_approved(core, KITCHEN)
     ran += await _run_everything_approved(core, LOUNGE)
+    ran += await _run_everything_approved(core, EVERY_LIGHT)
     ran += await _run_everything_approved(core, KITCHEN, _a_press_of_the_kitchen_button(core))
 
     assert {decision.action.tier for decision, _ in ran} == {Tier.KEY_ALONE, Tier.WITNESS}
@@ -112,10 +119,15 @@ async def test_whatever_the_engine_approves_the_facade_lets_through(core: Core) 
     assert core.state(Elm.lounge_blind) == "open"  # the witnessed sweep really reached the house
 
 
-async def test_an_approval_that_went_round_the_engine_is_stopped_by_the_facade(core: Core) -> None:
+@pytest.mark.parametrize("client", [KITCHEN, EVERY_LIGHT], ids=["its-rooms", "all-areas-lights"])
+async def test_an_approval_that_went_round_the_engine_is_stopped_by_the_facade(
+    core: Core, client: Client
+) -> None:
+    # The door release is a LIGHT in the hallway: inside a scope of all areas and [light] too, it
+    # stays NEVER in the engine, and again in the layer that knows nothing of any client's scope.
     core.facade_block_expected = True
     door_release = TargetSelector(entity_ids=(Elm.door_release,))
-    refused = core.decide(KITCHEN, core.act(ActionKind.TURN_ON, door_release))
+    refused = core.decide(client, core.act(ActionKind.TURN_ON, door_release))
     assert isinstance(refused, Refused)
     assert refused.reason is ReasonCode.NEVER_TIER
 

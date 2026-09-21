@@ -21,4 +21,11 @@ The first version, so everything is new and nothing is marked.
 - The key-alone reach list of the example house is checked in as
   `tests/integration_core/golden/key_alone_reach.txt`; a difference fails a test and is reviewed line by line.
 
+- **contract** (additive) `clients.yaml`: in `key_alone` and `witness_scope`, `areas` also takes the word
+  `all` (every area the house has; never an entity with no area) and the new optional `domains: [...]`
+  narrows a scope to those entity types; `shared` pins, `labels` and key-alone routines are not narrowed
+  (`script` is refused as a domain: scripts run only as routines), and every other rule applies on top,
+  unchanged. Files without them load as before. `haso-mcp lint` warns of `areas: all` with no `domains`;
+  `keys.loaded` gains the integer field `all_area_clients`; the policy hash format is 2.
+
 What v0.1 has not been verified against is listed in `README.md` under Status.

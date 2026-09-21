@@ -316,7 +316,7 @@ def test_the_hash_of_a_known_decision_is_pinned() -> None:
 
     digest = policy_hash(7, client, (speaker, THERMOSTAT), Tier.WITNESS, calls)
 
-    assert digest == "84ff1cb3840fd101ef814d7ba476c369d190b708f4f80a9d38f80fd435116670"
+    assert digest == "9c7b98366fc78ad409bbf259ca521223501e501806b3a8341daed460f3da3a47"
 
 
 def test_the_hash_changes_with_the_policy_serial() -> None:
@@ -363,6 +363,10 @@ def test_the_hash_changes_when_another_entity_now_answers_to_the_request() -> No
         replace(NODE, key_alone=KeyAloneScope(NODE.key_alone.areas, frozenset())),
         replace(NODE, witness_scope=WitnessScope(FEWER_WITNESS_AREAS, NODE.witness_scope.labels)),
         replace(NODE, witness_scope=WitnessScope(NODE.witness_scope.areas, frozenset())),
+        replace(NODE, key_alone=replace(NODE.key_alone, all_areas=True)),
+        replace(NODE, key_alone=replace(NODE.key_alone, domains=frozenset({"light"}))),
+        replace(NODE, witness_scope=replace(NODE.witness_scope, all_areas=True)),
+        replace(NODE, witness_scope=replace(NODE.witness_scope, domains=frozenset({"light"}))),
         replace(NODE, witness_pin=LOUNGE_BUTTON),
         replace(NODE, witness_pin=None),
         replace(NODE, area=AreaId("study")),
@@ -375,6 +379,10 @@ def test_the_hash_changes_when_another_entity_now_answers_to_the_request() -> No
         "shared-set",
         "witness-areas",
         "witness-labels",
+        "key-alone-all-areas",
+        "key-alone-domains",
+        "witness-all-areas",
+        "witness-domains",
         "witness-pin",
         "no-witness-pin",
         "area",

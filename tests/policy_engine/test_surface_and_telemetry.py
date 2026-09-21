@@ -81,7 +81,7 @@ def test_the_public_api_has_exactly_the_specified_parameters() -> None:
         "telemetry",
     ]
     assert parameters(PolicyEngine.evaluate) == ["self", "proposal", "ref", "snapshot", "proof"]
-    assert parameters(PolicyEngine.readable) == ["self", "client", "entities"]
+    assert parameters(PolicyEngine.readable) == ["self", "client", "entities", "snapshot"]
     assert parameters(PolicyEngine.explain) == ["self", "proposal", "snapshot"]
     assert inspect.signature(PolicyEngine.evaluate).parameters["proof"].default is None
 

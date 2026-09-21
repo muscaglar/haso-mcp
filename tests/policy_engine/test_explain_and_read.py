@@ -216,7 +216,8 @@ def test_an_explanation_has_no_field_that_could_hold_an_approval() -> None:
 def readable_ids(bench: Bench, *, by: str) -> list[EntityId]:
     clients = {"kitchen": kitchen_node(), "lounge": lounge_node()}
     everything = sorted(bench.snapshot.entities.values(), key=lambda entity: entity.entity_id)
-    return [entity.entity_id for entity in bench.engine.readable(clients[by], everything)]
+    readable = bench.engine.readable(clients[by], everything, bench.snapshot)
+    return [entity.entity_id for entity in readable]
 
 
 def test_a_client_reads_its_own_room_its_shared_set_and_its_witness_scope() -> None:
@@ -269,13 +270,13 @@ def test_a_client_with_no_reach_reads_nothing() -> None:
     homeless = voice_client("spare-node", area="attic")
 
     for client in (operator_client(), automation_client(), homeless):
-        assert bench.engine.readable(client, everything) == ()
+        assert bench.engine.readable(client, everything, bench.snapshot) == ()
 
 
 def test_reading_emits_no_telemetry() -> None:
     bench = Bench.build()
 
-    bench.engine.readable(kitchen_node(), list(bench.snapshot.entities.values()))
+    bench.engine.readable(kitchen_node(), list(bench.snapshot.entities.values()), bench.snapshot)
 
     assert (bench.telemetry.events, bench.telemetry.spans, bench.telemetry.metrics) == ([], [], [])
 

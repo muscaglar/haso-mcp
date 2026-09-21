@@ -8,8 +8,17 @@ from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 import pytest
+import yaml
 
-from haso_house.domain import ClientLimits, key_hash
+from haso_house.domain import (
+    AreaId,
+    ClientLimits,
+    EntityRef,
+    KeyAloneScope,
+    LabelId,
+    WitnessScope,
+    key_hash,
+)
 from haso_house.keys import generate_key, parse_clients
 from haso_house.testing import (
     client_entry,
@@ -36,6 +45,7 @@ from tests.keys.rig import (
 # ------------------------------------------------------------------------------------------------
 
 LIGHT = {"domain": "light", "platform": "hue", "unique_id": "elm-hallway-ceiling"}
+COVERS = frozenset({"cover"})
 
 
 def test_the_elm_cottage_file_parses_into_exactly_the_elm_cottage_double() -> None:
@@ -157,6 +167,94 @@ def test_a_limit_that_is_not_a_count_is_refused(limit: object) -> None:
 
     assert "clients[0]" in said
     assert "(client 'kitchen-node')" in said
+
+
+# ------------------------------------------------------------------------------ all areas, domains
+
+
+def test_areas_take_the_word_all_and_domains_narrow_either_scope() -> None:
+    raw = clients(
+        voice(
+            key_alone={"areas": "all", "domains": ["light", " media_player "], "shared": [LIGHT]},
+            witness_scope={"areas": ["lounge"], "domains": ["cover"], "labels": ["haso_witness"]},
+        ),
+        voice("lounge-node", witness_scope={"areas": "all"}),
+    )
+
+    kitchen, lounge = (entry.client for entry in parse_clients(raw).entries)
+
+    assert kitchen.key_alone == KeyAloneScope(
+        shared=frozenset({EntityRef(**LIGHT)}),
+        all_areas=True,
+        domains=frozenset({"light", "media_player"}),
+    )
+    assert kitchen.witness_scope == WitnessScope(
+        frozenset({AreaId("lounge")}), frozenset({LabelId("haso_witness")}), False, COVERS
+    )
+    assert lounge.witness_scope == WitnessScope(all_areas=True)
+    assert lounge.key_alone == KeyAloneScope()
+
+
+def test_an_area_that_is_called_all_is_still_written_as_a_list() -> None:
+    document = parse_clients(clients(voice(key_alone={"areas": ["all"]})))
+
+    assert document.entries[0].client.key_alone == KeyAloneScope(frozenset({AreaId("all")}))
+
+
+def test_areas_written_as_a_yaml_set_load_as_they_did_before_the_word_all() -> None:
+    # A file that loaded yesterday must load today: a reload that fails keeps the OLD document
+    # in force, and with it a key the same edit meant to revoke.
+    written = yaml.safe_load("areas: !!set {kitchen, lounge}")
+
+    document = parse_clients(clients(voice(key_alone=written, witness_scope=written)))
+
+    rooms = frozenset({AreaId("kitchen"), AreaId("lounge")})
+    assert document.entries[0].client.key_alone == KeyAloneScope(rooms)
+    assert document.entries[0].client.witness_scope == WitnessScope(rooms)
+
+
+WHERE_REFUSED: dict[str, tuple[dict[str, Any], str]] = {
+    "areas as a bare name": ({"areas": "kitchen"}, "areas (client 'kitchen-node'): must be a list"),
+    "areas left blank": ({"areas": None}, "areas (client 'kitchen-node'): must be a list"),
+    "areas as a number": ({"areas": 3}, "areas (client 'kitchen-node'): must be a list"),
+    "areas as a mapping": ({"areas": {"all": True}}, "areas (client 'kitchen-node'): must be"),
+    "an area that is no text": ({"areas": ["kitchen", 3]}, "areas (client 'kitchen-node'): must"),
+    "a blank area": ({"areas": ["  "]}, "areas (client 'kitchen-node'): must be a list"),
+    "the flag of the domain type": ({"all_areas": True}, "all_areas (client 'kitchen-node'): is"),
+    "empty domains": (
+        {"areas": "all", "domains": []},
+        "domains (client 'kitchen-node'): must list",
+    ),
+    "domains left blank": ({"domains": None}, "domains (client 'kitchen-node'): must list"),
+    "domains as a bare name": ({"domains": "light"}, "domains (client 'kitchen-node'): must list"),
+    "a domain that is no text": ({"domains": [7]}, "domains (client 'kitchen-node'): must list"),
+    "a domain in capitals": ({"domains": ["Light"]}, "domains (client 'kitchen-node'): holds a na"),
+    "an entity id for a domain": (
+        {"domains": ["light.kitchen"]},
+        "domains (client 'kitchen-node')",
+    ),
+    "a domain nothing acts on: lock": ({"domains": ["light", "lock"]}, "would grant nothing"),
+    "a domain nothing acts on: switch": ({"domains": ["switch"]}, "would grant nothing"),
+    "a domain nothing acts on: sensor": ({"domains": ["sensor"]}, "would grant nothing"),
+    # `script.turn_on` is in the service table, but only `run_routine` emits it, and no scope
+    # narrows a routine: a scope that names scripts would configure nothing.
+    "a domain only routines act on: script": ({"domains": ["script"]}, "would grant nothing"),
+}
+
+
+@pytest.mark.parametrize("scope", ["key_alone", "witness_scope"])
+@pytest.mark.parametrize("case", WHERE_REFUSED)
+def test_a_scope_that_would_mislead_its_owner_is_refused_without_repeating_it(
+    case: str, scope: str
+) -> None:
+    written, expected = WHERE_REFUSED[case]
+
+    said = refusal_of(clients(voice("kitchen-node", FIRST_HASH, **{scope: written})))
+
+    assert f"clients[0].{scope}." in said
+    assert expected in said
+    for value in ("Light", "light.kitchen", "lock", "switch", "sensor", "script", "'kitchen'"):
+        assert value not in said
 
 
 # ------------------------------------------------------------------------------ refusals
@@ -361,6 +459,10 @@ PASTED = str(key_hash("a-key-pasted-into-the-wrong-place"))
         voice(suspended=PASTED),
         voice(limits={"act_per_minute": PASTED}),
         voice(limits={PASTED: 3}),
+        voice(key_alone={"areas": PASTED}),
+        voice(key_alone={"areas": [PASTED, 3]}),
+        voice(witness_scope={"domains": [PASTED]}),
+        voice(witness_scope={"domains": PASTED}),
         voice(witness={"domain": [PASTED], "platform": "esphome", "unique_id": "b"}),
         voice(keys=[{"sha256": FIRST_HASH, "not_after": PASTED}]),
         voice(keys=[PASTED]),

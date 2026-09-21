@@ -10,6 +10,7 @@ from collections.abc import Iterator, Mapping, Sequence
 from types import MappingProxyType
 
 from haso_house.domain import (
+    ACTUATABLE_DOMAINS,
     CLAMPED_KEY_ALONE_SERVICES,
     ENTRY_POINTS,
     ActionKind,
@@ -54,9 +55,6 @@ The list prints a clamp's bounds, not the probe. A new `ActionKind` that takes a
 line here, or its reach would go unasked; the golden reach list is the net for that.
 """
 
-_ACTUATABLE_DOMAINS = frozenset(service.domain for service in HouseService)
-"""Domains some service of the frozen table can target. No call can name any other entity."""
-
 
 class ReachError(HasoError):
     """The explainer put something within reach that the list cannot state truthfully.
@@ -95,7 +93,7 @@ class KeyAloneReach:
     def _entity_reach(self, client: Client, snapshot: HouseSnapshot) -> Iterator[ReachEntry]:
         for entity_id in sorted(snapshot.entities):
             entity = snapshot.entities[entity_id]
-            if entity.domain not in _ACTUATABLE_DOMAINS:
+            if entity.domain not in ACTUATABLE_DOMAINS:
                 continue
             for kind in ActionKind:
                 work = EntityAction(

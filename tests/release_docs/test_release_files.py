@@ -16,6 +16,7 @@ from typing import Any, cast
 import pytest
 import yaml
 
+from haso_house.domain import KeyAloneScope
 from haso_house.keys import parse_clients
 from haso_house.policy import parse_policy
 from haso_house.testing import (
@@ -103,6 +104,19 @@ def test_every_example_key_hash_is_a_placeholder_nobody_holds_the_key_of() -> No
     assert all(len(set(sha256)) == 1 for sha256 in hashes), "one repeated digit: plainly no key's"
 
 
+def test_the_commented_wall_panel_loads_as_written_once_it_is_uncommented() -> None:
+    # The one example of `areas: all` and `domains` that a stranger will copy.
+    lines = (EXAMPLES / "clients.yaml").read_text(encoding="utf-8").splitlines()
+    first = lines.index("  # - id: wall-panel")
+    last = next(at for at in range(first, len(lines)) if not lines[at].startswith("  #"))
+    written = "\n".join(line.replace("  # ", "  ", 1) for line in lines[first:last])
+
+    (entry,) = parse_clients({"serial": 1, "clients": yaml.safe_load(written)}).entries
+
+    assert entry.client.key_alone == KeyAloneScope(all_areas=True, domains=frozenset({"light"}))
+    assert len(set(entry.keys[0].sha256)) == 1  # a placeholder, like every other hash of the file
+
+
 def test_the_example_policy_is_elm_cottages_policy() -> None:
     assert parse_policy(_yaml(EXAMPLES / "policy.yaml")) == elm_policy()
 
@@ -188,6 +202,20 @@ def test_the_stolen_node_runbook_revokes_first_and_has_its_four_steps_in_order()
     headings = [line for line in runbook.splitlines() if line.startswith("## ")]
     for other in ("`audit.write.failed` fires", "about to expire", "a cover a device class"):
         assert any(other in heading for heading in headings), other
+
+
+def test_the_scoping_rules_name_the_two_things_no_scope_bounds() -> None:
+    # An owner sizes a stolen key from these texts. A key-alone routine and the members of a
+    # group light are reached whatever `areas` and `domains` say, so neither may be left out.
+    contracts = (REPO / "docs" / "CONTRACTS.md").read_text(encoding="utf-8")
+    clients_yaml = contracts.split("\n## 7. ", 1)[1].split("\n## ", 1)[0]
+    runbook = (REPO / "docs" / "RUNBOOK.md").read_text(encoding="utf-8")
+    stolen = runbook.split("## 2. A node was stolen", 1)[1].split("\n## ", 1)[0]
+
+    assert "nor to `run_routine`" in clients_yaml
+    assert "and nothing else" not in clients_yaml
+    assert "GROUP light" in contracts
+    assert "GROUP" in stolen
 
 
 @pytest.mark.parametrize("guide", GUIDES)

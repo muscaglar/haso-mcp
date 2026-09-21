@@ -184,7 +184,7 @@ LOG_EVENTS: Mapping[LogEvent, LogEventSpec] = MappingProxyType(
         _E.OUTBOX_STORE_FAILED: _error("operation", "error_type"),
         _E.OUTBOX_STORE_REPAIRED: _warning("lines", "tidied"),
         _E.AUDIT_WRITE_FAILED: _error("kind", "error_type"),
-        _E.KEYS_LOADED: _info("serial", "clients"),
+        _E.KEYS_LOADED: _info("serial", "clients", "all_area_clients"),
         _E.KEYS_LOAD_FAILED: _error("error_type"),
         _E.KEYS_EXPIRING: _warning("key_owner", "days_left"),
         _E.NODE_HELLO: _info(
