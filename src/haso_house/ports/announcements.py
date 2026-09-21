@@ -21,7 +21,11 @@ class AnnouncementQueue(Protocol):
     """Per-client queue of announcements (`haso_house.outbox.Outbox`), durable via `OutboxStore`."""
 
     def uri_for(self, client_id: ClientId) -> str:
-        """Return the client's outbox URI: unguessable, stable for the life of the process."""
+        """Return the client's outbox URI: unguessable, stable for the life of the process.
+
+        No longer than that: a restart gives every node a new URI, which is why `node_hello`
+        hands it out on every call and a node adopts it from every answer.
+        """
         ...
 
     async def enqueue(self, draft: AnnouncementDraft, posted_by: ClientId) -> OutboxItem:

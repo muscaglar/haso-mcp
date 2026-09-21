@@ -21,9 +21,9 @@ class NodeManifest:
     """What a node says about itself in `node_hello`.
 
     Attributes:
-        name: The node software's name, for logs. Letters, digits and `._+-` only: these are
-            the only client-supplied strings that reach a log line, so they cannot hold spaces,
-            quotes or line breaks.
+        name: The node SOFTWARE's name, for logs; never the node's id, which comes from its
+            key. Letters, digits and `._+-` only: these are the only client-supplied strings
+            that reach a log line, so they cannot hold spaces, quotes or line breaks.
         version: The node software's version, for logs. Same alphabet.
         contract_min: Oldest envelope contract the node understands.
         contract_max: Newest envelope contract the node understands.
@@ -52,12 +52,15 @@ class NodeManifest:
 
 @dataclass(frozen=True, slots=True)
 class HelloReply:
-    """The `detail` of a successful `node_hello`.
+    """The `detail` of a successful `node_hello`. All four fields are always present.
+
+    A refused hello (`contract_unsupported` included) carries no `detail` at all.
 
     Attributes:
         contract_min: Oldest contract this server serves.
         contract_max: Newest contract this server serves.
-        outbox_uri: The node's own outbox resource. Unguessable, and still token-checked.
+        outbox_uri: The node's own outbox resource. Unguessable, and still token-checked. It
+            lives as long as the server process, so a node adopts it from EVERY hello.
         policy_serial: The policy document in force, so a node can notice a change.
     """
 

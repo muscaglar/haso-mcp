@@ -327,20 +327,24 @@ and listens for changes. A meta-test stops it, and everything else outside `haso
 never declared to a model, never fed model output.
 
 1. Gate, auth, visibility, turn claims and `CallGuard.admit` exactly as `act`.
-2. Taint: a tainted session is refused ONLY when the turn had no wake word. Speech that followed a wake
-   word went from the recogniser to the matcher with no model in between, so it cannot carry an injection.
-3. `UtterancePlanner.plan`: the recogniser asks Home Assistant what the sentence WOULD do, without
-   executing it. The reply's targets are CANDIDATES: the matcher filters by name, area and domain only.
-   Home Assistant matches a sentence that names no area ("turn on the lights") only when it is told which
-   device heard it, so the planner passes the device of the client's `anchor` entity. A client without an
-   anchor misses such sentences, silently, and its language model calls `act` instead.
-4. The intent table carries, per intent, the filters the stock handler applies (required domains,
+2. Recognition comes FIRST. `UtterancePlanner.plan`: the recogniser asks Home Assistant what the sentence
+   WOULD do, without executing it. The reply's targets are CANDIDATES: the matcher filters by name, area
+   and domain only. Home Assistant matches a sentence that names no area ("turn on the lights") only when
+   it is told which device heard it, so the planner passes the device of the client's `anchor` entity. A
+   client without an anchor misses such sentences, silently, and its language model calls `act` instead.
+3. The intent table carries, per intent, the filters the stock handler applies (required domains,
    supported features, states). Candidates are narrowed against the snapshot. Sentence triggers, timers and
    intents with no house target are a `miss / not_actionable`; nothing recognised is `miss / not_recognised`;
-   nothing left after filtering is `miss / no_match`. Every miss is SILENT: on a miss the client falls
-   through to its model.
-5. The plan has explicit entities, so from here it is `act`: `ProposedAction`, policy, confirmation if
+   nothing left after filtering is `miss / no_match`. Every miss is SILENT, in a tainted session too: on a
+   miss the client falls through to its model.
+4. The plan has explicit entities, so from here it is `act`: `ProposedAction`, policy, confirmation if
    needed, executor, VoiceHa. The ids policy checked are the ids that run, by construction.
+5. Taint is one of the rules policy applies to that plan, so it never comes before recognition:
+   `refused / tainted_session` is answered only for a sentence that was recognised as an actionable house
+   command, and ONLY when the turn had no wake word. Speech that followed a wake word went from the
+   recogniser to the matcher with no model in between, so it cannot carry an injection. Were taint checked
+   first, every follow-up sentence of a tainted session would be told to "ask me again after the wake
+   word", whatever it was about.
 
 The server never asks Home Assistant to process or handle a sentence itself: that would execute with the
 server's credential and no policy.

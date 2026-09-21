@@ -4,6 +4,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from haso_house.domain.envelope import ToolEnvelope
 from haso_house.domain.errors import InvalidValueError
 from haso_house.domain.ids import ClientId, OutboxItemId
 from haso_house.domain.node import HEARTBEAT_INTERVAL_S, HelloReply, NodeManifest
@@ -16,6 +17,7 @@ from haso_house.domain.outbox import (
     OutboxItem,
     OutboxPriority,
 )
+from haso_house.domain.reasons import ReasonCode
 
 NOW = datetime(2026, 3, 2, 8, 0, tzinfo=UTC)
 KITCHEN = ClientId("kitchen-node")
@@ -95,6 +97,17 @@ def test_a_node_is_compatible_when_its_contract_range_overlaps_ours() -> None:
     assert NodeManifest("voice-node", "0.9.0", 1, 3).is_compatible
     assert not NodeManifest("voice-node", "2.0.0", 2, 3).is_compatible
     assert HEARTBEAT_INTERVAL_S == 30.0
+
+
+def test_a_refused_hello_says_so_with_no_detail() -> None:
+    refusal = ToolEnvelope.because(ReasonCode.CONTRACT_UNSUPPORTED)
+
+    assert refusal.to_wire() == {
+        "contract": 1,
+        "status": "refused",
+        "say": "This speaker needs an update to use the house.",
+        "reason": "contract_unsupported",
+    }
 
 
 def test_the_hello_reply_has_the_four_documented_fields() -> None:

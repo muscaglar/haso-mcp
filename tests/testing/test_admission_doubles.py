@@ -80,6 +80,17 @@ def test_a_claim_can_only_raise_the_taint_of_its_session() -> None:
     assert port.observe(KITCHEN, TurnClaims.untrusted()), "an unusable claim counts as tainted"
 
 
+def test_a_claim_without_a_session_counts_as_tainted_but_taints_no_session() -> None:
+    # No session id means there is no session to taint: the CALL counts as tainted, nothing is kept.
+    ledger = RecordingTaintLedger()
+    ledger.observe(KITCHEN, clean_claims("s-1"))
+
+    assert ledger.observe(KITCHEN, TurnClaims.untrusted())
+
+    assert ledger.tainted == set()
+    assert not ledger.observe(KITCHEN, clean_claims("s-1")), "the session in use stays clean"
+
+
 def test_a_delivered_announcement_taints_every_known_session_of_that_client_only() -> None:
     ledger = RecordingTaintLedger()
     lounge = lounge_node().client_id

@@ -96,7 +96,7 @@ event has exactly one level; if two are needed, there are two events. "Emitted b
 | `challenge.declined` | info | `kind` | challenges-witness | The person said no, or the client was revoked while it waited. |
 | `witness.evidence.accepted` | info | `evidence_kind` | challenges-witness | A pinned witness produced valid evidence. |
 | `witness.evidence.rejected` | warning | `evidence_kind`, `verdict` | challenges-witness | A change on a pinned witness failed an evidence rule. |
-| `taint.raised` | info | `cause` | admission-limits | A session became tainted. |
+| `taint.raised` | info | `cause` | admission-limits | A session became tainted, or an ACTUATING call carried no usable claim. Never for `node_hello`, `outbox_ack` or a resource read: those carry no claim by design and name no session. |
 | `taint.claim.contradicted` | warning | - | admission-limits | A client claimed a clean session the server holds as tainted. |
 | `ratelimit.limited` | warning | `bucket` | admission-limits | A client ran out of tokens. |
 | `outbox.queued` | info | `priority`, `tainted`, `ttl_s` | outbox | An announcement was queued. |

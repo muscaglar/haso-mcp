@@ -85,9 +85,11 @@ class FastPathUseCase(Protocol):
     ) -> ToolOutcome:
         """Handle a sentence without a language model, or answer `miss` so the client falls through.
 
-        Recognise without executing, filter the candidates, then policy and the executor exactly
-        as `act`. A tainted session is refused only when the turn had no wake word: speech that
-        followed a wake word went from the recogniser to the matcher with no model in between.
+        Recognise FIRST, without executing, and filter the candidates; then policy and the
+        executor exactly as `act`. Taint is one of the rules policy applies to the PLAN, so a
+        sentence that was not recognised is a silent `miss` in a tainted session too. A tainted
+        session is refused only when the turn had no wake word: speech that followed a wake word
+        went from the recogniser to the matcher with no model in between.
         """
         ...
 
@@ -120,7 +122,10 @@ class NodeUseCase(Protocol):
     async def hello(self, ctx: CallContext, manifest: NodeManifest) -> ToolEnvelope:
         """Check the contract range and answer with the outbox URI and the policy serial.
 
-        Nodes repeat it every 30 seconds; the call doubles as their liveness heartbeat.
+        Nodes repeat it every 30 seconds; the call doubles as their liveness heartbeat. A range
+        that does not overlap ours is `refused / contract_unsupported`, with no `detail`. Like
+        every `node:self` entry point it is called outside a turn, so `ctx.claims` is normally
+        the untrusted claim: never consult the taint ledger here, and never warn about it.
         """
         ...
 

@@ -25,7 +25,10 @@ CONTRACT_MIN = 1
 """The oldest contract this build still serves. Changes to a contract are additive only."""
 
 ENVELOPE_META_KEY = "io.github.haso-mcp/envelope"
-"""The result `_meta` key that carries the envelope on a confirmation round (no tool result)."""
+"""The result `_meta` key that carries the envelope on a confirmation round (no tool result).
+
+Set on BOTH kinds of round. On a witness round its `say` is the only place the prompt travels.
+"""
 
 
 class EnvelopeStatus(StrEnum):

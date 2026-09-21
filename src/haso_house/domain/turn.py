@@ -3,6 +3,10 @@
 Claims arrive in the request `_meta` under `TURN_META_KEY`. They come from the client, so they are
 never evidence in the client's favour: a claim can only RAISE the tier of a request. A missing or
 malformed claim is read as the most suspicious one.
+
+A node sends claims with the calls it makes INSIDE a turn. `node_hello`, `outbox_ack` and resource
+reads are made outside any turn and normally carry none: that is expected, names no session, and
+is not worth a warning or a taint metric (docs/CONTRACTS.md section 2).
 """
 
 from __future__ import annotations
@@ -44,7 +48,8 @@ class TurnClaims:
         session_id: The client's conversation session; None when the claim was unusable.
         wake_word: True when the turn began with a wake word heard by the node.
         tainted: True when the session has consumed untrusted content (a web page, a calendar).
-        sources: Ids of the connectors that contributed content to the session.
+        sources: Opaque labels for where the session's untrusted content came from (connector
+            ids or tool names, as the client chooses). Never interpreted.
         transcript: The verbatim words of the turn. The SERVER decides from this whether a value
             was stated by the person; the client is never asked.
         media_playing: Optional claim that media is audible in the room; it can only add a soft

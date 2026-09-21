@@ -126,6 +126,24 @@ def test_an_envelope_survives_the_wire(envelope: ToolEnvelope) -> None:
     assert ToolEnvelope.from_wire(envelope.to_wire()) == envelope
 
 
+def test_an_explicit_null_reads_as_an_absent_optional_field() -> None:
+    wire = {"contract": 1, "status": "ok", "say": None, "detail": None, "reason": None}
+
+    assert ToolEnvelope.from_wire(wire) == ToolEnvelope.ok()
+
+
+def test_every_refusal_outage_and_partial_result_has_something_to_say() -> None:
+    spoken = {EnvelopeStatus.REFUSED, EnvelopeStatus.UNAVAILABLE, EnvelopeStatus.PARTIAL}
+
+    silent = [
+        reason
+        for reason, status in REASON_STATUS.items()
+        if status in spoken and not ToolEnvelope.because(reason).say
+    ]
+
+    assert not silent
+
+
 @pytest.mark.parametrize(
     "wire",
     [

@@ -17,7 +17,11 @@ MAX_CHALLENGE_TTL_S = 60.0
 """The longest deadline any configuration may set."""
 
 LONG_POLL_S = 10.0
-"""How long one retry of a WITNESS challenge waits for evidence before answering "still waiting"."""
+"""How long one retry of a WITNESS challenge waits for evidence before answering "still waiting".
+
+Never past the deadline. With up to 15 s of execution after it, one retry can take 25 s, which is
+why docs/CONTRACTS.md asks clients for a request timeout above that.
+"""
 
 MAX_CHALLENGE_ROUNDS = 8
 """Most retries of one challenge; more is refused as `challenge_rounds_exceeded`."""

@@ -8,7 +8,8 @@ Examples use a fictional house, Elm Cottage.
 ## 1. The ToolEnvelope (`domain/envelope.py`, `reasons.py`, `phrases.py`)
 
 Every tool on every mount, and the announce hook, answer with one connector-neutral JSON object, carried
-as MCP structured content (and repeated as JSON text for clients that only read text):
+as MCP `structuredContent` and repeated as JSON text in `content[0]` (for clients that only read text),
+with `isError: false` for EVERY status:
 
 ```json
 {"contract": 1, "status": "partial", "say": "I did some of that, but not everything responded.",
@@ -24,22 +25,32 @@ as MCP structured content (and repeated as JSON text for clients that only read 
 | `detail` | object, optional | Opaque data for the client's language model. Shapes per tool are in section 3. Client code never branches on it. |
 | `reason` | string, optional | A stable machine code. Present for every status except `ok`. |
 
+An absent optional field is OMITTED, never sent as `null` (a reader treats an explicit `null` as absent).
+Every `refused`, `unavailable` and `partial` envelope carries `say`; `run_routine` also speaks on `ok` (the
+routine's own sentence).
+
 | `status` | Meaning | Retry? |
 |---|---|---|
 | `ok` | Done, completely. | - |
 | `partial` | Some of it was done; `detail` says which part. | no |
 | `refused` | The server decided not to. | no, the same call will be refused again |
-| `needs_confirmation` | A confirmation round is open (section 5). | the SAME call, as that section says |
+| `needs_confirmation` | A confirmation round is open (section 5). Never sent as a tool RESULT: it travels only in the result `_meta` of an input-required result. | the SAME call, as that section says |
 | `unavailable` | The request was fine; the house could not serve it. | later |
 | `miss` | Understood, but nothing matched. On the fast path: fall through to the language model. | no |
 
-A refusal is a normal result, not an MCP error. `isError` is reserved for a crash of the server.
+A refusal is a normal result, not an MCP error. `isError` is reserved for a crash of the server: a tool
+result with `isError: true`, a fixed text that never repeats the exception's message, and NO structured
+content (the SDK may produce JSON-RPC `-32603` instead; a client treats both alike: not retryable, nothing
+to speak). Section 11 lists which failures are HTTP statuses, which are JSON-RPC errors and which are
+envelopes.
 
 **The contract version** is the integer `CONTRACT_VERSION = 1`. It is stamped into every envelope and
 announced by `node_hello` as `contract_min..contract_max`. Changes inside a version are additive (a new
 optional field, a new reason code, a new tool); a client must ignore fields and tolerate reason codes it
 does not know, treating an unknown reason by its `status`. Anything else raises the version; the server
-then serves N and N-1.
+then serves N and N-1. While only version 1 exists the server stamps `1` everywhere. Once a version 2
+exists it stamps `min(its own contract_max, the node's contract_max)` from that client's latest
+`node_hello`, and `1` for a client that never said hello.
 
 ### Reason codes
 
@@ -65,8 +76,9 @@ a NEVER entity reached through a description ("the hallway lights") is refused w
 
 ## 2. Turn claims in request `_meta` (`domain/turn.py`)
 
-A voice client sends its description of the current turn with every tool call, in the request `_meta`
-under the key **`io.github.voice-node/turn`**:
+A voice client sends its description of the current turn with every tool call it makes INSIDE a turn
+(`handle_utterance`, `act`, `run_routine`, `find`, `query`), in the request `_meta` under the key
+**`io.github.voice-node/turn`**:
 
 ```json
 {"_meta": {"io.github.voice-node/turn": {
@@ -76,31 +88,54 @@ under the key **`io.github.voice-node/turn`**:
 
 | Field | Type | Limit | Meaning |
 |---|---|---|---|
-| `session_id` | string | 1..128 | The client's conversation session. Meaningful only with the client id. |
+| `session_id` | string | 1..128 | The client's conversation session. Meaningful only with the client id. It must NOT repeat after a node restart: the taint ledger and the idempotency cache outlive one. |
 | `wake_word` | boolean | | The turn began with a wake word the node heard. |
 | `tainted` | boolean | | The session has consumed untrusted content. |
-| `sources` | string[] | at most 16, each at most 64 | Connectors that contributed content to the session. |
-| `transcript` | string | at most 2000 | The verbatim words of the turn. |
+| `sources` | string[] | at most 16, each at most 64 | Opaque labels for where the session's untrusted content came from: connector ids (`house`) and tool names (`notes__search`) are both fine. `[]` when clean. The server never interprets them. |
+| `transcript` | string | at most 2000 | The verbatim words of the turn. `""` is valid. |
 | `media_playing` | boolean, optional | | Media is audible in the room. Can only ADD a soft confirmation. |
 
-Rules. All five required fields must be present with the right type and within their limits; anything
-else, including an absent key, is read as **`tainted: true, wake_word: false`** with no session. Unknown
-extra fields are ignored. A claim can only RAISE a tier: `tainted: false` never cleans a session the server
-already considers tainted (and is logged as `taint.claim.contradicted`). The server, not the client, decides from `transcript` whether a value was
+Rules. All five required fields must be present with the right type (a boolean is a JSON boolean, never
+`0`, `"yes"` or `null`) and within their limits, and a `media_playing` that is present must be a boolean;
+anything else, including an absent key or a value that is not an object, is read as **`tainted: true,
+wake_word: false`** with no session. Unknown extra fields are ignored. A claim can only RAISE a tier:
+`tainted: false` never cleans a session the server already considers tainted (and is logged as
+`taint.claim.contradicted`). The server, not the client, decides from `transcript` whether a value was
 "stated by the user" (that is what `stated_maximum` of a clamp looks at). The caller's area ALWAYS comes
 from its key, never from a claim or an argument. There is no speaker field: the server ignores identity
 for every allow, confirm and never decision.
+
+What a tainted or unusable claim causes: `act` and `run_routine` answer `refused / tainted_session`;
+`handle_utterance` does so only when `wake_word` is false, and only for a sentence it recognised (section
+3.1). `find`, `query`, `node_hello`, `outbox_ack` and resource reads are never refused for taint.
+`wake_word: false` or `media_playing: true` on a KEY_ALONE action adds a SOFT confirmation (section 5).
+
+**Calls outside a turn.** `node_hello`, `outbox_ack`, every resource read and `tools/list` are made by a
+node's own code outside any turn, so they normally carry NO claim. The server reads that as the unusable
+claim above, which changes nothing for these entry points, and it is NOT an event worth a warning: with no
+session id there is no session to taint, so nothing is logged at `warning` and no taint metric is raised.
+Only the actuating tools fold a claim into the server's taint ledger.
 
 ## 3. Tools (`domain/tools.py`, `ports/application.py`)
 
 Every actuating tool takes an `idempotency_key` (1..128 characters) chosen by the client's harness, never
 by a model. The same client, key and arguments within 60 seconds return the stored result
 (`detail.replayed: true`) and call nothing; the same key with other arguments is `idempotency_conflict`.
+The key is IDENTICAL in every round and retry of one call and differs between any two calls, across a
+restart of the node too; the server checks only its length. Only EXECUTED actions are stored: a refusal or
+a miss is evaluated again. `find`, `query`, `node_hello` and `outbox_ack` take no key.
 
 **Arguments.** The schemas below are published as each tool's `inputSchema`, word for word. The SERVER
 validates arguments itself, after authentication: a call that breaks a schema or a limit is answered with
 an ordinary result, `refused / invalid_arguments`, which never repeats the offending value, is charged to
-the tool's rate bucket and is audited like any other call.
+the tool's rate bucket and is audited like any other call. Every schema has `additionalProperties: false`,
+so an unknown argument is `invalid_arguments` too.
+
+**What is NOT published.** No tool has an `outputSchema`: an SDK client re-validates structured content
+against it and would raise on the first additive field. No schema uses the `x-mcp-header` annotation, so no
+argument value, and no part of a transcript, is ever mirrored into an `Mcp-Param-*` request header. The
+server ignores every request `_meta` key it does not know, and answers `application/json` or
+`text/event-stream` as the SDK decides.
 
 ### 3.1 Mount `/voice/mcp`
 
@@ -117,8 +152,15 @@ any tool is reached.
                 "idempotency_key": {"type": "string", "minLength": 1, "maxLength": 128}}}
 ```
 
-Tier behaviour: recognise without executing, then exactly as `act` on the resolved entities. A tainted
-session is refused only when the turn had no wake word. `detail` as `act`, plus `"intent"` (the matched
+Tier behaviour: RECOGNISE FIRST, without executing, then exactly as `act` on the resolved entities:
+policy, the taint rule included, is applied to the resulting plan. A tainted session is refused only when
+the turn had no wake word, and `refused / tainted_session` is answered only for a sentence that was
+recognised as an actionable house command: a sentence that is not is a silent `miss` whether or not the
+session is tainted (otherwise every follow-up sentence of a tainted session would be answered "Ask me again
+after the wake word"). A `text` that is blank once stripped is `invalid_arguments`; a sentence of more than
+12 words is a silent `miss / not_recognised`. While Home Assistant is down the answer is `unavailable`
+for ANY sentence, whatever was said, so a node should let that fall through to its language model like a
+miss instead of speaking it on every turn. `detail` as `act`, plus `"intent"` (the matched
 Home Assistant intent). Reasons: every reason of `act`, plus `not_recognised`, `not_actionable`, `no_match`
 (all `miss`, all SILENT: no `say`). A sentence that names no area ("turn on the lights") is only matched for
 a client whose `anchor` is configured (section 7); for other clients it is a silent miss and the client's
@@ -158,7 +200,7 @@ Tier behaviour, decided on RESOLVED entity ids:
 | Status | Shape |
 |---|---|
 | `ok`, `partial` | `{"changed": [entity_id], "failed": [entity_id], "replayed": bool, "clamped"?: {"clamp_id": str, "requested": number, "applied": number}}` |
-| `needs_confirmation` | `{"kind": "soft" \| "witness", "expires_in_s": number}` |
+| `needs_confirmation` (only in the result `_meta` of a confirmation round, section 5) | `{"kind": "soft" \| "witness", "expires_in_s": whole seconds, never negative}` |
 | `refused / never_tier` | `{"blocked": [entity_id]}`: only ids the caller named itself; absent otherwise |
 | `refused / too_many_targets` | `{"limit": 12}` (not how many matched: that would count what the caller may not see) |
 | `refused / rate_limited` | `{"retry_after_s": number}` |
@@ -234,7 +276,19 @@ would bury everything else. A refused one is always audited.
 ```
 
 `detail`: `{"contract_min": 1, "contract_max": 1, "outbox_uri": "house://outbox/<token>", "policy_serial": 7}`.
-Reasons: `scope_missing`, `client_suspended`, `rate_limited`, `invalid_arguments`, `contract_unsupported`.
+All four fields are always present on `ok`, which carries no `say`; a node must ignore fields it does not
+know. Reasons: `scope_missing`, `client_suspended`, `rate_limited`, `invalid_arguments`,
+`contract_unsupported`.
+
+`manifest.name` is the name of the node SOFTWARE (for example `"voice-node"`), for logs. It is NOT the
+node's id: the server knows the node from its key. `name` and `version` must match
+`^[A-Za-z0-9._+-]{1,64}$`, and `0 < contract_min <= contract_max`; any other key (`node_id`, `contract`)
+is `invalid_arguments`. There is no `idempotency_key` and no turn claim (section 2). The server accepts a
+hello whose range overlaps the range it serves (`contract_min <= 1 <= contract_max` today); otherwise it
+answers `refused / contract_unsupported`, which carries the usual `say` (a harness tool: never spoken) and
+NO `detail`. A node says hello once after every (re)connect and then every 30 seconds, and takes
+`outbox_uri` from EVERY successful answer (section 4). Every refused hello is an audit record, so a node
+that was refused should slow down (every 300 seconds is plenty).
 
 #### `outbox_ack` — scope `node:self`, harness-only
 
@@ -245,7 +299,12 @@ Reasons: `scope_missing`, `client_suspended`, `rate_limited`, `invalid_arguments
 ```
 
 `answer` is reserved for the deferred `ask` hook. v0.1 accepts it and discards it: it is something a
-person said, so it is written nowhere. No `detail`.
+person said, so it is written nowhere. `result` says what the node did: `spoken` (also when a person cut it
+short), `skipped` (the node chose not to speak it: do-not-disturb, or its time ran out) or `failed` (the
+node could not speak it). ANY accepted acknowledgement removes the item for good; nothing is redelivered
+after it. The answer is `ok` with no `say` and no `detail`. `refused / outbox_item_unknown` (already
+acknowledged, expired, or not this node's) is FINAL: a node does not retry it. There is no
+`idempotency_key` and no turn claim.
 Reasons: `scope_missing`, `client_suspended`, `rate_limited`, `invalid_arguments`, `outbox_item_unknown`,
 `house_unavailable` (the store could not be written).
 
@@ -280,19 +339,54 @@ home. All tools share the reasons
 | `house://quirks` | `house:read` | text: owner-written notes on devices that behave oddly |
 | `house://outbox/<token>` | `node:self` | JSON `{"items": [item]}`; the URI comes from `node_hello` |
 
-An outbox item is `{"id", "text", "priority": "normal" | "high", "tainted": bool, "created_at", "expires_at"}`.
-The outbox URI is unguessable but is NOT a credential: a read is still checked against the caller's key, and
-any mismatch answers "unknown resource". A node re-reads its outbox on connect, every 30 seconds, and when
-it is cued through a resource-updated notification; a cue carries no payload. Reading a tainted item taints
-the node's sessions on the server, and the node must do the same locally. A node acknowledges each item with
-`outbox_ack`. Results are private to the caller and must not be cached across principals. Every resource
-read passes the same admission as a tool call (kind, scope, suspension, rate limit) and is accounted for
-the same way.
+The three context resources are plain text. No resource read carries a turn claim (section 2). Results are
+private to the caller and must not be cached across principals. Every resource read passes the same
+admission as a tool call (kind, scope, suspension, rate limit) and is accounted for the same way. EVERY
+refused read (scope, suspension, rate limit, an unknown or a foreign URI) is answered JSON-RPC `-32602`
+"Unknown resource", deliberately indistinguishable.
+
+**The outbox URI** is unguessable but is NOT a credential: a read is still checked against the caller's
+key. It is stable only for the life of the SERVER PROCESS, so a node takes `outbox_uri` from EVERY
+successful `node_hello` and, when it differs from the one in use, subscribes to and reads the new one.
+
+**Reading.** `resources/read` answers exactly ONE content item, a text item with `mimeType:
+"application/json"`, whose text is:
+
+```json
+{"items": [{"id": "ob-7f3a", "text": "The washing machine has finished.", "priority": "normal",
+            "tainted": true, "created_at": "2026-03-02T08:00:03+00:00", "expires_at": "2026-03-02T08:05:03+00:00"}]}
+```
+
+| Item field | Type | Rule |
+|---|---|---|
+| `id` | string | opaque and unique; what `outbox_ack` names, and a node's de-duplication key |
+| `text` | string | 1..300 characters; words to SPEAK, never to be given to a language model |
+| `priority` | `"normal"` \| `"high"` | a reader treats a value it does not know as `normal` |
+| `tainted` | boolean | `true` for everything that came through `/hooks/announce` (always, in v0.1); a reader treats an absent value as `true` |
+| `created_at`, `expires_at` | RFC 3339 with a UTC offset | after `expires_at` the item is neither delivered nor to be spoken |
+
+Contract 1 has NO relative `expires_in_s` and NO `kind` field: a node computes the time left from
+`expires_at` on its own clock. (The deferred `ask` hook will add a `kind`; a contract-1 node acknowledges
+as `skipped` any item whose `kind` is not `"announce"`.) Items are unexpired, `high` first, then oldest
+first, at most 32 per node. Delivery is AT LEAST ONCE: an item is returned by every read until it is
+acknowledged with `outbox_ack` or expires.
+
+**When to read.** On connect (after a successful hello), every 30 seconds, and when cued. The cue is a
+`ResourceUpdated` notification for exactly that URI on the node's `subscriptions/listen` stream; it is
+best-effort and carries no payload.
+
+**Taint.** EVERY read that returns a tainted item taints, on the server, every session of that client the
+taint ledger knows (cause `outbox_delivery`), and the node must do the same locally for its open session. A
+node that does not will claim `tainted: false` for a session the server holds as tainted, which is logged
+as `taint.claim.contradicted` and answered `refused / tainted_session`. A new wake opens a new session,
+which is clean on both sides.
 
 ## 5. The confirmation protocol, round by round (`domain/challenges.py`, `confirmation.py`, `evidence.py`)
 
 Confirmation uses the protocol's multi-round result (2026-07-28 era). A client on an older protocol era
-cannot confirm: a call that would need confirmation is answered `refused / confirmation_unsupported`.
+cannot confirm: a call that would need confirmation is answered `refused / confirmation_unsupported`. The
+server decides this from the protocol version ALONE: a client may declare the `elicitation` (form)
+capability, but contract 1 does not require it.
 
 **Round 1.** The client calls the tool. Policy answers "allowed once confirmed". The server mints a
 challenge and replies with an input-required result instead of a tool result:
@@ -300,21 +394,68 @@ challenge and replies with an input-required result instead of a tool result:
 - `requestState`: an opaque sealed string. The client echoes it verbatim and never reads it. The seal
   lives 70 seconds (one deadline plus one long-poll), not the SDK's default of ten minutes.
 - `inputRequests`: for a SOFT challenge, one form request under the key `"confirm"` whose message is the
-  prompt and whose schema is `{"confirm": boolean}`. For a WITNESS challenge, absent.
-- `_meta["io.github.haso-mcp/envelope"]`: a ToolEnvelope with `status: needs_confirmation`, `reason:
-  soft_confirmation_required | witness_required`, `say`: the server-authored prompt, and
-  `detail: {"kind", "expires_in_s"}`.
+  prompt and whose schema has the single boolean property `"confirm"` (the exact object is shown below).
+  For a WITNESS challenge, absent.
+- `_meta["io.github.haso-mcp/envelope"]` (`ENVELOPE_META_KEY`), for BOTH kinds: a ToolEnvelope with
+  `status: needs_confirmation`, `reason: soft_confirmation_required | witness_required`, `say`: the
+  server-authored prompt, and `detail: {"kind", "expires_in_s"}` (whole seconds left on the server's
+  deadline, never negative). It is never a final outcome.
+
+The JSON-RPC `result` of a SOFT round, exactly:
+
+```json
+{"resultType": "input_required",
+ "requestState": "v1.<opaque sealed string>",
+ "inputRequests": {"confirm": {"method": "elicitation/create", "params": {"mode": "form",
+     "message": "Shall I go ahead?",
+     "requestedSchema": {"type": "object", "properties": {"confirm": {"type": "boolean"}}, "required": ["confirm"]}}}},
+ "_meta": {"io.github.haso-mcp/envelope": {"contract": 1, "status": "needs_confirmation",
+     "say": "Shall I go ahead?", "detail": {"kind": "soft", "expires_in_s": 45},
+     "reason": "soft_confirmation_required"}}}
+```
+
+A WITNESS round is the same, except that `inputRequests` is ABSENT, `reason` is `witness_required`,
+`detail.kind` is `"witness"` and `say` is the prompt to speak (by default "Press the confirm button and
+I'll do it."). The names are fixed: the input-request key is `"confirm"`; the form has the single boolean
+property `"confirm"` and `requestedSchema` is exactly the object shown; the form's `message` and the
+envelope's `say` are the SAME prompt. The server sends no other pacing hint (no `retry_after_s`).
 
 **What the client does.** SOFT: ask the person (a spoken code word, a knob press) and answer the form.
 WITNESS: speak `say` ONCE, then simply retry; the client cannot answer this one, it can only wait.
 
-**Round 2..n.** The client calls the SAME tool with IDENTICAL arguments, the echoed `requestState`, and
-for SOFT `inputResponses: {"confirm": {"action": "accept", "content": {"confirm": true}}}` (anything else
-is a decline). For WITNESS each retry long-polls about 10 seconds, then answers either the final envelope
-or another input-required result with a fresh `requestState`. A 45-second wait is about five calls. A retry
-is not charged to the rate limit WHILE it is the retry of a pending challenge; a call whose challenge the
-ledger refuses (unknown, expired, mismatched, too many rounds) is charged like any other call, so a stale
-state is never a way around the limit.
+**Round 2..n.** The client calls the SAME tool with IDENTICAL arguments (the `idempotency_key` INCLUDED:
+the seal covers every argument, while the challenge's digest leaves the key out), its turn claims again,
+and the newest `requestState` it holds:
+
+```json
+{"name": "act", "arguments": {"...": "identical"}, "requestState": "v1.<opaque>",
+ "inputResponses": {"confirm": {"action": "accept", "content": {"confirm": true}}},
+ "_meta": {"io.github.voice-node/turn": {"...": "..."}}}
+```
+
+For SOFT, `inputResponses` as shown is a yes; `{"action": "decline"}`, `{"action": "cancel"}` or
+`confirm: false` is a decline (`refused / confirmation_declined`, and the challenge is cancelled); a retry
+with NO answer gets another input-required result with the time that is left. Reporting a "no" is
+OPTIONAL: a client may simply stop, and the challenge lapses at its deadline or is cancelled by that
+client's next mint. For WITNESS there is no `inputResponses`: the server HOLDS each retry for about 10
+seconds (`LONG_POLL_S = 10.0`, never past the deadline), then answers either the final envelope or another
+input-required result with a FRESH `requestState` (an older one stays valid until its own seal runs out). A
+45-second wait is about five calls.
+
+**What ends the rounds.** ANY tool result, whatever its status (`unavailable` included), is FINAL: the
+challenge is consumed or gone, and one more retry would be answered `refused / challenge_unknown`. A
+JSON-RPC error is final too. Only a transport failure (the request timed out, the connection was lost)
+means "not yet". If the final answer of a confirmed action is lost in transit, the next retry is answered
+`challenge_unknown` although the action ran; the run is shielded and audited either way.
+
+**Request timeout.** One retry can take about 10 seconds of holding plus up to 15 seconds of execution
+(twelve entities, four at a time, 5 seconds each), so a client needs a per-request timeout GREATER THAN 25
+seconds (30 is a good value), and a bound on the whole call of at least `challenge_ttl_s + 15`, so that the
+server's own `challenge_expired` answer, with its `say`, normally arrives first.
+
+A retry is not charged to the rate limit WHILE it is the retry of a pending challenge; a call whose
+challenge the ledger refuses (unknown, expired, mismatched, too many rounds) is charged like any other
+call, so a stale state is never a way around the limit.
 
 **What a challenge is bound to:** the client, the tool, the digest of the arguments (the idempotency key
 excluded), the resolved entity ids, the policy hash, and an absolute deadline (45 s by default, never more
@@ -339,7 +480,7 @@ re-resolves and re-evaluates on a fresh snapshot; if the entity ids or the polic
 
 | Failure | Answer |
 |---|---|
-| tampered `requestState`, one sealed for another client, tool or arguments, or one whose 70-second seal ran out (caught by the SDK's seal, logged as `confirmation.state.rejected`) | JSON-RPC error `-32602`, "Invalid or expired requestState" |
+| tampered `requestState`, one sealed for another client, tool or arguments, one whose 70-second seal ran out, or one sealed before the server restarted (the sealing key lives as long as the process). Caught by the SDK's seal, logged as `confirmation.state.rejected` | JSON-RPC error `-32602`, "Invalid or expired requestState", `data: {"reason": "invalid_request_state"}` (HTTP 400). Final: never retry with that state |
 | a `requestState` REPLAYED after its challenge was used (the seal does not enforce single use; the challenge ledger does) | `refused / challenge_unknown` |
 | unknown, consumed, superseded or cancelled challenge | `refused / challenge_unknown` |
 | deadline passed | `refused / challenge_expired` |
@@ -596,3 +737,24 @@ Validated once at start-up. Environment variables use the prefix `HASO_MCP_` and
 
 In `supervisor` mode the URL is the Supervisor's Core proxy and the credential is the Supervisor token from
 the environment; neither is configurable.
+
+## 11. Which failures are HTTP, which are JSON-RPC errors, which are envelopes
+
+| Failure | Wire |
+|---|---|
+| no key, an unknown key, an expired key, a client whose entry was deleted | **HTTP 401**, `WWW-Authenticate: Bearer`, no envelope |
+| a key of another kind than the mount serves, a SUSPENDED client, a request carrying `CF-Connecting-IP`, `Cf-Ray` or `X-Forwarded-For` | **HTTP 403** |
+| too many requests WITHOUT a valid key from this address (the gate's back-off; a valid key is never delayed) | **HTTP 429** with `Retry-After` |
+| a `Host` outside `allowed_hosts` / a body over `max_body_bytes` | **HTTP 421** / **413** |
+| a tool the key's scopes do not open, or that does not exist | JSON-RPC `-32602` "Unknown tool" (HTTP 400) |
+| an invalid or expired `requestState` (section 5) | JSON-RPC `-32602` "Invalid or expired requestState" |
+| an unknown resource, and EVERY refused resource read (section 4) | JSON-RPC `-32602` "Unknown resource" |
+| a crash inside the server | a tool result with `isError: true`, a fixed text and no structured content; the SDK may produce JSON-RPC `-32603` instead |
+| EVERYTHING else: refusals, misses, the house being down, bad arguments, rate limits, failed confirmations | an ordinary tool result holding a ToolEnvelope, `isError: false` (section 1) |
+
+The gate's refusals come ahead of all MCP parsing, so they are bare HTTP statuses. An SDK client sees every
+HTTP status of 400 or more that has no JSON-RPC body as one generic error, so a client that wants to tell
+them apart has to look at the HTTP status itself. The 403 for a wrong-kind key and for a suspended client
+rests on the SDK turning away a token that lacks the mount's scope; if an SDK release changes that, those
+two cases are answered 401, so a client should treat 401 and 403 alike. `POST /hooks/announce` has its own
+table in section 6.

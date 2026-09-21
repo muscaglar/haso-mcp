@@ -60,6 +60,10 @@ class TaintLedger(Protocol):
         A claim can only RAISE: `tainted=True` or an unusable claim taints the session, while
         `tainted=False` never cleans one the server already considers tainted. A clean claim for
         a session the server holds as tainted is logged as `taint.claim.contradicted`.
+
+        Asked by the ACTUATING use cases only. `node_hello`, `outbox_ack` and resource reads are
+        made outside a turn and carry no claim by design; they never call this, so an absent
+        claim there is neither logged nor counted.
         """
         ...
 

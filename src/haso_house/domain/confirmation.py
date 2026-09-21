@@ -37,7 +37,8 @@ class ConfirmationRound:
     Attributes:
         supported: False when the transport cannot carry a second round (a legacy-era client).
             The use case then refuses with `confirmation_unsupported` instead of minting a
-            challenge nobody could answer.
+            challenge nobody could answer. An adapter decides it from the protocol era ALONE: no
+            client capability is required.
         challenge_id: The challenge this call retries; None on a first call. The adapter only
             passes an id it has verified came from this server, for this client, tool and
             arguments. The challenge ledger still treats it as untrusted.

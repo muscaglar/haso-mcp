@@ -37,6 +37,8 @@ class AckResult(StrEnum):
     """What the node did with an item."""
 
     SPOKEN = "spoken"
+    """It was audible, to the end or until a person in the room cut it short."""
+
     SKIPPED = "skipped"
     """The node chose not to speak it (do-not-disturb, already expired on arrival)."""
 
@@ -101,7 +103,11 @@ class OutboxItem:
         return moment >= self.expires_at
 
     def to_wire(self) -> dict[str, JsonValue]:
-        """The item as a node sees it in its outbox resource."""
+        """The item as a node sees it in its outbox resource.
+
+        Exactly these six keys in contract 1: no `kind`, and no relative expiry (a node computes
+        the time left from `expires_at` on its own clock).
+        """
         return {
             "id": self.item_id,
             "text": self.text,
