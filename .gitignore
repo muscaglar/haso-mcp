@@ -29,3 +29,7 @@ traces/
 .idea/
 .vscode/
 .DS_Store
+
+# Tool caches
+.import_linter_cache/
+.hypothesis/

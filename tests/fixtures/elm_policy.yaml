@@ -1,0 +1,21 @@
+# The policy.yaml of Elm Cottage. It parses into exactly
+# `haso_house.testing.elm_cottage.elm_policy()`; a meta-test keeps the two equal.
+serial: 7
+never:
+  - {id: elm.door_release, domain: light, platform: intercom, unique_id: elm-door-release}
+clamps:
+  - {id: elm.heating, action: set_temperature, min: 16, max: 21, stated_max: 23}
+  - {id: elm.volume, action: set_volume, min: 0, max: 40, stated_max: 60}
+routines:
+  - id: goodnight
+    script: {domain: script, platform: script, unique_id: elm-goodnight}
+    say: "Good night."
+    key_alone: true
+  - id: welcome_home
+    script: {domain: script, platform: script, unique_id: elm-welcome-home}
+    say: "Welcome home."
+audited_scenes:
+  - {domain: scene, platform: homeassistant, unique_id: elm-kitchen-cooking}
+  - {domain: scene, platform: homeassistant, unique_id: elm-lounge-movie}
+soft_confirm: {when_no_wake_word: true, when_media_playing: true}
+challenge_ttl_s: 45

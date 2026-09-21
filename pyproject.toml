@@ -48,7 +48,7 @@ requires = ["hatchling>=1.25"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/haso_mcp"]
+packages = ["src/haso_house", "src/haso_mcp"]
 
 # ---------------------------------------------------------------- ruff
 [tool.ruff]
@@ -105,7 +105,9 @@ ban-relative-imports = "all"
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S101", "D", "PLR2004", "ANN", "S105", "S106"]
-"src/haso_mcp/**/system_clock.py" = ["TID251"]
+# The two clock adapters are the only code allowed to touch real time (docs/ENGINEERING.md section 2).
+"src/haso_house/clock.py" = ["TID251"]
+"src/haso_house/testing/fake_clock.py" = ["TID251"]
 
 # ---------------------------------------------------------------- pyright
 [tool.pyright]
@@ -134,7 +136,7 @@ markers = [
 ]
 
 [tool.coverage.run]
-source = ["haso_mcp"]
+source = ["haso_house", "haso_mcp"]
 branch = true
 
 [tool.coverage.report]
@@ -149,6 +151,83 @@ exclude_also = [
 ]
 
 # ---------------------------------------------------------------- import-linter
-# Layer contracts are filled in once docs/ARCHITECTURE.md fixes the package map.
+# The layers are drawn in docs/ARCHITECTURE.md. A layer in parentheses is a planned module that does
+# not exist yet; the contract starts to bind the moment the file appears. Rules that imports alone
+# cannot express (who may CALL what, where command strings may live) are meta-tests in tests/meta.
 [tool.importlinter]
-root_package = "haso_mcp"
+root_packages = ["haso_house", "haso_mcp"]
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+id = "layers"
+name = "Imports point inwards: domain < ports < core modules < use cases < adapter < app"
+type = "layers"
+layers = [
+  "haso_mcp.app",
+  "(haso_mcp.asgi)",
+  "(haso_mcp.voice_server) | (haso_mcp.operator_server) | (haso_mcp.routes)",
+  "(haso_mcp.confirmation) | (haso_mcp.auth) | (haso_mcp.gate) | (haso_mcp.auth_journal)",
+  "(haso_mcp.envelope) | (haso_mcp.schemas) | (haso_mcp.arguments) | haso_mcp.config",
+  "haso_house.usecases",
+  "haso_house.ha | haso_house.policy | haso_house.fast_path | haso_house.telemetry | (haso_house.house_model) | (haso_house.resolver) | (haso_house.executor) | (haso_house.challenges) | (haso_house.witness) | (haso_house.taint) | (haso_house.outbox) | (haso_house.ratelimit) | (haso_house.audit) | (haso_house.keys)",
+  "(haso_house.service_table)",
+  "haso_house.testing",
+  "haso_house.clock | haso_house.identifiers",
+  "haso_house.ports",
+  "haso_house.domain",
+]
+
+[[tool.importlinter.contracts]]
+id = "core-is-transport-agnostic"
+name = "haso_house imports neither the MCP SDK nor a web framework"
+type = "forbidden"
+source_modules = ["haso_house"]
+forbidden_modules = ["mcp", "mcp_types", "starlette", "sse_starlette", "uvicorn", "httpx2"]
+
+[[tool.importlinter.contracts]]
+id = "usecases-see-ports-only"
+name = "Use cases depend on ports, never on a concrete core module (so voice code cannot reach operator_ha or witness_ha)"
+type = "forbidden"
+source_modules = ["haso_house.usecases"]
+forbidden_modules = [
+  "haso_house.ha", "haso_house.policy", "haso_house.fast_path", "haso_house.telemetry",
+  "haso_house.house_model", "haso_house.resolver", "haso_house.executor", "haso_house.challenges",
+  "haso_house.witness", "haso_house.taint", "haso_house.outbox", "haso_house.ratelimit",
+  "haso_house.audit", "haso_house.keys", "haso_house.service_table",
+]
+
+[[tool.importlinter.contracts]]
+id = "adapter-sees-ports-only"
+name = "Outside the composition root, haso_mcp sees only the domain and the ports of haso_house"
+type = "forbidden"
+source_modules = ["haso_mcp"]
+forbidden_modules = [
+  "haso_house.usecases", "haso_house.clock", "haso_house.identifiers",
+  "haso_house.ha", "haso_house.policy", "haso_house.fast_path", "haso_house.telemetry",
+  "haso_house.house_model", "haso_house.resolver", "haso_house.executor", "haso_house.challenges",
+  "haso_house.witness", "haso_house.taint", "haso_house.outbox", "haso_house.ratelimit",
+  "haso_house.audit", "haso_house.keys", "haso_house.service_table",
+]
+ignore_imports = ["haso_mcp.app.** -> haso_house.**"]
+unmatched_ignore_imports_alerting = "none"
+
+[[tool.importlinter.contracts]]
+id = "vendor-libraries-stay-in-their-adapter"
+name = "websockets only in haso_house.ha; structlog, OpenTelemetry and Prometheus only in haso_house.telemetry"
+type = "forbidden"
+source_modules = ["haso_house.*", "haso_mcp"]
+forbidden_modules = ["websockets", "structlog", "opentelemetry", "prometheus_client"]
+ignore_imports = [
+  "haso_house.ha.** -> websockets",
+  "haso_house.telemetry.** -> structlog",
+  "haso_house.telemetry.** -> opentelemetry",
+  "haso_house.telemetry.** -> prometheus_client",
+]
+unmatched_ignore_imports_alerting = "none"
+
+[[tool.importlinter.contracts]]
+id = "test-doubles-stay-out-of-production"
+name = "Nothing but tests imports haso_house.testing"
+type = "forbidden"
+source_modules = ["haso_house.*", "haso_mcp"]
+forbidden_modules = ["haso_house.testing"]

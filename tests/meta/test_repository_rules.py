@@ -2,12 +2,18 @@
 
 from __future__ import annotations
 
+import ast
 import re
+import tomllib
 from pathlib import Path
 
+import haso_mcp
+
 REPO = Path(__file__).resolve().parents[2]
-SRC = REPO / "src" / "haso_mcp"
+SRC = REPO / "src"
+PACKAGES = ("haso_house", "haso_mcp")
 MAX_SOURCE_LINES = 400
+_LOCAL_PATH = re.compile(r"(?<![\w.])/(?:Users|home|private/tmp|private/var)/[\w.-]+")
 
 _SECRET_PATTERNS = [
     re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----"),
@@ -32,6 +38,7 @@ _ALLOWED_PRIVATE_ADDRESSES = ("10.0.0.0", "192.168.0.0", "192.168.1.", "172.16.0
 
 def _tracked_text_files() -> list[Path]:
     skip = {".git", ".venv", "__pycache__", ".pytest_cache", ".ruff_cache", "htmlcov", "dist"}
+    skip |= {".import_linter_cache", ".hypothesis"}
     return [
         path
         for path in REPO.rglob("*")
@@ -68,3 +75,58 @@ def test_no_secrets_or_private_addresses_in_the_repository() -> None:
             if any(pattern.search(line) for pattern in _SECRET_PATTERNS):
                 offenders.append(f"{path.relative_to(REPO)}:{number}")
     assert not offenders, f"possible secret or private address committed: {offenders}"
+
+
+def test_both_import_packages_exist_and_are_typed() -> None:
+    for package in PACKAGES:
+        assert (SRC / package / "__init__.py").is_file(), package
+        assert (SRC / package / "py.typed").is_file(), package
+
+
+def test_no_path_of_a_developers_machine_is_committed() -> None:
+    offenders: list[str] = []
+    for path in _tracked_text_files():
+        if path == Path(__file__).resolve():
+            continue
+        text = path.read_text(encoding="utf-8", errors="ignore")
+        for number, line in enumerate(text.splitlines(), 1):
+            if _LOCAL_PATH.search(line):
+                offenders.append(f"{path.relative_to(REPO)}:{number}")
+    assert not offenders, f"a local filesystem path was committed: {offenders}"
+
+
+def test_every_package_says_what_it_is_for_and_re_exports_nothing() -> None:
+    offenders: list[str] = []
+    for path in SRC.rglob("__init__.py"):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        docstring = ast.get_docstring(tree) or ""
+        imports = [node for node in tree.body if isinstance(node, ast.Import | ast.ImportFrom)]
+        if len(docstring.split()) < 20 or imports:
+            offenders.append(str(path.relative_to(REPO)))
+    assert not offenders, (
+        f"give these packages a paragraph of docstring and no imports: {offenders}"
+    )
+
+
+def test_the_package_version_matches_the_project_metadata() -> None:
+    project = tomllib.loads((REPO / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+    assert haso_mcp.__version__ == project["version"]
+
+
+def test_every_top_level_module_has_a_place_in_the_layer_contract() -> None:
+    # Planned modules are OPTIONAL layers, so a module under an unexpected name would otherwise
+    # sit outside the layering without anybody noticing.
+    config = tomllib.loads((REPO / "pyproject.toml").read_text(encoding="utf-8"))
+    contracts = config["tool"]["importlinter"]["contracts"]
+    layers = next(contract["layers"] for contract in contracts if contract["id"] == "layers")
+    placed = {name.strip(" ()") for layer in layers for name in layer.split("|")}
+
+    unplaced = [
+        f"{package}.{child.stem}"
+        for package in PACKAGES
+        for child in sorted((SRC / package).iterdir())
+        if (child.suffix == ".py" or (child / "__init__.py").is_file())
+        and child.stem != "__init__"
+        and f"{package}.{child.stem}" not in placed
+    ]
+    assert not unplaced, f"add these to the layers contract in pyproject.toml: {unplaced}"

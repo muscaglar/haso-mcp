@@ -1,0 +1,152 @@
+"""Architecture rules that imports alone cannot express (see docs/ARCHITECTURE.md).
+
+Every rule is a pure function over source text, tested twice: against a synthetic offender, so
+that a rule which stops biting is itself caught, and against the real source tree.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Callable
+from pathlib import Path
+
+from tests.meta.source_scan import (
+    called_attributes,
+    called_names,
+    imported_modules,
+    is_inside,
+    referenced_names,
+    source_files,
+    string_literals,
+)
+
+_HA_WORDS = frozenset(
+    {
+        "call_service", "get_states", "get_services", "get_config", "subscribe_events",
+        "unsubscribe_events", "subscribe_trigger", "fire_event", "render_template",
+        "auth_required", "auth_ok", "auth_invalid", "state_changed", "entity_registry_updated",
+        "device_registry_updated", "area_registry_updated", "label_registry_updated",
+    }
+)  # fmt: skip
+_HA_PATH = re.compile(
+    r"^(config|history|recorder|logbook|system_log|conversation|homeassistant|hassio|supervisor"
+    r"|trace|todo|calendar|assist_pipeline|search|backup)/[a-z_/]+$"
+)
+_MINTING_NAMES = frozenset({"_MINT_PERMIT", "claim_minter", "ApprovalMinter"})
+_TEST_DOUBLES = ("haso_house.testing", "haso_house.ha.testing")
+
+
+def home_assistant_command_strings(source: str) -> list[str]:
+    """String literals that are Home Assistant command or event names."""
+    return [text for text in string_literals(source) if text in _HA_WORDS or _HA_PATH.match(text)]
+
+
+def service_calls(source: str) -> list[str]:
+    """Calls of a method named `call_service`."""
+    return [name for name in called_attributes(source) if name == "call_service"]
+
+
+def actuating_request_mentions(source: str) -> list[str]:
+    """Mentions of the one request type that changes the house."""
+    return [name for name in referenced_names(source) if name == "CallService"]
+
+
+def minting_mentions(source: str) -> list[str]:
+    """Mentions of anything that can lead to a minted approval, plus `.mint(` calls.
+
+    `.mint(` is reserved for `ApprovalMinter`, whatever the receiver is called, which is why the
+    challenge ledger's method is named `issue`.
+    """
+    mentions = [name for name in referenced_names(source) if name in _MINTING_NAMES]
+    return mentions + [name for name in called_attributes(source) if name == "mint"]
+
+
+def evidence_constructions(source: str) -> list[str]:
+    """Places where witnessed `Evidence` is built, as opposed to passed along or type-checked."""
+    return [name for name in called_names(source) if name == "Evidence"]
+
+
+def imports_of_test_doubles(source: str) -> list[str]:
+    """Imports of a package of test doubles."""
+    return [
+        module
+        for module in imported_modules(source)
+        if any(module == double or module.startswith(double + ".") for double in _TEST_DOUBLES)
+    ]
+
+
+def _offenders(rule: Callable[[str], list[str]], *allowed: str) -> dict[str, list[str]]:
+    found: dict[str, list[str]] = {}
+    for path in source_files():
+        if is_inside(path, *allowed):
+            continue
+        hits = rule(Path(path).read_text(encoding="utf-8"))
+        if hits:
+            found[str(path)] = hits
+    return found
+
+
+def test_the_rules_recognise_an_offender_when_they_see_one() -> None:
+    assert home_assistant_command_strings('frame = {"type": "get_states"}')
+    assert home_assistant_command_strings('kind = "config/entity_registry/list"')
+    assert not home_assistant_command_strings('"""Docs may say get_states in passing."""')
+    assert not home_assistant_command_strings('kind = "system_log"; path = "a/b"')
+    assert service_calls("await self._voice.call_service(call)")
+    assert not service_calls("def call_service(self, call): ...")
+    assert actuating_request_mentions("from x import CallService")
+    assert actuating_request_mentions("link.ask(requests.CallService(call))")
+    assert minting_mentions("minter = seal.claim_minter()")
+    assert minting_mentions("action = self._minter.mint(decision_id=d)")
+    assert minting_mentions("from haso_house.domain.approved import _MINT_PERMIT")
+    assert not minting_mentions("challenge = self._deps.challenges.issue(binding, prompt)")
+    assert not minting_mentions("if not self._limiter.try_mint(client): ...")
+    assert evidence_constructions("proof = Evidence(kind=k, client_id=c)")
+    assert evidence_constructions("proof = evidence.Evidence(kind=k)")
+    assert not evidence_constructions("if isinstance(proof, Evidence): ...")
+    assert not evidence_constructions("def offer(self, evidence: Evidence) -> bool: ...")
+    assert imports_of_test_doubles("from haso_house.testing.fake_clock import FakeClock")
+    assert imports_of_test_doubles("import haso_house.ha.testing.fake_ha")
+    assert not imports_of_test_doubles("from haso_house.domain.ids import EntityId")
+
+
+def test_home_assistant_command_strings_live_only_in_the_commands_module() -> None:
+    # The scripted transport in ha.testing plays Home Assistant's side of the conversation, so it
+    # has to speak its words; it is a test double and production code cannot import it.
+    allowed = ("haso_house.ha.commands", "haso_house.ha.testing")
+
+    assert not _offenders(home_assistant_command_strings, *allowed)
+
+
+def test_only_the_executor_and_the_home_assistant_client_call_services() -> None:
+    allowed = ("haso_house.executor", "haso_house.ha", "haso_house.testing")
+
+    assert not _offenders(service_calls, *allowed)
+
+
+def test_only_the_voice_facade_can_build_the_actuating_request() -> None:
+    allowed = ("haso_house.domain.ha_requests", "haso_house.ha", "haso_house.testing")
+
+    assert not _offenders(actuating_request_mentions, *allowed)
+
+
+def test_only_the_policy_engine_and_the_composition_root_can_reach_a_minter() -> None:
+    allowed = (
+        "haso_house.domain.approved",
+        "haso_house.policy",
+        "haso_mcp.app.container",
+        "haso_house.testing",
+    )
+
+    assert not _offenders(minting_mentions, *allowed)
+
+
+def test_only_the_witness_module_can_construct_evidence() -> None:
+    # Evidence is what unlocks the WITNESS tier. A use case or an adapter that built its own
+    # would turn "the server observed it" into "somebody said so".
+    allowed = ("haso_house.witness", "haso_house.testing")
+
+    assert not _offenders(evidence_constructions, *allowed)
+
+
+def test_production_code_never_imports_a_test_double() -> None:
+    assert not _offenders(imports_of_test_doubles, *_TEST_DOUBLES)

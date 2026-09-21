@@ -1,0 +1,152 @@
+from __future__ import annotations
+
+import pytest
+
+from haso_house.domain.envelope import (
+    CONTRACT_MIN,
+    CONTRACT_VERSION,
+    ENVELOPE_META_KEY,
+    REASON_STATUS,
+    EnvelopeStatus,
+    ToolEnvelope,
+)
+from haso_house.domain.errors import EnvelopeFormatError, InvalidValueError
+from haso_house.domain.phrases import DEFAULT_SAY, say_for
+from haso_house.domain.reasons import ReasonCode
+
+
+def test_the_contract_version_is_one_and_the_meta_key_is_the_documented_one() -> None:
+    assert (CONTRACT_MIN, CONTRACT_VERSION) == (1, 1)
+    assert ENVELOPE_META_KEY == "io.github.haso-mcp/envelope"
+
+
+def test_the_statuses_are_exactly_the_six_of_the_contract() -> None:
+    assert {status.value for status in EnvelopeStatus} == {
+        "ok", "partial", "refused", "needs_confirmation", "unavailable", "miss",
+    }  # fmt: skip
+
+
+def test_every_reason_belongs_to_exactly_one_status_and_has_wording() -> None:
+    assert set(REASON_STATUS) == set(ReasonCode)
+    assert set(DEFAULT_SAY) == set(ReasonCode)
+    assert EnvelopeStatus.OK not in REASON_STATUS.values()
+
+
+@pytest.mark.parametrize(
+    ("reason", "status"),
+    [
+        (ReasonCode.NEVER_TIER, EnvelopeStatus.REFUSED),
+        (ReasonCode.OUT_OF_SCOPE, EnvelopeStatus.REFUSED),
+        (ReasonCode.UNKNOWN_CLIENT, EnvelopeStatus.REFUSED),
+        (ReasonCode.WITNESS_REQUIRED, EnvelopeStatus.NEEDS_CONFIRMATION),
+        (ReasonCode.SOFT_CONFIRMATION_REQUIRED, EnvelopeStatus.NEEDS_CONFIRMATION),
+        (ReasonCode.HOUSE_NOT_SYNCED, EnvelopeStatus.UNAVAILABLE),
+        (ReasonCode.AUDIT_UNAVAILABLE, EnvelopeStatus.UNAVAILABLE),
+        (ReasonCode.SOME_CALLS_FAILED, EnvelopeStatus.PARTIAL),
+        (ReasonCode.NOT_RECOGNISED, EnvelopeStatus.MISS),
+    ],
+)
+def test_the_status_follows_from_the_reason(reason: ReasonCode, status: EnvelopeStatus) -> None:
+    envelope = ToolEnvelope.because(reason)
+
+    assert envelope.status is status
+    assert envelope.reason is reason
+    assert envelope.say == say_for(reason)
+
+
+def test_a_fast_path_miss_says_nothing_so_the_client_falls_through() -> None:
+    assert ToolEnvelope.because(ReasonCode.NOT_RECOGNISED).say is None
+    assert say_for(ReasonCode.NOT_ACTIONABLE) is None
+
+
+def test_any_reason_can_be_answered_silently_when_the_words_go_on_to_a_model() -> None:
+    spoken = ToolEnvelope.because(ReasonCode.NO_MATCH)
+    silent = ToolEnvelope.silent(ReasonCode.NO_MATCH, {"intent": "HassTurnOn"})
+
+    assert spoken.say == "I couldn't find anything like that."
+    assert (silent.status, silent.reason, silent.say) == (spoken.status, spoken.reason, None)
+    assert silent.detail == {"intent": "HassTurnOn"}
+    assert "say" not in silent.to_wire()
+
+
+def test_out_of_scope_and_missing_scope_sound_the_same_so_nothing_leaks() -> None:
+    assert say_for(ReasonCode.OUT_OF_SCOPE) == say_for(ReasonCode.SCOPE_MISSING)
+
+
+def test_every_status_but_ok_needs_a_reason() -> None:
+    with pytest.raises(InvalidValueError):
+        ToolEnvelope(EnvelopeStatus.REFUSED)
+    assert ToolEnvelope.ok().reason is None
+
+
+def test_a_reason_cannot_explain_another_status() -> None:
+    with pytest.raises(InvalidValueError):
+        ToolEnvelope(EnvelopeStatus.OK, reason=ReasonCode.NEVER_TIER)
+    with pytest.raises(InvalidValueError):
+        ToolEnvelope(EnvelopeStatus.MISS, reason=ReasonCode.RATE_LIMITED)
+
+
+def test_specific_wording_overrides_the_default() -> None:
+    envelope = ToolEnvelope.because(
+        ReasonCode.WITNESS_REQUIRED, say="Press the button to open the blind."
+    )
+
+    assert envelope.say == "Press the button to open the blind."
+
+
+def test_the_wire_form_omits_absent_fields() -> None:
+    assert ToolEnvelope.ok().to_wire() == {"contract": 1, "status": "ok"}
+    full = ToolEnvelope.ok("Done.", {"changed": ["light.kitchen_ceiling"]}).to_wire()
+    assert full == {
+        "contract": 1,
+        "status": "ok",
+        "say": "Done.",
+        "detail": {"changed": ["light.kitchen_ceiling"]},
+    }
+
+
+def test_detail_is_frozen() -> None:
+    envelope = ToolEnvelope.ok(detail={"changed": []})
+
+    assert envelope.detail is not None
+    with pytest.raises(TypeError):
+        envelope.detail["changed"] = ["x"]  # type: ignore[index]  # the assignment is the test
+
+
+@pytest.mark.parametrize(
+    "envelope",
+    [
+        ToolEnvelope.ok(),
+        ToolEnvelope.ok("Done.", {"changed": ["light.kitchen_ceiling"]}),
+        ToolEnvelope.because(ReasonCode.NEVER_TIER, detail={"blocked": ["lock.front_door"]}),
+        ToolEnvelope.because(ReasonCode.NOT_RECOGNISED),
+    ],
+)
+def test_an_envelope_survives_the_wire(envelope: ToolEnvelope) -> None:
+    assert ToolEnvelope.from_wire(envelope.to_wire()) == envelope
+
+
+@pytest.mark.parametrize(
+    "wire",
+    [
+        None,
+        [],
+        "ok",
+        {},
+        {"status": "ok"},
+        {"contract": 0, "status": "ok"},
+        {"contract": 2, "status": "ok"},
+        {"contract": True, "status": "ok"},
+        {"contract": "1", "status": "ok"},
+        {"contract": 1},
+        {"contract": 1, "status": "done"},
+        {"contract": 1, "status": "refused"},
+        {"contract": 1, "status": "refused", "reason": "because"},
+        {"contract": 1, "status": "ok", "reason": "never_tier"},
+        {"contract": 1, "status": "ok", "say": 5},
+        {"contract": 1, "status": "ok", "detail": ["not", "an", "object"]},
+    ],
+)
+def test_a_malformed_wire_object_is_a_format_error(wire: object) -> None:
+    with pytest.raises(EnvelopeFormatError):
+        ToolEnvelope.from_wire(wire)
