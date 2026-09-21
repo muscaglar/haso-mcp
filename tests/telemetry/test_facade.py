@@ -50,7 +50,7 @@ class Unexportable:
 
 def _real_pipeline() -> TelemetryFacade:
     """The facade wired the way the package docstring tells the composition root to."""
-    logger = configure_logging(log_format="json", level=LogLevel.DEBUG, log_content=False)
+    logger = configure_logging(log_format="json", level=LogLevel.DEBUG)
     metrics = PrometheusMetrics()
     tracer = build_tracer(
         service_name="haso-mcp",
@@ -109,7 +109,7 @@ def test_field_values_are_exported_as_plain_text_numbers_and_flags() -> None:
         "entity_count": 7,
         "confirmed": False,
     }
-    assert call["service"] == "light_turn_on", "a non-string enum is its lower-cased member name"
+    assert call["service"] == "light.turn_on", "a service is spelled as the audit trail spells it"
     assert call["log_level"] == "warning"
     assert started["mounts"] == ["voice", "operator"]
 
@@ -216,7 +216,7 @@ def test_a_span_carries_its_attributes_and_the_bound_context_and_nests() -> None
     assert executor_call.name == "executor.call"
     assert executor_call.attributes == {
         "request_id": "request-1",
-        "service": "light_turn_on",
+        "service": "light.turn_on",
         "status": "executed",
     }
     assert executor_call.parent is not None

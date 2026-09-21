@@ -81,7 +81,8 @@ async def test_a_press_after_the_request_becomes_the_proof_the_book_hands_out() 
     )
     assert home.verdicts(EvidenceVerdict.ACCEPTED) == 1
     (accepted,) = room.telemetry.events_named(LogEvent.WITNESS_EVIDENCE_ACCEPTED)
-    assert dict(accepted.context) == {"client_id": KITCHEN}, "whose press: its task has no request"
+    # Whose press (its task has no request), and which challenge it closed (only the book knows).
+    assert dict(accepted.context) == {"client_id": KITCHEN, "challenge_id": challenge.challenge_id}
 
 
 async def test_a_press_in_the_middle_of_a_long_poll_ends_it() -> None:

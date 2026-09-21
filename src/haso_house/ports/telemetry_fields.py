@@ -20,6 +20,7 @@ from haso_house.domain import (
     HouseService,
     LinkDownReason,
     Mount,
+    NoteSource,
     OutboxPriority,
     QueryKind,
     RateBucket,
@@ -100,6 +101,20 @@ class ConfigSource(StrEnum):
     CREDENTIAL_FILE = "credential_file"
     POLICY_FILE = "policy_file"
     CLIENTS_FILE = "clients_file"
+    HOUSEHOLD_FILE = "household_file"
+
+
+class MailVerdict(StrEnum):
+    """What the mail ingest decided about one message; all but ACCEPTED are rejections."""
+
+    ACCEPTED = "accepted"
+    TOO_LARGE = "too_large"
+    SENDER_NOT_LISTED = "sender_not_listed"
+    NOT_AUTHENTICATED = "not_authenticated"
+    """No trusted `Authentication-Results` header said `dmarc=pass` for the sender's domain."""
+
+    UNREADABLE = "unreadable"
+    """The message could not be parsed, or holds no text at all."""
 
 
 class ReadSource(StrEnum):
@@ -193,6 +208,26 @@ class FastPathOutcome(StrEnum):
     NO_MATCH = "no_match"
 
 
+class UndoOutcome(StrEnum):
+    """What the undo memory made of a run that just ended, or of a call that was abandoned."""
+
+    REMEMBERED = "remembered"
+    UNCHANGED = "unchanged"
+    """Every target was as asked already, so there is nothing to put back."""
+
+    NOT_UNDOABLE = "not_undoable"
+    """The action kind has no row in the undo table, or a target's state did not tell."""
+
+    MIXED_STATES = "mixed_states"
+    """The targets were in different states before: no SINGLE inverse action puts them back."""
+
+    UNDONE = "undone"
+    """The run was an `undo`: the action it reversed cannot be undone again."""
+
+    FORGOTTEN = "forgotten"
+    """The caller hung up while its run went on, so what was remembered is no longer the last."""
+
+
 class OutboxEvent(StrEnum):
     """What happened to an announcement."""
 
@@ -234,6 +269,25 @@ class ErrorEvent(StrEnum):
 # id nor `reason` a sentence. Mirrors docs/TELEMETRY.md section 3; the recording double enforces it.
 
 MAX_TOKEN_LENGTH = 64
+_OUR_PACKAGES = ("haso_house", "haso_mcp")
+
+
+def crash_site(error: BaseException) -> str | None:
+    """Where `error` rose, as `module:function:line`: a code location, never its message or a local.
+
+    The innermost frame of this project's own code when there is one, else the innermost frame;
+    None for an error that was never raised.
+    """
+    ours = last = None
+    tb = error.__traceback__
+    while tb is not None:
+        module = str(tb.tb_frame.f_globals.get("__name__", "?"))
+        last = f"{module}:{tb.tb_frame.f_code.co_name}:{tb.tb_lineno}"
+        if module.partition(".")[0] in _OUR_PACKAGES:
+            ours = last
+        tb = tb.tb_next
+    site = ours or last
+    return None if site is None else site[:MAX_TOKEN_LENGTH]
 
 
 class TelemetryContractError(HasoError):
@@ -267,16 +321,20 @@ type FieldType = (
 _WHOLE_FIELDS = (
     "all_area_clients", "areas", "attempt", "candidates", "clamps", "clients", "clients_serial",
     "consecutive", "contract", "contract_max", "contract_min", "entities", "entity_count",
-    "executed", "failed", "generation", "items", "kept", "lines", "matched", "never_rules",
-    "policy_serial", "redacted", "rounds", "routines", "rows", "serial",
+    "executed", "failed", "generation", "http_status", "items", "kept", "lines", "matched",
+    "never_rules", "policy_serial", "redacted", "rounds", "routines", "rows", "serial",
+    "unresolved",
 )  # fmt: skip
 _NUMBER_FIELDS = (
     "days_left", "duration_ms", "retry_in_s", "seconds", "timeout_s", "ttl_s", "waited_ms",
 )  # fmt: skip
-_FLAG_FIELDS = ("compatible", "confirmed", "replayed", "tainted", "tidied")
+_FLAG_FIELDS = (
+    "compatible", "confirmed", "dry_run", "is_admin", "is_owner", "replayed", "tainted", "tidied",
+    "truncated",
+)  # fmt: skip
 _TOKEN_FIELDS = (
     "clamp_id", "error_code", "error_type", "ha_version", "intent", "key_owner", "mode",
-    "node_name", "node_version", "rule_id", "task", "version",
+    "node_name", "node_version", "rule_id", "task", "version", "where",
 )  # fmt: skip
 _ENUM_FIELDS: Mapping[str, tuple[type[Enum], ...]] = {
     "bucket": (RateBucket,),
@@ -287,14 +345,14 @@ _ENUM_FIELDS: Mapping[str, tuple[type[Enum], ...]] = {
     "kind": (ConfirmationKind, AuditKind, QueryKind),
     "mount": (Mount,),
     "operation": (StoreOperation,),
-    "outcome": (DecisionOutcome, FastPathOutcome, WaitOutcome),
+    "outcome": (DecisionOutcome, FastPathOutcome, WaitOutcome, UndoOutcome),
     "priority": (OutboxPriority,),
-    "reason": (ReasonCode,),
+    "reason": (ReasonCode, MailVerdict),
     "request": (HaRequestKind,),
     "result": (AckResult, RequestResult, SyncResult),
     "rule": (GateRule,),
     "service": (HouseService,),
-    "source": (ConfigSource, RecognitionSource, ReadSource),
+    "source": (ConfigSource, RecognitionSource, ReadSource, NoteSource),
     "status": (EnvelopeStatus, CallStatus, ResolutionStatus),
     "status_class": (StatusClass,),
     "tier": (Tier,),

@@ -1,0 +1,32 @@
+# Home Assistant side of `POST /hooks/announce` (docs/CONTRACTS.md section 6): paste into
+# configuration.yaml, or into a package. An automation then calls `rest_command.haso_announce`
+# and a voice node speaks the text (automation_washing_done.yaml is a complete one).
+#
+# THE KEY. It belongs to a client of kind `automation` with the scope `hooks:announce`
+# (`house-automations` in examples/clients.yaml; `haso-mcp keygen` prints it once). It travels in
+# a HEADER that Home Assistant takes from secrets.yaml. Never put it in the URL, and never in a
+# template variable or an automation: it would show in the automation's traces. secrets.yaml:
+#
+#   haso_announce_authorization: "Bearer <the key keygen printed>"
+#
+# THE ADDRESS. v0.1 listens on loopback only, so Home Assistant and haso-mcp share one machine;
+# 8765 is the default `bind_port`.
+#
+# The answer is a ToolEnvelope: 202 queued; 404 no voice client of that id; 429 too many, or that
+# node already has 32 waiting. The text is at most 300 characters and is always treated as
+# untrusted by the node, because a template wrote it.
+rest_command:
+  haso_announce:
+    url: "http://127.0.0.1:8765/hooks/announce"
+    method: post
+    content_type: "application/json"
+    timeout: 10
+    headers:
+      Authorization: !secret haso_announce_authorization
+    # `to_json` quotes whatever the text holds. `priority` is normal or high; after `ttl_s`
+    # seconds (at most 3600) an announcement nobody heard is dropped, not spoken late.
+    payload: >-
+      {"target": {{ target | to_json }},
+       "text": {{ text | to_json }},
+       "priority": {{ priority | default("normal") | to_json }},
+       "ttl_s": {{ ttl_s | default(300) | int }}}

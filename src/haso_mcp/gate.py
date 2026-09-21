@@ -16,12 +16,21 @@ from typing import Protocol
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from haso_house.domain import InvalidValueError, KeyCheck, Mount
-from haso_house.ports import Clock, GateRule, LogEvent, MetricName, SpanName, StatusClass, Telemetry
+from haso_house.ports import (
+    AuthFailure,
+    Clock,
+    GateRule,
+    LogEvent,
+    MetricName,
+    SpanName,
+    StatusClass,
+    Telemetry,
+)
 
 FORBIDDEN_HEADERS = ("cf-connecting-ip", "cf-ray", "x-forwarded-for")
 """Headers only a proxy or a tunnel adds. A request that carries one is refused outright."""
 
-_MOUNT_ROOTS = (("/voice", Mount.VOICE), ("/operator", Mount.OPERATOR), ("/hooks", Mount.HOOKS))
+_MOUNT_ROOTS = tuple((f"/{mount.value}", mount) for mount in Mount)  # as asgi.py mounts them
 _STATUS_CLASSES = {int(member.value[0]): member for member in StatusClass}  # 2: "2xx" .. 5: "5xx"
 _BEARER = "bearer "
 _ANY_PORT = ":*"
@@ -58,8 +67,11 @@ class ResponseJournal(Protocol):
 
     async def observe(
         self, mount: Mount | None, status: int, presented: bool, check: KeyCheck | None
-    ) -> object:
-        """Take note of one answer the application gave. Never raises."""
+    ) -> AuthFailure | None:
+        """Take note of one answer the application gave; say which auth failure it was, if one.
+
+        Never raises.
+        """
         ...
 
 
@@ -334,13 +346,23 @@ class PreAuthGate:
         return _Refusal(GateRule.BACKOFF, HTTPStatus.TOO_MANY_REQUESTS, "backing off", wait_s)
 
     async def _account(self, request: _RequestFacts, check: KeyCheck | None, status: int) -> None:
-        """Count a mount's 401 towards the peer's back-off, then hand the answer to the journal."""
+        """Count a mount's 401 towards the peer's back-off, then hand the answer to the journal.
+
+        Any other 4xx of the app's (a protocol refusal, an unknown path) gets its one log line here:
+        the gate's own refusals and a crash before any answer never come this way.
+        """
         # Outside the mounts nobody authenticates: never backed off there, so never counted.
         if status == HTTPStatus.UNAUTHORIZED and request.mount is not None:
             started_s = self._backoff.unauthorised(request.peer, self._clock.monotonic())
             if started_s > 0:
                 self._telemetry.event(LogEvent.AUTH_BACKOFF, mount=request.mount, seconds=started_s)
-        await self._journal.observe(request.mount, status, request.bearer_key is not None, check)
+        failure = await self._journal.observe(
+            request.mount, status, request.bearer_key is not None, check
+        )
+        if failure is None and HTTPStatus.BAD_REQUEST <= status < HTTPStatus.INTERNAL_SERVER_ERROR:
+            self._telemetry.event(
+                LogEvent.HTTP_REQUEST_REJECTED, mount=request.mount, http_status=status
+            )
 
 
 def _fits(content_length: str, limit: int) -> bool:

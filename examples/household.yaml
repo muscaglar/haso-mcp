@@ -1,0 +1,28 @@
+# household.yaml: what the household mount (/household/mcp) serves. docs/CONTRACTS.md section 12.
+# Point the `household_file` setting at this file; without it the mount does not exist. Every
+# section is optional: a file with only `notes:` serves only the notes tools.
+#
+# BEFORE enabling this on a real house: in standalone mode the server's Home Assistant token must
+# belong to a dedicated NON-admin user. UNVERIFIED against a real CalDAV calendar and a real mailbox.
+#
+# Everything read through this mount is UNTRUSTED text and taints the session that reads it: no
+# house control follows in that conversation. A voice key needs the scopes `household:read` and
+# `household:write` in clients.yaml to see the tools.
+
+calendar:
+  timezone: Europe/London       # "today" is a whole day of this zone
+  calendars:                    # ONLY these are read; `haso-mcp lint` reports one that does not resolve
+    - {domain: calendar, platform: caldav, unique_id: elm-family}
+
+notes:
+  directory: /var/lib/haso-mcp/notes   # must exist and be writable by the server's user
+
+mail:                           # a background ingest; needs `notes`. It never sends anything.
+  host: imap.mailhost.example   # ONE dedicated mailbox, over IMAPS; TLS is always verified
+  credentials_file: /etc/haso-mcp/mailbox-login   # chmod 600: username on line one, password on two
+  # Check a delivered message first: YOUR provider must stamp Authentication-Results on every
+  # message and strip incoming ones that carry its id. Never name an upstream relay here.
+  authserv_id: mx.mailhost.example                # what the RECEIVING provider stamps on mail
+  allowed_senders: [alice@elm-cottage.example, ben@elm-cottage.example]
+  # rejected_folder: Rejected   # must exist in the mailbox; rejected mail is moved here
+  # poll_s: 300

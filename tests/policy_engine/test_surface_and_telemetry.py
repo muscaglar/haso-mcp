@@ -148,7 +148,7 @@ def test_an_approval_is_reported_as_a_span_a_decision_line_and_a_counter() -> No
     (line,) = bench.telemetry.events_named(LogEvent.POLICY_DECISION)
     assert (span.attributes, span.finished, span.error_type) == (facts, True, None)
     assert line.level is LogLevel.INFO
-    assert line.fields == {**facts, "confirmed": False, "policy_serial": 7}
+    assert line.fields == {**facts, "confirmed": False, "dry_run": False, "policy_serial": 7}
     assert bench.telemetry.total(MetricName.POLICY_DECISIONS) == 1
     assert (
         bench.telemetry.total(
@@ -171,6 +171,7 @@ def test_a_question_and_its_confirmed_second_evaluation_are_told_apart() -> None
     first, second = bench.telemetry.events_named(LogEvent.POLICY_DECISION)
     assert first.fields == {
         "confirmed": False,
+        "dry_run": False,
         "entity_count": 1,
         "outcome": DecisionOutcome.NEEDS_CONFIRMATION,
         "policy_serial": 7,
@@ -221,7 +222,32 @@ def test_a_refusal_before_any_tier_is_counted_under_the_tier_none() -> None:
     }
     assert line.fields["reason"] is ReasonCode.OUT_OF_SCOPE
     (counted,) = [m for m in bench.telemetry.metrics if m.metric is MetricName.POLICY_DECISIONS]
-    assert counted.labels == {"tool": "act", "tier": "none", "outcome": "refused"}
+    assert counted.labels == {
+        "tool": "act",
+        "tier": "none",
+        "outcome": "refused",
+        "dry_run": "false",
+    }
+
+
+def test_a_dry_run_is_decided_exactly_as_a_real_call_and_only_reported_apart() -> None:
+    # No rule may read `dry_run`: a dry run that decided differently would be worthless as a
+    # preview, and one that decided MORE leniently would be an oracle.
+    bench = Bench.build()
+    asked = [
+        propose(kitchen_node(), bench.act(K.TURN_ON, Elm.kitchen_ceiling)),
+        propose(kitchen_node(), bench.act(K.OPEN, Elm.lounge_blind)),
+        propose(kitchen_node(), bench.act(K.TURN_ON, "lock.front_door")),
+        propose(kitchen_node(), routine("welcome_home"), session_tainted=True),
+    ]
+
+    for proposal in asked:
+        dry = dataclasses.replace(proposal, dry_run=True)
+        assert bench.evaluate(dry) == bench.evaluate(proposal)
+
+    lines = bench.telemetry.events_named(LogEvent.POLICY_DECISION)
+    assert [line.fields["dry_run"] for line in lines] == [True, False] * len(asked)
+    assert bench.telemetry.total(MetricName.POLICY_DECISIONS, dry_run=True) == len(asked)
 
 
 def test_the_decision_line_is_written_inside_the_span() -> None:

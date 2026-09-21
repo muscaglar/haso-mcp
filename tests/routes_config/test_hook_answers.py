@@ -6,6 +6,8 @@ Telemetry hears who called and how it ended, and never the key or the words.
 
 from __future__ import annotations
 
+import re
+
 import httpx2
 import pytest
 from starlette.types import Receive, Scope, Send
@@ -146,7 +148,8 @@ async def test_a_crash_in_the_use_case_is_logged_once_by_its_type_and_not_swallo
     (line,) = harness.telemetry.events
     assert line.event is LogEvent.TOOL_CALL_CRASHED
     assert line.level is LogLevel.ERROR
-    assert line.fields == {"error_type": "RuntimeError"}
+    assert line.fields["error_type"] == "RuntimeError"
+    assert re.fullmatch(r"[\w.]+:\w+:\d+", str(line.fields["where"])), "a code location"
     assert line.context["request_id"] == "request-1"
     assert line.context["client_id"] == "house-automations"
     assert line.context["tool"] == "hook_announce"
@@ -178,20 +181,18 @@ CALLER = {
 SECRET_WORDS = "zx-marker-the-side-gate-code-is-4417"
 
 
-async def test_a_queued_announcement_is_one_span_and_one_line_under_the_callers_context(
+async def test_a_queued_announcement_is_one_span_under_the_callers_context(
     harness: HookHarness,
 ) -> None:
     await harness.post()
 
     (span,) = harness.telemetry.spans_named(SpanName.HOOK_ANNOUNCE)
-    (line,) = harness.telemetry.events_named(LogEvent.HOOK_ANNOUNCE)
     assert span.attributes == {"status": EnvelopeStatus.OK, "reason": None}
     assert span.finished
     assert span.error_type is None
     assert dict(span.context) == CALLER
-    assert line.fields == {"status": EnvelopeStatus.OK, "reason": None}
-    assert line.level is LogLevel.INFO
-    assert dict(line.context) == CALLER
+    # The call's one log line is the use case's `tool.call.finished`; the route adds none.
+    assert harness.telemetry.events == []
     assert harness.telemetry.metrics == []
 
 
@@ -200,34 +201,33 @@ async def test_the_use_case_runs_inside_the_bound_context(harness: HookHarness) 
 
     await harness.post()
 
-    (line,) = harness.telemetry.events_named(LogEvent.HOOK_ANNOUNCE)
-    assert line.fields == {
+    (span,) = harness.telemetry.spans_named(SpanName.HOOK_ANNOUNCE)
+    assert span.attributes == {
         "status": EnvelopeStatus.REFUSED,
         "reason": ReasonCode.UNKNOWN_CLIENT,
     }
-    assert line.context["request_id"] == harness.announce.calls[0][0].request_id
+    assert span.context["request_id"] == harness.announce.calls[0][0].request_id
 
 
 async def test_a_403_names_the_key_owner_and_the_reason(harness: HookHarness) -> None:
     await harness.post(key=KITCHEN_NODE_KEY)
 
     (span,) = harness.telemetry.spans_named(SpanName.HOOK_ANNOUNCE)
-    (line,) = harness.telemetry.events_named(LogEvent.HOOK_ANNOUNCE)
     assert span.attributes == {
         "status": EnvelopeStatus.REFUSED,
         "reason": ReasonCode.SCOPE_MISSING,
     }
-    assert line.context["client_id"] == "kitchen-node"
-    assert line.context["client_kind"] == "voice"
+    assert span.context["client_id"] == "kitchen-node"
+    assert span.context["client_kind"] == "voice"
 
 
 async def test_every_call_gets_its_own_request_id(harness: HookHarness) -> None:
     await harness.post()
     await harness.post(raw=b"not json")
 
-    lines = harness.telemetry.events_named(LogEvent.HOOK_ANNOUNCE)
-    assert [line.context["request_id"] for line in lines] == ["request-1", "request-2"]
-    assert lines[1].fields["reason"] is ReasonCode.INVALID_ARGUMENTS
+    spans = harness.telemetry.spans_named(SpanName.HOOK_ANNOUNCE)
+    assert [span.context["request_id"] for span in spans] == ["request-1", "request-2"]
+    assert spans[1].attributes["reason"] is ReasonCode.INVALID_ARGUMENTS
 
 
 async def test_the_hook_span_nests_under_the_span_of_the_http_request(
@@ -256,6 +256,6 @@ async def test_neither_the_key_nor_the_words_reach_telemetry(harness: HookHarnes
     await harness.post({"target": "kitchen-node", "text": SECRET_WORDS}, key="elm-no-such-key")
 
     recorded = repr((harness.telemetry.events, harness.telemetry.spans, harness.telemetry.metrics))
-    assert len(harness.telemetry.events) == 3
+    assert harness.telemetry.events == []
     for secret in (SECRET_WORDS, AUTOMATIONS_KEY, KITCHEN_NODE_KEY, "elm-no-such-key", "Bearer"):
         assert secret not in recorded

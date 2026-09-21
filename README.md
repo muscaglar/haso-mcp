@@ -10,6 +10,11 @@ hard to undo; refuses a hard-coded NEVER list for everyone; and writes down who 
 It assumes its clients can be wrong (a language model that read a poisoned web page) or hostile (a stolen
 node), and bounds the harm either can do.
 
+Two small abilities make it safe to live with. **Dry run:** any actuating call with `dry_run: true` is
+decided in full and then stops, so yesterday's conversations can be replayed against a new model or prompt
+and compared by what each WOULD have done to the house, with zero actuation. **Undo:** "no, undo that" puts
+back what that client's last action changed, within five minutes, as an ordinary request under the same policy.
+
 **What it is not.** Not a voice assistant: it holds no language model and no audio. Not a replacement for
 Home Assistant's own users and permissions. Not a general Home Assistant API: a client can only reach the
 tools in `docs/CONTRACTS.md`, and the server can only emit a frozen table of nineteen (domain, service)
@@ -18,18 +23,42 @@ that arrived through a proxy. Clients run on the same machine, as separate Unix 
 
 ## Status: alpha, and what is not verified yet
 
-v0.1 has been exercised only by its own test-suite, which runs the whole server in memory against a
-fictional house. Not verified:
+v0.1 has been exercised by its own test-suite, which runs the whole server in memory against a fictional
+house, and by one manual run against a real Home Assistant. Not verified:
 
-- **A real Home Assistant.** Nothing here has been run against one; the Home Assistant side of every test
-  is an in-memory double. The first real connection, registry load, recognised sentence and button press
-  are still to come.
+- **A real Home Assistant, beyond that one run.** It exercised `lint`, `reach`, `policy-explain`, `serve`
+  and one light switched through `/voice/mcp` with a scoped key. Still unverified there: the fast path;
+  `undo`, which reads the state real lights, players, thermostats and covers were in; a reconnect after
+  Home Assistant restarts; and the credential question `auth/current_user`, whose reply shape is tested
+  only against the scripted Home Assistant. The Home Assistant side of every test is an in-memory double.
+- **The witness button (hardware).** The witness tier needs a physical button that Home Assistant shows as
+  a `binary_sensor` of LOCAL origin. Nobody has pressed a real one: every press in the tests is scripted.
+- **A voice node.** None has connected yet. The turn claims in `_meta`, both confirmation rounds,
+  `node_hello`, the outbox resource and `dry_run` have only been driven by the test-suite's own MCP client.
 - **Real sockets.** The listener of `haso-mcp serve` and the WebSocket transport are covered only by the
   tests marked `live`, which are skipped by default (`pytest --run-live`) and have not been run.
 - **Deployment.** `deploy/systemd/haso-mcp.service` and `deploy/addon/config.yaml` are checked as files and
-  have never been installed. `supervisor` mode has no container image either: only the manifest ships.
-- **The `otlp` extra.** Exporting traces is untested; logs and `/metrics` need no extra.
-- **CI.** `.github/workflows/ci.yml` has not run yet. The checks pass locally on Python 3.13; 3.12 is untried.
+  have never been installed. `supervisor` mode has never met a real Supervisor and has no container image:
+  only the manifest ships.
+- **The household mount** (`/household/mcp`: calendar, notes, mail ingest). UNVERIFIED against a real CalDAV
+  calendar and a real mailbox: `calendar.get_events` and IMAP are imitated in the tests. It is off unless
+  `household_file` is set. Before enabling it on a real house, the server's Home Assistant token must
+  belong to a dedicated NON-admin user (`standalone` mode); see `docs/RUNBOOK.md` section 6.
+- **The Home Assistant examples.** The two YAML files of `examples/home-assistant/` are parsed by a test
+  and have never been loaded by a Home Assistant, so no real automation has called `/hooks/announce`. The
+  systemd command that runs `insights` as the service's user (`docs/RUNBOOK.md` section 7) has not been run
+  on an installed unit, and `insights` has only read audit logs the tests wrote.
+- **The `otlp` extra.** It is not installed where the tests run, so the one test of the exporter skips
+  itself and exporting traces to a collector is untested; logs and `/metrics` need no extra.
+- **CI, Linux, other versions.** `.github/workflows/ci.yml` has not run yet. The five checks pass locally,
+  run from the virtual environment (not through the `uv run` of `make check`), on macOS with Python 3.13
+  and the dependency versions installed that day. Linux, where the systemd unit runs, Python 3.12 and the
+  lower bounds of `pyproject.toml` are untried.
+- **Waiting for the repository's owner.** The first CI run needs a push. The Security tab this README
+  points to works only once private vulnerability reporting is switched on in the repository's settings.
+  `tests/integration_core/golden/key_alone_reach.txt` is held still by a test, but only a person reading it
+  line by line can say it is RIGHT, and that reading is the acceptance test of the tier model. Nobody
+  outside the project has reviewed the code for security.
 
 ## The three tiers
 
@@ -53,7 +82,9 @@ area is never covered by `all`. `docs/CONTRACTS.md` section 7 has the rules; `re
 ## Five-minute start (`standalone` mode)
 
 You need Python 3.12 or newer, a Home Assistant you can reach, and a long-lived access token for a
-dedicated, non-admin Home Assistant user.
+dedicated, non-admin Home Assistant user. The server asks Home Assistant whose token it holds and warns
+once at start-up (`ha.credential.admin`) when it is an administrator's: such a token makes this server
+the only thing between a client and the whole house.
 
 ```sh
 # 1. Install, from a checkout of this repository.
@@ -101,8 +132,9 @@ and read every line. A voice client connects to `http://127.0.0.1:8765/voice/mcp
 |---|---|
 | `haso-mcp serve` | Runs the server: one process, one worker, loopback only. SIGHUP re-reads `clients.yaml`. |
 | `haso-mcp keygen` | Prints a new key once, with the hash to store. Nothing is written anywhere. |
-| `haso-mcp lint` | Reports references that do not resolve, and warns of covers that lack a device class and of a client whose `key_alone` says `areas: all` with no `domains`. Exit 1 when a reference does not resolve; a warning never changes the exit code; 2 when the files or Home Assistant cannot be read. |
-| `haso-mcp reach` | Prints everything each key can do with no witness. |
+| `haso-mcp lint` | Reports references that do not resolve, and warns of covers that lack a device class and of a client whose `key_alone` says `areas: all` with no `domains`. Its last line always sums up: `no problems found: 5 clients, 16 references checked, 1 cover without a device class`. Exit 1 when a reference does not resolve; a warning never changes the exit code; 2 when the files or Home Assistant cannot be read. |
+| `haso-mcp reach` | Prints everything each key can do with no witness, one line each, on standard output; then, on standard error, one line per client that counts the entities and services it reaches alone. |
+| `haso-mcp insights [--since 7d] [--json]` | Sums up the audit log, offline and read-only: requests per client and tool, refusals by reason, how often each sentence the house did not recognise came up (by digest: the log does not keep the words of a miss), how the witness button is used, dry runs and undos, p50 and p95 of each tool's duration. `docs/RUNBOOK.md` section 7 says how to read it once a week. |
 | `haso-mcp policy-explain --client ID (--utterance TEXT \| --action JSON)` | Says what policy would answer, and why. Evaluates only; it cannot act. Exit 1 when the answer is a refusal, also for a client that is suspended or lacks the scope. |
 | `haso-mcp --config FILE COMMAND` | Names the optional YAML settings file; `HASO_MCP_*` variables override it. |
 
@@ -132,18 +164,18 @@ Please report a security problem privately, through the repository's Security ta
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | How it is put together and why; the request path; the threat model; the roadmap |
 | [`docs/CONTRACTS.md`](docs/CONTRACTS.md) | Everything a client, an operator or an automation can depend on: tools, envelopes, confirmation rounds, `clients.yaml`, `policy.yaml`, the audit record, settings |
 | [`docs/TELEMETRY.md`](docs/TELEMETRY.md) | Every log event, span and metric, and which deserve an alert |
-| [`docs/RUNBOOK.md`](docs/RUNBOOK.md) | Installing as a service; a node was stolen; the audit log cannot be written; key rotation; covers |
+| [`docs/RUNBOOK.md`](docs/RUNBOOK.md) | Installing as a service; a node was stolen; the audit log cannot be written; key rotation; covers; the household mount |
 | [`docs/MAINTAINING.md`](docs/MAINTAINING.md) | For whoever changes the code: the flow with file names, how to add things, where to look, the tests |
 | [`docs/ENGINEERING.md`](docs/ENGINEERING.md) | The coding standard CI enforces |
-| [`examples/`](examples/) | A commented `clients.yaml` and `policy.yaml` for Elm Cottage |
+| [`examples/`](examples/) | A commented `clients.yaml`, `policy.yaml` and `household.yaml` for Elm Cottage |
+| [`examples/home-assistant/`](examples/home-assistant/) | Ready to paste into Home Assistant: the `haso_announce` rest_command (`rest_command.yaml`), an automation that says "The washing is done" where somebody is (`automation_washing_done.yaml`); the labels that change what voice can do (`labels.md`); pointing an MCP client at the operator mount (`operator-client.md`) |
 | [`CHANGELOG.md`](CHANGELOG.md) | What changed; contract changes are marked |
 
 ## Development
 
 ```sh
 uv sync --all-groups
-uv run ruff check . && uv run ruff format --check . && uv run pyright
-.venv/bin/lint-imports && .venv/bin/pytest --cov
+make check        # exactly what CI runs: ruff check, ruff format --check, pyright, lint-imports, pytest --cov
 ```
 
 Tests are hermetic and socket-free: an in-memory house, a virtual clock, a strict telemetry recorder.

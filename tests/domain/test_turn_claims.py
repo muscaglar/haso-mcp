@@ -82,6 +82,7 @@ def test_taint_causes_are_a_bounded_vocabulary() -> None:
     assert {cause.value for cause in TaintCause} == {
         "claimed",
         "forgotten_taint",
+        "household_read",
         "malformed_claim",
         "outbox_delivery",
     }

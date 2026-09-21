@@ -173,7 +173,7 @@ def json_lines(capsys: pytest.CaptureFixture[str]) -> list[dict[str, object]]:
 
 
 def configured(
-    log_format: Format = "json", level: LogLevel = LogLevel.DEBUG, *, log_content: bool = False
+    log_format: Format = "json", level: LogLevel = LogLevel.DEBUG
 ) -> FilteringBoundLogger:
     """Configure real logging (JSON at debug unless told otherwise) and return its logger."""
-    return configure_logging(log_format=log_format, level=level, log_content=log_content)
+    return configure_logging(log_format=log_format, level=level)

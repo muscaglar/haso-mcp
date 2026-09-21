@@ -65,7 +65,7 @@ from haso_house.testing import (
     elm_snapshot,
     kitchen_node,
 )
-from haso_house.usecases import ActuationDeps, ControlService, FastPathService
+from haso_house.usecases import ActuationDeps, ControlService, FastPathService, UndoMemory
 from tests.usecases_actuation.doubles import (
     Journal,
     JournalingAudit,
@@ -136,6 +136,7 @@ class Rig:
             clock=clock,
             ids=SequentialIdSource("decision"),
             telemetry=telemetry,
+            undo=UndoMemory(clock, telemetry),
         )
         self.control = ControlService(self.deps, self.lookup, routines=elm_policy().routines)
         self.fast_path = FastPathService(self.deps, self.planner)

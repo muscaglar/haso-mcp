@@ -19,6 +19,7 @@ from haso_house.domain import (
     ReadQuery,
     RoutineRequest,
     TurnClaims,
+    UndoRequest,
     UtteranceRequest,
     tools_of,
 )
@@ -36,6 +37,7 @@ VOICE_REQUESTS: dict[EntryPoint, type] = {
     EntryPoint.HANDLE_UTTERANCE: UtteranceRequest,
     EntryPoint.ACT: ActRequest,
     EntryPoint.RUN_ROUTINE: RoutineRequest,
+    EntryPoint.UNDO: UndoRequest,
     EntryPoint.FIND: FindRequest,
     EntryPoint.QUERY: ReadQuery,
     EntryPoint.NODE_HELLO: NodeManifest,

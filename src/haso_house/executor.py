@@ -9,6 +9,7 @@ import asyncio
 from dataclasses import dataclass, replace
 
 from haso_house.domain import (
+    REPLAY_WINDOW_S,
     ApprovalSeal,
     ApprovedAction,
     ArgsDigest,
@@ -101,7 +102,7 @@ class Executor:
         telemetry: Telemetry,
         *,
         call_timeout_s: float = 6.0,
-        replay_window_s: float = 60.0,
+        replay_window_s: float = REPLAY_WINDOW_S,
         max_concurrent: int = 4,
     ) -> None:
         if call_timeout_s <= 0 or replay_window_s < 0 or max_concurrent < 1:
@@ -287,6 +288,7 @@ def _execution_record(action: ApprovedAction, report: ExecutionReport) -> AuditR
         client_id=action.client_id,
         tool=action.tool,
         decision_id=action.decision_id,
+        undo_of=action.ref.undo_of,
         tier=action.tier,
         entity_ids=report.executed_ids,
         failed_ids=report.failed_ids,

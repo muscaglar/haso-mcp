@@ -151,7 +151,7 @@ went missing with the node, remove that device from Home Assistant first: the en
 ## 3. `audit.write.failed` fires
 
 The server writes a `decision` record BEFORE it acts and refuses to act when it cannot. So this event,
-with `kind: "decision"`, means **voice control is failing closed**: `act`, `run_routine` and
+with `kind: "decision"`, means **voice control is failing closed**: `act`, `run_routine`, `undo` and
 `handle_utterance` answer `unavailable / audit_unavailable` and nothing runs. With another `kind` the
 action stood and only its record is missing. Reads keep working either way.
 
@@ -208,7 +208,110 @@ as a warning ("treated as NEVER until you give it one").
    answer is `out_of_scope`). Covers always need a witness, so they never appear in `reach`.
    `policy-explain` evaluates only and cannot act.
 
-## 6. Anything else
+## 6. The household mount: calendar, notes and mail
+
+`/household/mcp` exists only when the `household_file` setting names a household.yaml
+(`examples/household.yaml`, `docs/CONTRACTS.md` section 12). **Before enabling it on a real house:** in
+`standalone` mode the server's Home Assistant token must belong to a dedicated NON-admin user.
+
+```sh
+# household.yaml: root-owned like policy.yaml and clients.yaml. Start from the example.
+sudo install -m 0640 -o root -g haso-mcp examples/household.yaml /etc/haso-mcp/
+echo 'HASO_MCP_HOUSEHOLD_FILE=/etc/haso-mcp/household.yaml' | sudo tee -a /etc/haso-mcp/haso-mcp.env
+
+# The notes directory: inside the unit's StateDirectory (the only place the service may write),
+# and the SERVICE USER's. A plain `sudo mkdir` leaves it root-owned, and the server refuses to start.
+sudo install -d -m 0700 -o haso-mcp -g haso-mcp /var/lib/haso-mcp/notes
+
+# The mailbox log-in (only with a `mail:` section). Unlike ha_token the server reads it itself, so it
+# is the service user's, mode 0600: root-owned or 0640, and the server refuses to start.
+sudo install -m 0600 -o haso-mcp -g haso-mcp /dev/null /etc/haso-mcp/mailbox-login
+sudoedit /etc/haso-mcp/mailbox-login         # username on line one, password on line two
+```
+
+A calendar is any `calendar` entity Home Assistant already has, so add the calendar integration there
+first; `entity_get` on the operator mount shows its `platform` and `unique_id`. `lint` wires the mount
+exactly as `serve` does, so a notes directory or a log-in file the server would refuse is exit 2 here,
+before the restart. Then give a voice key the scopes `household:read` and `household:write`, run
+`haso-mcp lint` (a listed calendar that does not resolve is an error, and is not served), and restart.
+
+**What a stolen voice key can read through this mount:** with `household:read`, the start, end and title
+of the events of the LISTED calendars (never a description, a location or an attendee), and every `.md`
+file of the notes directory, stored mail included, 2,000 characters a read. With `household:write` it can
+add lines to `voice-inbox.md`, six a minute, and nothing else. It cannot read a file outside the notes
+directory, send mail, or write to a calendar. So keep out of the notes directory whatever a thief must not
+read, and revoke as in section 2: the mount asks the same clients.yaml. Every read is a TOOL_CALL audit
+record whose `text` is the query or the note id:
+`sudo jq -c 'select(.tool == "notes_read" or .tool == "notes_search")' /var/lib/haso-mcp/audit.jsonl`.
+
+**Mail is being rejected.** Read the reason first; it is all the server keeps of such a message:
+
+```sh
+journalctl -u haso-mcp -o cat | jq -cR 'fromjson? | select(.event | startswith("household.mail"))'
+```
+
+| `reason` | Meaning | Do |
+|---|---|---|
+| `sender_not_listed` | the From address is not in `mail.allowed_senders` (or there are several) | add the address, restart; nothing else makes a sender welcome |
+| `not_authenticated` | the TOPMOST `Authentication-Results` header is not your provider's, or does not say `dmarc=pass` for the sender's own domain | open a rejected message in the `Rejected` folder and compare the header's first word with `mail.authserv_id`; a sender whose domain publishes no DMARC policy cannot be accepted, by design |
+| `too_large` | more than 256 KB | send text, not attachments |
+| `unreadable` | no text part at all, or a message the parser or the notes store could not take | - |
+
+`household.mail.poll_failed` names the cause in `error_type`, never the server's words: `error` is a refused
+log-in (the password, see below); `gaierror`, `TimeoutError` or `ConnectionRefusedError` is the network or
+the host name; `SSLCertVerificationError` is the provider's certificate (verification cannot be switched
+off); `refused_COPY` is a missing `Rejected` folder (create it in the mailbox); `refused_FETCH` or
+`refused_SEARCH` is the mailbox itself, and passes; `NotesError` is the notes directory (full, or not
+writable). The poll retries by itself, doubling its delay up to an hour, and mail it could not store or
+file stays unseen until it can. Accepted mail is a note under `notes/mail/`; delete the file to
+remove it.
+
+**Rotating the mailbox password.** Change it at the provider, write the new one on line two of
+`mail.credentials_file` (keep the file `chmod 600`, owned by the server's user; the server refuses to start
+on a file that group or others can read), then `sudo systemctl restart haso-mcp`: the file is read once, at
+start-up. Expect `household.mail.poll_failed` between the two steps and none after the restart.
+
+## 7. Reading `insights` once a week
+
+`haso-mcp insights` sums up the audit log: who asked for what, what was refused and why, which sentences the
+house did not understand, how the witness button is used, and how long calls took. It is offline and
+read-only: it opens the audit files in `data_dir` and asks Home Assistant nothing, so it works with the
+server stopped. It must read the REAL data directory as the service's user (the files are that user's
+alone), so it does not go through the `haso` function of section 1, whose data directory is a throw-away.
+It names a token file because `standalone` settings must, and never opens it:
+
+```sh
+sudo systemd-run --pipe --wait --collect --quiet -p User=haso-mcp \
+  -p EnvironmentFile=/etc/haso-mcp/haso-mcp.env \
+  -E HASO_MCP_MODE=standalone -E HASO_MCP_HA_TOKEN_FILE=/dev/null \
+  /opt/haso-mcp/bin/haso-mcp insights            # the last 7 days; --since 36h, --since 30d; --json to graph it
+```
+
+It reaches as far back as the log does: `audit_max_mb` times `audit_keep_files` plus one. The first line
+names the first record it read (`the first at ...`): later than the start of the stretch means the log does
+not reach back that far. With no record at all it says on standard error which file it looked in; check
+`HASO_MCP_DATA_DIR` before you believe a quiet week. What to read:
+
+| Paragraph | What it tells you | What to do |
+|---|---|---|
+| Requests per client and tool | who uses the house, and how their calls ended | a client you do not recognise, or one that is busy at night: section 2 |
+| Refusals by reason | `rate_limited` in the hundreds is a node in a loop or a key in the wrong hands; `tainted_session` is people asking for actions after a calendar, notes or web question (by design); `never_tier` is somebody asking for a door | `haso-mcp policy-explain` says why one request is refused |
+| Fast-path misses | sentences the house did not recognise, the most frequent first; each went on to the node's language model, which is slower. EVERY turn the fast path did not take is counted, questions and small talk included, so only some rows are house commands | teach the house the ones that are: add an alias to the entity in Home Assistant, or a routine to policy.yaml |
+| Witness | what asked for a button press, how often one came, and how long people took (p50, p95) | asked for often and seldom given: the button is in the wrong place, or the thing belongs in a routine; a p95 near `challenge_ttl_s` of policy.yaml (45 s unless you set it) means people only just make the deadline |
+| Actions, dry runs | what really ran, how many of those were an `undo`, and how many calls only asked "what would happen" | many undos after one kind of request: the fast path or the model misunderstands it |
+| Request duration per tool | p50 and p95 in milliseconds; a call that waited for a witness includes the wait | a p95 of `find` or `query` in seconds: Home Assistant's recorder is slow (`ha.request.timed_out`) |
+
+The audit log keeps the WORDS of a sentence only when the house handled or refused it; for a miss it keeps
+a SHA-256 digest (`docs/CONTRACTS.md` section 9), so a missed sentence shows as `(words not kept; sha256
+3fa9c1d2e07b)`. Check a guess against it, written exactly as the node heard it:
+
+```sh
+printf '%s' 'put the telly on' | sha256sum       # does it begin with the digits the report shows?
+```
+
+Calls recorded before `duration_ms` existed have no duration and are left out of that paragraph.
+
+## 8. Anything else
 
 `docs/TELEMETRY.md` section 3 lists the events worth an alert and why; `docs/MAINTAINING.md` section 3 says
 which log events, spans and metrics to read first for each symptom.

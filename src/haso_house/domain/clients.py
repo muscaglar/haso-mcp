@@ -28,6 +28,8 @@ class Scope(StrEnum):
     NODE_SELF = "node:self"
     OPERATOR_READ = "operator:read"
     HOOKS_ANNOUNCE = "hooks:announce"
+    HOUSEHOLD_READ = "household:read"
+    HOUSEHOLD_WRITE = "household:write"
 
 
 # ------------------------------------------------------------------------------------------------
@@ -62,7 +64,15 @@ class ClientKind(StrEnum):
 
 KIND_SCOPES: Mapping[ClientKind, frozenset[Scope]] = MappingProxyType(
     {
-        ClientKind.VOICE: frozenset({Scope.HOUSE_ACT, Scope.HOUSE_READ, Scope.NODE_SELF}),
+        ClientKind.VOICE: frozenset(
+            {
+                Scope.HOUSE_ACT,
+                Scope.HOUSE_READ,
+                Scope.NODE_SELF,
+                Scope.HOUSEHOLD_READ,
+                Scope.HOUSEHOLD_WRITE,
+            }
+        ),
         ClientKind.OPERATOR: frozenset({Scope.OPERATOR_READ}),
         ClientKind.AUTOMATION: frozenset({Scope.HOOKS_ANNOUNCE}),
     }
@@ -128,6 +138,7 @@ class ClientLimits:
     operator_per_minute: int = 60
     hooks_per_minute: int = 12
     challenge_mints_per_10_min: int = 6
+    household_write_per_minute: int = 6
 
 
 @dataclass(frozen=True, slots=True)

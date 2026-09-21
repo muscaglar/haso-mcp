@@ -24,11 +24,13 @@ from haso_house.ports.actuation_path import (
 )
 from haso_house.ports.admission import CallGuard, ClientDirectory, RateLimiter, TaintLedger
 from haso_house.ports.application import (
+    AgendaUseCase,
     AnnounceUseCase,
     ControlUseCase,
     ExplainUseCase,
     FastPathUseCase,
     NodeUseCase,
+    NotesUseCase,
     OperatorUseCase,
     ReadUseCase,
     ResourceRefusedError,
@@ -96,6 +98,7 @@ from haso_house.ports.telemetry_fields import (
     FastPathOutcome,
     Flag,
     GateRule,
+    MailVerdict,
     Number,
     OutboxEvent,
     PolicyLayer,
@@ -108,10 +111,12 @@ from haso_house.ports.telemetry_fields import (
     TelemetryContractError,
     Token,
     TokenList,
+    UndoOutcome,
     UnsyncCause,
     WaitOutcome,
     Whole,
     check_values,
+    crash_site,
     fits,
 )
 from haso_house.ports.telemetry_metrics import (
@@ -137,9 +142,10 @@ __all__ = [
     # telemetry: label vocabularies and field types
     "FIELD_TYPES", "MAX_TOKEN_LENGTH", "AuthFailure", "ChallengeEvent", "ConfigSource",
     "ContextKey", "ErrorEvent", "EvidenceVerdict", "Exporter", "FastPathOutcome", "Flag",
-    "GateRule", "Number", "OutboxEvent", "PolicyLayer", "ReadSource", "RequestResult",
-    "StateRejection", "StatusClass", "StoreOperation", "SyncResult", "TelemetryContractError",
-    "Token", "TokenList", "UnsyncCause", "WaitOutcome", "Whole", "check_values", "fits",
+    "GateRule", "MailVerdict", "Number", "OutboxEvent", "PolicyLayer", "ReadSource",
+    "RequestResult", "StateRejection", "StatusClass", "StoreOperation", "SyncResult",
+    "TelemetryContractError", "Token", "TokenList", "UndoOutcome", "UnsyncCause",
+    "WaitOutcome", "Whole", "check_values", "crash_site", "fits",
     # the Home Assistant link and the role ports
     "ActuationBlockedError", "DiagnosticsReader", "HaLink", "HaRequestFailedError",
     "HaRequestTimeoutError", "HouseError", "HouseEventListener", "HouseUnavailableError",
@@ -158,6 +164,6 @@ __all__ = [
     # client state and admission
     "CallGuard", "ClientDirectory", "RateLimiter", "TaintLedger",
     # driving ports (one method per tool)
-    "AnnounceUseCase", "ControlUseCase", "ExplainUseCase", "FastPathUseCase", "NodeUseCase",
-    "OperatorUseCase", "ReadUseCase", "ResourceRefusedError",
+    "AgendaUseCase", "AnnounceUseCase", "ControlUseCase", "ExplainUseCase", "FastPathUseCase",
+    "NodeUseCase", "NotesUseCase", "OperatorUseCase", "ReadUseCase", "ResourceRefusedError",
 ]  # fmt: skip

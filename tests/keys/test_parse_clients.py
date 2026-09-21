@@ -153,11 +153,12 @@ def test_the_limit_names_of_the_file_are_the_documented_ones() -> None:
         "operator_per_minute": 4,
         "hooks_per_minute": 5,
         "challenge_mints_per_10_min": 6,
+        "household_write_per_minute": 7,
     }
 
     document = parse_clients(clients(voice(limits=documented)))
 
-    assert document.entries[0].client.limits == ClientLimits(1, 2, 3, 4, 5, 6)
+    assert document.entries[0].client.limits == ClientLimits(1, 2, 3, 4, 5, 6, 7)
     assert set(documented) == {spec.name for spec in dataclasses.fields(ClientLimits)}
 
 

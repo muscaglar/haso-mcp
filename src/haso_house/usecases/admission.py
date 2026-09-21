@@ -85,6 +85,7 @@ class Admission:
         *,
         tainted: bool | None = None,
         text: str | None = None,
+        dry_run: bool = False,
     ) -> ToolEnvelope:
         """Account for a finished call and return `envelope` unchanged. Never raises.
 
@@ -92,13 +93,18 @@ class Admission:
         leaves them. All the audit writing of one call shares ONE bounded wait.
         """
         now = self._clock.monotonic()
-        self._report(ctx, envelope, max(0.0, now - started))
-        record = self._record_of(ctx, envelope, tainted=tainted, text=text)
+        duration_s = max(0.0, now - started)
+        self._report(ctx, envelope, duration_s, dry_run=dry_run)
+        record = self._record_of(
+            ctx, envelope, duration_s, tainted=tainted, text=text, dry_run=dry_run
+        )
         outgoing = self._to_write(ctx, record, now)
         await record_all_within(self._audit, outgoing, self._refusals, self._clock, self._telemetry)
         return envelope
 
-    def _report(self, ctx: CallContext, envelope: ToolEnvelope, duration_s: float) -> None:
+    def _report(
+        self, ctx: CallContext, envelope: ToolEnvelope, duration_s: float, *, dry_run: bool
+    ) -> None:
         """Count and log the call. Client, tool and request are bound context, not fields."""
         kind = ctx.client.kind
         self._telemetry.count(
@@ -113,6 +119,7 @@ class Admission:
             reason=envelope.reason,
             duration_ms=round(duration_s * _MS_PER_S, 3),
             contract=envelope.contract,
+            dry_run=dry_run,
         )
 
     def _to_write(
@@ -133,7 +140,14 @@ class Admission:
         return [*own, *self._refusals.due(now)]
 
     def _record_of(
-        self, ctx: CallContext, envelope: ToolEnvelope, *, tainted: bool | None, text: str | None
+        self,
+        ctx: CallContext,
+        envelope: ToolEnvelope,
+        duration_s: float,
+        *,
+        tainted: bool | None,
+        text: str | None,
+        dry_run: bool,
     ) -> AuditRecord:
         """Build the TOOL_CALL record. `tainted` is the server's view, exactly as it was given."""
         stored_text, digest = (None, None) if text is None else audit_text(text, envelope.status)
@@ -147,8 +161,10 @@ class Admission:
             tool=ctx.tool,
             status=envelope.status,
             reason=envelope.reason,
+            duration_ms=round(duration_s * _MS_PER_S),
             tainted=tainted,
             wake_word=ctx.claims.wake_word,
             text=stored_text,
             text_digest=digest,
+            dry_run=True if dry_run else None,
         )

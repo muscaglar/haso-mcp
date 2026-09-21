@@ -42,19 +42,23 @@ class LogEvent(StrEnum):
     CONFIG_LOADED = "config.loaded"
     CONFIG_INVALID = "config.invalid"
     HTTP_GATE_REFUSED = "http.gate.refused"
+    HTTP_REQUEST_REJECTED = "http.request.rejected"
     AUTH_FAILED = "auth.failed"
     AUTH_BACKOFF = "auth.backoff"
     TOOL_CALL_FINISHED = "tool.call.finished"
     TOOL_CALL_CRASHED = "tool.call.crashed"
+    TOOL_CALL_ABANDONED = "tool.call.abandoned"
     TOOL_CALL_DENIED = "tool.call.denied"
     CONFIRMATION_REQUESTED = "confirmation.requested"
     CONFIRMATION_STATE_REJECTED = "confirmation.state.rejected"
-    HOOK_ANNOUNCE = "hook.announce"
     HA_LINK_CONNECTING = "ha.link.connecting"
     HA_LINK_UP = "ha.link.up"
     HA_LINK_DOWN = "ha.link.down"
+    HA_LINK_CLOSED = "ha.link.closed"
     HA_LINK_AUTH_REJECTED = "ha.link.auth_rejected"
     HA_LINK_CLEARTEXT = "ha.link.cleartext"
+    HA_CREDENTIAL_ADMIN = "ha.credential.admin"
+    HA_CREDENTIAL_SUPERVISOR = "ha.credential.supervisor"
     HA_REQUEST_FAILED = "ha.request.failed"
     HA_REQUEST_TIMED_OUT = "ha.request.timed_out"
     HA_EVENT_DROPPED = "ha.event.dropped"
@@ -73,6 +77,7 @@ class LogEvent(StrEnum):
     EXECUTOR_IDEMPOTENCY_CONFLICT = "executor.idempotency.conflict"
     EXECUTOR_FORGED_APPROVAL = "executor.forged_approval"
     FAST_PATH_PLANNED = "fast_path.planned"
+    UNDO_REMEMBERED = "undo.remembered"
     CHALLENGE_MINTED = "challenge.minted"
     CHALLENGE_SUPERSEDED = "challenge.superseded"
     CHALLENGE_REFUSED = "challenge.refused"
@@ -98,6 +103,13 @@ class LogEvent(StrEnum):
     NODE_HELLO = "node.hello"
     READS_ANSWERED = "reads.answered"
     OPERATOR_READ = "operator.read"
+    HOUSEHOLD_AGENDA_READ = "household.agenda.read"
+    HOUSEHOLD_NOTES_SEARCHED = "household.notes.searched"
+    HOUSEHOLD_NOTES_READ = "household.notes.read"
+    HOUSEHOLD_NOTES_APPENDED = "household.notes.appended"
+    HOUSEHOLD_MAIL_INGESTED = "household.mail.ingested"
+    HOUSEHOLD_MAIL_REJECTED = "household.mail.rejected"
+    HOUSEHOLD_MAIL_POLL_FAILED = "household.mail.poll_failed"
     TELEMETRY_EXPORT_FAILED = "telemetry.export.failed"
 
 
@@ -128,23 +140,27 @@ LOG_EVENTS: Mapping[LogEvent, LogEventSpec] = MappingProxyType(
     {
         _E.SERVER_STARTED: _info("mode", "version", "contract", "mounts"),
         _E.SERVER_STOPPING: _info(),
-        _E.SERVER_SERVICE_CRASHED: _error("task", "error_type"),
+        _E.SERVER_SERVICE_CRASHED: _error("task", "error_type", "where"),
         _E.CONFIG_LOADED: _info("mode", "policy_serial", "clients_serial"),
         _E.CONFIG_INVALID: _error("source", "error_type"),
         _E.HTTP_GATE_REFUSED: _warning("mount", "rule"),
+        _E.HTTP_REQUEST_REJECTED: _warning("mount", "http_status"),
         _E.AUTH_FAILED: _warning("mount", "failure"),
         _E.AUTH_BACKOFF: _warning("mount", "seconds"),
-        _E.TOOL_CALL_FINISHED: _info("status", "reason", "duration_ms", "contract"),
-        _E.TOOL_CALL_CRASHED: _error("error_type"),
+        _E.TOOL_CALL_FINISHED: _info("status", "reason", "duration_ms", "contract", "dry_run"),
+        _E.TOOL_CALL_CRASHED: _error("error_type", "where"),
+        _E.TOOL_CALL_ABANDONED: _info(),
         _E.TOOL_CALL_DENIED: _warning("mount"),
         _E.CONFIRMATION_REQUESTED: _info("kind"),
         _E.CONFIRMATION_STATE_REJECTED: _warning("cause"),
-        _E.HOOK_ANNOUNCE: _info("status", "reason"),
         _E.HA_LINK_CONNECTING: _debug("mode", "attempt"),
         _E.HA_LINK_UP: _info("attempt", "ha_version"),
         _E.HA_LINK_DOWN: _warning("cause", "retry_in_s"),
+        _E.HA_LINK_CLOSED: _info(),
         _E.HA_LINK_AUTH_REJECTED: _error("mode"),
         _E.HA_LINK_CLEARTEXT: _warning(),
+        _E.HA_CREDENTIAL_ADMIN: _warning("is_admin", "is_owner"),
+        _E.HA_CREDENTIAL_SUPERVISOR: _info(),
         _E.HA_REQUEST_FAILED: _warning("request", "error_code"),
         _E.HA_REQUEST_TIMED_OUT: _warning("request", "timeout_s"),
         _E.HA_EVENT_DROPPED: _warning("error_type"),
@@ -156,7 +172,7 @@ LOG_EVENTS: Mapping[LogEvent, LogEventSpec] = MappingProxyType(
         _E.RESOLVER_RESOLVED: _debug("status", "matched"),
         _E.POLICY_LOADED: _info("serial", "never_rules", "clamps", "routines"),
         _E.POLICY_DECISION: _info(
-            "outcome", "tier", "reason", "entity_count", "policy_serial", "confirmed"
+            "outcome", "tier", "reason", "entity_count", "policy_serial", "confirmed", "dry_run"
         ),
         _E.POLICY_NEVER_BLOCKED: _warning("rule_id", "entity_count"),
         _E.POLICY_CLAMPED: _info("clamp_id"),
@@ -165,6 +181,7 @@ LOG_EVENTS: Mapping[LogEvent, LogEventSpec] = MappingProxyType(
         _E.EXECUTOR_IDEMPOTENCY_CONFLICT: _warning(),
         _E.EXECUTOR_FORGED_APPROVAL: _error(),
         _E.FAST_PATH_PLANNED: _info("outcome", "source", "intent", "candidates", "kept"),
+        _E.UNDO_REMEMBERED: _info("outcome", "entity_count"),
         _E.CHALLENGE_MINTED: _info("kind", "entity_count", "ttl_s"),
         _E.CHALLENGE_SUPERSEDED: _info("kind"),
         _E.CHALLENGE_REFUSED: _warning("reason"),
@@ -192,6 +209,13 @@ LOG_EVENTS: Mapping[LogEvent, LogEventSpec] = MappingProxyType(
         ),
         _E.READS_ANSWERED: _debug("kind", "entities", "source"),
         _E.OPERATOR_READ: _info("rows", "redacted"),
+        _E.HOUSEHOLD_AGENDA_READ: _info("items", "unresolved"),
+        _E.HOUSEHOLD_NOTES_SEARCHED: _info("items", "truncated"),
+        _E.HOUSEHOLD_NOTES_READ: _info("source"),
+        _E.HOUSEHOLD_NOTES_APPENDED: _info(),
+        _E.HOUSEHOLD_MAIL_INGESTED: _info(),
+        _E.HOUSEHOLD_MAIL_REJECTED: _warning("reason"),
+        _E.HOUSEHOLD_MAIL_POLL_FAILED: _warning("error_type", "retry_in_s"),
         _E.TELEMETRY_EXPORT_FAILED: _warning("exporter", "error_type"),
     }
 )
@@ -212,6 +236,7 @@ class SpanName(StrEnum):
     EXECUTOR_CALL = "executor.call"
     HA_REQUEST = "ha.request"
     HOUSE_SYNC = "house.sync"
+    HOUSEHOLD_MAIL_POLL = "household.mail.poll"
 
 
 _N = SpanName
@@ -229,6 +254,7 @@ SPANS: Mapping[SpanName, frozenset[str]] = MappingProxyType(
         _N.EXECUTOR_CALL: frozenset({"service", "status"}),
         _N.HA_REQUEST: frozenset({"request", "result"}),
         _N.HOUSE_SYNC: frozenset({"generation", "entities", "result"}),
+        _N.HOUSEHOLD_MAIL_POLL: frozenset({"candidates", "kept"}),
     }
 )
 """The only attribute names each span may carry, besides the bound context."""

@@ -37,6 +37,7 @@ from haso_house.ports.telemetry_fields import (
     Exporter,
     FastPathOutcome,
     GateRule,
+    MailVerdict,
     OutboxEvent,
     PolicyLayer,
     RequestResult,
@@ -119,6 +120,8 @@ class MetricName(StrEnum):
     AUDIT_WRITE_DURATION = "haso_audit_write_duration_seconds"
     KEY_DAYS_UNTIL_EXPIRY = "haso_key_days_until_expiry"
     NODE_HELLOS = "haso_node_hellos_total"
+    HOUSEHOLD_MAIL = "haso_household_mail_total"
+    HOUSEHOLD_MAIL_POLL_FAILURES = "haso_household_mail_poll_failures_total"
     TELEMETRY_EXPORT_FAILURES = "haso_telemetry_export_failures_total"
     ERROR_EVENTS = "haso_error_events_total"
     CONTRACT_VERSION = "haso_contract_version"
@@ -149,7 +152,9 @@ METRICS: Mapping[MetricName, MetricSpec] = MappingProxyType(
         _M.TOOL_REFUSALS: _counter(tool=EntryPoint, reason=ReasonCode),
         _M.TOOL_DENIALS: _counter(mount=Mount),
         _M.STATE_REJECTIONS: _counter(cause=StateRejection),
-        _M.POLICY_DECISIONS: _counter(tool=EntryPoint, tier=Tier, outcome=DecisionOutcome),
+        _M.POLICY_DECISIONS: _counter(
+            tool=EntryPoint, tier=Tier, outcome=DecisionOutcome, dry_run=bool
+        ),
         _M.POLICY_EVALUATE_DURATION: _seconds(),
         _M.NEVER_BLOCKS: _counter(layer=PolicyLayer),
         _M.RESOLVER_DURATION: _seconds(),
@@ -177,6 +182,8 @@ METRICS: Mapping[MetricName, MetricSpec] = MappingProxyType(
         _M.AUDIT_WRITE_DURATION: _seconds(),
         _M.KEY_DAYS_UNTIL_EXPIRY: _gauge("d", client_id=str),
         _M.NODE_HELLOS: _counter(client_id=str, compatible=bool),
+        _M.HOUSEHOLD_MAIL: _counter(verdict=MailVerdict),
+        _M.HOUSEHOLD_MAIL_POLL_FAILURES: _counter(),
         _M.TELEMETRY_EXPORT_FAILURES: _counter(exporter=Exporter),
         _M.ERROR_EVENTS: _counter(event=ErrorEvent),
         _M.CONTRACT_VERSION: _gauge("1"),
@@ -188,13 +195,16 @@ METRICS: Mapping[MetricName, MetricSpec] = MappingProxyType(
 def label_text(value: LabelValue) -> str:
     """Return the text a label value is exported as.
 
-    None becomes `none`, a bool `true` or `false`, a string enum its value, and any other enum
+    None becomes `none`, a bool `true` or `false`, a `HouseService` its dotted name (the
+    spelling of `services` and of the audit record), a string enum its value, and any other enum
     its lower-cased member name.
     """
     if value is None:
         return "none"
     if isinstance(value, bool):
         return "true" if value else "false"
+    if isinstance(value, HouseService):
+        return value.dotted
     if isinstance(value, Enum):
         return value.value if isinstance(value, StrEnum) else value.name.lower()
     return value

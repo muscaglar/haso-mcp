@@ -1,8 +1,9 @@
-"""The `haso-mcp` command: `serve`, `keygen`, and three commands that evaluate and cannot act.
+"""The `haso-mcp` command: `serve`, `keygen`, three that evaluate and cannot act, and `insights`.
 
 Exit codes: 0 clean (a `lint` warning does not change it), 1 `lint` or `policy-explain` found
 something refused, 2 nothing could be evaluated or served. A `HasoError` is one line on standard
-error; standard output holds the command's answer and nothing else.
+error; standard output holds the command's answer and nothing else (`reach` sums its list up for
+the person at the terminal on standard error, so that the list itself stays comparable).
 """
 
 from __future__ import annotations
@@ -12,12 +13,23 @@ import asyncio
 import contextlib
 import json
 import os
+import re
 import sys
-from collections.abc import AsyncGenerator, Callable, Coroutine, Iterator, Mapping, Sequence
+from collections.abc import (
+    AsyncGenerator,
+    Callable,
+    Coroutine,
+    Iterable,
+    Iterator,
+    Mapping,
+    Sequence,
+)
 from dataclasses import astuple, dataclass
+from datetime import timedelta
 from pathlib import Path
 from typing import Any, TextIO
 
+from haso_house.audit import AUDIT_FILE, read_audit_since
 from haso_house.clock import RandomIdSource, SystemClock
 from haso_house.domain import (
     CallContext,
@@ -31,11 +43,14 @@ from haso_house.domain import (
     HasoError,
     HouseSnapshot,
     PolicyDocument,
+    ReachEntry,
     RequestId,
     Scope,
     ToolEnvelope,
     TurnClaims,
 )
+from haso_house.household import resolve_calendars
+from haso_house.insights import render_json, render_text, summarise
 from haso_house.keys import generate_key
 from haso_house.policy import KeyAloneReach, render_reach
 from haso_house.ports import (
@@ -83,6 +98,7 @@ class _Call:
     overrides: Overrides
     environ: Mapping[str, str]
     out: TextIO
+    err: TextIO
 
     @property
     def clock(self) -> Clock:
@@ -115,7 +131,7 @@ async def run(
     """Carry out one parsed command, in the real world or against the doubles in `overrides`."""
     command: _Command = args.command
     try:
-        return await command(_Call(args, overrides, environ, out))
+        return await command(_Call(args, overrides, environ, out, err))
     except HasoError as error:  # raised on purpose, worded to be shown, and never quoting a value
         if isinstance(error, ConfigError):
             report_config_error(error, overrides.telemetry or _start_up_telemetry())
@@ -125,7 +141,7 @@ async def run(
 
 def _start_up_telemetry() -> Telemetry:
     """The log for a `config.invalid` that no container lived to write, on the default settings."""
-    logger = configure_logging(log_format="json", level=LogLevel.INFO, log_content=False)
+    logger = configure_logging(log_format="json", level=LogLevel.INFO)
     tracer = build_tracer(service_name="haso-mcp", otlp_endpoint=None)
     return TelemetryFacade(logger, tracer, PrometheusMetrics())
 
@@ -143,6 +159,7 @@ def parse(argv: Sequence[str] | None) -> argparse.Namespace:
         ("reach", _reach, "print everything each key can do with NO witness"),
         ("lint", _lint, "report references that do not resolve (exit 1); warn of wide reach"),
         ("policy-explain", _policy_explain, "say what policy would answer, and why"),
+        ("insights", _insights, "sum up the audit log: asked, refused, missed, witnessed"),
     )
     for name, command, summary in described:
         commands.add_parser(name, help=summary).set_defaults(command=command)
@@ -151,7 +168,17 @@ def parse(argv: Sequence[str] | None) -> argparse.Namespace:
     asked = explain.add_mutually_exclusive_group(required=True)
     asked.add_argument("--utterance", help="a sentence, planned by the fast path first")
     asked.add_argument("--action", type=json.loads, help="JSON, as the `act` tool takes it")
+    insights = commands.choices["insights"]
+    insights.add_argument("--since", type=_age, default="7d", help="how far back: 7d, 36h")
+    insights.add_argument("--json", action="store_true", help="the same report as JSON")
     return parser.parse_args(argv)
+
+
+def _age(written: str) -> timedelta:
+    match = re.fullmatch(r"([1-9][0-9]{0,3})([dh])", written)
+    if match is None:
+        raise argparse.ArgumentTypeError("write an age as days or hours: 7d, 36h")
+    return timedelta(**{{"d": "days", "h": "hours"}[match[2]]: int(match[1])})
 
 
 # ------------------------------------------------------------------------------------ the commands
@@ -177,10 +204,27 @@ async def _keygen(call: _Call) -> int:
 async def _reach(call: _Call) -> int:
     container = Container(call.settings(), call.overrides)
     async with _mirrored(container, call.clock) as snapshot:
-        reach = KeyAloneReach(container.explainer, call.ids)
-        entries = reach.generate(container.clients.everyone(), container.policy, snapshot)
+        clients = container.clients.everyone()
+        entries = KeyAloneReach(container.explainer, call.ids).generate(
+            clients, container.policy, snapshot
+        )
         call.out.write(render_reach(entries))
+    # Last, below the link's closing log lines, where the person at the terminal is looking.
+    call.err.writelines(f"{line}\n" for line in _reach_summary(clients, entries))
     return EXIT_OK
+
+
+def _reach_summary(clients: Sequence[Client], entries: Sequence[ReachEntry]) -> Iterator[str]:
+    """One line per client, with reach or without: how much of the house its key alone gets to."""
+    for client in clients:
+        mine = [entry for entry in entries if entry.client_id == client.client_id]
+        entities = _counted(len({entry.entity_id for entry in mine}), "entity", "entities")
+        services = _counted(len({entry.service for entry in mine}), "service")
+        yield f"{client.client_id}: with no witness it reaches {entities} through {services}"
+
+
+def _counted(count: int, noun: str, plural: str | None = None) -> str:
+    return f"{count} {noun if count == 1 else plural or noun + 's'}"
 
 
 async def _policy_explain(call: _Call) -> int:
@@ -219,31 +263,45 @@ async def _lint(call: _Call) -> int:
     settings = call.settings()
     container = Container(settings, call.overrides)
     async with _mirrored(container, call.clock) as snapshot:
-        errors = [
-            *(
-                f"{settings.clients_file}: client {client.client_id}: {problem}"
-                for client in container.clients.everyone()
-                for problem in _client_problems(client, snapshot)
-            ),
-            *(
-                f"{settings.policy_file}: {problem}"
-                for problem in _policy_problems(container.policy, snapshot)
-            ),
+        clients = container.clients.everyone()
+        checks = [
+            *_located(settings.clients_file, _client_checks(clients, snapshot)),
+            *_located(settings.policy_file, _policy_checks(container.policy, snapshot)),
+            *_located(settings.household_file, _calendar_checks(container)),
         ]
-        warnings = sorted(
+        errors = [problem for problem in checks if problem]
+        covers = sorted(
             f"warning: {entity.entity_id}: a cover with no device class is treated as NEVER "
             "until you give it one (in Home Assistant: Show as blind, shade, curtain, ...)"
             for entity in snapshot.entities.values()
             if entity.domain == "cover" and entity.device_class is None
         )
-        warnings += sorted(
+        wide = sorted(
             f"warning: client {client.client_id}: key_alone says `areas: all` with no `domains`, "
             "the widest reach a key alone can have; `haso-mcp reach` lists it"
-            for client in container.clients.everyone()
+            for client in clients
             if client.key_alone.all_areas and client.key_alone.domains is None
         )
-        call.out.writelines(f"{line}\n" for line in [*errors, *warnings])
+        summary = (
+            f"{_counted(len(errors), 'problem') if errors else 'no problems'} found: "
+            f"{_counted(len(clients), 'client')}, {_counted(len(checks), 'reference')} checked, "
+            f"{_counted(len(covers), 'cover')} without a device class"
+        )
+        call.out.writelines(f"{line}\n" for line in [*errors, *covers, *wide, summary])
         return EXIT_FINDINGS if errors else EXIT_OK
+
+
+async def _insights(call: _Call) -> int:
+    """Offline: it reads the audit files in `data_dir` and asks Home Assistant nothing."""
+    until = call.clock.now()
+    since = until - call.args.since
+    path = call.settings().data_dir / AUDIT_FILE
+    records = read_audit_since(path, since)
+    if not records:  # a wrong `data_dir` must not read like a quiet week
+        call.err.write(f"haso-mcp: no audit record since {since:%Y-%m-%d %H:%M} UTC in {path}\n")
+    report = summarise(records, since=since, until=until)
+    call.out.write(render_json(report) if call.args.json else render_text(report))
+    return EXIT_OK
 
 
 # --------------------------------------------------------------- the house, for as long as it takes
@@ -289,40 +347,65 @@ async def _first_snapshot(
 # ------------------------------------------------------------------------ what `lint` looks for
 
 
-def _client_problems(client: Client, snapshot: HouseSnapshot) -> Iterator[str]:
-    """What one entry of clients.yaml names that the house does not have. Never a key or a hash."""
-    references = [
-        ("witness", client.witness_pin),
-        ("anchor", client.anchor),
-        *(("key_alone.shared", ref) for ref in sorted(client.key_alone.shared, key=astuple)),
-    ]
-    for field, ref in references:
-        if ref is not None and snapshot.by_ref(ref) is None:
-            yield _unresolved(field, ref)
-    areas = [
-        ("area", client.area),
-        *(("key_alone.areas", area) for area in sorted(client.key_alone.areas)),
-        *(("witness_scope.areas", area) for area in sorted(client.witness_scope.areas)),
-    ]
-    for field, area in areas:
-        if area is not None and area not in snapshot.areas:
-            yield f"{field} {area} is not an area of the house"
+def _located(where: object, checks: Iterable[str | None]) -> Iterator[str | None]:
+    return (problem and f"{where}: {problem}" for problem in checks)
 
 
-def _policy_problems(policy: PolicyDocument, snapshot: HouseSnapshot) -> Iterator[str]:
-    """What policy.yaml names that the house does not have, each under its rule's id."""
+def _client_checks(clients: Sequence[Client], snapshot: HouseSnapshot) -> Iterator[str | None]:
+    """One answer per thing clients.yaml names: None when the house has it, else what is wrong.
+
+    Never a key or a hash.
+    """
+    for client in clients:
+        entry = f"client {client.client_id}:"
+        references = [
+            ("witness", client.witness_pin),
+            ("anchor", client.anchor),
+            *(("key_alone.shared", ref) for ref in sorted(client.key_alone.shared, key=astuple)),
+        ]
+        for field, ref in references:
+            if ref is not None:
+                yield _resolved(f"{entry} {field}", ref, snapshot)
+        areas = [
+            ("area", client.area),
+            *(("key_alone.areas", area) for area in sorted(client.key_alone.areas)),
+            *(("witness_scope.areas", area) for area in sorted(client.witness_scope.areas)),
+        ]
+        for field, area in areas:
+            if area is not None:
+                missing = f"{entry} {field} {area} is not an area of the house"
+                yield None if area in snapshot.areas else missing
+
+
+def _policy_checks(policy: PolicyDocument, snapshot: HouseSnapshot) -> Iterator[str | None]:
+    """The same for what policy.yaml names, each problem under its rule's id."""
     references = [
         *((f"routine {routine.routine_id}: script", routine.script) for routine in policy.routines),
         *(("audited_scenes:", scene) for scene in sorted(policy.audited_scenes, key=astuple)),
         *((f"clamp {clamp.clamp_id}: entity", clamp.entity) for clamp in policy.clamps),
     ]
     for field, ref in references:
-        if ref is not None and snapshot.by_ref(ref) is None:
-            yield _unresolved(field, ref)
+        if ref is not None:
+            yield _resolved(field, ref, snapshot)
     for rule in policy.never:
-        pinned = rule.unique_id is not None
-        if pinned and not any(rule.matches(entity) for entity in snapshot.entities.values()):
-            yield f"never {rule.rule_id}: pins no entity of the house, so it protects nothing"
+        if rule.unique_id is not None:
+            pins = any(rule.matches(entity) for entity in snapshot.entities.values())
+            nothing = f"never {rule.rule_id}: pins no entity of the house, so it protects nothing"
+            yield None if pins else nothing
+
+
+def _calendar_checks(container: Container) -> Iterator[str | None]:
+    """The same for the calendars household.yaml lists: one the house lacks is not served."""
+    wired = container.household
+    if wired is not None and wired.config.calendar is not None:
+        listed = wired.config.calendar.calendars
+        _, missing = resolve_calendars(listed, container.house)
+        for ref in listed:
+            yield _unresolved("calendar", ref) if ref in missing else None
+
+
+def _resolved(field: str, ref: EntityRef, snapshot: HouseSnapshot) -> str | None:
+    return None if snapshot.by_ref(ref) is not None else _unresolved(field, ref)
 
 
 def _unresolved(field: str, ref: EntityRef) -> str:

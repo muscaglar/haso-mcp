@@ -1,11 +1,13 @@
 """The actuation path: the one fixed order every actuating tool follows, first call and retry.
 
 docs/ARCHITECTURE.md sections 5 and 6 give the order. A decision is audited BEFORE anything runs,
-and every call is concluded exactly once.
+and every call is concluded exactly once. A dry run takes the same path and stops where a real
+call would open a challenge or execute.
 """
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field, replace
 
@@ -66,6 +68,7 @@ from haso_house.ports import (
     Telemetry,
     record_within,
 )
+from haso_house.usecases.undo import UndoMemory, prior_of
 
 
 @dataclass(frozen=True, slots=True)
@@ -100,6 +103,7 @@ class ActuationDeps:
     clock: Clock
     ids: IdSource
     telemetry: Telemetry
+    undo: UndoMemory
 
 
 class ActuationPipeline:
@@ -116,22 +120,35 @@ class ActuationPipeline:
         confirmation: ConfirmationRound,
         *,
         text: str | None = None,
+        dry_run: bool = False,
     ) -> ToolOutcome:
         """Admit, decide and, if allowed, act. Never raises for an expected condition.
 
         `propose` is asked again, on a NEW snapshot, once a challenge was consumed. `text` is what
-        the person said: it goes to the call's audit record and nowhere else.
+        the person said: it goes to the call's audit record and nowhere else. A `dry_run` is
+        admitted, charged, decided and audited like any call, and then nothing runs; it READS the
+        taint ledger and writes nothing to it, so a replay cannot crowd out the live sessions.
         """
         deps = self._deps
         started = deps.clock.monotonic()
+        if dry_run:
+            # It opens no round, so it continues none. The adapter's state seal turns such a call
+            # away before it gets here; the core does not lean on that.
+            confirmation = ConfirmationRound()
         refusal = deps.guard.admit(ctx, charge=not confirmation.is_retry)
         if refusal is not None:
-            return await deps.guard.conclude(ctx, refusal, started, text=text)
+            refusal = _silent_dry_run(refusal) if dry_run else refusal
+            return await deps.guard.conclude(ctx, refusal, started, text=text, dry_run=dry_run)
         # From here on "tainted" is what the LEDGER answered. The client's claim only feeds it.
-        tainted = deps.taint.observe(ctx.client.client_id, ctx.claims)
-        outcome = await _Call(deps, ctx, ref, propose, tainted, confirmation).answer()
+        ask = deps.taint.peek if dry_run else deps.taint.observe
+        tainted = ask(ctx.client.client_id, ctx.claims)
+        outcome = await _Call(deps, ctx, ref, propose, tainted, confirmation, dry_run).answer()
+        if dry_run and isinstance(outcome, ToolEnvelope):
+            outcome = _silent_dry_run(outcome)
         envelope = outcome.envelope if isinstance(outcome, PendingConfirmation) else outcome
-        await deps.guard.conclude(ctx, envelope, started, tainted=tainted, text=text)
+        await deps.guard.conclude(
+            ctx, envelope, started, tainted=tainted, text=text, dry_run=dry_run
+        )
         return outcome
 
 
@@ -145,6 +162,7 @@ class _Call:
     propose: Propose
     tainted: bool
     confirmation: ConfirmationRound
+    dry_run: bool = False
 
     async def answer(self) -> ToolOutcome:
         """Run a first round or a retry round. House and ledger errors become envelopes."""
@@ -172,6 +190,8 @@ class _Call:
             base = replace(
                 self._base(AuditKind.DECISION),
                 decision_id=decision_id,
+                undo_of=self.ref.undo_of,
+                dry_run=True if self.dry_run else None,
                 serial=deps.policy.serial,
                 challenge_id=None if closed is None else closed.challenge.challenge_id,
                 tainted=self.tainted,
@@ -180,7 +200,13 @@ class _Call:
             if isinstance(proposal, ToolEnvelope):
                 return await self._nothing_proposed(proposal, base, confirmed=closed is not None)
             asked = ProposedAction(
-                decision_id, ctx.client, ctx.tool, ctx.claims, self.tainted, proposal.work
+                decision_id,
+                ctx.client,
+                ctx.tool,
+                ctx.claims,
+                self.tainted,
+                proposal.work,
+                dry_run=self.dry_run,
             )
             proof = None if closed is None else closed.proof
             decision = deps.policy.evaluate(asked, self.ref, snapshot, proof)
@@ -188,9 +214,11 @@ class _Call:
             if not recorded and not _hidden_on_the_fast_path(decision, ctx.tool, closed):
                 # FAIL CLOSED: attribution lives only in the trail, so without it nothing runs.
                 return ToolEnvelope.because(ReasonCode.AUDIT_UNAVAILABLE)
+            if self.dry_run:
+                return _would(proposal, decision, ctx.tool)
             if isinstance(decision, NeedsConfirmation) and closed is None:
                 return await self._open_challenge(decision)
-            return await self._carry_out(proposal, decision, closed)
+            return await self._carry_out(proposal, decision, closed, snapshot)
 
     async def _nothing_proposed(
         self, answer: ToolEnvelope, base: AuditRecord, *, confirmed: bool
@@ -209,17 +237,30 @@ class _Call:
         return ToolEnvelope.because(ReasonCode.POLICY_CHANGED) if confirmed else answer
 
     async def _carry_out(
-        self, proposed: Proposed, decision: Decision, closed: ConfirmedChallenge | None
+        self,
+        proposed: Proposed,
+        decision: Decision,
+        closed: ConfirmedChallenge | None,
+        snapshot: HouseSnapshot,
     ) -> ToolEnvelope:
         if isinstance(decision, Refused):
             return _refusal(decision, self.ctx.tool, confirmed=closed is not None)
         if not isinstance(decision, Approved) or _differs(decision, closed):
             # Asked again WITH a proof, policy wants another one, or decided on something else.
             return ToolEnvelope.because(ReasonCode.POLICY_CHANGED)
+        prior = prior_of(proposed.work, snapshot)  # BEFORE anything runs: what `undo` puts back
+        dispatched = self.deps.clock.monotonic()
         try:
             report = await self.deps.runner.execute(decision.action)
         except IdempotencyConflictError:
             return ToolEnvelope.because(ReasonCode.IDEMPOTENCY_CONFLICT)
+        except asyncio.CancelledError:
+            # The run goes on without its caller, so what was remembered is no longer the LAST
+            # action: better nothing to undo than the wrong thing undone.
+            self.deps.undo.forget(self.ctx.client.client_id)
+            raise
+        client_id = self.ctx.client.client_id
+        self.deps.undo.after_run(client_id, self.ref, report, prior, dispatched=dispatched)
         return _run_answer(report, proposed, decision)
 
     async def _open_challenge(self, decision: NeedsConfirmation) -> ToolOutcome:
@@ -359,6 +400,47 @@ def _differs(decision: Approved, closed: ConfirmedChallenge | None) -> bool:
     return action.entity_ids != binding.entity_ids or action.policy_hash != binding.policy_hash
 
 
+def _silent_dry_run(envelope: ToolEnvelope) -> ToolEnvelope:
+    """Any answer as a dry run gives it: the same status and reason, marked, and never spoken."""
+    return replace(envelope, say=None, detail={**(envelope.detail or {}), "dry_run": True})
+
+
+def _would(proposed: Proposed, decision: Decision, tool: EntryPoint) -> ToolEnvelope:
+    """What a dry run answers once policy has decided: nothing ran, and no challenge was opened.
+
+    A refusal is the refusal a real call gets. A confirmation that WOULD be asked is `ok` with
+    `would_need`, because nobody is waiting for one. It names what the real call would name: a
+    WITNESS round names no entity before the button is pressed, only how many, so here the
+    caller reads back the ids it named itself and the count (the rule of a NEVER refusal).
+    """
+    if isinstance(decision, Refused):
+        return _refusal(decision, tool, confirmed=False)
+    detail: dict[str, JsonValue] = dict(proposed.detail)
+    if isinstance(decision, Approved):
+        entity_ids, calls = decision.action.entity_ids, decision.action.calls
+        services = tuple(dict.fromkeys(call.service for call in calls))
+        detail |= _clamped(decision)
+    else:
+        entity_ids, services = decision.entity_ids, decision.services
+        detail["would_need"] = decision.kind.value
+    detail["services"] = sorted(service.dotted for service in services)
+    work = proposed.work
+    if isinstance(work, EntityAction):  # a routine's script is not the caller's to know
+        if isinstance(decision, NeedsConfirmation) and decision.kind is ConfirmationKind.WITNESS:
+            detail["count"] = len(entity_ids)
+            entity_ids = tuple(i for i in entity_ids if i in work.named_ids)
+        detail["would_change"] = sorted(entity_ids)
+    return ToolEnvelope.ok(detail=detail)
+
+
+def _clamped(decision: Approved) -> dict[str, JsonValue]:
+    clamp = decision.adjustment
+    if clamp is None:
+        return {}
+    clamped: dict[str, JsonValue] = {"clamp_id": clamp.clamp_id, "requested": clamp.requested}
+    return {"clamped": {**clamped, "applied": clamp.applied}}
+
+
 def _run_answer(report: ExecutionReport, proposed: Proposed, decision: Approved) -> ToolEnvelope:
     """What work that ran came to: `ok`, `partial` with what failed, or nothing responded."""
     if report.is_total_failure:
@@ -366,10 +448,7 @@ def _run_answer(report: ExecutionReport, proposed: Proposed, decision: Approved)
     detail: dict[str, JsonValue] = {"replayed": report.replayed, **proposed.detail}
     if isinstance(proposed.work, EntityAction):  # a routine's script is not the caller's to know
         detail |= {"changed": list(report.executed_ids), "failed": list(report.failed_ids)}
-    clamp = decision.adjustment
-    if clamp is not None:
-        clamped = {"clamp_id": clamp.clamp_id, "requested": clamp.requested}
-        detail["clamped"] = {**clamped, "applied": clamp.applied}
+    detail |= _clamped(decision)
     if report.is_complete:
         return ToolEnvelope.ok(say=proposed.say, detail=detail)
     return ToolEnvelope.because(ReasonCode.SOME_CALLS_FAILED, detail=detail)

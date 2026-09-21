@@ -165,7 +165,7 @@ async def test_one_answer_waits_two_seconds_in_all_however_many_tallies_are_over
     kinds = [(mount, failure) for mount in Mount for failure in AuthFailure]
     for mount, failure in kinds * 2:
         await journal.report(mount, failure, None)
-    assert sink.counts == [1] * 15, "fifteen kinds of failure, and one more of each is tallied"
+    assert sink.counts == [1] * len(kinds), "one record a kind, and one more of each is tallied"
     sink.stalled = True
     await clock.advance(WINDOW_S)
 
@@ -177,12 +177,12 @@ async def test_one_answer_waits_two_seconds_in_all_however_many_tallies_are_over
     await heartbeat
 
     assert len(write_failures(telemetry)) == 1, "one stalled disk, one report of it"
-    assert sink.started == 15 + 1, "the rest of the batch was not even tried"
+    assert sink.started == len(kinds) + 1, "the rest of the batch was not even tried"
 
     sink.stalled = False
     await clock.advance(WINDOW_S)
     await journal.observe(Mount.VOICE, 200, True, None)
-    assert sink.counts == [1] * 30, "none of the fifteen tallies was lost"
+    assert sink.counts == [1] * 2 * len(kinds), "no tally was lost"
 
 
 async def test_a_cancelled_report_leaves_no_write_and_no_timer_behind_and_keeps_its_count(

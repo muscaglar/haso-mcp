@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import logging
+import signal
 import sys
 from typing import Any
 
@@ -32,6 +34,7 @@ from haso_mcp.asgi import (
     GRACEFUL_SHUTDOWN_S,
     NonLoopbackBindError,
     ServerStartError,
+    _Uvicorn,  # pyright: ignore[reportPrivateUsage]  # its signal handling has no public face
     build_asgi_app,
     serve,
     uvicorn_config,
@@ -192,6 +195,19 @@ async def test_the_sdk_itself_serves_only_the_configured_hosts_and_no_browser(
     assert answer.status_code == status
 
 
+async def test_a_refused_origin_is_not_quoted_in_a_log(
+    running: Running, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    async with running.http(KITCHEN_NODE_KEY) as http:
+        request = act_request(KITCHEN_LIGHT_ON)
+        request["headers"] |= {"Origin": "http://zzOriginzz.example"}
+        answer = await http.post("/voice/mcp", **request)
+
+    assert answer.status_code == 403
+    assert "zzOriginzz" not in caplog.text
+
+
 def test_uvicorn_is_told_one_worker_on_loopback_with_our_logging_and_no_proxy() -> None:
     app = Starlette()
 
@@ -221,3 +237,31 @@ async def test_uvicorn_giving_up_is_an_error_to_handle_not_the_end_of_the_proces
         await serve(Starlette(), host="127.0.0.1", port=8765, on_exit=lambda: told.append("exit"))
 
     assert told == ["exit"]
+
+
+async def test_a_captured_signal_is_not_raised_again_after_the_shutdown(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen: list[int] = []
+
+    def raised_again(signum: int, _frame: object) -> None:
+        seen.append(signum)
+
+    def note_the_signal(self: uvicorn.Server, sig: int, _frame: object) -> None:
+        # What uvicorn's handler does, without the process-wide exit flag the SDK's event-stream
+        # library hangs on it: that flag would end every later test's streams early.
+        self.should_exit = True
+        self._captured_signals.append(sig)  # pyright: ignore[reportPrivateUsage]  # as uvicorn does
+
+    monkeypatch.setattr(uvicorn.Server, "handle_exit", note_the_signal)
+    previous = signal.signal(signal.SIGTERM, raised_again)
+    try:
+        config = uvicorn_config(Starlette(), host="127.0.0.1", port=8765)
+        server = _Uvicorn(config, lambda: None)
+        with server.capture_signals():
+            signal.raise_signal(signal.SIGTERM)
+    finally:
+        signal.signal(signal.SIGTERM, previous)
+
+    assert server.should_exit
+    assert seen == []

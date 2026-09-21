@@ -133,7 +133,7 @@ async def test_an_operator_use_case_that_raises_is_an_error_that_says_nothing(
     assert result.is_error is True and result.structured_content is None
     assert [block.model_dump()["text"] for block in result.content] == [CRASH_TEXT]
     (event,) = mounts.telemetry.events_named(LogEvent.TOOL_CALL_CRASHED)
-    assert event.fields == {"error_type": "RuntimeError"}
+    assert event.fields["error_type"] == "RuntimeError"
     assert "zz4711zz" not in result.model_dump_json() + repr(mounts.telemetry) + caplog.text
 
 

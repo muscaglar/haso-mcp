@@ -55,7 +55,7 @@ def test_the_expected_ports_exist() -> None:
         "AnnouncementQueue",
         "CallGuard",
         "ControlUseCase", "FastPathUseCase", "ReadUseCase", "NodeUseCase", "AnnounceUseCase",
-        "OperatorUseCase", "ExplainUseCase",
+        "OperatorUseCase", "ExplainUseCase", "AgendaUseCase", "NotesUseCase",
     }  # fmt: skip
 
 

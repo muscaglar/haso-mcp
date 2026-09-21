@@ -41,6 +41,7 @@ from tests.http_gate.harness import (
 MOUNTS = {
     "/voice/mcp": Mount.VOICE,
     "/operator/mcp": Mount.OPERATOR,
+    "/household/mcp": Mount.HOUSEHOLD,
     "/hooks/announce": Mount.HOOKS,
 }
 _MISSING, _UNKNOWN, _EXPIRED = AuthFailure.MISSING, AuthFailure.UNKNOWN_KEY, AuthFailure.EXPIRED_KEY

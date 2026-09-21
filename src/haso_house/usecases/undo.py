@@ -1,0 +1,213 @@
+"""Undo: what is remembered of each client's last executed action, and what puts it back.
+
+The state of every target is read from the mirror BEFORE the executor acts and kept, in memory,
+for five minutes. `undo` turns it into an ordinary `EntityAction`, so the inverse meets scope,
+NEVER, clamps, tiers, taint and rate limits like any other request: undo is no way round policy.
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, replace
+from types import MappingProxyType
+
+from haso_house.domain import (
+    REPLAY_WINDOW_S,
+    ActionKind,
+    ActuationRef,
+    ClientId,
+    DecisionId,
+    EntityAction,
+    EntityId,
+    EntityState,
+    ExecutionReport,
+    HouseSnapshot,
+    IdempotencyKey,
+    ProposedWork,
+)
+from haso_house.ports import Clock, LogEvent, Telemetry, UndoOutcome
+
+UNDO_WINDOW_S = 300.0
+"""How long after it ran an action can still be undone."""
+
+UNDONE = "Undone."
+
+_FULL_BRIGHTNESS = 255
+_PERCENT = 100
+
+
+@dataclass(frozen=True, slots=True)
+class Restore:
+    """A state written as the action that leads to it: what `undo` asks for to bring it back."""
+
+    kind: ActionKind
+    value: float | None = None
+
+
+type _Reader = Callable[[EntityState], Restore | None]
+"""Reads the state an entity was in as a `Restore`; None when the state does not tell."""
+
+_K = ActionKind
+_POWER = {"on": Restore(_K.TURN_ON), "off": Restore(_K.TURN_OFF)}
+_TRANSPORT = {"playing": Restore(_K.MEDIA_PLAY), "paused": Restore(_K.MEDIA_PAUSE)}
+
+
+def _number(state: EntityState, attribute: str) -> float | None:
+    value = state.attributes.get(attribute)
+    if isinstance(value, bool) or not isinstance(value, int | float) or not math.isfinite(value):
+        return None
+    return float(value)
+
+
+def _level(attribute: str, kind: ActionKind, scale: float = 1.0) -> _Reader:
+    """A reader of one numeric attribute, in the unit the action kind takes its value in."""
+
+    def read(state: EntityState) -> Restore | None:
+        level = _number(state, attribute)
+        return None if level is None else Restore(kind, round(level * scale, 1))
+
+    return read
+
+
+def _brightness(state: EntityState) -> Restore | None:
+    level = _number(state, "brightness")
+    if state.state == "on" and level is not None:
+        return Restore(_K.SET_BRIGHTNESS, round(level * _PERCENT / _FULL_BRIGHTNESS))
+    return Restore(_K.TURN_OFF) if state.state == "off" else None
+
+
+def _mute(state: EntityState) -> Restore | None:
+    muted = state.attributes.get("is_volume_muted")
+    return Restore(_K.MUTE if muted else _K.UNMUTE) if isinstance(muted, bool) else None
+
+
+_position = _level("current_position", _K.SET_POSITION)
+
+_READERS: Mapping[ActionKind, _Reader] = MappingProxyType(
+    {
+        _K.TURN_ON: lambda state: _POWER.get(state.state),
+        _K.TURN_OFF: lambda state: _POWER.get(state.state),
+        _K.SET_BRIGHTNESS: _brightness,
+        _K.SET_VOLUME: _level("volume_level", _K.SET_VOLUME, _PERCENT),
+        _K.MUTE: _mute,
+        _K.UNMUTE: _mute,
+        _K.MEDIA_PLAY: lambda state: _TRANSPORT.get(state.state),
+        _K.MEDIA_PAUSE: lambda state: _TRANSPORT.get(state.state),
+        _K.SET_TEMPERATURE: _level("temperature", _K.SET_TEMPERATURE),
+        _K.SET_POSITION: _position,
+        _K.OPEN: _position,
+        _K.CLOSE: _position,
+    }
+)
+"""THE table of undoable action kinds: each with the reader of the state it changes.
+
+A kind without a row (a scene, a routine, a skipped track, a vacuum) is `not_undoable`. One row
+makes another kind undoable, provided some action kind can bring that state back.
+"""
+
+
+def prior_of(work: ProposedWork, snapshot: HouseSnapshot) -> Mapping[EntityId, Restore] | None:
+    """What would put each target back, read from the mirror; None when the work is not undoable.
+
+    A target the work leaves as it was (a light that is on already) needs no restoring and is
+    left out.
+    """
+    if not isinstance(work, EntityAction) or work.kind not in _READERS:
+        return None
+    reader = _READERS[work.kind]
+    asked = Restore(work.kind, work.value if isinstance(work.value, int | float) else None)
+    found: dict[EntityId, Restore] = {}
+    for entity in work.entities:
+        state = snapshot.state(entity.entity_id)
+        restore = None if state is None else reader(state)
+        if restore is None:
+            return None
+        if restore != asked:
+            found[entity.entity_id] = restore
+    return found
+
+
+@dataclass(frozen=True, slots=True)
+class Undoable:
+    """A client's last executed action, as `undo` sees it. `restore` None: it cannot be undone."""
+
+    decision_id: DecisionId
+    entity_ids: tuple[EntityId, ...]
+    restore: Restore | None
+    forget_at: float
+    undone_by: IdempotencyKey | None = None
+
+
+class UndoMemory:
+    """Each client's LAST executed action, for five minutes. In memory: a restart forgets it.
+
+    It logs what it made of every run (`undo.remembered`: an outcome and a count, never an entity
+    id), so that the log of a client says why a later `undo` was refused.
+    """
+
+    def __init__(self, clock: Clock, telemetry: Telemetry) -> None:
+        self._clock = clock
+        self._telemetry = telemetry
+        self._last: dict[ClientId, Undoable] = {}
+
+    def after_run(
+        self,
+        client_id: ClientId,
+        ref: ActuationRef,
+        report: ExecutionReport,
+        prior: Mapping[EntityId, Restore] | None,
+        *,
+        dispatched: float,
+    ) -> None:
+        """Make the run that just ended the client's last action; `prior` is `prior_of` it.
+
+        A replay, and a run in which no call was accepted, leave what was remembered: nothing
+        ran, and a replay's snapshot is no "before". `dispatched` is the monotonic time just
+        before the executor was asked, which is never later than its replay window began.
+        """
+        if report.replayed or not report.executed_ids:
+            return
+        if ref.undo_of is not None:
+            earlier = self._last.get(client_id)
+            if earlier is not None and earlier.decision_id == ref.undo_of:
+                # One level only: it is not undone twice. It is kept just for as long as the
+                # executor REPLAYS this key; after that the same key would run the inverse again.
+                forget_at = min(earlier.forget_at, dispatched + REPLAY_WINDOW_S)
+                undone = replace(earlier, undone_by=ref.idempotency_key, forget_at=forget_at)
+                self._last[client_id] = undone
+                self._say(UndoOutcome.UNDONE)
+            return
+        kept = {} if prior is None else {e: prior[e] for e in report.executed_ids if e in prior}
+        states = set(kept.values())
+        if prior is None:
+            outcome = UndoOutcome.NOT_UNDOABLE
+        elif len(states) == 1:
+            outcome = UndoOutcome.REMEMBERED
+        else:  # ONE inverse action or none: targets that were in different states have none
+            outcome = UndoOutcome.MIXED_STATES if states else UndoOutcome.UNCHANGED
+        self._say(outcome, len(kept))
+        if outcome is UndoOutcome.UNCHANGED:
+            self._last.pop(client_id, None)  # every target was as asked: nothing to put back
+            return
+        remembered = outcome is UndoOutcome.REMEMBERED
+        restore, ids = (states.pop(), tuple(kept)) if remembered else (None, ())
+        forget_at = self._clock.monotonic() + UNDO_WINDOW_S
+        self._last[client_id] = Undoable(report.decision_id, ids, restore, forget_at)
+
+    def last(self, client_id: ClientId, key: IdempotencyKey) -> Undoable | None:
+        """What an `undo` under `key` reverses; None when there is nothing (left) to undo."""
+        entry = self._last.get(client_id)
+        if entry is None or self._clock.monotonic() >= entry.forget_at:
+            self._last.pop(client_id, None)
+            return None
+        # One level only. The key that undid it may ask again: the executor replays its report.
+        return entry if entry.undone_by in (None, key) else None
+
+    def forget(self, client_id: ClientId) -> None:
+        """Drop what the client could undo: its call was abandoned while the run went on."""
+        self._last.pop(client_id, None)
+        self._say(UndoOutcome.FORGOTTEN)
+
+    def _say(self, outcome: UndoOutcome, entity_count: int = 0) -> None:
+        self._telemetry.event(LogEvent.UNDO_REMEMBERED, outcome=outcome, entity_count=entity_count)

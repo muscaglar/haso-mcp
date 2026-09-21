@@ -41,6 +41,7 @@ from haso_house.ports import (
     LogEvent,
     SpanName,
     Telemetry,
+    crash_site,
     wait_at_most,
 )
 
@@ -157,18 +158,17 @@ class AnnounceHook:
             with self.telemetry.span(SpanName.HOOK_ANNOUNCE) as span:
                 envelope = await self._answer(ctx, request)
                 span.set(status=envelope.status, reason=envelope.reason)
-                self.telemetry.event(
-                    LogEvent.HOOK_ANNOUNCE, status=envelope.status, reason=envelope.reason
-                )
         except ClientDisconnect:
             # The caller hung up, or the gate cut a body over its cap short (and answers 413
             # itself). An abandoned call is not accounted for: no rate-limit token, no audit
-            # record, no `hook.announce` line; the failed span is its one trace.
+            # record, no `tool.call.finished` line; the failed span is its one trace.
             return Response(status_code=_BAD_REQUEST)
         except Exception as error:
             # A bug in the use case. Starlette answers 500; this line tells an operator who runs
-            # without tracing. The class name only, never the message.
-            self.telemetry.event(LogEvent.TOOL_CALL_CRASHED, error_type=type(error).__name__)
+            # without tracing. The class name and the code location only, never the message.
+            self.telemetry.event(
+                LogEvent.TOOL_CALL_CRASHED, error_type=type(error).__name__, where=crash_site(error)
+            )
             raise
         return _response(envelope)
 

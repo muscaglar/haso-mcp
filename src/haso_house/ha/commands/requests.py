@@ -22,6 +22,7 @@ from haso_house.domain import (
     FetchStates,
     FetchStatistics,
     FetchSystemLog,
+    GetCalendarEvents,
     HaRequest,
     HouseService,
     InvalidValueError,
@@ -190,6 +191,24 @@ def _recognise(request: RecogniseSentence) -> tuple[JsonObject, ...]:
     return (frame,)
 
 
+def _calendar(request: GetCalendarEvents) -> tuple[JsonObject, ...]:
+    # A response-only read: the ONE service outside the frozen table, and it changes nothing.
+    window = request.window
+    return (
+        {
+            "type": "call_service",
+            "domain": "calendar",
+            "service": "get_events",
+            "target": {"entity_id": [request.entity_id]},
+            "service_data": {
+                "start_date_time": window.start.isoformat(),
+                "end_date_time": window.end.isoformat(),
+            },
+            "return_response": True,
+        },
+    )
+
+
 _ENCODERS: Mapping[type[HaRequest[Any]], _Encoder] = MappingProxyType(
     {
         CallService: _call_service,
@@ -201,5 +220,6 @@ _ENCODERS: Mapping[type[HaRequest[Any]], _Encoder] = MappingProxyType(
         FetchLogbook: _logbook,
         FetchSystemLog: lambda _: ({"type": "system_log/list"},),
         RecogniseSentence: _recognise,
+        GetCalendarEvents: _calendar,
     }
 )

@@ -6,10 +6,12 @@ under the wrong key.
 
 from __future__ import annotations
 
+import os
+import stat
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 
 import yaml
 from pydantic import ValidationError
@@ -112,13 +114,33 @@ def _read_settings_file(path: Path | None) -> dict[str, object]:
     return cast("dict[str, object]", document)
 
 
+class _NoRepeatsLoader(yaml.SafeLoader):
+    """The safe YAML loader, but a key written twice is an error: PyYAML lets the last one win."""
+
+    def construct_mapping(self, node: yaml.MappingNode, deep: bool = False) -> dict[Any, Any]:
+        mapping = super().construct_mapping(node, deep=deep)
+        if len(mapping) != len(node.value):
+            raise yaml.MarkedYAMLError(problem="a repeated key", problem_mark=node.start_mark)
+        return mapping
+
+
+def load_yaml(raw: bytes) -> Any:
+    """Parse one owner-written YAML document safely; a mapping key written twice is an error.
+
+    For the settings file, policy.yaml and household.yaml. `haso_house.keys` keeps a loader of
+    its own for clients.yaml, because the core may not import the adapter.
+    """
+    return yaml.load(raw, Loader=_NoRepeatsLoader)  # noqa: S506  a SafeLoader
+
+
 def _parse_yaml(label: str, raw: bytes) -> object:
     try:
-        return yaml.safe_load(raw)
+        return load_yaml(raw)
     except (yaml.YAMLError, ValueError, RecursionError) as error:
         # Not only syntax: PyYAML builds dates and integers while it loads, so a malformed date,
         # a number of thousands of digits or very deep nesting end here as well.
-        failure = _file_error(label, f"is not valid YAML{_line_of(error)}", error)
+        what = f"is not valid YAML, or a key is written twice{_line_of(error)}"
+        failure = _file_error(label, what, error)
     # Raised out here for the same reason as above: a YAML error quotes the text it stumbled over.
     raise failure
 
@@ -163,11 +185,16 @@ def _read_credential_file(path: Path | None) -> str:
         raise _credential_error("credential file: ha_token_file is not set")
     try:
         with path.open("rb") as stream:
+            mode = stat.S_IMODE(os.fstat(stream.fileno()).st_mode)
             raw = stream.read(MAX_CREDENTIAL_BYTES + 1)
     except OSError as error:
         raise _credential_error(
             f"{label}: cannot be read ({type(error).__name__})", type(error).__name__
         ) from error
+    # Others only, not group: systemd grants a credential through an ACL, whose mask shows up as
+    # the group bits (0440, root-owned), and 0640 root:haso-mcp is this project's own convention.
+    if mode & 0o007:
+        raise _credential_error(f"{label}: open to every user of this machine: chmod 600 it")
     if len(raw) > MAX_CREDENTIAL_BYTES:
         raise _credential_error(f"{label}: larger than {MAX_CREDENTIAL_BYTES} bytes, not a token")
     # Decoded leniently and judged afterwards, so that no decoding error quotes a byte of it.

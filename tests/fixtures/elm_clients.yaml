@@ -5,7 +5,7 @@ serial: 3
 clients:
   - id: kitchen-node
     kind: voice
-    scopes: [house:act, house:read, node:self]
+    scopes: [house:act, house:read, household:read, household:write, node:self]
     area: kitchen
     keys:
       - sha256: "8a8aafb6b24145baf98ea8015ac0b3b0c4640d8a5d1fe939d977f80e57be5656"

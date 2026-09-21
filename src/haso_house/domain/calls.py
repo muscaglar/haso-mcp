@@ -26,6 +26,8 @@ class Mount(StrEnum):
     VOICE = "voice"
     OPERATOR = "operator"
     HOOKS = "hooks"
+    HOUSEHOLD = "household"
+    """Calendar, notes and mail: served only when a household.yaml is configured."""
 
 
 MOUNT_CLIENT_KINDS: Mapping[Mount, frozenset[ClientKind]] = MappingProxyType(
@@ -33,6 +35,7 @@ MOUNT_CLIENT_KINDS: Mapping[Mount, frozenset[ClientKind]] = MappingProxyType(
         Mount.VOICE: frozenset({ClientKind.VOICE}),
         Mount.OPERATOR: frozenset({ClientKind.OPERATOR}),
         Mount.HOOKS: frozenset({ClientKind.AUTOMATION}),
+        Mount.HOUSEHOLD: frozenset({ClientKind.VOICE}),
     }
 )
 """Which kind of client each mount serves; a key of any other kind is turned away with 403."""
@@ -54,6 +57,7 @@ class RateBucket(StrEnum):
     NODE_SELF = "node_self"
     OPERATOR = "operator"
     HOOKS = "hooks"
+    HOUSEHOLD_WRITE = "household_write"
 
 
 class EntryPoint(StrEnum):
@@ -62,6 +66,7 @@ class EntryPoint(StrEnum):
     HANDLE_UTTERANCE = "handle_utterance"
     ACT = "act"
     RUN_ROUTINE = "run_routine"
+    UNDO = "undo"
     FIND = "find"
     QUERY = "query"
     NODE_HELLO = "node_hello"
@@ -73,6 +78,10 @@ class EntryPoint(StrEnum):
     SYSTEM_LOG = "system_log"
     AUDIT_TAIL = "audit_tail"
     POLICY_EXPLAIN = "policy_explain"
+    AGENDA = "agenda"
+    NOTES_SEARCH = "notes_search"
+    NOTES_READ = "notes_read"
+    NOTES_APPEND = "notes_append"
     HOOK_ANNOUNCE = "hook_announce"
     RESOURCE_CONTEXT = "resource_context"
     RESOURCE_OUTBOX = "resource_outbox"
@@ -104,12 +113,14 @@ _READ = (Mount.VOICE, Scope.HOUSE_READ, RateBucket.HOUSE_READ)
 _SELF = (Mount.VOICE, Scope.NODE_SELF, RateBucket.NODE_SELF)
 _OPERATOR = (Mount.OPERATOR, Scope.OPERATOR_READ, RateBucket.OPERATOR)
 _HOOKS = (Mount.HOOKS, Scope.HOOKS_ANNOUNCE, RateBucket.HOOKS)
+_HOUSEHOLD = (Mount.HOUSEHOLD, Scope.HOUSEHOLD_READ, RateBucket.HOUSE_READ)
 _E = EntryPoint
 
 _SPECS = (
     EntryPointSpec(_E.HANDLE_UTTERANCE, *_ACT, actuates=True, harness_only=True),
     EntryPointSpec(_E.ACT, *_ACT, actuates=True),
     EntryPointSpec(_E.RUN_ROUTINE, *_ACT, actuates=True),
+    EntryPointSpec(_E.UNDO, *_ACT, actuates=True),
     EntryPointSpec(_E.FIND, *_READ),
     EntryPointSpec(_E.QUERY, *_READ),
     EntryPointSpec(_E.NODE_HELLO, *_SELF, harness_only=True, audited=False),
@@ -121,6 +132,12 @@ _SPECS = (
     EntryPointSpec(_E.SYSTEM_LOG, *_OPERATOR),
     EntryPointSpec(_E.AUDIT_TAIL, *_OPERATOR),
     EntryPointSpec(_E.POLICY_EXPLAIN, *_OPERATOR),
+    EntryPointSpec(_E.AGENDA, *_HOUSEHOLD),
+    EntryPointSpec(_E.NOTES_SEARCH, *_HOUSEHOLD),
+    EntryPointSpec(_E.NOTES_READ, *_HOUSEHOLD),
+    EntryPointSpec(
+        _E.NOTES_APPEND, Mount.HOUSEHOLD, Scope.HOUSEHOLD_WRITE, RateBucket.HOUSEHOLD_WRITE
+    ),
     EntryPointSpec(_E.HOOK_ANNOUNCE, *_HOOKS, kind=EntryKind.HOOK),
     EntryPointSpec(_E.RESOURCE_CONTEXT, *_READ, kind=EntryKind.RESOURCE),
     EntryPointSpec(
@@ -185,6 +202,9 @@ class TaintCause(StrEnum):
 
     OUTBOX_DELIVERY = "outbox_delivery"
     """The server delivered an announcement whose text it did not write itself."""
+
+    HOUSEHOLD_READ = "household_read"
+    """The server answered a household read: calendar titles and notes are third-party text."""
 
     FORGOTTEN_TAINT = "forgotten_taint"
     """A tainted session was evicted early, so this client's unknown sessions count as tainted."""

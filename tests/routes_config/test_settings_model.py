@@ -76,11 +76,7 @@ def test_the_defaults_are_the_documented_ones() -> None:
     assert (settings.audit_max_mb, settings.audit_keep_files) == (50, 5)
     assert settings.clients_reload_s == 5
     assert (settings.persona_file, settings.quirks_file) == (None, None)
-    assert (settings.log_format, settings.log_level, settings.log_content) == (
-        "json",
-        LogLevel.INFO,
-        False,
-    )
+    assert (settings.log_format, settings.log_level) == ("json", LogLevel.INFO)
     assert settings.otlp_endpoint is None
 
 

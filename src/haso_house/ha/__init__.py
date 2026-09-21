@@ -1,10 +1,10 @@
-"""The Home Assistant client: one connection, and three narrow facades over it.
+"""The Home Assistant client: one connection, and four narrow facades over it.
 
 Only the composition root imports this package, and only the names in `__all__`; the map of its
 modules is in docs/ARCHITECTURE.md.
 """
 
-from haso_house.ha.facades import OperatorHa, VoiceHa, WitnessHa
+from haso_house.ha.facades import HouseholdHa, OperatorHa, VoiceHa, WitnessHa
 from haso_house.ha.link import LinkSettings, WsHaLink
 from haso_house.ha.transport import (
     PeerClosedError,
@@ -15,6 +15,7 @@ from haso_house.ha.transport import (
 )
 
 __all__ = [
+    "HouseholdHa",
     "LinkSettings",
     "OperatorHa",
     "PeerClosedError",

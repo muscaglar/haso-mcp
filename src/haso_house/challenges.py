@@ -182,25 +182,29 @@ class ChallengeBook:
         A later press inside the window replaces an earlier one.
         """
         self._note_expiries()
-        verdict = self._verdict_on(evidence)
-        self._report_verdict(evidence, verdict)
+        verdict, entry = self._verdict_on(evidence)
+        # The watcher knows whose press it was, never which challenge it answers: the book does.
+        challenge = {} if entry is None else {"challenge_id": entry.challenge.challenge_id}
+        with self._telemetry.bound(**challenge):
+            self._report_verdict(evidence, verdict)
         return verdict is EvidenceVerdict.ACCEPTED
 
-    def _verdict_on(self, evidence: Evidence) -> EvidenceVerdict:
+    def _verdict_on(self, evidence: Evidence) -> tuple[EvidenceVerdict, _Pending | None]:
+        """The verdict on a press, and the pending WITNESS challenge it was judged against."""
         mine = self._of_client(evidence.client_id)
         entry = next((e for e in mine if e.kind is ConfirmationKind.WITNESS), None)
         if entry is None:
-            return EvidenceVerdict.NO_PENDING_CHALLENGE
+            return EvidenceVerdict.NO_PENDING_CHALLENGE, None
         # The window opens after the mint, closes at the deadline and is never in the future: a
         # Home Assistant clock that runs ahead makes a press BEFORE the request look like one after.
         not_yet = self._clock.now() + timedelta(seconds=EVIDENCE_CLOCK_TOLERANCE_S)
         closes = min(entry.challenge.deadline, not_yet)
         in_window = entry.challenge.minted_at < evidence.observed_at < closes
         if not in_window or self._expired(entry):
-            return EvidenceVerdict.OUTSIDE_WINDOW
+            return EvidenceVerdict.OUTSIDE_WINDOW, entry
         entry.evidence = evidence
         entry.changed.set()
-        return EvidenceVerdict.ACCEPTED
+        return EvidenceVerdict.ACCEPTED, entry
 
     def _proof_of(self, entry: _Pending) -> ConfirmationProof:
         # Only SOFT closes without evidence; any other kind, even one added later, fails closed.

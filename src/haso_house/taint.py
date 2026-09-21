@@ -78,22 +78,32 @@ class SessionTaint:
         if session_id is None or not claims.well_formed:
             self._raised(TaintCause.MALFORMED_CLAIM)
             return True
-        now = self._clock.monotonic()
-        held = self._clients.setdefault(client_id, _ClientSessions())
-        self._forget_unseen(held, now)
-        session = held.sessions.get(session_id)
-        known = session is not None
-        if session is None:
-            session = _Session(last_seen=now, cause=held.presumed_cause(now))
-            held.sessions[session_id] = session
-            if session.cause is not None:
-                self._raised(session.cause)
-        else:
-            session.last_seen = now
-            held.sessions.move_to_end(session_id)
+        session, known = self._seen_now(client_id, session_id)
         self._fold(session, claims.tainted, known=known)
-        self._enforce_cap(held, now)
         return session.cause is not None
+
+    def peek(self, client_id: ClientId, claims: TurnClaims) -> bool:
+        """What `observe` would answer, with nothing folded in, remembered, pushed out or reported.
+
+        A dry run asks this way: replayed sessions must not crowd the live ones out of the mirror.
+        """
+        session_id, held = claims.session_id, self._clients.get(client_id)
+        if session_id is None or not claims.well_formed or claims.tainted:
+            return True
+        if held is None:
+            return False
+        now = self._clock.monotonic()
+        session = held.sessions.get(session_id)
+        if session is None or now - session.last_seen >= self._retention_s:
+            return held.presumed_cause(now) is not None
+        return session.cause is not None
+
+    def taint_session(self, client_id: ClientId, session_id: SessionId, cause: TaintCause) -> None:
+        """Taint one session, whether the mirror knew it or not. It stays tainted like any other."""
+        session, _ = self._seen_now(client_id, session_id)
+        if session.cause is None:
+            session.cause = cause
+            self._raised(cause)
 
     def taint_sessions_of(self, client_id: ClientId, cause: TaintCause) -> None:
         """Taint every session of `client_id` the mirror currently remembers.
@@ -108,6 +118,24 @@ class SessionTaint:
             if session.cause is None:
                 session.cause = cause
                 self._raised(cause)
+
+    def _seen_now(self, client_id: ClientId, session_id: SessionId) -> tuple[_Session, bool]:
+        """The session, observed now, and whether the mirror already held it; the cap applied."""
+        now = self._clock.monotonic()
+        held = self._clients.setdefault(client_id, _ClientSessions())
+        self._forget_unseen(held, now)
+        session = held.sessions.get(session_id)
+        known = session is not None
+        if session is None:
+            session = _Session(last_seen=now, cause=held.presumed_cause(now))
+            held.sessions[session_id] = session
+            if session.cause is not None:
+                self._raised(session.cause)
+        else:
+            session.last_seen = now
+            held.sessions.move_to_end(session_id)
+        self._enforce_cap(held, now)
+        return session, known
 
     def _fold(self, session: _Session, claimed_tainted: bool, *, known: bool) -> None:
         """Apply the monotone rule: a claim may taint a session and can never clean one."""

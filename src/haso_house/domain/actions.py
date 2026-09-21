@@ -62,7 +62,11 @@ def strictest(first: Tier, *others: Tier) -> Tier:
 
 
 # ------------------------------------------------------------------------------------------------
-# What a client asks for: action kinds, target selectors and the three actuation requests.
+# What a client asks for: action kinds, target selectors and the four actuation requests.
+#
+# `dry_run` on a request means "decide, and stop before anything runs". It can only REDUCE what a
+# call does: all it leaves behind is its audit records and a spent rate token (the taint ledger is
+# read, not fed). That is why a plain argument may carry it; it is no part of a request's digest.
 # ------------------------------------------------------------------------------------------------
 
 MAX_IDEMPOTENCY_KEY_LENGTH = 128
@@ -209,13 +213,14 @@ class ActRequest:
     idempotency_key: IdempotencyKey
     value: float | str | None = None
     unit: str | None = None
+    dry_run: bool = False
 
     def __post_init__(self) -> None:
         _checked_key(self.idempotency_key)
 
     @property
     def digest(self) -> ArgsDigest:
-        """Digest of everything except the idempotency key itself."""
+        """Digest of what is asked for: neither the idempotency key nor `dry_run` is part of it."""
         arguments: dict[str, JsonValue] = {
             "action": self.kind.value,
             "targets": self.targets.as_arguments(),
@@ -231,14 +236,25 @@ class RoutineRequest:
 
     routine: RoutineId
     idempotency_key: IdempotencyKey
+    dry_run: bool = False
 
     def __post_init__(self) -> None:
         _checked_key(self.idempotency_key)
 
     @property
     def digest(self) -> ArgsDigest:
-        """Digest of everything except the idempotency key itself."""
+        """Digest of what is asked for: neither the idempotency key nor `dry_run` is part of it."""
         return args_digest({"routine": self.routine})
+
+
+@dataclass(frozen=True, slots=True)
+class UndoRequest:
+    """The arguments of the `undo` tool: WHAT is undone is the server's own memory, never named."""
+
+    idempotency_key: IdempotencyKey
+
+    def __post_init__(self) -> None:
+        _checked_key(self.idempotency_key)
 
 
 @dataclass(frozen=True, slots=True)
@@ -254,6 +270,7 @@ class UtteranceRequest:
     text: str
     idempotency_key: IdempotencyKey
     language: str = field(default=DEFAULT_LANGUAGE)
+    dry_run: bool = False
 
     def __post_init__(self) -> None:
         _checked_key(self.idempotency_key)
@@ -262,7 +279,7 @@ class UtteranceRequest:
 
     @property
     def digest(self) -> ArgsDigest:
-        """Digest of everything except the idempotency key itself."""
+        """Digest of what is asked for: neither the idempotency key nor `dry_run` is part of it."""
         return args_digest({"text": self.text, "language": self.language})
 
 

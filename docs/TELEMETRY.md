@@ -39,9 +39,9 @@ passed again as a field or an attribute (a test enforces that).
 | `request_id` | `auth.py`, `routes.py` | On entering a tool call (`MountDoor` in `auth.py`, for both MCP servers) or a hook route. Minted by the adapter. |
 | `client_id` | `auth.py`, `routes.py`, `witness.py` | `MountDoor`'s outermost middleware or the hook route, from the authenticated key. Never from an argument. `witness.py`: by the witness source and watcher around a press's verdict, from the pin's owner in the client directory (the watcher's task has no request). |
 | `client_kind` | `auth.py`, `routes.py` | Same place: `voice`, `operator` or `automation`. |
-| `tool` | `auth.py`, `routes.py` | With `request_id`: the entry point's name. |
+| `tool` | `auth.py`, `routes.py` | By `MountDoor`'s outermost middleware for a `tools/call` that names a catalogued tool, so a refusal before any handler (`confirmation.state.rejected`) names it too; never a name a client invented. With `request_id` for a resource read or a hook route. |
 | `decision_id` | `usecases/actuation.py`, `usecases/operator.py` | Around everything one policy evaluation causes, including execution. |
-| `challenge_id` | `challenges.py`, `usecases/actuation.py` | By the challenge book around its own `challenge.minted` and `challenge.expired` (the id exists only then); by the use case around the minted audit record and every retry round of that challenge. |
+| `challenge_id` | `challenges.py`, `usecases/actuation.py` | By the challenge book around its own `challenge.minted` and `challenge.expired` (the id exists only then); by the use case around the minted audit record and every retry round of that challenge; by the book again around its verdict on a press it judged against a pending WITNESS challenge (`witness.evidence.accepted`, and `witness.evidence.rejected` with `outside_window`), because the watcher knows whose press it was and never which challenge it answers. |
 | `ha_connection_id` | `ha/link.py` | Around each connection's receive loop AND inside every `ask()`: a request runs in its caller's task, which never saw the connection being made. |
 
 `challenge.expired` and `outbox.expired` are housekeeping lines: they are written outside any request's
@@ -60,23 +60,27 @@ event has exactly one level; if two are needed, there are two events. "Emitted b
 |---|---|---|---|---|
 | `server.started` | info | `contract`, `mode`, `mounts`, `version` | `app/container.py` | The server accepted its configuration and is serving. |
 | `server.stopping` | info | - | `app/container.py` | Shutdown began; background tasks are being cancelled in order. |
-| `server.service.crashed` | error | `error_type`, `task` | `app/container.py` | A background service ended on its own (`task` is its task name, `error_type` the exception's class, or `Returned`). The app is shut down and `run()` raises, so the process supervisor restarts the server. |
+| `server.service.crashed` | error | `error_type`, `task`, `where` | `app/container.py` | A background service ended on its own (`task` is its task name, `error_type` the exception's class, or `Returned`; `where` is the code location it rose from, absent when it returned). The app is shut down and `run()` raises, so the process supervisor restarts the server. |
 | `config.loaded` | info | `clients_serial`, `mode`, `policy_serial` | `app/container.py` | Settings, policy.yaml and clients.yaml were validated. |
 | `config.invalid` | error | `error_type`, `source` | `config/loader.py` | A configuration source failed validation; the process exits. |
 | `http.gate.refused` | warning | `mount`, `rule` | `gate.py` | The pre-authentication gate turned a request away, or closed a connection that is not HTTP (`not_http`). |
 | `auth.failed` | warning | `failure`, `mount` | `auth_journal.py` | A request was answered 401 or 403; `failure` says which of the five reasons. |
+| `http.request.rejected` | warning | `http_status`, `mount` | `gate.py` | The application answered 4xx and it was no authentication failure: a protocol refusal of the MCP SDK (400 for a body or an `MCP-Protocol-Version` it cannot read, 405, 406) or a path nobody serves (404). Never beside `auth.failed` or `http.gate.refused`, never for a 5xx (each has its own line). The announce hook's own documented 400, 404 and 429 get this line as well as their `tool.call.finished`: left out, a `GET /hooks/announce` would be silent. |
 | `auth.backoff` | warning | `mount`, `seconds` | `gate.py` | Repeated requests without a valid key from one peer started a back-off. |
-| `tool.call.finished` | info | `contract`, `duration_ms`, `reason`, `status` | `usecases/admission.py` | A tool call was answered (any status). |
-| `tool.call.crashed` | error | `error_type` | `auth.py`, `routes.py` | An exception escaped a use case (a tool, or the announce hook): a bug. |
+| `tool.call.finished` | info | `contract`, `dry_run`, `duration_ms`, `reason`, `status` | `usecases/admission.py` | A tool call or an announce-hook call (`tool` `hook_announce`) was answered (any status). `dry_run` true: it was a dry run and nothing ran, whatever the status says. |
+| `tool.call.crashed` | error | `error_type`, `where` | `auth.py`, `routes.py` | An exception escaped a use case (a tool, or the announce hook): a bug. `where` is the code location it rose from. |
+| `tool.call.abandoned` | info | - | `auth.py` | The call was cancelled before it was answered: the caller hung up, or the server is stopping. No `tool.call.finished` and no `tool_call` audit record follow (`docs/CONTRACTS.md` section 9). |
 | `tool.call.denied` | warning | `mount` | `auth.py` | A key called a tool its scopes do not open; answered "unknown tool". |
 | `confirmation.requested` | info | `kind` | `voice_server.py` | A confirmation round was sent to the client. |
 | `confirmation.state.rejected` | warning | `cause` | `confirmation.py` | An echoed confirmation state was rejected before any use case ran. |
-| `hook.announce` | info | `reason`, `status` | `routes.py` | The announce hook answered an authenticated call. A 401 is reported by the gate as `auth.failed`; a call its caller abandoned is not reported. |
 | `ha.link.connecting` | debug | `attempt`, `mode` | `ha/link.py` | A connection attempt started. |
 | `ha.link.up` | info | `attempt`, `ha_version` | `ha/link.py` | Authenticated and resubscribed. |
-| `ha.link.down` | warning | `cause`, `retry_in_s` | `ha/link.py` | The connection was lost; a retry is scheduled. |
+| `ha.link.down` | warning | `cause`, `retry_in_s` | `ha/link.py` | The connection was lost; a retry is scheduled. Never the server's own shutdown: that is `ha.link.closed`. |
+| `ha.link.closed` | info | - | `ha/link.py` | The link was stopped by the server (shutdown, or a command such as `lint` has its answer); nothing is retried. It is the link's last line wherever the stop landed: connected, still connecting, or waiting to retry after an `ha.link.down`. |
 | `ha.link.auth_rejected` | error | `mode` | `ha/link.py` | Home Assistant refused the credential. |
 | `ha.link.cleartext` | warning | - | `app/container.py` | Once at start-up: `ha_url` is `ws://` to a host other than this machine, so the long-lived token crosses the network unencrypted on every connect. |
+| `ha.credential.admin` | warning | `is_admin`, `is_owner` | `ha/link.py` | Once per process, `standalone` mode: Home Assistant says the token belongs to an administrator (or the owner), so this server is the only thing between a client and the whole house. Use a dedicated NON-admin user (`README.md`); only the operator tool `system_log` needs more. The two booleans are all that is read of the answer, each by itself (a missing one reads as false): never the user's name or id. A Home Assistant that refuses or does not know the question, or an ordinary user, logs nothing. |
+| `ha.credential.supervisor` | info | - | `ha/link.py` | Once per process, `supervisor` mode: the Supervisor token is admin-equivalent by nature. Nothing is asked. |
 | `ha.request.failed` | warning | `error_code`, `request` | `ha/link.py` | Home Assistant answered a request with an error, or the codec refused it (`codec_refused_request`: nothing was sent) or could not read the reply (`undecodable_reply`). |
 | `ha.request.timed_out` | warning | `request`, `timeout_s` | `ha/link.py` | A request got no reply in the time its caller allowed. |
 | `ha.event.dropped` | warning | `error_type` | `ha/link.py` | An event frame could not be decoded, or a listener raised on it (`error_type` is then the exception's class). |
@@ -87,7 +91,7 @@ event has exactly one level; if two are needed, there are two events. "Emitted b
 | `house.unsynced` | warning | `cause` | `house_model.py` | The mirror stopped serving snapshots. |
 | `resolver.resolved` | debug | `matched`, `status` | `resolver.py` | A selector was resolved. |
 | `policy.loaded` | info | `clamps`, `never_rules`, `routines`, `serial` | `policy/document.py` | A policy document was parsed. |
-| `policy.decision` | info | `confirmed`, `entity_count`, `outcome`, `policy_serial`, `reason`, `tier` | `policy/engine.py` | The engine decided on a proposed action. |
+| `policy.decision` | info | `confirmed`, `dry_run`, `entity_count`, `outcome`, `policy_serial`, `reason`, `tier` | `policy/engine.py` | The engine decided on a proposed action. `dry_run` says that nothing will run whatever was decided; no rule reads it. |
 | `policy.never.blocked` | warning | `entity_count`, `rule_id` | `policy/engine.py` | A target matched the NEVER list (also when the refusal names another reason). |
 | `policy.clamped` | info | `clamp_id` | `policy/engine.py` | A clamp changed a requested value. |
 | `executor.finished` | info | `duration_ms`, `executed`, `failed`, `replayed`, `services` | `executor.py` | An approved action ran. |
@@ -95,6 +99,7 @@ event has exactly one level; if two are needed, there are two events. "Emitted b
 | `executor.idempotency.conflict` | warning | - | `executor.py` | A key was reused with other arguments. |
 | `executor.forged_approval` | error | - | `executor.py` | An action not covered by the executor's seal was refused. |
 | `fast_path.planned` | info | `candidates`, `intent`, `kept`, `outcome`, `source` | `fast_path/planner.py` | The fast path planned or missed a sentence. |
+| `undo.remembered` | info | `entity_count`, `outcome` | `usecases/undo.py` | What the undo memory made of a run that just ended, which is what a later `undo` of that client answers from. `entity_count` is how many entities the run found in another state than the one asked for (0 where that is not known); never an id. `remembered`: an `undo` would put those back. `unchanged`: every target was as asked already, so there is `nothing_to_undo`. `not_undoable`: the action kind has no row in the undo table, or a target's state did not tell. `mixed_states`: the targets were in different states before, so no single inverse exists (`not_undoable` too). `undone`: the run was an `undo`, and the action it reversed cannot be undone again. `forgotten`: the caller hung up while its run went on, so there is `nothing_to_undo`. A replay and a run in which every call failed change nothing and log nothing. |
 | `challenge.minted` | info | `entity_count`, `kind`, `ttl_s` | `challenges.py` | A confirmation challenge was opened. |
 | `challenge.superseded` | info | `kind` | `challenges.py` | A newer request cancelled a pending challenge. |
 | `challenge.refused` | warning | `reason` | `challenges.py` | A retry was refused (unknown, expired, mismatch, rounds). |
@@ -104,7 +109,7 @@ event has exactly one level; if two are needed, there are two events. "Emitted b
 | `witness.evidence.accepted` | info | `evidence_kind` | `challenges.py` | A pinned witness produced valid evidence. |
 | `witness.evidence.rejected` | warning | `evidence_kind`, `verdict` | `challenges.py`, `witness.py` | A change on a pinned witness failed an evidence rule. While the house is unsynced a pin cannot be recognised, so `unconfirmed` then counts every entity of a pin's domain that turned on: an upper bound on the presses lost. |
 | `witness.source.failed` | error | `error_type`, `evidence_kind` | `witness.py` | A witness source raised while examining a state change: a bug. The event was dropped. |
-| `taint.raised` | info | `cause` | `taint.py` | A session became tainted, or an ACTUATING call carried no usable claim. Cause `forgotten_taint`: a tainted session of this client was pushed out of the ledger by its per-client cap, so its unknown sessions are presumed tainted for one retention time. Never for `node_hello`, `outbox_ack` or a resource read: those carry no claim by design and name no session. |
+| `taint.raised` | info | `cause` | `taint.py` | A session became tainted, or an ACTUATING call carried no usable claim. Cause `household_read`: the server answered a household read in that session. Cause `forgotten_taint`: a tainted session of this client was pushed out of the ledger by its per-client cap, so its unknown sessions are presumed tainted for one retention time. Never for `node_hello`, `outbox_ack` or a resource read: those carry no claim by design and name no session. |
 | `taint.claim.contradicted` | warning | - | `taint.py` | A client claimed a clean session the server holds as tainted. |
 | `ratelimit.limited` | warning | `bucket` | `ratelimit.py` | A client ran out of tokens. |
 | `outbox.queued` | info | `priority`, `tainted`, `ttl_s` | `outbox.py` | An announcement was queued. |
@@ -114,13 +119,20 @@ event has exactly one level; if two are needed, there are two events. "Emitted b
 | `outbox.store.failed` | error | `error_type`, `operation` | `outbox.py`, `usecases/announcements.py` | The durable outbox store failed. The announcement use case reports a bounded enqueue (`put`) or acknowledgement (`discard`) it gave up on (`error_type` `TimeoutError`): the item may then be queued or removed with no audit record. |
 | `outbox.store.repaired` | warning | `lines`, `tidied` | `app/container.py` | At start-up the outbox file had `lines` unreadable lines, or could not be tidied (`tidied` false); the damaged original is kept beside it as `<name>.damaged`. Emitted once after the outbox has loaded, from what the store reports. |
 | `audit.write.failed` | error | `error_type`, `kind` | `audit.py` and every caller of `record_within` | An audit record could not be written. The sink reports a write that FAILED. A caller reports, once, a write it gave up on after its bounded wait (`error_type` `TimeoutError`; the record may still land, a worker thread cannot be cancelled) or an error the port does not declare (its class name); it never repeats the sink's own report. |
-| `keys.loaded` | info | `all_area_clients`, `clients`, `serial` | `keys.py` | clients.yaml was (re)loaded. `all_area_clients` counts the clients whose `key_alone` or `witness_scope` says `areas: all`: above zero, read `haso-mcp reach`. |
-| `keys.load.failed` | error | `error_type` | `keys.py` | A reload failed; the previous document stays in force, so revocations in the file on disk are NOT. On the 5-second poll an identical failure is logged at once and then once an hour; a different failure, a forced reload and a failure after a success always log. |
-| `keys.expiring` | warning | `days_left`, `key_owner` | `keys.py` | A client's longest-lived key expires within 14 days, or already has. After every load, and at most once a day between loads. |
+| `keys.loaded` | info | `all_area_clients`, `clients`, `serial` | `keys/registry.py` | clients.yaml was (re)loaded. `all_area_clients` counts the clients whose `key_alone` or `witness_scope` says `areas: all`: above zero, read `haso-mcp reach`. |
+| `keys.load.failed` | error | `error_type` | `keys/registry.py` | A reload failed; the previous document stays in force, so revocations in the file on disk are NOT. On the 5-second poll an identical failure is logged at once and then once an hour; a different failure, a forced reload and a failure after a success always log. |
+| `keys.expiring` | warning | `days_left`, `key_owner` | `keys/registry.py` | A client's longest-lived key expires within 14 days, or already has. After every load, and at most once a day between loads. |
 | `node.hello` | info | `compatible`, `contract_max`, `contract_min`, `node_name`, `node_version` | `usecases/announcements.py` | A node said hello (also its 30 s heartbeat). |
 | `reads.answered` | debug | `entities`, `kind`, `source` | `usecases/reads.py` | A voice read was answered. |
 | `operator.read` | info | `redacted`, `rows` | `usecases/operator.py` | An operator read was SERVED (status `ok`, `policy_explain` included). `rows` is the number of rows sent; `redacted` the number of values dropped, masked or cut, never the values. |
-| `telemetry.export.failed` | warning | `error_type`, `exporter` | `telemetry/facade.py` | An exporter failed; telemetry fails open. Logged for the first failed batch of an outage, counted for every one. Also when the facade drops a metric whose label values are not of the declared type, or a NaN. |
+| `household.agenda.read` | info | `items`, `unresolved` | `household/service.py` | `agenda` was served; `items` is the number of events, never a title. `unresolved` above 0: that many listed calendars name no entity any more (run `haso-mcp lint`); when NONE resolves the call is `unavailable / house_unavailable` instead. |
+| `household.notes.searched` | info | `items`, `truncated` | `household/service.py` | `notes_search` ran; `items` is the number of hits, never the query. `truncated` true: a scan cap (2,000 files, 20 MB) cut the search short, so the oldest stored mail was not looked at and a miss may be no miss. |
+| `household.notes.read` | info | `source` | `household/service.py` | One note was served; `source` is its provenance (`voice`, `email`, `file`), never its id or body. |
+| `household.notes.appended` | info | - | `household/service.py` | One line was added to the voice inbox. The words are in the audit trail only. |
+| `household.mail.ingested` | info | - | `household/mail.py` | One message passed every acceptance rule and was stored as an untrusted note. |
+| `household.mail.rejected` | warning | `reason` | `household/mail.py` | One message was moved to the rejected folder; `reason` is a `MailVerdict`. Nothing of it is stored or logged. |
+| `household.mail.poll_failed` | warning | `error_type`, `retry_in_s` | `household/mail.py` | A poll failed. `error_type` is the cause and never the server's words: the library error's class (`error`: the log-in was refused; `gaierror`, `TimeoutError`: the network; `SSLCertVerificationError`: TLS; `UnicodeEncodeError`: a folder name, a log-in or a host that is not ASCII), `refused_<COMMAND>` for a command the mailbox refused (`refused_COPY`: the rejected folder is missing), or `NotesError` for the notes folder. Retried with a doubling delay, one hour at most. |
+| `telemetry.export.failed` | warning | `error_type`, `exporter` | `telemetry/facade.py`, `telemetry/logging.py` | An exporter failed; telemetry fails open. Logged for the first failed batch of an outage, counted for every one. Also when the facade drops a metric whose label values are not of the declared type, or a NaN. A library log record that cannot be formatted is logged from `telemetry/logging.py`, not counted. |
 
 ### Field and attribute types
 
@@ -150,6 +162,7 @@ too strict for a sentence. `None` is always allowed.
 | `contract_max` | integer |
 | `contract_min` | integer |
 | `days_left` | number |
+| `dry_run` | boolean |
 | `duration_ms` | number |
 | `entities` | integer |
 | `entity_count` | integer |
@@ -162,7 +175,10 @@ too strict for a sentence. `None` is always allowed.
 | `failure` | `AuthFailure` |
 | `generation` | integer |
 | `ha_version` | token |
+| `http_status` | integer |
 | `intent` | token |
+| `is_admin` | boolean |
+| `is_owner` | boolean |
 | `items` | integer |
 | `kept` | integer |
 | `key_owner` | token |
@@ -176,10 +192,10 @@ too strict for a sentence. `None` is always allowed.
 | `node_name` | token |
 | `node_version` | token |
 | `operation` | `StoreOperation` |
-| `outcome` | `DecisionOutcome` or `FastPathOutcome` or `WaitOutcome` |
+| `outcome` | `DecisionOutcome` or `FastPathOutcome` or `WaitOutcome` or `UndoOutcome` |
 | `policy_serial` | integer |
 | `priority` | `OutboxPriority` |
-| `reason` | `ReasonCode` |
+| `reason` | `ReasonCode` or `MailVerdict` |
 | `redacted` | integer |
 | `replayed` | boolean |
 | `request` | `HaRequestKind` |
@@ -194,7 +210,7 @@ too strict for a sentence. `None` is always allowed.
 | `serial` | integer |
 | `service` | `HouseService` |
 | `services` | list of tokens |
-| `source` | `ConfigSource` or `RecognitionSource` or `ReadSource` |
+| `source` | `ConfigSource` or `RecognitionSource` or `ReadSource` or `NoteSource` |
 | `status` | `EnvelopeStatus` or `CallStatus` or `ResolutionStatus` |
 | `status_class` | `StatusClass` |
 | `tainted` | boolean |
@@ -202,13 +218,17 @@ too strict for a sentence. `None` is always allowed.
 | `tidied` | boolean |
 | `tier` | `Tier` |
 | `timeout_s` | number |
+| `truncated` | boolean |
 | `ttl_s` | number |
+| `unresolved` | integer |
 | `verdict` | `EvidenceVerdict` |
 | `version` | token |
 | `waited_ms` | number |
+| `where` | token |
 
 `error_type` is an exception class name and `error_code` is Home Assistant's short error code; neither is
-ever a message. `rule_id` and `clamp_id` are the stable ids from the NEVER list and from policy.yaml.
+ever a message. `where` is `module:function:line`, the innermost frame of this project's own code the
+exception passed through (of any code when none was ours), cut to a token: a location, never a value. `rule_id` and `clamp_id` are the stable ids from the NEVER list and from policy.yaml.
 `services` and `mounts` list dotted service names and mount names. `intent` is a Home Assistant intent
 name. `node_name` and `node_version` are the only client-supplied strings that are logged; `NodeManifest`
 restricts them to letters, digits and `._+-`. `key_owner` is a client id.
@@ -256,6 +276,7 @@ attribute values are typed by the same table as log fields.
 | `executor.call` | `service`, `status` | `executor.execute` | `executor.py` | One entity's service call. |
 | `ha.request` | `request`, `result` | whatever is current | `ha/link.py` | One request to Home Assistant. |
 | `house.sync` | `entities`, `generation`, `result` | root (background) | `house_model.py` | One reload of the mirror. |
+| `household.mail.poll` | `candidates`, `kept` | root (background) | `household/mail.py` | One poll of the mailbox: unseen messages judged and filed, and how many became notes; a poll that fails midway still reports the ones before the failure. The four household tools are covered by `tool.call`. |
 
 ## 5. Metrics
 
@@ -272,7 +293,7 @@ seconds; counters end in `_total`. `/metrics` serves them in the Prometheus text
 | `haso_tool_refusals_total` | counter | 1 | `tool` (EntryPoint), `reason` (ReasonCode) | `usecases/admission.py` |
 | `haso_tool_denials_total` | counter | 1 | `mount` (Mount) | `auth.py` |
 | `haso_confirmation_state_rejections_total` | counter | 1 | `cause` (StateRejection) | `confirmation.py` |
-| `haso_policy_decisions_total` | counter | 1 | `tool` (EntryPoint), `tier` (Tier), `outcome` (DecisionOutcome) | `policy/engine.py` |
+| `haso_policy_decisions_total` | counter | 1 | `tool` (EntryPoint), `tier` (Tier), `outcome` (DecisionOutcome), `dry_run` (bool) | `policy/engine.py` |
 | `haso_policy_evaluate_duration_seconds` | histogram | s | - | `policy/engine.py` |
 | `haso_never_blocks_total` | counter | 1 | `layer` (PolicyLayer) | `ha/facades.py`, `policy/engine.py` |
 | `haso_resolver_duration_seconds` | histogram | s | - | `resolver.py` |
@@ -298,8 +319,10 @@ seconds; counters end in `_total`. `/metrics` serves them in the Prometheus text
 | `haso_audit_records_total` | counter | 1 | `kind` (AuditKind) | `audit.py` |
 | `haso_audit_write_failures_total` | counter | 1 | - | `audit.py` and every caller of `record_within` |
 | `haso_audit_write_duration_seconds` | histogram | s | - | `audit.py` |
-| `haso_key_days_until_expiry` | gauge | d | `client_id` (client id) | `keys.py` |
+| `haso_key_days_until_expiry` | gauge | d | `client_id` (client id) | `keys/registry.py` |
 | `haso_node_hellos_total` | counter | 1 | `client_id` (client id), `compatible` (bool) | `usecases/announcements.py` |
+| `haso_household_mail_total` | counter | 1 | `verdict` (MailVerdict) | `household/mail.py` |
+| `haso_household_mail_poll_failures_total` | counter | 1 | - | `household/mail.py` |
 | `haso_telemetry_export_failures_total` | counter | 1 | `exporter` (Exporter) | `telemetry/facade.py` |
 | `haso_error_events_total` | counter | 1 | `event` (ErrorEvent) | `telemetry/facade.py` |
 | `haso_contract_version` | gauge | 1 | - | `app/container.py` |
@@ -311,10 +334,14 @@ catalogue declares each label's **type**, `MetricSpec` refuses a free-string lab
 and the recording double refuses a value of the wrong type. An entity id, an area, a routine name, a
 sentence or an error message therefore has no way to become a label. `client_id` is bounded by
 clients.yaml (a handful of entries). A test asserts that no metric can exceed 600 series in the worst case.
-A `None` label value is exported as `none` (the tier of a request refused before it was placed in one); a
-non-string enum is exported as its lower-cased member name (`light_turn_on`).
+A `None` label value is exported as `none` (the tier of a request refused before it was placed in one;
+`haso_http_requests_total{status_class="none"}` counts requests that ended without any answer, a caller
+that hung up among them); a `HouseService` is exported as its dotted name (`light.turn_on`), the spelling
+of `services` and of the audit record.
 
-Notes on single metrics. `haso_house_syncs_total{result="superseded"}` counts loads that the house or the
+Notes on single metrics. `haso_tool_calls_total` counts dry runs like any other call (they are admitted, charged
+and answered); `haso_policy_decisions_total{dry_run="true"}` says how many of the decisions ran nothing, and
+`haso_executor_calls_total` counts only what really reached the house. `haso_house_syncs_total{result="superseded"}` counts loads that the house or the
 connection overtook: they are dropped, and the load that follows reports `ok` or `failed`.
 `haso_house_snapshot_age_seconds` is the age of the last COMPLETE load, served or not; it is written when a
 snapshot is asked for, when a sync finishes and when a reload fails, so it moves with traffic and retries, not
@@ -325,6 +352,22 @@ log line, whoever wrote it, under the event's name (`ErrorEvent` is exactly the 
 Every series exists at zero from start-up, so `increase(haso_error_events_total[5m]) > 0` also catches the
 FIRST occurrence of an event. `keys.load.failed` is written, and so counted, only once an hour while a failure
 lasts: alert on it with a longer window, `increase(haso_error_events_total{event="keys.load.failed"}[65m]) > 0`.
+
+### Conditions no error event reports
+
+`increase(haso_error_events_total[5m]) > 0` pages for everything that is logged at `error`. These four
+are not, and each means the house cannot be controlled or the server is blind:
+
+| Rule | Means |
+|---|---|
+| `haso_ha_link_up == 0` for 2m | Home Assistant is unreachable. Only the warning `ha.link.down` is logged, and the house cannot be controlled. |
+| `haso_house_entities == 0` for 2m | The mirror is unsynced. Every tool answers `unavailable`. |
+| `haso_key_days_until_expiry < 14` | A client's longest-lived key is about to expire: the threshold of the warning `keys.expiring`. A key that never expires reads `+Inf` and never matches. Keep the `client_id` label so the alert names the node. |
+| `increase(haso_telemetry_export_failures_total[15m]) > 0` | Telemetry export is failing (a warning only). The series does not exist before the first failure, so this rule fires from the second failed batch of an outage. |
+
+Do not write `increase()` rules on other labelled counters. Only `haso_error_events_total` has its series
+created at zero, so elsewhere the first occurrence is invisible. `ha.voice.blocked` (the facade NEVER
+block) and `audit.write.failed` are error events and are already covered by the rule above.
 
 Histogram buckets (seconds), set by the telemetry package: request and tool durations
 `0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10`; `haso_challenge_wait_seconds`
@@ -339,10 +382,12 @@ Histogram buckets (seconds), set by the telemetry package: request and tool dura
    messages, Home Assistant error messages), state attributes. Entity ids live in the **audit log**, which
    exists for that purpose and is not telemetry. Counts (`entity_count`, `matched`, `items`) are emitted
    instead. The typed field table above is how this rule is ENFORCED rather than hoped for.
-3. **Personal content** may be logged only at `debug` and only when the explicit `log_content` setting is on.
-   v0.1 declares no event that carries any, so turning the setting on changes nothing yet.
+3. **Personal content** is never logged, at any level; what was said is in the audit log
+   (`docs/CONTRACTS.md`, the audit record).
 4. The structlog **redaction processor** is a backstop, not a licence. It drops any key named `authorization`,
    `token`, `key`, `secret`, `password`, `request_state`, `transcript`, `text` or `say`, and replaces any string
    value longer than 256 characters with its length (`<300 characters>`, `<640 bytes>`). The same rule is
    applied to span attributes before they reach OpenTelemetry.
-5. Exception messages are not logged; `error_type` carries the class name. Tracebacks go to `debug` only.
+5. Exception messages are not logged; `error_type` carries the class name and the crash events carry
+   `where`, the `module:function:line` of the innermost frame of our own code. A library's traceback is
+   kept on its own `debug` records only.

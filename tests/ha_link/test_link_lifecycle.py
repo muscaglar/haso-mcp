@@ -15,8 +15,19 @@ from haso_house.domain import (
     LinkUp,
 )
 from haso_house.ha import WsConnection
+from haso_house.house_model import HouseModel
 from haso_house.ports import HouseUnavailableError, LogEvent, LogLevel, MetricName
-from tests.ha_link.harness import ELM_TOKEN, ELM_URL, SUPERVISOR_TOKEN, Harness, settings
+from haso_mcp.asgi import BackgroundServices
+from tests.ha_link.harness import (
+    ELM_TOKEN,
+    ELM_URL,
+    SUPERVISOR_TOKEN,
+    Harness,
+    area_row,
+    entity_row,
+    settings,
+    state_json,
+)
 from tests.ha_link.scripted_transport import ScriptedTransport
 
 
@@ -318,11 +329,44 @@ async def test_cancelling_run_closes_the_connection_and_leaves_no_task_behind(
     assert harness.link.connection_id is None
     assert harness.events[-1] == LinkDown(LinkDownReason.SHUTDOWN, harness.clock.now())
     assert harness.telemetry.last(MetricName.HA_LINK_UP) == 0
-    down = harness.telemetry.events_named(LogEvent.HA_LINK_DOWN)[-1]
-    assert down.fields == {"cause": LinkDownReason.SHUTDOWN, "retry_in_s": None}
+    # A clean shutdown is a line in the timeline, not a warning: nothing was lost, nothing retries.
+    (closed,) = harness.telemetry.events_named(LogEvent.HA_LINK_CLOSED)
+    assert (closed.level, closed.fields) == (LogLevel.INFO, {})
+    assert harness.telemetry.events_named(LogEvent.HA_LINK_DOWN) == []
     assert harness.telemetry.total(MetricName.HA_RECONNECTS) == 0
     assert asyncio.all_tasks() == {asyncio.current_task()}
     assert harness.clock.sleepers == 0
+
+
+async def test_a_clean_stop_of_the_link_and_its_mirror_logs_nothing_above_info(
+    harness: Harness,
+) -> None:
+    # What `lint`, `reach` and `serve` do at their end: the real link and the real mirror, stopped
+    # together. It pins the outcome a person sees, a last line at `info` and none above it.
+    # Why it holds: `BackgroundServices.stop` cancels EVERY task before it awaits any. An idle
+    # mirror waits on a bare event, so it unsubscribes on the next loop step; the link must first
+    # see its receiver task end, so its `LinkDown(SHUTDOWN)` comes at least a step later, to a
+    # mirror that no longer listens. (A mirror stopped mid-load still listens, but holds no
+    # snapshot, so it has nothing to call unsynced.) Start order therefore does not matter. If
+    # this goes red with `house.unsynced`, `stop` has begun awaiting one task before cancelling
+    # the next.
+    harness.transport.answer("config/entity_registry/list", [entity_row("light.kitchen_ceiling")])
+    harness.transport.answer("config/device_registry/list", [])
+    harness.transport.answer("config/area_registry/list", [area_row("kitchen", "Kitchen")])
+    harness.transport.answer("config/entity_registry/get_entries", {})
+    harness.transport.answer("get_states", [state_json("light.kitchen_ceiling")])
+    mirror = HouseModel(harness.link, harness.clock, harness.telemetry)
+    services = BackgroundServices()
+    services.start("link", harness.link.run)
+    services.start("house-model", mirror.run)
+    await harness.clock.advance(1)
+    assert mirror.is_synced
+
+    await services.stop()
+
+    levels = {event.level for event in harness.telemetry.events}
+    assert harness.telemetry.events[-1].event is LogEvent.HA_LINK_CLOSED
+    assert levels <= {LogLevel.DEBUG, LogLevel.INFO}
 
 
 async def test_cancelling_run_between_two_attempts_leaves_nothing_behind(harness: Harness) -> None:
@@ -334,6 +378,8 @@ async def test_cancelling_run_between_two_attempts_leaves_nothing_behind(harness
     assert asyncio.all_tasks() == {asyncio.current_task()}
     assert harness.clock.sleepers == 0
     assert reasons(harness.events) == [LinkDownReason.TRANSPORT_ERROR]
+    # The retry that `ha.link.down` promised never comes: the timeline must end by saying so.
+    assert harness.telemetry.events[-1].event is LogEvent.HA_LINK_CLOSED
 
 
 class NeverClosed:

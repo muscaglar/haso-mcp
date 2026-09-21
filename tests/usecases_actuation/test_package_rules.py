@@ -25,11 +25,12 @@ from tests.meta.source_scan import (
 
 _PACKAGE = Path(haso_house.usecases.__file__).parent
 _MODULES = sorted(path.stem for path in _PACKAGE.glob("*.py") if path.stem != "__init__")
-_ACTUATION = ("actuation", "control")
+_ACTUATION = ("actuation", "control", "undo")
 _ALLOWED = ("haso_house.domain", "haso_house.ports")
 # The only use cases another use case builds on: the path its tools ride, and what may leave.
 _BUILT_ON = {
-    "control": {"haso_house.usecases.actuation"},
+    "actuation": {"haso_house.usecases.undo"},
+    "control": {"haso_house.usecases.actuation", "haso_house.usecases.undo"},
     "operator": {"haso_house.usecases.redaction"},
 }
 _FORBIDDEN_NAMES = {"CallService", "ApprovalMinter", "ApprovalSeal", "claim_minter", "_MINT_PERMIT"}

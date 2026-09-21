@@ -1,7 +1,7 @@
 """Shared pytest configuration. Packages add fixtures in their own test directory.
 
-Tests marked `live` (they need a socket or a real service) or `hardware` are skipped unless asked
-for explicitly, so the default run is hermetic and socket-free. Tests marked
+Tests marked `live` (they need a socket or a real service) are skipped unless asked for
+explicitly, so the default run is hermetic and socket-free. Tests marked
 `requires_extra("module.name")` skip themselves when that MODULE of an optional dependency cannot
 be imported.
 """
@@ -12,7 +12,7 @@ import importlib.util
 
 import pytest
 
-_OPT_IN = {"live": "--run-live", "hardware": "--run-hardware"}
+_OPT_IN = {"live": "--run-live"}
 
 
 def pytest_addoption(parser: pytest.Parser) -> None:

@@ -1,4 +1,4 @@
-"""`serve`, `keygen`, and what every command does with a configuration it cannot use."""
+"""`serve`, `keygen`, `insights`, and what every command does with a configuration it cannot use."""
 
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ import logging
 import os
 import signal
 from collections.abc import Iterator
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
@@ -16,8 +17,10 @@ import uvicorn
 import yaml
 from starlette.types import ASGIApp, Message
 
-from haso_house.domain import key_hash
+from haso_house.audit import JsonlAuditLog
+from haso_house.domain import AuditKind, AuditRecord, EntryPoint, EnvelopeStatus, key_hash
 from haso_house.ports import LogEvent
+from haso_house.testing import RecordingTelemetry
 from haso_mcp.app import cli
 from tests.cli.conftest import CommandLine
 
@@ -113,6 +116,59 @@ def test_keygen_prints_a_fresh_key_once_with_its_hash_and_leaves_nothing_behind(
     assert list(tmp_path.iterdir()) == []
 
 
+# --------------------------------------------------------------------------------------- insights
+
+
+async def _audited(haso: CommandLine, *ages: timedelta) -> None:
+    """Write one `act` call of each age into the audit log of the data directory, oldest first."""
+    log = JsonlAuditLog(haso.root / "audit.jsonl", RecordingTelemetry(), clock=haso.clock)
+    for age in ages:
+        at, ok = haso.clock.now() - age, EnvelopeStatus.OK
+        await log.record(
+            AuditRecord(at=at, kind=AuditKind.TOOL_CALL, tool=EntryPoint.ACT, status=ok)
+        )
+
+
+async def test_insights_sums_up_the_audit_log_of_the_data_directory_and_never_asks_the_house(
+    haso: CommandLine,
+) -> None:
+    haso.link.disconnect()  # with no house to ask, an evaluating command ends in exit 2
+    no_log_yet = await haso("insights", "--since", "36h")
+    await _audited(haso, timedelta(days=8), timedelta(days=2), timedelta(hours=1))
+
+    a_week = await haso("insights")
+    lately = await haso("insights", "--since", "36h", "--json")
+
+    # A wrong data directory must not read like a quiet week: the command says where it looked.
+    looked_in = (
+        f"haso-mcp: no audit record since 2026-02-28 20:00 UTC in {haso.root / 'audit.jsonl'}\n"
+    )
+    assert (no_log_yet.code, no_log_yet.err) == (cli.EXIT_OK, looked_in)
+    assert ": 0 audit records\n" in no_log_yet.out
+    assert (a_week.code, a_week.err) == (cli.EXIT_OK, "")
+    assert a_week.out.startswith("haso-mcp insights, 2026-02-23 08:00 to 2026-03-02 08:00 UTC: 2 ")
+    assert "\n  -       act   2      2   0        0\n" in a_week.out
+    assert (lately.code, json.loads(lately.out)["records"]) == (cli.EXIT_OK, 1)
+
+
+async def test_an_audit_log_that_cannot_be_read_is_one_line_and_exit_2(haso: CommandLine) -> None:
+    (haso.root / "audit.jsonl").mkdir()
+
+    ended = await haso("insights")
+
+    assert (ended.code, ended.out) == (cli.EXIT_UNUSABLE, "")
+    assert ended.err.startswith("haso-mcp: audit.jsonl could not be read: ")
+    assert ended.err.count("\n") == 1
+
+
+@pytest.mark.parametrize("age", ["yesterday", "0d", "7", "-1h", "1.5d"])
+def test_an_age_that_is_not_days_or_hours_is_a_usage_error(age: str) -> None:
+    with pytest.raises(SystemExit) as usage:
+        cli.parse(["insights", "--since", age])
+
+    assert usage.value.code == cli.EXIT_UNUSABLE
+
+
 # ------------------------------------------------------------------------- a configuration error
 
 
@@ -123,6 +179,7 @@ def test_keygen_prints_a_fresh_key_once_with_its_hash_and_leaves_nothing_behind(
         ("reach",),
         ("lint",),
         ("policy-explain", "--client", "kitchen-node", "--utterance", "lights on"),
+        ("insights",),
     ],
 )
 async def test_every_command_answers_a_configuration_error_with_one_line_and_exit_2(

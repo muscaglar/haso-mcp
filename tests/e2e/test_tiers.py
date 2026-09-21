@@ -5,12 +5,13 @@ Every scenario checks the HOUSE as well as the answer: what counts is what moved
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 import pytest
 
 from haso_house.domain import AuditKind, EntityId, EventOrigin
-from haso_house.ports import EvidenceVerdict, LogEvent
+from haso_house.ports import EvidenceVerdict, LogEvent, MetricName
 from haso_house.testing import (
     KITCHEN_BUTTON,
     KITCHEN_NODE_KEY,
@@ -118,6 +119,26 @@ async def test_a_press_that_is_not_evidence_opens_nothing(
     assert cottage.state_of(Elm.lounge_blind) == "closed"
     assert cottage.link.service_calls == ()
     assert rejected_presses(cottage) == [(EvidenceVerdict(verdict), owner)]  # the rule that fired
+
+
+async def test_a_retry_its_caller_abandons_says_so_once_and_is_no_answered_call(
+    cottage: Cottage,
+) -> None:
+    first = await cottage.call(KITCHEN_NODE_KEY, "act", OPEN_BLIND)
+    answered = cottage.telemetry.total(MetricName.TOOL_CALLS)
+    audited = len(cottage.records(AuditKind.TOOL_CALL))
+    retry = cottage.begin(cottage.call(KITCHEN_NODE_KEY, "act", OPEN_BLIND, state=first.state))
+    await cottage.clock.settle()
+    await cottage.clock.advance(3)
+
+    retry.cancel()  # the node's own timeout is shorter than the long-poll
+    await asyncio.gather(retry, return_exceptions=True)
+
+    (abandoned,) = cottage.telemetry.events_named(LogEvent.TOOL_CALL_ABANDONED)
+    assert abandoned.context["client_id"] == "kitchen-node"
+    assert abandoned.context["tool"] == "act" and abandoned.context["request_id"]
+    assert cottage.telemetry.total(MetricName.TOOL_CALLS) == answered
+    assert len(cottage.records(AuditKind.TOOL_CALL)) == audited, "CONTRACTS section 9"
 
 
 async def test_a_turn_without_a_wake_word_is_asked_yes_or_no_and_a_yes_runs(

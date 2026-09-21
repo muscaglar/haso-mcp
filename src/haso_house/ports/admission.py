@@ -14,6 +14,7 @@ from haso_house.domain import (
     ClientId,
     KeyCheck,
     RateBucket,
+    SessionId,
     TaintCause,
     ToolEnvelope,
     TurnClaims,
@@ -58,8 +59,16 @@ class TaintLedger(Protocol):
         """
         ...
 
+    def peek(self, client_id: ClientId, claims: TurnClaims) -> bool:
+        """What `observe` would answer, leaving the ledger untouched: all a dry run may do."""
+        ...
+
     def taint_sessions_of(self, client_id: ClientId, cause: TaintCause) -> None:
         """Taint every known session of `client_id`, after the server handed it untrusted text."""
+        ...
+
+    def taint_session(self, client_id: ClientId, session_id: SessionId, cause: TaintCause) -> None:
+        """Taint ONE session, known or not, after the server answered it with untrusted text."""
         ...
 
 
@@ -104,10 +113,12 @@ class CallGuard(Protocol):
         *,
         tainted: bool | None = None,
         text: str | None = None,
+        dry_run: bool = False,
     ) -> ToolEnvelope:
         """Audit and measure a finished call, and return `envelope` unchanged. Never raises.
 
         `started` is the `Clock.monotonic()` reading from when the use case began, `tainted` the
-        taint ledger's answer for this turn, `text` what the person said (stored, never logged).
+        taint ledger's answer for this turn, `text` what the person said (stored, never logged),
+        `dry_run` whether the call was one: the record and the log line then say so.
         """
         ...

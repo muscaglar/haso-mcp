@@ -44,6 +44,7 @@ from haso_house.domain import (
 from haso_house.testing.fake_clock import ELM_EPOCH
 
 VOICE_SCOPES = frozenset({Scope.HOUSE_ACT, Scope.HOUSE_READ, Scope.NODE_SELF})
+HOUSEHOLD_SCOPES = frozenset({Scope.HOUSEHOLD_READ, Scope.HOUSEHOLD_WRITE})
 
 
 def make_entity(
@@ -92,12 +93,16 @@ def voice_client(
     witness_pin: EntityRef | None = None,
     anchor: EntityRef | None = None,
     suspended: bool = False,
+    household: bool = False,
 ) -> Client:
-    """Build a voice node whose key-alone reach is its own area plus `shared`."""
+    """Build a voice node whose key-alone reach is its own area plus `shared`.
+
+    `household` adds the two scopes of the household mount, which a voice key holds only if given.
+    """
     return Client(
         client_id=ClientId(client_id),
         kind=ClientKind.VOICE,
-        scopes=VOICE_SCOPES,
+        scopes=VOICE_SCOPES | (HOUSEHOLD_SCOPES if household else frozenset[Scope]()),
         area=AreaId(area),
         key_alone=KeyAloneScope(frozenset({AreaId(area)}), frozenset(shared)),
         witness_scope=WitnessScope(

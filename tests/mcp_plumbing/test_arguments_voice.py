@@ -28,6 +28,7 @@ from haso_house.domain import (
     RoutineId,
     RoutineRequest,
     TargetSelector,
+    UndoRequest,
     UtteranceRequest,
 )
 from haso_mcp.arguments import (
@@ -35,9 +36,11 @@ from haso_mcp.arguments import (
     parse_find,
     parse_handle_utterance,
     parse_node_hello,
+    parse_notes_append,
     parse_outbox_ack,
     parse_query,
     parse_run_routine,
+    parse_undo,
 )
 from tests.mcp_plumbing.documented_calls import documented, without
 
@@ -52,6 +55,7 @@ def test_act_reads_the_documented_shape() -> None:
         idempotency_key=IdempotencyKey("turn-7"),
         value=40,
         unit="%",
+        dry_run=True,
     )
 
 
@@ -153,9 +157,28 @@ def test_no_argument_can_name_the_callers_area_or_identity() -> None:
 
 
 def test_run_routine_reads_the_documented_shape() -> None:
-    expected = RoutineRequest(RoutineId("goodnight"), IdempotencyKey("turn-8"))
+    expected = RoutineRequest(RoutineId("goodnight"), IdempotencyKey("turn-8"), dry_run=True)
 
     assert parse_run_routine(documented(E.RUN_ROUTINE)) == expected
+
+
+def test_dry_run_is_false_unless_said_and_is_no_part_of_the_digest() -> None:
+    real, dry = parse_act(without(E.ACT, "dry_run")), parse_act(documented(E.ACT))
+
+    assert (real.dry_run, dry.dry_run) == (False, True)
+    assert real.digest == dry.digest  # a dry run, then the real call under one key: no conflict
+
+
+@pytest.mark.parametrize("value", [0, 1, "true", None])
+def test_a_dry_run_that_is_not_a_json_boolean_is_refused(value: object) -> None:
+    with pytest.raises(InvalidValueError, match=r"^arguments\.dry_run must be true or false$"):
+        parse_run_routine(documented(E.RUN_ROUTINE, dry_run=value))
+
+
+def test_undo_takes_a_key_and_can_name_no_target() -> None:
+    assert parse_undo(documented(E.UNDO)) == UndoRequest(IdempotencyKey("turn-9"))
+    with pytest.raises(InvalidValueError, match="accepts only: idempotency_key"):
+        parse_undo(documented(E.UNDO, entity_ids=["light.kitchen_ceiling"]))
 
 
 def test_handle_utterance_reads_the_documented_shape_and_defaults_the_language() -> None:
@@ -163,7 +186,7 @@ def test_handle_utterance_reads_the_documented_shape_and_defaults_the_language()
     short = parse_handle_utterance(without(E.HANDLE_UTTERANCE, "language"))
 
     assert full == UtteranceRequest(
-        "turn on the kitchen lights", IdempotencyKey("turn-7"), language="de-DE"
+        "turn on the kitchen lights", IdempotencyKey("turn-7"), language="de-DE", dry_run=True
     )
     assert short.language == UtteranceRequest("x", IdempotencyKey("k")).language == "en-GB"
 
@@ -310,3 +333,8 @@ def test_outbox_ack_checks_the_answer_and_then_drops_it() -> None:
         parse_outbox_ack(documented(E.OUTBOX_ACK, answer="y" * 301))
     with pytest.raises(InvalidValueError, match="answer must be a string"):
         parse_outbox_ack(documented(E.OUTBOX_ACK, answer=None))
+
+
+def test_a_blank_line_is_not_something_to_note_down() -> None:
+    with pytest.raises(InvalidValueError, match="must not be blank"):
+        parse_notes_append({"text": "   "})

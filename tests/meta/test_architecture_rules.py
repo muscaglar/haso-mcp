@@ -33,11 +33,11 @@ _HA_WORDS = frozenset(
     }
 )  # fmt: skip
 _HA_PATH = re.compile(
-    r"^(config|history|recorder|logbook|system_log|conversation|homeassistant|hassio|supervisor"
-    r"|trace|todo|calendar|assist_pipeline|search|backup)/[a-z_/]+$"
+    r"^(auth|config|history|recorder|logbook|system_log|conversation|homeassistant|hassio"
+    r"|supervisor|trace|todo|calendar|assist_pipeline|search|backup)/[a-z_/]+$"
 )
 _MINTING_NAMES = frozenset({"_MINT_PERMIT", "claim_minter", "ApprovalMinter"})
-_TEST_DOUBLES = ("haso_house.testing",)
+_TEST_DOUBLES = ("haso_house.testing", "haso_house.household.testing")
 _PUBLIC_SURFACES = frozenset({"haso_house.domain", "haso_house.ports", "haso_house.testing"})
 
 
@@ -119,6 +119,7 @@ def _offenders(rule: Callable[[str], list[str]], *allowed: str) -> dict[str, lis
 def test_the_rules_recognise_an_offender_when_they_see_one() -> None:
     assert home_assistant_command_strings('frame = {"type": "get_states"}')
     assert home_assistant_command_strings('kind = "config/entity_registry/list"')
+    assert home_assistant_command_strings('frame = {"type": "auth/current_user"}')
     assert not home_assistant_command_strings('"""Docs may say get_states in passing."""')
     assert not home_assistant_command_strings('kind = "system_log"; path = "a/b"')
     assert service_calls("await self._voice.call_service(call)")
@@ -135,6 +136,7 @@ def test_the_rules_recognise_an_offender_when_they_see_one() -> None:
     assert not evidence_constructions("if isinstance(proof, Evidence): ...")
     assert not evidence_constructions("def offer(self, evidence: Evidence) -> bool: ...")
     assert imports_of_test_doubles("from haso_house.testing import FakeClock")
+    assert imports_of_test_doubles("from haso_house.household.testing import InMemoryNotes")
     assert not imports_of_test_doubles("from haso_house.domain import EntityId")
     assert inner_module_imports("from haso_house.domain.ids import EntityId")
     assert inner_module_imports("from haso_house.ports import clock")

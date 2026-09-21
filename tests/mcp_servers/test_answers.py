@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 from typing import Any
 
 import pytest
@@ -92,7 +93,8 @@ async def test_an_exception_escaping_a_use_case_is_an_error_that_says_nothing(
     assert result.structured_content is None
     assert [block.model_dump()["text"] for block in result.content] == [CRASH_TEXT]
     (event,) = mounts.telemetry.events_named(LogEvent.TOOL_CALL_CRASHED)
-    assert (event.level, event.fields) == (LogLevel.ERROR, {"error_type": type(error).__name__})
+    assert (event.level, event.fields["error_type"]) == (LogLevel.ERROR, type(error).__name__)
+    assert re.fullmatch(r"[\w.]+:\w+:\d+", str(event.fields["where"])), "a code location"
     assert event.context["tool"] == "act" and event.context["client_id"] == "kitchen-node"
     (span,) = mounts.telemetry.spans_named(SpanName.TOOL_CALL)
     assert span.error_type == type(error).__name__
@@ -110,7 +112,7 @@ async def test_a_detail_that_json_cannot_carry_is_reported_as_the_bug_it_is() ->
 
     assert result.is_error is True
     (event,) = mounts.telemetry.events_named(LogEvent.TOOL_CALL_CRASHED)
-    assert event.fields == {"error_type": "ValueError"}
+    assert event.fields["error_type"] == "ValueError"
 
 
 async def test_cancellation_is_not_a_crash_and_is_never_swallowed() -> None:
@@ -271,4 +273,4 @@ async def test_a_value_error_from_inside_a_use_case_is_a_bug_and_not_the_clients
     assert result.is_error is True
     assert mounts.guard.admitted == [], "this module admits only what reaches no use case"
     (event,) = mounts.telemetry.events_named(LogEvent.TOOL_CALL_CRASHED)
-    assert event.fields == {"error_type": "InvalidValueError"}
+    assert event.fields["error_type"] == "InvalidValueError"

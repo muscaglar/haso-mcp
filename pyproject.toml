@@ -14,7 +14,9 @@ classifiers = [
   "Typing :: Typed",
 ]
 dependencies = [
-  "mcp>=2.2",
+  # Capped: haso_mcp imports SDK internals and leans on its bearer, scope, Origin and state-seal
+  # checks. Before raising it, run tests/e2e on the new major and read its auth changelog.
+  "mcp>=2.2,<3",
   "pydantic>=2.9",
   "pydantic-settings>=2.6",
   "pyyaml>=6.0",
@@ -139,7 +141,6 @@ addopts = "-ra --strict-markers --strict-config"
 filterwarnings = ["error"]
 markers = [
   "requires_extra(module): needs a module of an optional extra that is not installed by default",
-  "hardware: needs real hardware; never run in CI",
   "live: talks to a real external service; never run by default",
 ]
 
@@ -173,11 +174,11 @@ type = "layers"
 layers = [
   "haso_mcp.app",
   "haso_mcp.asgi",
-  "haso_mcp.voice_server | haso_mcp.operator_server | haso_mcp.routes",
+  "haso_mcp.voice_server | haso_mcp.operator_server | haso_mcp.household_server | haso_mcp.routes",
   "haso_mcp.confirmation | haso_mcp.auth | haso_mcp.gate | haso_mcp.auth_journal",
   "haso_mcp.envelope | haso_mcp.schemas | haso_mcp.arguments | haso_mcp.config",
-  "haso_house.usecases",
-  "haso_house.ha | haso_house.policy | haso_house.fast_path | haso_house.telemetry | haso_house.house_model | haso_house.resolver | haso_house.executor | haso_house.challenges | haso_house.witness | haso_house.taint | haso_house.outbox | haso_house.ratelimit | haso_house.audit | haso_house.keys",
+  "haso_house.usecases | haso_house.household",
+  "haso_house.ha | haso_house.policy | haso_house.fast_path | haso_house.telemetry | haso_house.house_model | haso_house.resolver | haso_house.executor | haso_house.challenges | haso_house.witness | haso_house.taint | haso_house.outbox | haso_house.ratelimit | haso_house.audit | haso_house.insights | haso_house.keys",
   "haso_house.service_table",
   "haso_house.testing",
   "haso_house.clock",
@@ -202,7 +203,7 @@ forbidden_modules = [
   "haso_house.ha", "haso_house.policy", "haso_house.fast_path", "haso_house.telemetry",
   "haso_house.house_model", "haso_house.resolver", "haso_house.executor", "haso_house.challenges",
   "haso_house.witness", "haso_house.taint", "haso_house.outbox", "haso_house.ratelimit",
-  "haso_house.audit", "haso_house.keys", "haso_house.service_table",
+  "haso_house.audit", "haso_house.insights", "haso_house.keys", "haso_house.service_table",
 ]
 
 [[tool.importlinter.contracts]]
@@ -211,11 +212,11 @@ name = "Outside the composition root, haso_mcp sees only the domain and the port
 type = "forbidden"
 source_modules = ["haso_mcp"]
 forbidden_modules = [
-  "haso_house.usecases", "haso_house.clock",
+  "haso_house.usecases", "haso_house.household", "haso_house.clock",
   "haso_house.ha", "haso_house.policy", "haso_house.fast_path", "haso_house.telemetry",
   "haso_house.house_model", "haso_house.resolver", "haso_house.executor", "haso_house.challenges",
   "haso_house.witness", "haso_house.taint", "haso_house.outbox", "haso_house.ratelimit",
-  "haso_house.audit", "haso_house.keys", "haso_house.service_table",
+  "haso_house.audit", "haso_house.insights", "haso_house.keys", "haso_house.service_table",
 ]
 ignore_imports = ["haso_mcp.app.** -> haso_house.**"]
 unmatched_ignore_imports_alerting = "none"
@@ -236,10 +237,10 @@ unmatched_ignore_imports_alerting = "none"
 
 [[tool.importlinter.contracts]]
 id = "test-doubles-stay-out-of-production"
-name = "Nothing but tests imports haso_house.testing"
+name = "Nothing but tests imports haso_house.testing or the household fakes"
 type = "forbidden"
 source_modules = ["haso_house.*", "haso_mcp"]
-forbidden_modules = ["haso_house.testing"]
+forbidden_modules = ["haso_house.testing", "haso_house.household.testing"]
 
 [[tool.importlinter.contracts]]
 id = "packages-are-imported-whole"
@@ -249,7 +250,7 @@ source_modules = ["haso_house.*", "haso_mcp.*"]
 forbidden_modules = [
   "haso_house.domain.*", "haso_house.ports.*", "haso_house.testing.*",
   "haso_house.ha.*", "haso_house.policy.*", "haso_house.fast_path.*", "haso_house.telemetry.*",
-  "haso_house.usecases.*", "haso_mcp.config.*",
+  "haso_house.usecases.*", "haso_house.household.*", "haso_house.keys.*", "haso_mcp.config.*",
 ]
 allow_indirect_imports = true
 ignore_imports = [
@@ -269,6 +270,10 @@ ignore_imports = [
   "haso_house.telemetry.* -> haso_house.telemetry.*",
   "haso_house.usecases -> haso_house.usecases.*",
   "haso_house.usecases.* -> haso_house.usecases.*",
+  "haso_house.household -> haso_house.household.*",
+  "haso_house.household.* -> haso_house.household.*",
+  "haso_house.keys -> haso_house.keys.*",
+  "haso_house.keys.* -> haso_house.keys.*",
   "haso_mcp.config -> haso_mcp.config.*",
   "haso_mcp.config.* -> haso_mcp.config.*",
 ]

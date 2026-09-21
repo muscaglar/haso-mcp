@@ -24,7 +24,7 @@ _COLUMNS = 5
 def _catalogue_rows(section: str) -> dict[str, list[str]]:
     """The five-column table rows of one `## ` section, keyed by the back-quoted name in cell one.
 
-    An event and a span may share a name (`hook.announce`), so rows are read per section.
+    An event and a span may share a name, so rows are read per section.
     """
     text = DOC.read_text(encoding="utf-8")
     body = text.split(f"\n## {section}\n", 1)[1].split("\n## ", 1)[0]

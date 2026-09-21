@@ -6,6 +6,7 @@ both MCP servers do alike for every request.
 
 from __future__ import annotations
 
+import asyncio
 import dataclasses
 import re
 from collections.abc import Awaitable, Callable, Mapping
@@ -46,6 +47,7 @@ from haso_house.ports import (
     MetricName,
     SpanName,
     Telemetry,
+    crash_site,
 )
 from haso_mcp.schemas import TOOL_DESCRIPTIONS, input_schema
 
@@ -108,7 +110,7 @@ def visible_tools(client: Client, mount: Mount) -> tuple[EntryPointSpec, ...]:
 
 @dataclass(frozen=True, slots=True)
 class MountDoor:
-    """What both mounts do alike for every request. One per server object; no per-call state."""
+    """What every mount does alike for every request. One per server object; no per-call state."""
 
     mount: Mount
     clients: ClientDirectory
@@ -116,30 +118,33 @@ class MountDoor:
     clock: Clock
     ids: IdSource
     telemetry: Telemetry
+    served: frozenset[EntryPoint] | None = None
+    """The tools this server object has a route for; None means all of the mount's catalogue."""
 
     async def middleware(self, ctx: _Ctx, call_next: CallNext) -> HandlerResult:
         """The outermost middleware: makes the message safe and binds who is calling.
 
         It stands ahead of the SDK's own span, so a refusal before any handler names its sender.
         """
-        client = self.caller()
+        client, safe = self.caller(), safe_request(ctx)
         who: dict[str, str] = {}
         if client is not None:
             who = {"client_id": client.client_id, "client_kind": client.kind.value}
+        tool = entry_point_named((safe.params or {}).get("name"))
+        if safe.method == "tools/call" and tool is not None:
+            who["tool"] = tool.value  # a catalogued name only, as `report_denial` binds it
         with self.telemetry.bound(**who):
-            return await call_next(safe_request(ctx))
+            return await call_next(safe)
 
     async def list_tools(self, ctx: _Ctx, params: object) -> types.ListToolsResult:
         """List the tools this caller's key opens, in catalogue order."""
-        client = self.caller()
-        specs = visible_tools(client, self.mount) if client is not None else ()
         tools = [
             types.Tool(
                 name=spec.name.value,
                 description=TOOL_DESCRIPTIONS[spec.name],
                 input_schema=input_schema(spec.name),
             )
-            for spec in specs
+            for spec in self._visible(self.caller())
         ]
         return types.ListToolsResult(tools=tools)
 
@@ -154,12 +159,15 @@ class MountDoor:
         Anything else raises `MCPError` "Unknown tool", so nothing reveals what exists.
         """
         client = self.caller()
-        specs = visible_tools(client, self.mount) if client is not None else ()
-        tool = next((spec.name for spec in specs if spec.name.value == name), None)
+        tool = next((s.name for s in self._visible(client) if s.name.value == name), None)
         if client is None or tool is None:
             self.report_denial(entry_point_named(name))
             raise MCPError(types.INVALID_PARAMS, "Unknown tool")
         return self.context(ctx, client, tool)
+
+    def _visible(self, client: Client | None) -> tuple[EntryPointSpec, ...]:
+        specs = visible_tools(client, self.mount) if client is not None else ()
+        return tuple(s for s in specs if self.served is None or s.name in self.served)
 
     def context(self, ctx: _Ctx, client: Client, tool: EntryPoint) -> CallContext:
         """The call as the use cases see it: the client from the key, the claims from `_meta`."""
@@ -171,7 +179,8 @@ class MountDoor:
     ) -> AnswerT:
         """Run one call inside its log context and its `tool.call` span.
 
-        If `work` raises, it is reported by class name only and rises as `CrashedError`.
+        If `work` raises, it is reported by class name and code location only and rises as
+        `CrashedError`; a call cancelled before its answer is reported as abandoned.
         """
         with self.telemetry.bound(request_id=call.request_id, tool=call.tool.value):
             try:
@@ -179,8 +188,15 @@ class MountDoor:
                     envelope, answer = await work()
                     span.set(status=envelope.status, reason=envelope.reason)
                     return answer
+            except asyncio.CancelledError:
+                self.telemetry.event(LogEvent.TOOL_CALL_ABANDONED)
+                raise
             except Exception as error:
-                self.telemetry.event(LogEvent.TOOL_CALL_CRASHED, error_type=type(error).__name__)
+                self.telemetry.event(
+                    LogEvent.TOOL_CALL_CRASHED,
+                    error_type=type(error).__name__,
+                    where=crash_site(error),
+                )
                 raise CrashedError from None
 
     async def charge_and_conclude(

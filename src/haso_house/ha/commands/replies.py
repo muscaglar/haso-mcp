@@ -12,6 +12,8 @@ from types import MappingProxyType
 from typing import Any, TypeGuard, cast
 
 from haso_house.domain import (
+    MAX_EVENT_SUMMARY_LENGTH,
+    CalendarEvent,
     CallService,
     EntityId,
     EntityState,
@@ -22,6 +24,7 @@ from haso_house.domain import (
     FetchStates,
     FetchStatistics,
     FetchSystemLog,
+    GetCalendarEvents,
     HaRequest,
     InvalidValueError,
     JsonObject,
@@ -187,6 +190,26 @@ def _system_log(result: JsonValue) -> tuple[SystemLogEntry, ...]:
     return tuple(sorted(entries, key=lambda entry: entry.at, reverse=True))
 
 
+def _calendar_events(
+    request: GetCalendarEvents, results: Sequence[JsonValue]
+) -> tuple[CalendarEvent, ...]:
+    """Keep each event's start, end and cut summary. Every other field is dropped HERE."""
+    reply = as_object(results[0], "the calendar reply")
+    calendars = as_object(reply.get("response"), "the calendar response")
+    calendar = as_object(calendars.get(request.entity_id), "the calendar's answer")
+    events: list[CalendarEvent] = []
+    for row in as_list(calendar.get("events"), "the events"):
+        event = as_object(row, "an event")
+        start = text(event, "start")
+        summary = " ".join((optional_text(event, "summary") or "").split())
+        events.append(
+            CalendarEvent(
+                start, text(event, "end"), "T" not in start, summary[:MAX_EVENT_SUMMARY_LENGTH]
+            )
+        )
+    return tuple(events)
+
+
 def _newest[RowT](rows: list[RowT], limit: int, at: Callable[[RowT], datetime]) -> tuple[RowT, ...]:
     return tuple(sorted(rows, key=at)[-limit:])
 
@@ -233,5 +256,6 @@ _DECODERS: Mapping[type[HaRequest[Any]], _Decoder] = MappingProxyType(
         FetchLogbook: lambda request, results: _logbook(request.window, results[0]),
         FetchSystemLog: lambda _request, results: _system_log(results[0]),
         RecogniseSentence: _recognition,
+        GetCalendarEvents: _calendar_events,
     }
 )

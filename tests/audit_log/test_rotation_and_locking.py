@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import asyncio
 import os
+from dataclasses import replace
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
 
-from haso_house.audit import JsonlAuditLog
-from haso_house.ports import AuditWriteError, MetricName
+from haso_house.audit import JsonlAuditLog, read_audit_since
+from haso_house.ports import AuditReadError, AuditWriteError, MetricName
 from haso_house.testing import FakeClock, RecordingTelemetry
 from tests.audit_log import disk
 from tests.audit_log.disk import as_line, numbered, numbers
@@ -120,6 +122,36 @@ async def test_the_rotated_files_are_read_when_there_is_no_current_file(
     disk.write(log_path.with_name("audit.1.jsonl"), as_line(numbered(2)), as_line(numbered(3)))
 
     assert numbers(await log.tail(10)) == [1, 2, 3]
+
+
+async def test_an_offline_read_returns_the_records_from_a_time_on_out_of_every_file(
+    log_path: Path, line_size: int
+) -> None:
+    log = _two_per_file(log_path, line_size, keep_files=10)
+    # Records are not in time order: number 0 was stamped before the clock was set after a boot.
+    unset_clock = replace(numbered(0), at=numbered(0).at - timedelta(days=365))
+    for record in (*map(numbered, range(1, 5)), unset_clock, *map(numbered, range(5, 8))):
+        await log.record(record)
+
+    assert numbers(read_audit_since(log_path, numbered(3).at)) == [3, 4, 5, 6, 7]
+    assert numbers(read_audit_since(log_path, numbered(1).at)) == [1, 2, 3, 4, 5, 6, 7]
+    assert read_audit_since(log_path, numbered(8).at) == ()
+    assert read_audit_since(log_path.parent / "missing" / "audit.jsonl", numbered(1).at) == ()
+
+
+def test_an_offline_read_goes_past_a_file_that_holds_no_record(log_path: Path) -> None:
+    # An empty current file is what a crash between a rotation and the next line leaves behind.
+    disk.write(log_path.with_name("audit.1.jsonl"), as_line(numbered(1)), as_line(numbered(2)))
+    disk.make_empty_file(log_path)
+
+    assert numbers(read_audit_since(log_path, numbered(2).at)) == [2]
+
+
+def test_an_offline_read_of_a_log_that_cannot_be_read_is_a_read_error(log_path: Path) -> None:
+    disk.make_directory(log_path)
+
+    with pytest.raises(AuditReadError, match=r"audit\.jsonl could not be read: \w+Error"):
+        read_audit_since(log_path, numbered(1).at)
 
 
 async def test_a_record_larger_than_the_budget_gets_a_file_of_its_own(log_path: Path) -> None:

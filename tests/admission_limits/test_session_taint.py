@@ -254,6 +254,31 @@ async def test_a_session_presumed_tainted_is_held_as_tainted_from_then_on(
     assert len(telemetry.events_named(LogEvent.TAINT_CLAIM_CONTRADICTED)) == 3
 
 
+async def test_a_peek_answers_as_observe_would_and_leaves_the_mirror_as_it_was(
+    clock: FakeClock, telemetry: RecordingTelemetry
+) -> None:
+    # What a dry run asks. Were it an observation, the three unknown sessions below would push
+    # "dirty" out of a mirror of two and distrust every new session of the client for an hour.
+    ledger = SessionTaint(clock, telemetry, retention_s=RETENTION_S, max_sessions_per_client=2)
+    assert not ledger.peek(KITCHEN, clean_claims("nobody-yet")), "a client the mirror never saw"
+    ledger.observe(KITCHEN, tainted_claims("dirty"))
+    ledger.observe(KITCHEN, clean_claims("clean"))
+    reported = list(telemetry.events)
+
+    assert ledger.peek(KITCHEN, clean_claims("dirty")), "held as tainted, whatever is claimed"
+    assert not ledger.peek(KITCHEN, clean_claims("clean"))
+    assert ledger.peek(KITCHEN, tainted_claims("replayed-1")), "the claim itself"
+    assert ledger.peek(KITCHEN, TurnClaims.untrusted()), "no usable claim"
+    assert not ledger.peek(KITCHEN, clean_claims("replayed-2"))
+    assert not ledger.peek(KITCHEN, clean_claims("replayed-3"))
+
+    assert telemetry.events == reported, "nothing was raised, so nothing is reported"
+    assert not ledger.observe(KITCHEN, clean_claims("live")), "pushes out `dirty`, the oldest"
+    assert ledger.peek(KITCHEN, clean_claims("unknown")), "distrusted now, as `observe` answers"
+    await clock.advance(RETENTION_S)
+    assert not ledger.peek(KITCHEN, clean_claims("live")), "unseen for the retention time"
+
+
 def test_a_client_is_remembered_sixty_four_sessions_by_default(ledger: SessionTaint) -> None:
     ledger.observe(KITCHEN, tainted_claims("dirty"))
     for number in range(64):

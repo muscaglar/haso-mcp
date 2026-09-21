@@ -261,7 +261,10 @@ async def test_conclude_writes_one_tool_call_record_that_says_who_asked_for_what
         kitchen_node(), EntryPoint.RUN_ROUTINE, claims=clean_claims("s-7"), request_id="r-41"
     )
 
-    await guard.conclude(ctx, ToolEnvelope.because(ReasonCode.UNKNOWN_ROUTINE), 5.0, tainted=False)
+    began = clock.monotonic() - 0.25
+    await guard.conclude(
+        ctx, ToolEnvelope.because(ReasonCode.UNKNOWN_ROUTINE), began, tainted=False
+    )
 
     assert sink.records == [
         AuditRecord(
@@ -274,6 +277,7 @@ async def test_conclude_writes_one_tool_call_record_that_says_who_asked_for_what
             tool=EntryPoint.RUN_ROUTINE,
             status=EnvelopeStatus.REFUSED,
             reason=ReasonCode.UNKNOWN_ROUTINE,
+            duration_ms=250,
             tainted=False,
             wake_word=True,
         )
@@ -377,9 +381,23 @@ async def test_every_call_is_logged_with_its_status_reason_duration_and_contract
         "reason": ReasonCode.HOUSE_NOT_SYNCED,
         "duration_ms": 250.0,
         "contract": CONTRACT_VERSION,
+        "dry_run": False,
     }
     assert (done.fields["status"], done.fields["reason"]) == (EnvelopeStatus.OK, None)
     assert done.fields["duration_ms"] == 0.0
+
+
+async def test_a_dry_run_is_marked_on_its_record_and_its_log_line_whatever_the_answer(
+    guard: Admission, sink: InMemoryAuditSink, telemetry: RecordingTelemetry
+) -> None:
+    # A miss or a refusal at the door leaves no DECISION record: this is then the only mark that
+    # tells a replayed call from a live one.
+    await guard.conclude(ACT, ToolEnvelope.because(ReasonCode.NO_MATCH), 0.0, dry_run=True)
+    await guard.conclude(ACT, ToolEnvelope.because(ReasonCode.NO_MATCH), 0.0)
+
+    assert [record.dry_run for record in sink.records] == [True, None]
+    logged = telemetry.events_named(LogEvent.TOOL_CALL_FINISHED)
+    assert [event.fields["dry_run"] for event in logged] == [True, False]
 
 
 async def test_every_call_is_counted_and_timed_and_only_refusals_count_as_refusals(

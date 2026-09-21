@@ -25,6 +25,7 @@ from haso_house.domain import (
 )
 from haso_house.ha.commands import (
     CODEC_REFUSED_REQUEST,
+    CURRENT_USER,
     SUPERVISOR_CORE_WEBSOCKET,
     UNDECODABLE_REPLY,
     ErrorFrame,
@@ -32,6 +33,7 @@ from haso_house.ha.commands import (
     HaEncodeError,
     ResultFrame,
     auth_frame,
+    credential_privileges,
     decode,
     decode_event,
     encode,
@@ -226,6 +228,7 @@ class WsHaLink:
         self._live: Conversation | None = None
         self._attempt = 0  # attempts since the link was last up
         self._delay = settings.backoff_min_s  # the wait after the next failure
+        self._credential_reported = False
 
     @property
     def connection_id(self) -> HaConnectionId | None:
@@ -267,22 +270,23 @@ class WsHaLink:
     async def run(self) -> None:
         """Keep one connection alive until cancelled; cancelling closes it and fails askers."""
         self._telemetry.gauge(MetricName.HA_LINK_UP, 0)
-        while True:
-            self._attempt += 1
-            try:
+        try:
+            while True:
+                self._attempt += 1
                 reason = await self._one_connection()
-            except asyncio.CancelledError:
-                down = LinkDownReason.SHUTDOWN
-                self._telemetry.event(LogEvent.HA_LINK_DOWN, cause=down, retry_in_s=None)
-                raise
-            low, high = self._settings.backoff_min_s, self._settings.backoff_max_s
-            if reason is LinkDownReason.AUTH_REJECTED:
-                low, high = high, max(high, AUTH_RETRY_MAX_S)
-            wait = min(max(self._delay, low), high)
-            self._telemetry.event(LogEvent.HA_LINK_DOWN, cause=reason, retry_in_s=wait)
-            self._telemetry.count(MetricName.HA_RECONNECTS, cause=reason)
-            await self._clock.sleep(wait)
-            self._delay = wait * 2
+                low, high = self._settings.backoff_min_s, self._settings.backoff_max_s
+                if reason is LinkDownReason.AUTH_REJECTED:
+                    low, high = high, max(high, AUTH_RETRY_MAX_S)
+                wait = min(max(self._delay, low), high)
+                self._telemetry.event(LogEvent.HA_LINK_DOWN, cause=reason, retry_in_s=wait)
+                self._telemetry.count(MetricName.HA_RECONNECTS, cause=reason)
+                await self._clock.sleep(wait)
+                self._delay = wait * 2
+        except asyncio.CancelledError:
+            # Being stopped is no warning, and it is the last line wherever it lands: connected,
+            # connecting, or waiting to retry. Otherwise a stop would read like a hang.
+            self._telemetry.event(LogEvent.HA_LINK_CLOSED)
+            raise
 
     async def _one_connection(self) -> LinkDownReason:
         """Connect, authenticate and serve until the connection ends; leave the link marked down."""
@@ -339,10 +343,30 @@ class WsHaLink:
                 )
                 self._tell(LinkUp(live.connection_id, self._clock.now()))
                 self._attempt, self._delay = 0, self._settings.backoff_min_s
+                await self._report_credential(live)
                 await receiver
             finally:
                 receiver.cancel()
                 await asyncio.gather(receiver, return_exceptions=True)
+
+    async def _report_credential(self, live: Conversation) -> None:
+        """Once per process, say how much the credential may do. Advisory: a failure is silent."""
+        if self._credential_reported:
+            return
+        if self._settings.mode == "supervisor":
+            self._telemetry.event(LogEvent.HA_CREDENTIAL_SUPERVISOR)
+        else:
+            try:
+                (whose,) = await self._promptly(live.exchange([CURRENT_USER]))
+            except HaRequestFailedError:
+                whose = None  # refused, or a Home Assistant that does not know the command
+            except (HouseUnavailableError, TimeoutError):
+                return  # no answer at all: the next connection asks again
+            is_admin, is_owner = credential_privileges(whose)
+            if is_admin or is_owner:
+                warning = LogEvent.HA_CREDENTIAL_ADMIN
+                self._telemetry.event(warning, is_admin=is_admin, is_owner=is_owner)
+        self._credential_reported = True
 
     async def _answer[ReplyT](self, live: Conversation, request: HaRequest[ReplyT]) -> ReplyT:
         try:

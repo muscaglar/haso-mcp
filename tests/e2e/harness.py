@@ -36,6 +36,7 @@ from haso_house.domain import (
     EntityId,
     ReasonCode,
 )
+from haso_house.household import Mailbox
 from haso_house.testing import (
     FakeClock,
     FakeHaLink,
@@ -72,7 +73,7 @@ HELLO: dict[str, Any] = {
     "manifest": {"name": "voice-node", "version": "0.1.0", "contract_min": 1, "contract_max": 1}
 }
 
-IN_A_TURN = frozenset({"act", "run_routine", "handle_utterance", "find", "query"})
+IN_A_TURN = frozenset({"act", "run_routine", "undo", "handle_utterance", "find", "query"})
 """The tools a node calls inside a turn. Only these carry turn claims: a hello, an acknowledgement,
 a resource read and `tools/list` are made by the node's harness and carry none."""
 
@@ -154,6 +155,8 @@ class Cottage:
     clock: FakeClock = field(default_factory=FakeClock)
     telemetry: RecordingTelemetry = field(default_factory=RecordingTelemetry)
     audit: InMemoryAuditSink = field(default_factory=InMemoryAuditSink)
+    household_file: Path | None = None
+    mailbox: Mailbox | None = None
     house: FakeHouse = field(init=False)
     link: FakeHaLink = field(init=False)
     app: ASGIApp = field(init=False)
@@ -170,8 +173,9 @@ class Cottage:
             outbox_store=InMemoryOutboxStore(),
             key_source=self.keys,
             policy=elm_policy(),
+            mailbox=self.mailbox,
         )
-        self.app = Container(_settings(), overrides).app
+        self.app = Container(_settings(self.household_file), overrides).app
 
     # ------------------------------------------------------------------ what a client does
 
@@ -315,7 +319,11 @@ class Cottage:
 
 @contextlib.asynccontextmanager
 async def open_cottage(
-    furnish: Callable[[FakeHouse], None] | None = None, clients: ClientsDocument | None = None
+    furnish: Callable[[FakeHouse], None] | None = None,
+    clients: ClientsDocument | None = None,
+    *,
+    household_file: Path | None = None,
+    mailbox: Mailbox | None = None,
 ) -> AsyncGenerator[Cottage]:
     """A fresh cottage whose app has started: clients loaded, the mirror synced, watchers up.
 
@@ -323,7 +331,8 @@ async def open_cottage(
     Cottage's clients.yaml. The ASGI lifespan is driven as a server would, inside ONE task, so
     the task groups the app opens at start-up are closed by the task that opened them.
     """
-    cottage = Cottage(InMemoryKeySource(clients or elm_clients()))
+    keys = InMemoryKeySource(clients or elm_clients())
+    cottage = Cottage(keys, household_file=household_file, mailbox=mailbox)
     if furnish is not None:
         furnish(cottage.house)
     inbox: asyncio.Queue[Message] = asyncio.Queue()
@@ -341,8 +350,8 @@ async def open_cottage(
         await asyncio.wait_for(lifespan, WAIT_S)
 
 
-def _settings() -> Settings:
-    """Valid standalone settings. With every double injected, none of these paths is read."""
+def _settings(household_file: Path | None = None) -> Settings:
+    """Valid standalone settings. With every double injected, only `household_file` is read."""
     nowhere = Path("elm-cottage-is-in-memory")
     return Settings(
         mode="standalone",
@@ -351,6 +360,7 @@ def _settings() -> Settings:
         policy_file=nowhere / "policy.yaml",
         clients_file=nowhere / "clients.yaml",
         data_dir=nowhere,
+        household_file=household_file,
     )
 
 

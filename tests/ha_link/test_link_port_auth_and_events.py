@@ -131,6 +131,116 @@ def test_supervisor_mode_needs_no_address_and_ignores_one() -> None:
     assert settings().endpoint == ELM_URL
 
 
+WHO = "auth/current_user"
+
+
+def current_user(*, is_admin: bool, is_owner: bool = False) -> JsonObject:
+    """The reply as Home Assistant shapes it. Only the two flags may ever leave the codec."""
+    return {
+        "id": "elm-user-id-4f2a",
+        "name": "Elm Cottage Owner",
+        "is_admin": is_admin,
+        "is_owner": is_owner,
+        "credentials": [],
+        "mfa_modules": [],
+    }
+
+
+def credential_warnings(harness: Harness) -> list[Any]:
+    return harness.telemetry.events_named(LogEvent.HA_CREDENTIAL_ADMIN)
+
+
+async def reconnected(harness: Harness) -> None:
+    harness.transport.drop()
+    await harness.clock.advance(1)
+    await harness.until(lambda: harness.link.connection_id == "connection-2")
+
+
+@pytest.mark.parametrize(
+    ("reply", "is_admin", "is_owner"),
+    [
+        pytest.param(current_user(is_admin=True), True, False, id="an_administrator"),
+        pytest.param(current_user(is_admin=True, is_owner=True), True, True, id="the_owner"),
+        pytest.param(current_user(is_admin=False, is_owner=True), False, True, id="owner_alone"),
+        # Each flag is read by itself: a reply that lost one of them still warns of the other.
+        pytest.param({"name": "Elm Cottage Owner", "is_admin": True}, True, False, id="one_flag"),
+    ],
+)
+async def test_an_administrators_token_is_warned_of_once_by_its_flags_and_never_by_name(
+    harness: Harness, reply: JsonObject, is_admin: bool, is_owner: bool
+) -> None:
+    harness.transport.answer(WHO, reply)
+
+    async with harness.running():
+        await harness.until(lambda: credential_warnings(harness) != [])
+        await reconnected(harness)
+
+    (warned,) = credential_warnings(harness)
+    assert warned.level is LogLevel.WARNING
+    assert warned.fields == {"is_admin": is_admin, "is_owner": is_owner}
+    assert harness.transport.sent_of(WHO) == [{"type": WHO, "id": 6}]  # once, and no credential
+    recorded = everything_recorded(harness)
+    assert "Elm Cottage Owner" not in recorded
+    assert "elm-user-id" not in recorded
+
+
+@pytest.mark.parametrize(
+    "scripted",
+    [
+        pytest.param({"result": current_user(is_admin=False)}, id="the_dedicated_user_asked_for"),
+        pytest.param({"error": "unauthorized"}, id="refused"),
+        pytest.param({}, id="a_command_it_does_not_know"),
+        pytest.param({"result": {"is_admin": "yes", "is_owner": 1}}, id="flags_not_booleans"),
+        pytest.param({"result": ["not", "an", "object"]}, id="not_an_object"),
+    ],
+)
+async def test_any_other_answer_about_the_token_is_silence_and_the_link_carries_on(
+    harness: Harness, scripted: dict[str, Any]
+) -> None:
+    if "result" in scripted:
+        harness.transport.answer(WHO, scripted["result"])
+    elif "error" in scripted:
+        harness.transport.fail(WHO, scripted["error"])
+    harness.transport.answer("get_states", [])
+
+    async with harness.running():
+        assert await harness.link.ask(FetchStates(), timeout_s=3) == ()
+
+    assert len(harness.transport.sent_of(WHO)) == 1
+    assert {event.level for event in harness.telemetry.events} <= {LogLevel.DEBUG, LogLevel.INFO}
+
+
+async def test_no_answer_about_the_token_costs_nothing_and_the_next_connection_asks_again(
+    harness: Harness,
+) -> None:
+    harness.transport.hold(WHO)
+    harness.transport.answer("get_states", [])
+
+    async with harness.running():
+        assert await harness.link.ask(FetchStates(), timeout_s=3) == ()  # served while it waits
+        await harness.clock.advance(10)  # the question gives up; the connection does not
+        assert harness.link.connection_id == "connection-1"
+        assert credential_warnings(harness) == []
+        harness.transport.answer(WHO, current_user(is_admin=True))
+        await reconnected(harness)
+        await harness.until(lambda: credential_warnings(harness) != [])
+
+    assert len(harness.transport.sent_of(WHO)) == 2
+
+
+async def test_supervisor_mode_says_once_that_its_token_is_admin_equivalent_and_asks_nothing() -> (
+    None
+):
+    harness = Harness(link_settings=settings("supervisor"))
+
+    async with harness.running():
+        await reconnected(harness)
+
+    (said,) = harness.telemetry.events_named(LogEvent.HA_CREDENTIAL_SUPERVISOR)
+    assert (said.level, said.fields) == (LogLevel.INFO, {})
+    assert harness.transport.sent_of(WHO) == []
+
+
 BUTTON = "binary_sensor.kitchen_confirm_button"
 
 

@@ -205,6 +205,8 @@ def elm_snapshot(clock: Clock, generation: int = 1) -> HouseSnapshot:
 def kitchen_node() -> Client:
     """The kitchen's voice node: own room, the shared hallway light, a pinned confirm button.
 
+    The only client with the household scopes: the lounge node shows what a key without them sees.
+
     Its anchor is the kitchen speaker, whose device gives area-less sentences the kitchen.
     """
     return voice_client(
@@ -215,6 +217,7 @@ def kitchen_node() -> Client:
         witness_labels=("haso_witness",),
         witness_pin=KITCHEN_BUTTON,
         anchor=KITCHEN_SPEAKER,
+        household=True,
     )
 
 

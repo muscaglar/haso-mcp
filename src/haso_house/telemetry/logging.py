@@ -23,7 +23,7 @@ SECRET_KEYS = frozenset({"authorization", "token", "key", "secret", "password", 
 """Field names that are dropped from every line, at every level."""
 
 CONTENT_KEYS = frozenset({"transcript", "text", "say"})
-"""Field names that hold what a person or a third party said. Dropped unless `log_content`."""
+"""Field names that hold what a person or a third party said. Always dropped."""
 
 ROOT_HANDLER_NAME = "haso_house.telemetry"
 """The name of the one handler `configure_logging` leaves on the root logger."""
@@ -62,7 +62,7 @@ def write_event(
 
 
 def configure_logging(
-    *, log_format: Literal["json", "console"], level: LogLevel, log_content: bool
+    *, log_format: Literal["json", "console"], level: LogLevel
 ) -> FilteringBoundLogger:
     """Build the process's logger and route the standard `logging` module through it, redacted.
 
@@ -75,7 +75,7 @@ def configure_logging(
         structlog.processors.add_log_level,
         structlog.processors.TimeStamper(fmt="iso", utc=True),
         _summarise_exception,
-        _redact_keeping_debug_content if log_content else redact,
+        redact,
     ]
     rendering = _rendering(log_format, stream)
     wrapped = structlog.wrap_logger(
@@ -94,14 +94,6 @@ def configure_logging(
     handler.setFormatter(formatter)
     _own_the_root_logger(handler, _STDLIB_LEVELS[level])
     return logger
-
-
-def _redact_keeping_debug_content(
-    logger: object, method_name: str, event_dict: EventDict
-) -> EventDict:
-    """`redact` when `log_content` is on: a debug line keeps its content keys, never a secret."""
-    dropped = SECRET_KEYS if method_name == "debug" else SECRET_KEYS | CONTENT_KEYS
-    return _scrubbed(event_dict, dropped)
 
 
 def _summarise_exception(logger: object, method_name: str, event_dict: EventDict) -> EventDict:

@@ -6,6 +6,7 @@ planner, a small honest challenge ledger and a scripted witness source.
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import timedelta
@@ -202,6 +203,7 @@ class RecordingRunner:
         executed: Every action it was given, in order.
         failing: Entity ids to report as FAILED instead.
         error: When set, `execute` raises it (an `IdempotencyConflictError`, say).
+        gate: When set, a run waits for it before it reports: a run its caller can abandon.
     """
 
     def __init__(self, clock: Clock, failing: Iterable[EntityId] = ()) -> None:
@@ -209,12 +211,15 @@ class RecordingRunner:
         self.executed: list[ApprovedAction] = []
         self.failing: set[EntityId] = set(failing)
         self.error: Exception | None = None
+        self.gate: asyncio.Event | None = None
 
     async def execute(self, action: ApprovedAction) -> ExecutionReport:
         """Remember the action and build the report a real run would have produced."""
         if self.error is not None:
             raise self.error
         self.executed.append(action)
+        if self.gate is not None:
+            await self.gate.wait()
         now = self._clock.now()
         outcomes = tuple(
             EntityOutcome(

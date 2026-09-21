@@ -1,0 +1,280 @@
+"""Insights: what a stretch of the audit log says about how the house is used.
+
+`summarise` turns audit records into one `Insights` report; `render_text` and `render_json` print
+it. Pure: no file, no clock, no Home Assistant. To report something new, add a field to
+`Insights`, fill it in `summarise` and give it a paragraph in `render_text`.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+from collections import Counter, defaultdict
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import asdict, dataclass
+from datetime import datetime
+
+from haso_house.domain import (
+    AuditEvent,
+    AuditKind,
+    AuditRecord,
+    DecisionOutcome,
+    EntryPoint,
+    EnvelopeStatus,
+    Tier,
+)
+
+_SENTENCES_SHOWN = 20
+_DIGEST_SHOWN = 12
+_HINT = (
+    "To teach the house a sentence it keeps missing, add an alias to the entity in Home "
+    "Assistant, or a routine to policy.yaml."
+)
+
+
+@dataclass(frozen=True, slots=True)
+class CallTally:
+    """How the calls of one client through one tool ended; `calls` counts every status."""
+
+    client: str
+    tool: str
+    calls: int
+    ok: int
+    refused: int
+    miss: int
+
+
+@dataclass(frozen=True, slots=True)
+class MissedSentence:
+    """A sentence the fast path did not recognise; `text` is None when only its digest was kept."""
+
+    times: int
+    text: str | None
+    digest: str
+
+
+@dataclass(frozen=True, slots=True)
+class Spread:
+    """The median and the 95th percentile of some measurements, in the unit of its holder."""
+
+    samples: int
+    p50: float
+    p95: float
+
+    @classmethod
+    def of(cls, values: Iterable[float]) -> Spread | None:
+        """Nearest rank, so both are values that were measured; None when nothing was."""
+        ordered = sorted(values)
+        if not ordered:
+            return None
+        p50, p95 = (ordered[math.ceil(part * len(ordered)) - 1] for part in (0.5, 0.95))
+        return cls(len(ordered), p50, p95)
+
+
+@dataclass(frozen=True, slots=True)
+class WitnessUse:
+    """The witness tier: what asked for a press, how often one came, and how long it took."""
+
+    asked: Mapping[str, int]
+    given: int
+    press_s: Spread | None
+
+
+@dataclass(frozen=True, slots=True)
+class Insights:
+    """The report. Counts honour `count`, so a coalesced record weighs what it stands for."""
+
+    since: datetime
+    until: datetime
+    records: int
+    first: datetime | None
+    """The earliest record read: later than `since` when the log does not reach back that far."""
+    calls: tuple[CallTally, ...]
+    refusals: Mapping[str, int]
+    missed: tuple[MissedSentence, ...]
+    witness: WitnessUse
+    actions: int
+    undos: int
+    dry_runs: int
+    durations_ms: Mapping[str, Spread]
+
+
+def summarise(records: Iterable[AuditRecord], *, since: datetime, until: datetime) -> Insights:
+    """Sum up `records`, which the caller has already cut to the stretch from `since` to `until`."""
+    every = tuple(records)
+    of_kind: defaultdict[AuditKind, list[AuditRecord]] = defaultdict(list)
+    for record in every:
+        of_kind[record.kind].append(record)
+    calls, executions = of_kind[AuditKind.TOOL_CALL], of_kind[AuditKind.EXECUTION]
+    return Insights(
+        since=since,
+        until=until,
+        records=len(every),
+        first=min((record.at for record in every), default=None),
+        calls=_tallies(calls),
+        refusals=_most_common(
+            (_name(call.reason), _weight(call))
+            for call in calls
+            if call.status is EnvelopeStatus.REFUSED
+        ),
+        missed=_missed(calls),
+        witness=_witness(of_kind[AuditKind.DECISION], of_kind[AuditKind.CHALLENGE]),
+        actions=len(executions),
+        undos=sum(1 for execution in executions if execution.undo_of is not None),
+        dry_runs=sum(_weight(call) for call in calls if call.dry_run),
+        durations_ms=_durations(calls),
+    )
+
+
+def _weight(record: AuditRecord) -> int:
+    return record.count or 1
+
+
+def _name(value: object | None) -> str:
+    return "-" if value is None else str(value)
+
+
+def _most_common(weighted: Iterable[tuple[str, int]]) -> dict[str, int]:
+    """The total of each name, the largest first."""
+    totals: Counter[str] = Counter()
+    for name, weight in weighted:
+        totals[name] += weight
+    return dict(totals.most_common())
+
+
+def _tallies(calls: Sequence[AuditRecord]) -> tuple[CallTally, ...]:
+    ended: defaultdict[tuple[str, str], Counter[EnvelopeStatus | None]] = defaultdict(Counter)
+    for call in calls:
+        ended[(_name(call.client_id), _name(call.tool))][call.status] += _weight(call)
+    status = EnvelopeStatus
+    return tuple(
+        CallTally(client, tool, how.total(), how[status.OK], how[status.REFUSED], how[status.MISS])
+        for (client, tool), how in sorted(ended.items())
+    )
+
+
+def _missed(calls: Sequence[AuditRecord]) -> tuple[MissedSentence, ...]:
+    """Fast-path misses by sentence. By its retention rule the log keeps a miss's digest only."""
+    misses = [
+        call
+        for call in calls
+        if call.tool is EntryPoint.HANDLE_UTTERANCE and call.status is EnvelopeStatus.MISS
+    ]
+    times = _most_common((call.text_digest or "", _weight(call)) for call in misses)
+    words = {call.text_digest or "": call.text for call in misses if call.text is not None}
+    return tuple(
+        MissedSentence(count, words.get(digest), digest) for digest, count in times.items()
+    )
+
+
+def _witness(decisions: Sequence[AuditRecord], challenges: Sequence[AuditRecord]) -> WitnessUse:
+    """A press is a CONSUMED challenge with evidence; its wait runs from that challenge's mint."""
+    asked = _most_common(
+        (_asked_for(decision), 1)
+        for decision in decisions
+        if decision.outcome is DecisionOutcome.NEEDS_CONFIRMATION
+        and decision.tier is Tier.WITNESS
+        and not decision.dry_run
+    )
+    minted = {c.challenge_id: c.at for c in challenges if c.event is AuditEvent.MINTED}
+    pressed = [
+        c for c in challenges if c.event is AuditEvent.CONSUMED and c.evidence_kind is not None
+    ]
+    waits = [
+        (press.at - minted[press.challenge_id]).total_seconds()
+        for press in pressed
+        if press.challenge_id in minted
+    ]
+    return WitnessUse(asked, len(pressed), Spread.of(waits))
+
+
+def _asked_for(decision: AuditRecord) -> str:
+    """The tool and the kinds of thing it was aimed at: `act cover`."""
+    domains = sorted({entity_id.partition(".")[0] for entity_id in decision.entity_ids})
+    return " ".join([_name(decision.tool), *domains])
+
+
+def _durations(calls: Sequence[AuditRecord]) -> dict[str, Spread]:
+    taken: defaultdict[str, list[float]] = defaultdict(list)
+    for call in calls:
+        if call.duration_ms is not None:
+            taken[_name(call.tool)].append(call.duration_ms)
+    spreads = ((tool, Spread.of(values)) for tool, values in sorted(taken.items()))
+    return {tool: spread for tool, spread in spreads if spread is not None}
+
+
+# ----------------------------------------------------------------------------------- rendering
+
+
+def render_json(report: Insights) -> str:
+    """The report as one JSON object, for anyone who wants to graph it."""
+    return json.dumps(asdict(report), indent=2, default=datetime.isoformat) + "\n"
+
+
+def render_text(report: Insights) -> str:
+    """The report as plain text for the owner, one paragraph per question."""
+    witness, press = report.witness, report.witness.press_s
+    pressed = "" if press is None else f"; from the prompt to the press {_spread(press, 's')}"
+    first = "" if report.first is None else f", the first at {report.first:%Y-%m-%d %H:%M}"
+    sentences = [
+        (f"{missed.times}x", _sentence(missed)) for missed in report.missed[:_SENTENCES_SHOWN]
+    ]
+    paragraphs: list[list[str]] = [
+        [
+            f"haso-mcp insights, {report.since:%Y-%m-%d %H:%M} to {report.until:%Y-%m-%d %H:%M} "
+            f"UTC: {report.records} audit records{first}"
+        ],
+        [
+            "Requests per client and tool",
+            *_table(
+                [(c.client, c.tool, c.calls, c.ok, c.refused, c.miss) for c in report.calls],
+                heading=("client", "tool", "calls", "ok", "refused", "miss"),
+            ),
+        ],
+        ["Refusals by reason", *_table(list(report.refusals.items()))],
+        [
+            f"Fast-path misses: {sum(missed.times for missed in report.missed)}; "
+            f"different sentences: {len(report.missed)}, the most frequent first",
+            *_table(sentences),
+            *([_HINT] if sentences else []),
+        ],
+        [
+            f"Witness: {sum(witness.asked.values())} asked for, {witness.given} given{pressed}",
+            *_table(list(witness.asked.items())),
+        ],
+        [
+            f"Actions: {report.actions} carried out ({report.undos} an undo); "
+            f"dry runs: {report.dry_runs}"
+        ],
+        [
+            "Request duration per tool",
+            *_table([(tool, _spread(took, "ms")) for tool, took in report.durations_ms.items()]),
+        ],
+    ]
+    return "\n\n".join("\n".join(paragraph) for paragraph in paragraphs) + "\n"
+
+
+def _sentence(missed: MissedSentence) -> str:
+    if missed.text is None:
+        return f"(words not kept; sha256 {missed.digest[:_DIGEST_SHOWN]})"
+    # Quoted, and nothing a terminal would obey: C0, C1, DEL, the bidirectional overrides and a
+    # lone surrogate are all "not printable". Words of any language stay as they are.
+    quoted = json.dumps(missed.text, ensure_ascii=False)
+    return "".join(ch if ch.isprintable() else json.dumps(ch)[1:-1] for ch in quoted)
+
+
+def _spread(spread: Spread, unit: str) -> str:
+    return f"p50 {spread.p50:g} {unit}, p95 {spread.p95:g} {unit} ({spread.samples} measured)"
+
+
+def _table(rows: Sequence[Sequence[object]], *, heading: Sequence[str] = ()) -> list[str]:
+    """Rows as indented lines with aligned columns; `  none` when there is no row."""
+    if not rows:
+        return ["  none"]
+    cells = [[str(cell) for cell in row] for row in ([heading] if heading else []) + list(rows)]
+    widths = [max(map(len, column)) for column in zip(*cells, strict=True)]
+    return [
+        "  "
+        + "  ".join(cell.ljust(width) for cell, width in zip(row, widths, strict=True)).rstrip()
+        for row in cells
+    ]

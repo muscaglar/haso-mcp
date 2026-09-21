@@ -202,10 +202,15 @@ class PolicyEngine:
                 LogEvent.POLICY_DECISION,
                 confirmed=proof is not None,
                 policy_serial=self.serial,
+                dry_run=proposal.dry_run,
                 **facts,
             )
         self._telemetry.count(
-            MetricName.POLICY_DECISIONS, tool=proposal.tool, tier=found.tier, outcome=outcome
+            MetricName.POLICY_DECISIONS,
+            tool=proposal.tool,
+            tier=found.tier,
+            outcome=outcome,
+            dry_run=proposal.dry_run,
         )
         elapsed = self._clock.monotonic() - started
         self._telemetry.observe(MetricName.POLICY_EVALUATE_DURATION, elapsed)
@@ -343,7 +348,9 @@ class PolicyEngine:
         digest = policy_hash(self.serial, client, case.entities, tier, calls)
         if owed is not None:
             ids = tuple(entity.entity_id for entity in case.entities)
-            return NeedsConfirmation(decision_id, owed, tier, ids, digest, _prompt(case, owed))
+            services = tuple(dict.fromkeys(call.service for call in calls))
+            prompt = _prompt(case, owed)
+            return NeedsConfirmation(decision_id, owed, tier, ids, digest, prompt, services)
         action = self._minter.mint(
             decision_id=decision_id,
             client_id=client.client_id,

@@ -17,6 +17,7 @@ from haso_house.domain import (
     FetchStates,
     FetchStatistics,
     FetchSystemLog,
+    GetCalendarEvents,
     HaConnectionId,
     HaRequest,
     HouseEvent,
@@ -79,6 +80,7 @@ class FakeHaLink:
             FetchLogbook: lambda request: house.recorder.logbook(request.window),
             FetchSystemLog: lambda _: house.recorder.system_log(),
             RecogniseSentence: lambda request: house.recognise(request.text, request.device_id),
+            GetCalendarEvents: lambda request: tuple(house.calendars.get(request.entity_id, ())),
         }
         house.subscribe(self._forward)
         if connected:

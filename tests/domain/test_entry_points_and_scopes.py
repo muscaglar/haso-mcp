@@ -19,9 +19,10 @@ def test_every_tool_name_has_access_rules() -> None:
     assert set(ENTRY_POINTS) == set(EntryPoint)
 
 
-def test_the_voice_mount_serves_the_seven_voice_tools_in_catalogue_order() -> None:
+def test_the_voice_mount_serves_the_eight_voice_tools_in_catalogue_order() -> None:
     assert [spec.name.value for spec in tools_of(Mount.VOICE)] == [
-        "handle_utterance", "act", "run_routine", "find", "query", "node_hello", "outbox_ack",
+        "handle_utterance", "act", "run_routine", "undo", "find", "query", "node_hello",
+        "outbox_ack",
     ]  # fmt: skip
 
 
@@ -59,10 +60,15 @@ def test_resources_and_the_hook_pass_admission_but_are_never_registered_as_tools
     assert ENTRY_POINTS[EntryPoint.HOOK_ANNOUNCE].kind is EntryKind.HOOK
 
 
-def test_exactly_the_three_actuating_tools_actuate_and_all_need_house_act() -> None:
+def test_exactly_the_four_actuating_tools_actuate_and_all_need_house_act() -> None:
     actuating = {name for name, spec in ENTRY_POINTS.items() if spec.actuates}
 
-    assert actuating == {EntryPoint.HANDLE_UTTERANCE, EntryPoint.ACT, EntryPoint.RUN_ROUTINE}
+    assert actuating == {
+        EntryPoint.HANDLE_UTTERANCE,
+        EntryPoint.ACT,
+        EntryPoint.RUN_ROUTINE,
+        EntryPoint.UNDO,
+    }
     assert all(ENTRY_POINTS[name].scope is Scope.HOUSE_ACT for name in actuating)
     assert all(ENTRY_POINTS[name].bucket is RateBucket.HOUSE_ACT for name in actuating)
 
@@ -81,6 +87,7 @@ def test_the_harness_only_tools_are_never_meant_for_a_language_model() -> None:
 def test_scopes_have_their_documented_wire_values() -> None:
     assert {scope.value for scope in Scope} == {
         "house:act", "house:read", "node:self", "operator:read", "hooks:announce",
+        "household:read", "household:write",
     }  # fmt: skip
 
 

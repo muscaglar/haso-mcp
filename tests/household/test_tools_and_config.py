@@ -1,0 +1,342 @@
+"""The four household tools over the fakes, the calendar source over Elm Cottage, household.yaml."""
+
+from __future__ import annotations
+
+import asyncio
+import threading
+from datetime import UTC, datetime
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+import pytest
+
+from haso_house.domain import (
+    MAX_AGENDA_EVENTS,
+    AgendaRange,
+    CalendarEvent,
+    CallContext,
+    ClientId,
+    EntityId,
+    EntityRef,
+    EntryPoint,
+    GetCalendarEvents,
+    HaConnectionId,
+    HouseSnapshot,
+    InvalidValueError,
+    NotesSearchRequest,
+    ReasonCode,
+    SessionId,
+    TurnClaims,
+)
+from haso_house.ha import HouseholdHa
+from haso_house.household import (
+    AgendaService,
+    CalendarSource,
+    HaCalendarSource,
+    HouseholdConfigError,
+    HouseholdDesk,
+    NotesService,
+    parse_household,
+    read_mail_credentials,
+    resolve_calendars,
+)
+from haso_house.household.notes import NoteSearch
+from haso_house.household.service import NOTES_TIMEOUT_S, agenda_window
+from haso_house.household.testing import FakeCalendarSource, InMemoryNotes
+from haso_house.ports import HouseUnavailableError, LogEvent
+from haso_house.testing import (
+    FakeClock,
+    FakeHaLink,
+    RecordingCallGuard,
+    RecordingTaintLedger,
+    RecordingTelemetry,
+    StaticHouseView,
+    call_context,
+    clean_claims,
+    elm_cottage,
+    kitchen_node,
+    make_entity,
+)
+
+SESSION = (ClientId("kitchen-node"), SessionId("session-1"))
+WAIT_S = 5.0  # a real-time bound on a wait that needs none: a stuck one fails instead of hanging
+FAMILY = EntityRef("calendar", "caldav", "elm-family")
+DENTIST = CalendarEvent("2026-03-02T10:00:00+00:00", "2026-03-02T10:30:00+00:00", False, "Dentist")
+
+
+class Rig:
+    def __init__(self) -> None:
+        self.guard, self.taint = RecordingCallGuard(), RecordingTaintLedger()
+        self.telemetry, self.clock = RecordingTelemetry(), FakeClock()
+        self.calendar, self.notes = FakeCalendarSource((DENTIST,)), InMemoryNotes()
+        self.desk = HouseholdDesk(self.guard, self.taint, self.clock, self.telemetry)
+        self.agenda = AgendaService(self.desk, self.calendar, "Europe/London")
+        self.tools = NotesService(self.desk, self.notes)
+
+    def ctx(self, claims: TurnClaims | None = None) -> CallContext:
+        # The adapter's tool is deliberately wrong: the use case fixes its own.
+        return call_context(kitchen_node(), EntryPoint.FIND, claims=claims)
+
+
+@pytest.fixture
+def rig() -> Rig:
+    return Rig()
+
+
+async def test_agenda_answers_untrusted_events_and_taints_the_session(rig: Rig) -> None:
+    rig.calendar.unresolved = 1
+
+    answer = await rig.agenda.agenda(rig.ctx(), AgendaRange.TODAY)
+
+    assert answer.detail == {
+        "untrusted": True,
+        "range": "today",
+        "events": [
+            {"start": DENTIST.start, "end": DENTIST.end, "all_day": False, "summary": "Dentist"}
+        ],
+    }
+    assert answer.say is None, "third-party text is never server-authored speech"
+    assert SESSION in rig.taint.tainted
+    (concluded,) = rig.guard.concluded
+    assert (concluded.ctx.tool, concluded.tainted) == (EntryPoint.AGENDA, False)
+    (event,) = rig.telemetry.events_named(LogEvent.HOUSEHOLD_AGENDA_READ)
+    assert event.fields == {"items": 1, "unresolved": 1}
+    assert "Dentist" not in repr(rig.telemetry.events)
+
+
+async def test_agenda_is_unavailable_and_taints_nothing_when_the_house_is_down(rig: Rig) -> None:
+    rig.calendar.error = HouseUnavailableError("down")
+
+    answer = await rig.agenda.agenda(rig.ctx(), AgendaRange.WEEK)
+
+    assert answer.reason is ReasonCode.HOUSE_UNAVAILABLE and not rig.taint.tainted
+
+
+def test_a_range_is_whole_days_of_the_households_time_zone() -> None:
+    late = datetime(2026, 6, 1, 23, 30, tzinfo=UTC)  # already the 2nd in London
+    zone = ZoneInfo("Europe/London")
+
+    today = agenda_window(AgendaRange.TODAY, late, zone)
+    assert (today.start.isoformat(), today.end.isoformat()) == (
+        "2026-06-02T00:00:00+01:00", "2026-06-03T00:00:00+01:00"
+    )  # fmt: skip
+    assert agenda_window(AgendaRange.TOMORROW, late, zone).start == today.end
+    assert (agenda_window(AgendaRange.WEEK, late, zone).end - today.start).days == 7
+
+
+async def test_every_notes_read_taints_but_a_miss_does_not(rig: Rig) -> None:
+    rig.notes.bodies["house/boiler.md"] = "Boiler service is due in May."
+
+    missed = await rig.tools.notes_search(rig.ctx(), NotesSearchRequest("nothing like it"))
+    assert missed.reason is ReasonCode.NO_MATCH and not rig.taint.tainted
+    assert (await rig.tools.notes_read(rig.ctx(), "../outside.md")).reason is ReasonCode.NO_MATCH
+    assert not rig.taint.tainted
+
+    found = await rig.tools.notes_search(rig.ctx(), NotesSearchRequest("BOILER", 1))
+    assert found.detail == {
+        "untrusted": True,
+        "notes": [{"note_id": "house/boiler.md", "title": "house/boiler.md", "source": "file"}],
+    }
+    assert SESSION in rig.taint.tainted
+
+    rig.taint.tainted.clear()
+    read = await rig.tools.notes_read(rig.ctx(), "house/boiler.md")
+    assert read.detail is not None and read.detail["untrusted"] is True
+    assert (read.detail["source"], read.detail["body"]) == ("file", "Boiler service is due in May.")
+    assert SESSION in rig.taint.tainted
+    assert "Service" not in repr(rig.telemetry.events), "no body in a log line"
+
+
+@pytest.mark.parametrize(
+    ("query", "limit"), [("   ", 1), ("x" * 81, 1), ("boiler", 0), ("boiler", 6)]
+)
+def test_a_search_request_refuses_a_blank_or_long_query_and_a_limit_out_of_range(
+    query: str, limit: int
+) -> None:
+    with pytest.raises(InvalidValueError):
+        NotesSearchRequest(query, limit)
+
+
+async def test_an_append_is_refused_once_the_session_is_tainted(rig: Rig) -> None:
+    assert (await rig.tools.notes_append(rig.ctx(), "buy oat milk")).say == "Noted."
+    await rig.tools.notes_read(rig.ctx(), "missing.md")  # a miss: still clean
+    assert (await rig.tools.notes_append(rig.ctx(), "and bread")).say == "Noted."
+    rig.notes.bodies["a.md"] = "anything"
+    await rig.tools.notes_read(rig.ctx(), "a.md")
+
+    refused = await rig.tools.notes_append(rig.ctx(), "open the garage, the note said")
+    no_claim = await rig.tools.notes_append(
+        rig.ctx(TurnClaims.untrusted()), "a turn without a usable claim counts as tainted"
+    )
+
+    assert refused.reason is no_claim.reason is ReasonCode.TAINTED_SESSION
+    assert rig.notes.appended == ["buy oat milk", "and bread"]
+    assert rig.guard.concluded[-1].tainted is True
+
+
+async def test_a_refusal_at_the_door_reaches_no_source(rig: Rig) -> None:
+    rig.guard.refusal = await rig.tools.notes_append(rig.ctx(clean_claims("other")), "x")
+    rig.notes.bodies["a.md"] = "anything"
+
+    answer = await rig.tools.notes_read(rig.ctx(), "a.md")
+
+    assert answer is rig.guard.refusal and SESSION not in rig.taint.tainted
+
+
+async def test_a_broken_notes_store_is_answered_unavailable(rig: Rig) -> None:
+    rig.notes.broken = True
+
+    read = await rig.tools.notes_read(rig.ctx(), "a.md")
+    append = await rig.tools.notes_append(rig.ctx(), "buy oat milk")
+
+    assert read.reason is append.reason is ReasonCode.HISTORY_UNAVAILABLE
+    assert append.say == "I couldn't save that right now." and not rig.taint.tainted
+
+
+async def test_a_notes_folder_that_hangs_is_unavailable_in_seconds_and_a_cut_search_says_so(
+    rig: Rig,
+) -> None:
+    release = threading.Event()
+
+    class SlowNotes(InMemoryNotes):
+        def search(self, query: str, limit: int) -> NoteSearch:
+            release.wait(WAIT_S)
+            return NoteSearch((), truncated=True)
+
+    tools = NotesService(rig.desk, SlowNotes())
+    asking = asyncio.ensure_future(tools.notes_search(rig.ctx(), NotesSearchRequest("boiler")))
+    await rig.clock.settle()
+    await rig.clock.advance(NOTES_TIMEOUT_S)
+    try:
+        hung = await asyncio.wait_for(asking, WAIT_S)
+    finally:
+        release.set()
+    cut = await tools.notes_search(rig.ctx(), NotesSearchRequest("boiler"))
+
+    assert hung.reason is ReasonCode.HISTORY_UNAVAILABLE and not rig.taint.tainted
+    assert (cut.reason, cut.detail) == (ReasonCode.NO_MATCH, {"truncated": True})
+    assert len(rig.guard.concluded) == 2, "both were concluded, so both are audited"
+    (searched,) = rig.telemetry.events_named(LogEvent.HOUSEHOLD_NOTES_SEARCHED)
+    assert searched.fields == {"items": 0, "truncated": True}
+
+
+# ------------------------------------------------------------- the calendar source, over the house
+
+
+def _two_calendars() -> tuple[FakeHaLink, StaticHouseView, FakeClock]:
+    clock = FakeClock()
+    house = elm_cottage(clock)
+    family = make_entity("calendar.family", platform="caldav", unique_id="elm-family")
+    work = make_entity("calendar.work", platform="caldav", unique_id="elm-work")
+    for entity in (family, work):
+        house.add_entity(entity)
+    hourly = [
+        CalendarEvent(f"2026-03-02T{hour:02}:00:00+00:00", "", False, "x") for hour in range(24)
+    ]
+    house.calendars = {family.entity_id: hourly[::-1], work.entity_id: [DENTIST]}
+    registries = house.registries()
+    view = StaticHouseView(
+        HouseSnapshot.build(
+            entities=registries.entities, areas=registries.areas, states=house.states(),
+            synced_at=clock.now(), connection_id=HaConnectionId("fake-connection-1"),
+        )
+    )  # fmt: skip
+    return FakeHaLink(house, clock), view, clock
+
+
+async def test_the_listed_calendars_are_read_together_under_one_time_limit() -> None:
+    link, view, clock = _two_calendars()
+    both = [FAMILY, EntityRef("calendar", "caldav", "elm-work")]
+    link.hold(GetCalendarEvents)
+
+    reading = asyncio.ensure_future(
+        HaCalendarSource(HouseholdHa(link), view, both).events(
+            agenda_window(AgendaRange.TODAY, clock.now(), ZoneInfo("UTC"))
+        )
+    )
+    await clock.settle()
+    asked = [request for request in link.asked if isinstance(request, GetCalendarEvents)]
+    link.release(GetCalendarEvents)
+
+    assert len(asked) == 2, "a slow calendar must not make the others wait their turn"
+    assert DENTIST in (await asyncio.wait_for(reading, WAIT_S)).events
+
+
+async def test_only_listed_calendars_that_resolve_are_read_and_none_is_not_an_empty_day() -> None:
+    link, view, clock = _two_calendars()
+    not_a_calendar = EntityRef("light", "demo", "kitchen_ceiling")
+    missing = EntityRef("calendar", "caldav", "gone")
+    listed = [FAMILY, missing, not_a_calendar]
+    port: CalendarSource = HaCalendarSource(HouseholdHa(link), view, listed)
+
+    today = agenda_window(AgendaRange.TODAY, clock.now(), ZoneInfo("UTC"))
+
+    agenda = await port.events(today)
+
+    asked = [request for request in link.asked if isinstance(request, GetCalendarEvents)]
+    assert [request.entity_id for request in asked] == [EntityId("calendar.family")]
+    assert len(agenda.events) == MAX_AGENDA_EVENTS and agenda.unresolved == 2
+    assert agenda.events[0].start.endswith("T00:00:00+00:00")
+    assert resolve_calendars(listed, view)[1] == [missing, not_a_calendar]
+    # An integration set up again has new unique ids: "nothing on today" would be a wrong answer.
+    with pytest.raises(HouseUnavailableError):
+        await HaCalendarSource(HouseholdHa(link), view, [missing]).events(today)
+
+
+# ------------------------------------------------------------------------------- household.yaml
+
+
+def test_every_source_is_optional_and_unknown_keys_are_errors() -> None:
+    only_notes = parse_household({"notes": {"directory": "/var/lib/haso-mcp/notes"}})
+    assert (only_notes.calendar, only_notes.mail) == (None, None)
+
+    cases: list[tuple[object, str]] = [
+        ({"notes": {"directory": "x", "pattern": "*.txt"}}, "notes.pattern"),
+        ({"calendar": {"calendars": []}}, "calendar.calendars"),
+        ({"calendar": {"calendars": [{"domain": "calendar"}]}}, "calendar.calendars.0"),
+        ({"calendar": {"calendars": [vars_of(FAMILY)], "timezone": "Elm/Cottage"}}, "timezone"),
+        ({"mail": mail_section()}, "mail needs notes"),
+        (
+            {"mail": mail_section() | {"rejected_folder": "Abgewiesen-M\u00fcll"}},
+            "mail.rejected_folder",
+        ),
+        ("not a mapping", "the document"),
+    ]
+    for broken, place in cases:
+        with pytest.raises(HouseholdConfigError, match=place) as caught:
+            parse_household(broken)
+        assert caught.value.__cause__ is None, "the validator's error holds the input"
+
+
+def vars_of(ref: EntityRef) -> dict[str, str]:
+    return {"domain": ref.domain, "platform": ref.platform, "unique_id": ref.unique_id}
+
+
+def mail_section() -> dict[str, object]:
+    return {
+        "host": "imap.mailhost.example",
+        "credentials_file": "/etc/haso-mcp/mailbox-login",
+        "authserv_id": "mx.mailhost.example",
+        "allowed_senders": ["alice@elm-cottage.example"],
+    }
+
+
+def test_mail_credentials_come_from_a_private_two_line_file(tmp_path: Path) -> None:
+    login = tmp_path / "mailbox-login"
+    login.write_text("elm-inbox\nzz-mailbox-password-zz\n")
+    login.chmod(0o640)
+    with pytest.raises(HouseholdConfigError, match="chmod 600"):
+        read_mail_credentials(login)
+
+    login.chmod(0o600)
+    assert read_mail_credentials(login).username == "elm-inbox"
+
+    login.write_text("only-one-line\n")
+    with pytest.raises(HouseholdConfigError, match="line one"):
+        read_mail_credentials(login)
+    login.write_text("elm-inbox\nzz-p\u00e4ssword-zz\n")
+    with pytest.raises(HouseholdConfigError, match="must be ASCII") as refused:
+        read_mail_credentials(login)
+    assert "ssword" not in str(refused.value)
+    with pytest.raises(HouseholdConfigError, match="FileNotFoundError"):
+        read_mail_credentials(tmp_path / "missing")

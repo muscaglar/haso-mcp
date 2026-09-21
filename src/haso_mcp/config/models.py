@@ -60,9 +60,9 @@ class Settings(BaseSettings):
     clients_reload_s: float = Field(default=5.0, gt=0, le=MAX_CLIENTS_RELOAD_S, allow_inf_nan=False)
     persona_file: Path | None = None
     quirks_file: Path | None = None
+    household_file: Path | None = None
     log_format: Literal["json", "console"] = "json"
     log_level: LogLevel = LogLevel.INFO
-    log_content: bool = False
     otlp_endpoint: str | None = None
 
     @classmethod

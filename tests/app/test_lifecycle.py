@@ -397,6 +397,8 @@ async def test_a_service_that_ends_on_its_own_ends_the_serving_with_an_error(
     (crashed,) = elm.telemetry.events_named(LogEvent.SERVER_SERVICE_CRASHED)
     assert crashed.fields["task"] == "haso-house-model", "a class is said, never the message"
     assert crashed.fields["error_type"] in {"RuntimeError", "Returned"}
+    where = crashed.fields["where"]
+    assert where is None if ending is _return else ":_crash:" in str(where), "where it rose"
     assert elm.telemetry.events_named(LogEvent.SERVER_STOPPING), "the app was shut down first"
     assert elm.server.answers[-1] == "lifespan.shutdown.complete"
     assert asyncio.all_tasks() == {asyncio.current_task()}, "the others were stopped"

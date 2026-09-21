@@ -263,6 +263,6 @@ async def test_a_use_case_that_raises_on_a_read_is_an_internal_error_that_says_n
 
     assert (crash.value.code, crash.value.message) == (-32603, "Internal error")
     (event,) = mounts.telemetry.events_named(LogEvent.TOOL_CALL_CRASHED)
-    assert event.fields == {"error_type": "RuntimeError"}
+    assert event.fields["error_type"] == "RuntimeError"
     assert event.context["tool"] == "resource_outbox"
     assert "zz4711zz" not in caplog.text + repr(mounts.telemetry)

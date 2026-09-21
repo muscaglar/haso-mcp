@@ -188,6 +188,7 @@ def _routes(services: VoiceServices) -> Mapping[EntryPoint, _Route]:
         ),
         EntryPoint.ACT: _route(parse.parse_act, control.act),
         EntryPoint.RUN_ROUTINE: _route(parse.parse_run_routine, control.run_routine),
+        EntryPoint.UNDO: _route(parse.parse_undo, control.undo),
         EntryPoint.FIND: _route(parse.parse_find, lambda ctx, r, _: reads.find(ctx, r)),
         EntryPoint.QUERY: _route(parse.parse_query, lambda ctx, r, _: reads.query(ctx, r)),
         EntryPoint.NODE_HELLO: _route(parse.parse_node_hello, lambda ctx, r, _: node.hello(ctx, r)),

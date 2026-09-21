@@ -170,7 +170,7 @@ async def test_a_round_nobody_could_answer_is_never_sent() -> None:
 
     assert result.is_error is True
     (event,) = mounts.telemetry.events_named(LogEvent.TOOL_CALL_CRASHED)
-    assert event.fields == {"error_type": "UnanswerableConfirmationError"}
+    assert event.fields["error_type"] == "UnanswerableConfirmationError"
     assert mounts.telemetry.events_named(LogEvent.CONFIRMATION_REQUESTED) == []
 
 
@@ -272,13 +272,13 @@ async def _refused(client: Client, tool: str, arguments: dict[str, Any], state: 
 
 
 def _assert_stopped_at_the_seal(
-    mounts: Mounts, cause: StateRejection, sender: str = "kitchen-node"
+    mounts: Mounts, cause: StateRejection, sender: str = "kitchen-node", tool: str = "act"
 ) -> None:
     assert len(mounts.script.asked) == 1, "only the first call reached a use case"
     assert len(mounts.guard.admitted) == 0, "and this module admitted nothing"
     (event,) = mounts.telemetry.events_named(LogEvent.CONFIRMATION_STATE_REJECTED)
     assert event.fields == {"cause": cause}
-    assert event.context == {"client_id": sender, "client_kind": "voice"}
+    assert event.context == {"client_id": sender, "client_kind": "voice", "tool": tool}
     assert mounts.telemetry.total(MetricName.STATE_REJECTIONS, cause=cause) == 1
 
 
@@ -301,7 +301,7 @@ async def test_a_state_replayed_with_other_arguments_or_on_another_tool_is_rejec
         state = await _first_round(client, mounts)
         await _refused(client, tool, arguments, state)
 
-    _assert_stopped_at_the_seal(mounts, StateRejection.SEAL)
+    _assert_stopped_at_the_seal(mounts, StateRejection.SEAL, tool=tool)
 
 
 async def test_a_state_replayed_by_another_client_is_rejected() -> None:

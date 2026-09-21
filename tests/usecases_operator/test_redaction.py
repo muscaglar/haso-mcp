@@ -158,7 +158,7 @@ def test_a_client_row_has_five_fields_and_nothing_about_keys() -> None:
     assert client_row(kitchen) == {
         "id": "kitchen-node",
         "kind": "voice",
-        "scopes": ["house:act", "house:read", "node:self"],
+        "scopes": ["house:act", "house:read", "household:read", "household:write", "node:self"],
         "area": "kitchen",
         "suspended": False,
     }

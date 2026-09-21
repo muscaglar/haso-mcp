@@ -81,13 +81,16 @@ class JournalingGuard(RecordingCallGuard):
         *,
         tainted: bool | None = None,
         text: str | None = None,
+        dry_run: bool = False,
     ) -> ToolEnvelope:
         self._journal.append("conclude")
-        return await super().conclude(ctx, envelope, started, tainted=tainted, text=text)
+        return await super().conclude(
+            ctx, envelope, started, tainted=tainted, text=text, dry_run=dry_run
+        )
 
 
 class JournalingTaint(RecordingTaintLedger):
-    """Notes `observe`."""
+    """Notes `observe`, and `peek`: the difference is what a dry run leaves behind."""
 
     def __init__(self, journal: Journal) -> None:
         super().__init__()
@@ -96,6 +99,10 @@ class JournalingTaint(RecordingTaintLedger):
     def observe(self, client_id: ClientId, claims: TurnClaims) -> bool:
         self._journal.append("observe")
         return super().observe(client_id, claims)
+
+    def peek(self, client_id: ClientId, claims: TurnClaims) -> bool:
+        self._journal.append("peek")
+        return super().peek(client_id, claims)
 
 
 class JournalingClients(StaticClientDirectory):

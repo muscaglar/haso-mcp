@@ -4,13 +4,17 @@ from __future__ import annotations
 
 import inspect
 from collections.abc import Awaitable, Callable
+from dataclasses import replace
 
 import pytest
 
 from haso_house.domain import (
     AuditKind,
+    ChallengeId,
     ClientId,
     ClientKind,
+    ConfirmationKind,
+    ConfirmationRound,
     DecisionId,
     DecisionOutcome,
     EntityAction,
@@ -70,6 +74,80 @@ async def test_act_follows_the_fixed_order_and_a_complete_success_says_nothing()
     assert envelope.say is None
     assert envelope.detail == {"changed": [Elm.kitchen_ceiling], "failed": [], "replayed": False}
     assert [action.entity_ids for action in rig.runner.executed] == [(Elm.kitchen_ceiling,)]
+
+
+@pytest.mark.parametrize(
+    "round_sent",
+    [FIRST, ConfirmationRound(challenge_id=ChallengeId("someone-elses-round"))],
+    ids=["first-call", "with-a-confirmation-state"],
+)
+async def test_a_dry_run_is_admitted_charged_decided_and_audited_and_there_it_stops(
+    round_sent: ConfirmationRound,
+) -> None:
+    # A state sent along is ignored: a dry run opens no round, so it continues none, and it
+    # never rides free of the rate limit the way a genuine retry does. (The adapter's state seal
+    # rejects such a call earlier; the core is safe without it.) The taint ledger is only READ.
+    rig = Rig()
+    rig.approves(Elm.kitchen_ceiling)
+    request = replace(turn_on(Elm.kitchen_ceiling), dry_run=True)
+
+    envelope = final(await rig.control.act(ctx(), request, round_sent))
+
+    assert rig.journal == [
+        "admit",
+        "peek",
+        "snapshot",
+        "resolve",
+        "evaluate",
+        "audit:decision",
+        "conclude",
+    ]
+    assert rig.policy.evaluations[0].proposal.dry_run is True
+    assert rig.runner.executed == []
+    assert (envelope.status, envelope.say) == (EnvelopeStatus.OK, None)
+    (record,) = rig.records(AuditKind.DECISION)
+    assert (record.dry_run, record.outcome) == (True, DecisionOutcome.APPROVED)
+    assert rig.guard.concluded[-1].dry_run is True
+
+
+async def test_a_dry_run_mints_no_challenge_and_a_refusal_at_the_door_is_silent_too() -> None:
+    rig = Rig()
+    rig.asks(ConfirmationKind.WITNESS, Elm.lounge_blind)
+    request = replace(turn_on(Elm.lounge_blind), dry_run=True)
+
+    would = final(await rig.control.act(ctx(), request, FIRST))
+    rig.guard.refusal = ToolEnvelope.because(ReasonCode.RATE_LIMITED)
+    limited = final(await rig.control.act(ctx(), request, FIRST))
+
+    assert "try_mint" not in rig.journal and "issue" not in rig.journal
+    assert would.detail == {"dry_run": True, "services": [], "would_change": [Elm.lounge_blind],
+                            "would_need": "witness", "count": 1}  # fmt: skip
+    assert (limited.reason, limited.say) == (ReasonCode.RATE_LIMITED, None)
+    assert limited.detail == {"dry_run": True}
+    assert [conclusion.dry_run for conclusion in rig.guard.concluded] == [True, True]
+
+
+@pytest.mark.parametrize(
+    ("kind", "names"),
+    [(ConfirmationKind.WITNESS, []), (ConfirmationKind.SOFT, [Elm.lounge_blind])],
+    ids=["witness-names-nothing", "soft-names-what-the-key-alone-could-change"],
+)
+async def test_a_dry_run_names_no_entity_a_real_call_would_keep_behind_the_witness_button(
+    kind: ConfirmationKind, names: list[str]
+) -> None:
+    # A real WITNESS round speaks a count and no id until the button is pressed. A dry run that
+    # listed them would let a stolen key map its witness scope, area by area, pressing nothing.
+    rig = Rig()
+    rig.asks(kind, Elm.lounge_blind)
+    described = replace(turn_on(area="lounge", domain="cover"), dry_run=True)
+
+    would = final(await rig.control.act(ctx(), described, FIRST))
+
+    assert would.detail is not None
+    assert (would.detail["would_change"], would.detail.get("count")) == (
+        names,
+        1 if kind is ConfirmationKind.WITNESS else None,
+    )
 
 
 async def test_the_proposal_carries_the_key_the_claims_and_the_servers_view_of_taint() -> None:

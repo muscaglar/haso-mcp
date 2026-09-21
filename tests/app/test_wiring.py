@@ -259,6 +259,7 @@ def test_the_home_assistant_credential_goes_to_the_link_and_is_never_shown(
     elm: Elm, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     (tmp_path / "ha-token").write_text("elm-cottage-test-token\n", encoding="utf-8")
+    (tmp_path / "ha-token").chmod(0o600)
     link = Spy(monkeypatch, "WsHaLink")
     without_a_link = dataclasses.replace(elm.overrides(), ha_link=None)
 
@@ -307,3 +308,55 @@ def test_the_owner_written_texts_reach_the_read_use_case(
     Container(settings, elm.overrides())
 
     assert reads.only[1] == {"persona": "Speak plainly.", "quirks": ""}
+
+
+MAIL_WITHOUT_LOGIN = """
+notes: {directory: NOTES}
+mail:
+  host: imap.mailhost.example
+  credentials_file: NOTES/no-such-login
+  authserv_id: mx.mailhost.example
+  allowed_senders: [alice@elm-cottage.example]
+"""
+
+# ------------------------------------------------------------------------------ the household mount
+
+
+def test_without_a_household_file_there_is_no_household_mount(elm: Elm, tmp_path: Path) -> None:
+    assert elm.container(tmp_path).household is None
+
+
+@pytest.mark.parametrize(
+    ("text", "told"),
+    [
+        ("notes: {directory: NOTES/missing}", "notes.directory is missing or not writable"),
+        ("notes: {directory: NOTES, pattern: '*.txt'}", "notes.pattern"),
+        ("notes: [unclosed", "cannot be read as YAML"),
+        (
+            "notes:\n  directory: NOTES\n  directory: /elsewhere",
+            r"a key is written twice \(near line 2",
+        ),
+        (MAIL_WITHOUT_LOGIN, "mail credentials file cannot be read"),
+    ],
+)
+def test_a_household_file_that_cannot_be_served_stops_the_start(
+    elm: Elm, tmp_path: Path, text: str, told: str
+) -> None:
+    household = tmp_path / "household.yaml"
+    household.write_text(text.replace("NOTES", str(tmp_path)))
+
+    with pytest.raises(ConfigError, match=told) as caught:
+        elm.container(tmp_path, household_file=household)
+
+    assert caught.value.source is ConfigSource.HOUSEHOLD_FILE and caught.value.__cause__ is None
+
+
+def test_a_household_file_with_only_notes_wires_no_calendar_and_no_mail(
+    elm: Elm, tmp_path: Path
+) -> None:
+    household = tmp_path / "household.yaml"
+    household.write_text(f"notes: {{directory: {tmp_path}}}")
+
+    wired = elm.container(tmp_path, household_file=household).household
+
+    assert wired is not None and wired.services == () and wired.config.calendar is None

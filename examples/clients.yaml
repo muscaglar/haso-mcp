@@ -18,7 +18,9 @@ clients:
   # A voice node in the kitchen.
   - id: kitchen-node            # the principal: appears in every audit record
     kind: voice                 # voice | operator | automation: which mount the key works on
-    scopes: [house:act, house:read, node:self]
+    # The two household scopes open /household/mcp (calendar, notes), served only with a
+    # household.yaml: docs/CONTRACTS.md sections 3.3 and 12. Leave them out and the key sees no tool there.
+    scopes: [house:act, house:read, household:read, household:write, node:self]
     area: kitchen               # the caller's room ALWAYS comes from here, never from an argument
     keys:                       # at most two: two at once is how a key is rotated
       - sha256: "1111111111111111111111111111111111111111111111111111111111111111"

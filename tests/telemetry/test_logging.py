@@ -143,33 +143,6 @@ def test_the_same_backstop_serves_values_that_are_not_a_log_line_and_leaves_them
     assert set(FORBIDDEN) <= set(attributes)
 
 
-def test_with_log_content_on_spoken_text_survives_on_debug_lines_only_and_secrets_never(
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    logger = configured(log_content=True)
-
-    write_event(logger, LogEvent.RESOLVER_RESOLVED, dict(FORBIDDEN))
-    write_event(logger, LogEvent.SERVER_STOPPING, dict(FORBIDDEN))
-
-    debug, info = json_lines(capsys)
-    assert debug["level"] == "debug"
-    assert {name: debug[name] for name in CONTENT_KEYS} == {
-        name: FORBIDDEN[name] for name in CONTENT_KEYS
-    }
-    assert not SECRET_KEYS & set(debug)
-    assert info["level"] == "info"
-    assert not (SECRET_KEYS | CONTENT_KEYS) & set(info)
-
-
-def test_with_log_content_on_a_long_transcript_is_still_only_a_length(
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    write_event(configured(log_content=True), LogEvent.RESOLVER_RESOLVED, {"transcript": LONG})
-
-    (line,) = json_lines(capsys)
-    assert line["transcript"] == "<300 characters>"
-
-
 @pytest.fixture
 def printed_by_an_earlier_handler() -> Iterator[io.StringIO]:
     """What a handler prints that was on the root logger BEFORE logging was configured.
@@ -269,7 +242,7 @@ def test_an_exception_is_logged_as_its_class_name_without_message_or_traceback(
         raise LookupError("no such entity: lock.front_door")
     except LookupError as error:
         logging.getLogger("mcp.server").exception("Tool crashed")
-        native = configure_logging(log_format="json", level=LogLevel.DEBUG, log_content=False)
+        native = configure_logging(log_format="json", level=LogLevel.DEBUG)
         native.error("tool.call.crashed", exc_info=error)
 
     rendered = capsys.readouterr().err
@@ -305,7 +278,7 @@ def test_a_debug_line_keeps_the_traceback_but_never_the_local_variables_of_a_fra
 def test_exc_info_without_an_exception_is_dropped_quietly(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    logger = configure_logging(log_format="json", level=LogLevel.DEBUG, log_content=False)
+    logger = configure_logging(log_format="json", level=LogLevel.DEBUG)
 
     logger.debug("resolver.resolved", exc_info=True)
     logger.debug("resolver.resolved", exc_info=(None, None, None))

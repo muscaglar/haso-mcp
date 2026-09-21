@@ -3,7 +3,20 @@
 Import from here (`models` and `loader` are internal); every failure is a `ConfigError`.
 """
 
-from haso_mcp.config.loader import ConfigError, load_settings, read_ha_token, report_config_error
+from haso_mcp.config.loader import (
+    ConfigError,
+    load_settings,
+    load_yaml,
+    read_ha_token,
+    report_config_error,
+)
 from haso_mcp.config.models import Settings
 
-__all__ = ["ConfigError", "Settings", "load_settings", "read_ha_token", "report_config_error"]
+__all__ = [
+    "ConfigError",
+    "Settings",
+    "load_settings",
+    "load_yaml",
+    "read_ha_token",
+    "report_config_error",
+]

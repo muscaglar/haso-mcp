@@ -30,6 +30,7 @@ from haso_house.testing import (
 from haso_mcp.auth import MOUNT_SCOPE, WITHHELD_KEY, StaticKeyVerifier, visible_tools
 
 VOICE_SCOPES = ["house:act", "house:read", "node:self"]
+KITCHEN_SCOPES = [*VOICE_SCOPES, "household:read", "household:write"]
 
 
 def _verifier(mount: Mount, clock: FakeClock | None = None) -> StaticKeyVerifier:
@@ -83,7 +84,7 @@ async def test_a_valid_key_becomes_a_token_for_its_client(key: str) -> None:
     token = await _token(Mount.VOICE, key)
 
     assert token.client_id == "kitchen-node"
-    assert token.scopes == [*VOICE_SCOPES, MOUNT_SCOPE[Mount.VOICE]]
+    assert token.scopes == [*KITCHEN_SCOPES, MOUNT_SCOPE[Mount.VOICE]]
     assert token.expires_at is None, "a key's lifetime is the directory's business, every request"
 
 
@@ -103,7 +104,7 @@ async def test_a_key_of_the_wrong_kind_lacks_the_mount_scope() -> None:
     operator_key_on_voice = await _token(Mount.VOICE, LAPTOP_KEY)
     automation_key_on_voice = await _token(Mount.VOICE, AUTOMATIONS_KEY)
 
-    assert voice_key_on_operator.scopes == VOICE_SCOPES
+    assert voice_key_on_operator.scopes == KITCHEN_SCOPES
     assert operator_key_on_voice.scopes == ["operator:read"]
     assert automation_key_on_voice.scopes == ["hooks:announce"]
     for token in (voice_key_on_operator, operator_key_on_voice, automation_key_on_voice):
@@ -113,10 +114,11 @@ async def test_a_key_of_the_wrong_kind_lacks_the_mount_scope() -> None:
 async def test_each_kind_of_key_is_let_onto_its_own_mount_only() -> None:
     keys = {Mount.VOICE: KITCHEN_NODE_KEY, Mount.OPERATOR: LAPTOP_KEY, Mount.HOOKS: AUTOMATIONS_KEY}
 
+    own = {**{mount: {mount} for mount in keys}, Mount.VOICE: {Mount.VOICE, Mount.HOUSEHOLD}}
     for mount in Mount:
         for key_mount, key in keys.items():
             token = await _token(mount, key)
-            assert (MOUNT_SCOPE[mount] in token.scopes) == (mount is key_mount)
+            assert (MOUNT_SCOPE[mount] in token.scopes) == (mount in own[key_mount])
 
 
 async def test_a_suspended_client_lacks_the_mount_scope_and_every_other() -> None:
@@ -145,6 +147,7 @@ def test_a_voice_client_sees_the_voice_tools_in_catalogue_order() -> None:
         "handle_utterance",
         "act",
         "run_routine",
+        "undo",
         "find",
         "query",
         "node_hello",

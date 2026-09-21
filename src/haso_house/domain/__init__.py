@@ -20,6 +20,7 @@ from haso_house.domain.actions import (
     RoutineRequest,
     TargetSelector,
     Tier,
+    UndoRequest,
     UtteranceRequest,
     args_digest,
     strictest,
@@ -82,6 +83,7 @@ from haso_house.domain.clients import (
     key_hash,
 )
 from haso_house.domain.decisions import (
+    REPLAY_WINDOW_S,
     ActuationRef,
     ApprovalMinter,
     ApprovalSeal,
@@ -138,6 +140,7 @@ from haso_house.domain.ha_messages import (
     FetchStates,
     FetchStatistics,
     FetchSystemLog,
+    GetCalendarEvents,
     HaRequest,
     HaRequestKind,
     HouseEvent,
@@ -149,6 +152,22 @@ from haso_house.domain.ha_messages import (
     RegistryChanged,
     RegistryKind,
     StateChanged,
+)
+from haso_house.domain.household import (
+    MAX_AGENDA_EVENTS,
+    MAX_EVENT_SUMMARY_LENGTH,
+    MAX_NOTE_APPEND_LENGTH,
+    MAX_NOTE_BODY_LENGTH,
+    MAX_NOTE_HITS,
+    MAX_NOTE_ID_LENGTH,
+    MAX_NOTE_QUERY_LENGTH,
+    AgendaRange,
+    AgendaWindow,
+    CalendarEvent,
+    Note,
+    NoteHit,
+    NoteSource,
+    NotesSearchRequest,
 )
 from haso_house.domain.ids import (
     EMPTY_OBJECT,
@@ -282,7 +301,7 @@ __all__ = [
     "ALL_AREAS", "DEFAULT_LANGUAGE", "KEY_ALONE_MAX_ENTITIES", "MAX_IDEMPOTENCY_KEY_LENGTH",
     "MAX_UTTERANCE_LENGTH", "WITNESS_MAX_ENTITIES", "ActRequest", "ActionKind", "FastPathMiss",
     "FastPathPlan", "Recognition", "RecognitionSource", "RoutineRequest", "TargetSelector",
-    "Tier", "UtteranceRequest", "args_digest", "strictest",
+    "Tier", "UndoRequest", "UtteranceRequest", "args_digest", "strictest",
     # the frozen service table and execution reports
     "ACTUATABLE_DOMAINS", "HVAC_MODES", "SCOPE_DOMAINS", "SERVICE_DATA", "TARGET_KEYS",
     "CallStatus", "DataField", "EntityOutcome", "ExecutionReport", "HouseService", "ServiceCall",
@@ -297,8 +316,9 @@ __all__ = [
     "ConfirmedChallenge", "EventOrigin", "Evidence", "EvidenceKind", "PendingConfirmation",
     "SoftAnswer", "SoftConfirmation", "ToolOutcome",
     # approvals and decisions
-    "ActuationRef", "ApprovalMinter", "ApprovalSeal", "Approved", "ApprovedAction", "Decision",
-    "DecisionOutcome", "EntityAction", "EntityVerdict", "NeedsConfirmation",
+    "REPLAY_WINDOW_S", "ActuationRef", "ApprovalMinter", "ApprovalSeal", "Approved",
+    "ApprovedAction", "Decision", "DecisionOutcome", "EntityAction", "EntityVerdict",
+    "NeedsConfirmation",
     "PolicyExplanation", "ProposedAction", "ProposedWork", "ReachEntry", "Refused",
     "RoutineRun", "ValueAdjustment", "VerdictRule", "outcome_of",
     # find, query and operator diagnostics
@@ -312,9 +332,15 @@ __all__ = [
     "TailRequest",
     # requests and events of the Home Assistant link
     "CallService", "FetchHistory", "FetchLogbook", "FetchRegistries", "FetchState",
-    "FetchStates", "FetchStatistics", "FetchSystemLog", "HaRequest", "HaRequestKind",
+    "FetchStates", "FetchStatistics", "FetchSystemLog", "GetCalendarEvents", "HaRequest",
+    "HaRequestKind",
     "HouseEvent", "HouseRegistries", "LinkDown", "LinkDownReason", "LinkUp",
     "RecogniseSentence", "RegistryChanged", "RegistryKind", "StateChanged",
+    # the household mount: agenda and notes
+    "MAX_AGENDA_EVENTS", "MAX_EVENT_SUMMARY_LENGTH", "MAX_NOTE_APPEND_LENGTH",
+    "MAX_NOTE_BODY_LENGTH", "MAX_NOTE_HITS", "MAX_NOTE_ID_LENGTH", "MAX_NOTE_QUERY_LENGTH",
+    "AgendaRange", "AgendaWindow", "CalendarEvent", "Note", "NoteHit", "NoteSource",
+    "NotesSearchRequest",
     # outbox, node handshake and resources
     "HEARTBEAT_INTERVAL_S", "MAX_ACK_ANSWER_LENGTH", "MAX_ANNOUNCEMENT_LENGTH",
     "MAX_ANNOUNCEMENT_TTL_S", "MAX_CONTRACT_NUMBER", "MAX_NODE_NAME_LENGTH", "MAX_OUTBOX_DEPTH",

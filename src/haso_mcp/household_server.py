@@ -1,0 +1,118 @@
+"""The MCP server for `/household/mcp`: calendar and notes, for a voice client's language model.
+
+A THIRD separate server object with its own tool registry. It serves only the tools whose source
+household.yaml configures, and its object graph holds nothing that can act on the house.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Awaitable, Callable, Mapping
+from dataclasses import dataclass
+from typing import Any
+
+from mcp import types
+from mcp.server import Server, ServerRequestContext
+
+from haso_house.domain import CallContext, EntryPoint, InvalidValueError, Mount, ReasonCode
+from haso_house.domain import ToolEnvelope as Envelope
+from haso_house.ports import (
+    AgendaUseCase,
+    CallGuard,
+    ClientDirectory,
+    Clock,
+    IdSource,
+    NotesUseCase,
+    Telemetry,
+)
+from haso_mcp import __version__, arguments
+from haso_mcp.auth import CrashedError, MountDoor, crash_result
+from haso_mcp.envelope import to_call_result
+
+MOUNT = Mount.HOUSEHOLD
+SERVER_NAME = "haso-household"
+
+_Ctx = ServerRequestContext[Any, Any]
+_Route = Callable[[CallContext, Mapping[str, object]], Awaitable[Envelope]]
+
+
+@dataclass(frozen=True, slots=True)
+class HouseholdServices:
+    """The driving ports behind the household mount; a source the owner left out is None."""
+
+    agenda: AgendaUseCase | None
+    notes: NotesUseCase | None
+    guard: CallGuard
+    clients: ClientDirectory
+
+
+def build_household_server(
+    services: HouseholdServices, clock: Clock, ids: IdSource, telemetry: Telemetry
+) -> Server[Any]:
+    """Build the server object of the household mount. Build a fresh one per ASGI app."""
+    routes = _routes(services)
+    door = MountDoor(
+        MOUNT, services.clients, services.guard, clock, ids, telemetry, served=frozenset(routes)
+    )
+    mount = _HouseholdMount(routes, door)
+    server: Server[Any] = Server(
+        SERVER_NAME,
+        version=__version__,
+        on_list_tools=door.list_tools,
+        on_call_tool=mount.call_tool,
+    )
+    server.middleware.insert(0, door.middleware)  # outermost: ahead of the SDK's own span
+    return server
+
+
+def _routes(services: HouseholdServices) -> Mapping[EntryPoint, _Route]:
+    """One route per SERVED tool. Parsing runs first, so a bad argument never reaches a source."""
+    agenda, notes, parse = services.agenda, services.notes, arguments
+    routes: dict[EntryPoint, _Route] = {}
+    if agenda is not None:
+        routes[EntryPoint.AGENDA] = lambda ctx, raw: agenda.agenda(ctx, parse.parse_agenda(raw))
+    if notes is not None:
+        routes |= {
+            EntryPoint.NOTES_SEARCH: lambda ctx, raw: notes.notes_search(
+                ctx, parse.parse_notes_search(raw)
+            ),
+            EntryPoint.NOTES_READ: lambda ctx, raw: notes.notes_read(
+                ctx, parse.parse_notes_read(raw)
+            ),
+            EntryPoint.NOTES_APPEND: lambda ctx, raw: notes.notes_append(
+                ctx, parse.parse_notes_append(raw)
+            ),
+        }
+    return routes
+
+
+@dataclass(frozen=True, slots=True)
+class _HouseholdMount:
+    """The request handler of the household mount. One per server; holds no per-call state."""
+
+    routes: Mapping[EntryPoint, _Route]
+    door: MountDoor
+
+    async def call_tool(
+        self, ctx: _Ctx, params: types.CallToolRequestParams
+    ) -> types.CallToolResult:
+        """Answer one tool call with its envelope, or with "unknown tool"."""
+        door = self.door
+        started = door.clock.monotonic()
+        call = door.open_call(ctx, params.name)
+
+        async def work() -> tuple[Envelope, types.CallToolResult]:
+            try:  # building the answer only PARSES: a use case runs when it is awaited
+                answering = self.routes[call.tool](call, params.arguments or {})
+            except InvalidValueError:
+                # Charged and audited like any call; the parser's text is dropped.
+                envelope = await door.charge_and_conclude(
+                    call, ReasonCode.INVALID_ARGUMENTS, started
+                )
+            else:
+                envelope = await answering
+            return envelope, to_call_result(envelope)
+
+        try:
+            return await door.run_observed(call, work)
+        except CrashedError:
+            return crash_result()

@@ -36,6 +36,8 @@ class ReasonCode(StrEnum):
     OUTBOX_ITEM_UNKNOWN = "outbox_item_unknown"
     OUTBOX_FULL = "outbox_full"
     UNKNOWN_CLIENT = "unknown_client"
+    NOTHING_TO_UNDO = "nothing_to_undo"
+    NOT_UNDOABLE = "not_undoable"
     # refused: a confirmation did not complete
     CHALLENGE_UNKNOWN = "challenge_unknown"
     CHALLENGE_EXPIRED = "challenge_expired"
@@ -89,6 +91,8 @@ DEFAULT_SAY: Mapping[ReasonCode, str] = MappingProxyType(
         ReasonCode.OUTBOX_ITEM_UNKNOWN: "I couldn't find that message.",
         ReasonCode.OUTBOX_FULL: "That speaker has too many messages waiting.",
         ReasonCode.UNKNOWN_CLIENT: "I don't know that speaker.",
+        ReasonCode.NOTHING_TO_UNDO: "There is nothing to undo.",
+        ReasonCode.NOT_UNDOABLE: "I can't undo that.",
         ReasonCode.CHALLENGE_UNKNOWN: _CONFIRM_FAILED,
         ReasonCode.CHALLENGE_EXPIRED: _CONFIRM_LATE,
         ReasonCode.CHALLENGE_MISMATCH: _CONFIRM_FAILED,

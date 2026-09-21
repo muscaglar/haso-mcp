@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import io
+import json
 import re
 import tomllib
 from pathlib import Path
@@ -16,7 +17,17 @@ from typing import Any, cast
 import pytest
 import yaml
 
-from haso_house.domain import KeyAloneScope
+from haso_house.domain import (
+    CRITICAL_LABEL,
+    ENTRY_POINTS,
+    WITNESS_LABEL,
+    AnnouncementDraft,
+    ClientKind,
+    KeyAloneScope,
+    Mount,
+    OutboxPriority,
+)
+from haso_house.household import parse_household
 from haso_house.keys import parse_clients
 from haso_house.policy import parse_policy
 from haso_house.testing import (
@@ -36,6 +47,7 @@ from haso_mcp.config import Settings, load_settings
 
 REPO = next(p for p in Path(__file__).resolve().parents if (p / "pyproject.toml").is_file())
 EXAMPLES = REPO / "examples"
+HA_EXAMPLES = EXAMPLES / "home-assistant"
 UNIT = REPO / "deploy" / "systemd" / "haso-mcp.service"
 UNIT_ENV_FILE = REPO / "deploy" / "systemd" / "haso-mcp.env"
 ADDON = REPO / "deploy" / "addon" / "config.yaml"
@@ -119,6 +131,78 @@ def test_the_commented_wall_panel_loads_as_written_once_it_is_uncommented() -> N
 
 def test_the_example_policy_is_elm_cottages_policy() -> None:
     assert parse_policy(_yaml(EXAMPLES / "policy.yaml")) == elm_policy()
+
+
+# ------------------------------------------------------------------ examples/home-assistant/
+
+
+class _HomeAssistantYaml(yaml.SafeLoader):
+    """Home Assistant's dialect of YAML: `!secret name` stands for a value kept in secrets.yaml."""
+
+
+_HomeAssistantYaml.add_constructor("!secret", lambda _, node: ("!secret", node.value))
+
+
+def _ha_yaml(name: str) -> dict[str, Any]:
+    text = (HA_EXAMPLES / name).read_text(encoding="utf-8")
+    return cast("dict[str, Any]", yaml.load(text, Loader=_HomeAssistantYaml))  # noqa: S506  safe
+
+
+def _announce_fields() -> set[str]:
+    """The body fields of the announce hook, read from the table that documents them."""
+    contracts = (REPO / "docs" / "CONTRACTS.md").read_text(encoding="utf-8")
+    hook = contracts.split("\n## 6. ", 1)[1].split("\n## ", 1)[0]
+    return set(re.findall(r"^\| `(\w+)` \|", hook, re.MULTILINE))
+
+
+def test_the_announce_command_posts_the_documented_body_with_its_key_in_a_header_from_secrets() -> (
+    None
+):
+    command = _ha_yaml("rest_command.yaml")["rest_command"]["haso_announce"]
+    port = Settings.model_fields["bind_port"].default
+
+    assert (command["method"], command["url"]) == (
+        "post",
+        f"http://127.0.0.1:{port}/hooks/announce",
+    )
+    assert command["headers"] == {"Authorization": ("!secret", "haso_announce_authorization")}
+    assert set(re.findall(r'"(\w+)":', command["payload"])) == _announce_fields()
+    assert "secret" not in command["payload"], "a template that holds the key shows it in traces"
+
+
+def test_the_washing_automation_says_what_the_hook_accepts_to_voice_clients_of_the_example() -> (
+    None
+):
+    (automation,) = _ha_yaml("automation_washing_done.yaml")["automation"]
+    (action,) = automation["actions"]
+    data = action["data"]
+    clients = parse_clients(_yaml(EXAMPLES / "clients.yaml")).entries
+    voice = {e.client.client_id for e in clients if e.client.kind is ClientKind.VOICE}
+    nodes = set(automation["variables"]["nodes"].values())
+
+    assert action["action"] == "rest_command.haso_announce", "the command of rest_command.yaml"
+    assert set(data) <= _announce_fields()
+    assert nodes and nodes <= voice
+    # The values pass the hook's own rules: a draft refuses what the hook would answer 400.
+    AnnouncementDraft(nodes.pop(), data["text"], OutboxPriority(data["priority"]), data["ttl_s"])
+    assert [c for c in automation["conditions"] if c["condition"] == "time"], "quiet hours"
+
+
+def test_the_two_guides_name_the_labels_and_the_operator_tools_the_server_really_has() -> None:
+    labels = (HA_EXAMPLES / "labels.md").read_text(encoding="utf-8")
+    guide = (HA_EXAMPLES / "operator-client.md").read_text(encoding="utf-8")
+    (server,) = json.loads(guide.split("```json", 1)[1].split("```", 1)[0])["mcpServers"].values()
+    tools = {spec.name.value for spec in ENTRY_POINTS.values() if spec.mount is Mount.OPERATOR}
+    clients = [entry.client for entry in parse_clients(_yaml(EXAMPLES / "clients.yaml")).entries]
+    widened = {c.client_id for c in clients if WITNESS_LABEL in c.witness_scope.labels}
+
+    assert {f"`{CRITICAL_LABEL}`", f"`{WITNESS_LABEL}`"} <= set(re.findall(r"`\w+`", labels))
+    assert "Settings -> Areas, labels & zones -> Labels" in labels
+    # The witness label also WIDENS the witness reach of whoever lists it: the guide says whose.
+    assert widened and all(f"`{client}`" in labels for client in widened)
+    assert server["url"].endswith("/operator/mcp")
+    assert server["headers"] == {"Authorization": "Bearer REPLACE_WITH_THE_OPERATOR_KEY"}
+    assert tools <= {name.strip("`") for name in re.findall(r"`\w+`", guide)}
 
 
 # ------------------------------------------------------------------ deploy/
@@ -251,10 +335,33 @@ async def test_lint_passes_the_example_files_over_elm_cottage(tmp_path: Path) ->
     await clock.advance(1.0)
 
     assert await asyncio.wait_for(linting, 5.0) == cli.EXIT_OK, err.getvalue()
-    assert all(line.startswith("warning: ") for line in out.getvalue().splitlines())
+    *warnings, summary = out.getvalue().splitlines()
+    assert all(line.startswith("warning: ") for line in warnings)
+    assert summary.startswith("no problems found: ")
+
+
+def test_make_check_runs_exactly_what_ci_runs() -> None:
+    workflow = _yaml(REPO / ".github" / "workflows" / "ci.yml")
+    steps = [step.get("run", "") for step in workflow["jobs"]["checks"]["steps"]]
+    makefile = (REPO / "Makefile").read_text(encoding="utf-8")
+    recipe = [line.strip() for line in makefile.splitlines() if line.startswith("\t")]
+
+    assert recipe == [step for step in steps if step and not step.startswith("uv sync")]
+    assert len(recipe) == 5  # ruff check, ruff format --check, pyright, lint-imports, pytest --cov
 
 
 def test_the_maintainers_guide_stays_short_enough_to_read_in_one_sitting() -> None:
     lines = (REPO / "docs" / "MAINTAINING.md").read_text(encoding="utf-8").splitlines()
 
     assert len(lines) <= 300
+
+
+def test_the_example_household_file_is_valid_and_is_the_one_the_contract_prints() -> None:
+    example = yaml.safe_load((REPO / "examples" / "household.yaml").read_text(encoding="utf-8"))
+    contracts = (REPO / "docs" / "CONTRACTS.md").read_text(encoding="utf-8")
+    printed = contracts.split("# Elm Cottage: examples/household.yaml\n", 1)[1].split("```", 1)[0]
+
+    config = parse_household(example)
+
+    assert config.calendar is not None and config.notes is not None and config.mail is not None
+    assert yaml.safe_load(printed) == example

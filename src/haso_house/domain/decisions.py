@@ -50,17 +50,25 @@ _KEY_ALONE_REACH = KEY_ALONE_SERVICES | {HouseService.SCRIPT_TURN_ON}
 _EVIDENCE_MAX_AGE = timedelta(seconds=MAX_CHALLENGE_TTL_S)
 _CLOCK_TOLERANCE = timedelta(seconds=EVIDENCE_CLOCK_TOLERANCE_S)
 
+REPLAY_WINDOW_S = 60.0
+"""How long the executor answers a repeated (client, idempotency key, digest) from its first run.
+
+The undo memory counts on the same number: an `undo` can be asked again only while it replays.
+"""
+
 
 @dataclass(frozen=True, slots=True)
 class ActuationRef:
     """What ties an approval to the call that asked for it; policy never reads it.
 
-    A reused `idempotency_key` with another `args_digest` is refused.
+    A reused `idempotency_key` with another `args_digest` is refused. `undo_of` names the decision
+    an `undo` call reverses, for the audit trail; every other call leaves it None.
     """
 
     request_id: RequestId
     idempotency_key: IdempotencyKey
     args_digest: ArgsDigest
+    undo_of: DecisionId | None = None
 
 
 class ApprovalSeal:
@@ -227,6 +235,7 @@ class ProposedAction:
     Attributes:
         claims: The client's turn claims; they can only raise the tier.
         session_tainted: The SERVER's own view of the session, from the taint mirror.
+        dry_run: Nothing will run whatever is decided. Reported, and read by NO rule.
     """
 
     decision_id: DecisionId
@@ -235,6 +244,7 @@ class ProposedAction:
     claims: TurnClaims
     session_tainted: bool
     work: ProposedWork
+    dry_run: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -261,7 +271,8 @@ class Approved:
 class NeedsConfirmation:
     """Allowed, but only once confirmed; the caller mints a challenge bound to these values.
 
-    `entity_ids` are sorted; `prompt` is the server-authored sentence the client speaks.
+    `entity_ids` are sorted; `prompt` is the server-authored sentence the client speaks;
+    `services` names what would be called, for a dry run's answer.
     """
 
     decision_id: DecisionId
@@ -270,6 +281,7 @@ class NeedsConfirmation:
     entity_ids: tuple[EntityId, ...]
     policy_hash: PolicyHash
     prompt: str
+    services: tuple[HouseService, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

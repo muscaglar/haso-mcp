@@ -1,7 +1,8 @@
 """The durable audit trail: append-only JSON lines in a file that rotates at a size budget.
 
 `JsonlAuditLog` is the async face, `_WorkerThread` takes blocking work off the event loop, and
-`_AuditFiles` is that work. POSIX only: the files are guarded by `flock`.
+`_AuditFiles` is that work. `read_audit_since` is the offline read of a command that serves nothing.
+POSIX only: the files are guarded by `flock`.
 """
 
 from __future__ import annotations
@@ -12,9 +13,10 @@ import json
 import os
 import re
 import stat
-from collections.abc import Callable, Generator, Mapping
+from collections.abc import Callable, Generator, Iterator, Mapping
 from contextlib import ExitStack, contextmanager, suppress
 from dataclasses import fields
+from datetime import datetime
 from functools import partial
 from itertools import chain, islice
 from pathlib import Path
@@ -23,6 +25,11 @@ from typing import BinaryIO, cast
 from haso_house.domain import AuditKind, AuditRecord, ClientKind, EntryPoint, JsonValue
 from haso_house.ports import AuditReadError, AuditWriteError, Clock, LogEvent, MetricName, Telemetry
 
+AUDIT_FILE = "audit.jsonl"
+"""The log's name in the server's data directory: written by `serve`, read by `insights`."""
+
+_MAX_BYTES = 50 * 1024 * 1024
+_KEEP_FILES = 5
 _BLOCK_BYTES = 64 * 1024
 _LONGEST_LINE = 1024 * 1024
 """No record comes near this. A longer stretch without a line break is damage, and is skipped."""
@@ -56,8 +63,8 @@ class JsonlAuditLog:
         telemetry: Telemetry,
         *,
         clock: Clock,
-        max_bytes: int = 50 * 1024 * 1024,
-        keep_files: int = 5,
+        max_bytes: int = _MAX_BYTES,
+        keep_files: int = _KEEP_FILES,
     ) -> None:
         self._files = _AuditFiles(path, max_bytes=max_bytes, keep_files=keep_files)
         self._name = path.name
@@ -108,6 +115,23 @@ class JsonlAuditLog:
         return self._clock.monotonic() - started
 
 
+def read_audit_since(path: Path, since: datetime) -> tuple[AuditRecord, ...]:
+    """Return the records written from `since` on, oldest first, rotated files included.
+
+    It BLOCKS on the disk: for an offline command, never for the server. Records are not in time
+    order (a clock set after a boot, a coalesced refusal written late), so a file is read whole;
+    reading goes back from the newest file and ends at the first that holds only older records.
+
+    Raises:
+        AuditReadError: A file exists but could not be read.
+    """
+    try:
+        return _AuditFiles(path).since(since)
+    except OSError as error:
+        reason = type(error).__name__
+        raise AuditReadError(f"{path.name} could not be read: {reason}") from error
+
+
 class _WorkerThread:
     """Runs blocking work in a worker thread, ONE piece at a time; the rest wait on the loop.
 
@@ -141,7 +165,9 @@ class _AuditFiles:
     beside the log, across threads and processes.
     """
 
-    def __init__(self, path: Path, *, max_bytes: int, keep_files: int) -> None:
+    def __init__(
+        self, path: Path, *, max_bytes: int = _MAX_BYTES, keep_files: int = _KEEP_FILES
+    ) -> None:
         if max_bytes < 1:
             raise ValueError("max_bytes must be at least 1")
         if keep_files < 0:
@@ -170,10 +196,23 @@ class _AuditFiles:
     def newest(self, limit: int) -> tuple[AuditRecord, ...]:
         """Return the newest `limit` readable records, oldest of them first."""
         with ExitStack() as opened:
-            files = self._opened_newest_first(opened)
-            lines = chain.from_iterable(_lines_from_the_end(file) for file in files)
-            records = (record for line in lines if (record := _decode(line)) is not None)
-            return tuple(reversed(list(islice(records, limit))))
+            return tuple(reversed(list(islice(self._newest_first(opened), limit))))
+
+    def since(self, at: datetime) -> tuple[AuditRecord, ...]:
+        """Return the readable records from `at` on, oldest first."""
+        kept: list[AuditRecord] = []
+        with ExitStack() as opened:
+            for file in self._opened_newest_first(opened):
+                records = list(_records_from_the_end(file))
+                recent = [record for record in records if record.at >= at]
+                if records and not recent:
+                    break  # a whole file of older records: the files before it are older still
+                kept.extend(recent)
+        return tuple(reversed(kept))
+
+    def _newest_first(self, opened: ExitStack) -> Iterator[AuditRecord]:
+        files = self._opened_newest_first(opened)
+        return chain.from_iterable(_records_from_the_end(file) for file in files)
 
     def _opened_newest_first(self, opened: ExitStack) -> list[BinaryIO]:
         """Open every file that exists: the only part of a read that needs the lock.
@@ -255,6 +294,12 @@ def _ends_mid_line(file: BinaryIO) -> bool:
         return False
     file.seek(-1, os.SEEK_END)
     return file.read(1) != b"\n"
+
+
+def _records_from_the_end(file: BinaryIO) -> Iterator[AuditRecord]:
+    """The readable records of an open file, last one first."""
+    lines = _lines_from_the_end(file)
+    return (record for line in lines if (record := _decode(line)) is not None)
 
 
 def _lines_from_the_end(file: BinaryIO) -> Generator[bytes]:

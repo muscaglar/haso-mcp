@@ -145,15 +145,21 @@ def test_label_values_are_exported_as_the_catalogue_says() -> None:
         1.0,
         {"service": HouseService.LIGHT_TURN_ON, "status": CallStatus.EXECUTED},
     )
-    metrics.count(
-        MetricName.POLICY_DECISIONS, 1.0, {"tool": EntryPoint.ACT, "tier": None, "outcome": None}
-    )
+    undecided = {"tool": EntryPoint.ACT, "tier": None, "outcome": None, "dry_run": False}
+    metrics.count(MetricName.POLICY_DECISIONS, 1.0, undecided)
     metrics.count(MetricName.NODE_HELLOS, 1.0, {"client_id": "kitchen-node", "compatible": False})
 
     assert value_of(
-        metrics, "haso_executor_calls_total", service="light_turn_on", status="executed"
+        metrics, "haso_executor_calls_total", service="light.turn_on", status="executed"
     )
-    assert value_of(metrics, "haso_policy_decisions_total", tool="act", tier="none", outcome="none")
+    assert value_of(
+        metrics,
+        "haso_policy_decisions_total",
+        tool="act",
+        tier="none",
+        outcome="none",
+        dry_run="false",
+    )
     assert value_of(metrics, "haso_node_hellos_total", client_id="kitchen-node", compatible="false")
 
 

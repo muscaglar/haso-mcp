@@ -8,7 +8,8 @@ from pathlib import Path
 import pytest
 
 from haso_house.domain import ClientsDocument, KeyStatus
-from haso_house.keys import FAILURE_REPEAT_S, SOURCE_TIMEOUT_S, KeyRegistry, YamlKeySource
+from haso_house.keys import KeyRegistry, YamlKeySource
+from haso_house.keys.registry import FAILURE_REPEAT_S, SOURCE_TIMEOUT_S
 from haso_house.ports import KeySourceError, LogEvent, LogLevel
 from haso_house.testing import (
     KITCHEN_NODE_KEY,

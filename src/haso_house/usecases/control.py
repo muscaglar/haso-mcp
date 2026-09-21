@@ -1,4 +1,4 @@
-"""The three actuating tools: `act`, `run_routine` and the harness-only `handle_utterance`.
+"""The four actuating tools: `act`, `run_routine`, `undo` and the harness-only `handle_utterance`.
 
 Each only says how its request becomes proposed work on a snapshot. Whether it may run is decided
 on the path in `haso_house.usecases.actuation`.
@@ -23,9 +23,12 @@ from haso_house.domain import (
     Routine,
     RoutineRequest,
     RoutineRun,
+    TargetSelector,
     ToolEnvelope,
     ToolOutcome,
+    UndoRequest,
     UtteranceRequest,
+    args_digest,
 )
 from haso_house.ports import TargetLookup, UtterancePlanner
 from haso_house.usecases.actuation import (
@@ -34,6 +37,7 @@ from haso_house.usecases.actuation import (
     Proposed,
     nothing_there,
 )
+from haso_house.usecases.undo import UNDONE
 
 
 class ControlService:
@@ -44,6 +48,7 @@ class ControlService:
     ) -> None:
         """Only `say` is read from `routines`; whether one exists or may run is for policy."""
         self._pipeline = ActuationPipeline(deps)
+        self._undo = deps.undo
         self._lookup = lookup
         self._sentences = {routine.routine_id: routine.say for routine in routines}
 
@@ -69,7 +74,9 @@ class ControlService:
             )
             return Proposed(work)
 
-        return await self._pipeline.decide_and_act(ctx, ref, propose, confirmation)
+        return await self._pipeline.decide_and_act(
+            ctx, ref, propose, confirmation, dry_run=request.dry_run
+        )
 
     async def run_routine(
         self, ctx: CallContext, request: RoutineRequest, confirmation: ConfirmationRound
@@ -82,6 +89,34 @@ class ControlService:
             del snapshot  # the policy engine resolves the routine's script on the snapshot itself
             sentence = self._sentences.get(request.routine)
             return Proposed(RoutineRun(request.routine), {"routine": request.routine}, sentence)
+
+        return await self._pipeline.decide_and_act(
+            ctx, ref, propose, confirmation, dry_run=request.dry_run
+        )
+
+    async def undo(
+        self, ctx: CallContext, request: UndoRequest, confirmation: ConfirmationRound
+    ) -> ToolOutcome:
+        """Put back what the caller's last executed action changed, as an ordinary action."""
+        ctx = replace(ctx, tool=EntryPoint.UNDO)
+        last = self._undo.last(ctx.client.client_id, request.idempotency_key)
+        undo_of = None if last is None else last.decision_id
+        # Bound to the action it reverses: a retry after another action ran fits no challenge.
+        digest = args_digest({"undo_of": undo_of})
+        ref = ActuationRef(ctx.request_id, request.idempotency_key, digest, undo_of)
+
+        async def propose(snapshot: HouseSnapshot) -> Proposed | ToolEnvelope:
+            if last is None:
+                return ToolEnvelope.because(ReasonCode.NOTHING_TO_UNDO)
+            if last.restore is None:
+                return ToolEnvelope.because(ReasonCode.NOT_UNDOABLE)
+            targets = TargetSelector(entity_ids=last.entity_ids)
+            resolution = self._lookup.resolve(targets, ctx.client, snapshot)
+            if resolution.status is not ResolutionStatus.MATCHED:
+                return ToolEnvelope.because(ReasonCode.NOT_UNDOABLE)  # a target is gone
+            # No `named_ids`: the caller named nothing, so a refusal names nothing back.
+            work = EntityAction(last.restore.kind, resolution.entities, last.restore.value)
+            return Proposed(work, say=UNDONE)
 
         return await self._pipeline.decide_and_act(ctx, ref, propose, confirmation)
 
@@ -112,5 +147,5 @@ class FastPathService:
             return Proposed(work, {"intent": plan.intent})
 
         return await self._pipeline.decide_and_act(
-            ctx, ref, propose, confirmation, text=request.text
+            ctx, ref, propose, confirmation, text=request.text, dry_run=request.dry_run
         )

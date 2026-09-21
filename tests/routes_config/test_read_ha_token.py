@@ -52,9 +52,10 @@ def _supervisor(**extra: object) -> Settings:
     )
 
 
-def _credential(folder: Path, content: bytes) -> Path:
+def _credential(folder: Path, content: bytes, mode: int = 0o600) -> Path:
     path = folder / "ha_token"
     path.write_bytes(content)
+    path.chmod(mode)
     return path
 
 
@@ -119,6 +120,15 @@ def test_a_file_that_does_not_hold_exactly_one_token_is_refused_without_quoting_
     assert str(error) == f"credential file {path}: must hold exactly one token, and nothing else"
     assert TOKEN not in str(error)
     assert error.__cause__ is None
+
+
+def test_a_token_file_every_user_of_the_machine_can_open_is_refused(tmp_path: Path) -> None:
+    error = _refused(_standalone(_credential(tmp_path, TOKEN.encode(), 0o644)), {})
+
+    assert error.source is ConfigSource.CREDENTIAL_FILE
+    assert "chmod 600" in str(error) and TOKEN not in str(error)
+    # Group access stays: systemd grants a credential through an ACL, which reads as 0440.
+    assert read_ha_token(_standalone(_credential(tmp_path, TOKEN.encode(), 0o440)), {}) == TOKEN
 
 
 def test_a_file_too_large_to_be_a_token_is_refused_unread(tmp_path: Path) -> None:

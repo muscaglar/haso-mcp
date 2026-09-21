@@ -1,4 +1,4 @@
-"""The ASGI composition: the gate around everything, the two MCP mounts, the plain routes.
+"""The ASGI composition: the gate around everything, the MCP mounts, the plain routes.
 
 Also what keeps the app alive: `BackgroundServices` and `serve` (uvicorn, one worker, loopback).
 """
@@ -8,7 +8,8 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import ipaddress
-from collections.abc import AsyncGenerator, Callable, Coroutine, Mapping, Sequence
+import logging
+from collections.abc import AsyncGenerator, Callable, Coroutine, Generator, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager
 from types import FrameType
 from typing import Any
@@ -24,16 +25,21 @@ from starlette.routing import Route
 from starlette.types import ASGIApp
 
 from haso_house.domain import HasoError, Mount
+from haso_house.ports import crash_site
 from haso_mcp.auth import MOUNT_SCOPE, StaticKeyVerifier
 
 MCP_PATH = "/mcp"
-"""The MCP endpoint inside each mount: `/voice/mcp` and `/operator/mcp`."""
+"""The MCP endpoint inside each mount: `/voice/mcp`, `/operator/mcp`, `/household/mcp`."""
 
 GRACEFUL_SHUTDOWN_S = 5
 """Seconds uvicorn lets open requests finish once an exit began."""
 
 _ISSUER = AnyHttpUrl("https://haso.invalid")
 """The SDK insists on an issuer. Keys are static, so there is none, and this one cannot resolve."""
+
+_SDK_HEADER_LOGGER = "mcp.server.transport_security"
+"""The SDK quotes a refused `Host` or `Origin` header in a warning. The gate and the auth journal
+already report both refusals in fixed words, so this logger keeps errors only."""
 
 
 def build_asgi_app(
@@ -45,16 +51,21 @@ def build_asgi_app(
     gate: Callable[[ASGIApp], ASGIApp],
     allowed_hosts: Sequence[str],
     lifespan: Callable[[], AbstractAsyncContextManager[None]],
+    household: Server[Any] | None = None,
 ) -> ASGIApp:
     """Compose the server's one ASGI app. Build it once: a session manager runs only once.
 
-    `lifespan` is entered first and left last, around both session managers; `allowed_hosts`
-    takes `name:*` for any port, and a request that carries an `Origin` is refused.
+    `lifespan` is entered first and left last, around every session manager; `allowed_hosts`
+    takes `name:*` for any port, and a request that carries an `Origin` is refused. The household
+    mount exists only when `household` is given.
     """
+    logging.getLogger(_SDK_HEADER_LOGGER).setLevel(logging.ERROR)
     security = TransportSecuritySettings(
         enable_dns_rebinding_protection=True, allowed_hosts=list(allowed_hosts), allowed_origins=[]
     )
     servers = {Mount.VOICE: voice, Mount.OPERATOR: operator}
+    if household is not None:
+        servers[Mount.HOUSEHOLD] = household
     mounted = [
         PathMount(f"/{mount.value}", app=_mcp_app(server, mount, verifiers[mount], security))
         for mount, server in servers.items()
@@ -62,7 +73,10 @@ def build_asgi_app(
 
     @contextlib.asynccontextmanager
     async def whole_lifespan(_app: Starlette) -> AsyncGenerator[None]:
-        async with lifespan(), voice.session_manager.run(), operator.session_manager.run():
+        async with contextlib.AsyncExitStack() as stack:
+            await stack.enter_async_context(lifespan())
+            for server in servers.values():
+                await stack.enter_async_context(server.session_manager.run())
             yield
 
     return gate(Starlette(routes=[*routes, *mounted], lifespan=whole_lifespan))
@@ -94,10 +108,11 @@ class BackgroundServices:
     """The tasks an app's lifespan owns: started in order, watched, stopped newest first.
 
     A service runs until cancelled; one that ends any other way sets `crashed` and the first such
-    end is kept in `failure` and told to `on_crash(task name, error class)`. Nothing is restarted.
+    end is kept in `failure` and told to `on_crash(task name, error class, where it rose)`.
+    Nothing is restarted.
     """
 
-    def __init__(self, on_crash: Callable[[str, str], None] | None = None) -> None:
+    def __init__(self, on_crash: Callable[[str, str, str | None], None] | None = None) -> None:
         self._on_crash = on_crash
         self.crashed = asyncio.Event()
         self.failure: BackgroundServiceError | None = None
@@ -127,7 +142,8 @@ class BackgroundServices:
         failure = BackgroundServiceError(f"{task.get_name()} ended on its own ({how})")
         failure.__cause__ = cause
         if self._on_crash is not None:
-            self._on_crash(task.get_name(), type(cause).__name__ if cause else "Returned")
+            where = crash_site(cause) if cause else None
+            self._on_crash(task.get_name(), type(cause).__name__ if cause else "Returned", where)
         self.failure = self.failure or failure
         self.crashed.set()
 
@@ -212,3 +228,15 @@ class _Uvicorn(uvicorn.Server):
         """Runs as a signal handler: all it may do with the loop is ask it."""
         self._loop.call_soon_threadsafe(self._on_exit)
         super().handle_exit(sig, frame)
+
+    @contextlib.contextmanager
+    def capture_signals(self) -> Generator[None]:
+        """Capture the exit signals as uvicorn does, and keep it from raising them again."""
+        # uvicorn raises every captured signal again once its shutdown is over. Under asyncio.run
+        # that kills the process on SIGTERM (no finally, no atexit, so no last span flush) and
+        # turns a clean Ctrl-C into a KeyboardInterrupt. Nothing is left for it to raise.
+        with super().capture_signals():
+            try:
+                yield
+            finally:
+                self._captured_signals.clear()

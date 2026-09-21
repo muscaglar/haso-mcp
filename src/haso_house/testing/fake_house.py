@@ -9,6 +9,7 @@ from datetime import datetime
 from haso_house.domain import (
     Area,
     AreaId,
+    CalendarEvent,
     Entity,
     EntityId,
     EntityState,
@@ -177,7 +178,8 @@ type HouseSubscriber = Callable[[StateChanged | RegistryChanged], None]
 class FakeHouse:
     """The house behind a `FakeHaLink`. Holds no policy: it does whatever it is told.
 
-    `service_calls` lists every call it carried out, in order; `recorder` holds its history.
+    `service_calls` lists every call it carried out, in order; `recorder` holds its history;
+    `calendars` holds the events a test gave each calendar (the asked window is not applied).
     """
 
     def __init__(self, clock: Clock) -> None:
@@ -190,6 +192,7 @@ class FakeHouse:
         self._subscribers: list[HouseSubscriber] = []
         self.recorder = FakeRecorder()
         self.service_calls: list[ServiceCall] = []
+        self.calendars: dict[EntityId, list[CalendarEvent]] = {}
 
     def add_area(self, area: Area) -> None:
         """Add a room. Silent: furnish the house before anyone subscribes."""

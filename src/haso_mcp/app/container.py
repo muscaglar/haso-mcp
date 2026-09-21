@@ -21,7 +21,7 @@ import yaml
 from starlette.types import ASGIApp
 
 from haso_house import ha, usecases
-from haso_house.audit import JsonlAuditLog
+from haso_house.audit import AUDIT_FILE, JsonlAuditLog
 from haso_house.challenges import ChallengeBook
 from haso_house.clock import RandomIdSource, SystemClock
 from haso_house.domain import (
@@ -38,6 +38,7 @@ from haso_house.domain import (
 from haso_house.executor import Executor
 from haso_house.fast_path import FastPathPlanner
 from haso_house.house_model import HouseModel
+from haso_house.household import Mailbox
 from haso_house.keys import KeyRegistry, YamlKeySource
 from haso_house.outbox import JsonlOutboxStore, Outbox
 from haso_house.policy import PolicyDocumentError, PolicyDocumentParser, PolicyEngine
@@ -72,10 +73,11 @@ from haso_house.telemetry import (
 )
 from haso_house.witness import EntityEdgeWitness, WitnessWatcher
 from haso_mcp import __version__
+from haso_mcp.app.household import Household, HouseholdDeps, wire_household
 from haso_mcp.asgi import BackgroundServices, build_asgi_app, refuse_public_listener, serve
 from haso_mcp.auth import StaticKeyVerifier
 from haso_mcp.auth_journal import AuthJournal
-from haso_mcp.config import ConfigError, Settings, read_ha_token
+from haso_mcp.config import ConfigError, Settings, load_yaml, read_ha_token
 from haso_mcp.gate import GateSettings, PreAuthGate
 from haso_mcp.operator_server import OperatorServices, build_operator_server
 from haso_mcp.routes import build_routes
@@ -108,6 +110,7 @@ class Overrides:
     key_source: KeySource | None = None
     policy: PolicyDocument | None = None
     serve: Serve | None = None
+    mailbox: Mailbox | None = None
 
 
 _NO_OVERRIDES = Overrides()
@@ -149,11 +152,12 @@ class Container:
         )
         self._hangup = asyncio.Event()
         self._background = BackgroundServices(
-            lambda task, error_type: telemetry.event(
-                LogEvent.SERVER_SERVICE_CRASHED, task=task, error_type=error_type
+            lambda task, error_type, where: telemetry.event(
+                LogEvent.SERVER_SERVICE_CRASHED, task=task, error_type=error_type, where=where
             )
         )
         self._start_failure: Exception | None = None
+        self._mailbox = overrides.mailbox
 
         link, services = overrides.ha_link, list[_Service]()
         if link is None:
@@ -164,7 +168,7 @@ class Container:
     def _wire(
         self, link: HaLink, services: list[_Service], metrics_page: Callable[[], bytes]
     ) -> ASGIApp:
-        """Wire the core, the use cases and the two mounts."""
+        """Wire the core, the use cases and the mounts."""
         clock, ids, telemetry = self._clock, self._ids, self._telemetry
         audit, registry, outbox = self._audit, self._registry, self._outbox
         settings, policy = self._settings, self._policy
@@ -201,7 +205,7 @@ class Container:
         planner = FastPathPlanner(voice_ha, telemetry)
         deps = usecases.ActuationDeps(
             guard, taint, registry, model, engine, executor, book, limiter, audit, clock, ids,
-            telemetry,
+            telemetry, usecases.UndoMemory(clock, telemetry),
         )  # fmt: skip
         announcements = usecases.AnnouncementService(
             guard, registry, engine, outbox, self._cue, taint, audit, clock, telemetry
@@ -231,6 +235,14 @@ class Container:
             registry,
         )
 
+        # The household mount, ONLY when the owner configured one. This is its one place.
+        self.household: Household | None = None
+        if settings.household_file is not None:
+            shared = HouseholdDeps(link, model, guard, taint, registry, clock, ids, telemetry)
+            self.household = wire_household(settings.household_file, shared, self._mailbox)
+            self._to_run.extend(self.household.services)
+        self._mounts = [m for m in Mount if m is not Mount.HOUSEHOLD or self.household]
+
         # The adapter. The gate asks the same registry as the verifiers behind it.
         gate_settings = GateSettings(settings.allowed_hosts, settings.max_body_bytes)
         routes = build_routes(
@@ -240,8 +252,11 @@ class Container:
         return build_asgi_app(
             voice=build_voice_server(voice, clock, ids, telemetry, cue=self._cue),
             operator=build_operator_server(operator, clock, ids, telemetry),
+            household=self.household.server if self.household else None,
             verifiers={
-                mount: StaticKeyVerifier(registry, mount) for mount in (Mount.VOICE, Mount.OPERATOR)
+                mount: StaticKeyVerifier(registry, mount)
+                for mount in self._mounts
+                if mount is not Mount.HOOKS
             },
             routes=routes,
             gate=lambda app: PreAuthGate(
@@ -304,7 +319,7 @@ class Container:
             mode=self._settings.mode,
             version=__version__,
             contract=CONTRACT_VERSION,
-            mounts=[mount.value for mount in Mount],
+            mounts=[mount.value for mount in self._mounts],
         )
         try:
             yield
@@ -389,11 +404,7 @@ def _telemetry_of(
     """The telemetry, logging configured first, and what renders the `/metrics` page."""
     if overrides.telemetry is not None:
         return overrides.telemetry, bytes  # a double keeps no Prometheus registry: an empty page
-    logger = configure_logging(
-        log_format=settings.log_format,
-        level=settings.log_level,
-        log_content=settings.log_content,
-    )
+    logger = configure_logging(log_format=settings.log_format, level=settings.log_level)
     metrics = PrometheusMetrics()
     try:
         tracer = build_tracer(
@@ -422,7 +433,7 @@ def _data_file(settings: Settings, name: str) -> Path:
 
 def _audit_log(settings: Settings, clock: Clock, telemetry: Telemetry) -> JsonlAuditLog:
     return JsonlAuditLog(
-        _data_file(settings, "audit.jsonl"),
+        _data_file(settings, AUDIT_FILE),
         telemetry,
         clock=clock,
         max_bytes=settings.audit_max_mb * 1024 * 1024,
@@ -430,21 +441,10 @@ def _audit_log(settings: Settings, clock: Clock, telemetry: Telemetry) -> JsonlA
     )
 
 
-class _NoRepeatsLoader(yaml.SafeLoader):
-    """The safe YAML loader, but a key written twice is an error: PyYAML lets the last one win."""
-
-    def construct_mapping(self, node: yaml.MappingNode, deep: bool = False) -> dict[Any, Any]:
-        mapping = super().construct_mapping(node, deep=deep)
-        if len(mapping) != len(node.value):
-            raise yaml.MarkedYAMLError(problem="a repeated key", problem_mark=node.start_mark)
-        return mapping
-
-
 def _load_policy(path: Path, telemetry: Telemetry) -> PolicyDocument:
     """Read and parse policy.yaml. A failure names the file and the place, never a value."""
     try:
-        raw = yaml.load(path.read_bytes(), Loader=_NoRepeatsLoader)  # noqa: S506  a SafeLoader
-        return PolicyDocumentParser(telemetry).parse(raw)
+        return PolicyDocumentParser(telemetry).parse(load_yaml(path.read_bytes()))
     except PolicyDocumentError as error:
         failure = _config_error(ConfigSource.POLICY_FILE, f"policy file {path}: {error}", error)
     except (OSError, ValueError, RecursionError, yaml.YAMLError) as error:

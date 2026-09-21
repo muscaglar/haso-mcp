@@ -10,6 +10,7 @@ from typing import Protocol
 
 from haso_house.domain import (
     ActRequest,
+    AgendaRange,
     AnnouncementDraft,
     CallContext,
     ConfirmationRound,
@@ -21,6 +22,7 @@ from haso_house.domain import (
     HistoryRequest,
     ListingRequest,
     NodeManifest,
+    NotesSearchRequest,
     OutboxAck,
     OutboxItem,
     ReadQuery,
@@ -29,6 +31,7 @@ from haso_house.domain import (
     TailRequest,
     ToolEnvelope,
     ToolOutcome,
+    UndoRequest,
     UtteranceRequest,
 )
 
@@ -61,6 +64,16 @@ class ControlUseCase(Protocol):
         self, ctx: CallContext, request: RoutineRequest, confirmation: ConfirmationRound
     ) -> ToolOutcome:
         """Run one routine declared in policy.yaml. WITNESS tier unless it is marked key-alone."""
+        ...
+
+    async def undo(
+        self, ctx: CallContext, request: UndoRequest, confirmation: ConfirmationRound
+    ) -> ToolOutcome:
+        """Reverse the caller's last executed action, through the same path as any other action.
+
+        Only within five minutes, only while nothing else ran for that client, and one level
+        only; `nothing_to_undo` or `not_undoable` otherwise.
+        """
         ...
 
 
@@ -167,4 +180,28 @@ class ExplainUseCase(Protocol):
 
     async def explain(self, ctx: CallContext, request: ExplainRequest) -> ToolEnvelope:
         """Say what WOULD happen if the named client asked for this. Nothing is executed."""
+        ...
+
+
+class AgendaUseCase(Protocol):
+    """`agenda` of the household mount (`haso_house.household`). Scope `household:read`."""
+
+    async def agenda(self, ctx: CallContext, span: AgendaRange) -> ToolEnvelope:
+        """Return the events of the owner's listed calendars; a successful read taints."""
+        ...
+
+
+class NotesUseCase(Protocol):
+    """The notes tools of the household mount. Every note is untrusted text on every read."""
+
+    async def notes_search(self, ctx: CallContext, request: NotesSearchRequest) -> ToolEnvelope:
+        """Return the notes that hold the query as a plain substring; taints the session."""
+        ...
+
+    async def notes_read(self, ctx: CallContext, note_id: str) -> ToolEnvelope:
+        """Return one note by the id a search issued; any other id is `no_match`."""
+        ...
+
+    async def notes_append(self, ctx: CallContext, text: str) -> ToolEnvelope:
+        """Append one line to the voice inbox. Scope `household:write`; refused when tainted."""
         ...

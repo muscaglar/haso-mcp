@@ -24,7 +24,7 @@ from haso_house.domain import (
     ReasonCode,
     ToolEnvelope,
 )
-from haso_house.ports import LogEvent, SpanName
+from haso_house.ports import SpanName
 from haso_house.testing import AUTOMATIONS_KEY
 from haso_mcp.routes import BODY_READ_TIMEOUT_S, MAX_TARGET_LENGTH, parse_announcement
 from tests.routes_config.harness import HOOK, WASHING_DONE, HookHarness, behind_a_body_cap
@@ -307,7 +307,7 @@ async def test_a_body_the_gate_cut_short_is_the_gates_413_and_nothing_the_hook_a
 
     assert response.status_code == 413
     assert _not_accounted_for(harness)
-    assert harness.telemetry.events_named(LogEvent.HOOK_ANNOUNCE) == []
+    assert harness.telemetry.events == []
 
 
 async def test_a_body_under_the_gates_cap_is_served_as_usual(harness: HookHarness) -> None:

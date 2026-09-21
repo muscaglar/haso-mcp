@@ -46,11 +46,11 @@ def test_the_settings_file_alone_configures_the_server(tmp_path: Path) -> None:
 
 
 def test_the_environment_alone_configures_the_server() -> None:
-    settings = load_settings(None, {**ELM_ENVIRONMENT, "HASO_MCP_LOG_CONTENT": "true"})
+    settings = load_settings(None, {**ELM_ENVIRONMENT, "HASO_MCP_LOG_LEVEL": "debug"})
 
     assert settings.ha_url == ELM["ha_url"]
     assert settings.data_dir == Path("/var/lib/haso-mcp")
-    assert settings.log_content is True
+    assert settings.log_level is LogLevel.DEBUG
 
 
 def test_the_environment_overrides_the_file(tmp_path: Path) -> None:
@@ -224,7 +224,7 @@ def test_broken_yaml_names_the_line_and_quotes_nothing(tmp_path: Path) -> None:
 
     assert error.source is ConfigSource.SETTINGS_FILE
     assert error.error_type.endswith("Error")
-    assert "is not valid YAML at line" in str(error)
+    assert "is not valid YAML, or a key is written twice at line" in str(error)
     assert MARKER not in str(error)
     assert error.__cause__ is None
     assert error.__context__ is None
@@ -250,9 +250,22 @@ def test_yaml_that_parses_but_cannot_be_built_is_a_config_error_too(
 
     assert error.source is ConfigSource.SETTINGS_FILE
     assert error.error_type == error_type
-    assert str(error) == f"settings file {path}: is not valid YAML ({error_type})"
+    told = f"settings file {path}: is not valid YAML, or a key is written twice ({error_type})"
+    assert str(error) == told
     assert error.__cause__ is None
     assert error.__context__ is None
+
+
+def test_a_setting_written_twice_is_refused_instead_of_the_last_one_winning(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "settings.yaml"
+    path.write_text("mode: standalone\nbind_port: 8765\nbind_port: 9999\n", encoding="utf-8")
+
+    error = _refused(path, ELM_ENVIRONMENT)
+
+    assert error.source is ConfigSource.SETTINGS_FILE
+    assert "a key is written twice at line 1" in str(error)
 
 
 def test_a_file_that_is_not_text_is_not_valid_yaml(tmp_path: Path) -> None:

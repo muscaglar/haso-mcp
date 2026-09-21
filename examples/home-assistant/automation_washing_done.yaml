@@ -1,0 +1,34 @@
+# "The washing is done", spoken in the room where somebody is. Paste under `automation:` in
+# configuration.yaml, or into automations.yaml without the first line. It needs the
+# rest_command of rest_command.yaml, and nothing else of haso-mcp: no key appears here.
+#
+# `nodes` maps an occupancy sensor of YOUR house to the id of the voice client in that room
+# (clients.yaml). The first occupied room wins; with nobody home, nothing is queued. The entity
+# ids below are made up for Elm Cottage; replace them with yours.
+automation:
+  - id: haso_announce_washing_done
+    alias: "Announce: the washing is done"
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id: sensor.washing_machine_status
+        to: "finished"
+    variables:
+      nodes:
+        binary_sensor.kitchen_occupancy: kitchen-node
+        binary_sensor.lounge_occupancy: lounge-node
+      occupied: "{{ nodes.keys() | select('is_state', 'on') | list }}"
+    conditions:
+      - condition: template
+        value_template: "{{ occupied | count > 0 }}"
+      # Quiet hours: nothing is said at night. The washing will still be done in the morning.
+      - condition: time
+        after: "08:00:00"
+        before: "21:30:00"
+    actions:
+      - action: rest_command.haso_announce
+        data:
+          target: "{{ nodes[occupied | first] }}"
+          text: "The washing is done."
+          priority: normal
+          ttl_s: 900

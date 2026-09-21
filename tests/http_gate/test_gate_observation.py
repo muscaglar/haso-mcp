@@ -26,6 +26,7 @@ from haso_mcp.gate import PreAuthGate, ResponseJournal
 from tests.http_gate.conftest import GateFactory
 from tests.http_gate.harness import (
     HOST_HEADER,
+    KEY_HEADER,
     SETTINGS,
     UNKNOWN_KEY,
     KeyedApp,
@@ -96,6 +97,7 @@ def watched_gate(
         ("/voice/mcp", Mount.VOICE),
         ("/voice", Mount.VOICE),
         ("/operator/mcp", Mount.OPERATOR),
+        ("/household/mcp", Mount.HOUSEHOLD),
         ("/hooks/announce", Mount.HOOKS),
         ("/healthz", None),
         ("/metrics", None),
@@ -136,6 +138,35 @@ async def test_every_answer_is_a_span_and_a_count_by_status_class(
     assert span.attributes == {"mount": Mount.VOICE, "status_class": status_class}
     assert telemetry.total(MetricName.HTTP_REQUESTS, status_class=status_class) == 1
     assert len(telemetry.metrics) == 1
+
+
+@pytest.mark.parametrize("status", [400, 404, 405, 406])
+async def test_a_4xx_of_the_app_that_is_no_auth_failure_leaves_one_line_with_its_status(
+    gate_over: GateFactory, telemetry: RecordingTelemetry, status: int
+) -> None:
+    await drive(gate_over(ScriptedApp(status=status)))
+
+    (line,) = telemetry.events
+    assert line.event is LogEvent.HTTP_REQUEST_REJECTED
+    assert line.fields == {"mount": Mount.VOICE, "http_status": status}
+
+
+@pytest.mark.parametrize("status", [200, 307, 503])
+async def test_no_other_answer_is_called_rejected(
+    gate: PreAuthGate, gate_over: GateFactory, telemetry: RecordingTelemetry, status: int
+) -> None:
+    await drive(gate_over(ScriptedApp(status=status)))
+    with pytest.raises(RuntimeError):
+        await drive(gate_over(ScriptedApp(error=RuntimeError("no answer at all"))))
+    await drive(gate, headers=[HOST_HEADER, (b"cf-ray", b"1")])  # the gate's own 403
+    await drive(gate)  # the mount's 401
+    await drive(gate, "/operator/mcp", headers=[HOST_HEADER, KEY_HEADER])  # the mount's 403
+
+    assert [line.event for line in telemetry.events] == [
+        LogEvent.HTTP_GATE_REFUSED,
+        LogEvent.AUTH_FAILED,
+        LogEvent.AUTH_FAILED,
+    ]
 
 
 async def test_a_refusal_by_the_gate_is_a_request_like_any_other(

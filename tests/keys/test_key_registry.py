@@ -10,7 +10,8 @@ from datetime import timedelta
 import pytest
 
 from haso_house.domain import ClientEntry, ClientId, ClientsDocument, KeyCheck, KeyStatus, key_hash
-from haso_house.keys import KEY_ENTROPY_BYTES, KeyRegistry, generate_key, parse_clients
+from haso_house.keys import KeyRegistry, generate_key, parse_clients
+from haso_house.keys.registry import KEY_ENTROPY_BYTES
 from haso_house.ports import ClientDirectory
 from haso_house.testing import (
     AUTOMATIONS_KEY,
@@ -171,7 +172,7 @@ async def test_every_stored_hash_is_compared_in_constant_time_wherever_the_match
         compared.append((left, right))
         return genuine(left, right)
 
-    monkeypatch.setattr("haso_house.keys.hmac.compare_digest", watching)
+    monkeypatch.setattr("haso_house.keys.registry.hmac.compare_digest", watching)
 
     registry.authenticate(presented)
 
@@ -247,7 +248,7 @@ def test_a_new_key_carries_thirty_two_bytes_from_the_systems_generator(
         asked_for.append(nbytes)
         return genuine(nbytes)
 
-    monkeypatch.setattr("haso_house.keys.secrets.token_urlsafe", watching)
+    monkeypatch.setattr("haso_house.keys.registry.secrets.token_urlsafe", watching)
 
     key, _ = generate_key()
 

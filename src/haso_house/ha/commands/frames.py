@@ -71,6 +71,21 @@ def ha_version(frame: JsonObject) -> str | None:
     return None
 
 
+CURRENT_USER: JsonObject = MappingProxyType({"type": "auth/current_user"})
+"""Asks whose credential the connection presented. The frame itself carries no credential."""
+
+
+def credential_privileges(result: JsonValue) -> tuple[bool, bool]:
+    """Return `(is_admin, is_owner)` from the reply to `CURRENT_USER`, each read by itself.
+
+    A flag that is missing or is not `true` reads as False, so a reply with only one of them still
+    warns. Nothing else of the reply is read: the user's name and id stop here.
+    """
+    if not isinstance(result, Mapping):
+        return False, False
+    return result.get("is_admin") is True, result.get("is_owner") is True
+
+
 # --- the envelope of a command: the id that goes out, the reply that comes back with it
 
 UNKNOWN_ERROR = "unknown_error"

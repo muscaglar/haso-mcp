@@ -1,0 +1,105 @@
+"""The household mount's corner of the composition root: household.yaml in, a wired mount out.
+
+ADDING A HOUSEHOLD SOURCE: copy its module in `haso_house.household` (a port, one adapter), and
+register the adapter in `_wired` below. Nothing else knows the concrete classes.
+"""
+
+from __future__ import annotations
+
+import os
+from collections.abc import Callable, Coroutine
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import yaml
+from mcp.server import Server
+
+from haso_house import ha, household
+from haso_house.ports import (
+    CallGuard,
+    ClientDirectory,
+    Clock,
+    ConfigSource,
+    HaLink,
+    HouseView,
+    IdSource,
+    TaintLedger,
+    Telemetry,
+)
+from haso_mcp.config import ConfigError, load_yaml
+from haso_mcp.household_server import HouseholdServices, build_household_server
+
+
+@dataclass(frozen=True, slots=True)
+class HouseholdDeps:
+    """What the household mount shares with the rest of the server."""
+
+    link: HaLink
+    house: HouseView
+    guard: CallGuard
+    taint: TaintLedger
+    clients: ClientDirectory
+    clock: Clock
+    ids: IdSource
+    telemetry: Telemetry
+
+
+@dataclass(frozen=True, slots=True)
+class Household:
+    """The wired mount: its config (for `lint`), its server, and its background services."""
+
+    config: household.HouseholdConfig
+    server: Server[Any]
+    services: tuple[tuple[str, Callable[[], Coroutine[Any, Any, None]]], ...]
+
+
+def wire_household(
+    path: Path, deps: HouseholdDeps, mailbox: household.Mailbox | None = None
+) -> Household:
+    """Read household.yaml and wire the sources it configures; `mailbox` replaces IMAP in tests.
+
+    Raises:
+        ConfigError: The file, the notes directory or the mail credentials cannot be used.
+    """
+    try:
+        config = household.parse_household(load_yaml(path.read_bytes()))
+        return _wired(config, deps, mailbox)
+    except household.HouseholdConfigError as error:
+        failure = ConfigError(ConfigSource.HOUSEHOLD_FILE, str(error))
+    except (OSError, ValueError, RecursionError, yaml.YAMLError) as error:
+        mark = getattr(error, "problem_mark", None)  # a line number is said, the line never
+        where = f" (near line {mark.line + 1})" if mark else ""
+        told = f"household file {path} cannot be read as YAML, or a key is written twice{where}"
+        failure = ConfigError(ConfigSource.HOUSEHOLD_FILE, told, error_type=type(error).__name__)
+    raise failure  # out here, so that a YAML error, which quotes the file, is not chained to it
+
+
+def _wired(
+    config: household.HouseholdConfig, deps: HouseholdDeps, mailbox: household.Mailbox | None
+) -> Household:
+    clock, telemetry = deps.clock, deps.telemetry
+    desk = household.HouseholdDesk(deps.guard, deps.taint, clock, telemetry)
+    agenda = notes = store = None
+    if config.calendar is not None:
+        source = household.HaCalendarSource(
+            ha.HouseholdHa(deps.link), deps.house, config.calendar.calendars
+        )
+        agenda = household.AgendaService(desk, source, config.calendar.timezone)
+    if config.notes is not None:
+        directory = config.notes.directory
+        if not directory.is_dir() or not os.access(directory, os.W_OK | os.X_OK):
+            raise household.HouseholdConfigError("notes.directory is missing or not writable")
+        store = household.MarkdownNotes(directory)
+        notes = household.NotesService(desk, store)
+    services: list[tuple[str, Callable[[], Coroutine[Any, Any, None]]]] = []
+    if config.mail is not None and store is not None:
+        if mailbox is None:
+            login = household.read_mail_credentials(config.mail.credentials_file)
+            mailbox = household.ImapMailbox(config.mail, login)
+        ingest = household.MailIngest(mailbox, store, config.mail, clock, telemetry)
+        services.append(("mail-ingest", ingest.run))
+    server = build_household_server(
+        HouseholdServices(agenda, notes, deps.guard, deps.clients), clock, deps.ids, telemetry
+    )
+    return Household(config, server, tuple(services))

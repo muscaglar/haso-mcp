@@ -76,9 +76,12 @@ class ConclusionOrderGuard(RecordingCallGuard):
         *,
         tainted: bool | None = None,
         text: str | None = None,
+        dry_run: bool = False,
     ) -> ToolEnvelope:
         self.sweeps_at_conclusion.append(len(self._ledger.swept))
-        return await super().conclude(ctx, envelope, started, tainted=tainted, text=text)
+        return await super().conclude(
+            ctx, envelope, started, tainted=tainted, text=text, dry_run=dry_run
+        )
 
 
 async def _announce(

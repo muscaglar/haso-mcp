@@ -10,6 +10,7 @@ from haso_house.usecases.announcements import AnnouncementService
 from haso_house.usecases.control import ControlService, FastPathService
 from haso_house.usecases.operator import ExplainService, OperatorService
 from haso_house.usecases.reads import ReadService
+from haso_house.usecases.undo import UndoMemory
 
 __all__ = [
     "ActuationDeps",
@@ -20,4 +21,5 @@ __all__ = [
     "FastPathService",
     "OperatorService",
     "ReadService",
+    "UndoMemory",
 ]

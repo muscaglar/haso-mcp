@@ -1,4 +1,4 @@
-"""VoiceHa, OperatorHa and WitnessHa: three narrow roles over the one `HaLink`.
+"""VoiceHa, OperatorHa, WitnessHa and HouseholdHa: four narrow roles over the one `HaLink`.
 
 Only `VoiceHa` builds `CallService`, the one request that changes the house, and it re-checks every
 target itself first; the role ports in `haso_house.ports` document each method's errors.
@@ -12,7 +12,9 @@ from types import MappingProxyType
 from typing import Final
 
 from haso_house.domain import (
+    AgendaWindow,
     AuditedTargets,
+    CalendarEvent,
     CallService,
     EntityId,
     EntityState,
@@ -21,6 +23,7 @@ from haso_house.domain import (
     FetchState,
     FetchStatistics,
     FetchSystemLog,
+    GetCalendarEvents,
     HaRequest,
     HouseEvent,
     HouseService,
@@ -239,6 +242,21 @@ class OperatorHa:
         Administrators only: any other credential raises `HaRequestFailedError`.
         """
         return await self._link.ask(FetchSystemLog(), timeout_s=self._read_timeout_s)
+
+
+class HouseholdHa:
+    """The household mount's one read: a listed calendar's events. It can emit nothing else."""
+
+    def __init__(self, link: HaLink, *, read_timeout_s: float = 6.0) -> None:
+        self._link = link
+        self._read_timeout_s = read_timeout_s
+
+    async def calendar_events(
+        self, entity_id: EntityId, window: AgendaWindow
+    ) -> tuple[CalendarEvent, ...]:
+        """Return the events of one calendar inside `window`, reduced to start, end and summary."""
+        request = GetCalendarEvents(entity_id, window)
+        return await self._link.ask(request, timeout_s=self._read_timeout_s)
 
 
 class WitnessHa:

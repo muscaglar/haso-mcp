@@ -28,4 +28,104 @@ The first version, so everything is new and nothing is marked.
   unchanged. Files without them load as before. `haso-mcp lint` warns of `areas: all` with no `domains`;
   `keys.loaded` gains the integer field `all_area_clients`; the policy hash format is 2.
 
+- **contract** (additive) The household mount, `/household/mcp`, served only when the new optional setting
+  `household_file` names a household.yaml (`docs/CONTRACTS.md` sections 3.3 and 12,
+  `examples/household.yaml`): the tools `agenda`, `notes_search`, `notes_read` and `notes_append`; the scopes
+  `household:read` and `household:write` for voice keys; the clients.yaml limit
+  `household_write_per_minute` (6). Every result is `"untrusted": true`, and a successful read taints the
+  caller's session in the server's mirror (new taint cause `household_read`), so house actuation is refused
+  for the rest of that session. A background mail ingest stores authenticated mail from listed senders as
+  untrusted notes. New log events `household.*`, the span `household.mail.poll`, the metrics
+  `haso_household_mail_total` and `haso_household_mail_poll_failures_total`, and the config source
+  `household_file`. `haso-mcp lint` reports a listed calendar that does not resolve, and `agenda` answers
+  `unavailable` rather than an empty day when none does. No message can stop the mail ingest: one that
+  breaks the parser is rejected as `unreadable`; `household.mail.poll_failed` names the cause in
+  `error_type`. UNVERIFIED against a real calendar and a real mailbox.
+
+- **contract** Polish from the first run against a real Home Assistant. A link the server stops says so
+  with the new `info` event `ha.link.closed`, its last line wherever the stop landed (connected, connecting
+  or waiting to retry); it is no longer `ha.link.down` with cause `shutdown` at `warning`, so a clean run of
+  `lint`, `reach` or `serve` no longer ENDS in a warning (every other cause is unchanged). In `standalone`
+  mode the link asks Home Assistant once whose token it holds (`auth/current_user`) and logs the new
+  `warning` event `ha.credential.admin` (booleans `is_admin`, `is_owner`, each read by itself; never a name,
+  an id or the token) when that user is an administrator or the owner; an ordinary user, a refusal or an
+  unknown command log nothing. UNVERIFIED against a real Home Assistant: the reply's shape has only met the
+  scripted one. In `supervisor` mode the new `info` event `ha.credential.supervisor` says once that the
+  token is admin-equivalent by nature. `haso-mcp lint` always ends with one summary line on standard output (it printed nothing when everything
+  resolved); `haso-mcp reach` adds one summary line per client on standard error, its standard output
+  unchanged. `make check` runs exactly what CI runs.
+
+- **contract** (additive) Dry run and undo (`docs/CONTRACTS.md` section 3). `act`, `run_routine` and
+  `handle_utterance` take an optional boolean `dry_run`: the call is admitted, charged, resolved, decided
+  and audited, and then nothing runs, no challenge is opened and nothing is cached; the answer has the
+  status a real call would have had, no `say`, and `detail.dry_run`, `detail.services`,
+  `detail.would_change` and, where a confirmation would be asked, `detail.would_need` (behind the witness
+  button `would_change` holds only the ids the caller named itself, and `detail.count` says how many). A dry
+  run reads the session-taint mirror and never writes it, so a replay of any length leaves the live sessions
+  alone. The new tool `undo`
+  (scope `house:act`, argument `idempotency_key` only) puts back what the caller's last executed action
+  changed, within five minutes and one level deep, as an ordinary action under the same policy; the same
+  `undo` key replays for 60 seconds and is `nothing_to_undo` after that, never a second run; new reason
+  codes `nothing_to_undo` and `not_undoable`. The audit record gains `dry_run` (on the `decision` and the
+  `tool_call` of a dry run) and `undo_of`; the log events `policy.decision` and `tool.call.finished` gain
+  the field `dry_run`, and `haso_policy_decisions_total` the label `dry_run` (dashboards that sum over all
+  labels are unaffected). The new log event `undo.remembered` says what the undo memory made of each run,
+  which is why a later `undo` is refused. What can be undone is one table,
+  `src/haso_house/usecases/undo.py`.
+
+- **contract** (additive) `haso-mcp insights [--since 7d] [--json]`: a read-only, offline report from the
+  audit log files in `data_dir` (Home Assistant is never asked): requests per client and tool with their
+  ok, refused and miss counts, refusals by reason, fast-path misses per sentence with the most frequent
+  first (a miss keeps only its digest, so the words show only where the log holds them), what asked for a
+  witness, how often the button was pressed and how long people took, real actions against dry runs and
+  undos, and p50 and p95 of each tool's duration; `--json` prints the same report as JSON. For the last
+  of these the `tool_call` audit record gains the integer `duration_ms` (older records have none and are
+  left out), and a line whose `at` carries no offset is no longer read as a record. The header names the
+  first record read, and a read that finds none says on standard error which file it looked in, so a log
+  that starts late or a wrong `data_dir` does not read like a quiet week. `docs/RUNBOOK.md` section 7 says
+  how to read the report once a week.
+- `examples/home-assistant/`: the `haso_announce` rest_command with its key in a header from `!secret`, an
+  automation that announces "The washing is done" in the occupied room outside quiet hours, the labels that
+  change what voice can do, and how to point an MCP client at `/operator/mcp`. A test holds them to the
+  announce hook's documented fields, the example clients and the operator mount's tools. UNVERIFIED against
+  a real Home Assistant: the two YAML files have only been parsed, never loaded by one.
+
+- **contract** Hardening and observability after an audit of the whole tree.
+  - The gate takes its mounts from the `Mount` enum, as the ASGI composition does. `/household/mcp` was
+    missing from a hand-written list, so its 401 and 403 answers were neither backed off, logged
+    (`auth.failed`), counted nor audited, and its requests were counted under `mount="none"`. The `mount`
+    of an `auth` audit record can therefore be `household` (`docs/CONTRACTS.md` section 9 now says so).
+  - New log events: `http.request.rejected` (warning; `mount`, `http_status`) for every 4xx the application
+    answers that is no authentication failure (the SDK's 400, 405 and 406, a 404; the announce hook's own
+    400, 404 and 429 too), and `tool.call.abandoned` (info) for a call cancelled before its answer: the
+    caller hung up, or the server is stopping. An abandoned call still has no `tool_call` audit record.
+  - The log event `hook.announce` is removed; the span of that name stays. A hook call is logged as
+    `tool.call.finished` with `tool: hook_announce`, and a 403 as `auth.failed`: that line does not name
+    the client, the AUTH audit record does, as on the MCP mounts.
+  - `tool.call.crashed` and `server.service.crashed` gain the token field `where`: `module:function:line`
+    of the innermost frame of this project's own code, never a message or a value.
+  - The context key `challenge_id` is also bound around `witness.evidence.accepted` and an
+    `outside_window` rejection, and `tool` around `confirmation.state.rejected`, so a press joins its
+    challenge and a forged state names the tool it was aimed at.
+  - The `service` log field, span attribute and metric label are spelled as the audit record and
+    `services` spell it, `light.turn_on`; they were `light_turn_on`.
+  - A refused `Origin` or `Host` header is no longer quoted in a warning of the MCP SDK's own logger: the
+    gate and the auth journal already report both in fixed words.
+  - The Home Assistant token file is refused when others can read, write or execute it (`chmod 600` it);
+    group access stays, because a systemd credential is granted through an ACL.
+  - The settings file and household.yaml refuse a mapping key written twice, as clients.yaml and
+    policy.yaml always did: the last `allowed_senders:` no longer wins silently. `mail.rejected_folder` and
+    the mailbox log-in must be ASCII, and a value imaplib cannot encode is a failed poll
+    (`household.mail.poll_failed`, `error_type` `UnicodeEncodeError`), no longer the end of the server.
+  - `notes_search` scans the folder's own notes first and `mail/` newest first, and says
+    `"truncated": true` in `detail` (on a miss too) and on `household.notes.searched` when a scan cap cut
+    it short. Notes calls run on a thread of their own and answer `history_unavailable` after 5 seconds,
+    so a hung notes folder cannot starve the audit writer. `agenda` reads the listed calendars together,
+    under one 6 second limit instead of one per calendar.
+  - SIGTERM and Ctrl-C end the process by returning, not by the signal being raised again after uvicorn's
+    shutdown, so `finally` blocks and the last trace export run.
+  - The setting `log_content` is removed before release: it had no effect, and what a person said is
+    never logged (it is in the audit log). The unused `hardware` test marker is gone. `mcp` is capped
+    below its next major (`docs/ENGINEERING.md` section 9).
+
 What v0.1 has not been verified against is listed in `README.md` under Status.

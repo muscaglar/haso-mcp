@@ -159,6 +159,7 @@ async def test_tail_skips_lines_that_are_not_records(log: JsonlAuditLog, log_pat
         b"[1, 2]\n",
         b'{"event": "minted"}\n',
         b'{"at": "yesterday", "kind": "decision"}\n',
+        b'{"at": "2026-03-02T08:00:00", "kind": "decision"}\n',  # no offset: comparable with none
         as_line(numbered(2)),
         b"\xc3\x28\n",
         b"\n",

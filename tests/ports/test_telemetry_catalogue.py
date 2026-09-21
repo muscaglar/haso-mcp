@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from enum import Enum
+from types import FunctionType
 
 import pytest
 
@@ -36,6 +38,7 @@ from haso_house.ports import (
     check_metric,
     check_span,
     check_values,
+    crash_site,
     fits,
     label_text,
 )
@@ -138,7 +141,8 @@ def test_the_worst_case_series_count_of_any_metric_stays_small() -> None:
         series = 1
         for kind in spec.labels.values():
             series *= clients if kind is str else 2 if kind is bool else len(list(kind))  # type: ignore[arg-type]  # an enum class is iterable
-        assert series <= 600, (metric, series)
+        # The widest is refusals by tool and reason, a product nobody ever sees in full.
+        assert series <= 900, (metric, series)
 
 
 def test_a_free_string_label_other_than_client_id_cannot_be_declared() -> None:
@@ -155,7 +159,7 @@ def test_a_free_string_label_other_than_client_id_cannot_be_declared() -> None:
         (True, "true"),
         (False, "false"),
         (EntryPoint.ACT, "act"),
-        (HouseService.COVER_SET_POSITION, "cover_set_position"),
+        (HouseService.COVER_SET_POSITION, "cover.set_cover_position"),
         ("kitchen-node", "kitchen-node"),
     ],
 )
@@ -235,7 +239,7 @@ def test_checks_accept_what_is_declared() -> None:
     check_metric(
         MetricName.POLICY_DECISIONS,
         MetricKind.COUNTER,
-        {"tool": EntryPoint.ACT, "tier": None, "outcome": None},
+        {"tool": EntryPoint.ACT, "tier": None, "outcome": None, "dry_run": False},
     )
 
 
@@ -256,3 +260,27 @@ def test_checks_refuse_what_is_not() -> None:
         check_metric(MetricName.NEVER_BLOCKS, MetricKind.COUNTER, {"layer": "facade"})
     with pytest.raises(TelemetryContractError):
         check_metric(MetricName.NEVER_BLOCKS, MetricKind.COUNTER, {})
+
+
+def _raises() -> None:
+    raise KeyError("words a person said")
+
+
+def _calls(inner: Callable[[], None]) -> None:
+    inner()
+
+
+def test_a_crash_site_is_the_innermost_frame_of_our_own_code_and_always_a_token() -> None:
+    library = FunctionType(_raises.__code__, {"__name__": "json.decoder"})
+    ours = FunctionType(_calls.__code__, {"__name__": "haso_house." + "m" * 80})
+    with pytest.raises(KeyError) as inside:
+        ours(library)
+    with pytest.raises(KeyError) as outside:
+        library()
+
+    site = crash_site(inside.value)
+
+    assert site is not None and site.startswith("haso_house.mmm"), "not the library's deeper frame"
+    assert fits(site, Token), "64 characters at most, no white space, never the message"
+    assert re.fullmatch(r"json\.decoder:_raises:\d+", crash_site(outside.value) or "")
+    assert crash_site(KeyError("never raised")) is None

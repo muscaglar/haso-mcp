@@ -69,8 +69,7 @@ import each other.
 - Levels: `debug` for developers, `info` for state changes an operator wants in a timeline, `warning` for
   something degraded that recovered, `error` for something that failed and needs a human.
 - Never log secrets, tokens, audio, or free text a person said or that came from a third party. The redaction
-  processor is a backstop, not a licence. Personal content is only logged at `debug` when the explicit
-  `log_content` setting is on.
+  processor is a backstop, not a licence.
 
 ## 7. Telemetry
 
@@ -88,12 +87,14 @@ import each other.
 - Coverage of new code is at least 90 %, and branch coverage counts. Coverage is a floor, not a goal: test
   behaviour and failure paths, not lines.
 - Anything security-relevant has a test that fails closed: remove the rule and the test must go red.
-- Tests that need an optional extra or real hardware are marked and skipped by default.
+- Tests that need an optional extra or a real service are marked and skipped by default.
 
 ## 9. Dependencies
 
 - Add a dependency only when it removes more code and risk than it adds. Pin lower bounds, not exact
-  versions, in `pyproject.toml`.
+  versions, in `pyproject.toml`. The one upper bound is the MCP SDK's next major (`mcp>=2.2,<3`): the
+  adapter imports SDK internals and delegates part of authentication to it (`docs/ARCHITECTURE.md`
+  section 2), so a new major is adopted deliberately, with `tests/e2e` green, not resolved by accident.
 - Optional capabilities are extras with guarded imports and a clear error that names the extra to install.
 - No vendored models or binaries, and nothing is downloaded at install or run time beyond the Python
   packages of `pyproject.toml`.

@@ -96,6 +96,7 @@ VALID: Mapping[EntryPoint, dict[str, Any]] = {
     EntryPoint.HANDLE_UTTERANCE: {"text": "turn on the lights", "idempotency_key": "turn-7"},
     EntryPoint.ACT: LIGHT_ON,
     EntryPoint.RUN_ROUTINE: {"routine": "goodnight", "idempotency_key": "turn-8"},
+    EntryPoint.UNDO: {"idempotency_key": "turn-9"},
     EntryPoint.FIND: {"query": "ceiling", "limit": 3},
     EntryPoint.QUERY: {"kind": "state", "entity_ids": ["light.kitchen_ceiling"]},
     EntryPoint.NODE_HELLO: {

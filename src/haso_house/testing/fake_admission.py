@@ -76,6 +76,7 @@ class Conclusion:
     started: float
     tainted: bool | None
     text: str | None
+    dry_run: bool = False
 
 
 class RecordingCallGuard:
@@ -114,9 +115,10 @@ class RecordingCallGuard:
         *,
         tainted: bool | None = None,
         text: str | None = None,
+        dry_run: bool = False,
     ) -> ToolEnvelope:
         """Remember the conclusion and return the envelope unchanged."""
-        self.concluded.append(Conclusion(ctx, envelope, started, tainted, text))
+        self.concluded.append(Conclusion(ctx, envelope, started, tainted, text, dry_run))
         return envelope
 
 
@@ -175,7 +177,16 @@ class RecordingTaintLedger:
             self.tainted.add(key)
         return key in self.tainted
 
+    def peek(self, client_id: ClientId, claims: TurnClaims) -> bool:
+        """What `observe` would answer; nothing is folded in and nothing counts as seen."""
+        held = (client_id, claims.session_id) in self.tainted
+        return claims.session_id is None or claims.tainted or held
+
     def taint_sessions_of(self, client_id: ClientId, cause: TaintCause) -> None:
         """Taint every session of the client seen so far."""
         self.swept.append((client_id, cause))
         self.tainted |= {key for key in self._seen if key[0] == client_id}
+
+    def taint_session(self, client_id: ClientId, session_id: SessionId, cause: TaintCause) -> None:
+        """Taint one session."""
+        self.tainted.add((client_id, session_id))

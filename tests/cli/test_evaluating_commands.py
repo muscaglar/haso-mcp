@@ -28,7 +28,7 @@ from haso_house.domain import (
     WitnessScope,
 )
 from haso_house.ports import HouseEventListener, HouseUnavailableError, Unsubscribe
-from haso_house.testing import FakeHaLink
+from haso_house.testing import FakeHaLink, make_entity
 from haso_mcp.app import cli
 from tests.cli.conftest import CommandLine
 
@@ -50,11 +50,20 @@ def _kitchen_node(clients: ClientsDocument, **changed: Any) -> ClientsDocument:
 # ------------------------------------------------------------------------------------------ reach
 
 
-async def test_reach_over_elm_cottage_is_the_reviewed_golden_list(haso: CommandLine) -> None:
+async def test_reach_over_elm_cottage_is_the_reviewed_golden_list_summed_up_on_standard_error(
+    haso: CommandLine,
+) -> None:
     ended = await haso("reach")
 
-    assert (ended.code, ended.err) == (cli.EXIT_OK, "")
-    assert ended.out.encode("utf-8") == GOLDEN_REACH.read_bytes()
+    assert ended.code == cli.EXIT_OK
+    assert ended.out.encode("utf-8") == GOLDEN_REACH.read_bytes()  # the list, and nothing else
+    assert ended.err.splitlines() == [  # counted by hand from the golden list; every client
+        "kitchen-node: with no witness it reaches 7 entities through 11 services",
+        "lounge-node: with no witness it reaches 7 entities through 12 services",
+        "laptop: with no witness it reaches 0 entities through 0 services",
+        "house-automations: with no witness it reaches 0 entities through 0 services",
+        "retired-node: with no witness it reaches 0 entities through 0 services",
+    ]
     assert haso.link.service_calls == ()
 
 
@@ -165,15 +174,34 @@ def test_policy_explain_takes_exactly_one_of_a_sentence_and_an_action() -> None:
 # ------------------------------------------------------------------------------------------- lint
 
 
+def _findings(out: str) -> tuple[list[str], str]:
+    """The errors of a `lint` run, and the one summary line that always ends it."""
+    *lines, summary = out.splitlines()
+    return [line for line in lines if not line.startswith("warning: ")], summary
+
+
 async def test_elm_cottage_is_clean_but_for_a_warning_about_its_unclassified_cover(
     haso: CommandLine,
 ) -> None:
     ended = await haso("lint")
 
-    (warning,) = ended.out.splitlines()
+    warning, summary = ended.out.splitlines()
     assert ended.code == cli.EXIT_OK
     assert warning.startswith("warning: cover.study_hatch: ")
     assert "treated as NEVER until you give it one" in warning
+    expected = "no problems found: 5 clients, 16 references checked, 1 cover without a device class"
+    assert summary == expected
+
+
+async def test_a_house_where_everything_resolves_still_gets_an_answer(haso: CommandLine) -> None:
+    haso.house.add_entity(make_entity("cover.study_hatch", device_class="shutter"))
+
+    ended = await haso("lint")
+
+    assert ended.code == cli.EXIT_OK
+    assert ended.out == (
+        "no problems found: 5 clients, 16 references checked, 0 covers without a device class\n"
+    )
 
 
 async def test_lint_names_the_file_and_the_entry_of_everything_the_house_does_not_have(
@@ -196,15 +224,19 @@ async def test_lint_names_the_file_and_the_entry_of_everything_the_house_does_no
         routines=(Routine(RoutineId("siesta"), script, "Sleep well."),),
         audited_scenes=frozenset({EntityRef("scene", "homeassistant", NOWHERE)}),
         clamps=(NumericClamp("elm.one_speaker", ActionKind.SET_VOLUME, 0.0, 30.0, entity=gone),),
-        never=(NeverRule("elm.gone", domain="light", platform="intercom", unique_id=NOWHERE),),
+        never=(
+            NeverRule("elm.gone", domain="light", platform="intercom", unique_id=NOWHERE),
+            NeverRule("elm.no_fans", domain="fan"),  # pins no one entity: nothing to resolve
+        ),
     )
 
     ended = await haso("lint")
 
     clients, policy = haso.root / "clients.yaml", haso.root / "policy.yaml"
     unresolved = f"{NOWHERE} does not resolve to exactly one entity"
-    errors = [line for line in ended.out.splitlines() if not line.startswith("warning: ")]
+    errors, summary = _findings(ended.out)
     assert ended.code == cli.EXIT_FINDINGS
+    assert summary.startswith("10 problems found: 5 clients, ")
     assert errors == [
         f"{clients}: client kitchen-node: witness binary_sensor/esphome/{unresolved}",
         f"{clients}: client kitchen-node: anchor media_player/demo/{unresolved}",
@@ -305,3 +337,24 @@ async def test_a_clients_file_that_cannot_be_loaded_is_one_line_and_exit_2(
     assert (ended.code, ended.out) == (cli.EXIT_UNUSABLE, "")
     assert ended.err.startswith("haso-mcp: ")
     assert "Traceback" not in ended.err
+
+
+async def test_lint_reports_a_listed_calendar_the_house_does_not_have(
+    haso: CommandLine, tmp_path: Path
+) -> None:
+    household = tmp_path / "household.yaml"
+    household.write_text(
+        "calendar:\n  calendars:\n"
+        "    - {domain: calendar, platform: caldav, unique_id: elm-family}\n"
+        "    - {domain: calendar, platform: caldav, unique_id: moved-away}\n"
+    )
+    haso.house.add_entity(make_entity("calendar.family", platform="caldav", unique_id="elm-family"))
+
+    ended = await haso("lint", environ=haso.environ() | {"HASO_MCP_HOUSEHOLD_FILE": str(household)})
+
+    errors, summary = _findings(ended.out)
+    assert ended.code == cli.EXIT_FINDINGS
+    assert summary.startswith("1 problem found: 5 clients, 18 references checked, ")
+    assert errors == [
+        f"{household}: calendar calendar/caldav/moved-away does not resolve to exactly one entity"
+    ]

@@ -24,6 +24,10 @@ from haso_house.domain import (
     MAX_IDEMPOTENCY_KEY_LENGTH,
     MAX_LISTING_LIMIT,
     MAX_NODE_NAME_LENGTH,
+    MAX_NOTE_APPEND_LENGTH,
+    MAX_NOTE_HITS,
+    MAX_NOTE_ID_LENGTH,
+    MAX_NOTE_QUERY_LENGTH,
     MAX_PERIOD_HOURS,
     MAX_QUERY_ENTITIES,
     MAX_TAIL_LIMIT,
@@ -32,6 +36,7 @@ from haso_house.domain import (
     AckResult,
     ActionKind,
     ActRequest,
+    AgendaRange,
     ClientId,
     EntityId,
     ExplainedAction,
@@ -43,6 +48,7 @@ from haso_house.domain import (
     ListingKind,
     ListingRequest,
     NodeManifest,
+    NotesSearchRequest,
     OutboxAck,
     OutboxItemId,
     QueryKind,
@@ -51,6 +57,7 @@ from haso_house.domain import (
     RoutineRequest,
     TailRequest,
     TargetSelector,
+    UndoRequest,
     UtteranceRequest,
     parse_entity_id,
 )
@@ -97,6 +104,13 @@ class _Fields:
         value = self.text(key, least=1, most=MAX_UTTERANCE_LENGTH)
         if not value.strip():
             raise self._broken(key, "must not be blank")
+        return value
+
+    def flag(self, key: str) -> bool:
+        """Read an optional boolean, false when absent. `0`, `"yes"` and null are wrong types."""
+        value = self._raw.get(key, False)
+        if not isinstance(value, bool):
+            raise self._broken(key, "must be true or false")
         return value
 
     def integer(
@@ -209,23 +223,30 @@ def _action(fields: _Fields) -> ExplainedAction:
 
 def parse_handle_utterance(arguments: Mapping[str, object]) -> UtteranceRequest:
     """Parse the arguments of `handle_utterance`."""
-    fields = _Fields(arguments, _ROOT, "text", "language", "idempotency_key")
+    fields = _Fields(arguments, _ROOT, "text", "language", "idempotency_key", "dry_run")
     text = fields.sentence("text")
-    return UtteranceRequest(text, _idempotency_key(fields), _language(fields))
+    key = _idempotency_key(fields)
+    return UtteranceRequest(text, key, _language(fields), fields.flag("dry_run"))
 
 
 def parse_act(arguments: Mapping[str, object]) -> ActRequest:
     """Parse the arguments of `act`. A selector that names nothing at all is refused here."""
-    fields = _Fields(arguments, _ROOT, *_ACTION_KEYS, "idempotency_key")
+    fields = _Fields(arguments, _ROOT, *_ACTION_KEYS, "idempotency_key", "dry_run")
     action = _action(fields)
-    key = _idempotency_key(fields)
-    return ActRequest(action.kind, action.targets, key, action.value, action.unit)
+    key, dry_run = _idempotency_key(fields), fields.flag("dry_run")
+    return ActRequest(action.kind, action.targets, key, action.value, action.unit, dry_run)
 
 
 def parse_run_routine(arguments: Mapping[str, object]) -> RoutineRequest:
     """Parse the arguments of `run_routine`. Whether the routine exists is policy's question."""
-    fields = _Fields(arguments, _ROOT, "routine", "idempotency_key")
-    return RoutineRequest(RoutineId(fields.text("routine")), _idempotency_key(fields))
+    fields = _Fields(arguments, _ROOT, "routine", "idempotency_key", "dry_run")
+    routine = RoutineId(fields.text("routine"))
+    return RoutineRequest(routine, _idempotency_key(fields), fields.flag("dry_run"))
+
+
+def parse_undo(arguments: Mapping[str, object]) -> UndoRequest:
+    """Parse the arguments of `undo`: a key, and nothing else. WHAT is undone is no argument."""
+    return UndoRequest(_idempotency_key(_Fields(arguments, _ROOT, "idempotency_key")))
 
 
 def parse_find(arguments: Mapping[str, object]) -> FindRequest:
@@ -312,3 +333,31 @@ def parse_policy_explain(arguments: Mapping[str, object]) -> ExplainRequest:
         action=action,
         language=_language(fields),
     )
+
+
+def parse_agenda(arguments: Mapping[str, object]) -> AgendaRange:
+    """Parse the arguments of `agenda`: which days."""
+    return _Fields(arguments, _ROOT, "range").choice("range", AgendaRange)
+
+
+def parse_notes_search(arguments: Mapping[str, object]) -> NotesSearchRequest:
+    """Parse the arguments of `notes_search`. The query is a substring, never a pattern."""
+    fields = _Fields(arguments, _ROOT, "query", "limit")
+    return NotesSearchRequest(
+        query=fields.text("query", least=1, most=MAX_NOTE_QUERY_LENGTH),
+        limit=fields.integer("limit", 1, MAX_NOTE_HITS, MAX_NOTE_HITS),
+    )
+
+
+def parse_notes_read(arguments: Mapping[str, object]) -> str:
+    """Parse the arguments of `notes_read`: an id. Whether it names a note is the store's call."""
+    return _Fields(arguments, _ROOT, "note_id").text("note_id", least=1, most=MAX_NOTE_ID_LENGTH)
+
+
+def parse_notes_append(arguments: Mapping[str, object]) -> str:
+    """Parse the arguments of `notes_append`: the line to add, not blank."""
+    fields = _Fields(arguments, _ROOT, "text")
+    text = fields.text("text", least=1, most=MAX_NOTE_APPEND_LENGTH)
+    if not text.strip():
+        raise InvalidValueError(f"{_ROOT}.text must not be blank")
+    return text

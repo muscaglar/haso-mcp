@@ -180,7 +180,7 @@ def test_labels_are_rendered_as_they_will_be_exported() -> None:
     )
     telemetry.count(MetricName.NODE_HELLOS, client_id="kitchen-node", compatible=True)
 
-    assert telemetry.metrics[0].labels == {"service": "light_turn_on", "status": "executed"}
+    assert telemetry.metrics[0].labels == {"service": "light.turn_on", "status": "executed"}
     assert telemetry.metrics[1].labels == {"client_id": "kitchen-node", "compatible": "true"}
 
 

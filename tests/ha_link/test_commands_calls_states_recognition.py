@@ -10,13 +10,17 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from haso_house.domain import (
+    MAX_EVENT_SUMMARY_LENGTH,
     SERVICE_DATA,
     TARGET_KEYS,
+    AgendaWindow,
+    CalendarEvent,
     CallService,
     DataField,
     EntityId,
     FetchState,
     FetchStates,
+    GetCalendarEvents,
     HaRequest,
     HouseService,
     JsonObject,
@@ -386,3 +390,58 @@ def test_anything_short_of_a_full_match_is_nothing_matched(results: list[Any]) -
 def test_a_recognition_reply_of_the_wrong_shape_is_refused(reply: Any) -> None:
     with pytest.raises(HaDecodeError):
         decode(RecogniseSentence("hello", "en-GB"), [reply])
+
+
+# ------------------------------------------------------------------ the household's calendar read
+
+
+def _calendar_request() -> GetCalendarEvents:
+    window = AgendaWindow(datetime(2026, 3, 2, tzinfo=UTC), datetime(2026, 3, 3, tzinfo=UTC))
+    return GetCalendarEvents(EntityId("calendar.family"), window)
+
+
+def test_the_calendar_read_is_one_response_only_service_on_one_explicit_calendar() -> None:
+    (frame,) = encode(_calendar_request())
+
+    assert frame == {
+        "type": "call_service",
+        "domain": "calendar",
+        "service": "get_events",
+        "target": {"entity_id": ["calendar.family"]},
+        "service_data": {
+            "start_date_time": "2026-03-02T00:00:00+00:00",
+            "end_date_time": "2026-03-03T00:00:00+00:00",
+        },
+        "return_response": True,
+    }
+
+
+def test_a_calendar_reply_keeps_start_end_and_a_cut_one_line_summary_and_nothing_else() -> None:
+    timed = {
+        "start": "2026-03-02T10:00:00+00:00",
+        "end": "2026-03-02T10:30:00+00:00",
+        "summary": "Dentist\n" + "x" * 200,
+        "description": "door code 4711",
+        "location": "12 Elm Lane",
+        "attendees": ["alice@elm-cottage.example"],
+        "url": "https://calendar.invalid/e/1",
+    }
+    all_day = {"start": "2026-03-02", "end": "2026-03-03"}
+    reply = {"context": {}, "response": {"calendar.family": {"events": [timed, all_day]}}}
+
+    first, second = decode(_calendar_request(), [cast("Any", reply)])
+
+    assert (first.all_day, second.all_day, second.summary) == (False, True, "")
+    assert first.summary.startswith("Dentist x") and len(first.summary) == MAX_EVENT_SUMMARY_LENGTH
+    assert "4711" not in repr(first) and "Elm Lane" not in repr(first)
+    assert set(CalendarEvent.__slots__) == {"start", "end", "all_day", "summary"}
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [None, {"response": None}, {"response": {"calendar.other": {"events": []}}},
+     {"response": {"calendar.family": {"events": [{"end": "2026-03-03"}]}}}],
+)  # fmt: skip
+def test_a_calendar_reply_of_the_wrong_shape_is_refused_not_read_as_empty(reply: object) -> None:
+    with pytest.raises(HaDecodeError):
+        decode(_calendar_request(), [cast("Any", reply)])

@@ -11,6 +11,7 @@ from haso_house.domain.actions import Recognition
 from haso_house.domain.challenges import EventOrigin
 from haso_house.domain.entities import Area, Entity, EntityState
 from haso_house.domain.errors import InvalidValueError
+from haso_house.domain.household import AgendaWindow, CalendarEvent
 from haso_house.domain.ids import EntityId, HaConnectionId
 from haso_house.domain.queries import (
     LogbookEntry,
@@ -41,6 +42,7 @@ class HaRequestKind(StrEnum):
     LOGBOOK = "logbook"
     SYSTEM_LOG = "system_log"
     RECOGNISE = "recognise"
+    CALENDAR = "calendar"
 
 
 @dataclass(frozen=True, slots=True)
@@ -143,6 +145,18 @@ class RecogniseSentence(HaRequest[Recognition]):
     def __post_init__(self) -> None:
         if not self.text.strip() or len(self.text) > MAX_SENTENCE_LENGTH:
             raise InvalidValueError(f"text must be 1 to {MAX_SENTENCE_LENGTH} characters")
+
+
+@dataclass(frozen=True, slots=True)
+class GetCalendarEvents(HaRequest[tuple[CalendarEvent, ...]]):
+    """Read one calendar's events inside a window, oldest first. A response-only service.
+
+    Not an actuation and not part of the frozen service table; only `HouseholdHa` builds it.
+    """
+
+    kind: ClassVar[HaRequestKind] = HaRequestKind.CALENDAR
+    entity_id: EntityId
+    window: AgendaWindow
 
 
 # ------------------------------------------------------------------------------------------------

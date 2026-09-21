@@ -144,6 +144,7 @@ async def drive(
 MOUNT_PATHS = {
     "/voice/mcp": Mount.VOICE,
     "/operator/mcp": Mount.OPERATOR,
+    "/household/mcp": Mount.HOUSEHOLD,
     "/hooks/announce": Mount.HOOKS,
 }
 

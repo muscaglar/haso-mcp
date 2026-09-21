@@ -71,7 +71,10 @@ class AuditRecord:
 
     Attributes:
         count: How many identical events this record stands for (coalesced floods).
+        duration_ms: On a TOOL_CALL: how long the call took, in whole milliseconds.
         tainted: The SERVER's view of the session, not the client's claim.
+        dry_run: True on the DECISION and the TOOL_CALL of a dry run; no EXECUTION ever follows.
+        undo_of: On the DECISION and EXECUTION of an `undo`: the decision it reverses.
         text: The utterance, stored only when `audit_text` says so; `text_digest` always is.
     """
 
@@ -88,7 +91,10 @@ class AuditRecord:
     mount: Mount | None = None
     status: EnvelopeStatus | None = None
     reason: ReasonCode | None = None
+    duration_ms: int | None = None
     decision_id: DecisionId | None = None
+    undo_of: DecisionId | None = None
+    dry_run: bool | None = None
     outcome: DecisionOutcome | None = None
     tier: Tier | None = None
     entity_ids: tuple[EntityId, ...] = ()
@@ -166,7 +172,10 @@ def _texts(value: JsonValue) -> tuple[str, ...]:
 
 
 def _instant(value: JsonValue) -> datetime:
-    return datetime.fromisoformat(_text(value))
+    at = datetime.fromisoformat(_text(value))
+    if at.tzinfo is None:  # a reader compares times, and a time with no offset compares with none
+        raise ValueError("expected a time with its offset")
+    return at
 
 
 def _member[E: StrEnum](enum: type[E]) -> Callable[[JsonValue], E]:
@@ -186,7 +195,7 @@ _ENUMS: Mapping[str, type[StrEnum]] = {
     "evidence_kind": EvidenceKind,
 }
 _LISTS = ("entity_ids", "failed_ids", "services")
-_FLAGS = ("tainted", "wake_word")
+_FLAGS = ("tainted", "wake_word", "dry_run")
 
 
 def _reader_for(name: str) -> Callable[[JsonValue], object]:
@@ -196,7 +205,8 @@ def _reader_for(name: str) -> Callable[[JsonValue], object]:
         return _texts
     if name in _FLAGS:
         return _flag
-    return {"at": _instant, "serial": _whole, "count": _whole}.get(name, _text)
+    wholes = dict.fromkeys(("serial", "count", "duration_ms"), _whole)
+    return {"at": _instant, **wholes}.get(name, _text)
 
 
 _READERS: Mapping[str, Callable[[JsonValue], object]] = {

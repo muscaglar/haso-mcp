@@ -14,7 +14,8 @@ from haso_house.domain import (
     KeyStatus,
     WitnessScope,
 )
-from haso_house.keys import EXPIRY_WARNING_DAYS, WARNING_REPEAT_S, KeyRegistry, YamlKeySource
+from haso_house.keys import KeyRegistry, YamlKeySource
+from haso_house.keys.registry import EXPIRY_WARNING_DAYS, WARNING_REPEAT_S
 from haso_house.ports import LogEvent, LogLevel, MetricName
 from haso_house.testing import (
     ELM_EPOCH,

@@ -37,6 +37,7 @@ from haso_house.domain import (
     TailRequest,
     ToolEnvelope,
     ToolOutcome,
+    UndoRequest,
     UtteranceRequest,
 )
 from haso_house.ports import (
@@ -113,6 +114,11 @@ class StubControl:
         self, ctx: CallContext, request: RoutineRequest, confirmation: ConfirmationRound
     ) -> ToolOutcome:
         return self.script.outcome(Asked("run_routine", ctx, request, confirmation))
+
+    async def undo(
+        self, ctx: CallContext, request: UndoRequest, confirmation: ConfirmationRound
+    ) -> ToolOutcome:
+        return self.script.outcome(Asked("undo", ctx, request, confirmation))
 
 
 @dataclass(frozen=True, slots=True)

@@ -2,26 +2,32 @@
 
 FAIL CLOSED: a decision that cannot be put on the audit trail is a decision nobody acts on.
 Telemetry: `decision_id` and `challenge_id` are bound for what runs below, and nothing else.
-The one thing the use cases ever report themselves is an audit write that HANGS (the sink cannot
-report what it never finished).
+The use cases report two things themselves: an audit write that HANGS (the sink cannot report
+what it never finished), and what the undo memory made of a run (`undo.remembered`).
 """
 
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 
 from haso_house.domain import (
     LONG_POLL_S,
     AuditKind,
+    CallStatus,
     ConfirmationKind,
+    DecisionId,
+    EntityOutcome,
     EnvelopeStatus,
+    ExecutionReport,
     HouseService,
+    IdempotencyKey,
     ReasonCode,
     SoftAnswer,
     Tier,
 )
-from haso_house.ports import AUDIT_WRITE_LIMIT_S, LogEvent, MetricName, SpanName
-from haso_house.testing import Elm
+from haso_house.ports import AUDIT_WRITE_LIMIT_S, LogEvent, MetricName, SpanName, UndoOutcome
+from haso_house.testing import Elm, actuation_ref, kitchen_node
 from tests.usecases_actuation.rig import (
     FIRST,
     Rig,
@@ -160,6 +166,67 @@ async def test_a_hang_up_is_not_concluded_and_leaves_nothing_waiting() -> None:
     assert rig.clock.sleepers == 0
 
 
+async def test_a_hang_up_while_the_run_goes_on_leaves_nothing_to_undo() -> None:
+    # The run outlives its caller, so the action remembered BEFORE it is no longer the last one:
+    # an undo now would put back the wrong thing.
+    rig = Rig()
+    rig.approves(Elm.kitchen_ceiling)
+    rig.approves(Elm.hallway_ceiling)
+    await rig.control.act(ctx(), turn_on(Elm.kitchen_ceiling), FIRST)
+    undo_key, client_id = IdempotencyKey("undo-1"), kitchen_node().client_id
+    assert rig.deps.undo.last(client_id, undo_key) is not None
+
+    rig.runner.gate = asyncio.Event()
+    call = asyncio.ensure_future(rig.control.act(ctx(), turn_on(Elm.hallway_ceiling), FIRST))
+    await rig.clock.settle()
+    call.cancel()
+    await asyncio.gather(call, return_exceptions=True)
+
+    assert call.cancelled()
+    assert len(rig.runner.executed) == 2  # the second run had begun
+    assert rig.deps.undo.last(client_id, undo_key) is None
+    # The log of the client says why a later `undo` finds nothing: a count, never an entity id.
+    noted = [event.fields for event in rig.telemetry.events_named(LogEvent.UNDO_REMEMBERED)]
+    assert noted == [
+        {"outcome": UndoOutcome.REMEMBERED, "entity_count": 1},
+        {"outcome": UndoOutcome.FORGOTTEN, "entity_count": 0},
+    ]
+
+
+async def test_a_run_in_which_every_call_failed_leaves_the_last_action_to_undo() -> None:
+    # Home Assistant was briefly away: nothing ran, so the action before it is still the last.
+    rig = Rig()
+    rig.approves(Elm.kitchen_ceiling)
+    rig.approves(Elm.hallway_ceiling)
+    await rig.control.act(ctx(), turn_on(Elm.kitchen_ceiling), FIRST)
+    rig.runner.failing = {Elm.hallway_ceiling}
+
+    failed = final(await rig.control.act(ctx(), turn_on(Elm.hallway_ceiling), FIRST))
+
+    assert failed.reason is ReasonCode.EXECUTION_FAILED
+    last = rig.deps.undo.last(kitchen_node().client_id, IdempotencyKey("undo-1"))
+    assert last is not None
+    assert last.entity_ids == (Elm.kitchen_ceiling,)
+
+
+async def test_an_undo_marks_only_the_very_action_it_reversed() -> None:
+    # An undo was still in the executor when the same client's NEXT action ended. The memory
+    # holds that action now, and nobody has undone it.
+    rig = Rig()
+    rig.approves(Elm.kitchen_ceiling)
+    await rig.control.act(ctx(), turn_on(Elm.kitchen_ceiling), FIRST)
+    client_id, another_key = kitchen_node().client_id, IdempotencyKey("undo-2")
+    held = rig.deps.undo.last(client_id, another_key)
+    outcome = EntityOutcome(Elm.hallway_ceiling, HouseService.LIGHT_TURN_OFF, CallStatus.EXECUTED)
+    late = ExecutionReport(DecisionId("the-undo"), (outcome,), rig.clock.now(), rig.clock.now())
+    of_an_earlier_action = replace(actuation_ref("undo-1"), undo_of=DecisionId("long-gone"))
+
+    rig.deps.undo.after_run(client_id, of_an_earlier_action, late, None, dispatched=0.0)
+
+    assert held is not None
+    assert rig.deps.undo.last(client_id, another_key) == held
+
+
 BLIND = turn_on(Elm.lounge_blind)
 LIGHT = turn_on(Elm.kitchen_ceiling)
 
@@ -230,7 +297,9 @@ async def test_nothing_stays_bound_once_the_call_is_over() -> None:
     assert afterwards.context == {}
 
 
-async def test_the_use_cases_emit_no_log_events_spans_or_metrics_of_their_own() -> None:
+async def test_the_path_reports_nothing_of_its_own_but_what_the_undo_memory_made_of_the_run() -> (
+    None
+):
     rig = Rig()
     rig.asks(ConfirmationKind.WITNESS, Elm.lounge_blind)
     challenge = pending(await rig.control.act(ctx(), BLIND, FIRST)).challenge
@@ -242,7 +311,11 @@ async def test_the_use_cases_emit_no_log_events_spans_or_metrics_of_their_own() 
 
     await rig.control.act(ctx(), BLIND, retry_of(challenge))
 
-    assert rig.telemetry.events == []
+    (noted,) = rig.telemetry.events  # a cover "turned on" has no row in the undo table
+    assert (noted.event, noted.fields["outcome"]) == (
+        LogEvent.UNDO_REMEMBERED,
+        UndoOutcome.NOT_UNDOABLE,
+    )
     assert rig.telemetry.metrics == []
     # The three spans below are the doubles', opened where the real collaborators open theirs.
     assert [span.name for span in rig.telemetry.spans] == [

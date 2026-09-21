@@ -25,6 +25,7 @@ PARSERS: Mapping[EntryPoint, Parser] = {
     EntryPoint.HANDLE_UTTERANCE: arguments.parse_handle_utterance,
     EntryPoint.ACT: arguments.parse_act,
     EntryPoint.RUN_ROUTINE: arguments.parse_run_routine,
+    EntryPoint.UNDO: arguments.parse_undo,
     EntryPoint.FIND: arguments.parse_find,
     EntryPoint.QUERY: arguments.parse_query,
     EntryPoint.NODE_HELLO: arguments.parse_node_hello,
@@ -36,6 +37,10 @@ PARSERS: Mapping[EntryPoint, Parser] = {
     EntryPoint.SYSTEM_LOG: arguments.parse_tail,
     EntryPoint.AUDIT_TAIL: arguments.parse_tail,
     EntryPoint.POLICY_EXPLAIN: arguments.parse_policy_explain,
+    EntryPoint.AGENDA: arguments.parse_agenda,
+    EntryPoint.NOTES_SEARCH: arguments.parse_notes_search,
+    EntryPoint.NOTES_READ: arguments.parse_notes_read,
+    EntryPoint.NOTES_APPEND: arguments.parse_notes_append,
 }
 
 _DIM_THE_KITCHEN: Arguments = {
@@ -55,9 +60,11 @@ DOCUMENTED: Mapping[EntryPoint, Arguments] = {
         "text": "turn on the kitchen lights",
         "language": "en-GB",
         "idempotency_key": "turn-7",
+        "dry_run": True,
     },
-    EntryPoint.ACT: {**_DIM_THE_KITCHEN, "idempotency_key": "turn-7"},
-    EntryPoint.RUN_ROUTINE: {"routine": "goodnight", "idempotency_key": "turn-8"},
+    EntryPoint.ACT: {**_DIM_THE_KITCHEN, "idempotency_key": "turn-7", "dry_run": True},
+    EntryPoint.RUN_ROUTINE: {"routine": "goodnight", "idempotency_key": "turn-8", "dry_run": True},
+    EntryPoint.UNDO: {"idempotency_key": "turn-9"},
     EntryPoint.FIND: {"query": "ceiling", "area": "kitchen", "domain": "light", "limit": 3},
     EntryPoint.QUERY: {
         "kind": "how_long_on",
@@ -87,6 +94,10 @@ DOCUMENTED: Mapping[EntryPoint, Arguments] = {
         "language": "en-GB",
         "action": _DIM_THE_KITCHEN,
     },
+    EntryPoint.AGENDA: {"range": "tomorrow"},
+    EntryPoint.NOTES_SEARCH: {"query": "boiler service", "limit": 3},
+    EntryPoint.NOTES_READ: {"note_id": "house/boiler.md"},
+    EntryPoint.NOTES_APPEND: {"text": "buy oat milk"},
 }
 
 

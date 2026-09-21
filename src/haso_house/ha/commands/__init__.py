@@ -5,11 +5,13 @@ it pure functions over JSON-shaped values: no socket, no clock, no telemetry.
 """
 
 from haso_house.ha.commands.frames import (
+    CURRENT_USER,
     SUPERVISOR_CORE_WEBSOCKET,
     UNKNOWN_ERROR,
     ErrorFrame,
     ResultFrame,
     auth_frame,
+    credential_privileges,
     decode_event,
     ha_version,
     is_auth_invalid,
@@ -25,6 +27,7 @@ from haso_house.ha.commands.requests import CODEC_REFUSED_REQUEST, HaEncodeError
 
 __all__ = [
     "CODEC_REFUSED_REQUEST",
+    "CURRENT_USER",
     "SUPERVISOR_CORE_WEBSOCKET",
     "UNDECODABLE_REPLY",
     "UNKNOWN_ERROR",
@@ -33,6 +36,7 @@ __all__ = [
     "HaEncodeError",
     "ResultFrame",
     "auth_frame",
+    "credential_privileges",
     "decode",
     "decode_event",
     "encode",

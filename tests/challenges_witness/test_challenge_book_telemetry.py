@@ -157,7 +157,7 @@ async def test_every_offer_gets_exactly_one_verdict() -> None:
     desk = open_book()
     early = press_seen(desk.clock.now())
     desk.book.offer(early)
-    desk.book.issue(binding(WITNESS), PROMPT)
+    challenge = desk.book.issue(binding(WITNESS), PROMPT)
     desk.book.offer(early)
     await desk.clock.advance(2)
     desk.book.offer(press_seen(desk.clock.now()))
@@ -170,6 +170,7 @@ async def test_every_offer_gets_exactly_one_verdict() -> None:
         EvidenceVerdict.NO_PENDING_CHALLENGE,
         EvidenceVerdict.OUTSIDE_WINDOW,
     ]
+    assert [line.context.get("challenge_id") for line in rejected] == [None, challenge.challenge_id]
     assert all(line.level is LogLevel.WARNING for line in rejected)
     assert desk.telemetry.total(MetricName.WITNESS_EVIDENCE) == 3
     assert desk.telemetry.total(MetricName.WITNESS_EVIDENCE, verdict=EvidenceVerdict.ACCEPTED) == 1
