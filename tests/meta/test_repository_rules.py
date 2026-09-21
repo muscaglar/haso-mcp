@@ -12,7 +12,7 @@ import haso_mcp
 REPO = Path(__file__).resolve().parents[2]
 SRC = REPO / "src"
 PACKAGES = ("haso_house", "haso_mcp")
-MAX_SOURCE_LINES = 400
+MAX_SOURCE_LINES = 500
 _LOCAL_PATH = re.compile(r"(?<![\w.])/(?:Users|home|private/tmp|private/var)/[\w.-]+")
 
 _SECRET_PATTERNS = [

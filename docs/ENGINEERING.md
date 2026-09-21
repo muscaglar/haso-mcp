@@ -3,14 +3,24 @@
 This project is meant to be read, shared and maintained by people who did not write it. Every rule below
 exists to keep a file understandable on its own. CI enforces the ones a machine can check.
 
-## 1. One responsibility per module
+## 1. One responsibility, in as few files as the design allows
 
-- A module does one thing and its name says what. If you need "and" to describe it, split it.
-- A source file stays under 300 lines; a function under 40; a class under 200. `tests/meta` fails the build
-  when a source file passes 400 lines.
-- A class has one reason to change. Parsing, deciding, doing and reporting are four different jobs.
-- No "utils", "helpers", "common" or "manager" modules. Put the function next to the thing it serves, or
-  give it a real name.
+People maintain this project. They should be able to hold its package map in their head and find things by
+guessing the file name.
+
+- A function does one thing and hands a typed result to the next one. A class has one reason to change.
+  Parsing, deciding, doing and reporting are different jobs.
+- A MODULE is a cohesive responsibility, not a class. Several small classes and functions that serve one
+  responsibility live in one file. Do not create a file for a single small class, a single constant table or a
+  single helper; put it next to what uses it. A package directory normally has three to seven modules.
+- Aim for modules of roughly 100 to 400 lines. `tests/meta` fails the build above 500. Split a module when it
+  has two responsibilities, never merely because it is long; merge modules that are always read together.
+- Every package directory has a small public surface: its `__init__.py` exports the few names other packages
+  may use (`__all__`), and everything else is internal. Other packages import from the package, never from its
+  inner modules, so the inside can be reorganised without touching anyone else.
+- No "utils", "helpers", "common" or "manager" modules. Give the code a real name and a real home.
+- Do not build for a future that has not arrived: no layer that only forwards, no interface with one
+  implementation and no test double, no option nobody sets, no extension point nobody uses.
 
 ## 2. Ports and adapters
 
@@ -93,3 +103,15 @@ import each other.
 - A behaviour change comes with its test and, where an operator would notice, a `CHANGELOG.md` line.
 - A change to a public contract (a tool schema, a config key, a log event name, a metric name) is called out
   in the changelog as such.
+
+## 11. Handing over to the next person
+
+- The README gets a stranger running in five minutes. `docs/ARCHITECTURE.md` explains the shape in one sitting.
+  `docs/MAINTAINING.md` answers the questions a maintainer actually has: how a request or a turn flows through
+  the code (with file names), how to add the common things (a tool, a provider, a peripheral, a policy rule),
+  where to look when something breaks (which log events, which spans, which metrics), how to run and debug the
+  tests, and what is deliberately not built.
+- Every stage hands the next one a typed value, logs one structured event about what it decided, and records
+  one span around the work. If you can follow the log of a request from start to finish without reading the
+  code, the hand-overs are clean.
+- Prefer boring, well-known Python. If a construct needs a paragraph to explain, find a simpler one.
