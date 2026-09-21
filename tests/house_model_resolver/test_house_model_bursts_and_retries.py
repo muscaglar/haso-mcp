@@ -1,0 +1,248 @@
+"""When the mirror starts a load: once per burst of registry changes, and again after a failure.
+
+A full load is the heaviest thing this server asks of Home Assistant, and Home Assistant changes
+its registries in bursts exactly when it is busiest. And a load that failed while the link stayed
+up has nobody to ask for the next one, so the mirror has to try again by itself.
+"""
+
+from __future__ import annotations
+
+import asyncio
+
+import pytest
+
+from haso_house.domain.ha_requests import FetchRegistries, FetchStates
+from haso_house.domain.ids import EntityId
+from haso_house.house_model import REGISTRY_QUIET_S, RETRY_FIRST_S, HouseModel
+from haso_house.ports.actuation_path import HouseNotSyncedError
+from haso_house.ports.ha_link import (
+    HaRequestFailedError,
+    HaRequestTimeoutError,
+    HouseUnavailableError,
+)
+from haso_house.ports.telemetry_events import SpanName
+from haso_house.ports.telemetry_labels import SyncResult
+from haso_house.ports.telemetry_metrics import MetricName
+from haso_house.testing.elm_cottage import Elm
+from haso_house.testing.fake_clock import FakeClock
+from haso_house.testing.fake_ha_link import FakeHaLink
+from haso_house.testing.fake_house import FakeHouse
+from haso_house.testing.recording_telemetry import RecordingTelemetry
+from tests.house_model_resolver.mirror_runner import MirrorRunner
+
+PENDANT = EntityId("light.kitchen_pendant")
+FULL_LOAD = [FetchRegistries(), FetchStates()]
+BROKEN = HaRequestFailedError("unknown_error")
+
+
+def _touch_a_registry(house: FakeHouse) -> None:
+    """Fire one registry change, as an integration that is being set up does by the dozen."""
+    house.update_entity(house.registries().entities[0])
+
+
+async def test_a_single_registry_change_is_reloaded_once_the_registries_are_quiet(
+    model: HouseModel, house: FakeHouse, link: FakeHaLink, clock: FakeClock, runner: MirrorRunner
+) -> None:
+    await runner.start(model)
+
+    house.rename(Elm.kitchen_ceiling, PENDANT)
+    await clock.advance(REGISTRY_QUIET_S / 2)
+
+    assert link.asked == FULL_LOAD, "more changes may be on their way: not yet"
+    assert not model.is_synced, "but the old picture is gone all the same"
+    await clock.advance(REGISTRY_QUIET_S / 2)
+    assert link.asked == FULL_LOAD * 2
+    assert model.snapshot().entity(PENDANT) is not None
+
+
+async def test_a_burst_of_registry_changes_costs_one_reload_not_one_each(
+    model: HouseModel, house: FakeHouse, link: FakeHaLink, clock: FakeClock, runner: MirrorRunner
+) -> None:
+    await runner.start(model)
+
+    house.rename(Elm.kitchen_ceiling, PENDANT)
+    house.rename(PENDANT, EntityId("light.kitchen_chandelier"))
+    house.rename(EntityId("light.kitchen_chandelier"), PENDANT)
+    await clock.advance(REGISTRY_QUIET_S)
+
+    assert link.asked == FULL_LOAD * 2
+    assert model.snapshot().entity(PENDANT) is not None
+
+
+async def test_registry_changes_spread_over_seconds_still_cost_one_reload(
+    model: HouseModel,
+    link: FakeHaLink,
+    clock: FakeClock,
+    telemetry: RecordingTelemetry,
+    runner: MirrorRunner,
+) -> None:
+    await runner.start(model)
+
+    for _ in range(12):  # three seconds of changes, four a second
+        _touch_a_registry(link.house)
+        await clock.advance(0.25)
+        assert not model.is_synced, "nothing is served while the registries are moving"
+
+    assert link.asked == FULL_LOAD, "and Home Assistant is not asked for anything meanwhile"
+    await clock.advance(REGISTRY_QUIET_S)
+    assert link.asked == FULL_LOAD * 2
+    assert model.is_synced
+    assert len(telemetry.spans_named(SpanName.HOUSE_SYNC)) == 2, "no load was started and dropped"
+
+
+async def test_a_burst_that_does_not_end_is_loaded_anyway_so_that_it_cannot_starve_the_mirror(
+    model: HouseModel, house: FakeHouse, link: FakeHaLink, clock: FakeClock, runner: MirrorRunner
+) -> None:
+    await runner.start(model)
+
+    for _ in range(40):  # ten seconds of changes, four a second
+        _touch_a_registry(house)
+        await clock.advance(0.25)
+
+    assert link.asked == FULL_LOAD * 3, "the first load, then one every five seconds: not 41"
+    assert model.is_synced
+
+
+async def test_a_new_connection_in_the_middle_of_a_burst_waits_for_the_burst_too(
+    model: HouseModel, house: FakeHouse, link: FakeHaLink, clock: FakeClock, runner: MirrorRunner
+) -> None:
+    await runner.start(model)
+
+    _touch_a_registry(house)
+    link.reconnect()
+    await clock.settle()
+
+    assert link.asked == FULL_LOAD, "Home Assistant has just started: its registries are moving"
+    await clock.advance(REGISTRY_QUIET_S)
+    assert link.asked == FULL_LOAD * 2
+    assert model.snapshot().connection_id == "fake-connection-2"
+
+
+async def test_a_load_that_failed_while_the_link_stayed_up_is_retried_with_a_growing_wait(
+    model: HouseModel,
+    link: FakeHaLink,
+    clock: FakeClock,
+    telemetry: RecordingTelemetry,
+    runner: MirrorRunner,
+) -> None:
+    link.fail_next(FetchRegistries, HaRequestTimeoutError("no reply"), times=3)
+    await runner.start(model)
+
+    asked_after = {}
+    for second in range(1, 15):
+        await clock.advance(1)
+        asked_after[second] = len(link.asked)
+
+    assert (asked_after[1], asked_after[2]) == (1, 2), "the first retry comes after two seconds"
+    assert (asked_after[5], asked_after[6]) == (2, 3), "the second after four more"
+    assert (asked_after[13], asked_after[14]) == (3, 5), "the third after eight more, and it works"
+    assert model.snapshot().generation == 1
+    assert telemetry.total(MetricName.HOUSE_SYNCS, result=SyncResult.FAILED) == 3
+    assert clock.sleepers == 0, "a mirror that serves has nothing left to retry"
+
+
+async def test_the_wait_between_retries_stops_growing_at_a_minute(
+    model: HouseModel, link: FakeHaLink, clock: FakeClock, runner: MirrorRunner
+) -> None:
+    link.fail_next(FetchRegistries, BROKEN, times=50)
+    await runner.start(model)
+
+    waits: list[int] = []
+    for _ in range(8):
+        asked, waited = len(link.asked), 0
+        while len(link.asked) == asked:
+            await clock.advance(1)
+            waited += 1
+        waits.append(waited)
+
+    assert waits == [2, 4, 8, 16, 32, 60, 60, 60]
+    assert not model.is_synced
+
+
+async def test_news_from_the_link_ends_the_wait_and_starts_the_back_off_again(
+    model: HouseModel, link: FakeHaLink, clock: FakeClock, runner: MirrorRunner
+) -> None:
+    link.fail_next(FetchRegistries, BROKEN, times=3)
+    await runner.start(model)
+    await clock.advance(RETRY_FIRST_S)
+    assert len(link.asked) == 2, "failed twice: the next retry is four seconds away"
+
+    link.reconnect()
+    await clock.settle()
+
+    assert len(link.asked) == 3, "a new connection is loaded at once, whatever the back-off says"
+    await clock.advance(RETRY_FIRST_S)
+    assert model.is_synced, "and after news from the link the back-off starts from the beginning"
+
+
+async def test_a_load_that_timed_out_on_a_healthy_link_does_not_leave_the_house_unavailable(
+    model: HouseModel, link: FakeHaLink, clock: FakeClock, runner: MirrorRunner
+) -> None:
+    link.hold(FetchRegistries)  # Home Assistant accepted the connection but is too busy to answer
+    await runner.start(model)
+    await clock.advance(10)
+    link.release(FetchRegistries)
+    assert not model.is_synced
+
+    await clock.advance(RETRY_FIRST_S)
+
+    snapshot = model.snapshot()
+    assert (snapshot.connection_id, snapshot.generation) == ("fake-connection-1", 1), (
+        "nobody had to bounce the connection or touch a registry"
+    )
+
+
+async def test_nothing_is_retried_into_a_link_that_went_down(
+    model: HouseModel, link: FakeHaLink, clock: FakeClock, runner: MirrorRunner
+) -> None:
+    link.fail_next(FetchRegistries, BROKEN)
+    await runner.start(model)
+
+    link.disconnect()
+    await clock.advance(3600)
+
+    assert link.asked == [FetchRegistries()]
+    assert clock.sleepers == 0, "no timer keeps ticking: the next LinkUp is what the mirror awaits"
+    link.reconnect()
+    await clock.settle()
+    assert model.is_synced
+
+
+async def test_a_load_that_lost_its_connection_is_the_links_failure_to_report_not_the_mirrors(
+    model: HouseModel,
+    link: FakeHaLink,
+    clock: FakeClock,
+    telemetry: RecordingTelemetry,
+    runner: MirrorRunner,
+) -> None:
+    # A real link fails the request first and announces LinkDown a moment later.
+    link.fail_next(FetchStates, HouseUnavailableError("the connection dropped mid-request"))
+
+    await runner.start(model)
+
+    with pytest.raises(HouseNotSyncedError):
+        model.snapshot()
+    assert telemetry.events == [], "the link has said it is down; that is not a second error"
+    assert telemetry.total(MetricName.HOUSE_SYNCS) == 0
+    assert telemetry.spans_named(SpanName.HOUSE_SYNC)[0].attributes == {}
+    await clock.advance(RETRY_FIRST_S)
+    assert model.is_synced, "still retried, in case no LinkUp follows after all"
+
+
+@pytest.mark.parametrize("waiting_for", ["a_retry", "a_burst_to_pass"])
+async def test_cancelling_run_while_it_waits_leaves_no_task_and_no_timer_behind(
+    model: HouseModel, link: FakeHaLink, clock: FakeClock, runner: MirrorRunner, waiting_for: str
+) -> None:
+    if waiting_for == "a_retry":
+        link.fail_next(FetchRegistries, BROKEN)
+    task = await runner.start(model)
+    if waiting_for == "a_burst_to_pass":
+        _touch_a_registry(link.house)
+        await clock.settle()
+    assert clock.sleepers == 1
+
+    await runner.stop(task)
+
+    assert task.cancelled()
+    assert asyncio.all_tasks() == {asyncio.current_task()}
+    assert clock.sleepers == 0
