@@ -6,14 +6,17 @@ import asyncio
 
 import pytest
 
-from haso_house.domain.ha_requests import FetchStates
-from haso_house.domain.house_events import HouseEvent, LinkDown, LinkDownReason, LinkUp
-from haso_house.domain.ids import HaConnectionId
-from haso_house.ha.testing.fake_ha import ScriptedTransport
-from haso_house.ha.transport import WsConnection
-from haso_house.ports.ha_link import HouseUnavailableError
-from haso_house.ports.telemetry_events import LogEvent, LogLevel
-from haso_house.ports.telemetry_metrics import MetricName
+from haso_house.domain import (
+    FetchStates,
+    HaConnectionId,
+    HouseEvent,
+    LinkDown,
+    LinkDownReason,
+    LinkUp,
+)
+from haso_house.ha import WsConnection
+from haso_house.ha.testing import ScriptedTransport
+from haso_house.ports import HouseUnavailableError, LogEvent, LogLevel, MetricName
 from tests.ha_link.harness import ELM_TOKEN, ELM_URL, SUPERVISOR_TOKEN, Harness, settings
 
 

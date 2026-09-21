@@ -10,7 +10,7 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from haso_house.policy.transforms import stated_by_user
+from haso_house.policy.rules import stated_by_user
 
 PROPERTY = settings(derandomize=True, database=None, deadline=None, max_examples=400)
 
@@ -61,13 +61,16 @@ def test_a_decimal_is_found_with_a_point_or_a_comma(transcript: str) -> None:
     assert not stated_by_user(5, transcript)
 
 
-@pytest.mark.parametrize("number", range(101))
-def test_every_english_number_from_zero_to_one_hundred_is_found_and_no_other(number: int) -> None:
-    transcript = f"please set the lounge heating to {spell(number)} degrees"
+def test_every_english_number_from_zero_to_one_hundred_is_found_and_no_other() -> None:
+    def found_in(transcript: str) -> list[int]:
+        return [candidate for candidate in range(-5, 206) if stated_by_user(candidate, transcript)]
 
-    found = [candidate for candidate in range(-5, 206) if stated_by_user(candidate, transcript)]
+    heard = {
+        n: found_in(f"please set the lounge heating to {spell(n)} degrees") for n in range(101)
+    }
 
-    assert found == [number]
+    # One comparison of the whole table, so a failure lists every number that went wrong.
+    assert heard == {number: [number] for number in range(101)}
 
 
 @pytest.mark.parametrize(

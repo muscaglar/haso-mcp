@@ -25,26 +25,35 @@ import yaml
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, ValidationError
 from pydantic_core import PydanticCustomError
 
-from haso_house.clock import wait_at_most
-from haso_house.domain.client_keys import (
+from haso_house.domain import (
     MAX_KEYS_PER_CLIENT,
+    AreaId,
+    Client,
     ClientEntry,
+    ClientId,
+    ClientKind,
+    ClientLimits,
     ClientsDocument,
+    EntityRef,
+    InvalidValueError,
+    KeyAloneScope,
     KeyCheck,
     KeyCredential,
+    KeyHash,
     KeyStatus,
+    Scope,
+    WitnessScope,
     key_hash,
 )
-from haso_house.domain.clients import Client, ClientKind, ClientLimits, KeyAloneScope, WitnessScope
-from haso_house.domain.entities import EntityRef
-from haso_house.domain.errors import InvalidValueError
-from haso_house.domain.ids import AreaId, ClientId, KeyHash
-from haso_house.domain.scopes import Scope
-from haso_house.ports.clock import Clock
-from haso_house.ports.stores import KeySource, KeySourceError
-from haso_house.ports.telemetry import Telemetry
-from haso_house.ports.telemetry_events import LogEvent
-from haso_house.ports.telemetry_metrics import MetricName
+from haso_house.ports import (
+    Clock,
+    KeySource,
+    KeySourceError,
+    LogEvent,
+    MetricName,
+    Telemetry,
+    wait_at_most,
+)
 
 KEY_ENTROPY_BYTES = 32
 SOURCE_TIMEOUT_S = 10.0  # the longest the registry waits for its source
@@ -150,11 +159,8 @@ def parse_clients(raw: Mapping[str, object]) -> ClientsDocument:
             entries.append(client.entry())
         except InvalidValueError as error:  # the domain's messages hold no value from the file
             raise KeySourceError(f"{_place(raw, ('clients', at))}: {error}") from None
-    _refuse_repeats(raw, entries)
-    try:
-        return ClientsDocument(shape.serial, tuple(entries))
-    except InvalidValueError as error:  # a backstop: the repeats were looked for just above
-        raise KeySourceError(f"{_place(raw, ('clients',))}: {error}") from None
+    _refuse_repeats(raw, entries)  # with a path; the document's own check cannot say where
+    return ClientsDocument(shape.serial, tuple(entries))
 
 
 def _shaped(raw: object) -> _FileShape:

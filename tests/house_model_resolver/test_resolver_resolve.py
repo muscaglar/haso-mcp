@@ -5,20 +5,32 @@ from __future__ import annotations
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from haso_house.domain.actions import ALL_AREAS, TargetSelector
-from haso_house.domain.clients import Client
-from haso_house.domain.entities import Area
-from haso_house.domain.ids import AreaId, EntityId, HaConnectionId
-from haso_house.domain.resolution import Resolution, ResolutionStatus
-from haso_house.domain.snapshot import HouseSnapshot
-from haso_house.ports.actuation_path import TargetLookup
-from haso_house.ports.telemetry_events import LogEvent, LogLevel, SpanName
-from haso_house.ports.telemetry_metrics import MetricName
+from haso_house.domain import (
+    ALL_AREAS,
+    Area,
+    AreaId,
+    Client,
+    EntityId,
+    HaConnectionId,
+    HouseSnapshot,
+    Resolution,
+    ResolutionStatus,
+    TargetSelector,
+)
+from haso_house.ports import LogEvent, LogLevel, MetricName, SpanName, TargetLookup
 from haso_house.resolver import TargetResolver
-from haso_house.testing.builders import make_entity, operator_client, voice_client
-from haso_house.testing.elm_cottage import Elm, elm_snapshot, kitchen_node, lounge_node
-from haso_house.testing.fake_clock import ELM_EPOCH, FakeClock
-from haso_house.testing.recording_telemetry import RecordingTelemetry
+from haso_house.testing import (
+    ELM_EPOCH,
+    Elm,
+    FakeClock,
+    RecordingTelemetry,
+    elm_snapshot,
+    kitchen_node,
+    lounge_node,
+    make_entity,
+    operator_client,
+    voice_client,
+)
 
 SNAPSHOT = elm_snapshot(FakeClock())
 KITCHEN = kitchen_node()

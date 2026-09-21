@@ -11,34 +11,48 @@ from __future__ import annotations
 from collections.abc import Generator, Iterable
 from contextlib import contextmanager
 
-from haso_house.domain.actions import TargetSelector
-from haso_house.domain.approved import ActuationRef, ApprovedAction
-from haso_house.domain.audit import AuditKind, AuditRecord
-from haso_house.domain.challenges import Challenge, ChallengeBinding, ConfirmedChallenge
-from haso_house.domain.client_keys import ClientsDocument
-from haso_house.domain.clients import Client
-from haso_house.domain.context import CallContext
-from haso_house.domain.decisions import Decision, ProposedAction
-from haso_house.domain.entry_points import EntryPoint
-from haso_house.domain.envelope import ToolEnvelope
-from haso_house.domain.evidence import ConfirmationProof
-from haso_house.domain.execution import ExecutionReport
-from haso_house.domain.ids import ArgsDigest, ChallengeId, ClientId, EntityId
-from haso_house.domain.recognition import FastPathMiss, FastPathPlan
-from haso_house.domain.resolution import Resolution
-from haso_house.domain.snapshot import HouseSnapshot
-from haso_house.domain.turn import TurnClaims
-from haso_house.ports.clock import Clock
-from haso_house.ports.ids import IdSource
-from haso_house.ports.stores import AuditWriteError
-from haso_house.ports.telemetry import Telemetry
-from haso_house.ports.telemetry_events import LogEvent, SpanName
-from haso_house.testing.fake_challenge_ledger import FakeChallengeLedger
-from haso_house.testing.memory_stores import InMemoryAuditSink
-from haso_house.testing.recording_guard import OpenLimiter, RecordingCallGuard, RecordingTaintLedger
-from haso_house.testing.scripted_policy import RecordingRunner, ScriptedPlanner, ScriptedPolicy
-from haso_house.testing.static_clients import StaticClientDirectory
-from haso_house.testing.static_house import SimpleLookup, StaticHouseView
+from haso_house.domain import (
+    ActuationRef,
+    ApprovedAction,
+    ArgsDigest,
+    AuditKind,
+    AuditRecord,
+    CallContext,
+    Challenge,
+    ChallengeBinding,
+    ChallengeId,
+    Client,
+    ClientId,
+    ClientsDocument,
+    ConfirmationProof,
+    ConfirmedChallenge,
+    Decision,
+    EntityId,
+    EntryPoint,
+    ExecutionReport,
+    FastPathMiss,
+    FastPathPlan,
+    HouseSnapshot,
+    ProposedAction,
+    Resolution,
+    TargetSelector,
+    ToolEnvelope,
+    TurnClaims,
+)
+from haso_house.ports import AuditWriteError, Clock, IdSource, LogEvent, SpanName, Telemetry
+from haso_house.testing import (
+    FakeChallengeLedger,
+    InMemoryAuditSink,
+    OpenLimiter,
+    RecordingCallGuard,
+    RecordingRunner,
+    RecordingTaintLedger,
+    ScriptedPlanner,
+    ScriptedPolicy,
+    SimpleLookup,
+    StaticClientDirectory,
+    StaticHouseView,
+)
 
 type Journal = list[str]
 """What the collaborators were asked for, in the order they were asked."""

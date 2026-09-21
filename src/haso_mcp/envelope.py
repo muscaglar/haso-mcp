@@ -14,8 +14,7 @@ from collections.abc import Mapping
 
 from mcp import types
 
-from haso_house.domain.envelope import ENVELOPE_META_KEY, ToolEnvelope
-from haso_house.domain.json_types import JsonValue
+from haso_house.domain import ENVELOPE_META_KEY, JsonValue, ToolEnvelope
 
 
 def to_call_result(envelope: ToolEnvelope) -> types.CallToolResult:

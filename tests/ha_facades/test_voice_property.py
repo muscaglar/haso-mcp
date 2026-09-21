@@ -13,24 +13,35 @@ from typing import Any
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from haso_house.domain.entities import Entity, EntityRef
-from haso_house.domain.errors import InvalidValueError
-from haso_house.domain.ha_requests import CallService, HaRequest
-from haso_house.domain.ids import EntityId, entity_domain, parse_entity_id
-from haso_house.domain.json_types import JsonObject
-from haso_house.domain.never import NeverRule, NeverRules
-from haso_house.domain.policy_rules import AuditedTargets
-from haso_house.domain.services import SERVICE_DATA, TARGET_KEYS, HouseService, ServiceCall
-from haso_house.domain.snapshot import HouseSnapshot
-from haso_house.ha.voice_ha import VoiceHa
-from haso_house.ports.ha_roles import ActuationBlockedError
-from haso_house.ports.telemetry_events import LogEvent
-from haso_house.testing.builders import make_entity
-from haso_house.testing.fake_clock import FakeClock
-from haso_house.testing.fake_ha_link import FakeHaLink
-from haso_house.testing.fake_house import FakeHouse
-from haso_house.testing.recording_telemetry import RecordingTelemetry
-from haso_house.testing.static_house import StaticHouseView
+from haso_house.domain import (
+    SERVICE_DATA,
+    TARGET_KEYS,
+    AuditedTargets,
+    CallService,
+    Entity,
+    EntityId,
+    EntityRef,
+    HaRequest,
+    HouseService,
+    HouseSnapshot,
+    InvalidValueError,
+    JsonObject,
+    NeverRule,
+    NeverRules,
+    ServiceCall,
+    entity_domain,
+    parse_entity_id,
+)
+from haso_house.ha import VoiceHa
+from haso_house.ports import ActuationBlockedError, LogEvent
+from haso_house.testing import (
+    FakeClock,
+    FakeHaLink,
+    FakeHouse,
+    RecordingTelemetry,
+    StaticHouseView,
+    make_entity,
+)
 from tests.ha_facades.voice_rig import FIRST_CONNECTION, Impostor, forged_call
 
 _FORBIDDEN_DOMAINS = frozenset(
@@ -198,7 +209,12 @@ def _facade_over(world: _World) -> tuple[VoiceHa, FakeHaLink, RecordingTelemetry
     )
     telemetry = RecordingTelemetry()
     voice = VoiceHa(
-        link, StaticHouseView(snapshot), NeverRules.with_additions(pins), audited, telemetry
+        link,
+        StaticHouseView(snapshot),
+        NeverRules.with_additions(pins),
+        audited,
+        telemetry,
+        clock=clock,
     )
     return voice, link, telemetry
 

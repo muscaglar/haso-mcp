@@ -10,24 +10,30 @@ import pytest
 from mcp import types
 from mcp.shared.exceptions import MCPError
 
-from haso_house.domain.diagnostics import (
+from haso_house.domain import (
+    EntryPoint,
     ExplainRequest,
     HistoryRequest,
     ListingRequest,
+    Mount,
+    ReasonCode,
     TailRequest,
+    ToolEnvelope,
+    TurnClaims,
+    tools_of,
 )
-from haso_house.domain.entry_points import EntryPoint, Mount, tools_of
-from haso_house.domain.envelope import ToolEnvelope
-from haso_house.domain.reasons import ReasonCode
-from haso_house.domain.turn import TurnClaims
-from haso_house.ports.admission import CallGuard
-from haso_house.ports.application import ExplainUseCase, OperatorUseCase
-from haso_house.ports.client_state import ClientDirectory
-from haso_house.ports.telemetry_events import LogEvent, SpanName
-from haso_house.ports.telemetry_metrics import MetricName
-from haso_house.testing.builders import operator_client
-from haso_house.testing.elm_cottage import LAPTOP_KEY
-from haso_mcp.operator_server import CRASH_TEXT, OperatorServices
+from haso_house.ports import (
+    CallGuard,
+    ClientDirectory,
+    ExplainUseCase,
+    LogEvent,
+    MetricName,
+    OperatorUseCase,
+    SpanName,
+)
+from haso_house.testing import LAPTOP_KEY, operator_client
+from haso_mcp.auth import CRASH_TEXT
+from haso_mcp.operator_server import OperatorServices
 from tests.mcp_servers.harness import VALID, Mounts, as_client, handle
 
 OPERATOR_REQUESTS: dict[EntryPoint, type] = {

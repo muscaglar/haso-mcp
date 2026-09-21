@@ -4,25 +4,31 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from haso_house.domain.challenges import (
+from haso_house.domain import (
     DEFAULT_CHALLENGE_TTL_S,
     LONG_POLL_S,
     MAX_CHALLENGE_ROUNDS,
     MAX_CHALLENGE_TTL_S,
     STATE_SEAL_TTL_S,
+    ArgsDigest,
     Challenge,
     ChallengeBinding,
+    ChallengeId,
+    ClientId,
     ConfirmationKind,
+    ConfirmationRound,
     ConfirmedChallenge,
+    EntryPoint,
+    EnvelopeStatus,
+    InvalidValueError,
+    PendingConfirmation,
+    PolicyHash,
+    ReasonCode,
+    SoftAnswer,
+    SoftConfirmation,
+    ToolEnvelope,
 )
-from haso_house.domain.confirmation import ConfirmationRound, PendingConfirmation, SoftAnswer
-from haso_house.domain.entry_points import EntryPoint
-from haso_house.domain.envelope import EnvelopeStatus, ToolEnvelope
-from haso_house.domain.errors import InvalidValueError
-from haso_house.domain.evidence import SoftConfirmation
-from haso_house.domain.ids import ArgsDigest, ChallengeId, ClientId, PolicyHash
-from haso_house.domain.reasons import ReasonCode
-from haso_house.testing.elm_cottage import Elm
+from haso_house.testing import Elm
 
 NOW = datetime(2026, 3, 2, 8, 0, tzinfo=UTC)
 

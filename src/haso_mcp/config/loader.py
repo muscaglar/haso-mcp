@@ -18,10 +18,8 @@ from typing import cast
 import yaml
 from pydantic import ValidationError
 
-from haso_house.domain.errors import HasoError
-from haso_house.ports.telemetry import Telemetry
-from haso_house.ports.telemetry_events import LogEvent
-from haso_house.ports.telemetry_labels import ConfigSource
+from haso_house.domain import HasoError
+from haso_house.ports import ConfigSource, LogEvent, Telemetry
 from haso_mcp.config.models import ENV_PREFIX, Settings
 
 SUPERVISOR_CREDENTIAL_VARIABLE = "SUPERVISOR_TOKEN"

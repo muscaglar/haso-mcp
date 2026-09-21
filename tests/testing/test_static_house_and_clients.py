@@ -6,25 +6,33 @@ from dataclasses import replace
 
 import pytest
 
-from haso_house.domain.actions import ALL_AREAS, TargetSelector
-from haso_house.domain.client_keys import KeyStatus
-from haso_house.domain.ids import AreaId, ClientId, EntityId
-from haso_house.domain.resolution import FindRequest, ResolutionStatus
-from haso_house.ports.actuation_path import HouseNotSyncedError, HouseView, TargetLookup
-from haso_house.ports.client_state import ClientDirectory
-from haso_house.testing.builders import client_entry, clients_document, voice_client
-from haso_house.testing.elm_cottage import (
+from haso_house.domain import (
+    ALL_AREAS,
+    AreaId,
+    ClientId,
+    EntityId,
+    FindRequest,
+    KeyStatus,
+    ResolutionStatus,
+    TargetSelector,
+)
+from haso_house.ports import ClientDirectory, HouseNotSyncedError, HouseView, TargetLookup
+from haso_house.testing import (
     KITCHEN_NODE_KEY,
     KITCHEN_NODE_NEXT_KEY,
     RETIRED_NODE_KEY,
     Elm,
+    FakeClock,
+    SimpleLookup,
+    StaticClientDirectory,
+    StaticHouseView,
+    client_entry,
+    clients_document,
     elm_clients,
     elm_snapshot,
     kitchen_node,
+    voice_client,
 )
-from haso_house.testing.fake_clock import FakeClock
-from haso_house.testing.static_clients import StaticClientDirectory
-from haso_house.testing.static_house import SimpleLookup, StaticHouseView
 
 SNAPSHOT = elm_snapshot(FakeClock())
 KITCHEN = kitchen_node()

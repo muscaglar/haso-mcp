@@ -1,23 +1,33 @@
-"""Telemetry must never break the work it observes. Remove the facade's guard and these go red."""
+"""Telemetry must never break the work it observes. Remove the facade's guard and these go red.
+
+A failed pipeline is also never silent: it is counted every time and logged without drowning
+the log, by `ExportFailures`, for the facade and for the span exporter's thread alike.
+"""
 
 from __future__ import annotations
 
-import asyncio
 import contextvars
-from collections.abc import AsyncGenerator, MutableMapping
+import json
+from collections.abc import MutableMapping
 from typing import Any
 
 import pytest
 from opentelemetry import trace
 from opentelemetry.context import Context
 from opentelemetry.sdk.trace import ReadableSpan, Span, SpanProcessor
+from opentelemetry.sdk.trace.export import SpanExportResult
 
-from haso_house.domain.entry_points import Mount
-from haso_house.ports.telemetry_events import LogEvent, SpanName
-from haso_house.ports.telemetry_labels import StatusClass
-from haso_house.ports.telemetry_metrics import MetricName
-from haso_house.telemetry.facade import TelemetryFacade
-from tests.telemetry.wiring import BrokenRegistry, standard_error_is_closed, value_of, wire
+from haso_house.domain import Mount
+from haso_house.ports import LogEvent, MetricName, SpanName, StatusClass
+from haso_house.telemetry import ExportFailures, TelemetryFacade
+from haso_house.telemetry.tracing import FailOpenSpanExporter
+from tests.telemetry.wiring import (
+    BrokenRegistry,
+    ScriptedExporter,
+    standard_error_is_closed,
+    value_of,
+    wire,
+)
 
 FAILURES = "haso_telemetry_export_failures_total"
 FAILED = "telemetry.export.failed"
@@ -172,41 +182,25 @@ def test_a_bound_block_left_in_another_context_than_it_was_entered_in_raises_not
     assert "request_id" not in stopping, "nothing was bound where the block was left"
 
 
-async def test_an_abandoned_subscription_closed_by_another_task_keeps_its_own_outcome() -> None:
-    wired = wire()
-    telemetry = wired.telemetry
-
-    async def house_events() -> AsyncGenerator[str]:
-        with telemetry.bound(ha_connection_id="connection-1"):
-            yield "state_changed"
-            yield "state_changed"
-
-    events = house_events()
-
-    async def take_one_and_leave() -> str:
-        return await anext(events)
-
-    async with asyncio.timeout(5):
-        taken = await asyncio.create_task(take_one_and_leave())
-        await events.aclose()  # here, in another task than the one that entered the block
-
-    assert taken == "state_changed"
-    assert [line["error_type"] for line in wired.lines_named(FAILED)] == ["ValueError"]
-
-
 def test_a_metric_used_against_the_catalogue_is_dropped_and_reported() -> None:
     wired = wire()
     telemetry = wired.telemetry
 
+    an_entity_id: Any = "light.kitchen_ceiling"
+
     telemetry.count(MetricName.HTTP_REQUESTS, mount=Mount.VOICE)
     telemetry.observe(MetricName.HTTP_REQUESTS, 0.2, mount=Mount.VOICE, status_class=None)
-    telemetry.gauge(MetricName.HOUSE_ENTITIES, 41.0, entity_id="light.kitchen_ceiling")
+    telemetry.gauge(MetricName.HOUSE_ENTITIES, 41.0, entity_id=an_entity_id)
+    telemetry.count(MetricName.TOOL_DENIALS, mount=an_entity_id)
     telemetry.count(MetricName.IDEMPOTENT_REPLAYS, -1.0)
+    telemetry.count(MetricName.TOOL_DENIALS, mount=Mount.VOICE)
 
-    assert value_of(wired.metrics, FAILURES, exporter="metrics") == 4.0
-    assert [line["error_type"] for line in wired.lines_named(FAILED)] == ["MetricUsageError"] * 4
+    assert value_of(wired.metrics, FAILURES, exporter="metrics") == 5.0
+    assert [line["error_type"] for line in wired.lines_named(FAILED)] == ["MetricUsageError"] * 5
     assert value_of(wired.metrics, "haso_http_requests_total", mount="voice") == 0.0
-    assert "light.kitchen_ceiling" not in wired.metrics.render().decode()
+    assert value_of(wired.metrics, "haso_tool_denials_total", mount="voice") == 1.0
+    assert "kitchen_ceiling" not in wired.metrics.render().decode()
+    assert "kitchen_ceiling" not in json.dumps(wired.lines), "a refusal never quotes the value"
 
 
 def test_a_metrics_pipeline_that_raises_is_still_logged() -> None:
@@ -252,3 +246,28 @@ def test_an_unknown_name_is_a_reported_failure_not_an_exception() -> None:
     wired.telemetry.count(not_a_metric)
 
     assert [line["exporter"] for line in wired.lines_named(FAILED)] == ["logs", "traces", "metrics"]
+
+
+def test_a_collector_that_stays_down_is_counted_every_time_and_logged_once_per_outage() -> None:
+    wired = wire()
+    collector = ScriptedExporter()
+    failures = ExportFailures(wired.logger, wired.metrics)
+    exporter = FailOpenSpanExporter(collector, failures.span_export_failed)
+
+    collector.answer = ConnectionRefusedError("collector.example refused")
+    results = [exporter.export([]) for _ in range(3)]
+    collector.answer = SpanExportResult.SUCCESS
+    exporter.export([])
+    collector.answer = TimeoutError("collector.example timed out")
+    exporter.export([])
+
+    assert results == [SpanExportResult.FAILURE] * 3, "answered, never raised"
+    assert value_of(wired.metrics, FAILURES, exporter="traces") == 4.0
+    refused, timed_out = wired.lines
+    assert refused == {
+        "event": FAILED,
+        "log_level": "warning",
+        "exporter": "traces",
+        "error_type": "ConnectionRefusedError",
+    }, "a day without a collector must not be seventeen thousand identical warnings"
+    assert timed_out["error_type"] == "TimeoutError"

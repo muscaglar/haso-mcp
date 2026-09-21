@@ -1,6 +1,6 @@
 """The durable audit trail: append-only JSON lines in a file that rotates at a size budget.
 
-`JsonlAuditLog` is the production `AuditSink` (`haso_house.ports.stores`). Use cases write their
+`JsonlAuditLog` is the production `AuditSink` (`haso_house.ports`). Use cases write their
 DECISION record BEFORE they act and refuse to act when that fails, so a record is on the disk
 when `record` returns, and this server alone can never fill that disk: a file the next line
 would take past its budget is rotated (`audit.jsonl` becomes `audit.1.jsonl`, that one
@@ -27,17 +27,8 @@ from itertools import chain, islice
 from pathlib import Path
 from typing import BinaryIO, cast
 
-from haso_house.clock import SystemClock
-from haso_house.domain.audit import AuditKind, AuditRecord
-from haso_house.domain.clients import ClientKind
-from haso_house.domain.entry_points import EntryPoint
-from haso_house.domain.errors import HasoError
-from haso_house.domain.json_types import JsonValue
-from haso_house.ports.clock import Clock
-from haso_house.ports.stores import AuditWriteError
-from haso_house.ports.telemetry import Telemetry
-from haso_house.ports.telemetry_events import LogEvent
-from haso_house.ports.telemetry_metrics import MetricName
+from haso_house.domain import AuditKind, AuditRecord, ClientKind, EntryPoint, JsonValue
+from haso_house.ports import AuditReadError, AuditWriteError, Clock, LogEvent, MetricName, Telemetry
 
 _BLOCK_BYTES = 64 * 1024
 _LONGEST_LINE = 1024 * 1024
@@ -56,10 +47,6 @@ _TOOLS_WITHOUT_UTTERANCE = frozenset(
 )
 
 
-class AuditReadError(HasoError):
-    """The audit files could not be read at all. An unreadable LINE is skipped, not an error."""
-
-
 class JsonlAuditLog:
     """An `AuditSink` over one JSON-lines file and its rotated predecessors.
 
@@ -69,9 +56,9 @@ class JsonlAuditLog:
     Args:
         path: The current file, for example `<data_dir>/audit.jsonl`. Its directory must exist.
         telemetry: Where write failures, record counts and write durations are reported.
+        clock: What a write is timed with. Required, and by keyword like the two limits.
         max_bytes: The size budget of one file. A line that would pass it starts a new file.
         keep_files: How many rotated files are kept; anything older is deleted.
-        clock: What a write is timed with: the composition root's, or else the host's clock.
 
     Raises:
         ValueError: `max_bytes` is below 1 or `keep_files` is negative.
@@ -82,14 +69,14 @@ class JsonlAuditLog:
         path: Path,
         telemetry: Telemetry,
         *,
+        clock: Clock,
         max_bytes: int = 50 * 1024 * 1024,
         keep_files: int = 5,
-        clock: Clock | None = None,
     ) -> None:
         self._files = _AuditFiles(path, max_bytes=max_bytes, keep_files=keep_files)
         self._name = path.name
         self._telemetry = telemetry
-        self._clock = SystemClock() if clock is None else clock
+        self._clock = clock
         self._writer = _WorkerThread()
         self._reader = _WorkerThread()
 

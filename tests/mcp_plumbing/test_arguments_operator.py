@@ -4,18 +4,20 @@ from __future__ import annotations
 
 import pytest
 
-from haso_house.domain.actions import ActionKind, TargetSelector
-from haso_house.domain.diagnostics import (
+from haso_house.domain import (
+    ActionKind,
+    ClientId,
+    EntityId,
+    EntryPoint,
     ExplainedAction,
     ExplainRequest,
     HistoryRequest,
+    InvalidValueError,
     ListingKind,
     ListingRequest,
     TailRequest,
+    TargetSelector,
 )
-from haso_house.domain.entry_points import EntryPoint
-from haso_house.domain.errors import InvalidValueError
-from haso_house.domain.ids import ClientId, EntityId
 from haso_mcp.arguments import (
     parse_entity_get,
     parse_handle_utterance,

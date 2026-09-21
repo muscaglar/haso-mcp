@@ -7,9 +7,9 @@ from datetime import UTC
 
 import pytest
 
-from haso_house.clock import SystemClock, wait_at_most
-from haso_house.ports.clock import Clock
-from haso_house.testing.fake_clock import FakeClock
+from haso_house.clock import SystemClock
+from haso_house.ports import Clock, wait_at_most
+from haso_house.testing import FakeClock
 
 
 def test_the_system_clock_is_a_clock() -> None:

@@ -18,18 +18,50 @@ from collections.abc import Mapping, Sequence
 from enum import StrEnum
 from typing import cast
 
-from haso_house.domain import actions, diagnostics, ids, node, outbox, readings, resolution, tiers
-from haso_house.domain.errors import InvalidValueError
-
-MAX_ACK_ANSWER_LENGTH = 300
-"""Longest `answer` an `outbox_ack` may carry."""
-
-MAX_CONTRACT_NUMBER = 1_000_000
-"""Largest contract number a manifest may name: both ends of its range are logged as sent."""
+from haso_house.domain import (
+    DEFAULT_LANGUAGE,
+    DEFAULT_PERIOD_HOURS,
+    DEFAULT_ROWS,
+    MAX_ACK_ANSWER_LENGTH,
+    MAX_CONTRACT_NUMBER,
+    MAX_FIND_LIMIT,
+    MAX_HISTORY_ENTITIES,
+    MAX_HISTORY_HOURS,
+    MAX_IDEMPOTENCY_KEY_LENGTH,
+    MAX_LISTING_LIMIT,
+    MAX_NODE_NAME_LENGTH,
+    MAX_PERIOD_HOURS,
+    MAX_QUERY_ENTITIES,
+    MAX_TAIL_LIMIT,
+    MAX_UTTERANCE_LENGTH,
+    WITNESS_MAX_ENTITIES,
+    AckResult,
+    ActionKind,
+    ActRequest,
+    ClientId,
+    EntityId,
+    ExplainedAction,
+    ExplainRequest,
+    FindRequest,
+    HistoryRequest,
+    IdempotencyKey,
+    InvalidValueError,
+    ListingKind,
+    ListingRequest,
+    NodeManifest,
+    OutboxAck,
+    OutboxItemId,
+    QueryKind,
+    ReadQuery,
+    RoutineId,
+    RoutineRequest,
+    TailRequest,
+    TargetSelector,
+    UtteranceRequest,
+    parse_entity_id,
+)
 
 _ROOT = "arguments"
-_DEFAULT_LANGUAGE = "en-GB"
-_DEFAULT_ROWS = 50
 _ACTION_KEYS = ("action", "targets", "value", "unit")
 _TARGET_KEYS = ("entity_ids", "area", "domain", "name")
 
@@ -68,7 +100,7 @@ class _Fields:
 
     def sentence(self, key: str) -> str:
         """Read what a person said: 1 to 500 characters, not blank. One rule for every tool."""
-        value = self.text(key, least=1, most=actions.MAX_UTTERANCE_LENGTH)
+        value = self.text(key, least=1, most=MAX_UTTERANCE_LENGTH)
         if not value.strip():
             raise self._broken(key, "must not be blank")
         return value
@@ -109,7 +141,7 @@ class _Fields:
                     return value
         raise self._broken(key, "must be a finite number or a string")
 
-    def entity_ids(self, key: str, most: int, *, least: int = 0) -> tuple[ids.EntityId, ...]:
+    def entity_ids(self, key: str, most: int, *, least: int = 0) -> tuple[EntityId, ...]:
         """Read an array of `least..most` entity ids; with `least=0` it may be absent."""
         if least == 0 and not self.has(key):
             return ()
@@ -121,7 +153,7 @@ class _Fields:
             raise self._broken(key, f"must hold {_span(least, most)} entity ids")
         return tuple(_entity_id(item, f"{self.path}.{key}[]") for item in items)
 
-    def entity_id(self, key: str) -> ids.EntityId:
+    def entity_id(self, key: str) -> EntityId:
         """Read one required entity id."""
         return _entity_id(self._required(key), f"{self.path}.{key}")
 
@@ -142,26 +174,26 @@ def _span(least: int, most: int | None) -> str:
     return f"at least {least}" if most is None else f"{least} to {most}"
 
 
-def _entity_id(value: object, path: str) -> ids.EntityId:
+def _entity_id(value: object, path: str) -> EntityId:
     # The domain's own refusal quotes the text it was given, so it is dropped, not re-raised:
     # the error below is raised outside the handler and carries no trace of the value.
     if isinstance(value, str):
         with contextlib.suppress(InvalidValueError):
-            return ids.parse_entity_id(value)
+            return parse_entity_id(value)
     raise InvalidValueError(f"{path} must be an entity id such as light.kitchen_ceiling")
 
 
-def _idempotency_key(fields: _Fields) -> ids.IdempotencyKey:
-    key = fields.text("idempotency_key", least=1, most=actions.MAX_IDEMPOTENCY_KEY_LENGTH)
-    return ids.IdempotencyKey(key)
+def _idempotency_key(fields: _Fields) -> IdempotencyKey:
+    key = fields.text("idempotency_key", least=1, most=MAX_IDEMPOTENCY_KEY_LENGTH)
+    return IdempotencyKey(key)
 
 
 def _language(fields: _Fields) -> str:
-    return fields.optional_text("language") or _DEFAULT_LANGUAGE
+    return fields.optional_text("language") or DEFAULT_LANGUAGE
 
 
-def _selector(fields: _Fields, most: int) -> actions.TargetSelector:
-    return actions.TargetSelector(
+def _selector(fields: _Fields, most: int) -> TargetSelector:
+    return TargetSelector(
         entity_ids=fields.entity_ids("entity_ids", most),
         area=fields.optional_text("area"),
         domain=fields.optional_text("domain"),
@@ -169,78 +201,76 @@ def _selector(fields: _Fields, most: int) -> actions.TargetSelector:
     )
 
 
-def _action(fields: _Fields) -> diagnostics.ExplainedAction:
+def _action(fields: _Fields) -> ExplainedAction:
     """Read `action`, `targets`, `value` and `unit`, which `act` and `policy_explain` share."""
-    targets = _selector(fields.child("targets", *_TARGET_KEYS), tiers.WITNESS_MAX_ENTITIES)
+    targets = _selector(fields.child("targets", *_TARGET_KEYS), WITNESS_MAX_ENTITIES)
     if targets.is_empty:
         raise InvalidValueError(f"{fields.path}.targets must name at least one target")
-    return diagnostics.ExplainedAction(
-        kind=fields.choice("action", actions.ActionKind),
+    return ExplainedAction(
+        kind=fields.choice("action", ActionKind),
         targets=targets,
         value=fields.amount_or_word("value"),
         unit=fields.optional_text("unit"),
     )
 
 
-def parse_handle_utterance(arguments: Mapping[str, object]) -> actions.UtteranceRequest:
+def parse_handle_utterance(arguments: Mapping[str, object]) -> UtteranceRequest:
     """Parse the arguments of `handle_utterance`."""
     fields = _Fields(arguments, _ROOT, "text", "language", "idempotency_key")
     text = fields.sentence("text")
-    return actions.UtteranceRequest(text, _idempotency_key(fields), _language(fields))
+    return UtteranceRequest(text, _idempotency_key(fields), _language(fields))
 
 
-def parse_act(arguments: Mapping[str, object]) -> actions.ActRequest:
+def parse_act(arguments: Mapping[str, object]) -> ActRequest:
     """Parse the arguments of `act`. A selector that names nothing at all is refused here."""
     fields = _Fields(arguments, _ROOT, *_ACTION_KEYS, "idempotency_key")
     action = _action(fields)
     key = _idempotency_key(fields)
-    return actions.ActRequest(action.kind, action.targets, key, action.value, action.unit)
+    return ActRequest(action.kind, action.targets, key, action.value, action.unit)
 
 
-def parse_run_routine(arguments: Mapping[str, object]) -> actions.RoutineRequest:
+def parse_run_routine(arguments: Mapping[str, object]) -> RoutineRequest:
     """Parse the arguments of `run_routine`. Whether the routine exists is policy's question."""
     fields = _Fields(arguments, _ROOT, "routine", "idempotency_key")
-    return actions.RoutineRequest(ids.RoutineId(fields.text("routine")), _idempotency_key(fields))
+    return RoutineRequest(RoutineId(fields.text("routine")), _idempotency_key(fields))
 
 
-def parse_find(arguments: Mapping[str, object]) -> resolution.FindRequest:
+def parse_find(arguments: Mapping[str, object]) -> FindRequest:
     """Parse the arguments of `find`."""
     fields = _Fields(arguments, _ROOT, "query", "area", "domain", "limit")
-    return resolution.FindRequest(
+    return FindRequest(
         query=fields.optional_text("query"),
         area=fields.optional_text("area"),
         domain=fields.optional_text("domain"),
-        limit=fields.integer("limit", 1, resolution.MAX_FIND_LIMIT, resolution.MAX_FIND_LIMIT),
+        limit=fields.integer("limit", 1, MAX_FIND_LIMIT, MAX_FIND_LIMIT),
     )
 
 
-def parse_query(arguments: Mapping[str, object]) -> readings.ReadQuery:
+def parse_query(arguments: Mapping[str, object]) -> ReadQuery:
     """Parse the arguments of `query`. No target at all means the caller's own room."""
     keys = ("kind", "entity_ids", "area", "domain", "state", "period_hours")
     fields = _Fields(arguments, _ROOT, *keys)
-    return readings.ReadQuery(
-        kind=fields.choice("kind", readings.QueryKind),
-        targets=_selector(fields, readings.MAX_QUERY_ENTITIES),
+    return ReadQuery(
+        kind=fields.choice("kind", QueryKind),
+        targets=_selector(fields, MAX_QUERY_ENTITIES),
         state=fields.optional_text("state"),
-        period_hours=fields.integer(
-            "period_hours", 1, readings.MAX_PERIOD_HOURS, readings.DEFAULT_PERIOD_HOURS
-        ),
+        period_hours=fields.integer("period_hours", 1, MAX_PERIOD_HOURS, DEFAULT_PERIOD_HOURS),
     )
 
 
-def parse_node_hello(arguments: Mapping[str, object]) -> node.NodeManifest:
+def parse_node_hello(arguments: Mapping[str, object]) -> NodeManifest:
     """Parse the arguments of `node_hello` into the node's manifest."""
     keys = ("name", "version", "contract_min", "contract_max")
     manifest = _Fields(arguments, _ROOT, "manifest").child("manifest", *keys)
-    return node.NodeManifest(
-        name=manifest.text("name", most=node.MAX_NODE_NAME_LENGTH),
-        version=manifest.text("version", most=node.MAX_NODE_NAME_LENGTH),
+    return NodeManifest(
+        name=manifest.text("name", most=MAX_NODE_NAME_LENGTH),
+        version=manifest.text("version", most=MAX_NODE_NAME_LENGTH),
         contract_min=manifest.integer("contract_min", 1, MAX_CONTRACT_NUMBER),
         contract_max=manifest.integer("contract_max", 1, MAX_CONTRACT_NUMBER),
     )
 
 
-def parse_outbox_ack(arguments: Mapping[str, object]) -> outbox.OutboxAck:
+def parse_outbox_ack(arguments: Mapping[str, object]) -> OutboxAck:
     """Parse the arguments of `outbox_ack`.
 
     `answer` is checked, then DROPPED here at the edge: a person said it, v0.1 has no use for
@@ -248,51 +278,47 @@ def parse_outbox_ack(arguments: Mapping[str, object]) -> outbox.OutboxAck:
     """
     fields = _Fields(arguments, _ROOT, "id", "result", "answer")
     fields.optional_text("answer", most=MAX_ACK_ANSWER_LENGTH)
-    result = fields.choice("result", outbox.AckResult)
-    return outbox.OutboxAck(ids.OutboxItemId(fields.text("id")), result)
+    result = fields.choice("result", AckResult)
+    return OutboxAck(OutboxItemId(fields.text("id")), result)
 
 
-def parse_registry_list(arguments: Mapping[str, object]) -> diagnostics.ListingRequest:
+def parse_registry_list(arguments: Mapping[str, object]) -> ListingRequest:
     """Parse the arguments of `registry_list`."""
     fields = _Fields(arguments, _ROOT, "kind", "area", "domain", "limit")
-    return diagnostics.ListingRequest(
-        kind=fields.choice("kind", diagnostics.ListingKind),
+    return ListingRequest(
+        kind=fields.choice("kind", ListingKind),
         area=fields.optional_text("area"),
         domain=fields.optional_text("domain"),
-        limit=fields.integer("limit", 1, diagnostics.MAX_LISTING_LIMIT, _DEFAULT_ROWS),
+        limit=fields.integer("limit", 1, MAX_LISTING_LIMIT, DEFAULT_ROWS),
     )
 
 
-def parse_entity_get(arguments: Mapping[str, object]) -> ids.EntityId:
+def parse_entity_get(arguments: Mapping[str, object]) -> EntityId:
     """Parse the arguments of `entity_get`: one entity id."""
     return _Fields(arguments, _ROOT, "entity_id").entity_id("entity_id")
 
 
-def parse_history(arguments: Mapping[str, object]) -> diagnostics.HistoryRequest:
+def parse_history(arguments: Mapping[str, object]) -> HistoryRequest:
     """Parse the arguments of `history` and `logbook`. The request type refuses occupancy ids."""
     fields = _Fields(arguments, _ROOT, "entity_ids", "period_hours")
-    return diagnostics.HistoryRequest(
-        entity_ids=fields.entity_ids("entity_ids", diagnostics.MAX_HISTORY_ENTITIES, least=1),
-        period_hours=fields.integer(
-            "period_hours", 1, diagnostics.MAX_HISTORY_HOURS, readings.DEFAULT_PERIOD_HOURS
-        ),
+    return HistoryRequest(
+        entity_ids=fields.entity_ids("entity_ids", MAX_HISTORY_ENTITIES, least=1),
+        period_hours=fields.integer("period_hours", 1, MAX_HISTORY_HOURS, DEFAULT_PERIOD_HOURS),
     )
 
 
-def parse_tail(arguments: Mapping[str, object]) -> diagnostics.TailRequest:
+def parse_tail(arguments: Mapping[str, object]) -> TailRequest:
     """Parse the arguments of `system_log` and of `audit_tail`: how many rows."""
     fields = _Fields(arguments, _ROOT, "limit")
-    return diagnostics.TailRequest(
-        fields.integer("limit", 1, diagnostics.MAX_TAIL_LIMIT, _DEFAULT_ROWS)
-    )
+    return TailRequest(fields.integer("limit", 1, MAX_TAIL_LIMIT, DEFAULT_ROWS))
 
 
-def parse_policy_explain(arguments: Mapping[str, object]) -> diagnostics.ExplainRequest:
+def parse_policy_explain(arguments: Mapping[str, object]) -> ExplainRequest:
     """Parse the arguments of `policy_explain`: a client, and one utterance or one action."""
     fields = _Fields(arguments, _ROOT, "client", "utterance", "language", "action")
     action = _action(fields.child("action", *_ACTION_KEYS)) if fields.has("action") else None
-    return diagnostics.ExplainRequest(
-        client_id=ids.ClientId(fields.text("client")),
+    return ExplainRequest(
+        client_id=ClientId(fields.text("client")),
         utterance=fields.sentence("utterance") if fields.has("utterance") else None,
         action=action,
         language=_language(fields),

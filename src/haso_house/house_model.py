@@ -19,26 +19,34 @@ import asyncio
 from dataclasses import dataclass, replace
 from types import MappingProxyType
 
-from haso_house.clock import wait_at_most
-from haso_house.domain.entities import EntityState
-from haso_house.domain.errors import InvalidValueError
-from haso_house.domain.ha_requests import FetchRegistries, FetchStates, HouseRegistries
-from haso_house.domain.house_events import (
+from haso_house.domain import (
+    EntityState,
+    FetchRegistries,
+    FetchStates,
+    HaConnectionId,
     HouseEvent,
+    HouseRegistries,
+    HouseSnapshot,
+    InvalidValueError,
     LinkDown,
     LinkUp,
     RegistryChanged,
     StateChanged,
 )
-from haso_house.domain.ids import HaConnectionId
-from haso_house.domain.snapshot import HouseSnapshot
-from haso_house.ports.actuation_path import HouseNotSyncedError
-from haso_house.ports.clock import Clock
-from haso_house.ports.ha_link import HaLink, HouseUnavailableError
-from haso_house.ports.telemetry import Span, Telemetry
-from haso_house.ports.telemetry_events import LogEvent, SpanName
-from haso_house.ports.telemetry_labels import SyncResult, UnsyncCause
-from haso_house.ports.telemetry_metrics import MetricName
+from haso_house.ports import (
+    Clock,
+    HaLink,
+    HouseNotSyncedError,
+    HouseUnavailableError,
+    LogEvent,
+    MetricName,
+    Span,
+    SpanName,
+    SyncResult,
+    Telemetry,
+    UnsyncCause,
+    wait_at_most,
+)
 
 REGISTRY_QUIET_S = 0.5
 """No load starts until the registries have been quiet for this long: a burst costs one load."""
@@ -216,8 +224,10 @@ class HouseModel:
                 load = await self._load(connection_id, started)
                 if seen != self._invalidations:
                     # The house or the connection changed meanwhile, so what came back may
-                    # predate that. Worked or not, it is dropped unreported: neither finished
-                    # nor failed, and whatever overtook it asks for the next load.
+                    # predate that. Worked or not, it is dropped: neither finished nor failed,
+                    # and whatever overtook it asks for the next load.
+                    span.set(result=SyncResult.SUPERSEDED)
+                    self._telemetry.count(MetricName.HOUSE_SYNCS, result=SyncResult.SUPERSEDED)
                     return False
                 if isinstance(load, _Load):
                     self._serve(span, load, during_load, started)

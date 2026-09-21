@@ -1,23 +1,31 @@
 """`query` from the recorder: when_was and how_long_on read history, min_max_avg statistics.
 
 What each answer MEANS is pinned here: when an entity last ENTERED a state, how many seconds of
-the period it spent in one, and what is said about an entity the recorder holds no numbers for.
+the period it spent in one (a state CARRIED INTO the period included), and what is said about an
+entity the recorder holds no numbers for. Windows, caps and failures are in
+`test_query_recorder_limits.py`.
 """
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import timedelta
 
-from haso_house.domain.actions import TargetSelector
-from haso_house.domain.entry_points import EntryPoint
-from haso_house.domain.envelope import ToolEnvelope
-from haso_house.domain.ha_requests import FetchHistory, FetchStatistics
-from haso_house.domain.ids import EntityId
-from haso_house.domain.readings import NumericSummary, QueryKind, ReadQuery, StateSample
-from haso_house.testing.elm_cottage import Elm
-from haso_house.testing.fake_clock import ELM_EPOCH
-from tests.usecases_reads_node.recorders import CannedRecorder
-from tests.usecases_reads_node.rig import ReadRig, as_kitchen, build_read_rig
+from haso_house.domain import (
+    EntityId,
+    EntryPoint,
+    FetchHistory,
+    FetchStatistics,
+    JsonValue,
+    NumericSummary,
+    QueryKind,
+    ReadQuery,
+    StateSample,
+    TargetSelector,
+    ToolEnvelope,
+)
+from haso_house.testing import ELM_EPOCH, Elm
+from tests.usecases_reads_node.rig import CannedRecorder, ReadRig, as_kitchen, build_read_rig
 
 QUERY = as_kitchen(EntryPoint.QUERY)
 PORCH = EntityId("light.hallway_porch")
@@ -193,3 +201,95 @@ async def test_statistics_prefer_the_recorders_unit_and_give_nulls_where_there_a
         },
         NAMED | {"min": None, "max": None, "mean": None},
     ]
+
+
+async def _rows(rig: ReadRig, kind: QueryKind, state: str = "on", hours: int = 1) -> JsonValue:
+    query = ReadQuery(kind, TargetSelector(entity_ids=(PORCH,)), state=state, period_hours=hours)
+    envelope = await rig.service.query(QUERY, query)
+    assert envelope.detail is not None
+    return envelope.detail["rows"]
+
+
+async def _switch(rig: ReadRig, state: str, after_s: float) -> None:
+    await rig.clock.advance(after_s)
+    rig.house.set_state(PORCH, state)
+
+
+async def test_a_state_carried_into_the_period_is_not_the_moment_it_was_entered() -> None:
+    rig = build_read_rig()
+    await _switch(rig, "on", HOUR)  # 09:00, and still on at 13:00
+    await rig.clock.advance(4 * HOUR)
+    rig.sync()
+
+    when = await _rows(rig, QueryKind.WHEN_WAS)
+    how_long = await _rows(rig, QueryKind.HOW_LONG_ON)
+
+    switched_on = (ELM_EPOCH + timedelta(hours=1)).isoformat()
+    assert when == [NAMED | {"state": "on", "at": switched_on}], (
+        "the start of the period was reported as the moment the light came on"
+    )
+    assert how_long == [NAMED | {"state": "on", "seconds": 3600}], "on for the whole period"
+
+
+async def test_a_state_left_during_the_period_was_not_entered_in_it() -> None:
+    rig = build_read_rig()
+    await _switch(rig, "on", HOUR)
+    await _switch(rig, "off", 3.5 * HOUR)  # on at 09:00, off at 12:30; asked at 13:00
+    await rig.clock.advance(0.5 * HOUR)
+    rig.sync()
+
+    when_on = await _rows(rig, QueryKind.WHEN_WAS)
+    when_off = await _rows(rig, QueryKind.WHEN_WAS, state="off")
+    how_long = await _rows(rig, QueryKind.HOW_LONG_ON)
+
+    switched_off = (ELM_EPOCH + timedelta(hours=4.5)).isoformat()
+    assert when_on == [NAMED | {"state": "on", "at": None}], "an entry time was made up"
+    assert when_off == [NAMED | {"state": "off", "at": switched_off}]
+    assert how_long == [NAMED | {"state": "on", "seconds": 1800}], "counted from the start"
+
+
+async def test_an_entry_after_a_carried_state_is_found_and_both_stretches_are_counted() -> None:
+    rig = build_read_rig()
+    await _switch(rig, "on", HOUR)
+    await _switch(rig, "off", 3.25 * HOUR)  # carried in as on; off at 12:15
+    await _switch(rig, "on", 0.5 * HOUR)  # on again at 12:45
+    await rig.clock.advance(0.25 * HOUR)
+    rig.sync()
+
+    when = await _rows(rig, QueryKind.WHEN_WAS)
+    how_long = await _rows(rig, QueryKind.HOW_LONG_ON)
+
+    back_on = (ELM_EPOCH + timedelta(hours=4.75)).isoformat()
+    assert when == [NAMED | {"state": "on", "at": back_on}]
+    assert how_long == [NAMED | {"state": "on", "seconds": 1800}], "12:00-12:15 and 12:45-13:00"
+
+
+async def test_a_change_inside_the_period_is_found_and_measured() -> None:
+    rig = build_read_rig()
+    await _switch(rig, "on", HOUR)
+    await _switch(rig, "off", HOUR)
+    await rig.clock.advance(HOUR)
+    rig.sync()
+
+    when = await _rows(rig, QueryKind.WHEN_WAS, hours=24)
+    how_long = await _rows(rig, QueryKind.HOW_LONG_ON, state="off", hours=24)
+
+    switched_on = (ELM_EPOCH + timedelta(hours=1)).isoformat()
+    assert when == [NAMED | {"state": "on", "at": switched_on}]
+    assert how_long == [NAMED | {"state": "off", "seconds": 7200}]
+
+
+async def test_a_mirror_that_runs_ahead_of_the_clock_never_makes_a_negative_time() -> None:
+    rig = build_read_rig(CannedRecorder())
+    rig.house.set_state(PORCH, "on")
+    rig.sync()
+    await rig.clock.advance(HOUR)
+    snapshot = rig.view.snapshot()
+    held = snapshot.state(PORCH)
+    assert held is not None
+    ahead = replace(held, last_changed=rig.clock.now() + timedelta(seconds=30))
+    rig.view.replace(snapshot.with_state(ahead))
+
+    how_long = await _rows(rig, QueryKind.HOW_LONG_ON)
+
+    assert how_long == [NAMED | {"state": "on", "seconds": 0}]

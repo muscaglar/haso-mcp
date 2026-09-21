@@ -1,4 +1,4 @@
-"""The executor on a bench: its doubles wired together, a scriptable caller, and action builders."""
+"""The executor on its rig: its doubles wired together, a scriptable caller, and action builders."""
 
 from __future__ import annotations
 
@@ -6,21 +6,35 @@ import asyncio
 from collections.abc import Mapping
 from dataclasses import dataclass
 
-from haso_house.domain.approved import ApprovalMinter, ApprovalSeal, ApprovedAction
-from haso_house.domain.evidence import EventOrigin, Evidence, EvidenceKind
-from haso_house.domain.execution import ExecutionReport
-from haso_house.domain.ids import ClientId, EntityId
-from haso_house.domain.services import HouseService, ServiceCall
-from haso_house.domain.tiers import Tier
+from haso_house.domain import (
+    ApprovalMinter,
+    ApprovalSeal,
+    ApprovedAction,
+    ClientId,
+    EntityId,
+    EventOrigin,
+    Evidence,
+    EvidenceKind,
+    ExecutionReport,
+    HouseService,
+    ServiceCall,
+    Tier,
+)
 from haso_house.executor import Executor
-from haso_house.ports.ha_roles import ServiceCaller
-from haso_house.testing.builders import approval_authority, approved_action
-from haso_house.testing.elm_cottage import KITCHEN_BUTTON, Elm, elm_cottage
-from haso_house.testing.fake_clock import ELM_EPOCH, FakeClock
-from haso_house.testing.fake_ha_link import FakeHaLink
-from haso_house.testing.memory_stores import InMemoryAuditSink
-from haso_house.testing.recording_telemetry import RecordingTelemetry
-from haso_house.testing.unchecked_ha import UncheckedHa
+from haso_house.ports import ServiceCaller
+from haso_house.testing import (
+    ELM_EPOCH,
+    KITCHEN_BUTTON,
+    Elm,
+    FakeClock,
+    FakeHaLink,
+    InMemoryAuditSink,
+    RecordingTelemetry,
+    UncheckedHa,
+    approval_authority,
+    approved_action,
+    elm_cottage,
+)
 
 KITCHEN_LIGHTS = (
     Elm.kitchen_ceiling,
@@ -113,7 +127,7 @@ class StubCaller:
 
 
 @dataclass(slots=True)
-class Bench:
+class Rig:
     """An executor with every collaborator a test may want to look at."""
 
     executor: Executor
@@ -137,7 +151,7 @@ class Bench:
         return caller
 
 
-def bench(
+def build_rig(
     caller: ServiceCaller | None = None,
     *,
     clock: FakeClock | None = None,
@@ -145,10 +159,10 @@ def bench(
     call_timeout_s: float = 5.0,
     replay_window_s: float = 60.0,
     max_concurrent: int = 4,
-) -> Bench:
+) -> Rig:
     """Build an executor over Elm Cottage, or over `caller` when the test scripts its own.
 
-    A scripted caller that sleeps needs the bench's clock: create the clock first and pass both.
+    A scripted caller that sleeps needs the rig's clock: create the clock first and pass both.
     The three limits are the executor's own keywords; `link_timeout_s` is the facade's.
     """
     clock = clock if clock is not None else FakeClock()
@@ -166,7 +180,7 @@ def bench(
         replay_window_s=replay_window_s,
         max_concurrent=max_concurrent,
     )
-    return Bench(executor, seal, minter, clock, link, audit, telemetry)
+    return Rig(executor, seal, minter, clock, link, audit, telemetry)
 
 
 def report_of(running: asyncio.Task[ExecutionReport]) -> ExecutionReport:

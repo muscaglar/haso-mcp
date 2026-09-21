@@ -1,10 +1,35 @@
 """The Home Assistant client: one connection, and three narrow facades over it.
 
-`transport` moves frames; `commands` is the ONLY module that contains Home Assistant command
-strings and turns typed requests into frames and replies back into domain values; `link` owns
-authentication (standalone or supervisor), reply correlation, reconnection and resubscription and
-implements the `HaLink` port. `voice_ha`, `operator_ha` and `witness_ha` implement the role ports
-and are where enforcement sits at its lowest: `VoiceHa` re-checks the NEVER list and the audited
-scripts and scenes itself, and is the only code that can construct an actuating request. No other
-package imports this one except the composition root.
+    transport   JSON frames over a WebSocket: the connection port and its `websockets` adapter
+    commands    the ONLY code with Home Assistant command strings: typed requests <-> frames
+    link        `WsHaLink`: authentication (standalone or supervisor), reply correlation, time
+                limits, reconnection and resubscription, behind the `HaLink` port
+    facades     `VoiceHa`, `OperatorHa`, `WitnessHa`: the role ports. Enforcement sits lowest in
+                `VoiceHa`, the only code that can build the actuating request
+    testing     `ScriptedTransport`, a scripted Home Assistant for frame-level tests of this package
+
+Only the composition root imports this package, and only the names below.
 """
+
+from haso_house.ha.facades import OperatorHa, VoiceHa, WitnessHa
+from haso_house.ha.link import LinkSettings, WsHaLink
+from haso_house.ha.transport import (
+    PeerClosedError,
+    TransportError,
+    WebsocketsTransport,
+    WsConnection,
+    WsTransport,
+)
+
+__all__ = [
+    "LinkSettings",
+    "OperatorHa",
+    "PeerClosedError",
+    "TransportError",
+    "VoiceHa",
+    "WebsocketsTransport",
+    "WitnessHa",
+    "WsConnection",
+    "WsHaLink",
+    "WsTransport",
+]

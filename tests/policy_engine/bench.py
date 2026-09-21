@@ -12,43 +12,52 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime
 
-from haso_house.domain.actions import ActionKind
-from haso_house.domain.approved import ApprovalSeal
-from haso_house.domain.clients import Client
-from haso_house.domain.decisions import (
+from haso_house.domain import (
+    ActionKind,
+    ApprovalSeal,
     Approved,
-    Decision,
-    EntityAction,
-    NeedsConfirmation,
-    ProposedAction,
-    ProposedWork,
-    Refused,
-    RoutineRun,
-)
-from haso_house.domain.entities import Entity, EntityRef
-from haso_house.domain.entry_points import EntryPoint
-from haso_house.domain.evidence import (
+    AuditedTargets,
+    ChallengeId,
+    Client,
+    ClientId,
     ConfirmationProof,
+    Decision,
+    DecisionId,
+    Entity,
+    EntityAction,
+    EntityId,
+    EntityRef,
+    EntryPoint,
     EventOrigin,
     Evidence,
     EvidenceKind,
+    HouseSnapshot,
+    NeedsConfirmation,
+    NeverRules,
+    PolicyDocument,
+    ProposedAction,
+    ProposedWork,
+    Refused,
+    RoutineId,
+    RoutineRun,
+    SessionId,
     SoftConfirmation,
+    TurnClaims,
 )
-from haso_house.domain.ids import ChallengeId, ClientId, DecisionId, EntityId, RoutineId, SessionId
-from haso_house.domain.never import NeverRules
-from haso_house.domain.policy_rules import AuditedTargets, PolicyDocument
-from haso_house.domain.snapshot import HouseSnapshot
-from haso_house.domain.turn import TurnClaims
-from haso_house.policy.engine import PolicyEngine
-from haso_house.testing.builders import (
+from haso_house.policy import PolicyEngine
+from haso_house.testing import (
+    ELM_EPOCH,
+    KITCHEN_BUTTON,
+    Elm,
+    FakeClock,
+    RecordingTelemetry,
     actuation_ref,
     approval_authority,
     clean_claims,
+    elm_policy,
+    elm_snapshot,
     make_entity,
 )
-from haso_house.testing.elm_cottage import KITCHEN_BUTTON, Elm, elm_policy, elm_snapshot
-from haso_house.testing.fake_clock import ELM_EPOCH, FakeClock
-from haso_house.testing.recording_telemetry import RecordingTelemetry
 
 REF = actuation_ref()
 KITCHEN_LIGHTS = (

@@ -2,28 +2,35 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 
-from haso_house.domain.clients import Client
-from haso_house.domain.ids import EntityId, HaConnectionId
-from haso_house.domain.recognition import (
+from haso_house.domain import (
+    Client,
+    EntityId,
     FastPathMiss,
     FastPathPlan,
+    HaConnectionId,
+    HouseSnapshot,
     Recognition,
     RecognitionSource,
 )
-from haso_house.domain.snapshot import HouseSnapshot
-from haso_house.fast_path.planner import FastPathPlanner
-from haso_house.fast_path.recogniser import Recogniser
-from haso_house.testing.elm_cottage import elm_cottage, kitchen_node
-from haso_house.testing.fake_clock import FakeClock
-from haso_house.testing.fake_ha_link import FakeHaLink
-from haso_house.testing.recording_telemetry import RecordingTelemetry
-from haso_house.testing.unchecked_ha import UncheckedHa
+from haso_house.fast_path import FastPathPlanner, Recogniser
+from haso_house.testing import (
+    FakeClock,
+    FakeHaLink,
+    RecordingTelemetry,
+    UncheckedHa,
+    elm_cottage,
+    kitchen_node,
+)
 
 LANGUAGE = "en-GB"
 TWELVE_WORDS = "please would you kindly turn on the big ceiling light right now"
 THIRTEEN_WORDS = TWELVE_WORDS + " thanks"
+STUDY_HATCH = EntityId("cover.study_hatch")
+"""A cover of Elm Cottage that cannot be set to a position."""
+NOT_SYNCED_YET = EntityId("light.added_since_the_last_sync")
+"""A light Home Assistant already matches and the snapshot does not hold yet."""
 
 
 def heard(intent: str, *candidates: EntityId, **slots: str) -> Recognition:
@@ -38,7 +45,6 @@ class Rig:
     clock: FakeClock
     link: FakeHaLink
     telemetry: RecordingTelemetry
-    recogniser: Recogniser
     planner: FastPathPlanner
 
     def teach(self, text: str, recognition: Recognition, *, area_less: bool = False) -> None:
@@ -55,12 +61,6 @@ class Rig:
             synced_at=self.clock.now(),
             connection_id=HaConnectionId("fake-connection-1"),
         )
-
-    def grant(self, entity_id: EntityId, features: int) -> None:
-        """Replace the feature mask of one entity of the house."""
-        entities = self.link.house.registries().entities
-        (entity,) = (entity for entity in entities if entity.entity_id == entity_id)
-        self.link.house.update_entity(replace(entity, supported_features=features))
 
     async def plan(
         self,
@@ -80,8 +80,8 @@ def build_rig() -> Rig:
     clock = FakeClock()
     link = FakeHaLink(elm_cottage(clock), clock)
     telemetry = RecordingTelemetry()
-    recogniser = Recogniser(UncheckedHa(link), telemetry)
-    return Rig(clock, link, telemetry, recogniser, FastPathPlanner(recogniser, telemetry))
+    planner = FastPathPlanner(Recogniser(UncheckedHa(link)), telemetry)
+    return Rig(clock, link, telemetry, planner)
 
 
 def planned(result: FastPathPlan | FastPathMiss) -> FastPathPlan:

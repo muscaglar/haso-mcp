@@ -15,44 +15,52 @@ from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import replace
 from datetime import timedelta
 
-from haso_house.clock import wait_at_most
-from haso_house.domain.actions import MAX_UTTERANCE_LENGTH
-from haso_house.domain.clients import Client
-from haso_house.domain.context import CallContext
-from haso_house.domain.decisions import EntityAction, ProposedAction
-from haso_house.domain.diagnostics import (
+from haso_house.domain import (
+    ENTRY_POINTS,
+    MAX_RECORDER_ROWS,
+    CallContext,
+    Client,
+    DecisionId,
+    EntityAction,
+    EntityId,
+    EntryPoint,
     ExplainRequest,
+    FastPathMiss,
     HistoryRequest,
+    HouseSnapshot,
+    InvalidValueError,
     ListingKind,
     ListingRequest,
+    LogbookEntry,
+    ProposedAction,
+    ReasonCode,
+    RecorderWindow,
+    ResolutionStatus,
+    StateSample,
     TailRequest,
+    ToolEnvelope,
+    TurnClaims,
+    serves,
 )
-from haso_house.domain.entry_points import ENTRY_POINTS, EntryPoint, serves
-from haso_house.domain.envelope import ToolEnvelope
-from haso_house.domain.errors import HasoError, InvalidValueError
-from haso_house.domain.ids import DecisionId, EntityId
-from haso_house.domain.readings import MAX_RECORDER_ROWS, LogbookEntry, RecorderWindow, StateSample
-from haso_house.domain.reasons import ReasonCode
-from haso_house.domain.recognition import FastPathMiss
-from haso_house.domain.resolution import ResolutionStatus
-from haso_house.domain.snapshot import HouseSnapshot
-from haso_house.domain.turn import TurnClaims
-from haso_house.ports.actuation_path import (
+from haso_house.ports import (
+    AuditReadError,
+    AuditSink,
+    CallGuard,
+    ClientDirectory,
+    Clock,
+    DiagnosticsReader,
+    HouseError,
     HouseNotSyncedError,
+    HouseUnavailableError,
     HouseView,
+    IdSource,
+    LogEvent,
     PolicyExplainer,
     TargetLookup,
+    Telemetry,
     UtterancePlanner,
+    wait_at_most,
 )
-from haso_house.ports.admission import CallGuard
-from haso_house.ports.client_state import ClientDirectory
-from haso_house.ports.clock import Clock
-from haso_house.ports.ha_link import HouseError, HouseUnavailableError
-from haso_house.ports.ha_roles import DiagnosticsReader
-from haso_house.ports.ids import IdSource
-from haso_house.ports.stores import AuditSink
-from haso_house.ports.telemetry import Telemetry
-from haso_house.ports.telemetry_events import LogEvent
 from haso_house.usecases.redaction import (
     Redactor,
     Row,
@@ -102,7 +110,7 @@ def _unavailable(error: HouseError | TimeoutError, otherwise: ReasonCode) -> Too
 class OperatorService:
     """Implements `OperatorUseCase`: six reads, each admitted, bounded, redacted and concluded."""
 
-    def __init__(  # noqa: PLR0917  (seven collaborators, passed in as the composition root has them)
+    def __init__(
         self,
         guard: CallGuard,
         house: HouseView,
@@ -247,9 +255,8 @@ class OperatorService:
     async def _audit_tail(self, request: TailRequest, redactor: Redactor) -> _Served:
         try:
             records = await self._audit.tail(request.limit)
-        except HasoError:
-            # The port names no error for a trail that cannot be read, and the durable log has
-            # one of its own. Its message names a file, so it goes no further than this.
+        except AuditReadError:
+            # The message names a file, so it goes no further than this.
             return ToolEnvelope.because(ReasonCode.HISTORY_UNAVAILABLE)
         # Always marked: session ids and what was said in a room are written by clients.
         return {"rows": await self._rows(records, redactor.audit_row), "untrusted": True}
@@ -262,7 +269,7 @@ class ExplainService:
     services among its collaborators, so no code path from here reaches the house.
     """
 
-    def __init__(  # noqa: PLR0917  (nine collaborators, passed in as the composition root has them)
+    def __init__(
         self,
         guard: CallGuard,
         house: HouseView,
@@ -291,9 +298,6 @@ class ExplainService:
         return await _guarded(self._guard, self._clock, ctx, lambda: self._explain(request))
 
     async def _explain(self, request: ExplainRequest) -> ToolEnvelope:
-        text = request.utterance
-        if text is not None and (not text.strip() or len(text) > MAX_UTTERANCE_LENGTH):
-            return ToolEnvelope.because(ReasonCode.INVALID_ARGUMENTS)
         client = self._clients.get(request.client_id)
         if client is None:
             return ToolEnvelope.because(ReasonCode.UNKNOWN_CLIENT)
@@ -314,7 +318,7 @@ class ExplainService:
                 return question
             work, intent = question
             # A clean turn that began with a wake word: the answer shows the tier, not a taint.
-            claims = TurnClaims.attended(text or "")
+            claims = TurnClaims.attended(request.utterance or "")
             proposal = ProposedAction(decision_id, client, tool, claims, False, work)
             explanation = self._explainer.explain(proposal, snapshot)
             verdicts = len(explanation.verdicts)

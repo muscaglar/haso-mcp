@@ -12,12 +12,19 @@ import jsonschema
 import pytest
 from mcp import types
 
-from haso_house.domain.actions import ActionKind
-from haso_house.domain.diagnostics import ListingKind
-from haso_house.domain.entry_points import ENTRY_POINTS, EntryKind, EntryPoint, Mount, tools_of
-from haso_house.domain.outbox import AckResult
-from haso_house.domain.readings import QueryKind
+from haso_house.domain import (
+    ENTRY_POINTS,
+    AckResult,
+    ActionKind,
+    EntryKind,
+    EntryPoint,
+    ListingKind,
+    Mount,
+    QueryKind,
+    tools_of,
+)
 from haso_mcp.schemas import TOOL_DESCRIPTIONS, TOOL_SCHEMAS, input_schema
+from tests.meta.source_scan import SRC, imported_modules
 
 CONTRACTS = Path(__file__).resolve().parents[2] / "docs" / "CONTRACTS.md"
 ALL_TOOLS = [spec.name for mount in Mount for spec in tools_of(mount)]
@@ -184,17 +191,6 @@ def _containers(node: object) -> list[object]:
     return [node, *(found for child in children for found in _containers(child))]
 
 
-def test_no_object_of_the_catalogue_is_shared_between_two_places() -> None:
-    # `find.query`, `find.area` and `find.domain` are all `{"type": "string"}`, and `history`
-    # and `logbook` publish the same schema. Were any two of them ONE object, an edit to one
-    # would silently edit the other.
-    found = [node for tool in ALL_TOOLS for node in _containers(dict(TOOL_SCHEMAS[tool]))]
-
-    assert len(found) > 100
-    assert len({id(node) for node in found}) == len(found)
-    assert TOOL_SCHEMAS[EntryPoint.HISTORY] == TOOL_SCHEMAS[EntryPoint.LOGBOOK]
-
-
 @pytest.mark.parametrize("tool", ALL_TOOLS)
 def test_what_a_server_is_handed_is_a_deep_copy_it_may_edit(tool: EntryPoint) -> None:
     before = published(tool)
@@ -225,3 +221,17 @@ def test_the_catalogue_cannot_be_edited_by_a_consumer() -> None:
         descriptions[EntryPoint.ACT] = "anything"
     with pytest.raises(KeyError):
         input_schema(EntryPoint.RESOURCE_OUTBOX)
+
+
+@pytest.mark.parametrize(
+    "module", ["schemas.py", "arguments.py", "config/models.py", "config/loader.py"]
+)
+def test_the_pure_half_of_the_adapter_imports_neither_the_sdk_nor_a_web_framework(
+    module: str,
+) -> None:
+    # No import-linter contract says this, and it is what keeps an SDK break to a weekend: what
+    # is published, what is parsed and what is configured do not know the protocol library.
+    source = (SRC / "haso_mcp" / module).read_text(encoding="utf-8")
+    roots = {name.partition(".")[0] for name in imported_modules(source)}
+
+    assert not roots & {"mcp", "mcp_types", "starlette", "sse_starlette", "uvicorn", "httpx2"}

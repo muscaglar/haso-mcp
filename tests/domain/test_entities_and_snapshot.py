@@ -4,12 +4,17 @@ from dataclasses import replace
 
 import pytest
 
-from haso_house.domain.entities import Area, Entity, EntityRef
-from haso_house.domain.errors import InvalidValueError
-from haso_house.domain.ids import AreaId, EntityId, HaConnectionId
-from haso_house.domain.snapshot import HouseSnapshot
-from haso_house.testing.builders import make_entity, make_state
-from haso_house.testing.fake_clock import ELM_EPOCH
+from haso_house.domain import (
+    Area,
+    AreaId,
+    Entity,
+    EntityId,
+    EntityRef,
+    HaConnectionId,
+    HouseSnapshot,
+    InvalidValueError,
+)
+from haso_house.testing import ELM_EPOCH, make_entity, make_state
 
 CEILING = make_entity("light.kitchen_ceiling", area="kitchen", platform="hue", supported_features=5)
 COUNTER = make_entity("light.kitchen_counter", area="kitchen")

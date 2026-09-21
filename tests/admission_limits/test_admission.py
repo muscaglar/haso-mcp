@@ -1,0 +1,417 @@
+"""`Admission`, the one call guard: who is admitted at what cost, and how a call is accounted for.
+
+`admit` and `charge` come first (suspension, kind, scope, rate, in that order); `conclude` follows
+(the TOOL_CALL record, the log line, the metrics; what a person said goes nowhere else).
+"""
+
+from __future__ import annotations
+
+import hashlib
+
+import pytest
+
+from haso_house.domain import (
+    CONTRACT_VERSION,
+    ENTRY_POINTS,
+    AuditKind,
+    AuditRecord,
+    Client,
+    ClientKind,
+    EntryPoint,
+    EnvelopeStatus,
+    RateBucket,
+    ReasonCode,
+    RequestId,
+    Scope,
+    SessionId,
+    ToolEnvelope,
+    TurnClaims,
+)
+from haso_house.ports import CallGuard, LogEvent, LogLevel, MetricName
+from haso_house.ratelimit import TokenBucketLimiter
+from haso_house.testing import (
+    FakeClock,
+    InMemoryAuditSink,
+    OpenLimiter,
+    RecordingTelemetry,
+    automation_client,
+    call_context,
+    clean_claims,
+    kitchen_node,
+    operator_client,
+    voice_client,
+)
+from haso_house.usecases import Admission
+
+
+def reason_of(answer: ToolEnvelope | None) -> ReasonCode | None:
+    assert answer is not None, "the call should have been refused"
+    assert answer.status is EnvelopeStatus.REFUSED
+    return answer.reason
+
+
+def test_admission_is_a_call_guard(guard: Admission) -> None:
+    port: CallGuard = guard
+
+    assert port.admit(call_context(kitchen_node(), EntryPoint.ACT)) is None
+
+
+def test_a_client_with_the_kind_and_the_scope_is_admitted_and_pays_one_token(
+    guard: Admission, limiter: OpenLimiter
+) -> None:
+    assert guard.admit(call_context(kitchen_node(), EntryPoint.ACT)) is None
+
+    assert limiter.acquired == [(kitchen_node().client_id, RateBucket.HOUSE_ACT)]
+
+
+@pytest.mark.parametrize("tool", list(EntryPoint), ids=lambda tool: tool.value)
+def test_a_suspended_client_is_refused_everything_and_pays_nothing(
+    guard: Admission, limiter: OpenLimiter, tool: EntryPoint
+) -> None:
+    suspended = voice_client("retired-node", area="study", suspended=True)
+
+    answer = guard.admit(call_context(suspended, tool))
+
+    # Suspension comes FIRST: also where the kind or the scope would have refused it anyway.
+    assert reason_of(answer) is ReasonCode.CLIENT_SUSPENDED
+    assert limiter.acquired == []
+
+
+@pytest.mark.parametrize(
+    ("client", "tool"),
+    [
+        (kitchen_node(), EntryPoint.REGISTRY_LIST),
+        (kitchen_node(), EntryPoint.POLICY_EXPLAIN),
+        (kitchen_node(), EntryPoint.HOOK_ANNOUNCE),
+        (operator_client(), EntryPoint.ACT),
+        (operator_client(), EntryPoint.RESOURCE_CONTEXT),
+        (operator_client(), EntryPoint.HOOK_ANNOUNCE),
+        (automation_client(), EntryPoint.HANDLE_UTTERANCE),
+        (automation_client(), EntryPoint.RESOURCE_OUTBOX),
+        (automation_client(), EntryPoint.AUDIT_TAIL),
+    ],
+    ids=lambda value: value.value if isinstance(value, EntryPoint) else value.kind.value,
+)
+def test_a_client_of_a_kind_the_mount_does_not_serve_is_refused_and_pays_nothing(
+    guard: Admission, limiter: OpenLimiter, client: Client, tool: EntryPoint
+) -> None:
+    assert reason_of(guard.admit(call_context(client, tool))) is ReasonCode.SCOPE_MISSING
+    assert limiter.acquired == []
+
+
+def test_the_kind_is_checked_on_its_own_not_only_through_the_scope(
+    guard: Admission, limiter: OpenLimiter
+) -> None:
+    # The domain refuses to BUILD a voice client that holds hooks:announce, so one is forged here.
+    # The guard's kind check must hold even if that validation is ever loosened.
+    forged = automation_client("forged-node")
+    object.__setattr__(forged, "kind", ClientKind.VOICE)
+    assert forged.has_scope(Scope.HOOKS_ANNOUNCE)
+
+    answer = guard.admit(call_context(forged, EntryPoint.HOOK_ANNOUNCE))
+
+    assert reason_of(answer) is ReasonCode.SCOPE_MISSING
+    assert limiter.acquired == []
+
+
+@pytest.mark.parametrize(
+    ("missing", "tool"),
+    [
+        (Scope.HOUSE_ACT, EntryPoint.ACT),
+        (Scope.HOUSE_ACT, EntryPoint.RUN_ROUTINE),
+        (Scope.HOUSE_READ, EntryPoint.FIND),
+        (Scope.HOUSE_READ, EntryPoint.RESOURCE_CONTEXT),
+        (Scope.NODE_SELF, EntryPoint.NODE_HELLO),
+        (Scope.NODE_SELF, EntryPoint.RESOURCE_OUTBOX),
+    ],
+    ids=lambda value: value.value,
+)
+def test_a_key_without_the_scope_is_refused_and_pays_nothing(
+    guard: Admission, limiter: OpenLimiter, missing: Scope, tool: EntryPoint
+) -> None:
+    node = kitchen_node()
+    narrowed = Client(node.client_id, node.kind, node.scopes - {missing}, area=node.area)
+
+    assert reason_of(guard.admit(call_context(narrowed, tool))) is ReasonCode.SCOPE_MISSING
+    assert limiter.acquired == []
+
+
+def test_a_key_without_the_scope_keeps_its_other_tools(guard: Admission) -> None:
+    node = kitchen_node()
+    read_only = Client(node.client_id, node.kind, frozenset({Scope.HOUSE_READ}), area=node.area)
+
+    assert guard.admit(call_context(read_only, EntryPoint.QUERY)) is None
+
+
+@pytest.mark.parametrize("tool", list(EntryPoint), ids=lambda tool: tool.value)
+def test_every_entry_point_is_admitted_through_the_same_table(
+    guard: Admission, limiter: OpenLimiter, tool: EntryPoint
+) -> None:
+    # Tools, the two resources and the announce hook: one table, one bucket each.
+    spec = ENTRY_POINTS[tool]
+    served = {
+        ClientKind.VOICE: kitchen_node(),
+        ClientKind.OPERATOR: operator_client(),
+        ClientKind.AUTOMATION: automation_client(),
+    }
+    (rightful,) = [client for client in served.values() if client.has_scope(spec.scope)]
+
+    assert guard.admit(call_context(rightful, tool)) is None
+
+    assert limiter.acquired == [(rightful.client_id, spec.bucket)]
+
+
+def test_an_empty_bucket_is_answered_rate_limited_with_the_retry_after(
+    guard: Admission, limiter: OpenLimiter
+) -> None:
+    limiter.empty.add(RateBucket.HOUSE_READ)
+    limiter.retry_after_s = 1.5
+
+    answer = guard.admit(call_context(kitchen_node(), EntryPoint.FIND))
+
+    assert reason_of(answer) is ReasonCode.RATE_LIMITED
+    assert answer is not None
+    assert answer.detail == {"retry_after_s": 1.5}
+    assert answer.say, "a voice client is told to slow down"
+    assert guard.admit(call_context(kitchen_node(), EntryPoint.ACT)) is None, "another bucket"
+
+
+def test_the_retry_of_a_pending_challenge_is_admitted_without_taking_a_token(
+    guard: Admission, limiter: OpenLimiter
+) -> None:
+    limiter.empty.add(RateBucket.HOUSE_ACT)
+
+    assert guard.admit(call_context(kitchen_node(), EntryPoint.ACT), charge=False) is None
+
+    assert limiter.acquired == []
+
+
+def test_an_uncharged_admission_still_checks_suspension_kind_and_scope(guard: Admission) -> None:
+    suspended = voice_client("retired-node", suspended=True)
+
+    uncharged = [
+        guard.admit(call_context(suspended, EntryPoint.ACT), charge=False),
+        guard.admit(call_context(operator_client(), EntryPoint.ACT), charge=False),
+    ]
+
+    assert [reason_of(answer) for answer in uncharged] == [
+        ReasonCode.CLIENT_SUSPENDED,
+        ReasonCode.SCOPE_MISSING,
+    ]
+
+
+def test_charge_takes_the_token_the_uncharged_admission_skipped(
+    guard: Admission, limiter: OpenLimiter
+) -> None:
+    ctx = call_context(kitchen_node(), EntryPoint.RUN_ROUTINE)
+    guard.admit(ctx, charge=False)
+
+    assert guard.charge(ctx) is None
+
+    assert limiter.acquired == [(kitchen_node().client_id, RateBucket.HOUSE_ACT)]
+
+
+def test_charge_answers_rate_limited_when_the_bucket_is_empty(
+    guard: Admission, limiter: OpenLimiter
+) -> None:
+    limiter.empty.add(RateBucket.HOUSE_ACT)
+
+    answer = guard.charge(call_context(kitchen_node(), EntryPoint.ACT))
+
+    assert reason_of(answer) is ReasonCode.RATE_LIMITED
+    assert answer is not None
+    assert answer.detail == {"retry_after_s": limiter.retry_after_s}
+
+
+async def test_a_stale_confirmation_state_is_no_way_around_the_real_limiter() -> None:
+    clock = FakeClock()
+    guard = Admission(
+        TokenBucketLimiter(clock, RecordingTelemetry()),
+        InMemoryAuditSink(),
+        clock,
+        RecordingTelemetry(),
+    )
+    ctx = call_context(kitchen_node(), EntryPoint.ACT)
+
+    # Forty supposed retries, each let off at first and charged once the ledger refused its id.
+    answers = [guard.admit(ctx, charge=False) or guard.charge(ctx) for _ in range(40)]
+
+    assert answers[:30] == [None] * 30
+    assert [reason_of(answer) for answer in answers[30:]] == [ReasonCode.RATE_LIMITED] * 10
+    assert guard.admit(ctx, charge=False) is None, "a REAL retry stays free while the bucket is dry"
+    await clock.advance(2)
+    assert guard.admit(ctx) is None, "and two seconds refill one act token"
+
+
+SPOKEN = "turn on the kitchen ceiling light"
+ACT = call_context(kitchen_node(), EntryPoint.ACT)
+
+
+async def test_conclude_returns_the_very_envelope_it_was_given(guard: Admission) -> None:
+    answer = ToolEnvelope.ok(detail={"changed": ["light.kitchen_ceiling"]})
+
+    assert await guard.conclude(ACT, answer, 0.0) is answer
+
+
+async def test_conclude_writes_one_tool_call_record_that_says_who_asked_for_what(
+    guard: Admission, sink: InMemoryAuditSink, clock: FakeClock
+) -> None:
+    await clock.advance(5)
+    ctx = call_context(
+        kitchen_node(), EntryPoint.RUN_ROUTINE, claims=clean_claims("s-7"), request_id="r-41"
+    )
+
+    await guard.conclude(ctx, ToolEnvelope.because(ReasonCode.UNKNOWN_ROUTINE), 5.0, tainted=False)
+
+    assert sink.records == [
+        AuditRecord(
+            at=clock.now(),
+            kind=AuditKind.TOOL_CALL,
+            request_id=RequestId("r-41"),
+            client_id=kitchen_node().client_id,
+            client_kind=ClientKind.VOICE,
+            session_id=SessionId("s-7"),
+            tool=EntryPoint.RUN_ROUTINE,
+            status=EnvelopeStatus.REFUSED,
+            reason=ReasonCode.UNKNOWN_ROUTINE,
+            tainted=False,
+            wake_word=True,
+        )
+    ]
+
+
+async def test_the_record_carries_the_tainted_it_was_given_not_the_clients_claim(
+    guard: Admission, sink: InMemoryAuditSink
+) -> None:
+    claims_clean = call_context(kitchen_node(), EntryPoint.ACT, claims=clean_claims())
+    claims_tainted = call_context(
+        kitchen_node(),
+        EntryPoint.ACT,
+        claims=TurnClaims(SessionId("s-1"), False, True, (), ""),
+    )
+
+    await guard.conclude(claims_clean, ToolEnvelope.ok(), 0.0, tainted=True)
+    await guard.conclude(claims_tainted, ToolEnvelope.ok(), 0.0, tainted=False)
+    await guard.conclude(claims_tainted, ToolEnvelope.ok(), 0.0)
+
+    # The SERVER's view, as the taint ledger answered it; None when the use case never asked.
+    assert [record.tainted for record in sink.records] == [True, False, None]
+    assert [record.wake_word for record in sink.records] == [True, False, False]
+
+
+async def test_a_call_without_usable_claims_is_recorded_with_no_session_and_no_wake_word(
+    guard: Admission, sink: InMemoryAuditSink
+) -> None:
+    ctx = call_context(operator_client(), EntryPoint.AUDIT_TAIL, claims=TurnClaims.untrusted())
+
+    await guard.conclude(ctx, ToolEnvelope.ok(), 0.0)
+
+    (record,) = sink.records
+    assert (record.session_id, record.wake_word, record.tainted) == (None, False, None)
+    assert record.client_kind is ClientKind.OPERATOR
+
+
+@pytest.mark.parametrize(
+    ("answer", "stored"),
+    [
+        (ToolEnvelope.ok(), SPOKEN),
+        (ToolEnvelope.because(ReasonCode.TAINTED_SESSION), SPOKEN),
+        (ToolEnvelope.because(ReasonCode.SOME_CALLS_FAILED), SPOKEN),
+        (ToolEnvelope.silent(ReasonCode.NOT_RECOGNISED), None),
+        (ToolEnvelope.silent(ReasonCode.NO_MATCH), None),
+    ],
+    ids=["ok", "refused", "partial", "not-recognised", "no-match"],
+)
+async def test_what_a_person_said_is_kept_unless_nothing_in_the_house_matched_it(
+    guard: Admission, sink: InMemoryAuditSink, answer: ToolEnvelope, stored: str | None
+) -> None:
+    ctx = call_context(kitchen_node(), EntryPoint.HANDLE_UTTERANCE)
+
+    await guard.conclude(ctx, answer, 0.0, tainted=False, text=SPOKEN)
+
+    (record,) = sink.records
+    assert record.text == stored
+    assert record.text_digest == hashlib.sha256(SPOKEN.encode()).hexdigest()
+
+
+async def test_a_call_that_carries_no_words_records_neither_text_nor_digest(
+    guard: Admission, sink: InMemoryAuditSink
+) -> None:
+    spoken_in_claims = call_context(
+        kitchen_node(), EntryPoint.ACT, claims=clean_claims(transcript=SPOKEN)
+    )
+
+    await guard.conclude(spoken_in_claims, ToolEnvelope.ok(), 0.0)
+
+    (record,) = sink.records
+    assert (record.text, record.text_digest) == (None, None), "the transcript claim is not `text`"
+
+
+async def test_what_a_person_said_never_reaches_a_log_field_or_a_label(
+    guard: Admission, telemetry: RecordingTelemetry
+) -> None:
+    ctx = call_context(
+        kitchen_node(), EntryPoint.HANDLE_UTTERANCE, claims=clean_claims(transcript=SPOKEN)
+    )
+
+    await guard.conclude(ctx, ToolEnvelope.because(ReasonCode.NEVER_TIER), 0.0, text=SPOKEN)
+
+    emitted = repr(telemetry.events) + repr(telemetry.metrics) + repr(telemetry.spans)
+    assert "kitchen ceiling" not in emitted
+    assert hashlib.sha256(SPOKEN.encode()).hexdigest() not in emitted
+
+
+async def test_every_call_is_logged_with_its_status_reason_duration_and_contract(
+    guard: Admission, telemetry: RecordingTelemetry, clock: FakeClock
+) -> None:
+    started = clock.monotonic()
+    await clock.advance(0.25)
+
+    await guard.conclude(ACT, ToolEnvelope.because(ReasonCode.HOUSE_NOT_SYNCED), started)
+    await guard.conclude(ACT, ToolEnvelope.ok(), clock.monotonic())
+
+    unavailable, done = telemetry.events_named(LogEvent.TOOL_CALL_FINISHED)
+    assert unavailable.level is LogLevel.INFO
+    assert unavailable.fields == {
+        "status": EnvelopeStatus.UNAVAILABLE,
+        "reason": ReasonCode.HOUSE_NOT_SYNCED,
+        "duration_ms": 250.0,
+        "contract": CONTRACT_VERSION,
+    }
+    assert (done.fields["status"], done.fields["reason"]) == (EnvelopeStatus.OK, None)
+    assert done.fields["duration_ms"] == 0.0
+
+
+async def test_every_call_is_counted_and_timed_and_only_refusals_count_as_refusals(
+    guard: Admission, telemetry: RecordingTelemetry, clock: FakeClock
+) -> None:
+    await clock.advance(1.5)
+    for answer in (
+        ToolEnvelope.ok(),
+        ToolEnvelope.because(ReasonCode.NEVER_TIER),
+        ToolEnvelope.because(ReasonCode.NEVER_TIER),
+        ToolEnvelope.because(ReasonCode.NO_MATCH),
+        ToolEnvelope.because(ReasonCode.EXECUTION_FAILED),
+    ):
+        await guard.conclude(ACT, answer, 0.0)
+
+    voice_act = {"tool": EntryPoint.ACT, "client_kind": ClientKind.VOICE}
+    assert telemetry.total(MetricName.TOOL_CALLS) == 5
+    assert telemetry.total(MetricName.TOOL_CALLS, status=EnvelopeStatus.OK, **voice_act) == 1
+    assert telemetry.total(MetricName.TOOL_CALLS, status=EnvelopeStatus.REFUSED, **voice_act) == 2
+    assert telemetry.total(MetricName.TOOL_CALLS, status=EnvelopeStatus.MISS, **voice_act) == 1
+    assert telemetry.total(MetricName.TOOL_REFUSALS) == 2, "a miss or an outage is not a refusal"
+    assert (
+        telemetry.total(MetricName.TOOL_REFUSALS, tool=EntryPoint.ACT, reason=ReasonCode.NEVER_TIER)
+        == 2
+    )
+    durations = [m.value for m in telemetry.metrics if m.metric is MetricName.TOOL_CALL_DURATION]
+    assert durations == [1.5] * 5, "seconds, from the monotonic reading the use case took"
+
+
+async def test_a_start_reading_from_the_future_is_timed_as_zero(
+    guard: Admission, telemetry: RecordingTelemetry
+) -> None:
+    await guard.conclude(ACT, ToolEnvelope.ok(), 99.0)
+
+    assert telemetry.last(MetricName.TOOL_CALL_DURATION, tool=EntryPoint.ACT) == 0.0

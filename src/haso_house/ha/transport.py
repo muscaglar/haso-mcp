@@ -17,8 +17,8 @@ from typing import Protocol, cast
 from websockets.asyncio.client import connect as websockets_connect
 from websockets.exceptions import ConnectionClosedOK, WebSocketException
 
-from haso_house.domain.json_types import JsonObject
-from haso_house.ports.ha_link import HouseError
+from haso_house.domain import JsonObject
+from haso_house.ports import HouseError
 
 MAX_FRAME_BYTES = 32 * 1024 * 1024
 """A full state dump of a large house is several megabytes; the library's default is one."""

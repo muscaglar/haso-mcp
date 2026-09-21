@@ -17,12 +17,9 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from types import MappingProxyType
 
-from haso_house.domain.actions import ActionKind
-from haso_house.domain.entities import UNAVAILABLE_STATES, Entity
-from haso_house.domain.ids import EntityId
-from haso_house.domain.snapshot import HouseSnapshot
+from haso_house.domain import UNAVAILABLE_STATES, ActionKind, Entity, EntityId, HouseSnapshot
 
-PERCENT = "%"
+_PERCENT = "%"
 """The unit of every slot that holds a percentage (brightness, volume, position)."""
 
 # Home Assistant's feature bits, per domain. An entity must support the bit a handler requires.
@@ -92,7 +89,7 @@ _ROWS = (
     IntentRow("HassTurnOn", ActionKind.TURN_ON, frozenset({"light", "scene"})),
     IntentRow("HassTurnOff", ActionKind.TURN_OFF, _LIGHT),
     IntentRow(
-        "HassLightSet", ActionKind.SET_BRIGHTNESS, _LIGHT, value_slot="brightness", unit=PERCENT
+        "HassLightSet", ActionKind.SET_BRIGHTNESS, _LIGHT, value_slot="brightness", unit=_PERCENT
     ),
     IntentRow(
         "HassClimateSetTemperature",
@@ -108,7 +105,7 @@ _ROWS = (
         required_features=_MEDIA_VOLUME_SET,
         skip_states=_only_while("playing"),
         value_slot="volume_level",
-        unit=PERCENT,
+        unit=_PERCENT,
     ),
     IntentRow(
         "HassMediaPause",
@@ -146,7 +143,7 @@ _ROWS = (
         _COVER,
         required_features=_COVER_SET_POSITION,
         value_slot="position",
-        unit=PERCENT,
+        unit=_PERCENT,
     ),
     IntentRow("HassVacuumStart", ActionKind.START, _VACUUM, required_features=_VACUUM_START),
     IntentRow(

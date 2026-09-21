@@ -1,10 +1,7 @@
 from __future__ import annotations
 
-from haso_house.domain.context import CallContext
-from haso_house.domain.entry_points import EntryPoint
-from haso_house.domain.evidence import EventOrigin
-from haso_house.domain.house_events import LinkDownReason, RegistryKind
-from haso_house.testing.builders import call_context, voice_client
+from haso_house.domain import CallContext, EntryPoint, EventOrigin, LinkDownReason, RegistryKind
+from haso_house.testing import call_context, voice_client
 
 
 def test_a_call_context_carries_the_principal_and_has_no_room_for_a_speaker() -> None:

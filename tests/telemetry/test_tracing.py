@@ -14,13 +14,8 @@ from opentelemetry.sdk.trace import Tracer as SdkTracer
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SpanExportResult
 
-from haso_house.telemetry.tracing import (
-    EXPORT_REJECTED,
-    FailOpenSpanExporter,
-    OtlpExtraMissingError,
-    build_tracer,
-    load_otlp_exporter,
-)
+from haso_house.telemetry import OtlpExtraMissingError, build_tracer
+from haso_house.telemetry.tracing import EXPORT_REJECTED, FailOpenSpanExporter, load_otlp_exporter
 from tests.telemetry.wiring import HeardFailures, ScriptedExporter
 
 OTLP_MODULE = "opentelemetry.exporter.otlp.proto.http.trace_exporter"
@@ -162,47 +157,25 @@ def test_a_collector_that_is_down_is_reported_through_the_hook_and_nothing_is_ra
     assert failures.heard == [(reported, False)]
 
 
-def test_the_wrapper_answers_failure_instead_of_raising() -> None:
-    failures = HeardFailures()
-    inner = ScriptedExporter()
-    inner.answer = TimeoutError("collector.example timed out")
-
-    result = FailOpenSpanExporter(inner, failures).export([])
-
-    assert result is SpanExportResult.FAILURE
-    assert failures.heard == [("TimeoutError", False)], "the class name, never the message"
-
-
-def test_a_successful_export_reports_nothing() -> None:
-    failures = HeardFailures()
-
-    result = FailOpenSpanExporter(ScriptedExporter(), failures).export([])
-
-    assert result is SpanExportResult.SUCCESS
-    assert failures.heard == []
-
-
 def test_a_collector_that_stays_down_is_a_new_failure_once_and_a_repeated_one_after_that() -> None:
     failures = HeardFailures()
     inner = ScriptedExporter()
     exporter = FailOpenSpanExporter(inner, failures)
+    refused = ConnectionRefusedError("collector.example refused")
+    results: list[SpanExportResult] = []
 
-    inner.answer = ConnectionRefusedError("collector.example refused")
-    exporter.export([])
-    exporter.export([])
-    inner.answer = SpanExportResult.FAILURE
-    exporter.export([])
-    inner.answer = SpanExportResult.SUCCESS
-    exporter.export([])
-    inner.answer = SpanExportResult.FAILURE
-    exporter.export([])
+    for answer in (refused, refused, SpanExportResult.FAILURE, SpanExportResult.SUCCESS, refused):
+        inner.answer = answer
+        results.append(exporter.export([]))
 
+    failure, success = SpanExportResult.FAILURE, SpanExportResult.SUCCESS
+    assert results == [failure, failure, failure, success, failure], "answered, never raised"
     assert failures.heard == [
         ("ConnectionRefusedError", False),
         ("ConnectionRefusedError", True),
         (EXPORT_REJECTED, True),
-        (EXPORT_REJECTED, False),
-    ], "every failure is told (and counted); only the first of an outage is a new one"
+        ("ConnectionRefusedError", False),
+    ], "the class name, never the message; only the first failure of an outage is a new one"
 
 
 def test_a_hook_that_fails_cannot_break_the_export_either() -> None:
@@ -251,12 +224,8 @@ def test_export_failures_are_swallowed_when_nobody_asked_to_hear_of_them(
     tracer.span_processor.shutdown()
 
 
-@pytest.mark.requires_extra("opentelemetry.exporter")
+@pytest.mark.requires_extra(OTLP_MODULE)
 def test_with_the_otlp_extra_the_real_exporter_is_built_with_its_time_limit() -> None:
-    # `opentelemetry.exporter` is a namespace any exporter distribution provides (the mark can
-    # only ask for that much), so ask for the one module the `otlp` extra brings as well.
-    pytest.importorskip(OTLP_MODULE)
-
     exporter = load_otlp_exporter(COLLECTOR)
     tracer = build_tracer(service_name="haso-mcp", otlp_endpoint=COLLECTOR)
 

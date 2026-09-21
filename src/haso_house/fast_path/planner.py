@@ -17,42 +17,72 @@ engine exactly like an `act` call, on the same snapshot, so the ids policy check
 run. Every miss is silent: the client's words go on to its language model.
 
 The text is meant to be what speech-to-text heard. A client's harness must never feed the output
-of a language model into this path. Nothing here can check that, and nothing here depends on it.
+of a language model into this path. Nothing here can check that, and nothing here depends on it:
+the plan still meets the full policy engine.
 """
 
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping
-from types import MappingProxyType
+import re
 
-from haso_house.domain.clients import Client
-from haso_house.domain.entities import Entity
-from haso_house.domain.ids import AreaId, entity_domain
-from haso_house.domain.reasons import ReasonCode
-from haso_house.domain.recognition import FastPathMiss, FastPathPlan, Recognition, RecognitionSource
-from haso_house.domain.snapshot import HouseSnapshot
+from haso_house.domain import (
+    AreaId,
+    Client,
+    Entity,
+    FastPathMiss,
+    FastPathPlan,
+    HouseSnapshot,
+    ReasonCode,
+    Recognition,
+    RecognitionSource,
+    entity_domain,
+)
 from haso_house.fast_path.intent_table import INTENT_TABLE, IntentRow, narrow
-from haso_house.fast_path.recogniser import Recogniser
-from haso_house.ports.telemetry import Telemetry
-from haso_house.ports.telemetry_events import LogEvent, SpanName
-from haso_house.ports.telemetry_fields import Token, fits
-from haso_house.ports.telemetry_labels import FastPathOutcome
-from haso_house.ports.telemetry_metrics import MetricName
+from haso_house.ports import (
+    FastPathOutcome,
+    LogEvent,
+    MetricName,
+    SentenceRecogniser,
+    SpanName,
+    Telemetry,
+    Token,
+    fits,
+)
+
+MAX_FAST_PATH_WORDS = 12
+"""A longer sentence is not a plain command. It skips recognition and goes to the client's model."""
 
 _PLACE_SLOTS = frozenset({"area", "floor"})
 """The slots with which a sentence says WHERE. Without one, the caller's own room is preferred."""
 
-_STOCK_INTENT_PREFIX = "Hass"
+_STOCK_INTENT = re.compile(r"Hass[A-Za-z0-9_]*")
 """How Home Assistant names its own intents. Only such a name is ever written to the log."""
 
-_MISS_OUTCOMES: Mapping[ReasonCode, FastPathOutcome] = MappingProxyType(
-    {
-        ReasonCode.NOT_RECOGNISED: FastPathOutcome.NOT_RECOGNISED,
-        ReasonCode.NOT_ACTIONABLE: FastPathOutcome.NOT_ACTIONABLE,
-        ReasonCode.NO_MATCH: FastPathOutcome.NO_MATCH,
-    }
-)
+
+class Recogniser:
+    """Asks Home Assistant what a sentence WOULD do. Executes nothing, and keeps no state.
+
+    It can only ask through the `SentenceRecogniser` port, which has no way to make Home Assistant
+    process or handle a sentence: that would run with the server's credential and no policy. It
+    emits nothing: the fast path's log line, span and counter describe a whole plan, and the
+    planner writes them.
+    """
+
+    def __init__(self, recogniser: SentenceRecogniser) -> None:
+        self._recogniser = recogniser
+
+    async def recognise(self, text: str, language: str, device_id: str | None) -> Recognition:
+        """Return Home Assistant's reading of `text`, or "nothing matched" for a long sentence.
+
+        A sentence of more than `MAX_FAST_PATH_WORDS` words is answered without asking. The
+        targets in a reading are CANDIDATES (see `Recognition`). `device_id` is the device of the
+        caller's anchor entity, which gives a sentence that names no area its area. The text is
+        never logged, and the port's errors rise unchanged.
+        """
+        if len(text.split()) > MAX_FAST_PATH_WORDS:
+            return Recognition(RecognitionSource.NONE)
+        return await self._recogniser.recognise(text, language, device_id)
 
 
 class FastPathPlanner:
@@ -71,20 +101,10 @@ class FastPathPlanner:
     ) -> FastPathPlan | FastPathMiss:
         """Recognise `text` without executing it, and keep the targets the handler would accept.
 
-        A house error is not an outcome: it leaves the span marked failed and rises unchanged, with
-        no `fast_path.planned` line and no count. The wait is bounded by the recogniser's port.
-
-        Args:
-            text: What speech-to-text heard. Never logged, and never a label or an attribute.
-            language: BCP 47 tag, such as `en-GB`.
-            client: The authenticated caller; its anchor and its area come from its key.
-            snapshot: The picture of the house the plan is made on, and policy will be shown.
-
-        Raises:
-            InvalidValueError: Empty or over-long text.
-            HouseUnavailableError: Not connected.
-            HaRequestFailedError: Home Assistant refused the recognition request.
-            HaRequestTimeoutError: No reply in time.
+        `text` is never logged, and never a label or an attribute. A house error is not an
+        outcome: it rises unchanged (`UtterancePlanner.plan` lists them; blank or over-long text
+        is an `InvalidValueError`) and leaves the span marked failed, with no `fast_path.planned`
+        line and no count. The wait is bounded by the recogniser's port.
         """
         with self._telemetry.span(SpanName.FAST_PATH_PLAN) as span:
             device_id = _anchor_device(client, snapshot)
@@ -202,7 +222,8 @@ def _number(text: str | None) -> float | None:
 def _outcome_of(result: FastPathPlan | FastPathMiss) -> FastPathOutcome:
     if isinstance(result, FastPathPlan):
         return FastPathOutcome.PLANNED
-    return _MISS_OUTCOMES[result.reason]
+    # A miss has one of three reasons, and the outcome of each is spelled as the reason is.
+    return FastPathOutcome(result.reason.value)
 
 
 def _loggable_intent(recognition: Recognition) -> str | None:
@@ -211,10 +232,9 @@ def _loggable_intent(recognition: Recognition) -> str | None:
     A sentence trigger's name and the name of an intent the owner wrote are the owner's wording
     (a person, a routine), and owner wording has no place in a log field. A stock name that this
     table does not plan (`HassStartTimer`) IS logged: it shows an operator what people ask for.
-    The port's own token rule decides the shape, so the two cannot drift apart.
+    The port's own token rule bounds the length, so the two cannot drift apart.
     """
     intent = recognition.intent
     if recognition.source is not RecognitionSource.BUILTIN or intent is None:
         return None
-    stock = intent.startswith(_STOCK_INTENT_PREFIX) and intent.isascii() and intent.isidentifier()
-    return intent if stock and fits(intent, Token) else None
+    return intent if _STOCK_INTENT.fullmatch(intent) and fits(intent, Token) else None

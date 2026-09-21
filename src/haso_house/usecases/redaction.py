@@ -21,19 +21,24 @@ import re
 from collections.abc import Callable
 from enum import StrEnum
 
-from haso_house.domain.audit import AuditRecord
-from haso_house.domain.clients import Client
-from haso_house.domain.decisions import PolicyExplanation
-from haso_house.domain.diagnostics import (
+from haso_house.domain import (
     ATTRIBUTE_ALLOW_LIST,
     OCCUPANCY_DOMAINS,
     THIRD_PARTY_ATTRIBUTES,
+    Area,
+    AuditRecord,
+    Client,
+    Entity,
+    EntityId,
+    EntityState,
+    JsonObject,
+    JsonValue,
+    LogbookEntry,
+    PolicyExplanation,
+    StateSample,
     SystemLogEntry,
+    entity_domain,
 )
-from haso_house.domain.entities import Area, Entity, EntityState
-from haso_house.domain.ids import EntityId, entity_domain
-from haso_house.domain.json_types import JsonObject, JsonValue
-from haso_house.domain.readings import LogbookEntry, StateSample
 
 type Row = dict[str, JsonValue]
 """One JSON object of an operator result."""
@@ -43,10 +48,6 @@ MAX_TEXT_LENGTH = 500
 
 MASK = "[redacted]"
 """What token-shaped content is replaced with."""
-
-WITHHELD_DOMAINS = OCCUPANCY_DOMAINS | {"zone"}
-"""Domains whose states are not served. A zone's state is the number of people in it, so the
-history of `zone.home` is the same week of who was at home that `OCCUPANCY_DOMAINS` withholds."""
 
 _ELLIPSIS = "…"
 _OPAQUE = "A-Za-z0-9_-"
@@ -198,10 +199,10 @@ def _whole_words(head: str) -> str:
 def is_served(entity_id: EntityId | None) -> bool:
     """Whether an entity's states, past and present, may be shown at all.
 
-    Not those of people, device trackers and zones (`WITHHELD_DOMAINS`): a stolen or manipulated
+    Not those of people, device trackers and zones (`OCCUPANCY_DOMAINS`): a stolen or manipulated
     operator key must not be a week of who was at home. A row about no entity is served.
     """
-    return entity_id is None or entity_domain(entity_id) not in WITHHELD_DOMAINS
+    return entity_id is None or entity_domain(entity_id) not in OCCUPANCY_DOMAINS
 
 
 def client_row(client: Client) -> Row:

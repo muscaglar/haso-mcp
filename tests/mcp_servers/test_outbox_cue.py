@@ -15,12 +15,9 @@ from mcp import Client
 from mcp.client.subscriptions import ResourceUpdated, Subscription
 from mcp.shared.exceptions import MCPError
 
-from haso_house.domain.entry_points import Mount
-from haso_house.domain.scopes import Scope
-from haso_house.ports.stores import OutboxCue
-from haso_house.ports.telemetry_events import LogEvent
-from haso_house.ports.telemetry_metrics import MetricName
-from haso_house.testing.elm_cottage import KITCHEN_NODE_KEY
+from haso_house.domain import Mount, Scope
+from haso_house.ports import LogEvent, MetricName, OutboxCue
+from haso_house.testing import KITCHEN_NODE_KEY
 from haso_mcp.voice_server import MAX_STREAMS_PER_NODE, BusOutboxCue
 from tests.mcp_servers.harness import (
     NARROW_KEY,

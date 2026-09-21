@@ -11,20 +11,24 @@ from enum import Enum, auto
 
 import pytest
 
-from haso_house.domain.audit import AuditKind, AuditRecord
-from haso_house.domain.context import CallContext
-from haso_house.domain.entry_points import EntryPoint
-from haso_house.domain.envelope import EnvelopeStatus, ToolEnvelope
-from haso_house.domain.reasons import ReasonCode
-from haso_house.ports.stores import AuditWriteError
-from haso_house.ports.telemetry_events import LogEvent, LogLevel
-from haso_house.ports.telemetry_metrics import MetricName
-from haso_house.testing.builders import call_context
-from haso_house.testing.elm_cottage import kitchen_node, lounge_node
-from haso_house.testing.fake_clock import FakeClock
-from haso_house.testing.recording_guard import OpenLimiter
-from haso_house.testing.recording_telemetry import RecordingTelemetry
-from haso_house.usecases.admission import AUDIT_WRITE_LIMIT_S, Admission
+from haso_house.domain import (
+    AuditKind,
+    AuditRecord,
+    CallContext,
+    EntryPoint,
+    EnvelopeStatus,
+    ReasonCode,
+    ToolEnvelope,
+)
+from haso_house.ports import AuditWriteError, LogEvent, LogLevel, MetricName
+from haso_house.testing import (
+    FakeClock,
+    RecordingTelemetry,
+    call_context,
+    kitchen_node,
+    lounge_node,
+)
+from haso_house.usecases import Admission
 
 SPOKEN = "turn on the kitchen ceiling light"
 ACT = call_context(kitchen_node(), EntryPoint.ACT)
@@ -76,11 +80,6 @@ def sink() -> TroubledAuditSink:
     return TroubledAuditSink()
 
 
-@pytest.fixture
-def guard(clock: FakeClock, telemetry: RecordingTelemetry, sink: TroubledAuditSink) -> Admission:
-    return Admission(OpenLimiter(), sink, clock, telemetry)
-
-
 async def refuse(guard: Admission, ctx: CallContext, times: int) -> None:
     for _ in range(times):
         await guard.conclude(ctx, LIMITED, 0.0)
@@ -90,10 +89,6 @@ async def finish(concluding: asyncio.Future[ToolEnvelope]) -> None:
     """End a test's task whatever happened, so a failing test fails instead of hanging."""
     concluding.cancel()
     await asyncio.gather(concluding, return_exceptions=True)
-
-
-def test_the_audit_wait_is_two_seconds() -> None:
-    assert AUDIT_WRITE_LIMIT_S == 2.0
 
 
 async def test_conclude_never_raises_when_the_audit_trail_cannot_be_written(

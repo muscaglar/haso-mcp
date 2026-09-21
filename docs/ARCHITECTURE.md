@@ -32,76 +32,99 @@ application services.
 ## 3. Package map
 
 One line per module. `(wp: id)` names the work package that owns it; modules without one are frozen
-contracts.
+contracts. Every package directory has a small public surface, its `__init__.py`: everyone else imports a
+package's names from the package itself, never from a module inside it (an import-linter contract enforces
+it), so its inside can be reorganised without touching an importer. `domain`, `ports` and `testing` are the
+SHARED packages that every work package uses; a meta-test holds `tests/` to the same rule for those three.
 
 ```
 src/haso_house/
   domain/                 frozen dataclasses, enums, NewTypes; no I/O, no clock
-    ids.py                identifier NewTypes; parse_entity_id
-    json_types.py         JsonValue, JsonObject, frozen_object
+    __init__.py           THE PUBLIC SURFACE: everyone else writes `from haso_house.domain import X`
     errors.py             HasoError and the errors the domain itself raises
-    scopes.py  tiers.py   Scope; Tier, the 6 and 12 entity limits
-    entities.py snapshot.py   EntityRef (domain + platform + unique_id), Entity, Area, EntityState; HouseSnapshot
-    clients.py            Client, scopes of reach, the rules a witness pin must meet
-    client_keys.py        key_hash, stored credentials, the clients document, KeyCheck
-    actions.py            ActionKind, TargetSelector (ALL_AREAS), ActRequest, RoutineRequest, UtteranceRequest
-    services.py           HouseService: THE frozen table of (domain, service); SERVICE_DATA; ServiceCall
-    never.py              NeverRule, the built-in NEVER list, NEVER_SERVICE_DOMAINS
-    policy_rules.py       PolicyDocument, clamps, routines, KEY_ALONE_SERVICES, AuditedTargets
-    decisions.py          ProposedAction (EntityAction | RoutineRun), Decision, explanations, ReachEntry
-    approved.py           ApprovedAction, ActuationRef, ApprovalSeal, ApprovalMinter: only a policy engine can mint
-    execution.py          CallStatus, EntityOutcome, ExecutionReport
-    challenges.py evidence.py confirmation.py   challenges, ConfirmedChallenge, server-observed evidence, rounds
-    turn.py context.py    TurnClaims (the _meta turn claims), CallContext
-    envelope.py reasons.py phrases.py   ToolEnvelope, reason codes, server-authored wording
-    entry_points.py resources.py   EntryPoint/EntryPointSpec catalogue, MOUNT_CLIENT_KINDS; resource URIs
-    resolution.py readings.py recognition.py diagnostics.py   find/resolve, query, fast path, operator types
-    outbox.py node.py audit.py   announcements, node_hello, audit records and AuditEvent
-    ha_requests.py house_events.py   the typed requests and events of the one HA connection
+    ids.py                identifier NewTypes, parse_entity_id; JsonValue, JsonObject, frozen_object
+    entities.py           EntityRef (domain + platform + unique_id), Entity, Area, EntityState; HouseSnapshot
+    clients.py            Scope; Client, scopes of reach, witness pin rules; key_hash, the clients document, KeyCheck
+    calls.py              EntryPoint/EntryPointSpec catalogue, MOUNT_CLIENT_KINDS; TurnClaims (_meta); CallContext
+    envelope.py           reason codes, server-authored wording, ToolEnvelope and the contract version
+    actions.py            Tier and the 6 and 12 entity limits; ActionKind, TargetSelector (ALL_AREAS), ActRequest,
+                          RoutineRequest, UtteranceRequest; Recognition, FastPathPlan, FastPathMiss
+    services.py           HouseService: THE frozen table of (domain, service); SERVICE_DATA; ServiceCall;
+                          CallStatus, EntityOutcome, ExecutionReport
+    policy.py             NeverRule, the built-in NEVER list, NEVER_SERVICE_DOMAINS; PolicyDocument, clamps,
+                          routines, KEY_ALONE_SERVICES, AuditedTargets
+    challenges.py         server-observed evidence and proofs; Challenge, ConfirmedChallenge; confirmation rounds
+    decisions.py          ApprovedAction, ActuationRef, ApprovalSeal, ApprovalMinter: only a policy engine can mint;
+                          ProposedAction (EntityAction | RoutineRun), Decision, explanations, ReachEntry
+    queries.py            find/resolve, the query tool's readings, the operator's diagnostic types
+    ha_messages.py        the typed requests and events of the one HA connection
+    outbox.py             announcements, node_hello, resource URIs
+    audit.py              audit records and AuditEvent
   ports/                  small typing.Protocols, errors next to the port that raises them
-    clock.py ids.py telemetry.py telemetry_events.py telemetry_fields.py telemetry_metrics.py telemetry_labels.py
-    ha_link.py            HaLink: the ONE connection; every request carries its caller's time limit
-    ha_roles.py           ServiceCaller, SentenceRecogniser, RecorderReader, DiagnosticsReader, WitnessFeed
-    stores.py witness.py  AuditSink, OutboxStore, KeySource, OutboxCue; WitnessSource
-    actuation_path.py     HouseView, TargetLookup, PolicyDecider, PolicyExplainer, ActionRunner, UtterancePlanner
-    challenges.py         ChallengeLedger (for use cases), EvidenceInbox (for the witness watcher)
-    client_state.py       ClientDirectory, TaintLedger, RateLimiter
-    announcements.py      AnnouncementQueue
-    admission.py          CallGuard: admit, charge, conclude
+    __init__.py           THE PUBLIC SURFACE: everyone else writes `from haso_house.ports import X`
+    clock.py              Clock; wait_at_most (every timeout in the code base, the adapter's included); IdSource
+    telemetry.py          the Telemetry port; the catalogue of log events and spans
+    telemetry_metrics.py  the catalogue of metrics
+    telemetry_fields.py   bounded label vocabularies; the value type of every field name
+    ha.py                 HaLink: the ONE connection, every request carries its caller's time limit; the role
+                          ports ServiceCaller, SentenceRecogniser, RecorderReader, DiagnosticsReader, WitnessFeed
+    stores.py             AuditSink, OutboxStore, KeySource, OutboxCue, AnnouncementQueue
+    actuation_path.py     HouseView, TargetLookup, PolicyDecider, PolicyExplainer, ActionRunner, UtterancePlanner;
+                          ChallengeLedger (for use cases), EvidenceInbox (for the witness watcher); WitnessSource
+    admission.py          ClientDirectory, TaintLedger, RateLimiter; CallGuard: admit, charge, conclude
     application.py        driving ports: one method per tool, called by the adapter
-  clock.py                SystemClock; wait_at_most (every timeout in the code base)
+  clock.py                SystemClock: the real clock
   identifiers.py          RandomIdSource: unguessable ids from the system CSPRNG
-  testing/                a double for EVERY port, the fictional house "Elm Cottage", builders (section 13)
-  telemetry/              logging.py tracing.py metrics.py facade.py            (wp: telemetry)
-  ha/commands.py          the ONLY module with Home Assistant command strings     (wp: ha-link)
-  ha/transport.py         WsTransport protocol + websockets implementation        (wp: ha-link)
-  ha/link.py              auth (standalone | supervisor), correlation, reconnect  (wp: ha-link)
-  ha/testing/fake_ha.py   scripted frame-level transport                          (wp: ha-link)
-  ha/voice_ha.py          VoiceHa: actuation + voice reads, own re-checks         (wp: ha-facades)
-  ha/operator_ha.py       OperatorHa: read-only diagnostics                       (wp: ha-facades)
-  ha/witness_ha.py        WitnessHa: state changes with origin                    (wp: ha-facades)
+  testing/                a double for EVERY port, grouped by the area they fake (section 13); tests write
+                          `from haso_house.testing import X`
+    fake_clock.py recording_telemetry.py   FakeClock, SequentialIdSource; the strict telemetry recorder
+    fake_house.py fake_ha_link.py          the in-memory house; FakeHaLink over it, UncheckedHa
+    fake_actuation_path.py fake_admission.py memory_stores.py   doubles of the collaborator and storage ports
+    builders.py elm.py                     builders for domain values; the fictional house "Elm Cottage"
+  telemetry/              the production Telemetry; `from haso_house.telemetry import X`  (wp: telemetry)
+    logging.py            structlog configuration, the redaction backstop, catalogue levels
+    tracing.py metrics.py the tracer with fail-open OTLP export; one Prometheus instrument per catalogue metric
+    facade.py             TelemetryFacade: the three behind the one port; ExportFailures
+  ha/                     the Home Assistant client; `from haso_house.ha import X`
+    commands/             the ONLY package with Home Assistant command strings    (wp: ha-link)
+      frames.py           the authentication exchange, the envelope of a command, events
+      requests.py replies.py   encode a typed request into frames; decode the results into its typed reply
+      registries.py json_fields.py   the registries merged as Home Assistant inherits; typed readers over its JSON
+    transport.py          WsTransport protocol + websockets implementation        (wp: ha-link)
+    link.py               auth (standalone | supervisor), correlation, reconnect  (wp: ha-link)
+    testing.py            ScriptedTransport: a scripted frame-level transport     (wp: ha-link)
+    facades.py            VoiceHa: actuation + voice reads, own re-checks; OperatorHa: read-only diagnostics;
+                          WitnessHa: state changes with origin                    (wp: ha-facades)
   executor.py             ApprovedAction -> per-entity calls, 5 s, shielded, audited (wp: executor)
   house_model.py          registry mirror, resync, no snapshot before first sync  (wp: house-model-resolver)
   resolver.py             TargetResolver: never truncates silently                (wp: house-model-resolver)
-  service_table.py        ActionKind x domain -> HouseService + data (pure)       (wp: policy-rules)
-  policy/blast_radius.py transforms.py hashing.py   tier by count, clamps, policy hash (wp: policy-rules)
-  policy/engine.py        the gate: tiers, decisions, the only minter             (wp: policy-engine)
-  policy/document.py reach.py   policy.yaml parser; key-alone reach generator     (wp: policy-document-reach)
-  fast_path/recogniser.py intent_table.py planner.py                              (wp: fast-path)
+  service_table.py        ActionKind x domain -> HouseService + data (pure); finite_number (wp: policy-rules)
+  policy/                 the gate; `from haso_house.policy import X`
+    rules.py              tier by count, clamps, stated_by_user, the policy hash (pure) (wp: policy-rules)
+    engine.py             tiers, decisions, the only minter                       (wp: policy-engine)
+    document.py reach.py  policy.yaml parser; key-alone reach generator           (wp: policy-document-reach)
+  fast_path/              from a sentence to a plan, executing nothing; `from haso_house.fast_path import X`
+    intent_table.py       the built-in intents the fast path can plan, and their handlers' filters (wp: fast-path)
+    planner.py            Recogniser (recognise WITHOUT executing), FastPathPlanner (wp: fast-path)
   challenges.py witness.py  ChallengeBook; WitnessWatcher, EntityEdgeWitness      (wp: challenges-witness)
   taint.py ratelimit.py   SessionTaint mirror; token buckets                      (wp: admission-limits)
-  usecases/admission.py   the CallGuard: admit, charge and conclude               (wp: admission-limits)
   audit.py                JSONL audit log with rotation                           (wp: audit-log)
   outbox.py               Outbox + JSONL store                                    (wp: outbox)
   keys.py                 KeyRegistry, clients.yaml parser, keygen                (wp: keys)
-  usecases/control.py fast_path.py actuation.py                                   (wp: usecases-actuation)
-  usecases/reads.py hello.py announcements.py                                     (wp: usecases-reads-node)
-  usecases/operator.py redaction.py                                               (wp: usecases-operator)
+  usecases/               application services; `from haso_house.usecases import X`
+    admission.py          the CallGuard: admit, charge and conclude               (wp: admission-limits)
+    actuation.py control.py   the one actuation path; act, run_routine, handle_utterance (wp: usecases-actuation)
+    reads.py              find, query and the three context documents             (wp: usecases-reads-node)
+    announcements.py      node_hello, the outbox, the announce hook               (wp: usecases-reads-node)
+    operator.py           operator diagnostics and policy_explain                 (wp: usecases-operator)
+    redaction.py          what an operator result may carry out of the server     (wp: usecases-operator)
 src/haso_mcp/
   envelope.py             ToolEnvelope <-> MCP structured content                 (wp: mcp-plumbing)
   schemas.py              every tool's published JSON input schema                (wp: mcp-plumbing)
   arguments.py            raw arguments -> domain requests, validated by US       (wp: mcp-plumbing)
-  auth.py                 StaticKeyVerifier over ClientDirectory; tool visibility (wp: mcp-plumbing)
+  auth.py                 StaticKeyVerifier; MountDoor, what both mounts do alike: the caller, tool visibility
+                          and default-deny `open_call`, the `tool.call` span, crash and denial reports,
+                          safe requests                                           (wp: mcp-plumbing)
   confirmation.py         confirmation rounds <-> InputRequiredResult; state codec (wp: mcp-plumbing)
   voice_server.py         the server for /voice/mcp                               (wp: mcp-servers)
   operator_server.py      the server for /operator/mcp, a SEPARATE object         (wp: mcp-servers)
@@ -147,13 +170,19 @@ siblings and may not import each other.
    domain
 ```
 
-Three further contracts make the layering useful rather than decorative:
+Four further contracts make the layering useful rather than decorative:
 
 - **Use cases see ports only.** `haso_house.usecases` may not import `haso_house.ha`, `policy`, `executor`
   or any other concrete core module. The composition root hands each use case the role it needs. A voice
-  use case therefore cannot import `operator_ha` or `witness_ha`, because it cannot import any of them.
+  use case therefore cannot reach `OperatorHa` or `WitnessHa`, because it cannot import `haso_house.ha` at all.
 - **The adapter sees ports only.** Outside `haso_mcp.app`, `haso_mcp` imports `haso_house.domain` and
   `haso_house.ports` and nothing else.
+- **Packages are imported whole.** Everyone outside a package (`haso_house.domain`, `ports`, `testing`, `ha`,
+  `policy`, `fast_path`, `telemetry`, `usecases`, and `haso_mcp.config`) imports names from the package
+  (`from haso_house.domain import EntityId`), never from a module inside it. A meta-test says the same for
+  `tests/` and the three shared packages `domain`, `ports` and `testing`; a package's own unit tests may
+  reach its inner modules. Inside a package, modules import each other by full path, never through the
+  package root.
 - **Vendor libraries stay in their adapter.** `websockets` only in `haso_house.ha`; structlog,
   OpenTelemetry and Prometheus only in `haso_house.telemetry`; `mcp` and `starlette` only in `haso_mcp`.
 
@@ -205,7 +234,8 @@ A kitchen node calls `act(action="turn_on", targets={"area": "lounge", "domain":
    12 is refused), the client's scopes, the NEVER list, the frozen service table, the blast-radius tier
    (7 to 12 entities is WITNESS), labels and services that always need a witness, a missing clamp (WITNESS),
    the taint rule, the clamps, and the soft-confirmation triggers. Size and scope come first so that a
-   refusal can never name, or count, something the caller could not already see. The decision is audited
+   refusal can never name something the caller could not already see; all that size-first reveals is that
+   a selector matched more than 12 entities somewhere in the house. The decision is audited
    BEFORE anything runs; if the audit trail cannot be written, the answer is
    `unavailable / audit_unavailable` and nothing runs.
 8. **Execute, or confirm first.**
@@ -242,8 +272,9 @@ Both ride on the protocol's multi-round result: the first call is answered "inpu
 state, and the client retries the same call. The SDK seals the state to the principal, the tool and the
 argument digest (for 70 seconds here, not its default ten minutes), but it does not enforce single use or
 our deadline, so **the challenge ledger is the only authority**: an id it does not hold is refused,
-whatever the seal says. A state the seal rejects never reaches a use case; the adapter wraps the SDK's
-codec so that the rejection is at least logged and counted (`confirmation.state.rejected`).
+whatever the seal says. A state the seal rejects never reaches a use case; the adapter stands its own
+middleware around the SDK's boundary, so that every rejection, including the ones the SDK makes after
+unsealing, is logged and counted (`confirmation.state.rejected`).
 
 - **Soft** (KEY_ALONE tier, asked when the turn had no wake word or media is playing): the round carries a
   yes/no form. The client asks the person (a spoken code word, a knob press) and retries with the answer.
@@ -292,7 +323,7 @@ the last line of defence is structural and sits in the lowest layer:
   RecorderReader
 ```
 
-- The link accepts only the request types in `domain/ha_requests.py`. There is no "send this raw command".
+- The link accepts only the request types in `domain/ha_messages.py`. There is no "send this raw command".
 - Exactly one request changes the house, `CallService`, and its type makes most of the NEVER list
   unrepresentable: no lock, alarm, `homeassistant.*`, `hassio.*`, `shell_command.*`, update, automation or
   pairing service is a member of `HouseService`, and a test keeps that table disjoint from
@@ -334,9 +365,12 @@ never declared to a model, never fed model output.
    client without an anchor misses such sentences, silently, and its language model calls `act` instead.
 3. The intent table carries, per intent, the filters the stock handler applies (required domains,
    supported features, states). Candidates are narrowed against the snapshot. Sentence triggers, timers and
-   intents with no house target are a `miss / not_actionable`; nothing recognised is `miss / not_recognised`;
-   nothing left after filtering is `miss / no_match`. Every miss is SILENT, in a tainted session too: on a
-   miss the client falls through to its model.
+   intents with no house target are `not_actionable`; nothing recognised is `not_recognised`; nothing left
+   after filtering, a target of a domain the table does not plan, and targets that are neither in the
+   caller's room nor in one single other area are `no_match`: a plan is the whole of what the sentence
+   meant, or there is no plan. Those are the PLANNER's outcomes (`fast_path.planned`, `policy_explain`). On
+   the wire every miss is the same silent `miss / not_recognised`, in a tainted session too, so that the
+   reason cannot tell a name that exists from one that does not; the client falls through to its model.
 4. The plan has explicit entities, so from here it is `act`: `ProposedAction`, policy, confirmation if
    needed, executor, VoiceHa. The ids policy checked are the ids that run, by construction.
 5. Taint is one of the rules policy applies to that plan, so it never comes before recognition:
@@ -354,10 +388,14 @@ server's credential and no policy.
 Anything with background work exposes `async def run(self) -> None`, which runs until cancelled and cleans
 up in `finally`. The container starts them in one task group, in dependency order, and is their only owner:
 telemetry, `HaLink.run` (connect, authenticate, resubscribe, reconnect with bounded back-off),
-`HouseModel.run` (resync on every `LinkUp` and registry change), `WitnessWatcher.run`, the clients-file
-watcher (`KeyRegistry.reload_if_changed` every `clients_reload_s`, and on SIGHUP: this is what makes
-revocation take seconds), then the HTTP server. Shutdown is the reverse, and ends with `Executor.aclose`,
-which waits for the runs the executor shielded from their callers. Listeners registered with
+`HouseModel.run` (resync on every `LinkUp` and registry change, once the registries have been quiet for
+0.5 s, 5 s at most; a failed load is retried with a back-off of 2 s doubling to 60 s), `WitnessWatcher.run`,
+the clients-file watcher (`KeyRegistry.reload_if_changed` every `clients_reload_s`, and on SIGHUP: this is
+what makes revocation take seconds), then the HTTP server. Shutdown: close the outbox cue's listen streams
+and stop the HTTP server first, then `await Executor.aclose()` while the link, the mirror and the audit
+sink are STILL running (it refuses new work and drains the runs it shielded from their callers, at most
+17 s each; a run drained after they stopped would turn every remaining entity into `house_unavailable` and
+lose its record), and only then cancel the background tasks in reverse order. Listeners registered with
 `HaLink.listen` are synchronous, quick and non-raising; a component with real work queues the event and
 handles it in its own `run`. Every wait goes through the injected `Clock` (`wait_at_most`, and the time
 limit every `HaLink.ask` carries), so the whole system runs on virtual time in tests. There is exactly one
@@ -372,7 +410,8 @@ uvicorn worker: challenges, taint and rate limits are in-process state.
 | Credential | a long-lived token read from a systemd credential FILE | the Supervisor token from the environment |
 | Chosen by | `mode: standalone` | `mode: supervisor` |
 
-Only `haso_house.ha.link` and `haso_mcp.config` know the difference. In both modes v0.1 binds to localhost
+Only `haso_house.ha.link` and `haso_mcp.config` know the difference. The server runs on Linux and macOS
+(the audit log takes a `flock`). In both modes v0.1 binds to localhost
 only. When the server and a voice node share one machine they run as separate Unix users, and the node
 authenticates with its own scoped key exactly as a remote client would. No Home Assistant credential ever
 reaches a client.
@@ -391,7 +430,7 @@ with its `HouseholdHa` facade; phone-approval and Zigbee-remote witnesses (new `
 relay routes; the fleet arbiter for multi-room wake; MQTT anchor-device discovery; per-entity cooldowns
 and daily actuation budgets; routine audit and trigger-reach lint; registry writes for operators; the
 weekly contract job against a Home Assistant beta; an audit record (not only a log line and a counter) for
-confirmation states the SDK's seal rejects, which needs a writer the synchronous codec can hand to; an
+confirmation states the boundary rejects (the boundary is async, so it only needs an `AuditSink`); an
 explicit read-only allow-list so that a voice node may ask whether the front door is locked.
 
 ## 12. Threat model, in brief
@@ -421,7 +460,7 @@ them test against the same semantics. A test asserts that each double fits its p
 | Port | Double | What it is |
 |---|---|---|
 | `Clock`, `IdSource`, `Telemetry` | `FakeClock`, `SequentialIdSource`, `RecordingTelemetry` | virtual time; predictable ids; a STRICT recorder that enforces the catalogue, field types included |
-| `HaLink` | `FakeHaLink` over `FakeHouse` (`elm_cottage`) | an in-memory house with injectable failures, held requests that time out on virtual time, disconnects, REMOTE-origin events, area-context sentences |
+| `HaLink` | `FakeHaLink` over `FakeHouse` (`elm_cottage()`) | an in-memory house with injectable failures, held requests that time out on virtual time, disconnects, REMOTE-origin events, area-context sentences |
 | the five role ports | `UncheckedHa` | straight through to a link, NO re-check: never use it to show that something is blocked |
 | `HouseView`, `TargetLookup` | `StaticHouseView`, `SimpleLookup`, `elm_snapshot` | a fixed snapshot (or none: unsynced); explicit ids, exact areas, `*` |
 | `PolicyDecider`, `PolicyExplainer` | `ScriptedPolicy` | queued decisions and explanations; remembers what it was asked |
@@ -433,5 +472,5 @@ them test against the same semantics. A test asserts that each double fits its p
 | `AnnouncementQueue`, `OutboxCue` | `InMemoryAnnouncementQueue`, `RecordingOutboxCue` | ownership, order, expiry, depth; remembered cues |
 | `AuditSink`, `OutboxStore`, `KeySource` | `InMemoryAuditSink`, `InMemoryOutboxStore`, `InMemoryKeySource` | each can be told to fail |
 
-The driving ports (`application.py`) are stubbed by the adapter packages themselves: a stub there is three
+The driving ports (`ports/application.py`) are stubbed by the adapter packages themselves: a stub there is three
 lines, and what it must return is the subject of those packages' tests.

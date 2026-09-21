@@ -1,8 +1,4 @@
-"""Every way policy.yaml can be wrong in its structure: refused, with the path, quoting nothing.
-
-Each case starts from one valid file and breaks exactly one thing (see `policy_files`). Unknown
-keys, the alphabet of names and ids, and clamps have test modules of their own.
-"""
+"""A broken policy.yaml is refused with the path of the mistake and none of the file's content."""
 
 from __future__ import annotations
 
@@ -10,16 +6,23 @@ import copy
 
 import pytest
 
-from haso_house.domain.errors import InvalidValueError
-from haso_house.policy import document
-from haso_house.policy.document import parse_policy
+from haso_house.domain import BUILT_IN_NEVER, InvalidValueError
+from haso_house.policy import document, parse_policy
 from tests.policy_document_reach.policy_files import (
     REMOVED,
     SECRET,
+    SECRET_KEY,
     broken,
     refusal_of,
     valid_file,
 )
+
+# ------------------------------------------------------------------------------------------------
+# Every way policy.yaml can be wrong in its structure: refused, with the path, quoting nothing.
+#
+# Each case starts from one valid file and breaks exactly one thing (see `policy_files`). Unknown
+# keys and the alphabet of names and ids follow below; clamps are in test_parse_policy.py.
+# ------------------------------------------------------------------------------------------------
 
 REF = {"domain": "light", "platform": "hue", "unique_id": SECRET}
 TEXT = "must be text (quote it if it looks like a number)"
@@ -227,3 +230,228 @@ def test_a_rule_the_domain_model_gains_later_is_still_refused_without_quoting_th
     error = refusal_of(copy.deepcopy(valid_file()))
 
     assert str(error) == "policy: breaks a rule of the policy model"
+
+
+# ------------------------------------------------------------------------------------------------
+# An unknown key is refused, and never repeated: a key is the file's own words too.
+#
+# A slip of indentation or a flow mapping without its colon turns a unique id into a key, so a key
+# is quoted no more than a value is. The error points at the SECTION and names the keys that
+# section does know, which come from this project's schema and not from the file.
+# ------------------------------------------------------------------------------------------------
+
+UNKNOWN = "has a key this file does not know"
+REF_KEYS = "domain, platform, unique_id"
+SECTIONS = [
+    pytest.param(
+        (),
+        "policy",
+        "serial, never, clamps, routines, audited_scenes, soft_confirm, challenge_ttl_s",
+        id="the file itself",
+    ),
+    pytest.param(
+        ("never", 0), "never[0]", "id, domain, device_classes, label, platform, unique_id", id="n"
+    ),
+    pytest.param(("clamps", 0), "clamps[0]", "id, action, min, max, stated_max, entity", id="c"),
+    pytest.param(("clamps", 0, "entity"), "clamps[0].entity", REF_KEYS, id="a clamp's entity"),
+    pytest.param(("routines", 0), "routines[0]", "id, script, say, key_alone", id="a routine"),
+    pytest.param(("routines", 0, "script"), "routines[0].script", REF_KEYS, id="a script"),
+    pytest.param(("audited_scenes", 0), "audited_scenes[0]", REF_KEYS, id="an audited scene"),
+    pytest.param(
+        ("soft_confirm",), "soft_confirm", "when_no_wake_word, when_media_playing", id="soft"
+    ),
+]
+
+
+@pytest.mark.parametrize(("section", "path", "known"), SECTIONS)
+def test_an_unknown_key_is_pointed_at_with_the_keys_its_section_knows(
+    section: tuple[str | int, ...], path: str, known: str
+) -> None:
+    error = refusal_of(broken((*section, SECRET_KEY), 1))
+
+    assert (error.path, error.problem) == (path, f"{UNKNOWN} (it knows: {known})")
+    assert SECRET_KEY not in str(error)
+
+
+@pytest.mark.parametrize(
+    "key",
+    [SECRET, f"{SECRET} with spaces", "x" * 41, 17, "maxx"],
+    ids=["dashes", "spaces", "long", "a number", "a misspelling"],
+)
+def test_an_unknown_key_is_never_repeated_whatever_it_looks_like(key: str | int) -> None:
+    # The section decides the path and the hint (above); the key's shape decides only which
+    # validation code reports it, so one section is enough to show that none of them is quoted.
+    error = refusal_of(broken(("clamps", 0, key), 1))
+
+    assert (error.path, error.problem.partition(" (")[0]) == ("clamps[0]", UNKNOWN)
+    assert str(key) not in str(error)
+
+
+def test_a_unique_id_that_slipped_into_key_position_is_not_printed() -> None:
+    # `{domain: light, platform: hue, a4c138f2b7}` is valid YAML: the id becomes a key.
+    file = valid_file()
+    file["never"][0] = {"id": "elm.pin", "domain": "light", "platform": "hue", "a4c138f2b7": None}
+
+    error = refusal_of(file)
+
+    assert error.path == "never[0]"
+    assert "a4c138f2b7" not in str(error)
+
+
+def test_the_name_a_key_has_inside_this_module_is_not_a_key_of_the_file() -> None:
+    error = refusal_of(broken(("never", 0, "rule_id"), SECRET))
+
+    assert (error.path, error.problem.partition(" (")[0]) == ("never[0]", UNKNOWN)
+
+
+def test_a_misspelt_key_is_reported_before_the_key_it_left_missing() -> None:
+    file = broken(("routines", 0, "script", "unique_id"), REMOVED)
+    file["routines"][0]["script"]["uniqueid"] = SECRET
+
+    error = refusal_of(file)
+
+    assert (error.path, error.problem) == (
+        "routines[0].script",
+        f"{UNKNOWN} (it knows: {REF_KEYS})",
+    )
+
+
+def test_a_section_the_key_table_forgot_is_still_refused_only_without_its_keys(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The table of sections is kept by hand. Forgetting a line must cost the hint, never the
+    # refusal and never a crash.
+    monkeypatch.setattr(document, "_SECTIONS", {})
+
+    error = refusal_of(broken(("clamps", 0, SECRET_KEY), 1))
+
+    assert str(error) == f"clamps[0]: {UNKNOWN}"
+
+
+# ------------------------------------------------------------------------------------------------
+# The alphabet of names and ids: a criterion that could never match is refused, not loaded.
+#
+# Home Assistant writes domains, platforms, labels and device classes in lower-case `a-z 0-9 _`.
+# A never rule for the domain `Light` would load, count as one rule in `policy.loaded`, and protect
+# nothing. Ids are logged as telemetry tokens and printed in the reach list, so they are held to
+# the alphabet of a token, and `builtin.` stays the name space of the built-in NEVER rules.
+# ------------------------------------------------------------------------------------------------
+
+NAME_RULE = "must be a lower-case identifier of a-z 0-9 _ (not an entity id)"
+ID_RULE = "must be 1 to 64 of A-Z a-z 0-9 . _ + -"
+RESERVED = "must not start with `builtin.`, which names built-in rules"
+
+
+NAMES: list[tuple[tuple[str | int, ...], str]] = [
+    (("never", 0, "domain"), "never[0].domain"),
+    (("never", 0, "platform"), "never[0].platform"),
+    (("never", 0, "label"), "never[0].label"),
+    (("clamps", 0, "entity", "domain"), "clamps[0].entity.domain"),
+    (("clamps", 0, "entity", "platform"), "clamps[0].entity.platform"),
+    (("routines", 0, "script", "domain"), "routines[0].script.domain"),
+    (("routines", 0, "script", "platform"), "routines[0].script.platform"),
+    (("audited_scenes", 0, "domain"), "audited_scenes[0].domain"),
+    (("audited_scenes", 0, "platform"), "audited_scenes[0].platform"),
+]
+
+
+@pytest.mark.parametrize(
+    ("where", "path"), [pytest.param(where, path, id=path) for where, path in NAMES]
+)
+def test_every_name_in_the_file_is_held_to_the_alphabet(
+    where: tuple[str | int, ...], path: str
+) -> None:
+    error = refusal_of(broken(where, "Light"))
+
+    assert (error.path, error.problem) == (path, NAME_RULE)
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["  ", "light.front_door_release", "street side", "light\n", "garâge", "a-b"],
+    ids=["blank", "an entity id", "a space", "a line break", "an accent", "a dash"],
+)
+def test_a_name_no_entity_could_carry_is_refused(name: str) -> None:
+    error = refusal_of(broken(("never", 0, "domain"), name))
+
+    assert (error.path, error.problem) == ("never[0].domain", NAME_RULE)
+
+
+def test_each_device_class_is_held_to_the_same_alphabet() -> None:
+    error = refusal_of(broken(("never", 0, "device_classes"), ["garage", "Door"]))
+
+    assert (error.path, error.problem) == ("never[0].device_classes[1]", NAME_RULE)
+
+
+def test_an_empty_name_is_called_empty() -> None:
+    error = refusal_of(broken(("never", 0, "domain"), ""))
+
+    assert (error.path, error.problem) == ("never[0].domain", "must not be empty")
+
+
+def test_a_unique_id_is_free_text_because_integrations_write_anything_there() -> None:
+    file = broken(("never", 0, "unique_id"), "00:1A:2b / Relay #2 (left)")
+
+    assert parse_policy(file).never[0].unique_id == "00:1A:2b / Relay #2 (left)"
+
+
+@pytest.mark.parametrize("section", ["never", "clamps", "routines"])
+def test_every_id_in_the_file_is_held_to_the_alphabet_of_a_token(section: str) -> None:
+    error = refusal_of(broken((section, 0, "id"), "elm heating"))
+
+    assert (error.path, error.problem) == (f"{section}[0].id", ID_RULE)
+
+
+@pytest.mark.parametrize(
+    "bad_id",
+    ["x" * 65, "good\tnight", "elm.pin\n", "elm\x1b[2Jpin", "elm/pin", "küche"],
+    ids=["too long", "a tab", "a line break", "an escape", "a slash", "an umlaut"],
+)
+def test_an_id_that_is_not_a_printable_token_is_refused(bad_id: str) -> None:
+    error = refusal_of(broken(("routines", 0, "id"), bad_id))
+
+    assert (error.path, error.problem) == ("routines[0].id", ID_RULE)
+
+
+@pytest.mark.parametrize("section", ["never", "clamps", "routines"])
+def test_an_id_may_use_the_whole_token_alphabet_up_to_64_characters(section: str) -> None:
+    longest = "Elm.pin_2+b-" + "x" * 52
+    assert len(longest) == 64
+
+    parse_policy(broken((section, 0, "id"), longest))
+
+
+@pytest.mark.parametrize("section", ["never", "clamps", "routines"])
+def test_an_empty_id_is_called_empty(section: str) -> None:
+    error = refusal_of(broken((section, 0, "id"), ""))
+
+    assert (error.path, error.problem) == (f"{section}[0].id", "must not be empty")
+
+
+@pytest.mark.parametrize(
+    "rule_id",
+    ["builtin.lock", "builtin.locks", "BuiltIn.lock", "builtin."],
+    ids=["a built-in id", "a look-alike", "another case", "the bare prefix"],
+)
+def test_a_never_addition_cannot_take_a_name_that_reads_as_a_built_in_rule(rule_id: str) -> None:
+    # An audit record naming `builtin.*` must always mean a rule no file can change.
+    error = refusal_of(broken(("never", 0, "id"), rule_id))
+
+    assert (error.path, error.problem) == ("never[0].id", RESERVED)
+
+
+def test_every_built_in_rule_lives_in_the_reserved_name_space() -> None:
+    # The parser reserves the prefix, not a list of ids: a built-in rule named otherwise
+    # could be impersonated by a file.
+    assert all(rule.rule_id.startswith("builtin.") for rule in BUILT_IN_NEVER)
+
+
+def test_the_reserved_prefix_is_about_never_rules_only() -> None:
+    file = valid_file()
+    file["clamps"][0]["id"] = "builtin.heating"
+    file["never"][0]["id"] = "elm.builtin.lock"
+
+    document = parse_policy(file)
+
+    assert document.clamps[0].clamp_id == "builtin.heating"
+    assert document.never[0].rule_id == "elm.builtin.lock"

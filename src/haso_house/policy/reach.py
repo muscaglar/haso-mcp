@@ -20,35 +20,35 @@ from __future__ import annotations
 from collections.abc import Iterator, Mapping, Sequence
 from types import MappingProxyType
 
-from haso_house.domain.actions import ActionKind
-from haso_house.domain.challenges import ConfirmationKind
-from haso_house.domain.clients import Client
-from haso_house.domain.decisions import (
+from haso_house.domain import (
+    CLAMPED_KEY_ALONE_SERVICES,
+    ENTRY_POINTS,
+    ActionKind,
+    Client,
+    ConfirmationKind,
+    DecisionId,
     DecisionOutcome,
+    Entity,
     EntityAction,
+    EntryPoint,
+    EntryPointSpec,
+    HasoError,
+    HouseService,
+    HouseSnapshot,
+    NumericClamp,
+    PolicyDocument,
     PolicyExplanation,
     ProposedAction,
     ProposedWork,
     ReachEntry,
-    RoutineRun,
-    VerdictRule,
-)
-from haso_house.domain.entities import Entity
-from haso_house.domain.entry_points import ENTRY_POINTS, EntryPoint, EntryPointSpec, serves
-from haso_house.domain.errors import HasoError
-from haso_house.domain.ids import DecisionId
-from haso_house.domain.policy_rules import (
-    CLAMPED_KEY_ALONE_SERVICES,
-    NumericClamp,
-    PolicyDocument,
     Routine,
+    RoutineRun,
+    Tier,
+    TurnClaims,
+    VerdictRule,
+    serves,
 )
-from haso_house.domain.services import HouseService
-from haso_house.domain.snapshot import HouseSnapshot
-from haso_house.domain.tiers import Tier
-from haso_house.domain.turn import TurnClaims
-from haso_house.ports.actuation_path import PolicyExplainer
-from haso_house.ports.ids import IdSource
+from haso_house.ports import IdSource, PolicyExplainer
 
 _PROBE_VALUES: Mapping[ActionKind, float | str] = MappingProxyType(
     {

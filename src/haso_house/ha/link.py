@@ -19,32 +19,55 @@ from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
-from haso_house.clock import wait_at_most
-from haso_house.domain.errors import InvalidValueError
-from haso_house.domain.ha_requests import HaRequest
-from haso_house.domain.house_events import HouseEvent, LinkDown, LinkDownReason, LinkUp
-from haso_house.domain.ids import HaConnectionId
-from haso_house.domain.json_types import JsonObject, JsonValue
-from haso_house.ha.commands import auth, errors
-from haso_house.ha.commands.events import decode_event, subscription_frames
-from haso_house.ha.commands.frames import ErrorFrame, ResultFrame, numbered, read_reply
-from haso_house.ha.commands.replies import decode
-from haso_house.ha.commands.requests import encode, follow_up
+from haso_house.domain import (
+    HaConnectionId,
+    HaRequest,
+    HouseEvent,
+    InvalidValueError,
+    JsonObject,
+    JsonValue,
+    LinkDown,
+    LinkDownReason,
+    LinkUp,
+)
+from haso_house.ha.commands import (
+    CODEC_REFUSED_REQUEST,
+    SUPERVISOR_CORE_WEBSOCKET,
+    UNDECODABLE_REPLY,
+    ErrorFrame,
+    HaDecodeError,
+    HaEncodeError,
+    ResultFrame,
+    auth_frame,
+    decode,
+    decode_event,
+    encode,
+    follow_up,
+    ha_version,
+    is_auth_invalid,
+    is_auth_ok,
+    is_auth_required,
+    numbered,
+    read_reply,
+    subscription_frames,
+)
 from haso_house.ha.transport import PeerClosedError, TransportError, WsConnection, WsTransport
-from haso_house.ports.clock import Clock
-from haso_house.ports.ha_link import (
+from haso_house.ports import (
+    Clock,
     HaRequestFailedError,
     HaRequestTimeoutError,
     HouseError,
     HouseEventListener,
     HouseUnavailableError,
+    IdSource,
+    LogEvent,
+    MetricName,
+    RequestResult,
+    SpanName,
+    Telemetry,
     Unsubscribe,
+    wait_at_most,
 )
-from haso_house.ports.ids import IdSource
-from haso_house.ports.telemetry import Telemetry
-from haso_house.ports.telemetry_events import LogEvent, SpanName
-from haso_house.ports.telemetry_labels import RequestResult
-from haso_house.ports.telemetry_metrics import MetricName
 
 AUTH_RETRY_MAX_S = 3600.0
 """The longest wait after a REFUSED credential; that wait starts at `backoff_max_s` and doubles.
@@ -89,7 +112,7 @@ class LinkSettings:
     @property
     def endpoint(self) -> str:
         """The address the link connects to: the Supervisor's proxy, or the configured `url`."""
-        return auth.SUPERVISOR_CORE_WEBSOCKET if self.mode == "supervisor" else self.url
+        return SUPERVISOR_CORE_WEBSOCKET if self.mode == "supervisor" else self.url
 
 
 class _AuthRejectedError(HouseError):
@@ -314,15 +337,15 @@ class WsHaLink:
     async def _authenticate(self, connection: WsConnection) -> str | None:
         """Present the credential, but only to a peer that asked for it as Home Assistant does."""
         greeting = await connection.receive()
-        if not auth.is_auth_required(greeting):
+        if not is_auth_required(greeting):
             raise TransportError("the peer did not open as Home Assistant does")
-        await connection.send(auth.auth_frame(self._settings.token))
+        await connection.send(auth_frame(self._settings.token))
         verdict = await connection.receive()
-        if auth.is_auth_invalid(verdict):
+        if is_auth_invalid(verdict):
             raise _AuthRejectedError("Home Assistant refused the credential")
-        if not auth.is_auth_ok(verdict):
+        if not is_auth_ok(verdict):
             raise TransportError("the peer answered the credential with something unexpected")
-        return auth.ha_version(verdict) or auth.ha_version(greeting)
+        return ha_version(verdict) or ha_version(greeting)
 
     async def _serve(self, connection: WsConnection, version: str | None) -> None:
         """Subscribe, announce the link up, and receive until the connection ends (by raising)."""
@@ -350,10 +373,10 @@ class WsHaLink:
             if more:  # only then: a reply in hand must not be lost to a connection that ends now
                 results += await live.exchange(more)
             return decode(request, results)
-        except errors.HaEncodeError as error:
-            raise HaRequestFailedError(errors.CODEC_REFUSED_REQUEST) from error
-        except errors.HaDecodeError as error:
-            raise HaRequestFailedError(errors.UNDECODABLE_REPLY) from error
+        except HaEncodeError as error:
+            raise HaRequestFailedError(CODEC_REFUSED_REQUEST) from error
+        except HaDecodeError as error:
+            raise HaRequestFailedError(UNDECODABLE_REPLY) from error
 
     async def _promptly[ResultT](self, work: Awaitable[ResultT]) -> ResultT:
         """Await one step of bringing a connection up or down, for at most `connect_timeout_s`."""

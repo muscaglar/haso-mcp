@@ -23,13 +23,8 @@ from __future__ import annotations
 from collections import OrderedDict
 from dataclasses import dataclass, field
 
-from haso_house.domain.errors import InvalidValueError
-from haso_house.domain.ids import ClientId, SessionId
-from haso_house.domain.turn import TaintCause, TurnClaims
-from haso_house.ports.clock import Clock
-from haso_house.ports.telemetry import Telemetry
-from haso_house.ports.telemetry_events import LogEvent
-from haso_house.ports.telemetry_metrics import MetricName
+from haso_house.domain import ClientId, InvalidValueError, SessionId, TaintCause, TurnClaims
+from haso_house.ports import Clock, LogEvent, MetricName, Telemetry
 
 
 @dataclass(slots=True)
@@ -51,19 +46,18 @@ class _ClientSessions:
 
     Attributes:
         sessions: By session id, least recently observed first.
-        distrust_until: Until this monotonic time an unknown session counts as tainted.
-        distrust_cause: The cause of the tainted session the cap pushed out.
+        distrust_until: Until this monotonic time an unknown session counts as tainted, because
+            the cap pushed a tainted one out.
     """
 
     sessions: OrderedDict[SessionId, _Session] = field(
         default_factory=OrderedDict[SessionId, _Session]
     )
     distrust_until: float = 0.0
-    distrust_cause: TaintCause | None = None
 
     def presumed_cause(self, now: float) -> TaintCause | None:
         """Return the taint an UNKNOWN session starts with at `now`, or None for a clean start."""
-        return self.distrust_cause if now < self.distrust_until else None
+        return TaintCause.FORGOTTEN_TAINT if now < self.distrust_until else None
 
 
 class SessionTaint:
@@ -169,7 +163,6 @@ class SessionTaint:
             _, dropped = held.sessions.popitem(last=False)
             if dropped.cause is not None:
                 held.distrust_until = now + self._retention_s
-                held.distrust_cause = dropped.cause
 
     def _raised(self, cause: TaintCause) -> None:
         self._telemetry.event(LogEvent.TAINT_RAISED, cause=cause)

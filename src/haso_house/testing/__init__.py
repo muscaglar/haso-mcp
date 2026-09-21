@@ -1,14 +1,102 @@
 """Test doubles and builders that every package's tests share. Never imported by production code.
 
-Here live the doubles of the outside-world ports (`FakeClock`, `SequentialIdSource`,
-`RecordingTelemetry`, `FakeHaLink` over the in-memory house, the in-memory audit, outbox and key
-stores) AND of every collaborator port between core modules: `StaticHouseView` and `SimpleLookup`,
-`StaticClientDirectory`, `RecordingCallGuard`, `OpenLimiter`, `RecordingTaintLedger`,
-`ScriptedPolicy`, `RecordingRunner`, `ScriptedPlanner`, `FakeChallengeLedger`,
-`ScriptedWitnessSource`, `InMemoryAnnouncementQueue`, `UncheckedHa`. A work package tests against
-these instead of writing its own, so that all of them share one reading of each port. The
-fictional house "Elm Cottage" and small builders for domain values live here too. They ship inside
-the package so that a downstream project can test against them. import-linter forbids every other
-part of `haso_house` and all of `haso_mcp` from importing this package, so a double can never end
-up wired into a running server.
+One double for EVERY port, grouped by the area they fake, plus the fictional house "Elm Cottage"
+and builders for domain values (docs/ARCHITECTURE.md section 13 has the table). They ship inside
+the package so that a downstream project can test against them; import-linter keeps them out of
+production code. Tests import from THIS package, never from its modules.
 """
+
+from haso_house.testing.builders import (
+    VOICE_SCOPES,
+    actuation_ref,
+    approval_authority,
+    approved_action,
+    automation_client,
+    call_context,
+    clean_claims,
+    client_entry,
+    clients_document,
+    make_entity,
+    make_state,
+    operator_client,
+    voice_client,
+)
+from haso_house.testing.elm import (
+    AUTOMATIONS_KEY,
+    DOOR_RELEASE,
+    GOODNIGHT_SCRIPT,
+    HALLWAY_CEILING,
+    KITCHEN_BUTTON,
+    KITCHEN_COOKING_SCENE,
+    KITCHEN_NODE_KEY,
+    KITCHEN_NODE_NEXT_KEY,
+    KITCHEN_SPEAKER,
+    KITCHEN_SPEAKER_DEVICE,
+    LAPTOP_KEY,
+    LOUNGE_BUTTON,
+    LOUNGE_NODE_KEY,
+    RETIRED_NODE_KEY,
+    WELCOME_SCRIPT,
+    Elm,
+    elm_clients,
+    elm_cottage,
+    elm_policy,
+    elm_snapshot,
+    kitchen_node,
+    lounge_node,
+)
+from haso_house.testing.fake_actuation_path import (
+    FakeChallengeLedger,
+    RecordingRunner,
+    ScriptedPlanner,
+    ScriptedPolicy,
+    ScriptedWitnessSource,
+    SimpleLookup,
+    StaticHouseView,
+)
+from haso_house.testing.fake_admission import (
+    OpenLimiter,
+    RecordingCallGuard,
+    RecordingTaintLedger,
+    StaticClientDirectory,
+)
+from haso_house.testing.fake_clock import ELM_EPOCH, FakeClock, SequentialIdSource
+from haso_house.testing.fake_ha_link import FakeHaLink, UncheckedHa
+from haso_house.testing.fake_house import FakeHouse
+from haso_house.testing.memory_stores import (
+    InMemoryAnnouncementQueue,
+    InMemoryAuditSink,
+    InMemoryKeySource,
+    InMemoryOutboxStore,
+    RecordingOutboxCue,
+)
+from haso_house.testing.recording_telemetry import RecordingTelemetry
+
+__all__ = [
+    # clock and ids
+    "ELM_EPOCH", "FakeClock", "SequentialIdSource",
+    # telemetry
+    "RecordingTelemetry",
+    # the in-memory house
+    "FakeHouse",
+    # the link to it, and unchecked role ports
+    "FakeHaLink", "UncheckedHa",
+    # builders for domain values
+    "VOICE_SCOPES", "actuation_ref", "approval_authority", "approved_action",
+    "automation_client", "call_context", "clean_claims", "client_entry", "clients_document",
+    "make_entity", "make_state", "operator_client", "voice_client",
+    # Elm Cottage
+    "AUTOMATIONS_KEY", "DOOR_RELEASE", "GOODNIGHT_SCRIPT", "HALLWAY_CEILING", "KITCHEN_BUTTON",
+    "KITCHEN_COOKING_SCENE", "KITCHEN_NODE_KEY", "KITCHEN_NODE_NEXT_KEY", "KITCHEN_SPEAKER",
+    "KITCHEN_SPEAKER_DEVICE", "LAPTOP_KEY", "LOUNGE_BUTTON", "LOUNGE_NODE_KEY",
+    "RETIRED_NODE_KEY", "WELCOME_SCRIPT", "Elm", "elm_clients", "elm_cottage", "elm_policy",
+    "elm_snapshot", "kitchen_node", "lounge_node",
+    # the actuation path
+    "FakeChallengeLedger", "RecordingRunner", "ScriptedPlanner", "ScriptedPolicy",
+    "ScriptedWitnessSource", "SimpleLookup", "StaticHouseView",
+    # client state and admission
+    "OpenLimiter", "RecordingCallGuard", "RecordingTaintLedger", "StaticClientDirectory",
+    # stores and the announcement queue
+    "InMemoryAnnouncementQueue", "InMemoryAuditSink", "InMemoryKeySource",
+    "InMemoryOutboxStore", "RecordingOutboxCue",
+]  # fmt: skip

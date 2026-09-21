@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from tests.routes_config.hook_harness import HookHarness
+from tests.routes_config.harness import HookHarness
 
 
 @pytest.fixture

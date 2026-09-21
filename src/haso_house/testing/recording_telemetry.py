@@ -13,21 +13,19 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 from types import MappingProxyType
 
-from haso_house.ports.telemetry import TelemetryValue
-from haso_house.ports.telemetry_events import (
+from haso_house.ports import (
     LOG_EVENTS,
+    LabelValue,
     LogEvent,
     LogLevel,
-    SpanName,
-    check_context,
-    check_event,
-    check_span,
-)
-from haso_house.ports.telemetry_metrics import (
-    LabelValue,
     MetricKind,
     MetricName,
+    SpanName,
+    TelemetryValue,
+    check_context,
+    check_event,
     check_metric,
+    check_span,
     label_text,
 )
 

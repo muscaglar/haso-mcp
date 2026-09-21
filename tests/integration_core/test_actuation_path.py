@@ -13,23 +13,30 @@ from collections.abc import Awaitable, Callable
 
 import pytest
 
-from haso_house.domain.actions import ActionKind, ActRequest, TargetSelector
-from haso_house.domain.audit import AuditKind
-from haso_house.domain.challenges import LONG_POLL_S, Challenge
-from haso_house.domain.decisions import Approved, Refused
-from haso_house.domain.entry_points import EntryPoint
-from haso_house.domain.evidence import EventOrigin, Evidence
-from haso_house.domain.execution import CallStatus, ExecutionReport
-from haso_house.domain.ha_requests import CallService, FetchRegistries
-from haso_house.domain.house_events import RegistryChanged, StateChanged
-from haso_house.domain.ids import EntityId
-from haso_house.domain.reasons import ReasonCode
-from haso_house.domain.tiers import Tier
-from haso_house.ports.challenges import ChallengeMismatchError
-from haso_house.ports.telemetry_events import SpanName
-from haso_house.ports.telemetry_labels import EvidenceVerdict
-from haso_house.ports.telemetry_metrics import MetricName
-from haso_house.testing.elm_cottage import KITCHEN_BUTTON, LOUNGE_BUTTON, Elm, kitchen_node
+from haso_house.domain import (
+    LONG_POLL_S,
+    ActionKind,
+    ActRequest,
+    Approved,
+    AuditKind,
+    CallService,
+    CallStatus,
+    Challenge,
+    EntityId,
+    EntryPoint,
+    EventOrigin,
+    Evidence,
+    ExecutionReport,
+    FetchRegistries,
+    ReasonCode,
+    Refused,
+    RegistryChanged,
+    StateChanged,
+    TargetSelector,
+    Tier,
+)
+from haso_house.ports import ChallengeMismatchError, EvidenceVerdict, MetricName, SpanName
+from haso_house.testing import KITCHEN_BUTTON, LOUNGE_BUTTON, Elm, kitchen_node
 from haso_house.witness import MIN_SETTLE_S
 from tests.integration_core.conftest import Core, lounge_node_with_a_button
 

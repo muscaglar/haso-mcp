@@ -12,19 +12,25 @@ from collections.abc import Mapping
 
 import pytest
 
-from haso_house.domain.actions import ActionKind, TargetSelector
-from haso_house.domain.clients import Client
-from haso_house.domain.decisions import Approved, Refused
-from haso_house.domain.evidence import ConfirmationProof, EventOrigin, Evidence, EvidenceKind
-from haso_house.domain.execution import CallStatus, ExecutionReport
-from haso_house.domain.reasons import ReasonCode
-from haso_house.domain.services import HouseService, ServiceCall
-from haso_house.domain.tiers import Tier
-from haso_house.ports.challenges import ChallengeMismatchError
-from haso_house.ports.telemetry_events import LogEvent
-from haso_house.ports.telemetry_metrics import MetricName
-from haso_house.testing.builders import approved_action
-from haso_house.testing.elm_cottage import KITCHEN_BUTTON, Elm, kitchen_node
+from haso_house.domain import (
+    ActionKind,
+    Approved,
+    CallStatus,
+    Client,
+    ConfirmationProof,
+    EventOrigin,
+    Evidence,
+    EvidenceKind,
+    ExecutionReport,
+    HouseService,
+    ReasonCode,
+    Refused,
+    ServiceCall,
+    TargetSelector,
+    Tier,
+)
+from haso_house.ports import ChallengeMismatchError, LogEvent, MetricName
+from haso_house.testing import KITCHEN_BUTTON, Elm, approved_action, kitchen_node
 from haso_house.witness import MIN_SETTLE_S
 from tests.integration_core.conftest import Core, lounge_node_with_a_button
 

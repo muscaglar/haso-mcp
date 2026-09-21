@@ -30,20 +30,29 @@ from pydantic import AnyHttpUrl, BaseModel
 from starlette.applications import Starlette
 from starlette.types import Message
 
-from haso_house.domain.client_keys import ClientsDocument
-from haso_house.domain.context import CallContext
-from haso_house.domain.entry_points import EntryPoint, Mount
-from haso_house.domain.envelope import ToolEnvelope
-from haso_house.domain.scopes import Scope
-from haso_house.domain.turn import TURN_META_KEY
-from haso_house.ports.client_state import ClientDirectory
-from haso_house.testing.builders import client_entry, clients_document
-from haso_house.testing.elm_cottage import elm_clients, kitchen_node
-from haso_house.testing.fake_clock import FakeClock
-from haso_house.testing.fake_ids import SequentialIdSource
-from haso_house.testing.recording_guard import RecordingCallGuard
-from haso_house.testing.recording_telemetry import RecordingTelemetry
-from haso_house.testing.static_clients import StaticClientDirectory
+from haso_house.domain import (
+    TURN_META_KEY,
+    CallContext,
+    ClientsDocument,
+    EntryPoint,
+    Mount,
+    Scope,
+    ToolEnvelope,
+)
+from haso_house.ports import ClientDirectory
+from haso_house.testing import (
+    KITCHEN_NODE_KEY,
+    LAPTOP_KEY,
+    FakeClock,
+    RecordingCallGuard,
+    RecordingTelemetry,
+    SequentialIdSource,
+    StaticClientDirectory,
+    client_entry,
+    clients_document,
+    elm_clients,
+    kitchen_node,
+)
 from haso_mcp.auth import MOUNT_SCOPE, StaticKeyVerifier
 from haso_mcp.operator_server import OperatorServices, build_operator_server
 from haso_mcp.voice_server import BusOutboxCue, VoiceServices, build_voice_server
@@ -63,6 +72,9 @@ MODERN = "2026-07-28"
 STATE_KEY = "elm-cottage-state-sealing-test-key-0001"
 OUTBOX_URI = "house://outbox/elm-kitchen-outbox-token"
 NARROW_KEY = "elm-narrow-node-test-key"
+KEY_OF: Mapping[Mount, str] = {Mount.VOICE: KITCHEN_NODE_KEY, Mount.OPERATOR: LAPTOP_KEY}
+"""A key that opens each mount."""
+
 WAIT_S = 5.0
 """A bound on every wait for a stream, so that a lost frame fails a test instead of hanging it."""
 

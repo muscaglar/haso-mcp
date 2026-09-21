@@ -12,10 +12,9 @@ from collections.abc import AsyncIterator
 import pytest
 from starlette.types import Message, Receive, Scope, Send
 
-from haso_house.domain.entry_points import Mount
-from haso_house.ports.telemetry_labels import GateRule
-from haso_house.testing.elm_cottage import KITCHEN_NODE_KEY
-from haso_house.testing.recording_telemetry import RecordingTelemetry
+from haso_house.domain import Mount
+from haso_house.ports import GateRule
+from haso_house.testing import KITCHEN_NODE_KEY, RecordingTelemetry
 from haso_mcp.gate import GateSettings, PreAuthGate
 from tests.http_gate.conftest import GateFactory
 from tests.http_gate.harness import (
@@ -23,17 +22,15 @@ from tests.http_gate.harness import (
     KEY_HEADER,
     LOCAL_PEER,
     SETTINGS,
+    AnswersBeforeReadingApp,
+    ClientWentAwayError,
+    KeyedApp,
+    ScriptedApp,
     bearer,
     browser,
     drive,
     http_scope,
     refusals,
-)
-from tests.http_gate.inner_app import (
-    AnswersBeforeReadingApp,
-    ClientWentAwayError,
-    KeyedApp,
-    ScriptedApp,
 )
 
 

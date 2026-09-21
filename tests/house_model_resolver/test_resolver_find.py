@@ -5,15 +5,27 @@ from __future__ import annotations
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from haso_house.domain.entities import Area, Entity
-from haso_house.domain.ids import AreaId, HaConnectionId
-from haso_house.domain.resolution import MAX_FIND_LIMIT, FindRequest, FindResult
-from haso_house.domain.snapshot import HouseSnapshot
+from haso_house.domain import (
+    MAX_FIND_LIMIT,
+    Area,
+    AreaId,
+    Entity,
+    FindRequest,
+    FindResult,
+    HaConnectionId,
+    HouseSnapshot,
+)
 from haso_house.resolver import TargetResolver
-from haso_house.testing.builders import make_entity
-from haso_house.testing.elm_cottage import Elm, elm_snapshot, kitchen_node, lounge_node
-from haso_house.testing.fake_clock import ELM_EPOCH, FakeClock
-from haso_house.testing.recording_telemetry import RecordingTelemetry
+from haso_house.testing import (
+    ELM_EPOCH,
+    Elm,
+    FakeClock,
+    RecordingTelemetry,
+    elm_snapshot,
+    kitchen_node,
+    lounge_node,
+    make_entity,
+)
 
 SNAPSHOT = elm_snapshot(FakeClock())
 EVERYTHING = tuple(SNAPSHOT.entities.values())

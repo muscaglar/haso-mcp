@@ -5,10 +5,16 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from haso_house.ports.telemetry_events import LOG_EVENTS, SPANS, LogEvent, SpanName
-from haso_house.ports.telemetry_fields import FIELD_TYPES
-from haso_house.ports.telemetry_labels import ContextKey
-from haso_house.ports.telemetry_metrics import METRICS, MetricName
+from haso_house.ports import (
+    FIELD_TYPES,
+    LOG_EVENTS,
+    METRICS,
+    SPANS,
+    ContextKey,
+    LogEvent,
+    MetricName,
+    SpanName,
+)
 
 DOC = Path(__file__).resolve().parents[2] / "docs" / "TELEMETRY.md"
 _NAME = re.compile(r"`([^`]+)`")

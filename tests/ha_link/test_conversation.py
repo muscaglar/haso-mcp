@@ -8,12 +8,11 @@ from collections.abc import Awaitable
 
 import pytest
 
-from haso_house.domain.ids import HaConnectionId
-from haso_house.domain.json_types import JsonObject, JsonValue
+from haso_house.domain import HaConnectionId, JsonObject, JsonValue
+from haso_house.ha import PeerClosedError, TransportError
 from haso_house.ha.link import Conversation
-from haso_house.ha.transport import PeerClosedError, TransportError
-from haso_house.ports.ha_link import HaRequestFailedError, HouseUnavailableError
-from haso_house.testing.fake_clock import FakeClock
+from haso_house.ports import HaRequestFailedError, HouseUnavailableError
+from haso_house.testing import FakeClock
 
 
 class WiredConnection:

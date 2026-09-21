@@ -11,24 +11,19 @@ import asyncio
 
 import pytest
 
-from haso_house.domain.ha_requests import FetchRegistries, FetchStates
-from haso_house.domain.ids import EntityId
+from haso_house.domain import EntityId, FetchRegistries, FetchStates
 from haso_house.house_model import REGISTRY_QUIET_S, RETRY_FIRST_S, HouseModel
-from haso_house.ports.actuation_path import HouseNotSyncedError
-from haso_house.ports.ha_link import (
+from haso_house.ports import (
     HaRequestFailedError,
     HaRequestTimeoutError,
+    HouseNotSyncedError,
     HouseUnavailableError,
+    MetricName,
+    SpanName,
+    SyncResult,
 )
-from haso_house.ports.telemetry_events import SpanName
-from haso_house.ports.telemetry_labels import SyncResult
-from haso_house.ports.telemetry_metrics import MetricName
-from haso_house.testing.elm_cottage import Elm
-from haso_house.testing.fake_clock import FakeClock
-from haso_house.testing.fake_ha_link import FakeHaLink
-from haso_house.testing.fake_house import FakeHouse
-from haso_house.testing.recording_telemetry import RecordingTelemetry
-from tests.house_model_resolver.mirror_runner import MirrorRunner
+from haso_house.testing import Elm, FakeClock, FakeHaLink, FakeHouse, RecordingTelemetry
+from tests.house_model_resolver.rig import MirrorRunner
 
 PENDANT = EntityId("light.kitchen_pendant")
 FULL_LOAD = [FetchRegistries(), FetchStates()]
@@ -150,7 +145,7 @@ async def test_the_wait_between_retries_stops_growing_at_a_minute(
     waits: list[int] = []
     for _ in range(8):
         asked, waited = len(link.asked), 0
-        while len(link.asked) == asked:
+        while len(link.asked) == asked and waited < 120:  # a mirror that died fails, not spins
             await clock.advance(1)
             waited += 1
         waits.append(waited)

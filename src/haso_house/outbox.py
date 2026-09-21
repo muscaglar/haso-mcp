@@ -20,19 +20,31 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, cast
 
-from haso_house.clock import wait_at_most
-from haso_house.domain import outbox as model
-from haso_house.domain.errors import HasoError
-from haso_house.domain.ids import ClientId, OutboxItemId
-from haso_house.domain.outbox import AnnouncementDraft, OutboxAck, OutboxItem, OutboxPriority
-from haso_house.ports.announcements import OutboxAccessError, OutboxFullError
-from haso_house.ports.clock import Clock
-from haso_house.ports.ids import IdSource
-from haso_house.ports.stores import OutboxStore, OutboxStoreError
-from haso_house.ports.telemetry import Telemetry
-from haso_house.ports.telemetry_events import LogEvent
-from haso_house.ports.telemetry_labels import OutboxEvent, StoreOperation
-from haso_house.ports.telemetry_metrics import MetricName
+from haso_house.domain import (
+    MAX_OUTBOX_DEPTH,
+    OUTBOX_URI_PREFIX,
+    AnnouncementDraft,
+    ClientId,
+    HasoError,
+    OutboxAck,
+    OutboxItem,
+    OutboxItemId,
+    OutboxPriority,
+)
+from haso_house.ports import (
+    Clock,
+    IdSource,
+    LogEvent,
+    MetricName,
+    OutboxAccessError,
+    OutboxEvent,
+    OutboxFullError,
+    OutboxStore,
+    OutboxStoreError,
+    StoreOperation,
+    Telemetry,
+    wait_at_most,
+)
 
 STORE_TIMEOUT_S = 5.0
 """Longest wait for the durable store: a dying disk must not hold a request for ever."""
@@ -200,7 +212,7 @@ class Outbox:
         """Return the client's outbox URI: unguessable, stable for the life of the process."""
         message = _URI_CONTEXT + client_id.encode("utf-8", "surrogatepass")
         token = hmac.new(self._uri_secret, message, "sha256").hexdigest()
-        return model.OUTBOX_URI_PREFIX + token
+        return OUTBOX_URI_PREFIX + token
 
     async def enqueue(self, draft: AnnouncementDraft, posted_by: ClientId) -> OutboxItem:
         """Queue an announcement for `draft.target`, stamped tainted, durable before it is visible.
@@ -210,8 +222,11 @@ class Outbox:
             OutboxStoreError: The item could not be made durable; nothing was queued.
         """
         async with self._lock:
+            # Housekeeping comes first, so that the put is the LAST wait: a caller that gives up
+            # on a slow sweep has then queued nothing, and nothing is queued without its answer.
+            await self._sweep()
             now = self._clock.now()
-            if len(self._waiting(draft.target, now)) >= model.MAX_OUTBOX_DEPTH:
+            if len(self._waiting(draft.target, now)) >= MAX_OUTBOX_DEPTH:
                 raise OutboxFullError("the target's outbox is full")
             item = OutboxItem(
                 item_id=OutboxItemId(self._ids.new_id()),
@@ -230,7 +245,6 @@ class Outbox:
             )
             self._count(OutboxEvent.QUEUED, 1)
             self._report_depth({item.client_id})
-            await self._sweep()
             return item
 
     async def read(self, uri: str, reader: ClientId) -> tuple[OutboxItem, ...]:
@@ -276,7 +290,7 @@ class Outbox:
         mine = (item for item in self._items.values() if item.client_id == client_id)
         waiting = [item for item in mine if not item.is_expired(now)]
         waiting.sort(key=lambda i: (i.priority is not OutboxPriority.HIGH, i.created_at))
-        return waiting[: model.MAX_OUTBOX_DEPTH]
+        return waiting[:MAX_OUTBOX_DEPTH]
 
     async def _sweep(self) -> None:
         """Forget durably what no read will deliver any more: expired, or past the cap."""

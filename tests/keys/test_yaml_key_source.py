@@ -14,10 +14,9 @@ import pytest
 import yaml
 
 from haso_house.keys import YamlKeySource
-from haso_house.ports.stores import KeySource, KeySourceError
-from haso_house.testing.elm_cottage import elm_clients
-from tests.keys.clients_file import FIRST_HASH, FIXTURE, SECOND_HASH, clients, voice, write
-from tests.keys.stuck_path import stuck_path
+from haso_house.ports import KeySource, KeySourceError
+from haso_house.testing import elm_clients
+from tests.keys.rig import FIRST_HASH, FIXTURE, SECOND_HASH, clients, stuck_path, voice, write
 
 
 async def refusal_of(source: YamlKeySource) -> str:

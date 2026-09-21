@@ -2,6 +2,7 @@
 
 The scripted policy hides what `out_of_reach` names. WHICH entities a key may read is the policy
 engine's business and is tested there; these tests show that the services honour the answer.
+At the end, two recorder doubles: canned answers, and no answer at all.
 """
 
 from __future__ import annotations
@@ -9,38 +10,53 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import UTC, datetime
 
-from haso_house.domain.actions import TargetSelector
-from haso_house.domain.audit import AuditRecord
-from haso_house.domain.clients import Client
-from haso_house.domain.context import CallContext
-from haso_house.domain.entities import Entity
-from haso_house.domain.entry_points import EntryPoint
-from haso_house.domain.ids import ClientId, EntityId, HaConnectionId
-from haso_house.domain.outbox import AnnouncementDraft, OutboxAck, OutboxItem
-from haso_house.domain.resolution import FindRequest, FindResult, Resolution
-from haso_house.domain.snapshot import HouseSnapshot
-from haso_house.ports.ha_roles import RecorderReader
-from haso_house.ports.telemetry import TelemetryValue
-from haso_house.testing.builders import call_context
-from haso_house.testing.elm_cottage import Elm, elm_clients, elm_cottage, kitchen_node
-from haso_house.testing.fake_clock import FakeClock
-from haso_house.testing.fake_ha_link import FakeHaLink
-from haso_house.testing.fake_house import FakeHouse
-from haso_house.testing.fake_ids import SequentialIdSource
-from haso_house.testing.memory_queue import InMemoryAnnouncementQueue
-from haso_house.testing.memory_stores import InMemoryAuditSink
-from haso_house.testing.recording_cue import RecordingOutboxCue
-from haso_house.testing.recording_guard import RecordingCallGuard, RecordingTaintLedger
-from haso_house.testing.recording_telemetry import RecordingTelemetry
-from haso_house.testing.scripted_policy import ScriptedPolicy
-from haso_house.testing.static_clients import StaticClientDirectory
-from haso_house.testing.static_house import SimpleLookup, StaticHouseView
-from haso_house.testing.unchecked_ha import UncheckedHa
-from haso_house.usecases.announcements import AnnouncementService, NodeService
-from haso_house.usecases.hello import HelloService
-from haso_house.usecases.reads import ReadService
-from tests.usecases_reads_node.recorders import CarriedStateRecorder
+from haso_house.domain import (
+    AnnouncementDraft,
+    AuditRecord,
+    CallContext,
+    Client,
+    ClientId,
+    Entity,
+    EntityId,
+    EntryPoint,
+    FindRequest,
+    FindResult,
+    HaConnectionId,
+    HouseSnapshot,
+    NumericSummary,
+    OutboxAck,
+    OutboxItem,
+    RecorderWindow,
+    Resolution,
+    StateSample,
+    TargetSelector,
+)
+from haso_house.ports import RecorderReader, TelemetryValue
+from haso_house.testing import (
+    Elm,
+    FakeClock,
+    FakeHaLink,
+    FakeHouse,
+    InMemoryAnnouncementQueue,
+    InMemoryAuditSink,
+    RecordingCallGuard,
+    RecordingOutboxCue,
+    RecordingTaintLedger,
+    RecordingTelemetry,
+    ScriptedPolicy,
+    SequentialIdSource,
+    SimpleLookup,
+    StaticClientDirectory,
+    StaticHouseView,
+    UncheckedHa,
+    call_context,
+    elm_clients,
+    elm_cottage,
+    kitchen_node,
+)
+from haso_house.usecases import AnnouncementService, HelloService, NodeService, ReadService
 
 KITCHEN = ClientId("kitchen-node")
 LOUNGE = ClientId("lounge-node")
@@ -128,19 +144,11 @@ class ReadRig:
         return snapshot
 
 
-def build_read_rig(
-    recorder: RecorderReader | None = None, *, carried_state: bool = False
-) -> ReadRig:
-    """Build a read service over Elm Cottage.
-
-    `recorder` replaces the one over the fake link. `carried_state` replaces it with one whose
-    history is shaped like the real facade's: the state carried INTO the window comes first.
-    """
+def build_read_rig(recorder: RecorderReader | None = None) -> ReadRig:
+    """Build a read service over Elm Cottage. `recorder` replaces the one over the fake link."""
     clock = FakeClock()
     house = elm_cottage(clock)
     link = FakeHaLink(house, clock)
-    if carried_state:
-        recorder = CarriedStateRecorder(house.recorder)
     guard, view, lookup, policy = (
         RecordingCallGuard(),
         StaticHouseView(None),
@@ -285,3 +293,47 @@ async def finish(clock: FakeClock, work: asyncio.Task[object], seconds: float) -
     """Let `seconds` of virtual time pass while `work` runs; it must be done afterwards."""
     await clock.advance(seconds)
     assert work.done(), "the call is still waiting: a wait is missing its time limit"
+
+
+_LONG_AGO = datetime(2000, 1, 1, tzinfo=UTC)
+
+
+class CannedRecorder:
+    """A `RecorderReader` that answers what it was given and remembers the windows it was asked."""
+
+    def __init__(
+        self, history: tuple[StateSample, ...] = (), statistics: tuple[NumericSummary, ...] = ()
+    ) -> None:
+        self._history = history
+        self._statistics = statistics
+        self.windows: list[RecorderWindow] = []
+
+    async def history(self, window: RecorderWindow) -> tuple[StateSample, ...]:
+        self.windows.append(window)
+        return self._history
+
+    async def statistics(self, window: RecorderWindow) -> tuple[NumericSummary, ...]:
+        self.windows.append(window)
+        return self._statistics
+
+
+class HungRecorder:
+    """A `RecorderReader` that never answers, and notices when its caller gives up on it."""
+
+    def __init__(self) -> None:
+        self.cancelled = 0
+
+    async def history(self, window: RecorderWindow) -> tuple[StateSample, ...]:
+        await self._hang()
+        return ()
+
+    async def statistics(self, window: RecorderWindow) -> tuple[NumericSummary, ...]:
+        await self._hang()
+        return ()
+
+    async def _hang(self) -> None:
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            self.cancelled += 1
+            raise

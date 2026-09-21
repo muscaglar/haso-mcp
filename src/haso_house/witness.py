@@ -16,23 +16,31 @@ import asyncio
 import math
 from collections.abc import Sequence
 
-from haso_house.domain.clients import Client
-from haso_house.domain.entities import Entity
-from haso_house.domain.errors import InvalidValueError
-from haso_house.domain.evidence import EventOrigin, Evidence, EvidenceKind
-from haso_house.domain.house_events import StateChanged
-from haso_house.domain.ids import EntityId, entity_domain
-from haso_house.domain.snapshot import HouseSnapshot
-from haso_house.ports.actuation_path import HouseNotSyncedError, HouseView
-from haso_house.ports.challenges import EvidenceInbox
-from haso_house.ports.client_state import ClientDirectory
-from haso_house.ports.ha_link import HouseError
-from haso_house.ports.ha_roles import WitnessFeed
-from haso_house.ports.telemetry import Telemetry
-from haso_house.ports.telemetry_events import LogEvent
-from haso_house.ports.telemetry_labels import EvidenceVerdict
-from haso_house.ports.telemetry_metrics import MetricName
-from haso_house.ports.witness import WitnessSource
+from haso_house.domain import (
+    Client,
+    Entity,
+    EntityId,
+    EventOrigin,
+    Evidence,
+    EvidenceKind,
+    HouseSnapshot,
+    InvalidValueError,
+    StateChanged,
+    entity_domain,
+)
+from haso_house.ports import (
+    ClientDirectory,
+    EvidenceInbox,
+    EvidenceVerdict,
+    HouseError,
+    HouseNotSyncedError,
+    HouseView,
+    LogEvent,
+    MetricName,
+    Telemetry,
+    WitnessFeed,
+    WitnessSource,
+)
 
 _PRESSED = "on"
 _RELEASED = "off"
@@ -139,7 +147,7 @@ class WitnessWatcher:
     this way is reported as `unconfirmed`; everything else is dropped without a word.
     """
 
-    def __init__(  # noqa: PLR0917  (six collaborators, passed in as the composition root has them)
+    def __init__(
         self,
         feed: WitnessFeed,
         sources: Sequence[WitnessSource],
@@ -194,17 +202,17 @@ class WitnessWatcher:
     ) -> Evidence | None:
         try:
             return await source.examine(event, clients, snapshot)
-        except Exception:  # a source's bug costs this event, never the watcher: fail closed
-            self._lose(event, source.kind)
+        except Exception as error:  # a source's bug costs this event, never the watcher
+            failed = LogEvent.WITNESS_SOURCE_FAILED
+            self._telemetry.event(
+                failed, error_type=type(error).__name__, evidence_kind=source.kind
+            )
             return None
 
-    def _lose(self, event: StateChanged, kind: EvidenceKind | None = None) -> None:
-        """Give up on an event that could not be examined, and say so if a press was lost with it.
-
-        `kind` names the source that failed; it is None when no source got to see the event.
-        """
+    def _lose(self, event: StateChanged) -> None:
+        """Give up on an event no source got to see, and say so if a press was lost with it."""
         if _claims_a_press(event) and self._may_be_a_pin(event.entity_id):
-            _report_rejected(self._telemetry, kind, EvidenceVerdict.UNCONFIRMED)
+            _report_rejected(self._telemetry, None, EvidenceVerdict.UNCONFIRMED)
 
     def _may_be_a_pin(self, entity_id: EntityId) -> bool:
         """Whether `entity_id` is some client's pin or, while the house is unsynced, could be one.

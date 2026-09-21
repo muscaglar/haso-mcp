@@ -12,15 +12,10 @@ from dataclasses import dataclass
 import pytest
 
 from haso_house.challenges import ChallengeBook
-from haso_house.domain.challenges import ConfirmationKind
-from haso_house.domain.entry_points import EntryPoint
-from haso_house.domain.evidence import EventOrigin, Evidence, EvidenceKind
-from haso_house.ports.challenges import ChallengeMismatchError
-from haso_house.ports.telemetry_labels import EvidenceVerdict
-from haso_house.ports.telemetry_metrics import MetricName
-from haso_house.testing.elm_cottage import KITCHEN_BUTTON, Elm
-from haso_house.testing.fake_ids import SequentialIdSource
-from tests.challenges_witness.stage import (
+from haso_house.domain import ConfirmationKind, EntryPoint, EventOrigin, Evidence, EvidenceKind
+from haso_house.ports import ChallengeMismatchError, EvidenceVerdict, MetricName
+from haso_house.testing import KITCHEN_BUTTON, Elm, SequentialIdSource
+from tests.challenges_witness.rig import (
     DIGEST,
     KITCHEN,
     LOUNGE,
@@ -114,7 +109,7 @@ async def test_a_press_before_the_request_proves_nothing() -> None:
         await room.clock.settle()
         challenge = book.issue(binding(WITNESS), PROMPT)
 
-        assert await book.wait_for_evidence(challenge.challenge_id, 0.0) is False
+        assert await answer_at_once(book, room.clock, challenge.challenge_id, 0.0) is False
         with pytest.raises(ChallengeMismatchError):
             book.consume(challenge.challenge_id)
 

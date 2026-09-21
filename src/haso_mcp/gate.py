@@ -22,14 +22,8 @@ from typing import Protocol
 
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from haso_house.domain.client_keys import KeyCheck
-from haso_house.domain.entry_points import Mount
-from haso_house.domain.errors import InvalidValueError
-from haso_house.ports.clock import Clock
-from haso_house.ports.telemetry import Telemetry
-from haso_house.ports.telemetry_events import LogEvent, SpanName
-from haso_house.ports.telemetry_labels import GateRule, StatusClass
-from haso_house.ports.telemetry_metrics import MetricName
+from haso_house.domain import InvalidValueError, KeyCheck, Mount
+from haso_house.ports import Clock, GateRule, LogEvent, MetricName, SpanName, StatusClass, Telemetry
 
 FORBIDDEN_HEADERS = ("cf-connecting-ip", "cf-ray", "x-forwarded-for")
 """Headers only a proxy or a tunnel adds. A request that carries one is refused outright."""
@@ -247,7 +241,7 @@ class PreAuthGate:
     result decides the back-off exemption and goes to the journal, never into a log line.
     """
 
-    def __init__(  # noqa: PLR0917  (six collaborators, passed in as the composition root has them)
+    def __init__(
         self,
         app: ASGIApp,
         settings: GateSettings,
@@ -274,10 +268,11 @@ class PreAuthGate:
         if scope["type"] == "lifespan":
             await self._app(scope, receive, send)
             return
+        request = _RequestFacts.of(scope)
         if scope["type"] != "http":
+            self._report_refusal(request.mount, GateRule.NOT_HTTP)
             await send({"type": "websocket.close", "code": _WEBSOCKET_POLICY_VIOLATION})
             return
-        request = _RequestFacts.of(scope)
         exchange = _Exchange(receive, send, self._settings.max_body_bytes)
         with self._telemetry.span(SpanName.HTTP_REQUEST, mount=request.mount) as span:
             try:
@@ -309,10 +304,12 @@ class PreAuthGate:
                 if exchange.status is not None:
                     await self._account(request, check, exchange.status)
         if refusal is not None:
-            mount, rule = request.mount, refusal.rule
-            self._telemetry.event(LogEvent.HTTP_GATE_REFUSED, mount=mount, rule=rule)
-            self._telemetry.count(MetricName.GATE_REFUSALS, mount=mount, rule=rule)
+            self._report_refusal(request.mount, refusal.rule)
             await exchange.refuse(refusal)
+
+    def _report_refusal(self, mount: Mount | None, rule: GateRule) -> None:
+        self._telemetry.event(LogEvent.HTTP_GATE_REFUSED, mount=mount, rule=rule)
+        self._telemetry.count(MetricName.GATE_REFUSALS, mount=mount, rule=rule)
 
     async def _let_in(self, scope: Scope, exchange: _Exchange) -> _Refusal | None:
         """Run the app. Return the refusal that takes its answer's place when its body was cut."""

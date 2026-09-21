@@ -18,23 +18,42 @@ from __future__ import annotations
 import asyncio
 from dataclasses import dataclass, replace
 
-from haso_house.clock import wait_at_most
-from haso_house.domain.approved import ApprovalSeal, ApprovedAction
-from haso_house.domain.audit import AuditKind, AuditRecord
-from haso_house.domain.errors import ForgedApprovalError, InvalidValueError
-from haso_house.domain.evidence import Evidence, SoftConfirmation
-from haso_house.domain.execution import CallStatus, EntityOutcome, ExecutionReport
-from haso_house.domain.ids import ArgsDigest, ClientId, IdempotencyKey
-from haso_house.domain.services import ServiceCall
-from haso_house.ports import ha_link
-from haso_house.ports.actuation_path import HouseNotSyncedError, IdempotencyConflictError
-from haso_house.ports.clock import Clock
-from haso_house.ports.ha_roles import ActuationBlockedError, ServiceCaller
-from haso_house.ports.stores import AuditSink, AuditWriteError
-from haso_house.ports.telemetry import Telemetry
-from haso_house.ports.telemetry_events import LogEvent, SpanName
-from haso_house.ports.telemetry_fields import Token, fits
-from haso_house.ports.telemetry_metrics import MetricName
+from haso_house.domain import (
+    ApprovalSeal,
+    ApprovedAction,
+    ArgsDigest,
+    AuditKind,
+    AuditRecord,
+    CallStatus,
+    ClientId,
+    EntityOutcome,
+    Evidence,
+    ExecutionReport,
+    ForgedApprovalError,
+    IdempotencyKey,
+    InvalidValueError,
+    ServiceCall,
+    SoftConfirmation,
+)
+from haso_house.ports import (
+    ActuationBlockedError,
+    AuditSink,
+    AuditWriteError,
+    Clock,
+    HaRequestFailedError,
+    HaRequestTimeoutError,
+    HouseNotSyncedError,
+    HouseUnavailableError,
+    IdempotencyConflictError,
+    LogEvent,
+    MetricName,
+    ServiceCaller,
+    SpanName,
+    Telemetry,
+    Token,
+    fits,
+    wait_at_most,
+)
 
 _AUDIT_WRITE_LIMIT_S = 2.0
 """How long a run waits for its EXECUTION record. A local append that needs longer is failing."""
@@ -129,7 +148,7 @@ class Executor:
             raise ForgedApprovalError("this approval was not minted under the executor's seal")
         if self._closed:
             # A run started now would have no owner left to await it.
-            raise ha_link.HouseUnavailableError("the executor is closed and starts nothing new")
+            raise HouseUnavailableError("the executor is closed and starts nothing new")
         earlier = self._replays.lookup(action)
         if earlier is None:
             return await asyncio.shield(self._start(action))
@@ -253,18 +272,25 @@ class Executor:
         )
 
 
+_FIXED_CODES: tuple[tuple[tuple[type[Exception], ...], CallStatus, str], ...] = (
+    ((TimeoutError, HaRequestTimeoutError), CallStatus.TIMED_OUT, "timeout"),
+    # The facade turned away a call that breaks `ServiceCall`'s own invariants (a bug, or
+    # tampering) and reported it as blocked, so both layers' block counters agree.
+    ((InvalidValueError,), CallStatus.BLOCKED, "malformed_call"),
+    ((HouseNotSyncedError,), CallStatus.UNAVAILABLE, "house_not_synced"),
+    ((HouseUnavailableError,), CallStatus.UNAVAILABLE, "house_unavailable"),
+)
+
+
 def _failure(error: Exception) -> tuple[CallStatus, str]:
     """Map what a service call raised to a status and a short, stable code. Never a message."""
-    if isinstance(error, TimeoutError | ha_link.HaRequestTimeoutError):
-        return CallStatus.TIMED_OUT, "timeout"
-    if isinstance(error, ha_link.HaRequestFailedError):
+    if isinstance(error, HaRequestFailedError):
         return CallStatus.FAILED, _short_code(error.code)
     if isinstance(error, ActuationBlockedError):
         return CallStatus.BLOCKED, _short_code(error.rule_id)
-    if isinstance(error, HouseNotSyncedError):
-        return CallStatus.UNAVAILABLE, "house_not_synced"
-    if isinstance(error, ha_link.HouseUnavailableError):
-        return CallStatus.UNAVAILABLE, "house_unavailable"
+    for kinds, status, code in _FIXED_CODES:
+        if isinstance(error, kinds):
+            return status, code
     return CallStatus.FAILED, _short_code(type(error).__name__)
 
 

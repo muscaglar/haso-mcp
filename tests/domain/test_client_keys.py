@@ -7,18 +7,24 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from haso_house.domain.client_keys import (
+from haso_house.domain import (
     ClientEntry,
     ClientsDocument,
+    InvalidValueError,
     KeyCheck,
     KeyCredential,
+    KeyHash,
     KeyStatus,
     key_hash,
 )
-from haso_house.domain.errors import InvalidValueError
-from haso_house.domain.ids import KeyHash
-from haso_house.testing.builders import client_entry, clients_document, voice_client
-from haso_house.testing.elm_cottage import KITCHEN_BUTTON, elm_clients, kitchen_node
+from haso_house.testing import (
+    KITCHEN_BUTTON,
+    client_entry,
+    clients_document,
+    elm_clients,
+    kitchen_node,
+    voice_client,
+)
 
 NOW = datetime(2026, 3, 2, 8, 0, tzinfo=UTC)
 

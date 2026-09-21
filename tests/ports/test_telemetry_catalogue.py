@@ -7,38 +7,34 @@ from enum import Enum
 
 import pytest
 
-from haso_house.domain.entry_points import EntryPoint
-from haso_house.domain.errors import InvalidValueError
-from haso_house.domain.services import HouseService
-from haso_house.domain.tiers import Tier
-from haso_house.ports.telemetry_events import (
+from haso_house.domain import EntryPoint, HouseService, InvalidValueError, Tier
+from haso_house.ports import (
     CONTEXT_KEYS,
-    LOG_EVENTS,
-    SPANS,
-    LogEvent,
-    SpanName,
-    TelemetryContractError,
-    check_context,
-    check_event,
-    check_span,
-)
-from haso_house.ports.telemetry_fields import (
     FIELD_TYPES,
-    Flag,
-    Number,
-    Token,
-    TokenList,
-    Whole,
-    check_values,
-    fits,
-)
-from haso_house.ports.telemetry_labels import AuthFailure, ContextKey, PolicyLayer, StatusClass
-from haso_house.ports.telemetry_metrics import (
+    LOG_EVENTS,
     METRICS,
+    SPANS,
+    AuthFailure,
+    ContextKey,
+    Flag,
+    LogEvent,
     MetricKind,
     MetricName,
     MetricSpec,
+    Number,
+    PolicyLayer,
+    SpanName,
+    StatusClass,
+    TelemetryContractError,
+    Token,
+    TokenList,
+    Whole,
+    check_context,
+    check_event,
     check_metric,
+    check_span,
+    check_values,
+    fits,
     label_text,
 )
 

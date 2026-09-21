@@ -24,11 +24,8 @@ from prometheus_client.samples import Sample
 from structlog.testing import LogCapture
 from structlog.typing import FilteringBoundLogger, Processor
 
-from haso_house.ports.telemetry_events import LogLevel
-from haso_house.ports.telemetry_metrics import LabelValue, MetricName
-from haso_house.telemetry.facade import TelemetryFacade
-from haso_house.telemetry.logging import EventLog, configure_logging
-from haso_house.telemetry.metrics import PrometheusMetrics
+from haso_house.ports import LabelValue, LogLevel, MetricName
+from haso_house.telemetry import PrometheusMetrics, TelemetryFacade, configure_logging
 
 type LogLine = MutableMapping[str, Any]
 
@@ -112,19 +109,6 @@ def standard_error_is_closed(logger: object, method_name: str, event_dict: LogLi
     raise OSError("standard error is closed")
 
 
-def logger_with(*processors: Processor) -> FilteringBoundLogger:
-    """A structlog logger that runs `processors` and filters nothing."""
-    logger = structlog.wrap_logger(
-        structlog.PrintLogger(),
-        processors=list(processors),
-        wrapper_class=structlog.make_filtering_bound_logger(0),
-        context_class=dict,
-        cache_logger_on_first_use=False,
-    )
-    bound: FilteringBoundLogger = logger.bind()
-    return bound
-
-
 def wire(
     *,
     before_capture: Sequence[Processor] = (),
@@ -143,7 +127,13 @@ def wire(
         provider.add_span_processor(processor)
     provider.add_span_processor(SimpleSpanProcessor(exporter))
     registry = metrics if metrics is not None else PrometheusMetrics()
-    logger = logger_with(*before_capture, capture)
+    logger: FilteringBoundLogger = structlog.wrap_logger(
+        structlog.PrintLogger(),
+        processors=[*before_capture, capture],
+        wrapper_class=structlog.make_filtering_bound_logger(0),
+        context_class=dict,
+        cache_logger_on_first_use=False,
+    ).bind()
     facade = TelemetryFacade(logger, provider.get_tracer("tests"), registry)
     return Wired(facade, logger, capture.entries, exporter, registry)
 
@@ -184,6 +174,6 @@ def json_lines(capsys: pytest.CaptureFixture[str]) -> list[dict[str, object]]:
 
 def configured(
     log_format: Format = "json", level: LogLevel = LogLevel.DEBUG, *, log_content: bool = False
-) -> EventLog:
-    """Configure real logging (JSON at debug unless told otherwise) and return its event log."""
-    return EventLog(configure_logging(log_format=log_format, level=level, log_content=log_content))
+) -> FilteringBoundLogger:
+    """Configure real logging (JSON at debug unless told otherwise) and return its logger."""
+    return configure_logging(log_format=log_format, level=level, log_content=log_content)

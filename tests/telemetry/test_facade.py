@@ -1,32 +1,62 @@
-"""The production facade does what the port promises: levels, context, spans and metrics."""
+"""The production facade does what the port promises, and still refuses what would harm people.
+
+Levels, context, spans and metrics first. Then the backstops: the facade does not police the
+catalogue (the recording double does), but a secret, a sentence or audio must not get out through
+it either. Remove a backstop and those tests go red.
+"""
 
 from __future__ import annotations
 
 import asyncio
-import json
+from typing import Any
 
 import pytest
 from opentelemetry import trace
 from opentelemetry.trace import StatusCode
 
-from haso_house.domain.entry_points import EntryPoint, Mount
-from haso_house.domain.envelope import EnvelopeStatus
-from haso_house.domain.execution import CallStatus
-from haso_house.domain.services import HouseService
-from haso_house.domain.tiers import Tier
-from haso_house.ports.telemetry import Telemetry
-from haso_house.ports.telemetry_events import LOG_EVENTS, LogEvent, LogLevel, SpanName
-from haso_house.ports.telemetry_labels import StatusClass
-from haso_house.ports.telemetry_metrics import MetricName
-from haso_house.telemetry.facade import TelemetryFacade
-from haso_house.telemetry.logging import configure_logging
-from haso_house.telemetry.metrics import PrometheusMetrics
-from haso_house.telemetry.tracing import build_tracer
-from tests.telemetry.wiring import value_of, wire
+from haso_house.domain import CallStatus, EntryPoint, EnvelopeStatus, HouseService, Mount, Tier
+from haso_house.ports import (
+    LOG_EVENTS,
+    LogEvent,
+    LogLevel,
+    MetricName,
+    SpanName,
+    StatusClass,
+    Telemetry,
+)
+from haso_house.telemetry import (
+    ExportFailures,
+    PrometheusMetrics,
+    TelemetryFacade,
+    build_tracer,
+    configure_logging,
+)
+from tests.telemetry.wiring import FORBIDDEN, LONG, json_lines, value_of, wire
+
+FRAME: Any = b"\x01\x02\x03" * 200
 
 
 class HouseUnreachableError(Exception):
     """Stands for whatever the observed work may raise."""
+
+
+class Unexportable:
+    """Something no exporter can carry, and whose text must not be trusted either."""
+
+    def __str__(self) -> str:
+        raise RuntimeError("never asked for")
+
+
+def _real_pipeline() -> TelemetryFacade:
+    """The facade wired the way the package docstring tells the composition root to."""
+    logger = configure_logging(log_format="json", level=LogLevel.DEBUG, log_content=False)
+    metrics = PrometheusMetrics()
+    tracer = build_tracer(
+        service_name="haso-mcp",
+        otlp_endpoint=None,
+        on_export_failure=ExportFailures(logger, metrics).span_export_failed,
+    )
+    return TelemetryFacade(logger, tracer, metrics)
 
 
 def test_the_facade_is_a_telemetry() -> None:
@@ -40,17 +70,13 @@ def test_the_facade_is_a_telemetry() -> None:
 def test_the_real_pipeline_writes_each_event_at_its_catalogue_level_with_the_bound_context(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    telemetry = TelemetryFacade(
-        configure_logging(log_format="json", level=LogLevel.DEBUG, log_content=False),
-        build_tracer(service_name="haso-mcp", otlp_endpoint=None),
-        PrometheusMetrics(),
-    )
+    telemetry = _real_pipeline()
 
     with telemetry.bound(request_id="request-1", client_id="kitchen-node"):
         for event in LogEvent:
             telemetry.event(event)
 
-    lines = [json.loads(line) for line in capsys.readouterr().err.splitlines()]
+    lines = json_lines(capsys)
     assert [(line["event"], line["level"]) for line in lines] == [
         (event.value, LOG_EVENTS[event].level.value) for event in LogEvent
     ]
@@ -252,3 +278,71 @@ def test_metrics_reach_the_registry_with_their_labels() -> None:
     assert value_of(metrics, "haso_tool_call_duration_seconds_sum", tool="act") == 0.2
     assert value_of(metrics, "haso_ha_link_up") == 1.0
     assert wired.lines == [], "nothing failed, so nothing was logged"
+
+
+def test_bytes_passed_as_a_field_are_logged_as_their_length_never_as_their_content(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    telemetry = _real_pipeline()
+    binary: dict[str, Any] = {"audio": FRAME, "frames": [FRAME, bytearray(FRAME)]}
+
+    telemetry.event(LogEvent.SERVER_STOPPING, **binary)
+
+    (line,) = json_lines(capsys)
+    assert line["event"] == "server.stopping"
+    assert line["audio"] == "<600 bytes>"
+    assert line["frames"] == ["<600 bytes>", "<600 bytes>"]
+
+
+def test_a_value_no_exporter_can_carry_costs_its_field_not_the_line(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    telemetry = _real_pipeline()
+    strangers: dict[str, Any] = {"thing": Unexportable(), "things": {Unexportable()}}
+
+    telemetry.event(LogEvent.SERVER_STOPPING, mode="standalone", **strangers)
+
+    (line,) = json_lines(capsys)
+    assert line["event"] == "server.stopping", "the line survives the slip"
+    assert line["mode"] == "standalone"
+    assert line["thing"] == "<unsupported Unexportable>"
+    assert line["things"] == "<unsupported set>"
+
+
+def test_a_secret_or_spoken_attribute_never_reaches_a_span() -> None:
+    wired = wire()
+    secret_and_spoken: Any = FORBIDDEN
+
+    with wired.telemetry.span(SpanName.TOOL_CALL, **secret_and_spoken, reason=None) as span:
+        span.set(**secret_and_spoken, Token="elm-cottage-ha-credential", status="ok")
+
+    (finished,) = wired.spans()
+    assert finished.attributes == {"status": "ok"}
+
+
+def test_a_long_or_binary_span_attribute_is_exported_as_its_length() -> None:
+    wired = wire()
+    too_much: Any = {"error_code": LONG, "services": ["light.turn_on", LONG]}
+
+    with wired.telemetry.span(SpanName.EXECUTOR_CALL, **too_much) as span:
+        span.set(audio=FRAME)
+
+    (finished,) = wired.spans()
+    assert finished.attributes == {
+        "error_code": "<300 characters>",
+        "services": ("light.turn_on", "<300 characters>"),
+        "audio": "<600 bytes>",
+    }
+
+
+def test_bound_context_passes_the_same_backstop_on_its_way_into_a_span() -> None:
+    wired = wire()
+
+    with (
+        wired.telemetry.bound(request_id="request-1", token="elm-cottage-ha-credential"),
+        wired.telemetry.span(SpanName.HOUSE_SYNC),
+    ):
+        pass
+
+    (finished,) = wired.spans()
+    assert finished.attributes == {"request_id": "request-1"}

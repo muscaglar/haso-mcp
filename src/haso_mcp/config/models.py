@@ -17,7 +17,7 @@ from urllib.parse import urlsplit
 from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, PydanticBaseSettingsSource, SettingsConfigDict
 
-from haso_house.ports.telemetry_events import LogLevel
+from haso_house.ports import LogLevel
 
 ENV_PREFIX = "HASO_MCP_"
 """An environment variable `HASO_MCP_<KEY>` overrides the key of the settings file."""
@@ -44,7 +44,7 @@ _NOTHING_BUT_AN_ADDRESS = "with a host and no user, password, query or fragment"
 class Settings(BaseSettings):
     """Everything an operator configures. Frozen, and unknown keys are refused.
 
-    Build it with `haso_mcp.config.loader.load_settings`, which layers the environment over the
+    Build it with `haso_mcp.config.load_settings`, which layers the environment over the
     settings file. Constructed directly, it reads NOTHING but its arguments: the loader is the one
     reader of the environment, so that a test or a second call cannot pick up stray variables.
 

@@ -11,16 +11,11 @@ import asyncio
 
 import pytest
 
-from haso_house.domain.audit import AuditKind
-from haso_house.domain.entry_points import Mount
-from haso_house.ports.stores import AuditWriteError
-from haso_house.ports.telemetry_events import LogEvent, LogLevel
-from haso_house.ports.telemetry_labels import AuthFailure
-from haso_house.ports.telemetry_metrics import MetricName
-from haso_house.testing.fake_clock import FakeClock
-from haso_house.testing.recording_telemetry import RecordingTelemetry
+from haso_house.domain import AuditKind, Mount
+from haso_house.ports import AuditWriteError, AuthFailure, LogEvent, LogLevel, MetricName
+from haso_house.testing import FakeClock, RecordingTelemetry
 from haso_mcp.auth_journal import AUDIT_WRITE_LIMIT_S, AuthJournal
-from tests.http_gate.sinks import TroubledSink
+from tests.http_gate.harness import TroubledSink
 
 WINDOW_S = 60.0
 

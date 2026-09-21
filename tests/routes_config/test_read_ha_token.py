@@ -9,15 +9,9 @@ from pathlib import Path
 
 import pytest
 
-from haso_house.ports.telemetry_labels import ConfigSource
-from haso_mcp.config.loader import (
-    MAX_CREDENTIAL_BYTES,
-    SUPERVISOR_CREDENTIAL_VARIABLE,
-    ConfigError,
-    load_settings,
-    read_ha_token,
-)
-from haso_mcp.config.models import Settings
+from haso_house.ports import ConfigSource
+from haso_mcp.config import ConfigError, Settings, load_settings, read_ha_token
+from haso_mcp.config.loader import MAX_CREDENTIAL_BYTES, SUPERVISOR_CREDENTIAL_VARIABLE
 
 TOKEN = "zx-marker-elm-long-lived-test-token"
 SUPERVISOR_TOKEN = "zx-marker-elm-supervisor-test-token"

@@ -12,22 +12,40 @@ from dataclasses import dataclass, field
 from enum import Enum, StrEnum
 from types import MappingProxyType
 
-from haso_house.domain.audit import AuditKind
-from haso_house.domain.challenges import ConfirmationKind
-from haso_house.domain.clients import ClientKind
-from haso_house.domain.decisions import DecisionOutcome
-from haso_house.domain.entry_points import EntryPoint, Mount, RateBucket
-from haso_house.domain.envelope import EnvelopeStatus
-from haso_house.domain.errors import InvalidValueError
-from haso_house.domain.execution import CallStatus
-from haso_house.domain.ha_requests import HaRequestKind
-from haso_house.domain.house_events import LinkDownReason
-from haso_house.domain.reasons import ReasonCode
-from haso_house.domain.services import HouseService
-from haso_house.domain.tiers import Tier
-from haso_house.domain.turn import TaintCause
-from haso_house.ports import telemetry_labels as labels
-from haso_house.ports.telemetry_fields import TelemetryContractError
+from haso_house.domain import (
+    AuditKind,
+    CallStatus,
+    ClientKind,
+    ConfirmationKind,
+    DecisionOutcome,
+    EntryPoint,
+    EnvelopeStatus,
+    HaRequestKind,
+    HouseService,
+    InvalidValueError,
+    LinkDownReason,
+    Mount,
+    RateBucket,
+    ReasonCode,
+    TaintCause,
+    Tier,
+)
+from haso_house.ports.telemetry_fields import (
+    AuthFailure,
+    ChallengeEvent,
+    EvidenceVerdict,
+    Exporter,
+    FastPathOutcome,
+    GateRule,
+    OutboxEvent,
+    PolicyLayer,
+    RequestResult,
+    StateRejection,
+    StatusClass,
+    SyncResult,
+    TelemetryContractError,
+    WaitOutcome,
+)
 
 type LabelType = type[Enum] | type[bool] | type[str]
 type LabelValue = Enum | bool | str | None
@@ -122,43 +140,43 @@ def _gauge(unit: str, **label_types: LabelType) -> MetricSpec:
 
 METRICS: Mapping[MetricName, MetricSpec] = MappingProxyType(
     {
-        _M.HTTP_REQUESTS: _counter(mount=Mount, status_class=labels.StatusClass),
-        _M.GATE_REFUSALS: _counter(mount=Mount, rule=labels.GateRule),
-        _M.AUTH_FAILURES: _counter(mount=Mount, failure=labels.AuthFailure),
+        _M.HTTP_REQUESTS: _counter(mount=Mount, status_class=StatusClass),
+        _M.GATE_REFUSALS: _counter(mount=Mount, rule=GateRule),
+        _M.AUTH_FAILURES: _counter(mount=Mount, failure=AuthFailure),
         _M.TOOL_CALLS: _counter(tool=EntryPoint, status=EnvelopeStatus, client_kind=ClientKind),
         _M.TOOL_CALL_DURATION: _seconds(tool=EntryPoint),
         _M.TOOL_REFUSALS: _counter(tool=EntryPoint, reason=ReasonCode),
         _M.TOOL_DENIALS: _counter(mount=Mount),
-        _M.STATE_REJECTIONS: _counter(cause=labels.StateRejection),
+        _M.STATE_REJECTIONS: _counter(cause=StateRejection),
         _M.POLICY_DECISIONS: _counter(tool=EntryPoint, tier=Tier, outcome=DecisionOutcome),
         _M.POLICY_EVALUATE_DURATION: _seconds(),
-        _M.NEVER_BLOCKS: _counter(layer=labels.PolicyLayer),
+        _M.NEVER_BLOCKS: _counter(layer=PolicyLayer),
         _M.RESOLVER_DURATION: _seconds(),
         _M.EXECUTOR_CALLS: _counter(service=HouseService, status=CallStatus),
         _M.EXECUTOR_DURATION: _seconds(),
         _M.IDEMPOTENT_REPLAYS: _counter(),
-        _M.CHALLENGES: _counter(kind=ConfirmationKind, event=labels.ChallengeEvent),
-        _M.CHALLENGE_WAIT: _seconds(kind=ConfirmationKind, outcome=labels.WaitOutcome),
-        _M.WITNESS_EVIDENCE: _counter(verdict=labels.EvidenceVerdict),
+        _M.CHALLENGES: _counter(kind=ConfirmationKind, event=ChallengeEvent),
+        _M.CHALLENGE_WAIT: _seconds(kind=ConfirmationKind, outcome=WaitOutcome),
+        _M.WITNESS_EVIDENCE: _counter(verdict=EvidenceVerdict),
         _M.TAINT_RAISED: _counter(cause=TaintCause),
         _M.TAINT_CONTRADICTIONS: _counter(),
         _M.RATE_LIMITED: _counter(bucket=RateBucket, client_kind=ClientKind),
-        _M.FAST_PATH: _counter(outcome=labels.FastPathOutcome),
+        _M.FAST_PATH: _counter(outcome=FastPathOutcome),
         _M.HA_LINK_UP: _gauge("1"),
         _M.HA_RECONNECTS: _counter(cause=LinkDownReason),
-        _M.HA_REQUESTS: _counter(request=HaRequestKind, result=labels.RequestResult),
+        _M.HA_REQUESTS: _counter(request=HaRequestKind, result=RequestResult),
         _M.HA_REQUEST_DURATION: _seconds(request=HaRequestKind),
         _M.HOUSE_ENTITIES: _gauge("1"),
         _M.HOUSE_SNAPSHOT_AGE: _gauge("s"),
-        _M.HOUSE_SYNCS: _counter(result=labels.SyncResult),
-        _M.OUTBOX_ITEMS: _counter(event=labels.OutboxEvent),
+        _M.HOUSE_SYNCS: _counter(result=SyncResult),
+        _M.OUTBOX_ITEMS: _counter(event=OutboxEvent),
         _M.OUTBOX_DEPTH: _gauge("1", client_id=str),
         _M.AUDIT_RECORDS: _counter(kind=AuditKind),
         _M.AUDIT_WRITE_FAILURES: _counter(),
         _M.AUDIT_WRITE_DURATION: _seconds(),
         _M.KEY_DAYS_UNTIL_EXPIRY: _gauge("d", client_id=str),
         _M.NODE_HELLOS: _counter(client_id=str, compatible=bool),
-        _M.TELEMETRY_EXPORT_FAILURES: _counter(exporter=labels.Exporter),
+        _M.TELEMETRY_EXPORT_FAILURES: _counter(exporter=Exporter),
         _M.CONTRACT_VERSION: _gauge("1"),
     }
 )

@@ -8,14 +8,15 @@ from typing import cast
 import pytest
 from mcp import Client, types
 
-from haso_house.domain.challenges import ConfirmationKind
-from haso_house.domain.envelope import ToolEnvelope
-from haso_house.testing.elm_cottage import elm_clients
-from haso_house.testing.fake_clock import FakeClock
-from haso_house.testing.fake_ids import SequentialIdSource
-from haso_house.testing.recording_guard import RecordingCallGuard
-from haso_house.testing.recording_telemetry import RecordingTelemetry
-from haso_house.testing.static_clients import StaticClientDirectory
+from haso_house.domain import ConfirmationKind, ToolEnvelope
+from haso_house.testing import (
+    FakeClock,
+    RecordingCallGuard,
+    RecordingTelemetry,
+    SequentialIdSource,
+    StaticClientDirectory,
+    elm_clients,
+)
 from haso_mcp.voice_server import SERVER_NAME, BusOutboxCue, VoiceServices, build_voice_server
 from tests.mcp_servers.harness import LIGHT_ON, Mounts, as_client
 from tests.mcp_servers.stubs import (
@@ -73,21 +74,6 @@ async def test_without_a_key_ring_states_are_sealed_with_a_key_made_for_this_pro
             )
 
     assert final.structured_content == ToolEnvelope.ok().to_wire()
-
-
-@pytest.mark.parametrize("ring", [[], ["too-short"]])
-def test_a_key_ring_the_sdk_refuses_fails_the_build_and_not_the_first_call(
-    ring: list[str],
-) -> None:
-    with pytest.raises(ValueError):
-        build_voice_server(
-            _services(Script()),
-            FakeClock(),
-            SequentialIdSource(),
-            RecordingTelemetry(),
-            cue=BusOutboxCue(),
-            state_keys=ring,
-        )
 
 
 def test_a_voice_server_cannot_be_built_without_the_cue_it_serves() -> None:

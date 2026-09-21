@@ -13,16 +13,21 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
 
-from haso_house.domain.actions import ALL_AREAS, TargetSelector
-from haso_house.domain.clients import Client
-from haso_house.domain.entities import Area, Entity
-from haso_house.domain.ids import AreaId, EntityId
-from haso_house.domain.resolution import FindRequest, FindResult, Resolution, ResolutionStatus
-from haso_house.domain.snapshot import HouseSnapshot
-from haso_house.ports.clock import Clock
-from haso_house.ports.telemetry import Telemetry
-from haso_house.ports.telemetry_events import LogEvent, SpanName
-from haso_house.ports.telemetry_metrics import MetricName
+from haso_house.domain import (
+    ALL_AREAS,
+    Area,
+    AreaId,
+    Client,
+    Entity,
+    EntityId,
+    FindRequest,
+    FindResult,
+    HouseSnapshot,
+    Resolution,
+    ResolutionStatus,
+    TargetSelector,
+)
+from haso_house.ports import Clock, LogEvent, MetricName, SpanName, Telemetry
 
 _EXACT = 4
 """The query IS a name or an alias of the entity."""

@@ -5,23 +5,33 @@ from typing import cast
 
 import pytest
 
-from haso_house.domain.actions import ActionKind, TargetSelector
-from haso_house.domain.errors import InvalidValueError
-from haso_house.domain.ha_requests import (
+from haso_house.domain import (
+    OUTBOX_URI_PREFIX,
+    ActionKind,
     CallService,
+    ContextDocument,
+    EntityId,
+    FastPathMiss,
+    FastPathPlan,
     FetchRegistries,
     FetchStates,
+    FindRequest,
+    FindResult,
     HaRequest,
     HaRequestKind,
+    InvalidValueError,
+    QueryKind,
+    ReadQuery,
+    ReasonCode,
     RecogniseSentence,
+    Recognition,
+    RecognitionSource,
+    RecorderWindow,
+    Resolution,
+    ResolutionStatus,
+    TargetSelector,
 )
-from haso_house.domain.ids import EntityId
-from haso_house.domain.readings import QueryKind, ReadQuery, RecorderWindow
-from haso_house.domain.reasons import ReasonCode
-from haso_house.domain.recognition import FastPathMiss, FastPathPlan, Recognition, RecognitionSource
-from haso_house.domain.resolution import FindRequest, FindResult, Resolution, ResolutionStatus
-from haso_house.domain.resources import OUTBOX_URI_PREFIX, ContextDocument
-from haso_house.testing.builders import make_entity
+from haso_house.testing import make_entity
 
 NOW = datetime(2026, 3, 2, 8, 0, tzinfo=UTC)
 CEILING = make_entity("light.kitchen_ceiling", area="kitchen")

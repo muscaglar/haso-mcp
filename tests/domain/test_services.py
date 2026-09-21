@@ -4,17 +4,17 @@ from __future__ import annotations
 
 import pytest
 
-from haso_house.domain.clients import WITNESS_PIN_DOMAIN
-from haso_house.domain.errors import InvalidValueError
-from haso_house.domain.ids import EntityId
-from haso_house.domain.json_types import JsonValue
-from haso_house.domain.never import NEVER_SERVICE_DOMAINS
-from haso_house.domain.services import (
+from haso_house.domain import (
     HVAC_MODES,
+    NEVER_SERVICE_DOMAINS,
     SERVICE_DATA,
     TARGET_KEYS,
+    WITNESS_PIN_DOMAIN,
     DataField,
+    EntityId,
     HouseService,
+    InvalidValueError,
+    JsonValue,
     ServiceCall,
 )
 

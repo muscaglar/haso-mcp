@@ -1,23 +1,42 @@
-"""`node_hello`: the contract range, the caller's own outbox, the policy serial, the heartbeat."""
+"""`node_hello`: the contract range, the caller's own outbox, the policy serial, the heartbeat.
+
+Also what ties the package to its driving ports: each service fits its port, and `NodeService`
+hands every call to the service that owns it.
+"""
 
 from __future__ import annotations
 
+import inspect
+
 import pytest
 
-from haso_house.domain.entry_points import EntryPoint
-from haso_house.domain.envelope import EnvelopeStatus, ToolEnvelope
-from haso_house.domain.node import NodeManifest
-from haso_house.domain.phrases import say_for
-from haso_house.domain.reasons import ReasonCode
-from haso_house.ports.telemetry_events import LogEvent, LogLevel
-from haso_house.ports.telemetry_metrics import MetricName
-from haso_house.testing.builders import call_context
-from haso_house.testing.elm_cottage import lounge_node
+from haso_house.domain import (
+    AckResult,
+    AnnouncementDraft,
+    EntryPoint,
+    EnvelopeStatus,
+    NodeManifest,
+    OutboxAck,
+    ReasonCode,
+    ToolEnvelope,
+    say_for,
+)
+from haso_house.ports import (
+    AnnounceUseCase,
+    LogEvent,
+    LogLevel,
+    MetricName,
+    NodeUseCase,
+    ReadUseCase,
+)
+from haso_house.testing import call_context, lounge_node
 from tests.usecases_reads_node.rig import (
+    HOOKS,
     KITCHEN,
     LOUNGE,
     as_kitchen,
     build_node_rig,
+    build_read_rig,
     everything_emitted,
 )
 
@@ -144,3 +163,43 @@ async def test_a_hello_is_admitted_charged_and_concluded_as_node_hello() -> None
     ]
     (done,) = rig.guard.concluded
     assert (done.ctx.tool, done.envelope, done.text) == (EntryPoint.NODE_HELLO, envelope, None)
+
+
+def test_each_service_is_assignable_to_its_driving_port() -> None:
+    read_rig, node_rig = build_read_rig(), build_node_rig()
+
+    # pyright checks these assignments; a method that drifts from its port fails the build.
+    read_port: ReadUseCase = read_rig.service
+    node_port: NodeUseCase = node_rig.node
+    announce_port: AnnounceUseCase = node_rig.announcements
+
+    for port, service in (
+        (ReadUseCase, read_port),
+        (NodeUseCase, node_port),
+        (AnnounceUseCase, announce_port),
+    ):
+        methods = [name for name in vars(port) if not name.startswith("_")]
+        assert methods, port
+        assert all(inspect.iscoroutinefunction(getattr(service, name)) for name in methods)
+
+
+async def test_the_node_facade_hands_each_call_to_the_service_that_owns_it() -> None:
+    rig = build_node_rig()
+    item = await rig.queue.enqueue(AnnouncementDraft(KITCHEN, "Dinner is ready."), HOOKS)
+
+    greeted = await rig.node.hello(HELLO, CURRENT)
+    assert greeted.detail is not None
+    uri = str(greeted.detail["outbox_uri"])
+    delivered = await rig.node.read_outbox(as_kitchen(EntryPoint.RESOURCE_OUTBOX), uri)
+    acknowledged = await rig.node.acknowledge(
+        as_kitchen(EntryPoint.OUTBOX_ACK), OutboxAck(item.item_id, AckResult.SPOKEN)
+    )
+
+    assert delivered == (item,), "the URI from the hello opens the caller's outbox"
+    assert acknowledged.to_wire() == {"contract": 1, "status": "ok"}
+    assert [done.ctx.tool for done in rig.guard.concluded] == [
+        EntryPoint.NODE_HELLO,
+        EntryPoint.RESOURCE_OUTBOX,
+        EntryPoint.OUTBOX_ACK,
+    ]
+    assert await rig.node.read_outbox(as_kitchen(EntryPoint.RESOURCE_OUTBOX), uri) == ()

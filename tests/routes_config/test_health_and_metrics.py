@@ -9,7 +9,7 @@ from starlette.applications import Starlette
 from starlette.routing import Route
 
 from haso_mcp.routes import PROMETHEUS_CONTENT_TYPE, build_routes
-from tests.routes_config.hook_harness import BASE_URL, HOOK, METRICS_PAGE, HookHarness
+from tests.routes_config.harness import BASE_URL, HOOK, METRICS_PAGE, HookHarness
 
 
 class _Untouchable:

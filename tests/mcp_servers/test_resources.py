@@ -11,18 +11,22 @@ import pytest
 from mcp import types
 from mcp.shared.exceptions import MCPError
 
-from haso_house.domain.entry_points import EntryPoint, Mount
-from haso_house.domain.envelope import EnvelopeStatus, ToolEnvelope
-from haso_house.domain.ids import ClientId, OutboxItemId
-from haso_house.domain.outbox import OutboxItem, OutboxPriority
-from haso_house.domain.reasons import ReasonCode
-from haso_house.domain.resources import ContextDocument
-from haso_house.domain.scopes import Scope
-from haso_house.domain.turn import TurnClaims
-from haso_house.ports.application import ResourceRefusedError
-from haso_house.ports.telemetry_events import LogEvent, SpanName
-from haso_house.testing.elm_cottage import KITCHEN_NODE_KEY, kitchen_node
-from haso_house.testing.fake_clock import ELM_EPOCH
+from haso_house.domain import (
+    ClientId,
+    ContextDocument,
+    EntryPoint,
+    EnvelopeStatus,
+    Mount,
+    OutboxItem,
+    OutboxItemId,
+    OutboxPriority,
+    ReasonCode,
+    Scope,
+    ToolEnvelope,
+    TurnClaims,
+)
+from haso_house.ports import LogEvent, ResourceRefusedError, SpanName
+from haso_house.testing import ELM_EPOCH, KITCHEN_NODE_KEY, kitchen_node
 from tests.mcp_servers.harness import (
     NARROW_KEY,
     OUTBOX_URI,
@@ -48,6 +52,10 @@ REFUSALS = [
     ReasonCode.CLIENT_SUSPENDED,
     ReasonCode.RATE_LIMITED,
     ReasonCode.OUT_OF_SCOPE,
+    # A read that cannot be SERVED is refused with its `unavailable` reason (the house map before
+    # the mirror has synced, an outbox whose queue does not answer) and looks the same.
+    ReasonCode.HOUSE_NOT_SYNCED,
+    ReasonCode.HOUSE_UNAVAILABLE,
 ]
 
 
@@ -81,6 +89,8 @@ async def test_a_context_document_is_served_as_plain_text_from_the_read_use_case
     assert (asked.ctx.tool, asked.ctx.client) == (EntryPoint.RESOURCE_CONTEXT, kitchen_node())
     assert asked.ctx.claims == TurnClaims.untrusted(), "a read is made outside any turn"
     assert result.cache_scope == "private" and result.ttl_ms == 0
+    (span,) = mounts.telemetry.spans_named(SpanName.TOOL_CALL)
+    assert span.attributes == {"status": EnvelopeStatus.OK, "reason": None}
 
 
 async def test_the_outbox_is_served_as_one_json_item_holding_the_documented_page() -> None:
@@ -127,7 +137,8 @@ async def test_a_refused_read_is_answered_exactly_like_an_unknown_resource(
     assert refused.json() == unknown.json()
     assert refused.json()["error"] == {"code": -32602, "message": "Unknown resource"}
     refused_span, unknown_span = mounts.telemetry.spans_named(SpanName.TOOL_CALL)
-    assert refused_span.attributes == {"status": EnvelopeStatus.REFUSED, "reason": reason}
+    expected = ToolEnvelope.because(reason)
+    assert refused_span.attributes == {"status": expected.status, "reason": reason}
     assert unknown_span.attributes["reason"] is ReasonCode.OUT_OF_SCOPE
     assert refused_span.error_type is None, "a refusal is an outcome, not a failure"
 

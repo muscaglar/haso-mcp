@@ -17,8 +17,7 @@ from typing import Any
 import jsonschema
 import pytest
 
-from haso_house.domain.entry_points import EntryPoint, Mount, tools_of
-from haso_house.domain.errors import InvalidValueError
+from haso_house.domain import EntryPoint, InvalidValueError, Mount, tools_of
 from haso_mcp.schemas import TOOL_SCHEMAS, input_schema
 from tests.mcp_plumbing.documented_calls import (
     CALLS,

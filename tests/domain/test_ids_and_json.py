@@ -2,9 +2,15 @@ from __future__ import annotations
 
 import pytest
 
-from haso_house.domain.errors import HasoError, InvalidValueError
-from haso_house.domain.ids import EntityId, entity_domain, parse_entity_id
-from haso_house.domain.json_types import EMPTY_OBJECT, frozen_object
+from haso_house.domain import (
+    EMPTY_OBJECT,
+    EntityId,
+    HasoError,
+    InvalidValueError,
+    entity_domain,
+    frozen_object,
+    parse_entity_id,
+)
 
 
 def test_a_well_formed_entity_id_is_accepted() -> None:

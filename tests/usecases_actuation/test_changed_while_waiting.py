@@ -12,20 +12,34 @@ from dataclasses import replace
 
 import pytest
 
-from haso_house.domain.audit import AuditEvent, AuditKind
-from haso_house.domain.challenges import LONG_POLL_S, ConfirmationKind
-from haso_house.domain.client_keys import ClientsDocument
-from haso_house.domain.clients import Client, ClientLimits, WitnessScope
-from haso_house.domain.confirmation import SoftAnswer
-from haso_house.domain.decisions import DecisionOutcome
-from haso_house.domain.envelope import EnvelopeStatus
-from haso_house.domain.ids import HaConnectionId, PolicyHash
-from haso_house.domain.reasons import ReasonCode
-from haso_house.domain.services import HouseService
-from haso_house.domain.snapshot import HouseSnapshot
-from haso_house.domain.tiers import Tier
-from haso_house.testing.builders import client_entry, clients_document, voice_client
-from haso_house.testing.elm_cottage import KITCHEN_NODE_KEY, Elm, elm_snapshot, kitchen_node
+from haso_house.domain import (
+    LONG_POLL_S,
+    AuditEvent,
+    AuditKind,
+    Client,
+    ClientLimits,
+    ClientsDocument,
+    ConfirmationKind,
+    DecisionOutcome,
+    EnvelopeStatus,
+    HaConnectionId,
+    HouseService,
+    HouseSnapshot,
+    PolicyHash,
+    ReasonCode,
+    SoftAnswer,
+    Tier,
+    WitnessScope,
+)
+from haso_house.testing import (
+    KITCHEN_NODE_KEY,
+    Elm,
+    client_entry,
+    clients_document,
+    elm_snapshot,
+    kitchen_node,
+    voice_client,
+)
 from tests.usecases_actuation.rig import (
     BLIND,
     LIGHT,

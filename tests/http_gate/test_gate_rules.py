@@ -1,23 +1,33 @@
-"""The gate's request rules: no proxy headers, a pinned Host, and the order they apply in.
+"""The gate's request rules: no proxy headers, a pinned Host, the order they apply in.
 
-Every refusal is proven twice over: the client gets the documented status, and the wrapped app
-never saw the request. The body cap has its own file, `test_gate_body_cap.py`.
+Also here: `GateSettings` refuses values that would switch a rule off without a sound, and
+connections that are not HTTP requests (`lifespan` passes, a WebSocket is closed).
 """
 
 from __future__ import annotations
 
-import pytest
+import math
+from dataclasses import replace
 
-from haso_house.domain.entry_points import Mount
-from haso_house.ports.telemetry_events import LogEvent, LogLevel
-from haso_house.ports.telemetry_labels import GateRule
-from haso_house.ports.telemetry_metrics import MetricName
-from haso_house.testing.elm_cottage import KITCHEN_NODE_KEY
-from haso_house.testing.recording_telemetry import RecordingTelemetry
+import pytest
+from starlette.types import Message
+
+from haso_house.domain import InvalidValueError, Mount
+from haso_house.ports import GateRule, LogEvent, LogLevel, MetricName
+from haso_house.testing import KITCHEN_NODE_KEY, RecordingTelemetry
 from haso_mcp.gate import FORBIDDEN_HEADERS, GateSettings, PreAuthGate
 from tests.http_gate.conftest import GateFactory
-from tests.http_gate.harness import HOST_HEADER, KEY_HEADER, bearer, browser, drive, refusals
-from tests.http_gate.inner_app import KeyedApp, ScriptedApp
+from tests.http_gate.harness import (
+    HOST_HEADER,
+    KEY_HEADER,
+    SETTINGS,
+    KeyedApp,
+    ScriptedApp,
+    bearer,
+    browser,
+    drive,
+    refusals,
+)
 
 
 def test_the_forbidden_headers_are_the_three_the_contract_names() -> None:
@@ -147,3 +157,83 @@ async def test_the_rules_are_applied_in_order_proxy_then_host_then_size(
         GateRule.HOST_MISMATCH,
         GateRule.BODY_TOO_LARGE,
     ]
+
+
+@pytest.mark.parametrize(
+    "values",
+    [
+        {"backoff_after": 0},
+        {"backoff_after": -1},
+        {"backoff_base_s": 0.0},
+        {"backoff_base_s": -1.0},
+        {"backoff_max_s": 0.0},
+        {"backoff_max_s": -1.0},
+        {"backoff_base_s": 2.0, "backoff_max_s": 1.0},
+        {"backoff_base_s": math.nan},
+        {"backoff_max_s": math.nan},
+        {"backoff_max_s": math.inf},
+        {"max_body_bytes": -1},
+    ],
+    ids=lambda values: ",".join(f"{name}={value}" for name, value in values.items()),
+)
+def test_a_value_that_would_switch_a_rule_off_is_refused(values: dict[str, float]) -> None:
+    with pytest.raises(InvalidValueError):
+        replace(SETTINGS, **values)
+
+
+def test_the_smallest_values_that_still_enforce_every_rule_are_accepted() -> None:
+    settings = GateSettings(
+        allowed_hosts=(),
+        max_body_bytes=0,
+        backoff_after=1,
+        backoff_base_s=0.5,
+        backoff_max_s=0.5,
+    )
+
+    assert (settings.backoff_after, settings.backoff_base_s) == (1, 0.5)
+
+
+def test_the_defaults_are_the_documented_ones() -> None:
+    defaults = GateSettings(allowed_hosts=("127.0.0.1:*",))
+
+    assert defaults.max_body_bytes == 65536
+    assert (defaults.backoff_after, defaults.backoff_base_s, defaults.backoff_max_s) == (5, 1, 300)
+
+
+async def test_lifespan_passes_through_untouched_and_unobserved(
+    gate_over: GateFactory, telemetry: RecordingTelemetry
+) -> None:
+    app = ScriptedApp()
+    sent: list[Message] = []
+
+    async def receive() -> Message:
+        return {"type": "lifespan.startup"}
+
+    async def send(message: Message) -> None:
+        sent.append(message)
+
+    await gate_over(app)({"type": "lifespan", "asgi": {"version": "3.0"}}, receive, send)
+
+    assert app.calls == 1
+    assert telemetry.spans == [] and telemetry.metrics == []
+
+
+async def test_a_websocket_is_closed_before_the_app_sees_it_and_reported_as_a_refusal(
+    gate_over: GateFactory, telemetry: RecordingTelemetry
+) -> None:
+    app = ScriptedApp()
+    sent: list[Message] = []
+
+    async def receive() -> Message:
+        return {"type": "websocket.connect"}
+
+    async def send(message: Message) -> None:
+        sent.append(message)
+
+    await gate_over(app)({"type": "websocket", "path": "/voice/mcp", "headers": []}, receive, send)
+
+    assert app.calls == 0
+    assert sent == [{"type": "websocket.close", "code": 1008}]
+    (refused,) = telemetry.events_named(LogEvent.HTTP_GATE_REFUSED)
+    assert refused.fields == {"mount": Mount.VOICE, "rule": GateRule.NOT_HTTP}
+    assert telemetry.total(MetricName.GATE_REFUSALS, rule=GateRule.NOT_HTTP) == 1

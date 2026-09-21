@@ -41,6 +41,7 @@ dev = [
   "pytest-cov>=6.0",
   "hypothesis>=6.100",
   "import-linter>=2.1",
+  "jsonschema>=4.20",  # the published tool schemas are checked against the argument parser
 ]
 
 [build-system]
@@ -80,6 +81,7 @@ ignore = [
   "D203", "D213",  # pick the other docstring layout
   "D105", "D107",  # magic methods and __init__ are documented on the class
   "PLR0913",       # constructors that take their collaborators are fine
+  "PLR0917",       # ... positionally too, in the order the composition root has them
 ]
 
 [tool.ruff.lint.pydocstyle]
@@ -108,6 +110,10 @@ ban-relative-imports = "all"
 # The two clock adapters are the only code allowed to touch real time (docs/ENGINEERING.md section 2).
 "src/haso_house/clock.py" = ["TID251"]
 "src/haso_house/testing/fake_clock.py" = ["TID251"]
+# A public surface lists its names by theme, not alphabetically.
+"src/haso_house/domain/__init__.py" = ["RUF022"]
+"src/haso_house/ports/__init__.py" = ["RUF022"]
+"src/haso_house/testing/__init__.py" = ["RUF022"]
 
 # ---------------------------------------------------------------- pyright
 [tool.pyright]
@@ -130,7 +136,7 @@ asyncio_default_fixture_loop_scope = "function"
 addopts = "-ra --strict-markers --strict-config"
 filterwarnings = ["error"]
 markers = [
-  "requires_extra(name): needs an optional extra that is not installed by default",
+  "requires_extra(module): needs a module of an optional extra that is not installed by default",
   "hardware: needs real hardware; never run in CI",
   "live: talks to a real external service; never run by default",
 ]
@@ -186,10 +192,11 @@ forbidden_modules = ["mcp", "mcp_types", "starlette", "sse_starlette", "uvicorn"
 
 [[tool.importlinter.contracts]]
 id = "usecases-see-ports-only"
-name = "Use cases depend on ports, never on a concrete core module (so voice code cannot reach operator_ha or witness_ha)"
+name = "Use cases depend on ports, never on a concrete core module (so voice code cannot reach OperatorHa or WitnessHa)"
 type = "forbidden"
 source_modules = ["haso_house.usecases"]
 forbidden_modules = [
+  "haso_house.clock", "haso_house.identifiers",
   "haso_house.ha", "haso_house.policy", "haso_house.fast_path", "haso_house.telemetry",
   "haso_house.house_model", "haso_house.resolver", "haso_house.executor", "haso_house.challenges",
   "haso_house.witness", "haso_house.taint", "haso_house.outbox", "haso_house.ratelimit",
@@ -231,3 +238,35 @@ name = "Nothing but tests imports haso_house.testing"
 type = "forbidden"
 source_modules = ["haso_house.*", "haso_mcp"]
 forbidden_modules = ["haso_house.testing"]
+
+[[tool.importlinter.contracts]]
+id = "packages-are-imported-whole"
+name = "Only a package itself imports its inner modules; everyone else imports the package"
+type = "forbidden"
+source_modules = ["haso_house.*", "haso_mcp.*"]
+forbidden_modules = [
+  "haso_house.domain.*", "haso_house.ports.*", "haso_house.testing.*",
+  "haso_house.ha.*", "haso_house.policy.*", "haso_house.fast_path.*", "haso_house.telemetry.*",
+  "haso_house.usecases.*", "haso_mcp.config.*",
+]
+allow_indirect_imports = true
+ignore_imports = [
+  "haso_house.domain -> haso_house.domain.*",
+  "haso_house.domain.* -> haso_house.domain.*",
+  "haso_house.ports -> haso_house.ports.*",
+  "haso_house.ports.* -> haso_house.ports.*",
+  "haso_house.testing -> haso_house.testing.*",
+  "haso_house.testing.* -> haso_house.testing.*",
+  "haso_house.ha -> haso_house.ha.**",
+  "haso_house.ha.** -> haso_house.ha.**",
+  "haso_house.policy -> haso_house.policy.*",
+  "haso_house.policy.* -> haso_house.policy.*",
+  "haso_house.fast_path -> haso_house.fast_path.*",
+  "haso_house.fast_path.* -> haso_house.fast_path.*",
+  "haso_house.telemetry -> haso_house.telemetry.*",
+  "haso_house.telemetry.* -> haso_house.telemetry.*",
+  "haso_house.usecases -> haso_house.usecases.*",
+  "haso_house.usecases.* -> haso_house.usecases.*",
+  "haso_mcp.config -> haso_mcp.config.*",
+  "haso_mcp.config.* -> haso_mcp.config.*",
+]

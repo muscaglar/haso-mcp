@@ -6,17 +6,25 @@ from enum import Enum
 
 import pytest
 
-from haso_house.domain.challenges import MAX_CHALLENGE_ROUNDS, ConfirmationKind
-from haso_house.domain.entry_points import EntryPoint
-from haso_house.domain.evidence import EvidenceKind
-from haso_house.domain.ids import ChallengeId
-from haso_house.domain.reasons import ReasonCode
-from haso_house.ports.challenges import ChallengeError
-from haso_house.ports.telemetry_events import LogEvent, LogLevel
-from haso_house.ports.telemetry_labels import ChallengeEvent, EvidenceVerdict
-from haso_house.ports.telemetry_metrics import LabelValue, MetricName
-from haso_house.testing.elm_cottage import Elm
-from tests.challenges_witness.stage import (
+from haso_house.domain import (
+    MAX_CHALLENGE_ROUNDS,
+    ChallengeId,
+    ConfirmationKind,
+    EntryPoint,
+    EvidenceKind,
+    ReasonCode,
+)
+from haso_house.ports import (
+    ChallengeError,
+    ChallengeEvent,
+    EvidenceVerdict,
+    LabelValue,
+    LogEvent,
+    LogLevel,
+    MetricName,
+)
+from haso_house.testing import Elm
+from tests.challenges_witness.rig import (
     DIGEST,
     KITCHEN,
     LOUNGE,
@@ -45,13 +53,15 @@ def _only(desk: Desk, event: LogEvent) -> dict[str, object]:
 def test_a_mint_is_logged_with_what_it_is_bound_to_in_numbers_only() -> None:
     desk = open_book(ttl_s=30)
 
-    desk.book.issue(binding(WITNESS), PROMPT)
+    minted = desk.book.issue(binding(WITNESS), PROMPT)
 
     assert _only(desk, LogEvent.CHALLENGE_MINTED) == {
         "kind": WITNESS,
         "entity_count": 1,
         "ttl_s": 30,
     }
+    (line,) = desk.telemetry.events_named(LogEvent.CHALLENGE_MINTED)
+    assert line.context["challenge_id"] == minted.challenge_id, "nobody else could bind it yet"
     assert _counted(desk, ChallengeEvent.MINTED, kind=WITNESS) == 1
 
 
@@ -162,7 +172,9 @@ async def test_nothing_the_book_emits_carries_an_id_an_entity_or_the_prompt() ->
 
     emitted: list[object] = []
     for line in desk.telemetry.events:
-        emitted += [*line.fields.values(), *line.context.values()]
+        # `challenge_id` is a catalogued CONTEXT key: the id may be bound, never sent as a field.
+        unbound = [value for key, value in line.context.items() if key != "challenge_id"]
+        emitted += [*line.fields.values(), *unbound]
     for span in desk.telemetry.spans:
         emitted += list(span.attributes.values())
     for metric in desk.telemetry.metrics:

@@ -13,23 +13,28 @@ from dataclasses import replace
 import pytest
 from starlette.types import Message, Receive, Scope, Send
 
-from haso_house.domain.client_keys import ClientsDocument
-from haso_house.domain.clients import Client, ClientKind
-from haso_house.domain.entry_points import EntryPoint
-from haso_house.domain.envelope import ToolEnvelope
-from haso_house.domain.ids import ClientId
-from haso_house.domain.reasons import ReasonCode
-from haso_house.domain.scopes import Scope as KeyScope
-from haso_house.domain.turn import TurnClaims
-from haso_house.testing.builders import automation_client, operator_client, voice_client
-from haso_house.testing.elm_cottage import (
+from haso_house.domain import (
+    Client,
+    ClientId,
+    ClientKind,
+    ClientsDocument,
+    EntryPoint,
+    ReasonCode,
+    ToolEnvelope,
+    TurnClaims,
+)
+from haso_house.domain import Scope as KeyScope
+from haso_house.testing import (
     AUTOMATIONS_KEY,
     KITCHEN_NODE_KEY,
     LAPTOP_KEY,
     RETIRED_NODE_KEY,
+    automation_client,
+    operator_client,
+    voice_client,
 )
 from haso_mcp.routes import bearer_key, mount_refusal
-from tests.routes_config.hook_harness import (
+from tests.routes_config.harness import (
     HOOK,
     LAPSED_AUTOMATIONS_KEY,
     PAUSED_AUTOMATIONS_KEY,

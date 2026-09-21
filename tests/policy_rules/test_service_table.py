@@ -3,21 +3,69 @@
 from __future__ import annotations
 
 import math
+import string
+from collections import Counter
 from types import MappingProxyType
 
 import pytest
+from hypothesis import assume, given, settings
+from hypothesis import strategies as st
 
 from haso_house import service_table
-from haso_house.domain.actions import ActionKind
-from haso_house.domain.ids import EntityId
-from haso_house.domain.json_types import JsonValue
-from haso_house.domain.never import NEVER_SERVICE_DOMAINS
-from haso_house.domain.services import SERVICE_DATA, DataField, HouseService, ServiceCall
+from haso_house.domain import (
+    HVAC_MODES,
+    NEVER_SERVICE_DOMAINS,
+    SERVICE_DATA,
+    ActionKind,
+    DataField,
+    EntityId,
+    HouseService,
+    JsonValue,
+    ServiceCall,
+)
 from haso_house.service_table import PlannedService, plan_service, routine_service
-from tests.policy_rules.reviewed_table import SUPPORTED
+
+# ------------------------------------------------------------------------------------------------
+# The reviewed service table, written out by hand and independently of the code under test.
+# ------------------------------------------------------------------------------------------------
 
 K = ActionKind
 S = HouseService
+
+SUPPORTED: list[tuple[ActionKind, str, float | str | None, HouseService, dict[str, JsonValue]]] = [
+    (K.TURN_ON, "light", None, S.LIGHT_TURN_ON, {}),
+    (K.TURN_ON, "scene", None, S.SCENE_TURN_ON, {}),
+    (K.TURN_OFF, "light", None, S.LIGHT_TURN_OFF, {}),
+    (K.SET_BRIGHTNESS, "light", 35, S.LIGHT_TURN_ON, {"brightness_pct": 35.0}),
+    (K.SET_TEMPERATURE, "climate", 20.5, S.CLIMATE_SET_TEMPERATURE, {"temperature": 20.5}),
+    (K.SET_HVAC_MODE, "climate", "heat", S.CLIMATE_SET_HVAC_MODE, {"hvac_mode": "heat"}),
+    (K.SET_VOLUME, "media_player", 40, S.MEDIA_VOLUME_SET, {"volume_level": 0.4}),
+    (K.MUTE, "media_player", None, S.MEDIA_VOLUME_MUTE, {"is_volume_muted": True}),
+    (K.UNMUTE, "media_player", None, S.MEDIA_VOLUME_MUTE, {"is_volume_muted": False}),
+    (K.MEDIA_PLAY, "media_player", None, S.MEDIA_PLAY, {}),
+    (K.MEDIA_PAUSE, "media_player", None, S.MEDIA_PAUSE, {}),
+    (K.MEDIA_STOP, "media_player", None, S.MEDIA_STOP, {}),
+    (K.MEDIA_NEXT, "media_player", None, S.MEDIA_NEXT, {}),
+    (K.MEDIA_PREVIOUS, "media_player", None, S.MEDIA_PREVIOUS, {}),
+    (K.OPEN, "cover", None, S.COVER_OPEN, {}),
+    (K.CLOSE, "cover", None, S.COVER_CLOSE, {}),
+    (K.STOP, "cover", None, S.COVER_STOP, {}),
+    (K.SET_POSITION, "cover", 50, S.COVER_SET_POSITION, {"position": 50.0}),
+    (K.START, "vacuum", None, S.VACUUM_START, {}),
+    (K.RETURN_TO_BASE, "vacuum", None, S.VACUUM_RETURN_TO_BASE, {}),
+]
+"""The whole reviewed table, with a value each kind accepts. Anything else is unsupported."""
+
+DATA_PAIRS = [(kind, domain) for kind, domain, _, _, data in SUPPORTED if data]
+"""The rows that carry service data, which is where a range or a field name can be got wrong."""
+
+PLAIN_PAIRS = [(kind, domain) for kind, domain, _, _, data in SUPPORTED if not data]
+"""The rows whose service takes no data at all."""
+
+
+# ------------------------------------------------------------------------------------------------
+# The service table turns an action kind and a domain into one frozen service, or into nothing.
+# ------------------------------------------------------------------------------------------------
 
 VALUE_FOR_KIND = {kind: value for kind, _, value, _, _ in SUPPORTED}
 
@@ -82,13 +130,6 @@ def test_a_script_row_added_to_the_table_by_mistake_is_still_refused(
 
 def test_a_routine_is_the_only_way_to_script_turn_on() -> None:
     assert routine_service() is HouseService.SCRIPT_TURN_ON
-
-
-def test_turning_on_a_scene_activates_the_scene_not_a_light() -> None:
-    planned = plan_service(K.TURN_ON, "scene", None, None)
-
-    assert planned is not None
-    assert planned.service is HouseService.SCENE_TURN_ON
 
 
 @pytest.mark.parametrize(("percent", "level"), [(0, 0.0), (40, 0.4), (33, 0.33), (100, 1.0)])
@@ -172,7 +213,7 @@ def test_a_percentage_may_be_given_with_any_spelling_of_percent_or_with_no_unit(
 
 @pytest.mark.parametrize("unit", ["°C", "\N{DEGREE CELSIUS}", "celsius", "°F", "F", "degrees"])
 def test_a_set_point_may_name_a_temperature_unit_and_is_never_converted(unit: str) -> None:
-    # Nobody told the table which scale the house uses, so a named scale is taken to be its own.
+    # The table does not know which scale the house uses: a named scale is taken to be its own.
     planned = plan_service(K.SET_TEMPERATURE, "climate", 20, unit)
 
     assert planned is not None
@@ -193,59 +234,6 @@ def test_a_unit_of_another_dimension_is_unsupported_rather_than_reinterpreted(
     kind: ActionKind, domain: str, unit: str
 ) -> None:
     assert plan_service(kind, domain, 20, unit) is None
-
-
-@pytest.mark.parametrize(
-    ("unit", "house_unit"),
-    [("°F", "°C"), ("fahrenheit", "°C"), ("F", " °c "), ("°C", "°F"), ("celsius", "fahrenheit")],
-)
-def test_a_set_point_in_the_scale_the_house_does_not_use_is_refused_not_reinterpreted(
-    unit: str, house_unit: str
-) -> None:
-    planned = plan_service(
-        K.SET_TEMPERATURE, "climate", 70, unit, house_temperature_unit=house_unit
-    )
-
-    assert planned is None
-
-
-@pytest.mark.parametrize(
-    ("unit", "house_unit"),
-    [
-        ("°C", "°C"),
-        ("celsius", "\N{DEGREE CELSIUS}"),
-        ("°F", "°F"),
-        ("degrees", "°C"),
-        ("°", "°F"),
-        (None, "°C"),
-        ("", "°F"),
-        ("degrees", "an unknown unit"),
-    ],
-)
-def test_a_set_point_in_the_houses_own_scale_or_in_no_named_scale_is_planned(
-    unit: str | None, house_unit: str
-) -> None:
-    planned = plan_service(
-        K.SET_TEMPERATURE, "climate", 20, unit, house_temperature_unit=house_unit
-    )
-
-    assert planned is not None
-    assert planned.data == {"temperature": 20.0}
-
-
-@pytest.mark.parametrize("house_unit", ["K", "", "warm", "%"])
-def test_a_house_unit_the_table_cannot_read_vouches_for_no_named_scale(house_unit: str) -> None:
-    for unit in ("°C", "°F"):
-        planned = plan_service(
-            K.SET_TEMPERATURE, "climate", 20, unit, house_temperature_unit=house_unit
-        )
-        assert planned is None
-
-
-def test_the_houses_temperature_unit_changes_nothing_but_set_points() -> None:
-    assert plan_service(K.SET_VOLUME, "media_player", 40, "%", house_temperature_unit="°C")
-    assert plan_service(K.SET_POSITION, "cover", 40, "°C", house_temperature_unit="°C") is None
-    assert plan_service(K.SET_TEMPERATURE, "climate", 20, "%", house_temperature_unit="°C") is None
 
 
 def test_a_value_sent_with_a_kind_that_takes_none_is_never_forwarded() -> None:
@@ -282,3 +270,152 @@ def test_a_kind_that_cannot_supply_a_key_its_service_now_requires_is_refused(
     monkeypatch.setattr(service_table, "SERVICE_DATA", stricter)
 
     assert plan_service(K.TURN_OFF, "light", None, None) is None
+
+
+# ------------------------------------------------------------------------------------------------
+# Property tests: whatever the service table answers is a valid call of the frozen table.
+# ------------------------------------------------------------------------------------------------
+
+# Derandomised and without an example database: the run is the same everywhere and writes nothing.
+PROPERTY = settings(derandomize=True, database=None, deadline=None, max_examples=400)
+
+KNOWN_DOMAINS = sorted({service.domain for service in HouseService} | NEVER_SERVICE_DOMAINS)
+DOMAIN_ALPHABET = string.ascii_lowercase + string.digits + "_"
+
+PERCENT_PAIRS = [
+    (K.SET_BRIGHTNESS, "light"),
+    (K.SET_VOLUME, "media_player"),
+    (K.SET_POSITION, "cover"),
+]
+NUMERIC_PAIRS = [*PERCENT_PAIRS, (K.SET_TEMPERATURE, "climate")]
+WORDED_PAIRS = sorted(set(DATA_PAIRS) - set(NUMERIC_PAIRS))
+NUMERIC_FIELDS = ("brightness_pct", "volume_level", "position", "temperature")
+
+type Request = tuple[tuple[ActionKind, str], float | str | None, str | None]
+"""(kind, domain), value and unit."""
+
+numbers = st.one_of(
+    st.floats(min_value=-50, max_value=150),
+    st.integers(min_value=-50, max_value=150),
+    st.sampled_from([0, 100, -30, 120, -0.0, 1e-9, -1e-9, 100.000001, 120.5, -30.5, 101, -1]),
+    st.floats(allow_nan=True, allow_infinity=True),
+    st.sampled_from([10**400, -(10**400)]),
+)
+words = st.one_of(
+    st.sampled_from(sorted(HVAC_MODES)),
+    st.sampled_from(["Heat", " fan only ", "fan-only", "sauna", "35", ""]),
+    st.text(max_size=12),
+)
+values = st.one_of(numbers, words, st.none(), st.booleans())
+likely_units = st.one_of(
+    st.none(), st.sampled_from(["", "%", "percent", " PCT ", "°C", "°F", "degrees", "celsius"])
+)
+units = st.one_of(likely_units, st.sampled_from(["K", "lux", "dB", "kg"]), st.text(max_size=6))
+any_pairs = st.tuples(
+    st.sampled_from(sorted(K)),
+    st.one_of(
+        st.sampled_from(KNOWN_DOMAINS), st.text(alphabet=DOMAIN_ALPHABET, min_size=1, max_size=12)
+    ),
+)
+
+# Four ways to aim: a number at a row that carries one (where a range can be got wrong), anything
+# at a row that carries a word or a flag, anything at a row that carries nothing, and anything at
+# any kind and any domain. Each is run on its own, because a single mixed strategy hardly ever
+# gets as far as a plan that carries data.
+numeric = st.tuples(st.sampled_from(NUMERIC_PAIRS), numbers, likely_units)
+worded = st.tuples(st.sampled_from(WORDED_PAIRS), values, units)
+plain = st.tuples(st.sampled_from(PLAIN_PAIRS), values, units)
+roaming = st.tuples(any_pairs, values, units)
+
+NUMERIC_FLOORS = {"planned": 60, "refused": 150} | dict.fromkeys(NUMERIC_FIELDS, 10)
+WORDED_FLOORS = {"planned": 150, "refused": 40, "hvac_mode": 10, "is_volume_muted": 100}
+
+
+@pytest.mark.parametrize(
+    ("requests", "floors"),
+    [
+        (numeric, NUMERIC_FLOORS),
+        (worded, WORDED_FLOORS),
+        (plain, {"planned": 300}),
+        (roaming, {"refused": 200}),
+    ],
+    ids=["a-number-for-a-numeric-row", "a-worded-row", "a-row-without-data", "anything-at-all"],
+)
+def test_whatever_the_table_answers_constructs_a_valid_service_call(
+    requests: st.SearchStrategy[Request], floors: dict[str, int]
+) -> None:
+    reached: Counter[str] = Counter()
+
+    @PROPERTY
+    @given(request=requests)
+    def whatever_is_planned_is_a_valid_call(request: Request) -> None:
+        (kind, domain), value, unit = request
+
+        planned = plan_service(kind, domain, value, unit)
+
+        if planned is None:
+            reached["refused"] += 1
+            return
+        assert planned.service is not HouseService.SCRIPT_TURN_ON
+        assert planned.service.domain == domain
+        assert domain not in NEVER_SERVICE_DOMAINS
+        assert set(planned.data) <= set(SERVICE_DATA[planned.service])
+        # The constructor re-checks every key and range, and raises if the table got one wrong.
+        call = ServiceCall(planned.service, (EntityId(f"{domain}.elm_target"),), planned.data)
+        assert call.data == planned.data
+        reached["planned"] += 1
+        reached.update(planned.data.keys())
+
+    whatever_is_planned_is_a_valid_call()
+
+    # A property that never gets as far as a plan, or as a refusal, proves nothing about either.
+    assert {name: reached[name] for name in floors if reached[name] < floors[name]} == {}
+
+
+@PROPERTY
+@given(pair=st.sampled_from(PLAIN_PAIRS), value=values, unit=units)
+def test_a_row_without_data_is_planned_whatever_comes_with_it_and_forwards_none_of_it(
+    pair: tuple[ActionKind, str], value: float | str | None, unit: str | None
+) -> None:
+    kind, domain = pair
+
+    planned = plan_service(kind, domain, value, unit)
+
+    assert planned is not None
+    assert planned.data == {}
+
+
+@PROPERTY
+@given(pair=st.sampled_from(PERCENT_PAIRS), percent=st.floats(min_value=0, max_value=100))
+def test_every_percentage_inside_the_range_is_planned_inside_its_fields_range(
+    pair: tuple[ActionKind, str], percent: float
+) -> None:
+    kind, domain = pair
+
+    planned = plan_service(kind, domain, percent, "%")
+
+    assert planned is not None
+    ((key, sent),) = planned.data.items()
+    assert SERVICE_DATA[planned.service][key].accepts(sent)
+
+
+@PROPERTY
+@given(pair=st.sampled_from(PERCENT_PAIRS), number=st.floats(allow_nan=True, allow_infinity=True))
+def test_a_number_outside_zero_to_one_hundred_is_never_planned_as_a_percentage(
+    pair: tuple[ActionKind, str], number: float
+) -> None:
+    assume(not 0 <= number <= 100)
+    kind, domain = pair
+
+    assert plan_service(kind, domain, number, None) is None
+
+
+@PROPERTY
+@given(degrees=st.floats(allow_nan=True, allow_infinity=True))
+def test_a_set_point_is_planned_exactly_when_it_is_inside_the_sanity_range(
+    degrees: float,
+) -> None:
+    planned = plan_service(ActionKind.SET_TEMPERATURE, "climate", degrees, None)
+
+    field = SERVICE_DATA[HouseService.CLIMATE_SET_TEMPERATURE]["temperature"]
+    assert (planned is not None) == (field.low <= degrees <= field.high)

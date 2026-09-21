@@ -10,28 +10,23 @@ import pytest
 from prometheus_client import CollectorRegistry
 from prometheus_client.parser import text_string_to_metric_families
 
-from haso_house.domain.clients import ClientKind
-from haso_house.domain.entry_points import EntryPoint, Mount
-from haso_house.domain.envelope import EnvelopeStatus
-from haso_house.domain.execution import CallStatus
-from haso_house.domain.services import HouseService
-from haso_house.ports.telemetry_labels import StatusClass
-from haso_house.ports.telemetry_metrics import (
-    METRICS,
-    LabelType,
-    LabelValue,
-    MetricKind,
-    MetricName,
+from haso_house.domain import (
+    CallStatus,
+    ClientKind,
+    EntryPoint,
+    EnvelopeStatus,
+    HouseService,
+    Mount,
 )
-from haso_house.telemetry.metrics import (
-    CHALLENGE_WAIT_BUCKETS,
-    DURATION_BUCKETS,
-    MetricUsageError,
-    PrometheusMetrics,
-)
+from haso_house.ports import METRICS, LabelType, LabelValue, MetricKind, MetricName, StatusClass
+from haso_house.telemetry import PrometheusMetrics
+from haso_house.telemetry.metrics import MetricUsageError
 from tests.telemetry.wiring import scrape, value_of
 
 _HISTOGRAM_SUFFIXES = ("_bucket", "_count", "_sum")
+# docs/TELEMETRY.md section 5, in seconds
+_DURATIONS = (0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10)
+_DOCUMENTED_BUCKETS = {MetricName.CHALLENGE_WAIT: (1, 2, 5, 10, 20, 30, 45, 60)}
 
 
 def _some_value(kind: LabelType) -> LabelValue:
@@ -94,30 +89,18 @@ def test_an_untouched_registry_already_describes_every_metric() -> None:
 
 
 @pytest.mark.parametrize(
-    ("metric", "buckets"),
-    [
-        (
-            metric,
-            CHALLENGE_WAIT_BUCKETS if metric is MetricName.CHALLENGE_WAIT else DURATION_BUCKETS,
-        )
-        for metric, spec in METRICS.items()
-        if spec.kind is MetricKind.HISTOGRAM
-    ],
+    "metric", [metric for metric, spec in METRICS.items() if spec.kind is MetricKind.HISTOGRAM]
 )
-def test_histograms_use_the_documented_buckets(
-    metric: MetricName, buckets: tuple[float, ...]
-) -> None:
+def test_histograms_use_the_documented_buckets(metric: MetricName) -> None:
     metrics = PrometheusMetrics()
 
     _touch(metrics, metric)
 
     edges = [s.labels["le"] for s in scrape(metrics) if s.name == metric.value + "_bucket"]
-    assert [float(edge) for edge in edges] == [*buckets, float("inf")]
-
-
-def test_the_documented_bucket_edges() -> None:
-    assert DURATION_BUCKETS == (0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10)
-    assert CHALLENGE_WAIT_BUCKETS == (1, 2, 5, 10, 20, 30, 45, 60)
+    assert [float(edge) for edge in edges] == [
+        *_DOCUMENTED_BUCKETS.get(metric, _DURATIONS),
+        math.inf,
+    ]
 
 
 def test_counters_add_up_histograms_count_and_gauges_keep_the_last_value() -> None:
@@ -210,17 +193,6 @@ def test_a_label_value_of_another_type_than_the_catalogue_declares_never_becomes
     assert metrics.render() == untouched, "no series was created"
     for value in labels.values():
         assert str(value) not in str(refused.value), "the refusal never quotes the value"
-
-
-def test_any_string_can_not_grow_the_scrape_without_bound() -> None:
-    metrics = PrometheusMetrics()
-    entity_ids: list[Any] = [f"light.kitchen_ceiling_{number}" for number in range(50)]
-
-    for entity_id in entity_ids:
-        with pytest.raises(MetricUsageError):
-            metrics.observe(MetricName.TOOL_CALL_DURATION, 0.1, {"tool": entity_id})
-
-    assert "kitchen_ceiling" not in metrics.render().decode()
 
 
 @pytest.mark.parametrize("amount", [-1.0, math.nan, math.inf])

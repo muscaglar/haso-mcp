@@ -9,25 +9,24 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Any, cast
 
+from haso_house.domain.actions import Tier
+from haso_house.domain.calls import EntryPoint, Mount
+from haso_house.domain.challenges import EvidenceKind
 from haso_house.domain.clients import ClientKind
 from haso_house.domain.decisions import DecisionOutcome
-from haso_house.domain.entry_points import EntryPoint
-from haso_house.domain.envelope import EnvelopeStatus
+from haso_house.domain.envelope import EnvelopeStatus, ReasonCode
 from haso_house.domain.errors import InvalidValueError
-from haso_house.domain.evidence import EvidenceKind
 from haso_house.domain.ids import (
     ChallengeId,
     ClientId,
     DecisionId,
     EntityId,
+    JsonValue,
     OutboxItemId,
     PolicyHash,
     RequestId,
     SessionId,
 )
-from haso_house.domain.json_types import JsonValue
-from haso_house.domain.reasons import ReasonCode
-from haso_house.domain.tiers import Tier
 
 
 class AuditKind(StrEnum):
@@ -118,6 +117,7 @@ class AuditRecord:
         client_kind: Its kind.
         session_id: The client's conversation session, from its turn claims.
         tool: The tool that was called.
+        mount: The mount a request was refused on (AUTH).
         status: The final envelope status (TOOL_CALL).
         reason: The envelope or refusal reason.
         decision_id: The policy evaluation.
@@ -149,6 +149,7 @@ class AuditRecord:
     client_kind: ClientKind | None = None
     session_id: SessionId | None = None
     tool: EntryPoint | None = None
+    mount: Mount | None = None
     status: EnvelopeStatus | None = None
     reason: ReasonCode | None = None
     decision_id: DecisionId | None = None
@@ -243,6 +244,7 @@ _ENUMS: Mapping[str, type[StrEnum]] = {
     "event": AuditEvent,
     "client_kind": ClientKind,
     "tool": EntryPoint,
+    "mount": Mount,
     "status": EnvelopeStatus,
     "reason": ReasonCode,
     "outcome": DecisionOutcome,

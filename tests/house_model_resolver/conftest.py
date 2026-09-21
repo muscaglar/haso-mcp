@@ -7,12 +7,8 @@ from collections.abc import AsyncIterator
 import pytest
 
 from haso_house.house_model import HouseModel
-from haso_house.testing.elm_cottage import elm_cottage
-from haso_house.testing.fake_clock import FakeClock
-from haso_house.testing.fake_ha_link import FakeHaLink
-from haso_house.testing.fake_house import FakeHouse
-from haso_house.testing.recording_telemetry import RecordingTelemetry
-from tests.house_model_resolver.mirror_runner import MirrorRunner
+from haso_house.testing import FakeClock, FakeHaLink, FakeHouse, RecordingTelemetry, elm_cottage
+from tests.house_model_resolver.rig import MirrorRunner
 
 
 @pytest.fixture

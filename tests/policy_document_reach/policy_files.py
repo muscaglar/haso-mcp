@@ -12,8 +12,8 @@ from typing import Any
 
 import pytest
 
-from haso_house.domain.errors import HasoError
-from haso_house.policy.document import PolicyDocumentError, parse_policy
+from haso_house.domain import HasoError
+from haso_house.policy import PolicyDocumentError, parse_policy
 
 SECRET = "s3cr3t-do-not-echo"
 SECRET_KEY = "s3cr3t_do_not_echo"

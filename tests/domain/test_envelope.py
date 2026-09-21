@@ -2,17 +2,19 @@ from __future__ import annotations
 
 import pytest
 
-from haso_house.domain.envelope import (
+from haso_house.domain import (
     CONTRACT_MIN,
     CONTRACT_VERSION,
+    DEFAULT_SAY,
     ENVELOPE_META_KEY,
     REASON_STATUS,
+    EnvelopeFormatError,
     EnvelopeStatus,
+    InvalidValueError,
+    ReasonCode,
     ToolEnvelope,
+    say_for,
 )
-from haso_house.domain.errors import EnvelopeFormatError, InvalidValueError
-from haso_house.domain.phrases import DEFAULT_SAY, say_for
-from haso_house.domain.reasons import ReasonCode
 
 
 def test_the_contract_version_is_one_and_the_meta_key_is_the_documented_one() -> None:

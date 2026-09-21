@@ -7,25 +7,30 @@ from pathlib import Path
 
 import pytest
 
-from haso_house.domain.client_keys import ClientsDocument, KeyStatus
+from haso_house.domain import ClientsDocument, KeyStatus
 from haso_house.keys import FAILURE_REPEAT_S, SOURCE_TIMEOUT_S, KeyRegistry, YamlKeySource
-from haso_house.ports.stores import KeySourceError
-from haso_house.ports.telemetry_events import LogEvent, LogLevel
-from haso_house.testing.elm_cottage import KITCHEN_NODE_KEY, elm_clients, kitchen_node
-from haso_house.testing.fake_clock import FakeClock
-from haso_house.testing.memory_stores import InMemoryKeySource
-from haso_house.testing.recording_telemetry import RecordingTelemetry
-from tests.keys.clients_file import (
+from haso_house.ports import KeySourceError, LogEvent, LogLevel
+from haso_house.testing import (
+    KITCHEN_NODE_KEY,
+    FakeClock,
+    InMemoryKeySource,
+    RecordingTelemetry,
+    elm_clients,
+    kitchen_node,
+)
+from tests.keys.rig import (
     FIRST_HASH,
     FIRST_KEY,
     SECOND_HASH,
     SECOND_KEY,
+    ScriptedSource,
     clients,
+    outcome_of,
+    stuck_path,
     voice,
+    without_the_kitchen,
     write,
 )
-from tests.keys.scripted_source import ScriptedSource, outcome_of, without_the_kitchen
-from tests.keys.stuck_path import stuck_path
 
 
 async def test_when_the_source_fails_the_previous_document_stays_in_force(

@@ -7,33 +7,37 @@ import inspect
 
 import pytest
 
-from haso_house.domain.actions import ActionKind
-from haso_house.domain.clients import Client, ClientKind
-from haso_house.domain.decisions import (
+from haso_house.domain import (
+    ENTRY_POINTS,
+    SERVICE_DATA,
+    ActionKind,
+    AreaId,
+    Client,
+    ClientId,
+    ClientKind,
     EntityAction,
+    EntryPoint,
+    HouseService,
+    HouseSnapshot,
+    Mount,
     PolicyExplanation,
     ProposedAction,
     RoutineRun,
+    Scope,
+    TurnClaims,
     VerdictRule,
 )
-from haso_house.domain.entry_points import ENTRY_POINTS, EntryPoint, Mount
-from haso_house.domain.ids import AreaId, ClientId
-from haso_house.domain.scopes import Scope
-from haso_house.domain.services import SERVICE_DATA, HouseService
-from haso_house.domain.snapshot import HouseSnapshot
-from haso_house.domain.turn import TurnClaims
-from haso_house.policy import reach
-from haso_house.policy.reach import KeyAloneReach
-from haso_house.ports.actuation_path import PolicyExplainer
-from haso_house.testing.elm_cottage import (
+from haso_house.policy import KeyAloneReach, reach
+from haso_house.ports import PolicyExplainer
+from haso_house.testing import (
     Elm,
+    FakeClock,
+    SequentialIdSource,
     elm_clients,
     elm_policy,
     elm_snapshot,
     kitchen_node,
 )
-from haso_house.testing.fake_clock import FakeClock
-from haso_house.testing.fake_ids import SequentialIdSource
 from tests.policy_document_reach.reach_script import (
     REFUSED,
     Answers,

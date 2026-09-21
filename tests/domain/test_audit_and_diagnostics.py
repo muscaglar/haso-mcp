@@ -4,36 +4,38 @@ from datetime import UTC, datetime
 
 import pytest
 
-from haso_house.domain.actions import ActionKind, TargetSelector
-from haso_house.domain.audit import AuditEvent, AuditKind, AuditRecord, audit_text
-from haso_house.domain.clients import ClientKind
-from haso_house.domain.decisions import DecisionOutcome
-from haso_house.domain.diagnostics import (
+from haso_house.domain import (
     ATTRIBUTE_ALLOW_LIST,
     OCCUPANCY_DOMAINS,
     THIRD_PARTY_ATTRIBUTES,
+    ActionKind,
+    AuditEvent,
+    AuditKind,
+    AuditRecord,
+    ChallengeId,
+    ClientId,
+    ClientKind,
+    DecisionId,
+    DecisionOutcome,
+    EntityId,
+    EntryPoint,
+    EnvelopeStatus,
+    EvidenceKind,
     ExplainedAction,
     ExplainRequest,
     HistoryRequest,
+    InvalidValueError,
+    JsonValue,
     ListingKind,
     ListingRequest,
-    TailRequest,
-)
-from haso_house.domain.entry_points import EntryPoint
-from haso_house.domain.envelope import EnvelopeStatus
-from haso_house.domain.errors import InvalidValueError
-from haso_house.domain.evidence import EvidenceKind
-from haso_house.domain.ids import (
-    ChallengeId,
-    ClientId,
-    DecisionId,
-    EntityId,
     PolicyHash,
+    ReasonCode,
     RequestId,
+    TailRequest,
+    TargetSelector,
+    Tier,
+    audit_text,
 )
-from haso_house.domain.json_types import JsonValue
-from haso_house.domain.reasons import ReasonCode
-from haso_house.domain.tiers import Tier
 
 NOW = datetime(2026, 3, 2, 8, 0, tzinfo=UTC)
 FULL = AuditRecord(
@@ -159,11 +161,20 @@ def test_operator_history_takes_one_to_eight_entities_and_up_to_a_week() -> None
     assert HistoryRequest(ids[:8]).period_hours == 24
 
 
-@pytest.mark.parametrize("entity_id", ["person.resident", "device_tracker.resident_phone"])
+@pytest.mark.parametrize(
+    "entity_id", ["person.resident", "device_tracker.resident_phone", "zone.home"]
+)
 def test_a_week_of_who_was_home_is_not_served_even_to_an_operator(entity_id: str) -> None:
-    assert {"person", "device_tracker"} == OCCUPANCY_DOMAINS
+    assert {"person", "device_tracker", "zone"} == OCCUPANCY_DOMAINS
     with pytest.raises(InvalidValueError):
         HistoryRequest((EntityId("light.kitchen_ceiling"), EntityId(entity_id)))
+
+
+@pytest.mark.parametrize("utterance", ["", "   ", "\n\t", "x" * 501], ids=repr)
+def test_policy_explain_refuses_a_sentence_nobody_could_have_said(utterance: str) -> None:
+    with pytest.raises(InvalidValueError):
+        ExplainRequest(ClientId("kitchen-node"), utterance=utterance)
+    assert ExplainRequest(ClientId("kitchen-node"), utterance="x" * 500).utterance
 
 
 def test_policy_explain_takes_exactly_one_of_utterance_and_action() -> None:

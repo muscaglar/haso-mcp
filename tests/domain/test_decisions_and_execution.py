@@ -3,37 +3,46 @@ from __future__ import annotations
 from dataclasses import fields
 from datetime import UTC, datetime, timedelta
 
-from haso_house.domain.actions import ActionKind
-from haso_house.domain.approved import ActuationRef
-from haso_house.domain.challenges import ConfirmationKind
-from haso_house.domain.decisions import (
+from haso_house.domain import (
+    ActionKind,
+    ActuationRef,
     Approved,
+    CallStatus,
+    ClientId,
+    ConfirmationKind,
+    DecisionId,
     DecisionOutcome,
     EntityAction,
+    EntityId,
+    EntityOutcome,
     EntityVerdict,
+    EntryPoint,
+    ExecutionReport,
+    HouseService,
     NeedsConfirmation,
     PolicyExplanation,
+    PolicyHash,
     ProposedAction,
     ReachEntry,
+    ReasonCode,
     Refused,
+    RoutineId,
     RoutineRun,
+    ServiceCall,
+    Tier,
     ValueAdjustment,
     VerdictRule,
     outcome_of,
 )
-from haso_house.domain.entry_points import EntryPoint
-from haso_house.domain.execution import CallStatus, EntityOutcome, ExecutionReport
-from haso_house.domain.ids import ClientId, DecisionId, EntityId, PolicyHash, RoutineId
-from haso_house.domain.reasons import ReasonCode
-from haso_house.domain.services import HouseService, ServiceCall
-from haso_house.domain.tiers import Tier
-from haso_house.testing.builders import (
+from haso_house.testing import (
+    Elm,
     approval_authority,
     approved_action,
     clean_claims,
+    elm_policy,
+    kitchen_node,
     make_entity,
 )
-from haso_house.testing.elm_cottage import Elm, elm_policy, kitchen_node
 
 NOW = datetime(2026, 3, 2, 8, 0, tzinfo=UTC)
 DECISION = DecisionId("decision-1")

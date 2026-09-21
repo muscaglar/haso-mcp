@@ -95,16 +95,25 @@ def test_no_path_of_a_developers_machine_is_committed() -> None:
     assert not offenders, f"a local filesystem path was committed: {offenders}"
 
 
-def test_every_package_says_what_it_is_for_and_re_exports_nothing() -> None:
+def test_every_package_says_what_it_is_for_and_names_what_it_exports() -> None:
+    # docs/ENGINEERING.md section 1: a package's `__init__.py` is its small public surface. It
+    # may re-export the names other packages use, and then it lists them in `__all__`.
     offenders: list[str] = []
     for path in SRC.rglob("__init__.py"):
         tree = ast.parse(path.read_text(encoding="utf-8"))
         docstring = ast.get_docstring(tree) or ""
-        imports = [node for node in tree.body if isinstance(node, ast.Import | ast.ImportFrom)]
-        if len(docstring.split()) < 20 or imports:
+        imports = any(isinstance(node, ast.Import | ast.ImportFrom) for node in tree.body)
+        names_them = any(
+            isinstance(node, ast.Assign)
+            and any(
+                isinstance(target, ast.Name) and target.id == "__all__" for target in node.targets
+            )
+            for node in tree.body
+        )
+        if len(docstring.split()) < 20 or (imports and not names_them):
             offenders.append(str(path.relative_to(REPO)))
     assert not offenders, (
-        f"give these packages a paragraph of docstring and no imports: {offenders}"
+        f"give these packages a paragraph of docstring, and `__all__` if they import: {offenders}"
     )
 
 

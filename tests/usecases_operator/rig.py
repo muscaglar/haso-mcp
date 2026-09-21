@@ -15,27 +15,41 @@ import json
 from collections.abc import Iterable
 from dataclasses import dataclass
 
-from haso_house.domain.context import CallContext
-from haso_house.domain.entities import Area, Entity
-from haso_house.domain.entry_points import EntryPoint
-from haso_house.domain.envelope import EnvelopeStatus, ToolEnvelope
-from haso_house.domain.ids import EntityId, HaConnectionId
-from haso_house.domain.json_types import JsonObject, JsonValue
-from haso_house.domain.snapshot import HouseSnapshot
-from haso_house.testing.builders import call_context, make_entity, operator_client
-from haso_house.testing.elm_cottage import Elm, elm_clients, elm_cottage
-from haso_house.testing.fake_clock import FakeClock
-from haso_house.testing.fake_ha_link import FakeHaLink
-from haso_house.testing.fake_house import FakeHouse
-from haso_house.testing.fake_ids import SequentialIdSource
-from haso_house.testing.memory_stores import InMemoryAuditSink
-from haso_house.testing.recording_guard import RecordingCallGuard
-from haso_house.testing.recording_telemetry import RecordingTelemetry
-from haso_house.testing.scripted_policy import ScriptedPlanner, ScriptedPolicy
-from haso_house.testing.static_clients import StaticClientDirectory
-from haso_house.testing.static_house import SimpleLookup, StaticHouseView
-from haso_house.testing.unchecked_ha import UncheckedHa
-from haso_house.usecases.operator import ExplainService, OperatorService
+from haso_house.domain import (
+    Area,
+    CallContext,
+    Entity,
+    EntityId,
+    EntryPoint,
+    EnvelopeStatus,
+    HaConnectionId,
+    HouseSnapshot,
+    JsonObject,
+    JsonValue,
+    ToolEnvelope,
+)
+from haso_house.testing import (
+    Elm,
+    FakeClock,
+    FakeHaLink,
+    FakeHouse,
+    InMemoryAuditSink,
+    RecordingCallGuard,
+    RecordingTelemetry,
+    ScriptedPlanner,
+    ScriptedPolicy,
+    SequentialIdSource,
+    SimpleLookup,
+    StaticClientDirectory,
+    StaticHouseView,
+    UncheckedHa,
+    call_context,
+    elm_clients,
+    elm_cottage,
+    make_entity,
+    operator_client,
+)
+from haso_house.usecases import ExplainService, OperatorService
 
 CAMERA = EntityId("camera.driveway")
 PERSON = EntityId("person.resident")

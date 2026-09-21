@@ -8,14 +8,23 @@ from datetime import timedelta
 import pytest
 from mcp import types
 
-from haso_house.domain.challenges import Challenge, ChallengeBinding, ConfirmationKind
-from haso_house.domain.confirmation import ConfirmationRound, PendingConfirmation, SoftAnswer
-from haso_house.domain.entry_points import EntryPoint
-from haso_house.domain.envelope import ENVELOPE_META_KEY, ToolEnvelope
-from haso_house.domain.ids import ArgsDigest, ChallengeId, ClientId, PolicyHash
-from haso_house.domain.reasons import ReasonCode
-from haso_house.testing.elm_cottage import Elm
-from haso_house.testing.fake_clock import ELM_EPOCH
+from haso_house.domain import (
+    ENVELOPE_META_KEY,
+    ArgsDigest,
+    Challenge,
+    ChallengeBinding,
+    ChallengeId,
+    ClientId,
+    ConfirmationKind,
+    ConfirmationRound,
+    EntryPoint,
+    PendingConfirmation,
+    PolicyHash,
+    ReasonCode,
+    SoftAnswer,
+    ToolEnvelope,
+)
+from haso_house.testing import ELM_EPOCH, Elm
 from haso_mcp.confirmation import (
     CONFIRM_KEY,
     InvalidConfirmationState,
@@ -222,7 +231,7 @@ def test_a_retry_without_an_answer_under_the_forms_key_carries_none(
 )
 def test_a_state_this_server_did_not_write_is_rejected(state: str) -> None:
     # The refusal rises out of the handler; the state boundary reports it with cause `parse`
-    # and answers the client (test_state_boundary.py).
+    # and answers the client (test_confirmation_state.py).
     with pytest.raises(InvalidConfirmationState) as rejection:
         read_round(MODERN, state, YES)
 

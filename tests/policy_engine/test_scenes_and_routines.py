@@ -10,24 +10,29 @@ from dataclasses import replace
 
 import pytest
 
-from haso_house.domain.actions import ActionKind
-from haso_house.domain.challenges import ConfirmationKind
-from haso_house.domain.decisions import Approved, VerdictRule
-from haso_house.domain.entry_points import EntryPoint
-from haso_house.domain.ids import RoutineId
-from haso_house.domain.never import NeverRule
-from haso_house.domain.policy_rules import AuditedTargets, PolicyDocument, Routine
-from haso_house.domain.reasons import ReasonCode
-from haso_house.domain.services import HouseService
-from haso_house.domain.tiers import Tier
-from haso_house.testing.builders import make_entity
-from haso_house.testing.elm_cottage import (
+from haso_house.domain import (
+    ActionKind,
+    Approved,
+    AuditedTargets,
+    ConfirmationKind,
+    EntryPoint,
+    HouseService,
+    NeverRule,
+    PolicyDocument,
+    ReasonCode,
+    Routine,
+    RoutineId,
+    Tier,
+    VerdictRule,
+)
+from haso_house.testing import (
     GOODNIGHT_SCRIPT,
     HALLWAY_CEILING,
     Elm,
     elm_policy,
     kitchen_node,
     lounge_node,
+    make_entity,
 )
 from tests.policy_engine.bench import (
     Bench,
@@ -82,8 +87,11 @@ def test_lights_and_an_audited_scene_become_one_call_per_service() -> None:
     }
 
 
-@pytest.mark.parametrize("kind", list(ActionKind))
-@pytest.mark.parametrize("tool", [EntryPoint.ACT, EntryPoint.HANDLE_UTTERANCE])
+@pytest.mark.parametrize(
+    ("kind", "tool"),
+    # Every kind through `act`; the fast path builds the same `EntityAction`, so once is enough.
+    [*((kind, EntryPoint.ACT) for kind in ActionKind), (K.TURN_ON, EntryPoint.HANDLE_UTTERANCE)],
+)
 def test_act_can_never_produce_a_script_call(kind: ActionKind, tool: EntryPoint) -> None:
     # Even a declared, audited script in the caller's own room: `act` has no row for a script.
     bench = Bench.build(without=[Elm.goodnight], extra=[KITCHEN_SCRIPT])

@@ -8,13 +8,13 @@ from types import MappingProxyType
 import pytest
 from mcp import types
 
-from haso_house.domain.envelope import (
+from haso_house.domain import (
     ENVELOPE_META_KEY,
     REASON_STATUS,
     EnvelopeStatus,
+    ReasonCode,
     ToolEnvelope,
 )
-from haso_house.domain.reasons import ReasonCode
 from haso_mcp.envelope import envelope_meta, to_call_result
 
 PARTIAL = ToolEnvelope.because(

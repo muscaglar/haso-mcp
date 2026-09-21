@@ -2,33 +2,33 @@ from __future__ import annotations
 
 import pytest
 
-from haso_house.domain.actions import ActionKind
-from haso_house.domain.clients import (
-    KIND_SCOPES,
-    REFUSED_WITNESS_PLATFORMS,
-    Client,
-    ClientKind,
-)
-from haso_house.domain.entities import EntityRef
-from haso_house.domain.errors import InvalidValueError
-from haso_house.domain.ids import ClientId, RoutineId
-from haso_house.domain.policy_rules import (
+from haso_house.domain import (
     CLAMPED_KEY_ALONE_SERVICES,
     KEY_ALONE_SERVICES,
+    KIND_SCOPES,
+    REFUSED_WITNESS_PLATFORMS,
     WITNESS_LABEL,
+    ActionKind,
     AuditedTargets,
+    Client,
+    ClientId,
+    ClientKind,
+    EntityRef,
+    HouseService,
+    InvalidValueError,
     NumericClamp,
     PolicyDocument,
+    RoutineId,
+    Scope,
 )
-from haso_house.domain.scopes import Scope
-from haso_house.domain.services import HouseService
-from haso_house.testing.builders import make_entity, voice_client
-from haso_house.testing.elm_cottage import (
+from haso_house.testing import (
     GOODNIGHT_SCRIPT,
     KITCHEN_BUTTON,
     KITCHEN_COOKING_SCENE,
     elm_policy,
     kitchen_node,
+    make_entity,
+    voice_client,
 )
 
 

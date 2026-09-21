@@ -16,8 +16,9 @@ from datetime import timedelta
 from types import MappingProxyType
 from typing import Any
 
-from haso_house.domain.errors import InvalidValueError
-from haso_house.domain.ha_requests import (
+from haso_house.domain import (
+    SERVICE_DATA,
+    TARGET_KEYS,
     CallService,
     FetchHistory,
     FetchLogbook,
@@ -27,14 +28,20 @@ from haso_house.domain.ha_requests import (
     FetchStatistics,
     FetchSystemLog,
     HaRequest,
+    HouseService,
+    InvalidValueError,
+    JsonObject,
+    JsonValue,
     RecogniseSentence,
+    RecorderWindow,
+    entity_domain,
+    parse_entity_id,
 )
-from haso_house.domain.ids import entity_domain, parse_entity_id
-from haso_house.domain.json_types import JsonObject, JsonValue
-from haso_house.domain.readings import RecorderWindow
-from haso_house.domain.services import SERVICE_DATA, TARGET_KEYS, HouseService
-from haso_house.ha.commands.errors import HaEncodeError
 from haso_house.ha.commands.registries import enabled_entity_ids
+from haso_house.ports import HouseError
+
+CODEC_REFUSED_REQUEST = "codec_refused_request"
+"""The short code a caller of the link sees when this codec, not Home Assistant, refused."""
 
 ENTRIES_PER_FRAME = 200
 """Most entities one extended-entries frame asks about: a big house is read in several frames."""
@@ -49,6 +56,15 @@ _REGISTRY_FRAMES: tuple[JsonObject, ...] = (
 )
 
 type _Encoder = Callable[[Any], tuple[JsonObject, ...]]
+
+
+class HaEncodeError(HouseError):
+    """The codec refused to write a frame for a request.
+
+    For an actuating request this is a security refusal: the frame would not have been the call
+    policy approved (a service outside the frozen table, a target that is not an explicit entity
+    id, service data that Home Assistant would read as a wider target). Nothing was sent.
+    """
 
 
 def encode(request: HaRequest[Any]) -> tuple[JsonObject, ...]:

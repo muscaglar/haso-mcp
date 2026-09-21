@@ -12,29 +12,27 @@ from datetime import timedelta
 
 import pytest
 
-from haso_house.domain.actions import TargetSelector
-from haso_house.domain.entry_points import EntryPoint
-from haso_house.domain.envelope import EnvelopeStatus, ToolEnvelope
-from haso_house.domain.ha_requests import FetchHistory, FetchStatistics
-from haso_house.domain.ids import EntityId
-from haso_house.domain.readings import (
+from haso_house.domain import (
+    EntityId,
+    EntryPoint,
+    EnvelopeStatus,
+    FetchHistory,
+    FetchStatistics,
     NumericSummary,
     QueryKind,
     ReadQuery,
+    ReasonCode,
     RecorderWindow,
     StateSample,
+    TargetSelector,
+    ToolEnvelope,
 )
-from haso_house.domain.reasons import ReasonCode
-from haso_house.ports.ha_link import HaRequestFailedError
-from haso_house.ports.telemetry_events import LogEvent
-from haso_house.ports.telemetry_labels import ReadSource
-from haso_house.testing.builders import make_entity
-from haso_house.testing.elm_cottage import Elm
-from haso_house.testing.fake_clock import ELM_EPOCH
-from haso_house.usecases.reads import RECORDER_WAIT_S
-from tests.usecases_reads_node.recorders import CannedRecorder, HungRecorder
+from haso_house.ports import HaRequestFailedError, LogEvent, ReadSource
+from haso_house.testing import ELM_EPOCH, Elm, make_entity
 from tests.usecases_reads_node.rig import (
     READ_TIMEOUT_S,
+    CannedRecorder,
+    HungRecorder,
     ReadRig,
     as_kitchen,
     build_read_rig,
@@ -206,7 +204,7 @@ async def test_a_recorder_that_never_answers_is_given_up_on_and_cancelled(kind: 
     rig = build_read_rig(recorder)
 
     call = asyncio.create_task(_ask(rig, _about(kind, PORCH)))
-    await rig.clock.advance(RECORDER_WAIT_S - 0.1)
+    await rig.clock.advance(5.9)  # literal seconds: the documented bound is six
     assert not call.done()
     await finish(rig.clock, call, 0.1)
 

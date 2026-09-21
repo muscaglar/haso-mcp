@@ -6,8 +6,8 @@ from typing import Any
 
 import pytest
 
-from haso_house.ha.testing.fake_ha import ScriptedTransport
-from haso_house.ha.transport import PeerClosedError, TransportError, WsConnection
+from haso_house.ha import PeerClosedError, TransportError, WsConnection
+from haso_house.ha.testing import ScriptedTransport
 
 AUTH = {"type": "auth", "access_token": "elm-token"}
 

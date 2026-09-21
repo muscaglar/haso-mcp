@@ -15,22 +15,30 @@ when its record reached the trail. The presented key never reaches this module: 
 
 from __future__ import annotations
 
-import asyncio
-from collections.abc import Awaitable, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from types import MappingProxyType
 
-from haso_house.domain.audit import AuditEvent, AuditKind, AuditRecord
-from haso_house.domain.client_keys import KeyCheck, KeyStatus
-from haso_house.domain.clients import Client
-from haso_house.domain.entry_points import Mount
-from haso_house.domain.ids import ClientId
-from haso_house.ports.clock import Clock
-from haso_house.ports.stores import AuditSink, AuditWriteError
-from haso_house.ports.telemetry import Telemetry
-from haso_house.ports.telemetry_events import LogEvent
-from haso_house.ports.telemetry_labels import AuthFailure
-from haso_house.ports.telemetry_metrics import MetricName
+from haso_house.domain import (
+    AuditEvent,
+    AuditKind,
+    AuditRecord,
+    Client,
+    ClientId,
+    KeyCheck,
+    KeyStatus,
+    Mount,
+)
+from haso_house.ports import (
+    AuditSink,
+    AuditWriteError,
+    AuthFailure,
+    Clock,
+    LogEvent,
+    MetricName,
+    Telemetry,
+    wait_at_most,
+)
 
 UNAUTHORIZED = 401
 FORBIDDEN = 403
@@ -198,6 +206,7 @@ class AuthJournal:
             at=self._clock.now(),
             kind=AuditKind.AUTH,
             event=event,
+            mount=mount,
             client_id=None if client is None else client.client_id,
             client_kind=None if client is None else client.kind,
         )
@@ -219,7 +228,7 @@ class AuthJournal:
         if not outgoing:
             return
         try:
-            await _at_most(self._clock, self._write_all(outgoing), AUDIT_WRITE_LIMIT_S)
+            await wait_at_most(self._clock, self._write_all(outgoing), AUDIT_WRITE_LIMIT_S)
         except TimeoutError:
             # A sink that hangs reports nothing itself, so this is the only trace of the delay.
             self._write_failed(TimeoutError.__name__)
@@ -260,25 +269,3 @@ class AuthJournal:
         """Report, by class name, a lost AUTH write that the sink itself cannot have reported."""
         self._telemetry.event(LogEvent.AUDIT_WRITE_FAILED, kind=AuditKind.AUTH, error_type=error)
         self._telemetry.count(MetricName.AUDIT_WRITE_FAILURES)
-
-
-async def _at_most(clock: Clock, work: Awaitable[None], seconds: float) -> None:
-    """Await `work` for no longer than `seconds` on `clock`; nothing is left running afterwards.
-
-    The same semantics as `haso_house.clock.wait_at_most`, which the layer contract keeps out of
-    this package's reach.
-
-    Raises:
-        TimeoutError: `seconds` passed first. `work` was cancelled.
-    """
-    job = asyncio.ensure_future(work)
-    timer = asyncio.ensure_future(clock.sleep(seconds))
-    try:
-        await asyncio.wait({job, timer}, return_when=asyncio.FIRST_COMPLETED)
-        if not job.done():
-            raise TimeoutError(f"no result within {seconds} s")
-        job.result()
-    finally:
-        for task in (job, timer):
-            task.cancel()
-        await asyncio.gather(job, timer, return_exceptions=True)

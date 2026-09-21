@@ -1,11 +1,10 @@
 """The Prometheus side of telemetry: one instrument per catalogue metric, and the scrape text.
 
-Every metric of `haso_house.ports.telemetry_metrics.METRICS` is registered up front, with exactly
-the label names the catalogue declares, so `/metrics` shows the whole catalogue from the first
-scrape and nothing but the catalogue. Every label VALUE is checked against the type the catalogue
-declares, by the catalogue's own `check_metric`, before `label_text` renders it: a closed enum, a
-boolean or a client id can become a series, and an entity id or an error message cannot. That
-check is what bounds the number of series, so it runs in production and not only in tests.
+Every metric of `haso_house.ports.METRICS` is registered up front with exactly its declared label
+names, so `/metrics` shows the whole catalogue from the first scrape and nothing else. Every
+label VALUE is checked against its declared type by the catalogue's own `check_metric`: a closed
+enum, a boolean or a client id can become a series, an entity id or an error message cannot.
+That check bounds the number of series, so it runs in production and not only in tests.
 """
 
 from __future__ import annotations
@@ -17,28 +16,24 @@ from prometheus_client import CollectorRegistry, Counter, Gauge, Histogram, gene
 from prometheus_client.metrics import MetricWrapperBase
 from prometheus_client.metrics_core import Metric
 
-from haso_house.domain.errors import HasoError
-from haso_house.ports.telemetry_fields import TelemetryContractError
-from haso_house.ports.telemetry_metrics import (
+from haso_house.domain import HasoError
+from haso_house.ports import (
     METRICS,
     LabelValue,
     MetricKind,
     MetricName,
     MetricSpec,
+    TelemetryContractError,
     check_metric,
     label_text,
 )
 
-DURATION_BUCKETS = (0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0)
-"""Seconds. Request, tool and every other duration (docs/TELEMETRY.md section 5)."""
-
-CHALLENGE_WAIT_BUCKETS = (1.0, 2.0, 5.0, 10.0, 20.0, 30.0, 45.0, 60.0)
-"""Seconds. A person walking to a button is slower than any request."""
-
-_BUCKETS: Mapping[MetricName, tuple[float, ...]] = {
-    MetricName.CHALLENGE_WAIT: CHALLENGE_WAIT_BUCKETS,
+# Histogram buckets in seconds, as docs/TELEMETRY.md section 5 lists them.
+_DURATION_BUCKETS = (0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0)
+_OTHER_BUCKETS: Mapping[MetricName, tuple[float, ...]] = {
+    # A person walking to a button is slower than any request.
+    MetricName.CHALLENGE_WAIT: (1.0, 2.0, 5.0, 10.0, 20.0, 30.0, 45.0, 60.0),
 }
-_CREATED_SUFFIX = "_created"
 
 
 class MetricUsageError(HasoError):
@@ -54,8 +49,7 @@ class PrometheusMetrics:
     def __init__(self, registry: CollectorRegistry | None = None) -> None:
         """Register every catalogue metric in `registry` (a private registry when None).
 
-        The process-wide default registry is never used: it is module state, and it carries
-        collectors whose metric names are not in the catalogue.
+        Never the process-wide default one: it carries collectors the catalogue does not list.
         """
         self._registry = registry if registry is not None else CollectorRegistry()
         self._counters: dict[MetricName, Counter] = {}
@@ -67,8 +61,8 @@ class PrometheusMetrics:
     def count(self, metric: MetricName, amount: float, labels: Mapping[str, LabelValue]) -> None:
         """Add `amount` to the counter `metric`.
 
-        One NaN or infinite amount would be the counter's value for the life of the process, so
-        it is refused like a negative one.
+        A NaN or infinite amount is refused like a negative one: it would be the counter's value
+        for the life of the process.
         """
         if not 0 <= amount < math.inf:
             raise MetricUsageError(f"{metric}: a counter takes a finite amount, never below zero")
@@ -81,11 +75,7 @@ class PrometheusMetrics:
         _child(self._histograms, metric, MetricKind.HISTOGRAM, labels).observe(value)
 
     def gauge(self, metric: MetricName, value: float, labels: Mapping[str, LabelValue]) -> None:
-        """Set the gauge `metric` to `value`.
-
-        Infinity is a value a gauge may hold (the days left of a key that never expires); NaN
-        is not a measurement and is refused.
-        """
+        """Set the gauge `metric`. Infinity is a value (a key that never expires); NaN is not."""
         if math.isnan(value):
             raise MetricUsageError(f"{metric}: a gauge cannot be set to NaN")
         _child(self._gauges, metric, MetricKind.GAUGE, labels).set(value)
@@ -104,7 +94,7 @@ class PrometheusMetrics:
                 metric.value,
                 text,
                 names,
-                buckets=_BUCKETS.get(metric, DURATION_BUCKETS),
+                buckets=_OTHER_BUCKETS.get(metric, _DURATION_BUCKETS),
                 registry=self._registry,
             )
         else:
@@ -114,9 +104,8 @@ class PrometheusMetrics:
 class _CatalogueOnly:
     """A view of a registry without the client library's `*_created` series.
 
-    Those are names the catalogue does not list, one more series per label set. Dropping them
-    here, rather than with the library's process-wide switch, keeps this module free of global
-    state.
+    The catalogue does not list them. They are dropped here, not with the library's process-wide
+    switch, to keep this module free of global state.
     """
 
     def __init__(self, registry: CollectorRegistry) -> None:
@@ -126,7 +115,7 @@ class _CatalogueOnly:
         """Yield every metric family, without its creation-time samples."""
         for family in self._registry.collect():
             family.samples = [
-                sample for sample in family.samples if not sample.name.endswith(_CREATED_SUFFIX)
+                sample for sample in family.samples if not sample.name.endswith("_created")
             ]
             yield family
 
@@ -139,8 +128,8 @@ def _child[Instrument: MetricWrapperBase](
 ) -> Instrument:
     """Return the series of `metric` for `labels`, which must fit the catalogue entry.
 
-    Exactly the declared names, each value None or of the declared type. The refusal never
-    quotes a value: whatever was wrongly offered as a label must not reach a log line either.
+    The refusal never quotes a value: what was wrongly offered as a label must not reach a log
+    line either.
     """
     instrument = registered.get(metric)
     if instrument is None:

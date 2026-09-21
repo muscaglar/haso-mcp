@@ -6,17 +6,24 @@ import asyncio
 
 import pytest
 
-from haso_house.domain.clients import ClientKind
-from haso_house.domain.entry_points import EntryPoint, RateBucket
-from haso_house.domain.envelope import EnvelopeStatus
-from haso_house.domain.execution import CallStatus
-from haso_house.domain.services import HouseService
-from haso_house.domain.tiers import Tier
-from haso_house.ports.telemetry import Telemetry
-from haso_house.ports.telemetry_events import LogEvent, LogLevel, SpanName, TelemetryContractError
-from haso_house.ports.telemetry_metrics import MetricName
-from haso_house.testing.fake_clock import FakeClock
-from haso_house.testing.recording_telemetry import RecordingTelemetry
+from haso_house.domain import (
+    CallStatus,
+    ClientKind,
+    EntryPoint,
+    EnvelopeStatus,
+    HouseService,
+    RateBucket,
+    Tier,
+)
+from haso_house.ports import (
+    LogEvent,
+    LogLevel,
+    MetricName,
+    SpanName,
+    Telemetry,
+    TelemetryContractError,
+)
+from haso_house.testing import FakeClock, RecordingTelemetry
 
 
 def test_the_recording_telemetry_is_a_telemetry() -> None:

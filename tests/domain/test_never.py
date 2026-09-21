@@ -6,19 +6,18 @@ from dataclasses import replace
 
 import pytest
 
-from haso_house.domain.entities import Entity
-from haso_house.domain.errors import InvalidValueError
-from haso_house.domain.ids import EntityId, LabelId
-from haso_house.domain.never import (
+from haso_house.domain import (
     BUILT_IN_NEVER,
     CRITICAL_LABEL,
     NEVER_SERVICE_DOMAINS,
+    Entity,
+    EntityId,
+    InvalidValueError,
+    LabelId,
     NeverRule,
     NeverRules,
 )
-from haso_house.testing.builders import make_entity
-from haso_house.testing.elm_cottage import DOOR_RELEASE, elm_cottage, elm_policy
-from haso_house.testing.fake_clock import FakeClock
+from haso_house.testing import DOOR_RELEASE, FakeClock, elm_cottage, elm_policy, make_entity
 
 RULES = NeverRules.with_additions(elm_policy().never)
 

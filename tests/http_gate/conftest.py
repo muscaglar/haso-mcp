@@ -7,14 +7,15 @@ from typing import Protocol
 import pytest
 from starlette.types import ASGIApp
 
-from haso_house.testing.fake_clock import FakeClock
-from haso_house.testing.memory_stores import InMemoryAuditSink
-from haso_house.testing.recording_telemetry import RecordingTelemetry
-from haso_house.testing.static_clients import StaticClientDirectory
+from haso_house.testing import (
+    FakeClock,
+    InMemoryAuditSink,
+    RecordingTelemetry,
+    StaticClientDirectory,
+)
 from haso_mcp.auth_journal import AuthJournal
 from haso_mcp.gate import GateSettings, PreAuthGate
-from tests.http_gate.harness import SETTINGS, gate_clients
-from tests.http_gate.inner_app import KeyedApp
+from tests.http_gate.harness import SETTINGS, KeyedApp, gate_clients
 
 
 class GateFactory(Protocol):

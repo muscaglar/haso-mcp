@@ -19,41 +19,42 @@ from collections.abc import Awaitable, Iterable, Sequence
 from dataclasses import replace
 from datetime import timedelta
 
-from haso_house.clock import wait_at_most
-from haso_house.domain.clients import Client
-from haso_house.domain.context import CallContext
-from haso_house.domain.entities import Entity, EntityState
-from haso_house.domain.entry_points import EntryPoint
-from haso_house.domain.envelope import ToolEnvelope
-from haso_house.domain.ids import AreaId
-from haso_house.domain.json_types import JsonValue
-from haso_house.domain.readings import (
+from haso_house.domain import (
     DEFAULT_RECORDER_ROWS,
     MAX_QUERY_ENTITIES,
+    AreaId,
+    CallContext,
+    Client,
+    ContextDocument,
+    Entity,
+    EntityState,
+    EntryPoint,
+    FindRequest,
+    HouseSnapshot,
+    JsonValue,
     NumericSummary,
     QueryKind,
     ReadQuery,
+    ReasonCode,
     RecorderWindow,
     StateSample,
+    ToolEnvelope,
 )
-from haso_house.domain.reasons import ReasonCode
-from haso_house.domain.resolution import FindRequest
-from haso_house.domain.resources import ContextDocument
-from haso_house.domain.snapshot import HouseSnapshot
-from haso_house.ports.actuation_path import (
+from haso_house.ports import (
+    CallGuard,
+    Clock,
+    HouseError,
     HouseNotSyncedError,
     HouseView,
+    LogEvent,
     PolicyDecider,
+    ReadSource,
+    RecorderReader,
+    ResourceRefusedError,
     TargetLookup,
+    Telemetry,
+    wait_at_most,
 )
-from haso_house.ports.admission import CallGuard
-from haso_house.ports.application import ResourceRefusedError
-from haso_house.ports.clock import Clock
-from haso_house.ports.ha_link import HouseError
-from haso_house.ports.ha_roles import RecorderReader
-from haso_house.ports.telemetry import Telemetry
-from haso_house.ports.telemetry_events import LogEvent
-from haso_house.ports.telemetry_labels import ReadSource
 
 RECORDER_WAIT_S = 6.0
 """Longest a voice read waits for the recorder: its own read, and one that was queued ahead."""
@@ -68,7 +69,7 @@ _NO_AREA = "No area"
 class ReadService:
     """Implements `ReadUseCase`: searches, questions and context documents, readable ones only."""
 
-    def __init__(  # noqa: PLR0917  (seven collaborators, passed in as the composition root has them)
+    def __init__(
         self,
         guard: CallGuard,
         house: HouseView,

@@ -4,40 +4,40 @@ from __future__ import annotations
 
 import pytest
 
-from haso_house.domain.actions import ActionKind, TargetSelector
-from haso_house.domain.challenges import ConfirmationKind
-from haso_house.domain.clients import Client
-from haso_house.domain.decisions import (
+from haso_house.domain import (
+    ActionKind,
+    CallService,
+    Client,
+    ClientId,
+    ConfirmationKind,
     DecisionOutcome,
     EntityAction,
+    EntityId,
     EntityVerdict,
+    EntryPoint,
+    EnvelopeStatus,
+    ExplainedAction,
+    ExplainRequest,
+    FastPathMiss,
+    FastPathPlan,
+    HouseService,
+    HouseSnapshot,
     PolicyExplanation,
     ProposedAction,
+    ReasonCode,
+    RecogniseSentence,
+    Recognition,
+    RecognitionSource,
+    TargetSelector,
+    Tier,
+    ToolEnvelope,
+    TurnClaims,
     ValueAdjustment,
     VerdictRule,
 )
-from haso_house.domain.diagnostics import ExplainedAction, ExplainRequest
-from haso_house.domain.entry_points import EntryPoint
-from haso_house.domain.envelope import EnvelopeStatus, ToolEnvelope
-from haso_house.domain.ha_requests import CallService, RecogniseSentence
-from haso_house.domain.ids import ClientId, EntityId
-from haso_house.domain.reasons import ReasonCode
-from haso_house.domain.recognition import (
-    FastPathMiss,
-    FastPathPlan,
-    Recognition,
-    RecognitionSource,
-)
-from haso_house.domain.services import HouseService
-from haso_house.domain.snapshot import HouseSnapshot
-from haso_house.domain.tiers import Tier
-from haso_house.domain.turn import TurnClaims
-from haso_house.ports.actuation_path import PolicyExplainer
-from haso_house.ports.telemetry_events import LogEvent, SpanName
-from haso_house.testing.elm_cottage import Elm, elm_policy, kitchen_node
-from haso_house.testing.static_house import SimpleLookup
-from haso_house.testing.unchecked_ha import UncheckedHa
-from haso_house.usecases.operator import ExplainService
+from haso_house.ports import LogEvent, PolicyExplainer, SpanName
+from haso_house.testing import Elm, SimpleLookup, UncheckedHa, elm_policy, kitchen_node
+from haso_house.usecases import ExplainService
 from tests.usecases_operator.rig import Bench, bench, detail_of
 
 EXPLAIN = EntryPoint.POLICY_EXPLAIN

@@ -1,4 +1,4 @@
-"""No credential, key or hash is reachable from a result, an error or a log; and the layering.
+"""No credential, key or hash is reachable from a result, an error or a log.
 
 The adapter is the part of this server that talks to strangers. Whatever it can reach, a bug in it
 could hand out, so it is given nothing worth handing out: driving ports, a call guard and a
@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import json
 import logging
-import sys
 from pathlib import Path
 from typing import Any, get_type_hints
 
@@ -20,34 +19,22 @@ from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
-from haso_house.domain.client_keys import key_hash
-from haso_house.domain.entry_points import Mount
-from haso_house.domain.envelope import ToolEnvelope
-from haso_house.domain.reasons import ReasonCode
-from haso_house.ports.admission import CallGuard
-from haso_house.ports.application import (
+from haso_house.domain import Mount, ReasonCode, ToolEnvelope, key_hash
+from haso_house.ports import (
+    CallGuard,
+    ClientDirectory,
     ControlUseCase,
     FastPathUseCase,
     NodeUseCase,
     ReadUseCase,
     ResourceRefusedError,
 )
-from haso_house.ports.client_state import ClientDirectory
-from haso_house.testing.elm_cottage import KITCHEN_NODE_KEY, LAPTOP_KEY
+from haso_house.testing import KITCHEN_NODE_KEY, LAPTOP_KEY
 from haso_mcp.voice_server import VoiceServices
-from tests.mcp_servers.harness import LIGHT_ON, OUTBOX_URI, Mounts, post, turn_meta
-from tests.meta.source_scan import SRC, imported_modules
+from tests.mcp_servers.harness import KEY_OF, LIGHT_ON, OUTBOX_URI, Mounts, post, turn_meta
+from tests.meta.source_scan import imported_modules
 
 HEADER_MARKER = "zzHEADERzz"
-SERVERS = ("voice_server", "operator_server")
-_LOWER_LAYERS = {
-    "haso_mcp",
-    "haso_mcp.arguments",
-    "haso_mcp.auth",
-    "haso_mcp.confirmation",
-    "haso_mcp.envelope",
-    "haso_mcp.schemas",
-}
 
 
 async def _every_kind_of_answer(mounts: Mounts, http: httpx2.AsyncClient) -> list[httpx2.Response]:
@@ -115,8 +102,20 @@ INVENTED = "zzOpenTheFrontDoorzz"
 OUTBOX_TOKEN = OUTBOX_URI.rpartition("/")[2]
 
 QUOTABLE: dict[str, tuple[str, dict[str, Any], int | str, str, str]] = {
-    "a-tool-name": ("tools/call", {"name": INVENTED * 150, "arguments": {}}, 1, INVENTED, "tools/call unknown"),
-    "a-name-where-none-belongs": ("tools/list", {"name": INVENTED}, 1, INVENTED, "tools/list unknown"),
+    "a-tool-name": (
+        "tools/call",
+        {"name": INVENTED * 150, "arguments": {}},
+        1,
+        INVENTED,
+        "tools/call unknown",
+    ),
+    "a-name-where-none-belongs": (
+        "tools/list",
+        {"name": INVENTED},
+        1,
+        INVENTED,
+        "tools/list unknown",
+    ),
     "a-prompt-name": ("prompts/get", {"name": INVENTED}, 1, INVENTED, "prompts/get unknown"),
     "a-method": (f"zz/{INVENTED}", {"name": "act"}, 1, INVENTED, "unknown act"),
     "a-request-id": ("tools/list", {}, INVENTED * 150, INVENTED, "tools/list"),
@@ -188,23 +187,6 @@ def test_the_voice_mount_is_given_ports_and_nothing_that_holds_a_credential() ->
 
 def _imports(path: Path) -> set[str]:
     return set(imported_modules(path.read_text(encoding="utf-8")))
-
-
-@pytest.mark.parametrize("module", SERVERS)
-def test_a_server_module_sees_the_domain_the_ports_the_plumbing_and_the_sdk(module: str) -> None:
-    def allowed(name: str) -> bool:
-        root = name.partition(".")[0]
-        return (
-            name.startswith(("haso_house.domain", "haso_house.ports"))
-            or name in _LOWER_LAYERS
-            or root == "mcp"
-            or root in sys.stdlib_module_names
-        )
-
-    imports = _imports(SRC / "haso_mcp" / f"{module}.py")
-
-    assert not sorted(name for name in imports if not allowed(name))
-    assert not any(name.startswith("haso_mcp." + other) for name in imports for other in SERVERS)
 
 
 def test_these_tests_import_no_core_module_of_the_house() -> None:

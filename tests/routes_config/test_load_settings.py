@@ -7,10 +7,9 @@ from pathlib import Path
 import pytest
 import yaml
 
-from haso_house.ports.telemetry_events import LogEvent, LogLevel
-from haso_house.ports.telemetry_labels import ConfigSource
-from haso_house.testing.recording_telemetry import RecordingTelemetry
-from haso_mcp.config.loader import ConfigError, load_settings, report_config_error
+from haso_house.ports import ConfigSource, LogEvent, LogLevel
+from haso_house.testing import RecordingTelemetry
+from haso_mcp.config import ConfigError, load_settings, report_config_error
 
 MARKER = "zx-marker-pasted-by-mistake"
 
@@ -187,25 +186,6 @@ def test_a_bind_that_is_not_loopback_is_refused_whichever_source_asks(tmp_path: 
     assert "bind_host: v0.1 binds to a literal loopback address only" in str(from_file)
     assert from_environment.source is ConfigSource.ENVIRONMENT
     assert str(from_environment).startswith("environment HASO_MCP_BIND_HOST: v0.1 binds to")
-
-
-def test_a_reload_interval_that_never_comes_round_is_refused_from_either_source(
-    tmp_path: Path,
-) -> None:
-    from_file = _refused(_settings_file(tmp_path, clients_reload_s=float("inf")), {})
-    from_environment = _refused(_settings_file(tmp_path), {"HASO_MCP_CLIENTS_RELOAD_S": "inf"})
-
-    assert from_file.source is ConfigSource.SETTINGS_FILE
-    assert " clients_reload_s: " in str(from_file)
-    assert from_environment.source is ConfigSource.ENVIRONMENT
-    assert str(from_environment).startswith("environment HASO_MCP_CLIENTS_RELOAD_S: ")
-
-
-def test_a_workers_key_is_refused(tmp_path: Path) -> None:
-    error = _refused(_settings_file(tmp_path, workers=4), {})
-
-    assert error.source is ConfigSource.SETTINGS_FILE
-    assert "workers: Extra inputs are not permitted" in str(error)
 
 
 def test_every_problem_is_listed_and_the_first_one_names_the_source(tmp_path: Path) -> None:

@@ -16,63 +16,69 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field, replace
 
-from haso_house.clock import wait_at_most
-from haso_house.domain.approved import ActuationRef
-from haso_house.domain.audit import AuditEvent, AuditKind, AuditRecord
-from haso_house.domain.challenges import (
+from haso_house.domain import (
+    EMPTY_OBJECT,
     LONG_POLL_S,
-    ChallengeBinding,
-    ConfirmationKind,
-    ConfirmedChallenge,
-)
-from haso_house.domain.confirmation import (
-    ConfirmationRound,
-    PendingConfirmation,
-    SoftAnswer,
-    ToolOutcome,
-)
-from haso_house.domain.context import CallContext
-from haso_house.domain.decisions import (
+    WITNESS_MAX_ENTITIES,
+    ActuationRef,
     Approved,
+    AuditEvent,
+    AuditKind,
+    AuditRecord,
+    CallContext,
+    ChallengeBinding,
+    ChallengeId,
+    ConfirmationKind,
+    ConfirmationProof,
+    ConfirmationRound,
+    ConfirmedChallenge,
     Decision,
+    DecisionId,
     DecisionOutcome,
     EntityAction,
+    EntryPoint,
+    EnvelopeStatus,
+    Evidence,
+    ExecutionReport,
+    HouseSnapshot,
+    JsonObject,
+    JsonValue,
     NeedsConfirmation,
+    PendingConfirmation,
     ProposedAction,
     ProposedWork,
+    ReasonCode,
     Refused,
+    SoftAnswer,
+    ToolEnvelope,
+    ToolOutcome,
     outcome_of,
 )
-from haso_house.domain.entry_points import EntryPoint
-from haso_house.domain.envelope import EnvelopeStatus, ToolEnvelope
-from haso_house.domain.evidence import ConfirmationProof, Evidence
-from haso_house.domain.execution import ExecutionReport
-from haso_house.domain.ids import ChallengeId, DecisionId
-from haso_house.domain.json_types import EMPTY_OBJECT, JsonObject, JsonValue
-from haso_house.domain.reasons import ReasonCode
-from haso_house.domain.snapshot import HouseSnapshot
-from haso_house.domain.tiers import WITNESS_MAX_ENTITIES
-from haso_house.ports import actuation_path
-from haso_house.ports import challenges as ledger
-from haso_house.ports.admission import CallGuard
-from haso_house.ports.client_state import ClientDirectory, RateLimiter, TaintLedger
-from haso_house.ports.clock import Clock
-from haso_house.ports.ha_link import HouseError
-from haso_house.ports.ids import IdSource
-from haso_house.ports.stores import AuditSink, AuditWriteError
-from haso_house.ports.telemetry import Telemetry
-from haso_house.ports.telemetry_events import LogEvent
-from haso_house.ports.telemetry_metrics import MetricName
+from haso_house.ports import (
+    ActionRunner,
+    AuditSink,
+    AuditWriteError,
+    CallGuard,
+    ChallengeError,
+    ChallengeLedger,
+    ClientDirectory,
+    Clock,
+    HouseError,
+    HouseNotSyncedError,
+    HouseView,
+    IdempotencyConflictError,
+    IdSource,
+    LogEvent,
+    MetricName,
+    PolicyDecider,
+    RateLimiter,
+    TaintLedger,
+    Telemetry,
+    wait_at_most,
+)
 
 AUDIT_WAIT_S = 2.0
 """Longest wait for one audit write; a trail that does not answer counts as one that failed."""
-
-_LEDGER_REFUSALS: dict[type[ledger.ChallengeError], ReasonCode] = {
-    ledger.ChallengeExpiredError: ReasonCode.CHALLENGE_EXPIRED,
-    ledger.ChallengeMismatchError: ReasonCode.CHALLENGE_MISMATCH,
-    ledger.ChallengeRoundsExceededError: ReasonCode.CHALLENGE_ROUNDS_EXCEEDED,
-}
-"""The refusal each ledger error is answered with. Anything else is `challenge_unknown`."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -108,10 +114,10 @@ class ActuationDeps:
     guard: CallGuard
     taint: TaintLedger
     clients: ClientDirectory
-    house: actuation_path.HouseView
-    policy: actuation_path.PolicyDecider
-    runner: actuation_path.ActionRunner
-    challenges: ledger.ChallengeLedger
+    house: HouseView
+    policy: PolicyDecider
+    runner: ActionRunner
+    challenges: ChallengeLedger
     limiter: RateLimiter
     audit: AuditSink
     clock: Clock
@@ -174,9 +180,9 @@ class _Call:
             with self.deps.telemetry.bound(challenge_id=challenge_id):
                 try:
                     return await self._retry(challenge_id)
-                except ledger.ChallengeError as error:
+                except ChallengeError as error:
                     return await self._refused(challenge_id, error)
-        except actuation_path.HouseNotSyncedError:
+        except HouseNotSyncedError:
             return ToolEnvelope.because(ReasonCode.HOUSE_NOT_SYNCED)
         except HouseError:
             return ToolEnvelope.because(ReasonCode.HOUSE_UNAVAILABLE)
@@ -236,7 +242,7 @@ class _Call:
             return ToolEnvelope.because(ReasonCode.POLICY_CHANGED)
         try:
             report = await self.deps.runner.execute(decision.action)
-        except actuation_path.IdempotencyConflictError:
+        except IdempotencyConflictError:
             return ToolEnvelope.because(ReasonCode.IDEMPOTENCY_CONFLICT)
         return _run_answer(report, proposed, decision)
 
@@ -289,12 +295,12 @@ class _Call:
         await self._record_challenge(challenge_id, event, reason)
         return ToolEnvelope.because(reason)
 
-    async def _refused(self, challenge_id: ChallengeId, why: ledger.ChallengeError) -> ToolEnvelope:
+    async def _refused(self, challenge_id: ChallengeId, why: ChallengeError) -> ToolEnvelope:
         """The ledger refused: the call was no retry after all, so it pays like any other call."""
         charged = self.deps.guard.charge(self.ctx)
         if charged is not None:
             return charged
-        reason = _LEDGER_REFUSALS.get(type(why), ReasonCode.CHALLENGE_UNKNOWN)
+        reason = why.reason
         await self._record_challenge(challenge_id, AuditEvent.REFUSED, reason)
         return ToolEnvelope.because(reason)
 

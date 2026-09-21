@@ -1,9 +1,4 @@
-"""A `HaLink` over the in-memory house, with the failures a real connection has.
-
-It answers the typed requests from a `FakeHouse`, forwards the house's events while "connected",
-and lets a test inject what a network does: an error reply, a request that never returns, a
-connection that drops mid-call and comes back under a new id.
-"""
+"""The connection to the in-memory house: a HaLink with real failures, and unchecked role ports."""
 
 from __future__ import annotations
 
@@ -11,9 +6,10 @@ import asyncio
 from collections.abc import Callable
 from typing import Any, cast
 
-from haso_house.clock import wait_at_most
-from haso_house.domain.ha_requests import (
+from haso_house.domain import (
     CallService,
+    EntityId,
+    EntityState,
     FetchHistory,
     FetchLogbook,
     FetchRegistries,
@@ -21,28 +17,38 @@ from haso_house.domain.ha_requests import (
     FetchStates,
     FetchStatistics,
     FetchSystemLog,
+    HaConnectionId,
     HaRequest,
-    RecogniseSentence,
-)
-from haso_house.domain.house_events import (
     HouseEvent,
     LinkDown,
     LinkDownReason,
     LinkUp,
+    LogbookEntry,
+    NumericSummary,
+    RecogniseSentence,
+    Recognition,
+    RecorderWindow,
     RegistryChanged,
+    ServiceCall,
     StateChanged,
+    StateSample,
+    SystemLogEntry,
 )
-from haso_house.domain.ids import HaConnectionId
-from haso_house.domain.services import ServiceCall
-from haso_house.ports.clock import Clock
-from haso_house.ports.ha_link import (
+from haso_house.ports import (
+    Clock,
+    HaLink,
     HaRequestFailedError,
     HaRequestTimeoutError,
     HouseEventListener,
     HouseUnavailableError,
     Unsubscribe,
+    wait_at_most,
 )
 from haso_house.testing.fake_house import FakeHouse
+
+# ------------------------------------------------------------------------------------------------
+# A `HaLink` over the in-memory house, with the failures a real connection has.
+# ------------------------------------------------------------------------------------------------
 
 type _RequestType = type[HaRequest[Any]]
 
@@ -180,3 +186,67 @@ class FakeHaLink:
     def _emit(self, event: HouseEvent) -> None:
         for listener in list(self._listeners):
             listener(event)
+
+
+# ------------------------------------------------------------------------------------------------
+# `UncheckedHa`: every role port, passed straight through to a link, with NO policy re-check.
+#
+# The real facades (`haso_house.ha.facades`) restrict and re-check. This double does
+# neither, on purpose: it lets the consumers of the role ports (the executor, the fast path, the
+# read and operator services, the witness watcher) be tested against the in-memory house without
+# the real facades existing. It must never be used to test that something is BLOCKED, and it
+# cannot reach production: import-linter forbids importing `haso_house.testing` from anywhere
+# else.
+# ------------------------------------------------------------------------------------------------
+
+
+class UncheckedHa:
+    """Every role port over one `HaLink`, unchecked. Test-only.
+
+    Implements `ServiceCaller`, `SentenceRecogniser`, `RecorderReader`, `DiagnosticsReader` and
+    `WitnessFeed`. Every request gets the same `timeout_s`.
+    """
+
+    def __init__(self, link: HaLink, *, timeout_s: float = 5.0) -> None:
+        self._link = link
+        self._timeout_s = timeout_s
+
+    async def call_service(self, call: ServiceCall) -> None:
+        """Send the call as it is. No NEVER re-check happens here."""
+        await self._link.ask(CallService(call), timeout_s=self._timeout_s)
+
+    async def recognise(
+        self, text: str, language: str, device_id: str | None = None
+    ) -> Recognition:
+        """Ask the link what the sentence would do."""
+        request = RecogniseSentence(text, language, device_id)
+        return await self._link.ask(request, timeout_s=self._timeout_s)
+
+    async def history(self, window: RecorderWindow) -> tuple[StateSample, ...]:
+        """Read state history through the link."""
+        return await self._link.ask(FetchHistory(window), timeout_s=self._timeout_s)
+
+    async def statistics(self, window: RecorderWindow) -> tuple[NumericSummary, ...]:
+        """Read numeric statistics through the link."""
+        return await self._link.ask(FetchStatistics(window), timeout_s=self._timeout_s)
+
+    async def logbook(self, window: RecorderWindow) -> tuple[LogbookEntry, ...]:
+        """Read logbook lines through the link."""
+        return await self._link.ask(FetchLogbook(window), timeout_s=self._timeout_s)
+
+    async def system_log(self) -> tuple[SystemLogEntry, ...]:
+        """Read the system log through the link."""
+        return await self._link.ask(FetchSystemLog(), timeout_s=self._timeout_s)
+
+    def watch(self, listener: Callable[[StateChanged], None]) -> Unsubscribe:
+        """Forward the link's state changes, and nothing else, to `listener`."""
+
+        def only_state_changes(event: HouseEvent) -> None:
+            if isinstance(event, StateChanged):
+                listener(event)
+
+        return self._link.listen(only_state_changes)
+
+    async def current_state(self, entity_id: EntityId) -> EntityState | None:
+        """Ask the link for one entity's state right now."""
+        return await self._link.ask(FetchState(entity_id), timeout_s=self._timeout_s)

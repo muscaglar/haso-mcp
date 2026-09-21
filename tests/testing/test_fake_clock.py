@@ -5,8 +5,8 @@ from datetime import datetime, timedelta
 
 import pytest
 
-from haso_house.ports.clock import Clock
-from haso_house.testing.fake_clock import ELM_EPOCH, FakeClock
+from haso_house.ports import Clock
+from haso_house.testing import ELM_EPOCH, FakeClock
 
 
 def test_a_fake_clock_is_a_clock_that_starts_at_the_elm_epoch() -> None:

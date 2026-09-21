@@ -1,33 +1,36 @@
-"""The reach generator: which of the explainer's answers become a line, and what the line says."""
+"""What the reach generator makes of the explainer's answers, and how the list is rendered."""
 
 from __future__ import annotations
 
 import pytest
 
-from haso_house.domain.actions import ActionKind
-from haso_house.domain.challenges import ConfirmationKind
-from haso_house.domain.decisions import (
-    DecisionOutcome,
-    EntityVerdict,
-    PolicyExplanation,
-    ReachEntry,
-    VerdictRule,
-)
-from haso_house.domain.entities import EntityRef
-from haso_house.domain.ids import ClientId, EntityId, RoutineId
-from haso_house.domain.policy_rules import (
+from haso_house.domain import (
     CLAMPED_KEY_ALONE_SERVICES,
+    ActionKind,
+    ClientId,
+    ConfirmationKind,
+    DecisionOutcome,
+    EntityId,
+    EntityRef,
+    EntityVerdict,
+    HouseService,
     NumericClamp,
     PolicyDocument,
+    PolicyExplanation,
+    ReachEntry,
+    ReasonCode,
     Routine,
+    RoutineId,
+    Tier,
+    VerdictRule,
 )
-from haso_house.domain.reasons import ReasonCode
-from haso_house.domain.services import HouseService
-from haso_house.domain.tiers import Tier
-from haso_house.policy.reach import ReachError
-from haso_house.testing.elm_cottage import Elm, elm_policy, elm_snapshot, kitchen_node, lounge_node
-from haso_house.testing.fake_clock import FakeClock
+from haso_house.policy import ReachError, render_reach
+from haso_house.testing import Elm, FakeClock, elm_policy, elm_snapshot, kitchen_node, lounge_node
 from tests.policy_document_reach.reach_script import Answers, generate_with, within_reach
+
+# ------------------------------------------------------------------------------------------------
+# The reach generator: which of the explainer's answers become a line, and what the line says.
+# ------------------------------------------------------------------------------------------------
 
 SNAPSHOT = elm_snapshot(FakeClock())
 DOCUMENT = elm_policy()
@@ -347,4 +350,82 @@ def test_the_list_is_sorted_and_says_each_thing_once() -> None:
         (KITCHEN_ID, Elm.kitchen_ceiling, HouseService.LIGHT_TURN_OFF),
         (KITCHEN_ID, Elm.kitchen_ceiling, HouseService.LIGHT_TURN_ON),
         (LOUNGE_ID, Elm.lounge_lamp, HouseService.LIGHT_TURN_ON),
+    ]
+
+
+# ------------------------------------------------------------------------------------------------
+# The rendering of a reach list: the text a person reviews and a golden file pins.
+# ------------------------------------------------------------------------------------------------
+
+ENTRIES = (
+    ReachEntry(
+        LOUNGE_ID,
+        EntityId("climate.lounge"),
+        HouseService.CLIMATE_SET_TEMPERATURE,
+        AREA,
+        bounds="16..21, 23 when stated",
+    ),
+    ReachEntry(
+        KITCHEN_ID,
+        EntityId("script.goodnight"),
+        HouseService.SCRIPT_TURN_ON,
+        VerdictRule.KEY_ALONE_ROUTINE,
+        routine=RoutineId("goodnight"),
+    ),
+    ReachEntry(KITCHEN_ID, EntityId("light.kitchen_ceiling"), HouseService.LIGHT_TURN_ON, AREA),
+    ReachEntry(KITCHEN_ID, EntityId("light.kitchen_ceiling"), HouseService.LIGHT_TURN_OFF, AREA),
+    ReachEntry(
+        KITCHEN_ID,
+        EntityId("light.hallway_ceiling"),
+        HouseService.LIGHT_TURN_ON,
+        VerdictRule.KEY_ALONE_SHARED,
+    ),
+    ReachEntry(
+        KITCHEN_ID,
+        EntityId("media_player.radio"),
+        HouseService.MEDIA_VOLUME_SET,
+        AREA,
+        bounds="0..40, 60 when stated",
+    ),
+    ReachEntry(KITCHEN_ID, EntityId("light.kitchen_ceiling"), HouseService.LIGHT_TURN_ON, AREA),
+)
+
+RENDERED = """\
+kitchen-node light.hallway_ceiling light.turn_on key_alone_shared
+kitchen-node light.kitchen_ceiling light.turn_off key_alone_area
+kitchen-node light.kitchen_ceiling light.turn_on key_alone_area
+kitchen-node media_player.radio media_player.volume_set key_alone_area [0..40, 60 when stated]
+kitchen-node script.goodnight script.turn_on key_alone_routine via goodnight
+lounge-node climate.lounge climate.set_temperature key_alone_area [16..21, 23 when stated]
+"""
+
+
+def test_a_hand_written_list_renders_sorted_one_line_per_entry_and_each_entry_once() -> None:
+    assert render_reach(ENTRIES) == RENDERED
+
+
+def test_the_rendering_does_not_depend_on_the_order_the_entries_arrive_in() -> None:
+    assert render_reach(ENTRIES[::-1]) == RENDERED
+    assert render_reach(ENTRIES[3:] + ENTRIES[:3]) == RENDERED
+
+
+def test_every_line_stands_on_its_own_so_one_key_can_be_picked_out() -> None:
+    lines = render_reach(ENTRIES).splitlines()
+
+    assert [line.split(" ")[0] for line in lines] == ["kitchen-node"] * 5 + ["lounge-node"]
+
+
+def test_a_key_with_no_reach_renders_as_nothing_at_all() -> None:
+    assert render_reach(()) == ""
+
+
+def test_entries_that_differ_only_in_bounds_or_routine_are_both_kept_in_a_fixed_order() -> None:
+    speaker = EntityId("media_player.radio")
+    loud = ReachEntry(KITCHEN_ID, speaker, HouseService.MEDIA_VOLUME_SET, AREA, bounds="0..60")
+    quiet = ReachEntry(KITCHEN_ID, speaker, HouseService.MEDIA_VOLUME_SET, AREA, bounds="0..40")
+
+    assert render_reach((loud, quiet)) == render_reach((quiet, loud))
+    assert render_reach((loud, quiet)).splitlines() == [
+        "kitchen-node media_player.radio media_player.volume_set key_alone_area [0..40]",
+        "kitchen-node media_player.radio media_player.volume_set key_alone_area [0..60]",
     ]

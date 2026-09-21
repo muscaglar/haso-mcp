@@ -1,18 +1,32 @@
-"""Every operator read is admitted, concluded exactly once, and reported as counts only."""
+"""Every operator read is admitted, concluded exactly once, and reported as counts only.
+
+At the end, fairness: a long reply is shaped a batch at a time, because the event loop belongs
+to every client. Masking two thousand logbook lines is work no time limit can interrupt, so the
+shaping gives way between batches, and that is also where it can be stopped.
+"""
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Awaitable, Callable
+from datetime import timedelta
 
 import pytest
 
-from haso_house.domain.diagnostics import HistoryRequest, ListingKind, ListingRequest, TailRequest
-from haso_house.domain.entry_points import EntryPoint
-from haso_house.domain.envelope import EnvelopeStatus, ToolEnvelope
-from haso_house.domain.reasons import ReasonCode
-from haso_house.ports.telemetry_events import LogEvent, LogLevel
-from haso_house.testing.elm_cottage import Elm
-from tests.usecases_operator.rig import CAMERA, HEX_TOKEN, PORCH, Bench, bench, wire_text
+from haso_house.domain import (
+    EntryPoint,
+    EnvelopeStatus,
+    HistoryRequest,
+    ListingKind,
+    ListingRequest,
+    ReasonCode,
+    TailRequest,
+    ToolEnvelope,
+)
+from haso_house.ports import LogEvent, LogLevel
+from haso_house.testing import ELM_EPOCH, Elm, make_state
+from haso_house.usecases.operator import SHAPING_BATCH
+from tests.usecases_operator.rig import CAMERA, HEX_TOKEN, PORCH, Bench, bench, rows_of, wire_text
 
 type Call = Callable[[Bench, EntryPoint], Awaitable[ToolEnvelope]]
 
@@ -134,3 +148,58 @@ async def test_a_read_that_could_not_be_served_is_not_reported_as_one() -> None:
         ReasonCode.HOUSE_NOT_SYNCED,
         ReasonCode.HOUSE_UNAVAILABLE,
     ]
+
+
+ROWS = 2000
+
+
+def _with_a_long_past() -> Bench:
+    rig = bench()
+    for second in range(ROWS):
+        at = ELM_EPOCH - timedelta(seconds=second + 1)
+        rig.house.recorder.remember(make_state(PORCH, "on" if second % 2 else "off", at))
+    return rig
+
+
+class OtherWork:
+    """Stands for everything else the server does: it counts the turns the event loop gives it."""
+
+    def __init__(self, rig: Bench) -> None:
+        self._clock = rig.clock
+        self.turns = 0
+
+    async def run(self, turns: int | None = None) -> None:
+        """Take `turns` turns of the event loop, or go on until cancelled."""
+        while turns is None or self.turns < turns:
+            self.turns += 1
+            await self._clock.sleep(0)
+
+
+@pytest.mark.parametrize("tool", ["history", "logbook"])
+async def test_other_work_gets_a_turn_after_every_batch_of_a_long_reply(tool: str) -> None:
+    rig = _with_a_long_past()
+    others = OtherWork(rig)
+    working = asyncio.ensure_future(others.run())
+
+    answer = await getattr(rig.operator, tool)(rig.ctx(EntryPoint(tool)), HistoryRequest((PORCH,)))
+    working.cancel()
+    await asyncio.gather(working, return_exceptions=True)
+
+    assert len(rows_of(answer)) == ROWS
+    assert others.turns >= ROWS // SHAPING_BATCH - 1
+
+
+async def test_a_caller_that_hangs_up_stops_a_long_reply_halfway() -> None:
+    rig = _with_a_long_past()
+    call = asyncio.ensure_future(
+        rig.operator.logbook(rig.ctx(EntryPoint.LOGBOOK), HistoryRequest((PORCH,)))
+    )
+
+    await OtherWork(rig).run(turns=10)
+    call.cancel()
+    await asyncio.gather(call, return_exceptions=True)
+
+    assert call.cancelled()
+    assert rig.guard.concluded == []
+    assert rig.telemetry.events == []
+    assert rig.clock.sleepers == 0

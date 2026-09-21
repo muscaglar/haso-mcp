@@ -10,37 +10,44 @@ no lock, alarm, update or `homeassistant.*` service can come out of it. It never
 (`routine_service`). And it builds service data from `SERVICE_DATA` and nothing else: the field
 name is read from that constant, the value is checked against that constant's range, and whatever
 does not fit is answered None. It refuses rather than repairs: bringing a number inside the
-owner's bounds is the job of the clamps (`haso_house.policy.transforms`), which run BEFORE this
+owner's bounds is the job of the clamps (`haso_house.policy.rules`), which run BEFORE this
 table because they work in the unit of the action's value (percent for a volume).
 """
 
 from __future__ import annotations
 
+import math
 import unicodedata
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
 
-from haso_house.domain.actions import ActionKind
-from haso_house.domain.json_types import JsonObject, JsonValue, frozen_object
-from haso_house.domain.services import HVAC_MODES, SERVICE_DATA, DataField, HouseService
+from haso_house.domain import (
+    HVAC_MODES,
+    SERVICE_DATA,
+    ActionKind,
+    DataField,
+    HouseService,
+    JsonObject,
+    JsonValue,
+    frozen_object,
+)
 
 _PERCENT = 100.0
 
 _PERCENT_UNITS = frozenset({"%", "percent", "per cent", "percentage", "pct"})
 """Spellings of the one unit a brightness, a volume and a cover position are given in."""
 
-_DEGREE_UNITS = frozenset({"°", "deg", "degree", "degrees"})
-_CELSIUS_UNITS = frozenset({"°c", "c", "celsius", "degrees c", "degrees celsius"})
-_FAHRENHEIT_UNITS = frozenset({"°f", "f", "fahrenheit", "degrees f", "degrees fahrenheit"})
-_SCALES = (_CELSIUS_UNITS, _FAHRENHEIT_UNITS)
-_TEMPERATURE_UNITS = _DEGREE_UNITS | _CELSIUS_UNITS | _FAHRENHEIT_UNITS
+_TEMPERATURE_UNITS = frozenset(
+    {"°", "deg", "degree", "degrees"}
+    | {"°c", "c", "celsius", "degrees c", "degrees celsius"}
+    | {"°f", "f", "fahrenheit", "degrees f", "degrees fahrenheit"}
+)
 """Spellings of a temperature unit: degrees of no named scale, of Celsius and of Fahrenheit.
 
 A set-point is always sent in the house's own unit (see `ActionKind`) and the table never
-converts. A unit is checked for being a temperature at all, so that "50 %" is never sent as fifty
-degrees. A unit that names a scale is also checked against the house's unit when the caller knows
-it, so that "70 °F" is never sent as seventy degrees Celsius.
+converts. A unit is only checked for being a temperature at all, so that "50 %" is never sent as
+fifty degrees; a named scale is taken to be the house's own.
 """
 
 
@@ -61,77 +68,58 @@ class PlannedService:
         object.__setattr__(self, "data", frozen_object(self.data))
 
 
-@dataclass(frozen=True, slots=True)
-class _Asked:
-    """What a request says about one datum, and the unit the house measures temperature in."""
-
-    value: float | str | None
-    unit: str | None
-    house_temperature_unit: str | None
+type _Reader = Callable[[float | str | None, str | None], JsonValue | None]
+"""Turns the value and unit that were asked into the one datum a service carries; None refuses."""
 
 
-type _Reader = Callable[[_Asked], JsonValue | None]
-"""Turns what was asked into the one datum a service carries; None refuses."""
+def finite_number(value: object) -> float | None:
+    """Return `value` as a float; None for a flag, text, NaN, an infinity or an oversized integer.
 
-
-def _number(value: float | str | None) -> float | None:
+    The clamps (`haso_house.policy.rules`) read numbers through this same function, so nothing
+    the table refuses can turn into a number on its way through a clamp.
+    """
     # A number given as text is refused, not parsed: the clamps only ever see real numbers, so a
     # string that turned into a number here would reach the house without having been clamped.
     if isinstance(value, bool) or not isinstance(value, int | float):
         return None
     try:
-        return float(value)
+        number = float(value)
     except OverflowError:  # an integer too large for a float is no percentage and no set-point
         return None
-
-
-def _spelling(unit: str) -> str:
-    return unicodedata.normalize("NFKC", unit).strip().lower()
+    return number if math.isfinite(number) else None
 
 
 def _unit_fits(unit: str | None, accepted: frozenset[str]) -> bool:
     if unit is None or not unit.strip():
         return True
-    return _spelling(unit) in accepted
+    return unicodedata.normalize("NFKC", unit).strip().lower() in accepted
 
 
-def _scale_fits(unit: str | None, house_unit: str | None) -> bool:
-    # "degrees", like no unit at all, means the house's own scale. A unit that names a scale has to
-    # name the house's. A house unit this table cannot read vouches for neither scale.
-    if unit is None or house_unit is None:
-        return True
-    named = next((scale for scale in _SCALES if _spelling(unit) in scale), None)
-    return named is None or _spelling(house_unit) in named
+def _percent(value: float | str | None, unit: str | None) -> float | None:
+    return finite_number(value) if _unit_fits(unit, _PERCENT_UNITS) else None
 
 
-def _percent(asked: _Asked) -> float | None:
-    return _number(asked.value) if _unit_fits(asked.unit, _PERCENT_UNITS) else None
-
-
-def _percent_as_fraction(asked: _Asked) -> float | None:
-    percent = _percent(asked)
+def _percent_as_fraction(value: float | str | None, unit: str | None) -> float | None:
+    percent = _percent(value, unit)
     return None if percent is None else percent / _PERCENT
 
 
-def _degrees(asked: _Asked) -> float | None:
-    fits = _unit_fits(asked.unit, _TEMPERATURE_UNITS) and _scale_fits(
-        asked.unit, asked.house_temperature_unit
-    )
-    return _number(asked.value) if fits else None
+def _degrees(value: float | str | None, unit: str | None) -> float | None:
+    return finite_number(value) if _unit_fits(unit, _TEMPERATURE_UNITS) else None
 
 
-def _hvac_word(asked: _Asked) -> str | None:
-    if not isinstance(asked.value, str):
+def _hvac_word(value: float | str | None, _unit: str | None) -> str | None:
+    if not isinstance(value, str):
         return None
-    word = asked.value.strip().lower().replace(" ", "_").replace("-", "_")
+    word = value.strip().lower().replace(" ", "_").replace("-", "_")
     return word if word in HVAC_MODES else None
 
 
-def _muted(_asked: _Asked) -> bool:
+def _muted(_value: float | str | None, _unit: str | None) -> bool:
     return True
 
 
-def _unmuted(_asked: _Asked) -> bool:
+def _unmuted(_value: float | str | None, _unit: str | None) -> bool:
     return False
 
 
@@ -172,12 +160,7 @@ _TABLE: Mapping[tuple[ActionKind, str], tuple[HouseService, _Reader | None]] = M
 
 
 def plan_service(
-    kind: ActionKind,
-    domain: str,
-    value: float | str | None,
-    unit: str | None,
-    *,
-    house_temperature_unit: str | None = None,
+    kind: ActionKind, domain: str, value: float | str | None, unit: str | None
 ) -> PlannedService | None:
     """Return the service and data that `kind` means for an entity of `domain`.
 
@@ -192,14 +175,11 @@ def plan_service(
             percentage for brightness, volume and position; the house's own unit for a
             temperature; a mode word for `set_hvac_mode`.
         unit: The unit `value` was given in, when one was. It is checked, never converted.
-        house_temperature_unit: The unit the house measures temperature in, as Home Assistant
-            spells it (`°C`, `°F`). With it, a set-point given in the OTHER scale is refused.
-            Without it the table cannot tell, and a named scale is taken to be the house's own.
 
     Returns:
         None when the pair is unsupported (answered `unsupported_action`): an unknown pair, a
-        script, a missing or mistyped value, a unit of another dimension or of a scale the house
-        does not use, or a value outside its field's range.
+        script, a missing or mistyped value, a unit of another dimension, or a value outside its
+        field's range.
     """
     service, reader = _TABLE.get((kind, domain), (None, None))
     if service is None or service is HouseService.SCRIPT_TURN_ON:
@@ -207,7 +187,7 @@ def plan_service(
     fields = SERVICE_DATA[service]
     data: dict[str, JsonValue] = {}
     if reader is not None:
-        datum = reader(_Asked(value, unit, house_temperature_unit))
+        datum = reader(value, unit)
         key = _only_key(fields)
         if datum is None or key is None:
             return None

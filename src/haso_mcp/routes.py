@@ -9,10 +9,9 @@ wraps every route and is the one place that logs and audits the 401s and 403s an
 
 from __future__ import annotations
 
-import asyncio
 import json
 import math
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from types import MappingProxyType
 from typing import cast
@@ -21,21 +20,33 @@ from starlette.requests import ClientDisconnect, Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
-from haso_house.domain.clients import Client
-from haso_house.domain.context import CallContext
-from haso_house.domain.entry_points import ENTRY_POINTS, EntryPoint, serves
-from haso_house.domain.envelope import REASON_STATUS, EnvelopeStatus, ToolEnvelope
-from haso_house.domain.ids import ClientId, RequestId
-from haso_house.domain.outbox import AnnouncementDraft, OutboxPriority
-from haso_house.domain.reasons import ReasonCode
-from haso_house.domain.turn import TurnClaims
-from haso_house.ports.admission import CallGuard
-from haso_house.ports.application import AnnounceUseCase
-from haso_house.ports.client_state import ClientDirectory
-from haso_house.ports.clock import Clock
-from haso_house.ports.ids import IdSource
-from haso_house.ports.telemetry import Telemetry
-from haso_house.ports.telemetry_events import LogEvent, SpanName
+from haso_house.domain import (
+    ENTRY_POINTS,
+    REASON_STATUS,
+    AnnouncementDraft,
+    CallContext,
+    Client,
+    ClientId,
+    EntryPoint,
+    EnvelopeStatus,
+    OutboxPriority,
+    ReasonCode,
+    RequestId,
+    ToolEnvelope,
+    TurnClaims,
+    serves,
+)
+from haso_house.ports import (
+    AnnounceUseCase,
+    CallGuard,
+    ClientDirectory,
+    Clock,
+    IdSource,
+    LogEvent,
+    SpanName,
+    Telemetry,
+    wait_at_most,
+)
 
 PROMETHEUS_CONTENT_TYPE = "text/plain; version=0.0.4; charset=utf-8"
 """The text exposition format every Prometheus scraper reads."""
@@ -183,7 +194,7 @@ class AnnounceHook:
             return ToolEnvelope.because(refusal)
         started = self.clock.monotonic()
         try:
-            body = await _within(self.clock, request.body(), BODY_READ_TIMEOUT_S)
+            body = await wait_at_most(self.clock, request.body(), BODY_READ_TIMEOUT_S)
         except TimeoutError:  # a body that stalls is unusable; a hang-up is for `_serve`
             body = None
         draft = parse_announcement(body)
@@ -280,20 +291,3 @@ def _response(envelope: ToolEnvelope) -> Response:
         # Whole seconds, rounded UP: a client that waits this long finds a token.
         headers["Retry-After"] = str(max(1, math.ceil(retry_after_s)))
     return JSONResponse(envelope.to_wire(), status_code=status, headers=headers)
-
-
-async def _within[ResultT](clock: Clock, work: Awaitable[ResultT], seconds: float) -> ResultT:
-    # The adapter may not import `haso_house.clock.wait_at_most` (import-linter), so the hook's
-    # one bounded wait repeats its semantics: the work is a task owned by this call, and whichever
-    # way the call ends that task has finished or has been cancelled AND awaited.
-    job = asyncio.ensure_future(work)
-    timer = asyncio.ensure_future(clock.sleep(seconds))
-    try:
-        await asyncio.wait({job, timer}, return_when=asyncio.FIRST_COMPLETED)
-        if job.done():
-            return job.result()
-        raise TimeoutError(f"no request body within {seconds} s")
-    finally:
-        for task in (job, timer):
-            task.cancel()
-        await asyncio.gather(job, timer, return_exceptions=True)

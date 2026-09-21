@@ -1,12 +1,36 @@
-"""In-memory implementations of the storage ports, each able to fail on demand."""
+"""In-memory stores, announcement queue and outbox cue, each able to fail on demand."""
 
 from __future__ import annotations
 
-from haso_house.domain.audit import AuditKind, AuditRecord
-from haso_house.domain.client_keys import ClientsDocument
-from haso_house.domain.ids import OutboxItemId
-from haso_house.domain.outbox import OutboxItem
-from haso_house.ports.stores import AuditWriteError, KeySourceError, OutboxStoreError
+from datetime import timedelta
+
+from haso_house.domain import (
+    MAX_OUTBOX_DEPTH,
+    OUTBOX_URI_PREFIX,
+    AnnouncementDraft,
+    AuditKind,
+    AuditRecord,
+    ClientId,
+    ClientsDocument,
+    OutboxAck,
+    OutboxItem,
+    OutboxItemId,
+    OutboxPriority,
+)
+from haso_house.ports import (
+    AuditReadError,
+    AuditWriteError,
+    Clock,
+    IdSource,
+    KeySourceError,
+    OutboxAccessError,
+    OutboxFullError,
+    OutboxStoreError,
+)
+
+# ------------------------------------------------------------------------------------------------
+# In-memory implementations of the storage ports, each able to fail on demand.
+# ------------------------------------------------------------------------------------------------
 
 
 class InMemoryAuditSink:
@@ -14,7 +38,8 @@ class InMemoryAuditSink:
 
     Attributes:
         records: Everything recorded so far, oldest first.
-        failing: While True, `record` raises `AuditWriteError`, to test the fail-closed path.
+        failing: While True, `record` raises `AuditWriteError`, to test the fail-closed path,
+            and `tail` raises `AuditReadError`.
     """
 
     def __init__(self) -> None:
@@ -28,7 +53,9 @@ class InMemoryAuditSink:
         self.records.append(record)
 
     async def tail(self, limit: int) -> tuple[AuditRecord, ...]:
-        """Return the newest `limit` records, oldest of them first."""
+        """Return the newest `limit` records, oldest of them first, or raise when told to fail."""
+        if self.failing:
+            raise AuditReadError("the in-memory audit sink was told to fail")
         return tuple(self.records[-limit:]) if limit > 0 else ()
 
     def of_kind(self, kind: AuditKind) -> list[AuditRecord]:
@@ -100,3 +127,95 @@ class InMemoryKeySource:
         """Swap the document, as an edit of clients.yaml would; the next `load` sees it."""
         self._document = document
         self._edits += 1
+
+
+# ------------------------------------------------------------------------------------------------
+# An in-memory `AnnouncementQueue`, for tests of the announce hook and the node's outbox.
+# ------------------------------------------------------------------------------------------------
+
+
+class InMemoryAnnouncementQueue:
+    """The test double for `AnnouncementQueue`. Its URIs are PREDICTABLE; never use it for real.
+
+    Attributes:
+        failing: While True, `enqueue` and `acknowledge` raise `OutboxStoreError`.
+        acks: Every acknowledgement that removed an item, in order.
+    """
+
+    def __init__(self, clock: Clock, ids: IdSource) -> None:
+        self._clock = clock
+        self._ids = ids
+        self._items: dict[OutboxItemId, OutboxItem] = {}
+        self.failing = False
+        self.acks: list[OutboxAck] = []
+
+    def uri_for(self, client_id: ClientId) -> str:
+        """Return `house://outbox/test-<client id>`."""
+        return f"{OUTBOX_URI_PREFIX}test-{client_id}"
+
+    async def enqueue(self, draft: AnnouncementDraft, posted_by: ClientId) -> OutboxItem:
+        """Queue one item, stamped tainted, unless the store "fails" or the queue is full."""
+        self._check()
+        if len(self._waiting(draft.target)) >= MAX_OUTBOX_DEPTH:
+            raise OutboxFullError("the target's outbox is full")
+        now = self._clock.now()
+        item = OutboxItem(
+            item_id=OutboxItemId(self._ids.new_id()),
+            client_id=draft.target,
+            text=draft.text,
+            priority=draft.priority,
+            created_at=now,
+            expires_at=now + timedelta(seconds=draft.ttl_s),
+            tainted=True,
+            posted_by=posted_by,
+        )
+        self._items[item.item_id] = item
+        return item
+
+    async def read(self, uri: str, reader: ClientId) -> tuple[OutboxItem, ...]:
+        """Return the reader's unexpired items, HIGH first, then oldest first."""
+        if uri != self.uri_for(reader):
+            raise OutboxAccessError("that outbox is not the reader's own")
+        waiting = self._waiting(reader)
+        return tuple(sorted(waiting, key=lambda i: i.priority is not OutboxPriority.HIGH))
+
+    async def acknowledge(self, reader: ClientId, ack: OutboxAck) -> OutboxItem | None:
+        """Remove the reader's item and return it; None when it has no such item."""
+        self._check()
+        item = self._items.get(ack.item_id)
+        if item is None or item.client_id != reader:
+            return None
+        self.acks.append(ack)
+        return self._items.pop(ack.item_id)
+
+    def _waiting(self, client_id: ClientId) -> list[OutboxItem]:
+        now = self._clock.now()
+        return [
+            item
+            for item in self._items.values()
+            if item.client_id == client_id and not item.is_expired(now)
+        ]
+
+    def _check(self) -> None:
+        if self.failing:
+            raise OutboxStoreError("the in-memory announcement queue was told to fail")
+
+
+# ------------------------------------------------------------------------------------------------
+# A recording `OutboxCue`, for asserting that a queued announcement cued the right outbox.
+# ------------------------------------------------------------------------------------------------
+
+
+class RecordingOutboxCue:
+    """Remembers every cue instead of notifying anyone.
+
+    Attributes:
+        cues: The outbox URIs that were cued, in order.
+    """
+
+    def __init__(self) -> None:
+        self.cues: list[str] = []
+
+    async def cue(self, outbox_uri: str) -> None:
+        """Remember that `outbox_uri` was cued."""
+        self.cues.append(outbox_uri)

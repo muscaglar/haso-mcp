@@ -11,16 +11,17 @@ from dataclasses import replace
 
 import pytest
 
-from haso_house.domain.clients import Client, ClientKind, ClientLimits
-from haso_house.domain.entry_points import RateBucket
-from haso_house.ports.client_state import RateLimiter
-from haso_house.ports.telemetry_events import LogEvent, LogLevel
-from haso_house.ports.telemetry_metrics import MetricName
-from haso_house.ratelimit import CALL_WINDOW_S, MINT_WINDOW_S, TokenBucketLimiter
-from haso_house.testing.builders import automation_client, operator_client
-from haso_house.testing.elm_cottage import kitchen_node, lounge_node
-from haso_house.testing.fake_clock import FakeClock
-from haso_house.testing.recording_telemetry import RecordingTelemetry
+from haso_house.domain import Client, ClientKind, ClientLimits, RateBucket
+from haso_house.ports import LogEvent, LogLevel, MetricName, RateLimiter
+from haso_house.ratelimit import TokenBucketLimiter
+from haso_house.testing import (
+    FakeClock,
+    RecordingTelemetry,
+    automation_client,
+    kitchen_node,
+    lounge_node,
+    operator_client,
+)
 
 ACT = RateBucket.HOUSE_ACT
 READ = RateBucket.HOUSE_READ
@@ -135,10 +136,6 @@ def test_each_rate_bucket_holds_the_per_minute_figure_of_the_clients_limits(
     drain(limiter, client, bucket, per_minute)
 
     assert limiter.try_acquire(client, bucket) == 60.0 / per_minute
-
-
-def test_the_windows_are_the_documented_minute_and_ten_minutes() -> None:
-    assert (CALL_WINDOW_S, MINT_WINDOW_S) == (60.0, 600.0)
 
 
 def test_the_mint_cap_is_six_per_ten_minutes(limiter: TokenBucketLimiter) -> None:

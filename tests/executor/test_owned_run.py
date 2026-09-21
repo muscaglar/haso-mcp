@@ -6,19 +6,13 @@ import asyncio
 
 import pytest
 
-from haso_house.domain.audit import AuditKind
-from haso_house.domain.execution import CallStatus
-from haso_house.domain.ha_requests import CallService
-from haso_house.ports.ha_link import HouseUnavailableError
-from haso_house.ports.telemetry_events import LogEvent
-from haso_house.ports.telemetry_metrics import MetricName
-from haso_house.testing.builders import approved_action
-from haso_house.testing.elm_cottage import Elm
-from haso_house.testing.fake_clock import FakeClock
+from haso_house.domain import AuditKind, CallService, CallStatus
+from haso_house.ports import HouseUnavailableError, LogEvent, MetricName
+from haso_house.testing import Elm, FakeClock, approved_action
 from tests.executor.rig import (
     TWELVE_LIGHTS,
     StubCaller,
-    bench,
+    build_rig,
     lights_on,
     other_tasks,
     report_of,
@@ -28,7 +22,7 @@ SIX_LIGHTS = TWELVE_LIGHTS[:6]
 
 
 async def test_cancelling_the_caller_does_not_stop_the_run() -> None:
-    rig = bench()
+    rig = build_rig()
     rig.link.hold(CallService)
     caller = await rig.running(approved_action(rig.minter, lights_on(*SIX_LIGHTS)))
     called_before_the_hang_up = len(rig.link.asked)
@@ -47,7 +41,7 @@ async def test_cancelling_the_caller_does_not_stop_the_run() -> None:
 
 
 async def test_the_execution_record_is_written_although_nobody_waits_for_the_report() -> None:
-    rig = bench()
+    rig = build_rig()
     rig.link.hold(CallService)
     caller = await rig.running(approved_action(rig.minter, lights_on(*SIX_LIGHTS)))
     caller.cancel()
@@ -63,7 +57,7 @@ async def test_the_execution_record_is_written_although_nobody_waits_for_the_rep
 
 
 async def test_a_retry_after_the_hang_up_gets_the_report_of_the_run_it_abandoned() -> None:
-    rig = bench()
+    rig = build_rig()
     rig.link.hold(CallService)
     caller = await rig.running(approved_action(rig.minter, lights_on(Elm.kitchen_ceiling)))
     caller.cancel()
@@ -78,7 +72,7 @@ async def test_a_retry_after_the_hang_up_gets_the_report_of_the_run_it_abandoned
 
 
 async def test_a_second_caller_that_joined_the_run_cannot_stop_it_either() -> None:
-    rig = bench()
+    rig = build_rig()
     rig.link.hold(CallService)
     first = await rig.running(approved_action(rig.minter, lights_on(*SIX_LIGHTS)))
     joined = await rig.running(approved_action(rig.minter, lights_on(*SIX_LIGHTS)))
@@ -95,7 +89,7 @@ async def test_a_second_caller_that_joined_the_run_cannot_stop_it_either() -> No
 
 
 async def test_aclose_returns_only_when_the_run_is_done_and_leaves_no_task_behind() -> None:
-    rig = bench()
+    rig = build_rig()
     rig.link.hold(CallService)
     caller = await rig.running(approved_action(rig.minter, lights_on(*SIX_LIGHTS)))
     caller.cancel()
@@ -114,7 +108,7 @@ async def test_aclose_returns_only_when_the_run_is_done_and_leaves_no_task_behin
 
 
 async def test_aclose_with_nothing_in_flight_returns_at_once() -> None:
-    rig = bench()
+    rig = build_rig()
     await rig.executor.execute(approved_action(rig.minter, lights_on(Elm.kitchen_ceiling)))
 
     closing = asyncio.ensure_future(rig.executor.aclose())
@@ -125,7 +119,7 @@ async def test_aclose_with_nothing_in_flight_returns_at_once() -> None:
 
 
 async def test_aclose_may_be_called_again() -> None:
-    rig = bench()
+    rig = build_rig()
     await rig.executor.execute(approved_action(rig.minter, lights_on(Elm.kitchen_ceiling)))
     await rig.executor.aclose()
 
@@ -140,7 +134,7 @@ async def test_aclose_may_be_called_again() -> None:
 async def test_aclose_waits_for_every_run_in_flight() -> None:
     clock = FakeClock()
     caller = StubCaller(clock, seconds={Elm.kitchen_ceiling: 1.0, Elm.lounge_lamp: 3.0})
-    rig = bench(caller, clock=clock)
+    rig = build_rig(caller, clock=clock)
     await rig.running(approved_action(rig.minter, lights_on(Elm.kitchen_ceiling)))
     await rig.running(
         approved_action(rig.minter, lights_on(Elm.lounge_lamp), idempotency_key="turn-2-call-1")
@@ -160,7 +154,7 @@ async def test_aclose_waits_for_every_run_in_flight() -> None:
 async def test_cancelling_aclose_cancels_the_runs_and_their_calls_and_awaits_them() -> None:
     clock = FakeClock()
     caller = StubCaller(clock, every_call_takes=3600.0)
-    rig = bench(caller, clock=clock)
+    rig = build_rig(caller, clock=clock)
     running = await rig.running(approved_action(rig.minter, lights_on(*SIX_LIGHTS)))
     closing = asyncio.ensure_future(rig.executor.aclose())
     await clock.settle()
@@ -183,7 +177,7 @@ async def test_a_run_cancelled_half_way_still_records_what_it_had_changed() -> N
     clock = FakeClock()
     done_in_a_second = dict.fromkeys(SIX_LIGHTS[:2], 1.0)
     caller = StubCaller(clock, seconds=done_in_a_second, every_call_takes=3600.0)
-    rig = bench(caller, clock=clock)
+    rig = build_rig(caller, clock=clock)
     running = await rig.running(approved_action(rig.minter, lights_on(*SIX_LIGHTS)))
     await clock.advance(1)
     closing = asyncio.ensure_future(rig.executor.aclose())
@@ -208,7 +202,7 @@ async def test_a_run_cancelled_half_way_still_records_what_it_had_changed() -> N
 
 
 async def test_after_aclose_nothing_new_is_started() -> None:
-    rig = bench()
+    rig = build_rig()
     await rig.executor.aclose()
 
     with pytest.raises(HouseUnavailableError):
@@ -221,7 +215,7 @@ async def test_after_aclose_nothing_new_is_started() -> None:
 
 
 async def test_a_request_that_arrives_during_the_drain_is_refused_and_the_drain_ends() -> None:
-    rig = bench()
+    rig = build_rig()
     rig.link.hold(CallService)
     first = await rig.running(approved_action(rig.minter, lights_on(Elm.kitchen_ceiling)))
     closing = asyncio.ensure_future(rig.executor.aclose())
@@ -244,7 +238,7 @@ async def test_a_request_that_arrives_during_the_drain_is_refused_and_the_drain_
 
 
 async def test_a_retry_during_the_drain_is_refused_too_and_the_first_run_is_not_disturbed() -> None:
-    rig = bench()
+    rig = build_rig()
     rig.link.hold(CallService)
     first = await rig.running(approved_action(rig.minter, lights_on(Elm.kitchen_ceiling)))
     closing = asyncio.ensure_future(rig.executor.aclose())
@@ -264,7 +258,7 @@ async def test_a_retry_during_the_drain_is_refused_too_and_the_first_run_is_not_
 
 
 async def test_a_timed_out_run_the_caller_waited_for_leaves_nothing_behind() -> None:
-    rig = bench()
+    rig = build_rig()
     rig.link.hold(CallService)
     running = await rig.running(approved_action(rig.minter, lights_on(Elm.kitchen_ceiling)))
 

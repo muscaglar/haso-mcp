@@ -1,5 +1,5 @@
 # The clients.yaml of Elm Cottage, the fictional house of every test and document.
-# It parses into exactly `haso_house.testing.elm_cottage.elm_clients()`; a meta-test keeps the two
+# It parses into exactly `haso_house.testing.elm_clients()`; a meta-test keeps the two
 # equal. The hashes belong to the published `*_KEY` TEST keys of that module: never use them.
 serial: 3
 clients:

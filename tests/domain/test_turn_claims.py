@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from haso_house.domain.turn import TURN_META_KEY, TaintCause, TurnClaims
+from haso_house.domain import TURN_META_KEY, TaintCause, TurnClaims
 
 GOOD: dict[str, object] = {
     "session_id": "session-1",
@@ -81,6 +81,7 @@ def test_there_is_no_way_to_claim_a_speaker_identity() -> None:
 def test_taint_causes_are_a_bounded_vocabulary() -> None:
     assert {cause.value for cause in TaintCause} == {
         "claimed",
+        "forgotten_taint",
         "malformed_claim",
         "outbox_delivery",
     }

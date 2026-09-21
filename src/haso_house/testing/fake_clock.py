@@ -1,10 +1,14 @@
-"""A virtual clock: time moves only when a test says so."""
+"""Virtual time and predictable ids."""
 
 from __future__ import annotations
 
 import asyncio
 import heapq
 from datetime import UTC, datetime, timedelta
+
+# ------------------------------------------------------------------------------------------------
+# A virtual clock: time moves only when a test says so.
+# ------------------------------------------------------------------------------------------------
 
 ELM_EPOCH = datetime(2026, 3, 2, 8, 0, tzinfo=UTC)
 """Where a `FakeClock` starts unless told otherwise: a Monday morning at Elm Cottage."""
@@ -80,3 +84,25 @@ class FakeClock:
         """
         for _ in range(_SETTLE_ROUNDS):
             await asyncio.sleep(0)
+
+
+# ------------------------------------------------------------------------------------------------
+# A predictable `IdSource`, so a test can say which id it expects.
+# ------------------------------------------------------------------------------------------------
+
+
+class SequentialIdSource:
+    """Mints `id-1`, `id-2`, ... in order. NOT unguessable; test-only.
+
+    Attributes:
+        minted: Every id handed out so far, in order.
+    """
+
+    def __init__(self, prefix: str = "id") -> None:
+        self._prefix = prefix
+        self.minted: list[str] = []
+
+    def new_id(self) -> str:
+        """Return the next id in the sequence."""
+        self.minted.append(f"{self._prefix}-{len(self.minted) + 1}")
+        return self.minted[-1]

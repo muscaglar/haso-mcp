@@ -1,4 +1,4 @@
-"""The websockets adapter, driven through an injected connector: no socket is ever opened."""
+"""The websockets adapter, driven through an injected connector; one live test needs --run-live."""
 
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ from typing import Any
 
 import pytest
 from websockets.asyncio.client import connect as library_connect
+from websockets.asyncio.server import ServerConnection, serve
 from websockets.client import ClientProtocol
 from websockets.datastructures import Headers
 from websockets.exceptions import (
@@ -253,3 +254,25 @@ async def test_close_closes_and_never_raises_on_a_connection_that_is_already_gon
 
     socket.fail_with = OSError("already gone")
     await asyncio.wait_for(connection.close(), timeout=1)
+
+
+@pytest.mark.live
+async def test_frames_cross_a_real_socket_and_an_orderly_close_is_told_apart() -> None:
+    received: list[str] = []
+
+    async def home_assistant(socket: ServerConnection) -> None:
+        await socket.send('{"type": "auth_required", "ha_version": "2026.8.1"}')
+        received.append(str(await socket.recv()))
+        # Returning closes the connection in an orderly way.
+
+    async with serve(home_assistant, "127.0.0.1", 0) as server:
+        port = next(iter(server.sockets)).getsockname()[1]
+        connection = await WebsocketsTransport().connect(f"ws://127.0.0.1:{port}")
+
+        assert await connection.receive() == {"type": "auth_required", "ha_version": "2026.8.1"}
+        await connection.send({"type": "auth", "access_token": "elm-token"})
+        with pytest.raises(PeerClosedError):
+            await connection.receive()
+        await connection.close()
+
+    assert json.loads(received[0]) == {"type": "auth", "access_token": "elm-token"}

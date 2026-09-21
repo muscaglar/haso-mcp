@@ -22,13 +22,8 @@ import math
 from collections import deque
 from dataclasses import dataclass
 
-from haso_house.domain.clients import Client, ClientLimits
-from haso_house.domain.entry_points import RateBucket
-from haso_house.domain.ids import ClientId
-from haso_house.ports.clock import Clock
-from haso_house.ports.telemetry import Telemetry
-from haso_house.ports.telemetry_events import LogEvent
-from haso_house.ports.telemetry_metrics import MetricName
+from haso_house.domain import Client, ClientId, ClientLimits, RateBucket
+from haso_house.ports import Clock, LogEvent, MetricName, Telemetry
 
 CALL_WINDOW_S = 60.0
 """The time in which a call bucket refills completely: its figure is "per minute"."""

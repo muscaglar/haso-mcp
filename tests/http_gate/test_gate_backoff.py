@@ -9,18 +9,16 @@ from __future__ import annotations
 import httpx2
 import pytest
 
-from haso_house.domain.entry_points import Mount
-from haso_house.ports.telemetry_events import LogEvent, LogLevel
-from haso_house.ports.telemetry_labels import GateRule
-from haso_house.ports.telemetry_metrics import MetricName
-from haso_house.testing.elm_cottage import (
+from haso_house.domain import Mount
+from haso_house.ports import GateRule, LogEvent, LogLevel, MetricName
+from haso_house.testing import (
     KITCHEN_NODE_KEY,
     LAPTOP_KEY,
     LOUNGE_NODE_KEY,
     RETIRED_NODE_KEY,
+    FakeClock,
+    RecordingTelemetry,
 )
-from haso_house.testing.fake_clock import FakeClock
-from haso_house.testing.recording_telemetry import RecordingTelemetry
 from haso_mcp.gate import GateSettings, PreAuthGate
 from tests.http_gate.conftest import GateFactory
 from tests.http_gate.harness import (
@@ -28,11 +26,12 @@ from tests.http_gate.harness import (
     OTHER_PEER,
     SETTINGS,
     UNKNOWN_KEY,
+    KeyedApp,
+    ScriptedApp,
     bearer,
     browser,
     drive,
 )
-from tests.http_gate.inner_app import KeyedApp, ScriptedApp
 
 
 async def fail(http: httpx2.AsyncClient, times: int, key: str = RETIRED_NODE_KEY) -> list[int]:

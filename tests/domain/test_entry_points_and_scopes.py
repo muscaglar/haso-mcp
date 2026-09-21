@@ -1,17 +1,18 @@
 from __future__ import annotations
 
-from haso_house.domain.clients import KIND_SCOPES, ClientKind
-from haso_house.domain.entry_points import (
+from haso_house.domain import (
     ENTRY_POINTS,
+    KIND_SCOPES,
     MOUNT_CLIENT_KINDS,
+    ClientKind,
     EntryKind,
     EntryPoint,
     Mount,
     RateBucket,
+    Scope,
     serves,
     tools_of,
 )
-from haso_house.domain.scopes import Scope
 
 
 def test_every_tool_name_has_access_rules() -> None:

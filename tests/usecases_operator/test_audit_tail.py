@@ -6,18 +6,20 @@ import asyncio
 
 import pytest
 
-from haso_house.domain.audit import AuditKind, AuditRecord
-from haso_house.domain.diagnostics import TailRequest
-from haso_house.domain.entry_points import EntryPoint
-from haso_house.domain.envelope import EnvelopeStatus
-from haso_house.domain.errors import HasoError
-from haso_house.domain.ids import ClientId, RequestId, SessionId
-from haso_house.domain.reasons import ReasonCode
-from haso_house.ports.stores import AuditSink
-from haso_house.testing.elm_cottage import Elm
-from haso_house.testing.fake_clock import ELM_EPOCH, FakeClock
-from haso_house.testing.unchecked_ha import UncheckedHa
-from haso_house.usecases.operator import READ_LIMIT_S, OperatorService
+from haso_house.domain import (
+    AuditKind,
+    AuditRecord,
+    ClientId,
+    EntryPoint,
+    EnvelopeStatus,
+    ReasonCode,
+    RequestId,
+    SessionId,
+    TailRequest,
+)
+from haso_house.ports import AuditReadError, AuditSink
+from haso_house.testing import ELM_EPOCH, Elm, FakeClock, UncheckedHa
+from haso_house.usecases import OperatorService
 from tests.usecases_operator.rig import (
     HEX_TOKEN,
     Bench,
@@ -95,10 +97,6 @@ async def test_the_tail_is_always_marked_as_untrusted_data(record: AuditRecord |
     assert detail_of(answer)["untrusted"] is True
 
 
-class AuditReadFailedError(HasoError):
-    """What a durable audit log raises when its file cannot be read; the port names no error."""
-
-
 class BrokenAudit:
     """An `AuditSink` whose file cannot be read."""
 
@@ -107,7 +105,7 @@ class BrokenAudit:
 
     async def tail(self, limit: int) -> tuple[AuditRecord, ...]:
         del limit
-        raise AuditReadFailedError("audit.jsonl could not be read: PermissionError")
+        raise AuditReadError("audit.jsonl could not be read: PermissionError")
 
 
 class StuckAudit(BrokenAudit):
@@ -148,7 +146,7 @@ async def test_an_audit_trail_that_never_answers_is_history_unavailable() -> Non
     operator = _operator_over(rig, StuckAudit(rig.clock))
 
     call = asyncio.ensure_future(operator.audit_tail(rig.ctx(AUDIT_TAIL), TailRequest()))
-    await rig.clock.advance(READ_LIMIT_S)
+    await rig.clock.advance(20)
 
     answer = await finished(call)
     assert (answer.status, answer.reason) == (

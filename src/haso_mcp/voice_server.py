@@ -7,21 +7,18 @@ build the `CallContext` from the KEY, parse arguments with `haso_mcp.arguments`,
 port and answer with the `ToolEnvelope` or a confirmation round. The module holds no house logic
 and can reach Home Assistant only through the ports in `VoiceServices`.
 
-Three middlewares stand around the handlers, outermost first: `_VoiceMount.enter` (nothing a
+Three middlewares stand around the handlers, outermost first: `MountDoor.middleware` (nothing a
 client invented reaches the SDK's span or its logs; WHO is calling is bound for everything
 below), the SDK's own OpenTelemetry span, and the confirmation-state boundary, which the
 low-level server does not install by itself.
 
-Everything SDK-shaped about this mount stays in this file: the SDK marks its middleware and its
-low-level API as provisional. The operator mount is a separate module and a separate server
-object; the two are sibling layers and share no code.
+The operator mount is a separate module and a separate server object. The two are sibling layers:
+what they do alike (who is calling, what that key may see) is `haso_mcp.auth.MountDoor`.
 """
 
 from __future__ import annotations
 
-import dataclasses
 import json
-import re
 from collections import Counter
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -29,45 +26,47 @@ from typing import Any
 
 from mcp import types
 from mcp.server import Server, ServerRequestContext
-from mcp.server.auth.middleware.auth_context import get_access_token
-from mcp.server.context import CallNext, HandlerResult
 from mcp.server.subscriptions import InMemorySubscriptionBus, ListenHandler, ResourceUpdated
 from mcp.shared.exceptions import MCPError
-from mcp.types import methods as spec
 
-from haso_house.domain.clients import Client
-from haso_house.domain.confirmation import ConfirmationRound, ToolOutcome
-from haso_house.domain.context import CallContext
-from haso_house.domain.entry_points import ENTRY_POINTS, EntryPoint, Mount, serves
-from haso_house.domain.envelope import ToolEnvelope
-from haso_house.domain.errors import HasoError, InvalidValueError
-from haso_house.domain.ids import ClientId, RequestId
-from haso_house.domain.reasons import ReasonCode
-from haso_house.domain.resources import OUTBOX_URI_PREFIX, ContextDocument
-from haso_house.domain.turn import TURN_META_KEY, TurnClaims
-from haso_house.ports import application as use_cases
-from haso_house.ports.admission import CallGuard
-from haso_house.ports.client_state import ClientDirectory
-from haso_house.ports.clock import Clock
-from haso_house.ports.ids import IdSource
-from haso_house.ports.telemetry import Telemetry
-from haso_house.ports.telemetry_events import LogEvent, SpanName
-from haso_house.ports.telemetry_metrics import MetricName
+from haso_house.domain import (
+    ENTRY_POINTS,
+    OUTBOX_URI_PREFIX,
+    CallContext,
+    Client,
+    ClientId,
+    ConfirmationRound,
+    ContextDocument,
+    EntryPoint,
+    HasoError,
+    InvalidValueError,
+    Mount,
+    ReasonCode,
+    ToolEnvelope,
+    ToolOutcome,
+    serves,
+)
+from haso_house.ports import (
+    CallGuard,
+    ClientDirectory,
+    Clock,
+    ControlUseCase,
+    FastPathUseCase,
+    IdSource,
+    LogEvent,
+    NodeUseCase,
+    ReadUseCase,
+    ResourceRefusedError,
+    Telemetry,
+)
 from haso_mcp import __version__, arguments
-from haso_mcp.auth import visible_tools
+from haso_mcp.auth import CrashedError, MountDoor, crash_result
 from haso_mcp.confirmation import read_round, state_boundary, to_input_required
 from haso_mcp.envelope import to_call_result
-from haso_mcp.schemas import TOOL_DESCRIPTIONS, input_schema
 
 MOUNT = Mount.VOICE
 SERVER_NAME = "haso-voice"
 """The server's name, and the audience its confirmation states are sealed for."""
-
-CRASH_TEXT = "The server could not handle this call."
-"""All a client is told when a use case raised: never the exception's message."""
-
-UNKNOWN = "unknown"
-"""What a method or a name outside the closed vocabularies becomes before anything traces it."""
 
 MAX_STREAMS_PER_NODE = 2
 """Open cue streams per node: the one it uses, and one it has not yet noticed it lost."""
@@ -77,8 +76,6 @@ _ABOUT: Mapping[ContextDocument, str] = {
     ContextDocument.HOUSE_MAP: "The caller's area and the entities it may read.",
     ContextDocument.QUIRKS: "Owner-written notes on devices that behave oddly.",
 }
-_SPEC_METHODS = spec.SPEC_CLIENT_METHODS | spec.SPEC_CLIENT_NOTIFICATION_METHODS
-_SHORT_ID = re.compile(r"[A-Za-z0-9_.:-]{1,64}")
 _Ctx = ServerRequestContext[Any, Any]
 _ToolAnswer = types.CallToolResult | types.InputRequiredResult
 _Prepared = Callable[[CallContext, ConfirmationRound], Awaitable[ToolOutcome]]
@@ -89,18 +86,14 @@ class UnanswerableConfirmationError(HasoError):
     """A use case asked for a confirmation over a protocol era that cannot carry one: a bug."""
 
 
-class _CrashedError(HasoError):
-    """A use case raised. It was reported; all that is left is to tell the client, vaguely."""
-
-
 @dataclass(frozen=True, slots=True)
 class VoiceServices:
     """The driving ports behind the voice mount. None of them can hand out a credential."""
 
-    control: use_cases.ControlUseCase
-    fast_path: use_cases.FastPathUseCase
-    reads: use_cases.ReadUseCase
-    node: use_cases.NodeUseCase
+    control: ControlUseCase
+    fast_path: FastPathUseCase
+    reads: ReadUseCase
+    node: NodeUseCase
     guard: CallGuard
     clients: ClientDirectory
 
@@ -183,11 +176,12 @@ def build_voice_server(
             `haso_mcp.confirmation.state_security` takes it. The SDK refuses a bad ring with
             `ValueError`.
     """
-    mount = _VoiceMount(services, _routes(services), clock, ids, telemetry, cue)
+    door = MountDoor(MOUNT, services.clients, services.guard, clock, ids, telemetry)
+    mount = _VoiceMount(services, _routes(services), door, cue)
     server: Server[Any] = Server(
         SERVER_NAME,
         version=__version__,
-        on_list_tools=mount.list_tools,
+        on_list_tools=door.list_tools,
         on_call_tool=mount.call_tool,
         on_list_resources=mount.list_resources,
         on_read_resource=mount.read_resource,
@@ -195,7 +189,7 @@ def build_voice_server(
     )
     # Outermost first: ours, the SDK's own span, the state boundary. Without the boundary a
     # handler would see, and trust, whatever `requestState` a client cared to send.
-    server.middleware.insert(0, mount.enter)
+    server.middleware.insert(0, door.middleware)
     server.middleware.append(state_boundary(telemetry, audience=server.name, keys=state_keys))
     return server
 
@@ -241,54 +235,18 @@ class _VoiceMount:
 
     services: VoiceServices
     routes: Mapping[EntryPoint, _Route]
-    clock: Clock
-    ids: IdSource
-    telemetry: Telemetry
+    door: MountDoor
     cue: BusOutboxCue
-
-    async def enter(self, ctx: _Ctx, call_next: CallNext) -> HandlerResult:
-        """The outermost middleware: ahead of the SDK's own span and of the state boundary.
-
-        Every message is made safe first (`_safe_request`). And WHO is calling is bound here
-        and nowhere else, so that a confirmation state the boundary rejects, before any handler
-        runs, is reported with its sender.
-        """
-        ctx = _safe_request(ctx)
-        client = self._caller()
-        who: dict[str, str] = {}
-        if client is not None:
-            who = {"client_id": client.client_id, "client_kind": client.kind.value}
-        with self.telemetry.bound(**who):
-            return await call_next(ctx)
-
-    async def list_tools(self, ctx: _Ctx, params: object) -> types.ListToolsResult:
-        """List the tools THIS caller's key opens, in catalogue order. Nobody else's exist."""
-        client = self._caller()
-        specs = visible_tools(client, MOUNT) if client is not None else ()
-        tools = [
-            types.Tool(
-                name=spec.name.value,
-                description=TOOL_DESCRIPTIONS[spec.name],
-                input_schema=input_schema(spec.name),
-            )
-            for spec in specs
-        ]
-        return types.ListToolsResult(tools=tools)
 
     async def call_tool(self, ctx: _Ctx, params: types.CallToolRequestParams) -> _ToolAnswer:
         """Answer one tool call: an envelope, a confirmation round, or "unknown tool"."""
-        started = self.clock.monotonic()
-        client = self._caller()
-        tool = _visible(client, params.name)
-        if client is None or tool is None:
-            self._deny(_named(params.name))
-            raise MCPError(types.INVALID_PARAMS, "Unknown tool")
+        started = self.door.clock.monotonic()
+        call = self.door.open_call(ctx, params.name)
         # A state the seal let through but that this server did not write rises from here to
         # the state boundary, which reports it and answers like a forged one. No use case runs.
         confirmation = read_round(
             ctx.protocol_version, params.request_state, params.input_responses
         )
-        call = self._context(ctx, client, tool)
 
         async def work() -> tuple[ToolEnvelope, _ToolAnswer]:
             outcome = await self._outcome(call, params.arguments or {}, confirmation, started)
@@ -297,18 +255,17 @@ class _VoiceMount:
             if not confirmation.supported:
                 raise UnanswerableConfirmationError("a confirmation round needs the modern era")
             asked = outcome.challenge.binding.kind
-            self.telemetry.event(LogEvent.CONFIRMATION_REQUESTED, kind=asked)
+            self.door.telemetry.event(LogEvent.CONFIRMATION_REQUESTED, kind=asked)
             return outcome.envelope, to_input_required(outcome)
 
         try:
-            return await self._observed(call, work)
-        except _CrashedError:
-            crash = types.TextContent(text=CRASH_TEXT)
-            return types.CallToolResult(content=[crash], is_error=True)
+            return await self.door.run_observed(call, work)
+        except CrashedError:
+            return crash_result()
 
     async def list_resources(self, ctx: _Ctx, params: object) -> types.ListResourcesResult:
         """List the context documents, for a key that may read them. No outbox is ever listed."""
-        client = self._caller()
+        client = self.door.caller()
         if client is None or not _opens(client, EntryPoint.RESOURCE_CONTEXT):
             return types.ListResourcesResult(resources=[])
         resources = [
@@ -321,24 +278,24 @@ class _VoiceMount:
         self, ctx: _Ctx, params: types.ReadResourceRequestParams
     ) -> types.ReadResourceResult:
         """Serve one resource. EVERY refusal is the same "Unknown resource", on purpose."""
-        started = self.clock.monotonic()
-        client = self._caller()
+        started = self.door.clock.monotonic()
+        client = self.door.caller()
         outbox = params.uri.startswith(OUTBOX_URI_PREFIX)
         tool = EntryPoint.RESOURCE_OUTBOX if outbox else EntryPoint.RESOURCE_CONTEXT
         if client is None:
-            self._deny(tool)
+            self.door.report_denial(tool)
             raise _unknown_resource()
-        call = self._context(ctx, client, tool)
+        call = self.door.context(ctx, client, tool)
 
         async def work() -> tuple[ToolEnvelope, types.TextResourceContents | None]:
             try:
                 return ToolEnvelope.ok(), await self._contents(call, params.uri, started)
-            except use_cases.ResourceRefusedError as refusal:
+            except ResourceRefusedError as refusal:
                 return ToolEnvelope.because(refusal.reason), None
 
         try:
-            contents = await self._observed(call, work)
-        except _CrashedError:
+            contents = await self.door.run_observed(call, work)
+        except CrashedError:
             raise MCPError(types.INTERNAL_ERROR, "Internal error") from None
         if contents is None:
             raise _unknown_resource()
@@ -348,51 +305,11 @@ class _VoiceMount:
         self, ctx: _Ctx, params: types.SubscriptionsListenRequestParams
     ) -> types.SubscriptionsListenResult:
         """Open a cue stream, for a node that has an outbox. Nobody else has a use for one."""
-        client = self._caller()
+        client = self.door.caller()
         if client is None or not _opens(client, EntryPoint.RESOURCE_OUTBOX):
-            self._deny(EntryPoint.RESOURCE_OUTBOX)
+            self.door.report_denial(EntryPoint.RESOURCE_OUTBOX)
             raise MCPError(types.METHOD_NOT_FOUND, "Method not found")
         return await self.cue.serve(client.client_id, ctx, params)
-
-    def _caller(self) -> Client | None:
-        """The caller as the CURRENT clients document has it; its id comes from the key alone."""
-        token = get_access_token()
-        return None if token is None else self.services.clients.get(ClientId(token.client_id))
-
-    def _context(self, ctx: _Ctx, client: Client, tool: EntryPoint) -> CallContext:
-        claims = TurnClaims.from_meta((ctx.meta or {}).get(TURN_META_KEY))
-        request_id = RequestId(self.ids.new_id())
-        return CallContext(request_id, client, tool, claims, self.clock.now())
-
-    def _deny(self, tool: EntryPoint | None) -> None:
-        """Report a call to something this caller's key does not open.
-
-        `tool` is an entry point or nothing: what a client typed is never bound or logged.
-        """
-        context = {"request_id": self.ids.new_id()}
-        if tool is not None:
-            context["tool"] = tool.value
-        with self.telemetry.bound(**context):
-            self.telemetry.event(LogEvent.TOOL_CALL_DENIED, mount=MOUNT)
-            self.telemetry.count(MetricName.TOOL_DENIALS, mount=MOUNT)
-
-    async def _observed[AnswerT](
-        self, call: CallContext, work: Callable[[], Awaitable[tuple[ToolEnvelope, AnswerT]]]
-    ) -> AnswerT:
-        """Run one call inside its log context (`enter` bound the caller) and its span.
-
-        A use case that raises has a bug. It is reported with the CLASS name only (a message may
-        quote a client or a third party, so it reaches nobody) and rises as `_CrashedError`.
-        """
-        with self.telemetry.bound(request_id=call.request_id, tool=call.tool.value):
-            try:
-                with self.telemetry.span(SpanName.TOOL_CALL) as span:
-                    envelope, answer = await work()
-                    span.set(status=envelope.status, reason=envelope.reason)
-                    return answer
-            except Exception as error:
-                self.telemetry.event(LogEvent.TOOL_CALL_CRASHED, error_type=type(error).__name__)
-                raise _CrashedError from None
 
     async def _outcome(
         self,
@@ -406,15 +323,8 @@ class _VoiceMount:
         except InvalidValueError:
             # Invalid arguments are OURS to answer. The call still costs a token and is still
             # audited; the parser's text is dropped, so no value is ever repeated.
-            return await self._refused(call, ReasonCode.INVALID_ARGUMENTS, started)
+            return await self.door.charge_and_conclude(call, ReasonCode.INVALID_ARGUMENTS, started)
         return await run(call, confirmation)
-
-    async def _refused(self, call: CallContext, reason: ReasonCode, started: float) -> ToolEnvelope:
-        """Admit (charge), then conclude (audit) a call that reaches no use case."""
-        refusal = self.services.guard.admit(call)
-        if refusal is None:
-            refusal = ToolEnvelope.because(reason)
-        return await self.services.guard.conclude(call, refusal, started)
 
     async def _contents(
         self, call: CallContext, uri: str, started: float
@@ -432,47 +342,8 @@ class _VoiceMount:
         else:
             reason = ReasonCode.OUT_OF_SCOPE  # no such resource
         # Neither is free: the read costs a token and is audited like any other call.
-        refusal = await self._refused(call, reason, started)
-        raise use_cases.ResourceRefusedError(refusal.reason or reason)
-
-
-def _visible(client: Client | None, name: str) -> EntryPoint | None:
-    """The tool of this name as THIS caller may see it. None is the default: deny."""
-    specs = visible_tools(client, MOUNT) if client is not None else ()
-    return next((spec.name for spec in specs if spec.name.value == name), None)
-
-
-def _named(name: object) -> EntryPoint | None:
-    """The entry point a client named, if a catalogue holds one: anything else is client text."""
-    return EntryPoint(name) if isinstance(name, str) and name in EntryPoint else None
-
-
-def _safe_request(ctx: _Ctx) -> _Ctx:
-    """The message with nothing a client invented where the SDK would quote it.
-
-    The SDK names its span `<method> <params.name>` and tags it with the request id for EVERY
-    message, before it validates anything; its listen handler logs that id. So a method the
-    protocol does not define and a name no catalogue holds become `UNKNOWN` (and are turned
-    away as such), and an id that is neither a number nor a short token is withheld: the
-    answer still carries it, only a listen stream cannot be opened under it.
-
-    Arguments of a `tools/call` that are not an object become an object no schema accepts
-    (every schema is closed), so the call is charged, audited and answered `invalid_arguments`
-    by OUR parser, instead of being turned away for free by the SDK's.
-    """
-    method = ctx.method if ctx.method in _SPEC_METHODS else UNKNOWN
-    params = dict(ctx.params or {})
-    if (method == "tools/call" or "name" in params) and _named(params.get("name")) is None:
-        params["name"] = UNKNOWN
-    raw = params.get("arguments")
-    if method == "tools/call" and raw is not None and not isinstance(raw, Mapping):
-        params["arguments"] = {"not_an_object": True}
-    request_id = ctx.request_id
-    if isinstance(request_id, str) and not _SHORT_ID.fullmatch(request_id):
-        request_id = None
-    return dataclasses.replace(
-        ctx, method=method, params=params or ctx.params, request_id=request_id
-    )
+        refusal = await self.door.charge_and_conclude(call, reason, started)
+        raise ResourceRefusedError(refusal.reason or reason)
 
 
 def _opens(client: Client, entry: EntryPoint) -> bool:

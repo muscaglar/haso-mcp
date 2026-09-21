@@ -13,11 +13,17 @@ from typing import Any, cast
 
 import yaml
 
-from haso_house.domain.client_keys import ClientEntry, key_hash
-from haso_house.domain.entities import EntityRef
-from haso_house.domain.never import NeverRule
-from haso_house.domain.policy_rules import NumericClamp, Routine
-from haso_house.testing import elm_cottage as elm
+from haso_house.domain import ClientEntry, EntityRef, NeverRule, NumericClamp, Routine, key_hash
+from haso_house.testing import (
+    AUTOMATIONS_KEY,
+    KITCHEN_NODE_KEY,
+    KITCHEN_NODE_NEXT_KEY,
+    LAPTOP_KEY,
+    LOUNGE_NODE_KEY,
+    RETIRED_NODE_KEY,
+    elm_clients,
+    elm_policy,
+)
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
 
@@ -101,7 +107,7 @@ def _routine(routine: Routine) -> dict[str, Any]:
 
 
 def test_the_clients_fixture_says_exactly_what_elm_clients_says() -> None:
-    document = elm.elm_clients()
+    document = elm_clients()
     fixture = _load("elm_clients.yaml")
 
     assert fixture == {
@@ -118,18 +124,18 @@ def test_the_hashes_in_the_clients_fixture_belong_to_the_published_test_keys() -
     assert hashes == [
         key_hash(plain)
         for plain in (
-            elm.KITCHEN_NODE_KEY,
-            elm.KITCHEN_NODE_NEXT_KEY,
-            elm.LOUNGE_NODE_KEY,
-            elm.LAPTOP_KEY,
-            elm.AUTOMATIONS_KEY,
-            elm.RETIRED_NODE_KEY,
+            KITCHEN_NODE_KEY,
+            KITCHEN_NODE_NEXT_KEY,
+            LOUNGE_NODE_KEY,
+            LAPTOP_KEY,
+            AUTOMATIONS_KEY,
+            RETIRED_NODE_KEY,
         )
     ]
 
 
 def test_the_policy_fixture_says_exactly_what_elm_policy_says() -> None:
-    policy = elm.elm_policy()
+    policy = elm_policy()
     fixture = _load("elm_policy.yaml")
 
     assert fixture == {

@@ -14,44 +14,45 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import timedelta
-from typing import Final
 
-from haso_house.clock import wait_at_most
-from haso_house.domain.challenges import (
+from haso_house.domain import (
     DEFAULT_CHALLENGE_TTL_S,
+    EVIDENCE_CLOCK_TOLERANCE_S,
     MAX_CHALLENGE_ROUNDS,
     MAX_CHALLENGE_TTL_S,
+    ArgsDigest,
     Challenge,
     ChallengeBinding,
+    ChallengeId,
+    ClientId,
     ConfirmationKind,
+    ConfirmationProof,
     ConfirmedChallenge,
+    EntryPoint,
+    Evidence,
+    InvalidValueError,
+    SoftConfirmation,
 )
-from haso_house.domain.entry_points import EntryPoint
-from haso_house.domain.errors import InvalidValueError
-from haso_house.domain.evidence import ConfirmationProof, Evidence, SoftConfirmation
-from haso_house.domain.ids import ArgsDigest, ChallengeId, ClientId
-from haso_house.domain.reasons import ReasonCode
-from haso_house.ports import challenges as ledger
-from haso_house.ports.clock import Clock
-from haso_house.ports.ids import IdSource
-from haso_house.ports.telemetry import Telemetry, TelemetryValue
-from haso_house.ports.telemetry_events import LogEvent, SpanName
-from haso_house.ports.telemetry_labels import ChallengeEvent, EvidenceVerdict, WaitOutcome
-from haso_house.ports.telemetry_metrics import MetricName
-
-EVIDENCE_CLOCK_TOLERANCE_S: Final = 1.0
-"""How far ahead of the book's clock Home Assistant may date a press before it is refused."""
-
-_REASONS: Final[Mapping[type[ledger.ChallengeError], ReasonCode]] = {
-    ledger.ChallengeUnknownError: ReasonCode.CHALLENGE_UNKNOWN,
-    ledger.ChallengeExpiredError: ReasonCode.CHALLENGE_EXPIRED,
-    ledger.ChallengeMismatchError: ReasonCode.CHALLENGE_MISMATCH,
-    ledger.ChallengeRoundsExceededError: ReasonCode.CHALLENGE_ROUNDS_EXCEEDED,
-}
-"""The refusal reason each ledger error is logged under."""
+from haso_house.ports import (
+    ChallengeError,
+    ChallengeEvent,
+    ChallengeExpiredError,
+    ChallengeMismatchError,
+    ChallengeRoundsExceededError,
+    ChallengeUnknownError,
+    Clock,
+    EvidenceVerdict,
+    IdSource,
+    LogEvent,
+    MetricName,
+    SpanName,
+    Telemetry,
+    TelemetryValue,
+    WaitOutcome,
+    wait_at_most,
+)
 
 
 @dataclass(slots=True)
@@ -73,33 +74,6 @@ class _Pending:
     def kind(self) -> ConfirmationKind:
         """Which confirmation the challenge is waiting for."""
         return self.challenge.binding.kind
-
-
-class _OperatorLog:
-    """A log line and a counter per step: kinds, counts and reason codes, never an id or prompt."""
-
-    def __init__(self, telemetry: Telemetry) -> None:
-        self._telemetry = telemetry
-
-    def step(self, event: ChallengeEvent, kind: ConfirmationKind, **fields: TelemetryValue) -> None:
-        """Record a step in a challenge's life: the log line `challenge.<step>` and its counter."""
-        self._telemetry.event(LogEvent(f"challenge.{event.value}"), kind=kind, **fields)
-        self._telemetry.count(MetricName.CHALLENGES, kind=kind, event=event)
-
-    def refusal[E: ledger.ChallengeError](self, error: E, kind: ConfirmationKind | None) -> E:
-        """Record a refusal and hand `error` back to be raised; `kind` is None for an unknown id."""
-        self._telemetry.event(LogEvent.CHALLENGE_REFUSED, reason=_REASONS[type(error)])
-        self._telemetry.count(MetricName.CHALLENGES, kind=kind, event=ChallengeEvent.REFUSED)
-        return error
-
-    def verdict(self, evidence: Evidence, verdict: EvidenceVerdict) -> None:
-        """Record what became of offered evidence."""
-        if verdict is EvidenceVerdict.ACCEPTED:
-            self._telemetry.event(LogEvent.WITNESS_EVIDENCE_ACCEPTED, evidence_kind=evidence.kind)
-        else:
-            rejected = LogEvent.WITNESS_EVIDENCE_REJECTED
-            self._telemetry.event(rejected, evidence_kind=evidence.kind, verdict=verdict)
-        self._telemetry.count(MetricName.WITNESS_EVIDENCE, verdict=verdict)
 
 
 class ChallengeBook:
@@ -128,7 +102,6 @@ class ChallengeBook:
         self._clock = clock
         self._ids = ids
         self._telemetry = telemetry
-        self._log = _OperatorLog(telemetry)
         self._ttl_s = ttl_s
         self._max_rounds = max_rounds
         self._pending: dict[ChallengeId, _Pending] = {}
@@ -144,7 +117,9 @@ class ChallengeBook:
         challenge = Challenge(challenge_id, binding, now, deadline, prompt)
         self._pending[challenge_id] = _Pending(challenge, self._clock.monotonic())
         targets = len(binding.entity_ids)
-        self._log.step(ChallengeEvent.MINTED, binding.kind, entity_count=targets, ttl_s=self._ttl_s)
+        # The id exists only now, so no caller could have bound it around this line.
+        with self._telemetry.bound(challenge_id=challenge_id):
+            self._step(ChallengeEvent.MINTED, binding.kind, entity_count=targets, ttl_s=self._ttl_s)
         return challenge
 
     def retry(
@@ -161,13 +136,13 @@ class ChallengeBook:
         entry = self._live(challenge_id)
         binding = entry.challenge.binding
         if (binding.client_id, binding.tool, binding.args_digest) != (client_id, tool, digest):
-            error = ledger.ChallengeMismatchError("the retry does not fit the challenge")
-            raise self._log.refusal(error, entry.kind)
+            error = ChallengeMismatchError("the retry does not fit the challenge")
+            raise self._refusal(error, entry.kind)
         entry.rounds += 1
         if entry.rounds > self._max_rounds:
             self._drop(entry)
-            error = ledger.ChallengeRoundsExceededError("too many retries")
-            raise self._log.refusal(error, entry.kind)
+            error = ChallengeRoundsExceededError("too many retries")
+            raise self._refusal(error, entry.kind)
         return entry.challenge
 
     async def wait_for_evidence(self, challenge_id: ChallengeId, timeout_s: float) -> bool:
@@ -201,7 +176,7 @@ class ChallengeBook:
         proof = self._proof_of(entry)
         self._drop(entry)
         waited = (self._clock.monotonic() - entry.minted_monotonic) * 1000.0
-        self._log.step(ChallengeEvent.CONSUMED, entry.kind, rounds=entry.rounds, waited_ms=waited)
+        self._step(ChallengeEvent.CONSUMED, entry.kind, rounds=entry.rounds, waited_ms=waited)
         return ConfirmedChallenge(entry.challenge, proof, entry.rounds)
 
     def cancel(self, challenge_id: ChallengeId) -> None:
@@ -219,7 +194,7 @@ class ChallengeBook:
         """
         self._note_expiries()
         verdict = self._verdict_on(evidence)
-        self._log.verdict(evidence, verdict)
+        self._report_verdict(evidence, verdict)
         return verdict is EvidenceVerdict.ACCEPTED
 
     def _verdict_on(self, evidence: Evidence) -> EvidenceVerdict:
@@ -243,8 +218,8 @@ class ChallengeBook:
         if entry.kind is ConfirmationKind.SOFT:
             return SoftConfirmation(entry.challenge.challenge_id, self._clock.now())
         if entry.evidence is None:
-            error = ledger.ChallengeMismatchError("it closes on witnessed evidence only")
-            raise self._log.refusal(error, entry.kind)
+            error = ChallengeMismatchError("it closes on witnessed evidence only")
+            raise self._refusal(error, entry.kind)
         return entry.evidence
 
     def _wait_outcome(self, challenge_id: ChallengeId) -> WaitOutcome | None:
@@ -260,11 +235,11 @@ class ChallengeBook:
         self._note_expiries()
         entry = self._pending.get(challenge_id)
         if entry is None:
-            raise self._log.refusal(ledger.ChallengeUnknownError("no such pending challenge"), None)
+            raise self._refusal(ChallengeUnknownError("no such pending challenge"), None)
         if self._expired(entry):
             self._drop(entry)
-            error = ledger.ChallengeExpiredError("the deadline has passed")
-            raise self._log.refusal(error, entry.kind)
+            error = ChallengeExpiredError("the deadline has passed")
+            raise self._refusal(error, entry.kind)
         return entry
 
     def _seconds_left(self, entry: _Pending) -> float:
@@ -288,11 +263,35 @@ class ChallengeBook:
         for entry in self._pending.values():
             if self._expired(entry) and not entry.expiry_logged:
                 entry.expiry_logged = True
-                self._log.step(ChallengeEvent.EXPIRED, entry.kind, rounds=entry.rounds)
+                self._step(ChallengeEvent.EXPIRED, entry.kind, rounds=entry.rounds)
 
     def _drop(self, entry: _Pending, step: ChallengeEvent | None = None) -> None:
         """Take `entry` out of the book, waking its long-poll; log `step` unless it had expired."""
         del self._pending[entry.challenge.challenge_id]
         entry.changed.set()
         if step is not None and not entry.expiry_logged:
-            self._log.step(step, entry.kind)
+            self._step(step, entry.kind)
+
+    # Telemetry: kinds, counts and reason codes, never an id or the prompt.
+
+    def _step(
+        self, event: ChallengeEvent, kind: ConfirmationKind, **fields: TelemetryValue
+    ) -> None:
+        """Record a step in a challenge's life: the log line `challenge.<step>` and its counter."""
+        self._telemetry.event(LogEvent(f"challenge.{event.value}"), kind=kind, **fields)
+        self._telemetry.count(MetricName.CHALLENGES, kind=kind, event=event)
+
+    def _refusal[E: ChallengeError](self, error: E, kind: ConfirmationKind | None) -> E:
+        """Record a refusal and hand `error` back to be raised; `kind` is None for an unknown id."""
+        self._telemetry.event(LogEvent.CHALLENGE_REFUSED, reason=error.reason)
+        self._telemetry.count(MetricName.CHALLENGES, kind=kind, event=ChallengeEvent.REFUSED)
+        return error
+
+    def _report_verdict(self, evidence: Evidence, verdict: EvidenceVerdict) -> None:
+        """Record what became of offered evidence."""
+        if verdict is EvidenceVerdict.ACCEPTED:
+            self._telemetry.event(LogEvent.WITNESS_EVIDENCE_ACCEPTED, evidence_kind=evidence.kind)
+        else:
+            rejected = LogEvent.WITNESS_EVIDENCE_REJECTED
+            self._telemetry.event(rejected, evidence_kind=evidence.kind, verdict=verdict)
+        self._telemetry.count(MetricName.WITNESS_EVIDENCE, verdict=verdict)

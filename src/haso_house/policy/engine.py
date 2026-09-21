@@ -32,52 +32,60 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from types import MappingProxyType
 
-from haso_house.domain.approved import ActuationRef, ApprovalMinter
-from haso_house.domain.challenges import MAX_CHALLENGE_TTL_S, ConfirmationKind
-from haso_house.domain.clients import Client
-from haso_house.domain.decisions import (
+from haso_house.domain import (
+    CLAMPED_KEY_ALONE_SERVICES,
+    DEFAULT_SAY,
+    EVIDENCE_CLOCK_TOLERANCE_S,
+    KEY_ALONE_SERVICES,
+    MAX_CHALLENGE_TTL_S,
+    WITNESS_LABEL,
+    ActuationRef,
+    ApprovalMinter,
     Approved,
+    AuditedTargets,
+    Client,
+    ConfirmationKind,
+    ConfirmationProof,
     Decision,
     DecisionOutcome,
+    Entity,
     EntityAction,
+    EntityId,
     EntityVerdict,
+    EntryPoint,
+    EventOrigin,
+    HouseService,
+    HouseSnapshot,
     NeedsConfirmation,
+    NeverRules,
+    NumericClamp,
+    PolicyDocument,
     PolicyExplanation,
     ProposedAction,
+    ReasonCode,
     Refused,
+    RoutineId,
     RoutineRun,
+    ServiceCall,
+    SoftConfirmation,
+    SoftConfirmPolicy,
+    Tier,
+    TurnClaims,
     ValueAdjustment,
     VerdictRule,
     outcome_of,
+    strictest,
 )
-from haso_house.domain.entities import Entity
-from haso_house.domain.entry_points import EntryPoint
-from haso_house.domain.evidence import ConfirmationProof, EventOrigin, SoftConfirmation
-from haso_house.domain.ids import EntityId, RoutineId
-from haso_house.domain.never import NeverRules
-from haso_house.domain.phrases import DEFAULT_SAY
-from haso_house.domain.policy_rules import (
-    CLAMPED_KEY_ALONE_SERVICES,
-    KEY_ALONE_SERVICES,
-    WITNESS_LABEL,
-    AuditedTargets,
-    NumericClamp,
-    PolicyDocument,
-    SoftConfirmPolicy,
+from haso_house.policy.rules import apply_clamp, clamp_for, policy_hash, tier_for_count
+from haso_house.ports import (
+    Clock,
+    LogEvent,
+    MetricName,
+    PolicyLayer,
+    SpanName,
+    Telemetry,
+    TelemetryValue,
 )
-from haso_house.domain.reasons import ReasonCode
-from haso_house.domain.services import HouseService, ServiceCall
-from haso_house.domain.snapshot import HouseSnapshot
-from haso_house.domain.tiers import Tier, strictest
-from haso_house.domain.turn import TurnClaims
-from haso_house.policy.blast_radius import tier_for_count
-from haso_house.policy.hashing import policy_hash
-from haso_house.policy.transforms import apply_clamp, clamp_for
-from haso_house.ports.clock import Clock
-from haso_house.ports.telemetry import Telemetry, TelemetryValue
-from haso_house.ports.telemetry_events import LogEvent, SpanName
-from haso_house.ports.telemetry_labels import PolicyLayer
-from haso_house.ports.telemetry_metrics import MetricName
 from haso_house.service_table import PlannedService, plan_service, routine_service
 
 _R = ReasonCode
@@ -85,6 +93,8 @@ _V = VerdictRule
 
 _MAX_PROOF_AGE = timedelta(seconds=MAX_CHALLENGE_TTL_S)
 """A proof older than one challenge lifetime proves nothing about THIS request."""
+
+_CLOCK_TOLERANCE = timedelta(seconds=EVIDENCE_CLOCK_TOLERANCE_S)
 
 _REFUSALS: tuple[tuple[VerdictRule, ReasonCode], ...] = (
     (_V.OUT_OF_SCOPE, _R.OUT_OF_SCOPE),
@@ -161,7 +171,7 @@ class PolicyEngine:
     again. No input type has a field that could carry a speaker identity.
     """
 
-    def __init__(  # noqa: PLR0917  (six collaborators, passed in as the composition root has them)
+    def __init__(
         self,
         document: PolicyDocument,
         never: NeverRules,
@@ -446,14 +456,15 @@ def _is_enough(proof: ConfirmationProof, client: Client, tier: Tier, now: dateti
         proof.client_id == client.client_id
         and proof.witness == client.witness_pin
         and proof.origin is EventOrigin.LOCAL
-        and _is_fresh(proof.observed_at, now)
+        and _is_fresh(proof.observed_at, now, ahead=_CLOCK_TOLERANCE)
     )
 
 
-def _is_fresh(stamped: datetime, now: datetime) -> bool:
-    """Whether a proof's time is zoned, not after `now`, and at most one challenge lifetime old.
+def _is_fresh(stamped: datetime, now: datetime, *, ahead: timedelta = timedelta(0)) -> bool:
+    """Whether a proof's time is zoned, at most `ahead` of `now` and one challenge lifetime old.
 
-    These are `ApprovedAction`'s own bounds for evidence, and may not be wider: the approval
-    would refuse to be minted, and `evaluate` never raises.
+    Only evidence may be ahead: Home Assistant's clock dated it, the server's own clock dated a
+    soft yes. These are the ledger's and `ApprovedAction`'s own bounds, and may not be wider:
+    the approval would refuse to be minted, and `evaluate` never raises.
     """
-    return stamped.utcoffset() is not None and timedelta(0) <= now - stamped <= _MAX_PROOF_AGE
+    return stamped.utcoffset() is not None and -ahead <= now - stamped <= _MAX_PROOF_AGE

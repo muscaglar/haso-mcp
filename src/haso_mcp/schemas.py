@@ -19,35 +19,34 @@ import copy
 from collections.abc import Mapping
 from types import MappingProxyType
 
-from haso_house.domain.actions import (
-    MAX_IDEMPOTENCY_KEY_LENGTH,
-    MAX_UTTERANCE_LENGTH,
-    ActionKind,
-)
-from haso_house.domain.diagnostics import (
+from haso_house.domain import (
+    DEFAULT_LANGUAGE,
+    DEFAULT_PERIOD_HOURS,
+    DEFAULT_ROWS,
+    MAX_ACK_ANSWER_LENGTH,
+    MAX_CONTRACT_NUMBER,
+    MAX_FIND_LIMIT,
     MAX_HISTORY_ENTITIES,
     MAX_HISTORY_HOURS,
+    MAX_IDEMPOTENCY_KEY_LENGTH,
     MAX_LISTING_LIMIT,
-    MAX_TAIL_LIMIT,
-    ListingKind,
-)
-from haso_house.domain.entry_points import EntryPoint
-from haso_house.domain.json_types import JsonObject, JsonValue, frozen_object
-from haso_house.domain.node import MAX_NODE_NAME_LENGTH
-from haso_house.domain.outbox import AckResult
-from haso_house.domain.readings import (
-    DEFAULT_PERIOD_HOURS,
+    MAX_NODE_NAME_LENGTH,
     MAX_PERIOD_HOURS,
     MAX_QUERY_ENTITIES,
+    MAX_TAIL_LIMIT,
+    MAX_UTTERANCE_LENGTH,
+    WITNESS_MAX_ENTITIES,
+    AckResult,
+    ActionKind,
+    EntryPoint,
+    JsonObject,
+    JsonValue,
+    ListingKind,
     QueryKind,
+    frozen_object,
 )
-from haso_house.domain.resolution import MAX_FIND_LIMIT
-from haso_house.domain.tiers import WITNESS_MAX_ENTITIES
 
 _ENTITY_ID_PATTERN = r"^[a-z0-9_]+\.[a-z0-9_]+$"
-_DEFAULT_LANGUAGE = "en-GB"
-_DEFAULT_ROWS = 50
-_MAX_ACK_ANSWER_LENGTH = 300
 _AREA_MEANING = (
     'an area name, alias or id; "*" means the whole house; absent means the caller\'s own room'
 )
@@ -63,19 +62,6 @@ def _closed(
     return {**schema, "additionalProperties": False, **keywords, "properties": properties}
 
 
-def _unshared(node: JsonValue) -> JsonValue:
-    """Rebuild a JSON value so that it shares no object and no array with anything else.
-
-    The fragments below are reused between properties and between tools. Published as they are,
-    one edit to `find.area` would also edit `find.domain`, which would be the same object.
-    """
-    if isinstance(node, Mapping):
-        return {key: _unshared(child) for key, child in node.items()}
-    if isinstance(node, list | tuple):
-        return [_unshared(child) for child in node]
-    return node
-
-
 def _integer(minimum: int, maximum: int, default: int) -> dict[str, JsonValue]:
     return {"type": "integer", "minimum": minimum, "maximum": maximum, "default": default}
 
@@ -88,9 +74,9 @@ def _entity_ids(most: int, **keywords: JsonValue) -> dict[str, JsonValue]:
 _TEXT: JsonObject = {"type": "string"}
 _KEY: JsonObject = {"type": "string", "minLength": 1, "maxLength": MAX_IDEMPOTENCY_KEY_LENGTH}
 _UTTERANCE: JsonObject = {"type": "string", "minLength": 1, "maxLength": MAX_UTTERANCE_LENGTH}
-_LANGUAGE: JsonObject = {"type": "string", "default": _DEFAULT_LANGUAGE}
+_LANGUAGE: JsonObject = {"type": "string", "default": DEFAULT_LANGUAGE}
 _NODE_WORD: JsonObject = {"type": "string", "maxLength": MAX_NODE_NAME_LENGTH}
-_CONTRACT: JsonObject = {"type": "integer", "minimum": 1}
+_CONTRACT: JsonObject = {"type": "integer", "minimum": 1, "maximum": MAX_CONTRACT_NUMBER}
 _PERIOD = _integer(1, MAX_PERIOD_HOURS, DEFAULT_PERIOD_HOURS)
 _HISTORY_PERIOD = _integer(1, MAX_HISTORY_HOURS, DEFAULT_PERIOD_HOURS)
 
@@ -113,7 +99,7 @@ _HISTORY = _closed(
     {"entity_ids": _entity_ids(MAX_HISTORY_ENTITIES, minItems=1), "period_hours": _HISTORY_PERIOD},
     "entity_ids",
 )
-_TAIL = _closed({"limit": _integer(1, MAX_TAIL_LIMIT, _DEFAULT_ROWS)})
+_TAIL = _closed({"limit": _integer(1, MAX_TAIL_LIMIT, DEFAULT_ROWS)})
 _E = EntryPoint
 
 _SCHEMAS: Mapping[EntryPoint, JsonObject] = {
@@ -171,7 +157,7 @@ _SCHEMAS: Mapping[EntryPoint, JsonObject] = {
         {
             "id": _TEXT,
             "result": {"enum": [result.value for result in AckResult]},
-            "answer": {"type": "string", "maxLength": _MAX_ACK_ANSWER_LENGTH},
+            "answer": {"type": "string", "maxLength": MAX_ACK_ANSWER_LENGTH},
         },
         "id",
         "result",
@@ -181,7 +167,7 @@ _SCHEMAS: Mapping[EntryPoint, JsonObject] = {
             "kind": {"enum": [kind.value for kind in ListingKind]},
             "area": _TEXT,
             "domain": _TEXT,
-            "limit": _integer(1, MAX_LISTING_LIMIT, _DEFAULT_ROWS),
+            "limit": _integer(1, MAX_LISTING_LIMIT, DEFAULT_ROWS),
         },
         "kind",
     ),
@@ -205,15 +191,13 @@ _SCHEMAS: Mapping[EntryPoint, JsonObject] = {
 }
 
 TOOL_SCHEMAS: Mapping[EntryPoint, JsonObject] = MappingProxyType(
-    {
-        tool: frozen_object({key: _unshared(value) for key, value in schema.items()})
-        for tool, schema in _SCHEMAS.items()
-    }
+    {tool: frozen_object(schema) for tool, schema in _SCHEMAS.items()}
 )
 """The `inputSchema` of every tool of both mounts, by entry point.
 
-Read-only at the top and plain JSON below it (that is what `json` and the SDK accept), with no
-object shared between two places. Compare against it; hand out `input_schema(tool)` instead.
+Read-only at the top and plain JSON below it (that is what `json` and the SDK accept). Its
+fragments are shared between properties and tools, so compare against it and hand out
+`input_schema(tool)` instead.
 """
 
 

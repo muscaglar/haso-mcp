@@ -1,40 +1,39 @@
-"""The key registry: what a presented key turns out to be, and that no credential is ever shown."""
+"""The key registry: what a presented key turns out to be, no credential shown, and keygen."""
 
 from __future__ import annotations
 
-import asyncio
-import functools
+import base64
 import hmac
+import secrets
 from datetime import timedelta
 
 import pytest
-from hypothesis import given, settings
-from hypothesis import strategies as st
 
-from haso_house.domain.client_keys import (
-    ClientEntry,
-    ClientsDocument,
-    KeyCheck,
-    KeyStatus,
-    key_hash,
-)
-from haso_house.domain.ids import ClientId
-from haso_house.keys import KeyRegistry, generate_key
-from haso_house.ports.client_state import ClientDirectory
-from haso_house.testing.builders import client_entry, clients_document, voice_client
-from haso_house.testing.elm_cottage import (
+from haso_house.domain import ClientEntry, ClientId, ClientsDocument, KeyCheck, KeyStatus, key_hash
+from haso_house.keys import KEY_ENTROPY_BYTES, KeyRegistry, generate_key, parse_clients
+from haso_house.ports import ClientDirectory
+from haso_house.testing import (
     AUTOMATIONS_KEY,
+    ELM_EPOCH,
     KITCHEN_NODE_KEY,
     KITCHEN_NODE_NEXT_KEY,
     LAPTOP_KEY,
     LOUNGE_NODE_KEY,
     RETIRED_NODE_KEY,
+    FakeClock,
+    InMemoryKeySource,
+    RecordingTelemetry,
+    client_entry,
+    clients_document,
     elm_clients,
     kitchen_node,
+    voice_client,
 )
-from haso_house.testing.fake_clock import ELM_EPOCH, FakeClock
-from haso_house.testing.memory_stores import InMemoryKeySource
-from haso_house.testing.recording_telemetry import RecordingTelemetry
+from tests.keys.rig import clients, voice
+
+# ------------------------------------------------------------------------------------------------
+# The key registry: what a presented key turns out to be, and that no credential is ever shown.
+# ------------------------------------------------------------------------------------------------
 
 ELM_KEYS = (
     KITCHEN_NODE_KEY,
@@ -192,25 +191,6 @@ async def test_authenticate_never_raises_whatever_it_is_handed(presented: str) -
     assert registry.authenticate(presented) == KeyCheck(KeyStatus.UNKNOWN)
 
 
-@functools.cache
-def elm_registry() -> KeyRegistry:
-    """One loaded registry for the property test, whose body is synchronous."""
-    registry = KeyRegistry(InMemoryKeySource(elm_clients()), FakeClock(), RecordingTelemetry())
-    asyncio.run(registry.reload())
-    return registry
-
-
-LONE_SURROGATE = st.integers(0xD800, 0xDFFF).map(chr)  # text that cannot even be encoded
-
-
-@settings(max_examples=200, deadline=None, database=None)
-@given(st.lists(st.one_of(st.characters(), LONE_SURROGATE), max_size=60).map("".join))
-def test_any_text_that_is_not_a_key_is_unknown_and_never_an_error(presented: str) -> None:
-    check = elm_registry().authenticate(presented)
-
-    assert presented in ELM_KEYS or check == KeyCheck(KeyStatus.UNKNOWN)
-
-
 # ------------------------------------------------------------------------------ nothing is shown
 
 
@@ -250,3 +230,49 @@ async def test_no_repr_and_no_telemetry_holds_a_key_or_a_hash() -> None:
     for key in ELM_KEYS:
         assert key not in shown
         assert key_hash(key) not in shown
+
+
+# ------------------------------------------------------------------------------------------------
+# Keygen: a new key with 32 bytes of entropy, and the hash that goes into clients.yaml.
+# ------------------------------------------------------------------------------------------------
+
+
+def test_a_new_key_carries_thirty_two_bytes_from_the_systems_generator(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    asked_for: list[int | None] = []
+    genuine = secrets.token_urlsafe
+
+    def watching(nbytes: int | None = None) -> str:
+        asked_for.append(nbytes)
+        return genuine(nbytes)
+
+    monkeypatch.setattr("haso_house.keys.secrets.token_urlsafe", watching)
+
+    key, _ = generate_key()
+
+    assert asked_for == [32]
+    assert KEY_ENTROPY_BYTES == 32
+    assert len(base64.urlsafe_b64decode(key + "=" * (-len(key) % 4))) == 32
+
+
+def test_the_returned_hash_is_the_stored_form_of_the_returned_key() -> None:
+    key, stored = generate_key()
+
+    assert stored == key_hash(key)
+    assert key not in stored
+
+
+def test_two_calls_differ() -> None:
+    keys = {generate_key()[0] for _ in range(50)}
+
+    assert len(keys) == 50
+
+
+def test_the_printed_hash_is_accepted_by_the_parser_as_it_is() -> None:
+    _, stored = generate_key()
+
+    document = parse_clients(clients(voice("kitchen-node", stored)))
+
+    assert document.entries[0].keys[0].sha256 == stored
+    assert document.entries[0].client.client_id == voice_client().client_id

@@ -10,25 +10,36 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import timedelta
 
-from haso_house.domain.actions import ActRequest, RoutineRequest, UtteranceRequest
-from haso_house.domain.challenges import Challenge, ChallengeBinding, ConfirmationKind
-from haso_house.domain.confirmation import ConfirmationRound, PendingConfirmation, ToolOutcome
-from haso_house.domain.context import CallContext
-from haso_house.domain.diagnostics import (
+from haso_house.domain import (
+    ActRequest,
+    ArgsDigest,
+    CallContext,
+    Challenge,
+    ChallengeBinding,
+    ChallengeId,
+    ClientId,
+    ConfirmationKind,
+    ConfirmationRound,
+    ContextDocument,
+    EntityId,
+    EntryPoint,
     ExplainRequest,
+    FindRequest,
     HistoryRequest,
     ListingRequest,
+    NodeManifest,
+    OutboxAck,
+    OutboxItem,
+    PendingConfirmation,
+    PolicyHash,
+    ReadQuery,
+    RoutineRequest,
     TailRequest,
+    ToolEnvelope,
+    ToolOutcome,
+    UtteranceRequest,
 )
-from haso_house.domain.entry_points import EntryPoint
-from haso_house.domain.envelope import ToolEnvelope
-from haso_house.domain.ids import ArgsDigest, ChallengeId, ClientId, EntityId, PolicyHash
-from haso_house.domain.node import NodeManifest
-from haso_house.domain.outbox import OutboxAck, OutboxItem
-from haso_house.domain.readings import ReadQuery
-from haso_house.domain.resolution import FindRequest
-from haso_house.domain.resources import ContextDocument
-from haso_house.ports.application import (
+from haso_house.ports import (
     ControlUseCase,
     ExplainUseCase,
     FastPathUseCase,
@@ -36,8 +47,7 @@ from haso_house.ports.application import (
     OperatorUseCase,
     ReadUseCase,
 )
-from haso_house.testing.elm_cottage import Elm
-from haso_house.testing.fake_clock import ELM_EPOCH
+from haso_house.testing import ELM_EPOCH, Elm
 
 type Reply = ToolOutcome | str | tuple[OutboxItem, ...] | BaseException
 """What a stub answers: an outcome, a document's text, an outbox page, or what it raises."""

@@ -30,48 +30,59 @@ from dataclasses import dataclass, replace
 import pytest
 
 from haso_house.challenges import ChallengeBook
-from haso_house.domain.actions import ActionKind, ActRequest, RoutineRequest, TargetSelector
-from haso_house.domain.approved import ActuationRef, ApprovalMinter, ApprovedAction
-from haso_house.domain.challenges import Challenge, ChallengeBinding, ConfirmationKind
-from haso_house.domain.client_keys import ClientsDocument
-from haso_house.domain.clients import Client
-from haso_house.domain.decisions import (
+from haso_house.domain import (
+    ActionKind,
+    ActRequest,
+    ActuationRef,
+    ApprovalMinter,
+    ApprovedAction,
+    AuditedTargets,
+    Challenge,
+    ChallengeBinding,
+    Client,
+    ClientsDocument,
+    ConfirmationKind,
+    ConfirmationProof,
     Decision,
+    DecisionId,
     EntityAction,
+    EntityId,
+    EntryPoint,
+    ExecutionReport,
+    HouseSnapshot,
+    IdempotencyKey,
     NeedsConfirmation,
+    NeverRules,
+    PolicyDocument,
     ProposedAction,
+    RequestId,
+    RoutineId,
+    RoutineRequest,
     RoutineRun,
+    TargetSelector,
 )
-from haso_house.domain.entry_points import EntryPoint
-from haso_house.domain.evidence import ConfirmationProof
-from haso_house.domain.execution import ExecutionReport
-from haso_house.domain.ids import DecisionId, EntityId, IdempotencyKey, RequestId, RoutineId
-from haso_house.domain.never import NeverRules
-from haso_house.domain.policy_rules import AuditedTargets, PolicyDocument
-from haso_house.domain.snapshot import HouseSnapshot
 from haso_house.executor import Executor
-from haso_house.ha.voice_ha import VoiceHa
-from haso_house.ha.witness_ha import WitnessHa
+from haso_house.ha import VoiceHa, WitnessHa
 from haso_house.house_model import HouseModel
-from haso_house.policy.engine import PolicyEngine
-from haso_house.ports.telemetry_labels import PolicyLayer
-from haso_house.ports.telemetry_metrics import MetricName
+from haso_house.policy import PolicyEngine
+from haso_house.ports import MetricName, PolicyLayer
 from haso_house.resolver import TargetResolver
-from haso_house.testing.builders import approval_authority, clean_claims
-from haso_house.testing.elm_cottage import (
+from haso_house.testing import (
     LOUNGE_BUTTON,
+    FakeClock,
+    FakeHaLink,
+    FakeHouse,
+    InMemoryAuditSink,
+    RecordingTelemetry,
+    SequentialIdSource,
+    StaticClientDirectory,
+    approval_authority,
+    clean_claims,
     elm_clients,
     elm_cottage,
     elm_policy,
     lounge_node,
 )
-from haso_house.testing.fake_clock import FakeClock
-from haso_house.testing.fake_ha_link import FakeHaLink
-from haso_house.testing.fake_house import FakeHouse
-from haso_house.testing.fake_ids import SequentialIdSource
-from haso_house.testing.memory_stores import InMemoryAuditSink
-from haso_house.testing.recording_telemetry import RecordingTelemetry
-from haso_house.testing.static_clients import StaticClientDirectory
 from haso_house.witness import EntityEdgeWitness, WitnessWatcher
 
 _PATIENCE = 8

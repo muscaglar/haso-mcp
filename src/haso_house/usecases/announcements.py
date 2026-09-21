@@ -1,41 +1,65 @@
-"""Announcements: the automation hook that queues them, and the node that reads and acknowledges.
+"""A node's housekeeping and the announcements it is sent: `node_hello`, the outbox, the hook.
 
-An automation templates the words, so every announcement is untrusted text. Three rules follow.
-The text is handed to the queue and to nothing else: it reaches no log line and no audit record.
-Delivering a tainted item taints the reader's sessions BEFORE the items leave this module, on
-every read, so that whatever the words talk a language model into is refused as actuation. And
-what a person answered (`OutboxAck.answer`) is dropped on arrival, so it is written nowhere.
-A node reaches only its own outbox: an unknown URI and somebody else's are one and the same
-refusal, as are an unknown item and somebody else's. Every wait on the queue is bounded, and a
-wait that was cut short is never taken to mean that nothing happened.
+`HelloService` answers `node_hello`: it checks that the node and this server share at least one
+envelope contract, tells the node where its outbox is and which policy document is in force, and
+doubles as the node's liveness heartbeat (one `node.hello` log line and one count of
+`haso_node_hellos_total` per admitted hello). The outbox URI goes into the answer and NOWHERE
+else; it is never logged.
+
+`AnnouncementService` is the automation hook that queues announcements, and the node's read and
+acknowledgement of them. An automation templates the words, so every announcement is untrusted
+text. Three rules follow. The text is handed to the queue and to nothing else: it reaches no log
+line and no audit record. Delivering a tainted item taints the reader's sessions BEFORE the items
+leave this module, on every read, so that whatever the words talk a language model into is
+refused as actuation. And what a person answered (`OutboxAck.answer`) is dropped on arrival, so
+it is written nowhere. A node reaches only its own outbox: an unknown URI and somebody else's are
+one and the same refusal, as are an unknown item and somebody else's. Every wait on the queue is
+bounded, and a wait that was cut short is never taken to mean that nothing happened.
 """
 
 from __future__ import annotations
 
-from collections.abc import Awaitable
 from dataclasses import replace
-from typing import Protocol
 
-from haso_house.clock import wait_at_most
-from haso_house.domain.audit import AuditEvent, AuditKind, AuditRecord
-from haso_house.domain.clients import ClientKind
-from haso_house.domain.context import CallContext
-from haso_house.domain.entry_points import EntryPoint
-from haso_house.domain.envelope import ToolEnvelope
-from haso_house.domain.node import NodeManifest
-from haso_house.domain.outbox import AnnouncementDraft, OutboxAck, OutboxItem
-from haso_house.domain.reasons import ReasonCode
-from haso_house.domain.turn import TaintCause
-from haso_house.ports.admission import CallGuard
-from haso_house.ports.announcements import AnnouncementQueue, OutboxAccessError, OutboxFullError
-from haso_house.ports.application import ResourceRefusedError
-from haso_house.ports.client_state import ClientDirectory, TaintLedger
-from haso_house.ports.clock import Clock
-from haso_house.ports.stores import AuditSink, AuditWriteError, OutboxCue, OutboxStoreError
-from haso_house.ports.telemetry import Telemetry
-from haso_house.ports.telemetry_events import LogEvent
-from haso_house.ports.telemetry_labels import StoreOperation
-from haso_house.ports.telemetry_metrics import MetricName
+from haso_house.domain import (
+    CONTRACT_MIN,
+    CONTRACT_VERSION,
+    AnnouncementDraft,
+    AuditEvent,
+    AuditKind,
+    AuditRecord,
+    CallContext,
+    ClientId,
+    ClientKind,
+    EntryPoint,
+    HelloReply,
+    NodeManifest,
+    OutboxAck,
+    OutboxItem,
+    ReasonCode,
+    TaintCause,
+    ToolEnvelope,
+)
+from haso_house.ports import (
+    AnnouncementQueue,
+    AuditSink,
+    AuditWriteError,
+    CallGuard,
+    ClientDirectory,
+    Clock,
+    LogEvent,
+    MetricName,
+    OutboxAccessError,
+    OutboxCue,
+    OutboxFullError,
+    OutboxStoreError,
+    PolicyDecider,
+    ResourceRefusedError,
+    StoreOperation,
+    TaintLedger,
+    Telemetry,
+    wait_at_most,
+)
 
 QUEUE_WAIT_S = 10.0
 """Longest wait for the queue, which bounds its own disk writes but not the wait for a turn."""
@@ -47,10 +71,63 @@ AUDIT_WAIT_S = 5.0
 """Longest wait for one audit write. These records are written after the fact; the answer stands."""
 
 
+class HelloService:
+    """The handshake half of `NodeUseCase`: contract range, outbox URI, policy serial, heartbeat."""
+
+    def __init__(
+        self,
+        guard: CallGuard,
+        policy: PolicyDecider,
+        queue: AnnouncementQueue,
+        clock: Clock,
+        telemetry: Telemetry,
+    ) -> None:
+        """Compose the service. `policy` is asked only for its serial, `queue` only for a URI."""
+        self._guard = guard
+        self._policy = policy
+        self._queue = queue
+        self._clock = clock
+        self._telemetry = telemetry
+
+    async def hello(self, ctx: CallContext, manifest: NodeManifest) -> ToolEnvelope:
+        """Check the contract range and answer with the outbox URI and the policy serial."""
+        # Admitted and accounted for as the tool this IS, whatever an adapter wrote into `ctx`.
+        ctx = replace(ctx, tool=EntryPoint.NODE_HELLO)
+        started = self._clock.monotonic()
+        envelope = self._guard.admit(ctx)
+        if envelope is None:
+            envelope = self._greeted(ctx.client.client_id, manifest)
+        return await self._guard.conclude(ctx, envelope, started)
+
+    def _greeted(self, client_id: ClientId, manifest: NodeManifest) -> ToolEnvelope:
+        compatible = manifest.is_compatible
+        # The manifest's two words are the only client-supplied strings that reach a log line;
+        # `NodeManifest` has already restricted them to a token alphabet.
+        self._telemetry.event(
+            LogEvent.NODE_HELLO,
+            node_name=manifest.name,
+            node_version=manifest.version,
+            contract_min=manifest.contract_min,
+            contract_max=manifest.contract_max,
+            compatible=compatible,
+        )
+        self._telemetry.count(MetricName.NODE_HELLOS, client_id=client_id, compatible=compatible)
+        if not compatible:
+            return ToolEnvelope.because(ReasonCode.CONTRACT_UNSUPPORTED)
+        # The outbox is the CALLER's, named by its key and by nothing the node sent.
+        reply = HelloReply(
+            contract_min=CONTRACT_MIN,
+            contract_max=CONTRACT_VERSION,
+            outbox_uri=self._queue.uri_for(client_id),
+            policy_serial=self._policy.serial,
+        )
+        return ToolEnvelope.ok(detail=reply.to_wire())
+
+
 class AnnouncementService:
     """Implements `AnnounceUseCase`, and the outbox half of `NodeUseCase`."""
 
-    def __init__(  # noqa: PLR0917  (eight collaborators, passed in as the composition root has them)
+    def __init__(
         self,
         guard: CallGuard,
         clients: ClientDirectory,
@@ -113,7 +190,8 @@ class AnnouncementService:
         items: tuple[OutboxItem, ...] = ()
         if refusal is None:
             try:
-                items = await self._bounded(self._queue.read(uri, reader), QUEUE_WAIT_S)
+                read = self._queue.read(uri, reader)
+                items = await wait_at_most(self._clock, read, QUEUE_WAIT_S)
             except OutboxAccessError:
                 refusal = ToolEnvelope.because(ReasonCode.OUT_OF_SCOPE)
             except TimeoutError:
@@ -144,7 +222,7 @@ class AnnouncementService:
             return ToolEnvelope.because(ReasonCode.UNKNOWN_CLIENT)
         try:
             enqueue = self._queue.enqueue(draft, ctx.client.client_id)
-            item = await self._bounded(enqueue, QUEUE_WAIT_S)
+            item = await wait_at_most(self._clock, enqueue, QUEUE_WAIT_S)
         except OutboxFullError:
             return ToolEnvelope.because(ReasonCode.OUTBOX_FULL)
         except OutboxStoreError:
@@ -162,7 +240,7 @@ class AnnouncementService:
         bare = OutboxAck(ack.item_id, ack.result)
         try:
             acknowledge = self._queue.acknowledge(ctx.client.client_id, bare)
-            item = await self._bounded(acknowledge, QUEUE_WAIT_S)
+            item = await wait_at_most(self._clock, acknowledge, QUEUE_WAIT_S)
         except OutboxStoreError:
             return ToolEnvelope.because(ReasonCode.HOUSE_UNAVAILABLE)
         except TimeoutError:
@@ -188,7 +266,7 @@ class AnnouncementService:
 
     async def _nudge(self, outbox_uri: str) -> None:
         try:
-            await self._bounded(self._cue.cue(outbox_uri), CUE_WAIT_S)
+            await wait_at_most(self._clock, self._cue.cue(outbox_uri), CUE_WAIT_S)
         except TimeoutError:
             return  # Best effort: the node reads its outbox again within 30 seconds anyway.
 
@@ -207,7 +285,7 @@ class AnnouncementService:
             item_id=item.item_id,
         )
         try:
-            await self._bounded(self._audit.record(record), AUDIT_WAIT_S)
+            await wait_at_most(self._clock, self._audit.record(record), AUDIT_WAIT_S)
         except AuditWriteError:
             return  # The sink has logged and counted its own failure; the answer stands.
         except TimeoutError:
@@ -219,28 +297,11 @@ class AnnouncementService:
             )
             self._telemetry.count(MetricName.AUDIT_WRITE_FAILURES)
 
-    async def _bounded[ResultT](self, work: Awaitable[ResultT], seconds: float) -> ResultT:
-        return await wait_at_most(self._clock, work, seconds)
-
-
-class Greeter(Protocol):
-    """Whatever answers `node_hello` (`usecases.hello.HelloService`), as the facade sees it."""
-
-    async def hello(self, ctx: CallContext, manifest: NodeManifest) -> ToolEnvelope:
-        """Check the contract range and answer with the outbox URI and the policy serial."""
-        ...
-
 
 class NodeService:
-    """Implements `NodeUseCase` by delegation: the handshake there, the outbox here."""
+    """Implements `NodeUseCase` by delegation: the handshake above, the outbox with the hook."""
 
-    def __init__(self, hello: Greeter, announcements: AnnouncementService) -> None:
-        """Compose the facade.
-
-        Args:
-            hello: Answers `node_hello`. A port of its own, so that use cases import no use case.
-            announcements: Serves the node's outbox read and its acknowledgements.
-        """
+    def __init__(self, hello: HelloService, announcements: AnnouncementService) -> None:
         self._hello = hello
         self._announcements = announcements
 
@@ -249,12 +310,7 @@ class NodeService:
         return await self._hello.hello(ctx, manifest)
 
     async def read_outbox(self, ctx: CallContext, uri: str) -> tuple[OutboxItem, ...]:
-        """Return the caller's pending announcements, tainting its sessions if any is tainted.
-
-        Raises:
-            ResourceRefusedError: Admission refused the read, the URI is not the caller's own, or
-                the queue did not answer in time.
-        """
+        """Return the caller's pending announcements, or raise `ResourceRefusedError`."""
         return await self._announcements.read_outbox(ctx, uri)
 
     async def acknowledge(self, ctx: CallContext, ack: OutboxAck) -> ToolEnvelope:

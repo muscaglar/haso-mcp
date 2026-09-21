@@ -4,8 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from haso_house.testing.fake_clock import FakeClock
-from haso_house.testing.recording_telemetry import RecordingTelemetry
+from haso_house.testing import FakeClock, RecordingTelemetry
 
 
 @pytest.fixture

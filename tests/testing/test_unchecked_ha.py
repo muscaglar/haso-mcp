@@ -4,21 +4,22 @@ from __future__ import annotations
 
 from datetime import timedelta
 
-from haso_house.domain.house_events import StateChanged
-from haso_house.domain.readings import RecorderWindow
-from haso_house.domain.recognition import Recognition, RecognitionSource
-from haso_house.domain.services import HouseService, ServiceCall
-from haso_house.ports.ha_roles import (
+from haso_house.domain import (
+    HouseService,
+    Recognition,
+    RecognitionSource,
+    RecorderWindow,
+    ServiceCall,
+    StateChanged,
+)
+from haso_house.ports import (
     DiagnosticsReader,
     RecorderReader,
     SentenceRecogniser,
     ServiceCaller,
     WitnessFeed,
 )
-from haso_house.testing.elm_cottage import Elm, elm_cottage
-from haso_house.testing.fake_clock import FakeClock
-from haso_house.testing.fake_ha_link import FakeHaLink
-from haso_house.testing.unchecked_ha import UncheckedHa
+from haso_house.testing import Elm, FakeClock, FakeHaLink, UncheckedHa, elm_cottage
 
 
 def _ha() -> tuple[UncheckedHa, FakeHaLink, FakeClock]:

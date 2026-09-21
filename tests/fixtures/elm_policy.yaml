@@ -1,5 +1,5 @@
 # The policy.yaml of Elm Cottage. It parses into exactly
-# `haso_house.testing.elm_cottage.elm_policy()`; a meta-test keeps the two equal.
+# `haso_house.testing.elm_policy()`; a meta-test keeps the two equal.
 serial: 7
 never:
   - {id: elm.door_release, domain: light, platform: intercom, unique_id: elm-door-release}

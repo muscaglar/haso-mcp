@@ -1,17 +1,22 @@
-"""Identifier types.
-
-Each identifier is a `NewType` over `str`, so the type checker refuses a client id where an entity
-id is expected while the run-time cost stays zero. Identifiers are opaque: nothing may parse meaning
-out of one, with the single exception of `entity_domain`, because Home Assistant itself defines an
-entity id as `<domain>.<object_id>`.
-"""
+"""Identifier NewTypes and JSON-shaped values: the primitives every other module is built from."""
 
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping, Sequence
+from types import MappingProxyType
 from typing import NewType
 
 from haso_house.domain.errors import InvalidValueError
+
+# ------------------------------------------------------------------------------------------------
+# Identifier types.
+#
+# Each identifier is a `NewType` over `str`, so the type checker refuses a client id where an
+# entity id is expected while the run-time cost stays zero. Identifiers are opaque: nothing may
+# parse meaning out of one, with the single exception of `entity_domain`, because Home Assistant
+# itself defines an entity id as `<domain>.<object_id>`.
+# ------------------------------------------------------------------------------------------------
 
 ClientId = NewType("ClientId", str)
 """The `id` of an entry in clients.yaml; the authenticated principal of every request."""
@@ -47,7 +52,7 @@ IdempotencyKey = NewType("IdempotencyKey", str)
 """A client-chosen key that makes a repeated actuation request safe to re-send."""
 
 ArgsDigest = NewType("ArgsDigest", str)
-"""Hex SHA-256 of a tool's canonical arguments (see `haso_house.domain.actions.args_digest`)."""
+"""Hex SHA-256 of a tool's canonical arguments (see `args_digest`)."""
 
 PolicyHash = NewType("PolicyHash", str)
 """Hex digest of everything a decision depended on; equal hashes mean an unchanged decision."""
@@ -78,3 +83,26 @@ def parse_entity_id(text: str) -> EntityId:
 def entity_domain(entity_id: EntityId) -> str:
     """Return the domain part of an entity id (`light` for `light.kitchen_ceiling`)."""
     return entity_id.partition(".")[0]
+
+
+# ------------------------------------------------------------------------------------------------
+# JSON-shaped values: the only untyped data the domain tolerates, and only at its edges.
+# ------------------------------------------------------------------------------------------------
+
+type JsonValue = bool | int | float | str | Sequence[JsonValue] | Mapping[str, JsonValue] | None
+"""Anything `json.dumps` accepts. Used for service data, state attributes and envelope detail."""
+
+type JsonObject = Mapping[str, JsonValue]
+"""A JSON object. Treat it as read-only: producers freeze it with `frozen_object`."""
+
+EMPTY_OBJECT: JsonObject = MappingProxyType({})
+"""A shared, immutable empty object for defaults."""
+
+
+def frozen_object(value: JsonObject) -> JsonObject:
+    """Return a read-only view over a copy of `value`.
+
+    Only the top level is protected. That is enough to stop a holder of a frozen dataclass from
+    adding or replacing keys by accident; it is not a security boundary.
+    """
+    return MappingProxyType(dict(value))

@@ -2,7 +2,8 @@
 
 The 401 and the 403 are the SDK's, produced from what `StaticKeyVerifier` answers. They are tested
 here through the real HTTP stack because this package's promise "a key of the wrong kind never
-reaches a handler" rests on them.
+reaches a handler" rests on them. The 403 test is also the first SDK spike of this package: that
+path (`RequireAuthMiddleware` with required scopes) was read in the SDK before it was ever run.
 """
 
 from __future__ import annotations
@@ -11,17 +12,18 @@ from datetime import timedelta
 
 import pytest
 
-from haso_house.domain.entry_points import EntryPoint, Mount
-from haso_house.testing.builders import client_entry, clients_document
-from haso_house.testing.elm_cottage import (
+from haso_house.domain import EntryPoint, Mount
+from haso_house.testing import (
     AUTOMATIONS_KEY,
+    ELM_EPOCH,
     KITCHEN_NODE_KEY,
     KITCHEN_NODE_NEXT_KEY,
     LAPTOP_KEY,
     RETIRED_NODE_KEY,
+    client_entry,
+    clients_document,
     kitchen_node,
 )
-from haso_house.testing.fake_clock import ELM_EPOCH
 from tests.mcp_servers.harness import VALID, Mounts, post
 
 BOTH = [Mount.VOICE, Mount.OPERATOR]

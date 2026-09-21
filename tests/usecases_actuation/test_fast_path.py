@@ -9,24 +9,30 @@ import json
 
 import pytest
 
-from haso_house.domain.actions import ActionKind
-from haso_house.domain.audit import AuditKind
-from haso_house.domain.challenges import ConfirmationKind
-from haso_house.domain.confirmation import SoftAnswer, ToolOutcome
-from haso_house.domain.decisions import EntityAction
-from haso_house.domain.entry_points import EntryPoint
-from haso_house.domain.envelope import EnvelopeStatus, ToolEnvelope
-from haso_house.domain.ids import EntityId
-from haso_house.domain.reasons import ReasonCode
-from haso_house.domain.recognition import FastPathMiss, FastPathPlan
-from haso_house.domain.turn import TaintCause, TurnClaims
-from haso_house.ports.ha_link import (
+from haso_house.domain import (
+    ActionKind,
+    AuditKind,
+    ConfirmationKind,
+    EntityAction,
+    EntityId,
+    EntryPoint,
+    EnvelopeStatus,
+    FastPathMiss,
+    FastPathPlan,
+    ReasonCode,
+    SoftAnswer,
+    TaintCause,
+    ToolEnvelope,
+    ToolOutcome,
+    TurnClaims,
+)
+from haso_house.ports import (
     HaRequestFailedError,
     HaRequestTimeoutError,
     HouseError,
     HouseUnavailableError,
 )
-from haso_house.testing.elm_cottage import Elm, elm_snapshot, kitchen_node
+from haso_house.testing import Elm, elm_snapshot, kitchen_node
 from tests.usecases_actuation.rig import (
     FIRST,
     Rig,

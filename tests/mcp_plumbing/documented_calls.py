@@ -11,7 +11,7 @@ import copy
 from collections.abc import Callable, Iterator, Mapping
 from typing import Any, cast
 
-from haso_house.domain.entry_points import EntryPoint
+from haso_house.domain import EntryPoint
 from haso_mcp import arguments
 from haso_mcp.schemas import TOOL_SCHEMAS
 

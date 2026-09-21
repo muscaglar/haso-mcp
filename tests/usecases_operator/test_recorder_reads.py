@@ -7,23 +7,27 @@ from datetime import timedelta
 
 import pytest
 
-from haso_house.domain.diagnostics import (
+from haso_house.domain import (
+    EntityId,
+    EntryPoint,
+    EnvelopeStatus,
+    FetchHistory,
+    FetchLogbook,
+    FetchSystemLog,
     HistoryRequest,
+    InvalidValueError,
+    LogbookEntry,
+    ReasonCode,
+    RecorderWindow,
+    StateSample,
     SystemLogEntry,
     SystemLogLevel,
     TailRequest,
+    ToolEnvelope,
 )
-from haso_house.domain.entry_points import EntryPoint
-from haso_house.domain.envelope import EnvelopeStatus, ToolEnvelope
-from haso_house.domain.errors import InvalidValueError
-from haso_house.domain.ha_requests import FetchHistory, FetchLogbook, FetchSystemLog
-from haso_house.domain.ids import EntityId
-from haso_house.domain.readings import LogbookEntry, RecorderWindow, StateSample
-from haso_house.domain.reasons import ReasonCode
-from haso_house.ports.ha_link import HaRequestFailedError
-from haso_house.testing.builders import make_state
-from haso_house.testing.fake_clock import ELM_EPOCH, FakeClock
-from haso_house.usecases.operator import READ_LIMIT_S, OperatorService
+from haso_house.ports import HaRequestFailedError
+from haso_house.testing import ELM_EPOCH, FakeClock, make_state
+from haso_house.usecases import OperatorService
 from tests.usecases_operator.rig import (
     HEX_TOKEN,
     JWT,
@@ -105,8 +109,12 @@ async def test_a_reply_that_fills_the_cap_is_reported_as_truncated(tool: str) ->
     assert detail_of(answer)["truncated"] is True
 
 
-@pytest.mark.parametrize("entity_id", [PERSON, TRACKER], ids=["person", "device_tracker"])
-def test_the_past_of_people_and_device_trackers_cannot_be_asked_for(entity_id: EntityId) -> None:
+@pytest.mark.parametrize(
+    "entity_id", [PERSON, TRACKER, ZONE], ids=["person", "device_tracker", "zone"]
+)
+def test_the_past_of_people_device_trackers_and_zones_cannot_be_asked_for(
+    entity_id: EntityId,
+) -> None:
     with pytest.raises(InvalidValueError):
         HistoryRequest((PORCH, entity_id))
 
@@ -118,20 +126,6 @@ async def test_a_request_that_got_past_its_own_type_is_still_refused(tool: str) 
     object.__setattr__(forged, "entity_ids", (PORCH, PERSON))
 
     answer = await getattr(rig.operator, tool)(rig.ctx(EntryPoint(tool)), forged)
-
-    assert (answer.status, answer.reason) == (EnvelopeStatus.REFUSED, ReasonCode.INVALID_ARGUMENTS)
-    assert rig.link.asked == []
-
-
-@pytest.mark.parametrize("tool", ["history", "logbook"])
-async def test_how_many_people_were_in_a_zone_is_a_past_that_is_not_served_either(
-    tool: str,
-) -> None:
-    rig = bench()
-    # The request type knows people and device trackers only; this package adds zones.
-    allowed_by_its_type = HistoryRequest((PORCH, ZONE), period_hours=168)
-
-    answer = await getattr(rig.operator, tool)(rig.ctx(EntryPoint(tool)), allowed_by_its_type)
 
     assert (answer.status, answer.reason) == (EnvelopeStatus.REFUSED, ReasonCode.INVALID_ARGUMENTS)
     assert rig.link.asked == []
@@ -323,7 +317,7 @@ async def test_a_reader_that_never_answers_is_given_up_on_and_cleaned_up(tool: s
     request = TailRequest() if tool == "system_log" else HistoryRequest((PORCH,))
 
     call = asyncio.ensure_future(getattr(operator, tool)(rig.ctx(EntryPoint(tool)), request))
-    await rig.clock.advance(READ_LIMIT_S - 1)
+    await rig.clock.advance(19)  # literal seconds: the documented limit is twenty
     assert not call.done()
     await rig.clock.advance(1)
 

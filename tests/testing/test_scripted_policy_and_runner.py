@@ -4,37 +4,44 @@ from __future__ import annotations
 
 import pytest
 
-from haso_house.domain.actions import ActionKind
-from haso_house.domain.decisions import (
+from haso_house.domain import (
+    ActionKind,
     Approved,
+    DecisionId,
     DecisionOutcome,
     EntityAction,
+    EntityId,
+    EntryPoint,
+    FastPathMiss,
+    FastPathPlan,
+    HouseService,
     PolicyExplanation,
     ProposedAction,
+    ReasonCode,
     Refused,
+    ServiceCall,
 )
-from haso_house.domain.entry_points import EntryPoint
-from haso_house.domain.ids import DecisionId, EntityId
-from haso_house.domain.reasons import ReasonCode
-from haso_house.domain.recognition import FastPathMiss, FastPathPlan
-from haso_house.domain.services import HouseService, ServiceCall
-from haso_house.ports.actuation_path import (
+from haso_house.ports import (
     ActionRunner,
+    HouseUnavailableError,
     IdempotencyConflictError,
     PolicyDecider,
     PolicyExplainer,
     UtterancePlanner,
 )
-from haso_house.ports.ha_link import HouseUnavailableError
-from haso_house.testing.builders import (
+from haso_house.testing import (
+    Elm,
+    FakeClock,
+    RecordingRunner,
+    ScriptedPlanner,
+    ScriptedPolicy,
     actuation_ref,
     approval_authority,
     approved_action,
     clean_claims,
+    elm_snapshot,
+    kitchen_node,
 )
-from haso_house.testing.elm_cottage import Elm, elm_snapshot, kitchen_node
-from haso_house.testing.fake_clock import FakeClock
-from haso_house.testing.scripted_policy import RecordingRunner, ScriptedPlanner, ScriptedPolicy
 
 CLOCK = FakeClock()
 SNAPSHOT = elm_snapshot(CLOCK)

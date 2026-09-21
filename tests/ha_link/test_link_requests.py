@@ -8,29 +8,31 @@ from typing import Any
 
 import pytest
 
-from haso_house.domain.ha_requests import (
+from haso_house.domain import (
     CallService,
+    EntityId,
     FetchHistory,
     FetchRegistries,
     FetchState,
     FetchStates,
     FetchSystemLog,
     HaRequestKind,
+    HouseService,
+    JsonObject,
+    RecorderWindow,
+    ServiceCall,
 )
-from haso_house.domain.ids import EntityId
-from haso_house.domain.json_types import JsonObject
-from haso_house.domain.readings import RecorderWindow
-from haso_house.domain.services import HouseService, ServiceCall
-from haso_house.ports.ha_link import (
+from haso_house.ports import (
     HaRequestFailedError,
     HaRequestTimeoutError,
     HouseUnavailableError,
+    LogEvent,
+    LogLevel,
+    MetricName,
+    RequestResult,
+    SpanName,
 )
-from haso_house.ports.telemetry_events import LogEvent, LogLevel, SpanName
-from haso_house.ports.telemetry_labels import RequestResult
-from haso_house.ports.telemetry_metrics import MetricName
-from tests.ha_link.ha_payloads import entity_row, extended_entry, state_json
-from tests.ha_link.harness import Harness
+from tests.ha_link.harness import Harness, entity_row, extended_entry, state_json
 
 HISTORY = "history/history_during_period"
 LAMP = EntityId("light.lounge_lamp")

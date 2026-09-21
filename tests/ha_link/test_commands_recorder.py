@@ -7,18 +7,16 @@ from typing import Any
 
 import pytest
 
-from haso_house.domain.diagnostics import SystemLogLevel
-from haso_house.domain.ha_requests import (
+from haso_house.domain import (
+    EntityId,
     FetchHistory,
     FetchLogbook,
     FetchStatistics,
     FetchSystemLog,
+    RecorderWindow,
+    SystemLogLevel,
 )
-from haso_house.domain.ids import EntityId
-from haso_house.domain.readings import RecorderWindow
-from haso_house.ha.commands.errors import HaDecodeError
-from haso_house.ha.commands.replies import decode
-from haso_house.ha.commands.requests import encode
+from haso_house.ha.commands import HaDecodeError, decode, encode
 
 START = datetime(2026, 3, 2, 8, 0, tzinfo=UTC)
 LAMP = EntityId("light.lounge_lamp")

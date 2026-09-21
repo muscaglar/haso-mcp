@@ -8,29 +8,41 @@ from datetime import timedelta
 
 import pytest
 
-from haso_house.domain.challenges import (
+from haso_house.domain import (
     MAX_CHALLENGE_ROUNDS,
+    ArgsDigest,
     ChallengeBinding,
+    ChallengeId,
+    ClientId,
     ConfirmationKind,
+    EntryPoint,
+    EventOrigin,
+    Evidence,
+    EvidenceKind,
+    PolicyHash,
+    SoftConfirmation,
+    StateChanged,
 )
-from haso_house.domain.entry_points import EntryPoint
-from haso_house.domain.evidence import EventOrigin, Evidence, EvidenceKind, SoftConfirmation
-from haso_house.domain.house_events import StateChanged
-from haso_house.domain.ids import ArgsDigest, ChallengeId, ClientId, PolicyHash
-from haso_house.ports.challenges import (
+from haso_house.ports import (
     ChallengeExpiredError,
     ChallengeLedger,
     ChallengeMismatchError,
     ChallengeRoundsExceededError,
     ChallengeUnknownError,
     EvidenceInbox,
+    WitnessSource,
 )
-from haso_house.ports.witness import WitnessSource
-from haso_house.testing.builders import make_state
-from haso_house.testing.elm_cottage import KITCHEN_BUTTON, Elm, elm_clients, elm_snapshot
-from haso_house.testing.fake_challenge_ledger import FakeChallengeLedger, ScriptedWitnessSource
-from haso_house.testing.fake_clock import FakeClock
-from haso_house.testing.fake_ids import SequentialIdSource
+from haso_house.testing import (
+    KITCHEN_BUTTON,
+    Elm,
+    FakeChallengeLedger,
+    FakeClock,
+    ScriptedWitnessSource,
+    SequentialIdSource,
+    elm_clients,
+    elm_snapshot,
+    make_state,
+)
 
 KITCHEN = ClientId("kitchen-node")
 DIGEST = ArgsDigest("digest-1")

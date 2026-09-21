@@ -4,15 +4,9 @@ from __future__ import annotations
 
 import pytest
 
-from haso_house.domain.entry_points import EntryPoint
-from haso_house.domain.envelope import ToolEnvelope
-from haso_house.domain.reasons import ReasonCode
-from haso_house.domain.resources import ContextDocument
-from haso_house.ports.application import ResourceRefusedError
-from haso_house.ports.telemetry_events import LogEvent
-from haso_house.ports.telemetry_labels import ReadSource
-from haso_house.testing.builders import call_context, voice_client
-from haso_house.testing.elm_cottage import Elm
+from haso_house.domain import ContextDocument, EntryPoint, ReasonCode, ToolEnvelope
+from haso_house.ports import LogEvent, ReadSource, ResourceRefusedError
+from haso_house.testing import Elm, call_context, voice_client
 from tests.usecases_reads_node.rig import PERSONA, QUIRKS, as_kitchen, build_read_rig
 
 READ = as_kitchen(EntryPoint.RESOURCE_CONTEXT)

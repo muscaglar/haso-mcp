@@ -3,8 +3,8 @@ from __future__ import annotations
 import re
 
 from haso_house.identifiers import ID_BYTES, RandomIdSource
-from haso_house.ports.ids import IdSource
-from haso_house.testing.fake_ids import SequentialIdSource
+from haso_house.ports import IdSource
+from haso_house.testing import SequentialIdSource
 
 
 def test_production_ids_are_url_safe_distinct_and_carry_128_bits() -> None:

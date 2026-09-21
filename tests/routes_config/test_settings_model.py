@@ -9,14 +9,14 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
-from haso_house.ports.telemetry_events import LogLevel
+from haso_house.ports import LogLevel
+from haso_mcp.config import Settings
 from haso_mcp.config.models import (
     ENV_PREFIX,
     MAX_AUDIT_KEEP_FILES,
     MAX_AUDIT_MB,
     MAX_BODY_BYTES_LIMIT,
     MAX_CLIENTS_RELOAD_S,
-    Settings,
 )
 
 CONTRACTS = Path(__file__).resolve().parents[2] / "docs" / "CONTRACTS.md"

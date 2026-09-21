@@ -8,7 +8,7 @@ review the diff line by line and add a CHANGELOG line.
 
 The second test states what the reviewer has to find, so that a careless regeneration of the
 file cannot slip a cover, a second script or another room into it. Its expectations are spelled
-out HERE, as literals. They are deliberately not imported from `domain/policy_rules.py`: those
+out HERE, as literals. They are deliberately not imported from `domain/policy.py`: those
 constants are the rule under guard, and an oracle that moves with the rule guards nothing.
 """
 
@@ -16,16 +16,17 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from haso_house.domain.decisions import ReachEntry
-from haso_house.domain.ids import ClientId
-from haso_house.domain.never import NeverRules
-from haso_house.domain.policy_rules import AuditedTargets, PolicyDocument
-from haso_house.domain.services import HouseService
-from haso_house.policy.engine import PolicyEngine
-from haso_house.policy.reach import KeyAloneReach, render_reach
-from haso_house.ports.actuation_path import PolicyExplainer
-from haso_house.testing.builders import approval_authority
-from haso_house.testing.elm_cottage import Elm, elm_clients
+from haso_house.domain import (
+    AuditedTargets,
+    ClientId,
+    HouseService,
+    NeverRules,
+    PolicyDocument,
+    ReachEntry,
+)
+from haso_house.policy import KeyAloneReach, PolicyEngine, render_reach
+from haso_house.ports import PolicyExplainer
+from haso_house.testing import Elm, approval_authority, elm_clients
 from tests.integration_core.conftest import Core
 
 GOLDEN = Path(__file__).parent / "golden" / "key_alone_reach.txt"

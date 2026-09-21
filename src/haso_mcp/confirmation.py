@@ -31,14 +31,16 @@ from mcp.server.request_state import RequestStateBoundary, RequestStateSecurity
 from mcp.shared.exceptions import MCPError
 from mcp.types.version import MODERN_PROTOCOL_VERSIONS
 
-from haso_house.domain.challenges import STATE_SEAL_TTL_S, ConfirmationKind
-from haso_house.domain.confirmation import ConfirmationRound, PendingConfirmation, SoftAnswer
-from haso_house.domain.errors import HasoError
-from haso_house.domain.ids import ChallengeId
-from haso_house.ports.telemetry import Telemetry
-from haso_house.ports.telemetry_events import LogEvent
-from haso_house.ports.telemetry_labels import StateRejection
-from haso_house.ports.telemetry_metrics import MetricName
+from haso_house.domain import (
+    STATE_SEAL_TTL_S,
+    ChallengeId,
+    ConfirmationKind,
+    ConfirmationRound,
+    HasoError,
+    PendingConfirmation,
+    SoftAnswer,
+)
+from haso_house.ports import LogEvent, MetricName, StateRejection, Telemetry
 from haso_mcp.envelope import envelope_meta
 
 CONFIRM_KEY = "confirm"

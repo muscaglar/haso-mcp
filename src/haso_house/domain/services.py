@@ -1,26 +1,38 @@
-"""The frozen table of Home Assistant services this server is able to call, and one call of it.
-
-This is a security contract, in two parts. `HouseService` lists EVERY (domain, service) pair that
-can ever reach Home Assistant through the actuation path, and `SERVICE_DATA` lists EVERY data key
-each of them may carry, with its type and range. A service that is not a member cannot be
-represented, and neither can a data key that is not listed. So most of the NEVER list (locks,
-alarms, `homeassistant.*`, `hassio.*`, `shell_command.*`, updates, automations, pairing) is
-unreachable by construction, and so is widening a call after policy checked it: Home Assistant
-merges a call's target with its data, which is why `area_id`, `device_id`, `label_id`, `floor_id`
-and `entity_id` are never accepted as data. Adding a member or a key is a contract change: it
-needs a changelog line and a review of the reach list.
-"""
+"""The frozen table of Home Assistant services, one call of it, and the report of what ran."""
 
 from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from enum import Enum
+from datetime import datetime
+from enum import Enum, StrEnum
 from types import MappingProxyType
 
 from haso_house.domain.errors import InvalidValueError
-from haso_house.domain.ids import EntityId, entity_domain, parse_entity_id
-from haso_house.domain.json_types import EMPTY_OBJECT, JsonObject, JsonValue, frozen_object
+from haso_house.domain.ids import (
+    EMPTY_OBJECT,
+    DecisionId,
+    EntityId,
+    JsonObject,
+    JsonValue,
+    entity_domain,
+    frozen_object,
+    parse_entity_id,
+)
+
+# ------------------------------------------------------------------------------------------------
+# The frozen table of Home Assistant services this server is able to call, and one call of it.
+#
+# This is a security contract, in two parts. `HouseService` lists EVERY (domain, service) pair
+# that can ever reach Home Assistant through the actuation path, and `SERVICE_DATA` lists EVERY
+# data key each of them may carry, with its type and range. A service that is not a member cannot
+# be represented, and neither can a data key that is not listed. So most of the NEVER list (locks,
+# alarms, `homeassistant.*`, `hassio.*`, `shell_command.*`, updates, automations, pairing) is
+# unreachable by construction, and so is widening a call after policy checked it: Home Assistant
+# merges a call's target with its data, which is why `area_id`, `device_id`, `label_id`,
+# `floor_id` and `entity_id` are never accepted as data. Adding a member or a key is a contract
+# change: it needs a changelog line and a review of the reach list.
+# ------------------------------------------------------------------------------------------------
 
 TARGET_KEYS = frozenset({"entity_id", "area_id", "device_id", "label_id", "floor_id"})
 """Keys Home Assistant reads as a call's TARGET. Never accepted as service data.
@@ -173,3 +185,91 @@ def _check_data(service: HouseService, data: JsonObject) -> None:
                 raise InvalidValueError(f"{service.dotted} needs the data key {key!r}")
         elif not spec.accepts(data[key]):
             raise InvalidValueError(f"{service.dotted}: {key!r} is out of range or mistyped")
+
+
+# ------------------------------------------------------------------------------------------------
+# Execution reports: what actually happened to each entity of an approved action.
+# ------------------------------------------------------------------------------------------------
+
+
+class CallStatus(StrEnum):
+    """How one entity's service call ended. Bounded, so it is safe as a metric label."""
+
+    EXECUTED = "executed"
+    """Home Assistant accepted the call."""
+
+    FAILED = "failed"
+    """Home Assistant answered with an error, the call raised an error no port declares, or it
+    was cancelled before it ended."""
+
+    TIMED_OUT = "timed_out"
+    """No answer within the per-call timeout. The device may still act later."""
+
+    BLOCKED = "blocked"
+    """The actuation facade refused the call on its own re-check. Always a bug upstream."""
+
+    UNAVAILABLE = "unavailable"
+    """The connection to Home Assistant was down."""
+
+
+@dataclass(frozen=True, slots=True)
+class EntityOutcome:
+    """The result for one entity.
+
+    Attributes:
+        entity_id: The target.
+        service: The service that was called on it.
+        status: How the call ended.
+        error_code: A short stable code when not EXECUTED, never free text from a third party:
+            Home Assistant's own code, the rule id of a block (`malformed_call` included), or one
+            of the executor's: `timeout`, `house_unavailable`, `house_not_synced`, `cancelled`,
+            the class name of an undeclared error, `unknown_error` for a code that is no token.
+    """
+
+    entity_id: EntityId
+    service: HouseService
+    status: CallStatus
+    error_code: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ExecutionReport:
+    """Everything that happened when an approved action ran.
+
+    Attributes:
+        decision_id: The approval that was executed.
+        outcomes: One entry per entity per call, in dispatch order.
+        started_at: When dispatch began (UTC).
+        finished_at: When the last call ended or timed out (UTC).
+        replayed: True when this is the stored report of an earlier identical request (same
+            client, idempotency key and arguments); nothing was called again.
+    """
+
+    decision_id: DecisionId
+    outcomes: tuple[EntityOutcome, ...]
+    started_at: datetime
+    finished_at: datetime
+    replayed: bool = False
+
+    @property
+    def executed_ids(self) -> tuple[EntityId, ...]:
+        """Entities whose every call was accepted, in order, without duplicates."""
+        failed = set(self.failed_ids)
+        ordered = dict.fromkeys(outcome.entity_id for outcome in self.outcomes)
+        return tuple(entity_id for entity_id in ordered if entity_id not in failed)
+
+    @property
+    def failed_ids(self) -> tuple[EntityId, ...]:
+        """Entities with at least one call that was not accepted, in order, without duplicates."""
+        failed = (o.entity_id for o in self.outcomes if o.status is not CallStatus.EXECUTED)
+        return tuple(dict.fromkeys(failed))
+
+    @property
+    def is_complete(self) -> bool:
+        """True when every call was accepted."""
+        return not self.failed_ids
+
+    @property
+    def is_total_failure(self) -> bool:
+        """True when no entity was changed at all."""
+        return not self.executed_ids

@@ -4,14 +4,21 @@ from datetime import timedelta
 
 import pytest
 
-from haso_house.domain.audit import AuditEvent, AuditKind, AuditRecord
-from haso_house.domain.client_keys import key_hash
-from haso_house.domain.clients import ClientKind
-from haso_house.domain.entry_points import EntryPoint
-from haso_house.domain.ids import ClientId, OutboxItemId
-from haso_house.domain.outbox import OutboxItem, OutboxPriority
-from haso_house.domain.scopes import Scope
-from haso_house.ports.stores import (
+from haso_house.domain import (
+    AuditEvent,
+    AuditKind,
+    AuditRecord,
+    ClientId,
+    ClientKind,
+    EntryPoint,
+    OutboxItem,
+    OutboxItemId,
+    OutboxPriority,
+    Scope,
+    key_hash,
+)
+from haso_house.ports import (
+    AuditReadError,
     AuditSink,
     AuditWriteError,
     KeySource,
@@ -20,25 +27,24 @@ from haso_house.ports.stores import (
     OutboxStore,
     OutboxStoreError,
 )
-from haso_house.testing.builders import (
+from haso_house.testing import (
+    ELM_EPOCH,
+    KITCHEN_NODE_KEY,
+    InMemoryAuditSink,
+    InMemoryKeySource,
+    InMemoryOutboxStore,
+    RecordingOutboxCue,
     automation_client,
     call_context,
     clean_claims,
     client_entry,
     clients_document,
+    elm_clients,
     make_entity,
     make_state,
     operator_client,
     voice_client,
 )
-from haso_house.testing.elm_cottage import KITCHEN_NODE_KEY, elm_clients
-from haso_house.testing.fake_clock import ELM_EPOCH
-from haso_house.testing.memory_stores import (
-    InMemoryAuditSink,
-    InMemoryKeySource,
-    InMemoryOutboxStore,
-)
-from haso_house.testing.recording_cue import RecordingOutboxCue
 
 
 def _record(kind: AuditKind, event: AuditEvent) -> AuditRecord:
@@ -77,6 +83,8 @@ async def test_the_audit_sink_can_be_told_to_fail() -> None:
 
     with pytest.raises(AuditWriteError):
         await sink.record(_record(AuditKind.CHALLENGE, AuditEvent.MINTED))
+    with pytest.raises(AuditReadError):
+        await sink.tail(5)
     assert sink.records == []
 
 

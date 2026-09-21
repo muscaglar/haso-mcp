@@ -10,60 +10,62 @@ import asyncio
 from dataclasses import dataclass, field
 from datetime import timedelta
 
-from haso_house.domain.actions import (
+from haso_house.domain import (
     ActionKind,
     ActRequest,
-    RoutineRequest,
-    TargetSelector,
-    UtteranceRequest,
-)
-from haso_house.domain.approved import ApprovalMinter
-from haso_house.domain.audit import AuditEvent, AuditKind, AuditRecord
-from haso_house.domain.challenges import Challenge, ConfirmationKind
-from haso_house.domain.clients import Client
-from haso_house.domain.confirmation import (
+    ApprovalMinter,
+    Approved,
+    AuditEvent,
+    AuditKind,
+    AuditRecord,
+    CallContext,
+    Challenge,
+    Client,
+    ConfirmationKind,
+    ConfirmationProof,
     ConfirmationRound,
-    PendingConfirmation,
-    SoftAnswer,
-    ToolOutcome,
-)
-from haso_house.domain.context import CallContext
-from haso_house.domain.decisions import Approved, NeedsConfirmation, Refused, ValueAdjustment
-from haso_house.domain.entry_points import EntryPoint
-from haso_house.domain.envelope import ToolEnvelope
-from haso_house.domain.evidence import ConfirmationProof, EventOrigin, Evidence, EvidenceKind
-from haso_house.domain.ids import (
     DecisionId,
     EntityId,
+    EntryPoint,
+    EventOrigin,
+    Evidence,
+    EvidenceKind,
+    HouseService,
     IdempotencyKey,
+    JsonObject,
+    NeedsConfirmation,
+    PendingConfirmation,
     PolicyHash,
+    ReasonCode,
+    Refused,
     RoutineId,
+    RoutineRequest,
+    ServiceCall,
     SessionId,
+    SoftAnswer,
+    TargetSelector,
+    Tier,
+    ToolEnvelope,
+    ToolOutcome,
+    TurnClaims,
+    UtteranceRequest,
+    ValueAdjustment,
 )
-from haso_house.domain.json_types import JsonObject
-from haso_house.domain.reasons import ReasonCode
-from haso_house.domain.services import HouseService, ServiceCall
-from haso_house.domain.tiers import Tier
-from haso_house.domain.turn import TurnClaims
-from haso_house.testing.builders import (
+from haso_house.testing import (
+    KITCHEN_BUTTON,
+    Elm,
+    FakeClock,
+    RecordingTelemetry,
+    SequentialIdSource,
     actuation_ref,
     approval_authority,
     call_context,
-)
-from haso_house.testing.elm_cottage import (
-    KITCHEN_BUTTON,
-    Elm,
     elm_clients,
     elm_policy,
     elm_snapshot,
     kitchen_node,
 )
-from haso_house.testing.fake_clock import FakeClock
-from haso_house.testing.fake_ids import SequentialIdSource
-from haso_house.testing.recording_telemetry import RecordingTelemetry
-from haso_house.usecases.actuation import ActuationDeps
-from haso_house.usecases.control import ControlService
-from haso_house.usecases.fast_path import FastPathService
+from haso_house.usecases import ActuationDeps, ControlService, FastPathService
 from tests.usecases_actuation.doubles import (
     Journal,
     JournalingAudit,

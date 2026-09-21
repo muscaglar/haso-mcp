@@ -9,27 +9,24 @@ from typing import cast
 import pytest
 from mcp.server.auth.provider import AccessToken, TokenVerifier
 
-from haso_house.domain.clients import Client, ClientKind
-from haso_house.domain.entry_points import EntryPoint, Mount, tools_of
-from haso_house.domain.scopes import Scope
-from haso_house.testing.builders import (
-    automation_client,
-    client_entry,
-    clients_document,
-    operator_client,
-    voice_client,
-)
-from haso_house.testing.elm_cottage import (
+from haso_house.domain import Client, ClientKind, EntryPoint, Mount, Scope, tools_of
+from haso_house.testing import (
     AUTOMATIONS_KEY,
+    ELM_EPOCH,
     KITCHEN_NODE_KEY,
     KITCHEN_NODE_NEXT_KEY,
     LAPTOP_KEY,
     RETIRED_NODE_KEY,
+    FakeClock,
+    StaticClientDirectory,
+    automation_client,
+    client_entry,
+    clients_document,
     elm_clients,
     kitchen_node,
+    operator_client,
+    voice_client,
 )
-from haso_house.testing.fake_clock import ELM_EPOCH, FakeClock
-from haso_house.testing.static_clients import StaticClientDirectory
 from haso_mcp.auth import MOUNT_SCOPE, WITHHELD_KEY, StaticKeyVerifier, visible_tools
 
 VOICE_SCOPES = ["house:act", "house:read", "node:self"]

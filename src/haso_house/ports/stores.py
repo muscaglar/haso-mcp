@@ -1,19 +1,27 @@
-"""Storage ports: the audit trail, the outbox's durable store, and where client keys come from.
+"""Storage ports: the audit trail, the outbox store and its cue, the key source, the queue.
 
 Each has a durable implementation in the core (`haso_house.audit`, `haso_house.outbox`,
-`haso_house.keys`) and an in-memory one in `haso_house.testing.memory_stores`. All of them do
-blocking disk work behind `async` methods, off the event loop.
+`haso_house.keys`) and an in-memory double in `haso_house.testing`.
 """
 
 from __future__ import annotations
 
 from typing import Protocol
 
-from haso_house.domain.audit import AuditRecord
-from haso_house.domain.client_keys import ClientsDocument
-from haso_house.domain.errors import HasoError
-from haso_house.domain.ids import OutboxItemId
-from haso_house.domain.outbox import OutboxItem
+from haso_house.domain import (
+    AnnouncementDraft,
+    AuditRecord,
+    ClientId,
+    ClientsDocument,
+    HasoError,
+    OutboxAck,
+    OutboxItem,
+    OutboxItemId,
+)
+
+# ------------------------------------------------------------------------------------------------
+# Storage ports: the audit trail, the outbox's durable store, and where client keys come from.
+# ------------------------------------------------------------------------------------------------
 
 
 class AuditWriteError(HasoError):
@@ -24,6 +32,10 @@ class AuditWriteError(HasoError):
     reason `audit_unavailable`. A record written after the fact (an execution, a finished call)
     that fails is logged at `error` and counted, and the result stands.
     """
+
+
+class AuditReadError(HasoError):
+    """The audit trail could not be read at all. An unreadable LINE is skipped, not an error."""
 
 
 class AuditSink(Protocol):
@@ -42,7 +54,11 @@ class AuditSink(Protocol):
         ...
 
     async def tail(self, limit: int) -> tuple[AuditRecord, ...]:
-        """Return the newest `limit` records, oldest of them first. Unreadable lines are skipped."""
+        """Return the newest `limit` records, oldest of them first. Unreadable lines are skipped.
+
+        Raises:
+            AuditReadError: The trail exists but could not be read.
+        """
         ...
 
 
@@ -103,7 +119,7 @@ class KeySource(Protocol):
     async def fingerprint(self) -> str:
         """Return a cheap token that changes whenever the document may have changed.
 
-        The file source answers with modification time and size. The key registry compares it
+        The file source answers with modification time, size and inode. The key registry compares it
         every few seconds (`reload_if_changed`) and reloads on a difference; that poll, together
         with a reload on SIGHUP, is how deleting a client's line revokes its key within seconds.
 
@@ -123,4 +139,60 @@ class OutboxCue(Protocol):
 
     async def cue(self, outbox_uri: str) -> None:
         """Tell whoever watches `outbox_uri` to fetch it again. Never raises."""
+        ...
+
+
+# ------------------------------------------------------------------------------------------------
+# The announcement queue port: what automations put in and nodes take out.
+# ------------------------------------------------------------------------------------------------
+
+
+class OutboxAccessError(HasoError):
+    """An outbox was addressed with a URI that is unknown or belongs to another client."""
+
+
+class OutboxFullError(HasoError):
+    """The target already has `MAX_OUTBOX_DEPTH` unexpired announcements waiting."""
+
+
+class AnnouncementQueue(Protocol):
+    """Per-client queue of announcements (`haso_house.outbox.Outbox`), durable via `OutboxStore`."""
+
+    def uri_for(self, client_id: ClientId) -> str:
+        """Return the client's outbox URI: unguessable, stable for the life of the process.
+
+        No longer than that: a restart gives every node a new URI, which is why `node_hello`
+        hands it out on every call and a node adopts it from every answer.
+        """
+        ...
+
+    async def enqueue(self, draft: AnnouncementDraft, posted_by: ClientId) -> OutboxItem:
+        """Queue an announcement for `draft.target`, stamped tainted (its text is not ours).
+
+        Making the item durable is the LAST thing the call waits for: a caller that gives up
+        earlier has queued nothing. One that gives up during that last write may have queued it.
+
+        Raises:
+            OutboxFullError: The target's queue is at `MAX_OUTBOX_DEPTH`; nothing was queued.
+            OutboxStoreError: The item could not be made durable; nothing was queued.
+        """
+        ...
+
+    async def read(self, uri: str, reader: ClientId) -> tuple[OutboxItem, ...]:
+        """Return the reader's unexpired items, HIGH priority first, then oldest first.
+
+        The URI is a capability for cues only; the reader's authenticated identity is still
+        checked against it.
+
+        Raises:
+            OutboxAccessError: The URI is unknown or is not the reader's own.
+        """
+        ...
+
+    async def acknowledge(self, reader: ClientId, ack: OutboxAck) -> OutboxItem | None:
+        """Remove the acknowledged item and return it; None when the reader has no such item.
+
+        Raises:
+            OutboxStoreError: The removal could not be made durable.
+        """
         ...

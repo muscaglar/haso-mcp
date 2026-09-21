@@ -1,26 +1,194 @@
-"""An in-memory house: registries, states, a scripted recogniser, and the events a change causes.
-
-`FakeHouse` plays the part of Home Assistant itself. `FakeHaLink` plays the connection to it.
-A test changes the house (`set_state`, `press`, `rename`) and the house tells whoever subscribed,
-just as Home Assistant fires events. `haso_house.testing.elm_cottage` builds a furnished one.
-"""
+"""An in-memory Home Assistant: registries, states, service effects, recorder and recogniser."""
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import replace
+from datetime import datetime
 
-from haso_house.domain.entities import Area, Entity, EntityState
-from haso_house.domain.evidence import EventOrigin
-from haso_house.domain.ha_requests import HouseRegistries
-from haso_house.domain.house_events import RegistryChanged, RegistryKind, StateChanged
-from haso_house.domain.ids import AreaId, EntityId
-from haso_house.domain.json_types import JsonObject, JsonValue
-from haso_house.domain.recognition import Recognition, RecognitionSource
-from haso_house.domain.services import ServiceCall
-from haso_house.ports.clock import Clock
-from haso_house.testing.fake_recorder import FakeRecorder
-from haso_house.testing.service_effects import attributes_after, state_after
+from haso_house.domain import (
+    Area,
+    AreaId,
+    Entity,
+    EntityId,
+    EntityState,
+    EventOrigin,
+    HouseRegistries,
+    HouseService,
+    JsonObject,
+    JsonValue,
+    LogbookEntry,
+    NumericSummary,
+    Recognition,
+    RecognitionSource,
+    RecorderWindow,
+    RegistryChanged,
+    RegistryKind,
+    ServiceCall,
+    StateChanged,
+    StateSample,
+    SystemLogEntry,
+    SystemLogLevel,
+)
+from haso_house.ports import Clock
+
+# ------------------------------------------------------------------------------------------------
+# What each service of the frozen table does to an entity in the in-memory house.
+#
+# A deliberately small imitation of Home Assistant, enough for "act, then read it back" tests. The
+# service data keys are Home Assistant's own field names, which the service table must produce
+# anyway: `brightness_pct`, `volume_level`, `is_volume_muted`, `temperature`, `hvac_mode`,
+# `position`.
+# ------------------------------------------------------------------------------------------------
+
+_S = HouseService
+
+_STATE_AFTER: Mapping[HouseService, str] = {
+    _S.LIGHT_TURN_ON: "on",
+    _S.LIGHT_TURN_OFF: "off",
+    _S.MEDIA_PLAY: "playing",
+    _S.MEDIA_PAUSE: "paused",
+    _S.MEDIA_STOP: "idle",
+    _S.COVER_OPEN: "open",
+    _S.COVER_CLOSE: "closed",
+    _S.VACUUM_START: "cleaning",
+    _S.VACUUM_RETURN_TO_BASE: "returning",
+}
+
+_ATTRIBUTE_OF: Mapping[str, str] = {
+    "volume_level": "volume_level",
+    "is_volume_muted": "is_volume_muted",
+    "temperature": "temperature",
+    "position": "current_position",
+}
+
+_FULL_BRIGHTNESS = 255
+_PERCENT = 100
+
+
+def state_after(service: HouseService, data: JsonObject, current: str, at: datetime) -> str:
+    """Return the state an entity is in once `service` has run on it."""
+    if service is _S.SCENE_TURN_ON:
+        return at.isoformat()
+    if service is _S.CLIMATE_SET_HVAC_MODE:
+        return str(data.get("hvac_mode", current))
+    if service is _S.COVER_SET_POSITION:
+        position = data.get("position")
+        return "open" if isinstance(position, int | float) and position > 0 else "closed"
+    return _STATE_AFTER.get(service, current)
+
+
+def attributes_after(data: JsonObject, current: JsonObject) -> dict[str, JsonValue]:
+    """Return the entity's attributes once service data has been applied to them."""
+    attributes = dict(current)
+    for key, value in data.items():
+        if key in _ATTRIBUTE_OF:
+            attributes[_ATTRIBUTE_OF[key]] = value
+    percent = data.get("brightness_pct")
+    if isinstance(percent, int | float):
+        attributes["brightness"] = round(percent * _FULL_BRIGHTNESS / _PERCENT)
+    return attributes
+
+
+# ------------------------------------------------------------------------------------------------
+# The in-memory house's memory: state history, numeric statistics, logbook and system log.
+# ------------------------------------------------------------------------------------------------
+
+
+class FakeRecorder:
+    """Remembers every state the in-memory house has been in, and answers recorder reads from it.
+
+    The house feeds it through `remember`; a test can also back-fill the past with `remember`
+    directly, to ask "when was the porch light last on?" without living through it.
+    """
+
+    def __init__(self) -> None:
+        self._samples: list[StateSample] = []
+        self._names: dict[str, str] = {}
+        self._system_log: list[SystemLogEntry] = []
+
+    def remember(self, state: EntityState, name: str | None = None) -> None:
+        """Add one point of history, at `state.last_changed`."""
+        self._samples.append(StateSample(state.entity_id, state.state, state.last_changed))
+        if name is not None:
+            self._names[state.entity_id] = name
+
+    def log_problem(
+        self, at: datetime, source: str, message: str, level: SystemLogLevel = SystemLogLevel.ERROR
+    ) -> None:
+        """Add an entry to the imitation system log."""
+        self._system_log.append(SystemLogEntry(at, level, source, message))
+
+    def history(self, window: RecorderWindow) -> tuple[StateSample, ...]:
+        """Return history shaped like Home Assistant's reply: the newest `max_rows`, oldest first.
+
+        Per entity that is the state it was in when the window BEGAN, stamped with the window's
+        start (the real request sets `include_start_time_state`), then the changes inside it.
+        """
+        rows: list[StateSample] = []
+        for entity_id in window.entity_ids:
+            own = sorted(self._of(entity_id, window.end), key=lambda sample: sample.at)
+            before = [sample for sample in own if sample.at <= window.start]
+            if before:
+                rows.append(StateSample(entity_id, before[-1].state, window.start))
+            rows += [sample for sample in own if sample.at > window.start]
+        return tuple(sorted(rows, key=lambda sample: sample.at)[-window.max_rows :])
+
+    def statistics(self, window: RecorderWindow) -> tuple[NumericSummary, ...]:
+        """Return min, max and mean per entity with numeric samples in `window`."""
+        summaries: list[NumericSummary] = []
+        for entity_id in window.entity_ids:
+            values = [
+                float(sample.state)
+                for sample in self._changes(window)
+                if sample.entity_id == entity_id and _is_number(sample.state)
+            ]
+            if values:
+                mean = sum(values) / len(values)
+                summaries.append(NumericSummary(entity_id, min(values), max(values), mean))
+        return tuple(summaries)
+
+    def logbook(self, window: RecorderWindow) -> tuple[LogbookEntry, ...]:
+        """Return one logbook line per remembered change inside `window`, oldest first."""
+        return tuple(
+            LogbookEntry(
+                at=sample.at,
+                name=self._names.get(sample.entity_id, sample.entity_id),
+                message=f"changed to {sample.state}",
+                entity_id=sample.entity_id,
+            )
+            for sample in self._changes(window)
+        )
+
+    def system_log(self) -> tuple[SystemLogEntry, ...]:
+        """Return the imitation system log, newest first."""
+        return tuple(sorted(self._system_log, key=lambda entry: entry.at, reverse=True))
+
+    def _of(self, entity_id: str, until: datetime) -> list[StateSample]:
+        return [s for s in self._samples if s.entity_id == entity_id and s.at <= until]
+
+    def _changes(self, window: RecorderWindow) -> list[StateSample]:
+        """The remembered changes INSIDE `window`, oldest first, the newest `max_rows` of them."""
+        inside = [
+            sample
+            for entity_id in window.entity_ids
+            for sample in self._of(entity_id, window.end)
+            if sample.at >= window.start
+        ]
+        return sorted(inside, key=lambda sample: sample.at)[-window.max_rows :]
+
+
+def _is_number(text: str) -> bool:
+    try:
+        float(text)
+    except ValueError:
+        return False
+    return True
+
+
+# ------------------------------------------------------------------------------------------------
+# An in-memory house: registries, states, a scripted recogniser, and the events a change causes.
+# ------------------------------------------------------------------------------------------------
 
 type HouseSubscriber = Callable[[StateChanged | RegistryChanged], None]
 

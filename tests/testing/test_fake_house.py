@@ -4,19 +4,32 @@ from datetime import timedelta
 
 import pytest
 
-from haso_house.domain.diagnostics import SystemLogLevel
-from haso_house.domain.entities import EntityRef
-from haso_house.domain.evidence import EventOrigin
-from haso_house.domain.house_events import RegistryChanged, StateChanged
-from haso_house.domain.ids import AreaId, EntityId
-from haso_house.domain.never import NeverRules
-from haso_house.domain.readings import RecorderWindow
-from haso_house.domain.recognition import Recognition, RecognitionSource
-from haso_house.domain.services import HouseService, ServiceCall
-from haso_house.testing.builders import make_entity, make_state
-from haso_house.testing.elm_cottage import KITCHEN_BUTTON, Elm, elm_cottage, elm_policy
-from haso_house.testing.fake_clock import FakeClock
-from haso_house.testing.fake_house import FakeHouse
+from haso_house.domain import (
+    AreaId,
+    EntityId,
+    EntityRef,
+    EventOrigin,
+    HouseService,
+    NeverRules,
+    Recognition,
+    RecognitionSource,
+    RecorderWindow,
+    RegistryChanged,
+    ServiceCall,
+    StateChanged,
+    StateSample,
+    SystemLogLevel,
+)
+from haso_house.testing import (
+    KITCHEN_BUTTON,
+    Elm,
+    FakeClock,
+    FakeHouse,
+    elm_cottage,
+    elm_policy,
+    make_entity,
+    make_state,
+)
 
 
 def _house() -> tuple[FakeHouse, FakeClock, list[StateChanged | RegistryChanged]]:
@@ -222,7 +235,9 @@ async def test_entities_without_numbers_have_no_statistics_and_windows_are_respe
     late = RecorderWindow((Elm.kitchen_ceiling,), clock.now(), clock.now() + timedelta(hours=1))
 
     assert house.recorder.statistics(late) == ()
-    assert house.recorder.history(late) == ()
+    assert house.recorder.logbook(late) == ()
+    # As the real recorder does, history opens with the state the window BEGAN in.
+    assert house.recorder.history(late) == (StateSample(Elm.kitchen_ceiling, "off", late.start),)
 
 
 def test_the_system_log_is_newest_first() -> None:

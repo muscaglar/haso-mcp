@@ -4,20 +4,23 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from haso_house.domain.envelope import ToolEnvelope
-from haso_house.domain.errors import InvalidValueError
-from haso_house.domain.ids import ClientId, OutboxItemId
-from haso_house.domain.node import HEARTBEAT_INTERVAL_S, HelloReply, NodeManifest
-from haso_house.domain.outbox import (
+from haso_house.domain import (
+    HEARTBEAT_INTERVAL_S,
     MAX_ANNOUNCEMENT_TTL_S,
     MAX_OUTBOX_DEPTH,
     AckResult,
     AnnouncementDraft,
+    ClientId,
+    HelloReply,
+    InvalidValueError,
+    NodeManifest,
     OutboxAck,
     OutboxItem,
+    OutboxItemId,
     OutboxPriority,
+    ReasonCode,
+    ToolEnvelope,
 )
-from haso_house.domain.reasons import ReasonCode
 
 NOW = datetime(2026, 3, 2, 8, 0, tzinfo=UTC)
 KITCHEN = ClientId("kitchen-node")
@@ -84,6 +87,7 @@ def test_an_acknowledgement_names_the_item_and_what_happened() -> None:
     ("name", "version", "low", "high"),
     [("", "0.1.0", 1, 1), ("n" * 65, "0.1.0", 1, 1), ("voice-node", "", 1, 1),
      ("voice-node", "0.1.0", 0, 1), ("voice-node", "0.1.0", 2, 1),
+     ("voice-node", "0.1.0", 1, 1_000_001), ("voice-node", "0.1.0", 1, 10**4000),
      ("voice node", "0.1.0", 1, 1), ("voice-node", "0.1.0\nlevel=error", 1, 1),
      ('voice"node', "0.1.0", 1, 1)],
 )  # fmt: skip

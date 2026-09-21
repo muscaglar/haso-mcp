@@ -5,22 +5,29 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import timedelta
 
-from haso_house.domain.ha_requests import CallService
-from haso_house.domain.ids import EntityId, HaConnectionId
-from haso_house.domain.json_types import EMPTY_OBJECT
-from haso_house.domain.never import NeverRules
-from haso_house.domain.policy_rules import AuditedTargets, PolicyDocument
-from haso_house.domain.readings import RecorderWindow
-from haso_house.domain.services import ServiceCall
-from haso_house.domain.snapshot import HouseSnapshot
-from haso_house.ha.voice_ha import VoiceHa
-from haso_house.ports.clock import Clock
-from haso_house.testing.elm_cottage import elm_cottage, elm_policy
-from haso_house.testing.fake_clock import FakeClock
-from haso_house.testing.fake_ha_link import FakeHaLink
-from haso_house.testing.fake_house import FakeHouse
-from haso_house.testing.recording_telemetry import RecordingTelemetry
-from haso_house.testing.static_house import StaticHouseView
+from haso_house.domain import (
+    EMPTY_OBJECT,
+    AuditedTargets,
+    CallService,
+    EntityId,
+    HaConnectionId,
+    HouseSnapshot,
+    NeverRules,
+    PolicyDocument,
+    RecorderWindow,
+    ServiceCall,
+)
+from haso_house.ha import VoiceHa
+from haso_house.ports import Clock
+from haso_house.testing import (
+    FakeClock,
+    FakeHaLink,
+    FakeHouse,
+    RecordingTelemetry,
+    StaticHouseView,
+    elm_cottage,
+    elm_policy,
+)
 
 FIRST_CONNECTION = HaConnectionId("fake-connection-1")
 

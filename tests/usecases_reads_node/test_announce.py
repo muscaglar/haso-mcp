@@ -7,26 +7,28 @@ import json
 
 import pytest
 
-from haso_house.domain.audit import AuditEvent, AuditKind
-from haso_house.domain.entry_points import EntryPoint
-from haso_house.domain.envelope import EnvelopeStatus, ToolEnvelope
-from haso_house.domain.ids import ClientId
-from haso_house.domain.outbox import (
+from haso_house.domain import (
     MAX_OUTBOX_DEPTH,
     AnnouncementDraft,
+    AuditEvent,
+    AuditKind,
+    ClientId,
+    EntryPoint,
+    EnvelopeStatus,
     OutboxItem,
     OutboxPriority,
+    ReasonCode,
+    ToolEnvelope,
+    TurnClaims,
 )
-from haso_house.domain.reasons import ReasonCode
-from haso_house.domain.turn import TurnClaims
-from haso_house.ports.telemetry_events import LogEvent, LogLevel
-from haso_house.ports.telemetry_labels import StoreOperation
-from haso_house.ports.telemetry_metrics import MetricName
-from haso_house.testing.builders import automation_client, call_context
-from haso_house.testing.fake_clock import FakeClock
-from haso_house.testing.fake_ids import SequentialIdSource
-from haso_house.testing.memory_queue import InMemoryAnnouncementQueue
-from haso_house.usecases.announcements import AUDIT_WAIT_S, CUE_WAIT_S, QUEUE_WAIT_S
+from haso_house.ports import LogEvent, LogLevel, MetricName, StoreOperation
+from haso_house.testing import (
+    FakeClock,
+    InMemoryAnnouncementQueue,
+    SequentialIdSource,
+    automation_client,
+    call_context,
+)
 from tests.usecases_reads_node.rig import (
     HOOKS,
     KITCHEN,
@@ -149,7 +151,7 @@ async def test_a_queue_that_never_answers_is_given_up_on() -> None:
     queue.gate.shut = True
 
     call = asyncio.create_task(rig.announcements.announce(HOOK, _draft()))
-    await rig.clock.advance(QUEUE_WAIT_S - 0.1)
+    await rig.clock.advance(9.9)  # literal seconds: the documented bound is ten
     assert not call.done()
     await finish(rig.clock, call, 0.1)
 
@@ -163,7 +165,7 @@ async def test_a_queue_that_hangs_is_reported_because_the_item_may_be_heard_all_
     rig = build_node_rig(queue=QueuesThenHangs(clock, SequentialIdSource("item")), clock=clock)
 
     call = asyncio.create_task(rig.announcements.announce(HOOK, _draft()))
-    await finish(clock, call, QUEUE_WAIT_S)
+    await finish(clock, call, 10)
 
     assert call.result().reason is ReasonCode.HOUSE_UNAVAILABLE
     assert await _waiting(rig) == [WASHING], "this double queues before it hangs"
@@ -200,7 +202,7 @@ async def test_an_audit_trail_that_hangs_is_given_up_on_and_that_is_reported() -
     audit.gate.shut = True
 
     call = asyncio.create_task(rig.announcements.announce(HOOK, _draft()))
-    await finish(rig.clock, call, AUDIT_WAIT_S)
+    await finish(rig.clock, call, 5)
 
     assert call.result().status is EnvelopeStatus.OK, "the record comes after the fact"
     (lost,) = rig.telemetry.events_named(LogEvent.AUDIT_WRITE_FAILED)
@@ -216,7 +218,7 @@ async def test_a_cue_that_hangs_costs_two_seconds_and_nothing_else() -> None:
     cue.gate.shut = True
 
     call = asyncio.create_task(rig.announcements.announce(HOOK, _draft()))
-    await finish(rig.clock, call, CUE_WAIT_S)
+    await finish(rig.clock, call, 2)
 
     assert call.result().status is EnvelopeStatus.OK
     assert [record.event for record in rig.audit.records] == [AuditEvent.QUEUED]

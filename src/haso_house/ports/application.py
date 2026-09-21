@@ -18,24 +18,29 @@ from __future__ import annotations
 
 from typing import Protocol
 
-from haso_house.domain.actions import ActRequest, RoutineRequest, UtteranceRequest
-from haso_house.domain.confirmation import ConfirmationRound, ToolOutcome
-from haso_house.domain.context import CallContext
-from haso_house.domain.diagnostics import (
+from haso_house.domain import (
+    ActRequest,
+    AnnouncementDraft,
+    CallContext,
+    ConfirmationRound,
+    ContextDocument,
+    EntityId,
     ExplainRequest,
+    FindRequest,
+    HasoError,
     HistoryRequest,
     ListingRequest,
+    NodeManifest,
+    OutboxAck,
+    OutboxItem,
+    ReadQuery,
+    ReasonCode,
+    RoutineRequest,
     TailRequest,
+    ToolEnvelope,
+    ToolOutcome,
+    UtteranceRequest,
 )
-from haso_house.domain.envelope import ToolEnvelope
-from haso_house.domain.errors import HasoError
-from haso_house.domain.ids import EntityId
-from haso_house.domain.node import NodeManifest
-from haso_house.domain.outbox import AnnouncementDraft, OutboxAck, OutboxItem
-from haso_house.domain.readings import ReadQuery
-from haso_house.domain.reasons import ReasonCode
-from haso_house.domain.resolution import FindRequest
-from haso_house.domain.resources import ContextDocument
 
 
 class ResourceRefusedError(HasoError):
@@ -46,7 +51,9 @@ class ResourceRefusedError(HasoError):
 
     Attributes:
         reason: The refusal code: `scope_missing`, `client_suspended`, `rate_limited`, or
-            `out_of_scope` for an outbox URI that is unknown or belongs to somebody else.
+            `out_of_scope` for an outbox URI that is unknown or belongs to somebody else. A read
+            that cannot be SERVED carries its `unavailable` reason: `house_not_synced` for the
+            house map, `house_unavailable` for an outbox whose queue does not answer.
     """
 
     def __init__(self, reason: ReasonCode) -> None:
@@ -78,7 +85,7 @@ class ControlUseCase(Protocol):
 
 
 class FastPathUseCase(Protocol):
-    """The harness-only fast path (`haso_house.usecases.fast_path`). Scope `house:act`."""
+    """The harness-only fast path (`haso_house.usecases.control`). Scope `house:act`."""
 
     async def handle_utterance(
         self, ctx: CallContext, request: UtteranceRequest, confirmation: ConfirmationRound
@@ -117,7 +124,7 @@ class ReadUseCase(Protocol):
 
 
 class NodeUseCase(Protocol):
-    """A node's housekeeping (`usecases.hello` and `usecases.announcements`). Scope `node:self`."""
+    """A node's housekeeping (`haso_house.usecases.announcements`). Scope `node:self`."""
 
     async def hello(self, ctx: CallContext, manifest: NodeManifest) -> ToolEnvelope:
         """Check the contract range and answer with the outbox URI and the policy serial.

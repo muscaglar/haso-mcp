@@ -10,11 +10,10 @@ from pathlib import Path
 import pytest
 
 from haso_house.audit import JsonlAuditLog
-from haso_house.testing.fake_clock import FakeClock
-from haso_house.testing.recording_telemetry import RecordingTelemetry
+from haso_house.testing import FakeClock, RecordingTelemetry
 from tests.audit_log import disk
-from tests.audit_log.held import Checkpoint, Hold
-from tests.audit_log.records import numbered
+from tests.audit_log.disk import numbered
+from tests.audit_log.rig import Checkpoint, Hold
 
 
 @pytest.fixture
@@ -42,7 +41,7 @@ async def line_size(tmp_path: Path) -> int:
     """How many bytes one `numbered` record takes in a file, measured rather than assumed."""
     probe = tmp_path / "probe" / "audit.jsonl"
     disk.make_directory(probe.parent)
-    await JsonlAuditLog(probe, RecordingTelemetry()).record(numbered(1))
+    await JsonlAuditLog(probe, RecordingTelemetry(), clock=FakeClock()).record(numbered(1))
     return disk.size(probe)
 
 

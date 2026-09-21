@@ -1,8 +1,4 @@
-"""Looking at audit files, and tampering with them, the way an operator or a full disk would.
-
-Plain blocking calls, kept in one place and out of the async test bodies: a test shares its event
-loop with nothing, so there is nobody to hold up.
-"""
+"""Audit records a test can tell apart, and the files they land in: looking, and tampering."""
 
 from __future__ import annotations
 
@@ -10,12 +6,21 @@ import fcntl
 import json
 import os
 import stat
+from collections.abc import Iterable
+from dataclasses import replace
+from datetime import timedelta
 from pathlib import Path
 from typing import cast
 
-from haso_house.domain.audit import AuditRecord
-from haso_house.domain.json_types import JsonValue
-from tests.audit_log.records import numbers
+from haso_house.domain import AuditKind, AuditRecord, ClientId, JsonValue, RequestId
+from haso_house.testing import ELM_EPOCH
+
+# ------------------------------------------------------------------------------------------------
+# Looking at audit files, and tampering with them, the way an operator or a full disk would.
+#
+# Plain blocking calls, kept in one place and out of the async test bodies: a test shares its event
+# loop with nothing, so there is nobody to hold up.
+# ------------------------------------------------------------------------------------------------
 
 
 def read(path: Path) -> bytes:
@@ -95,3 +100,34 @@ def is_locked(log_path: Path) -> bool:
     finally:
         os.close(descriptor)
     return False
+
+
+# ------------------------------------------------------------------------------------------------
+# Audit records from the fictional Elm Cottage that a test can tell apart.
+# ------------------------------------------------------------------------------------------------
+
+
+def numbered(number: int, kind: AuditKind = AuditKind.DECISION) -> AuditRecord:
+    """A record known by its number. Every number below 10000 takes the same room in a file."""
+    return AuditRecord(
+        at=ELM_EPOCH + timedelta(seconds=number),
+        kind=kind,
+        request_id=RequestId(f"request-{number:04d}"),
+        client_id=ClientId("kitchen-node"),
+    )
+
+
+def numbers(records: Iterable[AuditRecord]) -> list[int]:
+    """The numbers of records made by `numbered`, in the order given."""
+    return [int(str(record.request_id).removeprefix("request-")) for record in records]
+
+
+def as_line(record: AuditRecord) -> bytes:
+    """A record the way any JSON-lines writer would put it in a file."""
+    return json.dumps(record.to_wire()).encode() + b"\n"
+
+
+def filling(number: int, line_bytes: int) -> AuditRecord:
+    """A `numbered` record whose `as_line` takes exactly `line_bytes`, made up with things said."""
+    empty = replace(numbered(number), text="")
+    return replace(empty, text="a" * (line_bytes - len(as_line(empty))))

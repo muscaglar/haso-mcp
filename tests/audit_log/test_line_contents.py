@@ -15,28 +15,29 @@ from pathlib import Path
 import pytest
 
 from haso_house.audit import JsonlAuditLog
-from haso_house.domain.audit import AuditEvent, AuditKind, AuditRecord
-from haso_house.domain.clients import ClientKind
-from haso_house.domain.decisions import DecisionOutcome
-from haso_house.domain.entry_points import EntryPoint
-from haso_house.domain.envelope import EnvelopeStatus
-from haso_house.domain.evidence import EvidenceKind
-from haso_house.domain.ids import (
+from haso_house.domain import (
+    AuditEvent,
+    AuditKind,
+    AuditRecord,
     ChallengeId,
     ClientId,
+    ClientKind,
     DecisionId,
+    DecisionOutcome,
     EntityId,
+    EntryPoint,
+    EnvelopeStatus,
+    EvidenceKind,
     OutboxItemId,
     PolicyHash,
+    ReasonCode,
     RequestId,
     SessionId,
+    Tier,
 )
-from haso_house.domain.reasons import ReasonCode
-from haso_house.domain.tiers import Tier
-from haso_house.testing.fake_clock import ELM_EPOCH
-from haso_house.testing.recording_telemetry import RecordingTelemetry
+from haso_house.testing import ELM_EPOCH, FakeClock, RecordingTelemetry
 from tests.audit_log import disk
-from tests.audit_log.records import numbered
+from tests.audit_log.disk import numbered
 
 DOCUMENTED_KEYS = frozenset(
     {
@@ -268,7 +269,7 @@ async def test_what_a_person_said_to_the_house_is_kept_with_its_digest(
 
 @pytest.mark.skipif(os.name != "posix", reason="file modes are a POSIX notion")
 async def test_audit_files_are_readable_by_their_owner_only(log_path: Path, line_size: int) -> None:
-    log = JsonlAuditLog(log_path, RecordingTelemetry(), max_bytes=2 * line_size)
+    log = JsonlAuditLog(log_path, RecordingTelemetry(), max_bytes=2 * line_size, clock=FakeClock())
 
     for number in (1, 2, 3):
         await log.record(numbered(number))

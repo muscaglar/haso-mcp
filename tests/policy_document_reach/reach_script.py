@@ -12,27 +12,27 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 
-from haso_house.domain.actions import ActionKind
-from haso_house.domain.challenges import ConfirmationKind
-from haso_house.domain.clients import Client
-from haso_house.domain.decisions import (
+from haso_house.domain import (
+    ActionKind,
+    Client,
+    ConfirmationKind,
     DecisionOutcome,
+    EntityId,
     EntityVerdict,
+    HouseService,
+    HouseSnapshot,
+    NumericClamp,
+    PolicyDocument,
     PolicyExplanation,
     ProposedAction,
     ReachEntry,
+    ReasonCode,
     RoutineRun,
+    Tier,
     VerdictRule,
 )
-from haso_house.domain.ids import EntityId
-from haso_house.domain.policy_rules import NumericClamp, PolicyDocument
-from haso_house.domain.reasons import ReasonCode
-from haso_house.domain.services import HouseService
-from haso_house.domain.snapshot import HouseSnapshot
-from haso_house.domain.tiers import Tier
-from haso_house.policy.reach import KeyAloneReach
-from haso_house.testing.fake_ids import SequentialIdSource
-from haso_house.testing.scripted_policy import ScriptedPolicy
+from haso_house.policy import KeyAloneReach
+from haso_house.testing import ScriptedPolicy, SequentialIdSource
 
 type Question = tuple[str, str, ActionKind | None]
 """(client id, entity id or routine id, action kind or None for a routine)."""

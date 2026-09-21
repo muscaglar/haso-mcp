@@ -7,13 +7,19 @@ from collections.abc import Awaitable, Callable
 
 import pytest
 
-from haso_house.domain.audit import AuditEvent, AuditKind
-from haso_house.domain.challenges import LONG_POLL_S, ConfirmationKind
-from haso_house.domain.confirmation import ConfirmationRound, SoftAnswer
-from haso_house.domain.entry_points import EntryPoint
-from haso_house.domain.envelope import EnvelopeStatus, ToolEnvelope
-from haso_house.domain.ids import ChallengeId
-from haso_house.domain.reasons import ReasonCode
+from haso_house.domain import (
+    LONG_POLL_S,
+    AuditEvent,
+    AuditKind,
+    ChallengeId,
+    ConfirmationKind,
+    ConfirmationRound,
+    EntryPoint,
+    EnvelopeStatus,
+    ReasonCode,
+    SoftAnswer,
+    ToolEnvelope,
+)
 from tests.usecases_actuation.rig import (
     BLIND,
     LIGHT,

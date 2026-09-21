@@ -8,15 +8,33 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from haso_house.domain.approved import ApprovalMinter, ApprovalSeal, ApprovedAction
-from haso_house.domain.entry_points import EntryPoint
-from haso_house.domain.errors import ForgedApprovalError, SealAlreadyClaimedError
-from haso_house.domain.evidence import EventOrigin, Evidence, EvidenceKind, SoftConfirmation
-from haso_house.domain.ids import ChallengeId, ClientId, DecisionId, EntityId, PolicyHash
-from haso_house.domain.services import HouseService, ServiceCall
-from haso_house.domain.tiers import Tier
-from haso_house.testing.builders import actuation_ref, approval_authority, approved_action
-from haso_house.testing.elm_cottage import KITCHEN_BUTTON, Elm
+from haso_house.domain import (
+    ApprovalMinter,
+    ApprovalSeal,
+    ApprovedAction,
+    ChallengeId,
+    ClientId,
+    DecisionId,
+    EntityId,
+    EntryPoint,
+    EventOrigin,
+    Evidence,
+    EvidenceKind,
+    ForgedApprovalError,
+    HouseService,
+    PolicyHash,
+    SealAlreadyClaimedError,
+    ServiceCall,
+    SoftConfirmation,
+    Tier,
+)
+from haso_house.testing import (
+    KITCHEN_BUTTON,
+    Elm,
+    actuation_ref,
+    approval_authority,
+    approved_action,
+)
 
 NOW = datetime(2026, 3, 2, 8, 0, tzinfo=UTC)
 LIGHT_ON = ServiceCall(HouseService.LIGHT_TURN_ON, (Elm.kitchen_ceiling,))
@@ -160,7 +178,7 @@ def test_remote_origin_evidence_approves_nothing() -> None:
 
 
 @pytest.mark.parametrize(
-    "age", [timedelta(seconds=61), timedelta(days=9000), timedelta(seconds=-1)]
+    "age", [timedelta(seconds=61), timedelta(days=9000), timedelta(seconds=-1.001)]
 )
 def test_stale_or_future_evidence_approves_nothing(age: timedelta) -> None:
     _, minter = approval_authority()
@@ -168,6 +186,17 @@ def test_stale_or_future_evidence_approves_nothing(age: timedelta) -> None:
 
     with pytest.raises(ForgedApprovalError):
         approved_action(minter, (BLIND_OPEN,), tier=Tier.WITNESS, proof=old, approved_at=NOW)
+
+
+def test_evidence_a_house_clock_dated_one_second_ahead_is_accepted_as_the_ledger_accepts_it() -> (
+    None
+):
+    _, minter = approval_authority()
+    ahead = dataclasses.replace(EVIDENCE, observed_at=NOW + timedelta(seconds=1))
+
+    action = approved_action(minter, (BLIND_OPEN,), tier=Tier.WITNESS, proof=ahead, approved_at=NOW)
+
+    assert action.proof == ahead
 
 
 def test_evidence_from_inside_the_challenge_lifetime_is_fresh_enough() -> None:
