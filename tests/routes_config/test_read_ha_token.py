@@ -32,7 +32,7 @@ NOT_ONE_TOKEN = {
 def _standalone(token_file: Path) -> Settings:
     return Settings(
         mode="standalone",
-        ha_url="ws://homeassistant.local:8123/api/websocket",
+        ha_url="wss://homeassistant.local/api/websocket",
         ha_token_file=token_file,
         policy_file=Path("/etc/haso-mcp/policy.yaml"),
         clients_file=Path("/etc/haso-mcp/clients.yaml"),
@@ -82,7 +82,7 @@ def test_the_token_is_kept_out_of_the_settings_however_they_are_shown(tmp_path: 
     path = tmp_path / "settings.yaml"
     token_file = _credential(tmp_path, TOKEN.encode())
     path.write_text(
-        "mode: standalone\nha_url: ws://homeassistant.local:8123/api/websocket\n"
+        "mode: standalone\nha_url: wss://homeassistant.local/api/websocket\n"
         f"ha_token_file: {token_file}\npolicy_file: /etc/haso-mcp/policy.yaml\n"
         "clients_file: /etc/haso-mcp/clients.yaml\ndata_dir: /var/lib/haso-mcp\n",
         encoding="utf-8",
@@ -167,7 +167,7 @@ def test_supervisor_ignores_a_configured_url_and_never_opens_a_credential_file(
     tmp_path: Path,
 ) -> None:
     settings = _supervisor(
-        ha_url="ws://homeassistant.local:8123/api/websocket",
+        ha_url="wss://homeassistant.local/api/websocket",
         ha_token_file=str(_credential(tmp_path, TOKEN.encode())),
     )
 

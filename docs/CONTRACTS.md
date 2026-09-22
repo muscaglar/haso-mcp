@@ -969,9 +969,10 @@ which is optional and named on the command line: `haso-mcp --config FILE COMMAND
 | Key | Default | Meaning |
 |---|---|---|
 | `mode` | required | `standalone` or `supervisor` |
-| `ha_url` | required in `standalone` | the Home Assistant WebSocket URL |
+| `ha_url` | required in `standalone` | the Home Assistant WebSocket URL; `ws://` to another machine is refused unless `ha_allow_cleartext` is set |
+| `ha_allow_cleartext` | `false` | accept a `ws://` link to another machine, on a network you trust: the token then crosses it unencrypted, and the server still warns at every start |
 | `ha_token_file` | required in `standalone` | a FILE holding the long-lived token (a systemd credential); the token is never a setting. A non-admin Home Assistant user is enough for everything except the operator tool `system_log` |
-| `bind_host`, `bind_port` | `127.0.0.1`, `8765` | v0.1 refuses any host that is not loopback |
+| `bind_host`, `bind_port` | `127.0.0.1`, `8765` | any host that is not loopback is refused, by design |
 | `allowed_hosts` | `["127.0.0.1:*", "localhost:*"]` | `Host` values the gate accepts |
 | `max_body_bytes` | `65536` | the gate's body cap |
 | `policy_file`, `clients_file` | required | paths of policy.yaml and clients.yaml |
@@ -992,9 +993,11 @@ unknown one is ignored, while an unknown key in the settings FILE is an error, a
 written twice. The credential (the file's content, or `SUPERVISOR_TOKEN`) is exactly one token of printable
 characters, at most 4096 bytes. A credential file that others can read, write or execute is refused at
 start-up; group access is allowed, because a systemd credential is granted through an ACL. With
-`ws://` to a host other than this machine the long-lived token is sent unencrypted on every connect, and the
-server logs the warning `ha.link.cleartext` at start-up: use `wss://` when Home Assistant offers TLS, or run
-both on one machine.
+`ws://` to a host other than this machine the long-lived token would be sent unencrypted on every connect, so
+the settings are REFUSED at start-up. Use `wss://` (`docs/RUNBOOK.md` section 8 says how to give a Home
+Assistant on the home network a certificate without touching what else talks to it), run both on one
+machine, or set `ha_allow_cleartext: true` on a network you trust: the server then starts and logs the
+warning `ha.link.cleartext` every time.
 
 In `supervisor` mode the URL is the Supervisor's Core proxy and the credential is the Supervisor token from
 the environment; neither is configurable.

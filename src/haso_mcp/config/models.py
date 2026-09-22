@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Literal, Self, cast
 from urllib.parse import urlsplit
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import Field, ValidationInfo, field_validator, model_validator
 from pydantic_settings import BaseSettings, PydanticBaseSettingsSource, SettingsConfigDict
 
 from haso_house.ports import LogLevel
@@ -48,6 +48,7 @@ class Settings(BaseSettings):
     mode: Literal["standalone", "supervisor"]
     ha_url: str | None = None
     ha_token_file: Path | None = None
+    ha_allow_cleartext: bool = Field(default=False, validate_default=True)
     bind_host: str = "127.0.0.1"
     bind_port: int = Field(default=8765, ge=1, le=65535)
     allowed_hosts: tuple[str, ...] = ("127.0.0.1:*", "localhost:*")
@@ -118,6 +119,17 @@ class Settings(BaseSettings):
             raise ValueError(f"must be a ws:// or wss:// URL {_NOTHING_BUT_AN_ADDRESS}")
         return value
 
+    @field_validator("ha_allow_cleartext")
+    @classmethod
+    def _no_token_in_clear_unless_allowed(cls, allowed: bool, info: ValidationInfo) -> bool:
+        # Judged on THIS key, so the refusal names the setting that would lift it.
+        if not allowed and _crosses_a_network_in_clear(info.data.get("ha_url")):
+            raise ValueError(
+                "ha_url would send the token unencrypted to another machine: use wss://, or set "
+                "this to true on a network you trust"
+            )
+        return allowed
+
     @field_validator("otlp_endpoint")
     @classmethod
     def _an_http_address_and_nothing_else(cls, value: str | None) -> str | None:
@@ -137,10 +149,14 @@ class Settings(BaseSettings):
     @property
     def ha_token_travels_in_clear(self) -> bool:
         """Whether the token crosses a network unencrypted: `ws://` to anything but this machine."""
-        if self.ha_url is None:
-            return False
-        parts = urlsplit(self.ha_url)
-        return parts.scheme == "ws" and not _is_loopback_literal(parts.hostname or "")
+        return _crosses_a_network_in_clear(self.ha_url)
+
+
+def _crosses_a_network_in_clear(ha_url: object) -> bool:
+    if not isinstance(ha_url, str):
+        return False
+    parts = urlsplit(ha_url)
+    return parts.scheme == "ws" and not _is_loopback_literal(parts.hostname or "")
 
 
 def _is_loopback_literal(host: str) -> bool:

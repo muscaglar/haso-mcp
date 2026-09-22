@@ -15,7 +15,7 @@ MARKER = "zx-marker-pasted-by-mistake"
 
 ELM: dict[str, object] = {
     "mode": "standalone",
-    "ha_url": "ws://homeassistant.local:8123/api/websocket",
+    "ha_url": "wss://homeassistant.local/api/websocket",
     "ha_token_file": "/run/credentials/haso-mcp.service/ha_token",
     "policy_file": "/etc/haso-mcp/policy.yaml",
     "clients_file": "/etc/haso-mcp/clients.yaml",

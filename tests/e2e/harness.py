@@ -355,7 +355,7 @@ def _settings(household_file: Path | None = None) -> Settings:
     nowhere = Path("elm-cottage-is-in-memory")
     return Settings(
         mode="standalone",
-        ha_url="ws://homeassistant.invalid:8123/api/websocket",
+        ha_url="wss://homeassistant.invalid/api/websocket",
         ha_token_file=nowhere / "ha-token",
         policy_file=nowhere / "policy.yaml",
         clients_file=nowhere / "clients.yaml",

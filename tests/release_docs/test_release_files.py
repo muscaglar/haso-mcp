@@ -324,7 +324,7 @@ async def test_lint_passes_the_example_files_over_elm_cottage(tmp_path: Path) ->
     )  # policy.yaml and clients.yaml are NOT injected: the examples are read from disk
     environ = {
         "HASO_MCP_MODE": "standalone",
-        "HASO_MCP_HA_URL": "ws://homeassistant.invalid:8123/api/websocket",
+        "HASO_MCP_HA_URL": "wss://homeassistant.invalid/api/websocket",
         "HASO_MCP_HA_TOKEN_FILE": str(tmp_path / "ha-token"),
         "HASO_MCP_POLICY_FILE": str(EXAMPLES / "policy.yaml"),
         "HASO_MCP_CLIENTS_FILE": str(EXAMPLES / "clients.yaml"),

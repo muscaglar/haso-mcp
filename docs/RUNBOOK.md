@@ -339,7 +339,34 @@ printf '%s' 'put the telly on' | sha256sum       # does it begin with the digits
 
 Calls recorded before `duration_ms` existed have no duration and are left out of that paragraph.
 
-## 8. Anything else
+## 8. Home Assistant over TLS on the home network
+
+The server connects OUT to Home Assistant and sends its long-lived token on every connect. Over `ws://` to
+another machine that token crosses the network unencrypted, so the server refuses to start unless
+`ha_allow_cleartext` is set. Three ways to give it `wss://`, the least disruptive first. None of them has
+been run against this server yet: UNVERIFIED.
+
+1. **A TLS proxy in front of Home Assistant on a second port; port 8123 stays as it is.** Nothing else in
+   the house changes: phones, dashboards, scripts and tunnels keep using what they use today. On Home
+   Assistant OS that is the "NGINX Home Assistant SSL proxy" add-on, listening on 443 and forwarding to Home
+   Assistant. It needs a certificate for a NAME, and this server trusts what the machine's own trust store
+   trusts, so the simplest is a publicly trusted one: a name in a domain you own that resolves to Home
+   Assistant's PRIVATE address (for example `ha-lan.example.net` -> `192.0.2.10`), issued by the "Let's
+   Encrypt" add-on with a DNS challenge, which needs no port open to the internet. Home Assistant must trust
+   the proxy: Settings -> System -> Network, trusted proxies, the add-on network. Then:
+   `ha_url: wss://ha-lan.example.net/api/websocket`. Some routers refuse to resolve public names to private
+   addresses (DNS rebind protection): allow that one name, or add it to the speaker machine's hosts file.
+2. **A certificate from a private authority.** Works the same way, but this server has no setting for a CA
+   file: add the authority to the trust store of the machine the server runs on.
+3. **Home Assistant's own `ssl_certificate`.** It moves the WHOLE instance to https on 8123, and everything
+   that used `http://` stops working until it is changed: companion apps' internal URL, dashboards, tunnels,
+   scripts. Only when all of those are ready.
+
+Or run both on one machine: a loopback link is never called cleartext. Until one of these is in place,
+`ha_allow_cleartext: true` is an honest setting on a wired or otherwise trusted home network: the server
+starts, and says `ha.link.cleartext` at every start so that it is not forgotten.
+
+## 9. Anything else
 
 `docs/TELEMETRY.md` section 3 lists the events worth an alert and why; `docs/MAINTAINING.md` section 3 says
 which log events, spans and metrics to read first for each symptom.

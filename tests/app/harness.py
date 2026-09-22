@@ -64,7 +64,7 @@ def elm_settings(root: Path, **changed: Any) -> Settings:
     """Valid standalone settings. Nothing under `root` is read while every double is injected."""
     elm: dict[str, Any] = {
         "mode": "standalone",
-        "ha_url": "ws://homeassistant.invalid:8123/api/websocket",
+        "ha_url": "wss://homeassistant.invalid/api/websocket",
         "ha_token_file": root / "ha-token",
         "policy_file": root / "policy.yaml",
         "clients_file": root / "clients.yaml",

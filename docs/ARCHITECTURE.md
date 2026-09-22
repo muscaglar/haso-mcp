@@ -496,7 +496,8 @@ can speak anything; occupancy can be inferred from the states a key may read; th
 `operator:transcripts` can still confirm a short or guessable sentence, such as a one-word notes search, by
 guessing it (`docs/CONTRACTS.md` section 9); a Home Assistant administrator can replace this server's
 inputs; with `ws://` to a Home Assistant on another machine the long-lived token crosses the network
-unencrypted on every connect (the server warns with `ha.link.cleartext` at start-up).
+unencrypted on every connect: the server refuses to start like that unless `ha_allow_cleartext` is set, and
+then warns with `ha.link.cleartext` at every start.
 
 ## 13. Test doubles: one reading of every port
 

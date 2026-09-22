@@ -31,7 +31,7 @@ SUPERVISOR: dict[str, Any] = {
 STANDALONE: dict[str, Any] = {
     **SUPERVISOR,
     "mode": "standalone",
-    "ha_url": "ws://homeassistant.local:8123/api/websocket",
+    "ha_url": "wss://homeassistant.local/api/websocket",
     "ha_token_file": "/run/credentials/haso-mcp.service/ha_token",
 }
 
@@ -157,7 +157,7 @@ def test_standalone_needs_its_url_and_its_credential_file(
 def test_standalone_keeps_the_url_and_the_path_of_the_credential_file() -> None:
     settings = _standalone()
 
-    assert settings.ha_url == "ws://homeassistant.local:8123/api/websocket"
+    assert settings.ha_url == "wss://homeassistant.local/api/websocket"
     assert settings.ha_token_file == Path("/run/credentials/haso-mcp.service/ha_token")
 
 
@@ -256,7 +256,28 @@ def test_a_secure_websocket_url_is_accepted() -> None:
 def test_the_token_travels_in_clear_over_ws_to_anything_but_this_machine(
     url: str, in_clear: bool
 ) -> None:
-    assert _standalone(ha_url=url).ha_token_travels_in_clear is in_clear
+    allowed = _standalone(ha_url=url, ha_allow_cleartext=True)
+
+    assert allowed.ha_token_travels_in_clear is in_clear
+
+
+@pytest.mark.parametrize(
+    "url", ["ws://homeassistant.local:8123/api/websocket", "ws://192.0.2.10:8123/api/websocket"]
+)
+def test_a_token_is_not_sent_unencrypted_to_another_machine_unless_the_owner_says_so(
+    url: str,
+) -> None:
+    assert "ha_allow_cleartext: Value error, ha_url would send the token unencrypted" in _refusal(
+        ha_url=url
+    )
+    assert _standalone(ha_url=url, ha_allow_cleartext=True).ha_allow_cleartext is True
+
+
+@pytest.mark.parametrize(
+    "url", ["ws://127.0.0.1:8123/api/websocket", "wss://homeassistant.local/api/websocket"]
+)
+def test_a_link_that_is_not_in_clear_needs_no_permission(url: str) -> None:
+    assert _standalone(ha_url=url).ha_allow_cleartext is False
 
 
 def test_the_supervisors_own_link_is_never_called_cleartext() -> None:

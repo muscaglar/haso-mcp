@@ -362,10 +362,12 @@ async def test_an_impatient_second_cancellation_still_leaves_nothing_running(
         ("ws://127.0.0.1:8123/api/websocket", 0),
     ],
 )
-async def test_a_token_that_would_cross_the_network_unencrypted_is_warned_about_at_start_up(
+async def test_a_token_allowed_to_cross_the_network_unencrypted_is_still_warned_about_at_start_up(
     elm: Elm, tmp_path: Path, ha_url: str, warned: int
 ) -> None:
-    served = await Running.start(elm, elm.container(tmp_path, ha_url=ha_url))
+    # Without `ha_allow_cleartext` the settings are refused: tests/routes_config pins that.
+    container = elm.container(tmp_path, ha_url=ha_url, ha_allow_cleartext=True)
+    served = await Running.start(elm, container)
 
     assert len(elm.telemetry.events_named(LogEvent.HA_LINK_CLEARTEXT)) == warned
     await served.stop()

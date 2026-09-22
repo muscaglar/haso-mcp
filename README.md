@@ -112,7 +112,9 @@ ${EDITOR:-vi} clients.local.yaml   # paste each hash over a placeholder
 
 # 4. Settings come from HASO_MCP_* variables (docs/CONTRACTS.md section 10).
 export HASO_MCP_MODE=standalone
-export HASO_MCP_HA_URL=ws://homeassistant.local:8123/api/websocket
+export HASO_MCP_HA_URL=wss://homeassistant.local/api/websocket   # TLS: docs/RUNBOOK.md section 8
+# No TLS on your Home Assistant yet? ws://homeassistant.local:8123/api/websocket works only with
+# HASO_MCP_HA_ALLOW_CLEARTEXT=true: the token then crosses your network unencrypted.
 export HASO_MCP_HA_TOKEN_FILE=$PWD/secrets/ha_token
 export HASO_MCP_POLICY_FILE=$PWD/policy.local.yaml
 export HASO_MCP_CLIENTS_FILE=$PWD/clients.local.yaml

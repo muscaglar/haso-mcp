@@ -7,6 +7,10 @@ a metric name) is marked **contract**.
 
 The first version, so everything is new and nothing is marked.
 
+- `ha_url` over `ws://` to another machine is now REFUSED at start-up, where it used to be a warning: the
+  token would cross the network unencrypted on every connect. `ha_allow_cleartext: true` accepts that on a
+  network you trust, and the server then still warns (`ha.link.cleartext`). `docs/RUNBOOK.md` section 8 says
+  how to give a Home Assistant on the home network a certificate without touching what else talks to it.
 - Local and in person is the project's security posture, not a limit of this version: the server binds to
   the loopback address only and refuses any other, and README and `docs/ARCHITECTURE.md` section 11 list a
   LAN listener, TLS termination, remote access, a cloud relay and a companion app as NOT planned. Still open,

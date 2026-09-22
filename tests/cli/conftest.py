@@ -65,7 +65,7 @@ class CommandLine:
         """Valid settings, as variables. Nothing under `root` is read: every double is injected."""
         return {
             "HASO_MCP_MODE": "standalone",
-            "HASO_MCP_HA_URL": "ws://homeassistant.invalid:8123/api/websocket",
+            "HASO_MCP_HA_URL": "wss://homeassistant.invalid/api/websocket",
             "HASO_MCP_HA_TOKEN_FILE": str(self.root / "ha-token"),
             "HASO_MCP_POLICY_FILE": str(self.root / "policy.yaml"),
             "HASO_MCP_CLIENTS_FILE": str(self.root / "clients.yaml"),
