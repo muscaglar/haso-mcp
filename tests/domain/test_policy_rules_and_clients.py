@@ -7,12 +7,15 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from haso_house.domain import (
+    ANNOUNCE_DOMAIN,
     CLAMPED_KEY_ALONE_SERVICES,
     KEY_ALONE_SERVICES,
     KIND_SCOPES,
+    MAX_ANNOUNCE_SOURCES,
     REFUSED_WITNESS_PLATFORMS,
     WITNESS_LABEL,
     ActionKind,
+    AnnounceSource,
     AreaId,
     AuditedTargets,
     Client,
@@ -25,6 +28,7 @@ from haso_house.domain import (
     KeyAloneScope,
     LabelId,
     NumericClamp,
+    OutboxPriority,
     PolicyDocument,
     RoutineId,
     Scope,
@@ -33,10 +37,12 @@ from haso_house.domain import (
 )
 from haso_house.testing import (
     GOODNIGHT_SCRIPT,
+    HOUSE_NOTICE,
     KITCHEN_BUTTON,
     KITCHEN_COOKING_SCENE,
     elm_policy,
     kitchen_node,
+    lounge_node,
     make_entity,
     operator_client,
     voice_client,
@@ -142,15 +148,45 @@ def test_a_client_holds_only_the_scopes_of_its_kind() -> None:
     assert KIND_SCOPES[ClientKind.OPERATOR] == {Scope.OPERATOR_READ, Scope.OPERATOR_TRANSCRIPTS}
     with pytest.raises(InvalidValueError):
         Client(ClientId("laptop"), ClientKind.OPERATOR, frozenset({Scope.HOUSE_ACT}))
-    with pytest.raises(InvalidValueError):
-        Client(ClientId("hooks"), ClientKind.AUTOMATION, frozenset({Scope.OPERATOR_READ}))
 
 
-@pytest.mark.parametrize("kind", [ClientKind.VOICE, ClientKind.AUTOMATION])
-def test_what_people_said_is_for_an_operator_key_and_no_other_kind(kind: ClientKind) -> None:
-    assert Scope.OPERATOR_TRANSCRIPTS not in KIND_SCOPES[kind]
+def test_the_kinds_are_voice_and_operator_and_what_people_said_is_for_an_operator_alone() -> None:
+    assert {kind.value for kind in ClientKind} == {"voice", "operator"}
+    assert Scope.OPERATOR_TRANSCRIPTS not in KIND_SCOPES[ClientKind.VOICE]
     with pytest.raises(InvalidValueError, match=r"cannot hold .*operator:transcripts"):
-        Client(ClientId("kitchen-node"), kind, frozenset({Scope.OPERATOR_TRANSCRIPTS}))
+        Client(ClientId("kitchen-node"), ClientKind.VOICE, frozenset({Scope.OPERATOR_TRANSCRIPTS}))
+
+
+_NOTICE = AnnounceSource(HOUSE_NOTICE)
+
+
+def test_a_listed_helper_is_tainted_and_normal_unless_the_owner_says_otherwise() -> None:
+    assert (_NOTICE.priority, _NOTICE.tainted) == (OutboxPriority.NORMAL, True)
+    assert kitchen_node().announce_from == lounge_node().announce_from == (_NOTICE,)
+    assert (ANNOUNCE_DOMAIN, MAX_ANNOUNCE_SOURCES) == ("input_text", 4)
+
+
+@pytest.mark.parametrize(
+    ("sources", "told"),
+    [
+        ([AnnounceSource(EntityRef("sensor", "demo", "elm-notice"))], "an input_text helper"),
+        ([_NOTICE, _NOTICE], "one helper twice"),
+        (
+            [AnnounceSource(EntityRef("input_text", "input_text", f"n{n}")) for n in range(5)],
+            "at most 4",
+        ),
+    ],
+)
+def test_announce_from_takes_up_to_four_different_text_helpers(
+    sources: list[AnnounceSource], told: str
+) -> None:
+    with pytest.raises(InvalidValueError, match=told):
+        voice_client(announce_from=sources)
+
+
+def test_only_a_voice_client_speaks_so_only_a_voice_client_lists_a_helper() -> None:
+    with pytest.raises(InvalidValueError, match="only a voice client"):
+        replace(operator_client(), announce_from=(_NOTICE,))
 
 
 def test_the_transcripts_scope_only_adds_to_operator_read() -> None:

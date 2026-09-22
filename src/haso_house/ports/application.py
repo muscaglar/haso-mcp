@@ -11,7 +11,6 @@ from typing import Protocol
 from haso_house.domain import (
     ActRequest,
     AgendaRange,
-    AnnouncementDraft,
     CallContext,
     ConfirmationRound,
     ContextDocument,
@@ -130,14 +129,6 @@ class NodeUseCase(Protocol):
 
     async def acknowledge(self, ctx: CallContext, ack: OutboxAck) -> ToolEnvelope:
         """Record what the node did with an announcement and remove it from the queue."""
-        ...
-
-
-class AnnounceUseCase(Protocol):
-    """The automation hook (`haso_house.usecases.announcements`). Scope `hooks:announce`."""
-
-    async def announce(self, ctx: CallContext, draft: AnnouncementDraft) -> ToolEnvelope:
-        """Queue an announcement for a voice client and cue it."""
         ...
 
 

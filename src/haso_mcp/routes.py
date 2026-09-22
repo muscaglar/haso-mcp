@@ -1,104 +1,22 @@
-"""The plain HTTP routes beside the two MCP mounts: liveness, metrics and the announce hook.
-
-The SDK authenticates its own endpoint only, so `POST /hooks/announce` (docs/CONTRACTS.md
-section 6) checks the bearer key itself; the gate logs and audits the 401s and 403s answered here.
-"""
+"""The plain HTTP routes beside the MCP mounts: liveness and metrics. Neither takes a key."""
 
 from __future__ import annotations
 
-import json
-import math
-from collections.abc import Callable, Mapping
-from dataclasses import dataclass, replace
-from types import MappingProxyType
-from typing import cast
+from collections.abc import Callable
 
-from starlette.requests import ClientDisconnect, Request
+from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
-
-from haso_house.domain import (
-    REASON_STATUS,
-    AnnouncementDraft,
-    CallContext,
-    Client,
-    ClientId,
-    EntryPoint,
-    EnvelopeStatus,
-    OutboxPriority,
-    ReasonCode,
-    RequestId,
-    ToolEnvelope,
-    TurnClaims,
-    door_refusal,
-)
-from haso_house.ports import (
-    AnnounceUseCase,
-    CallGuard,
-    ClientDirectory,
-    Clock,
-    IdSource,
-    LogEvent,
-    SpanName,
-    Telemetry,
-    crash_site,
-    wait_at_most,
-)
 
 PROMETHEUS_CONTENT_TYPE = "text/plain; version=0.0.4; charset=utf-8"
 """The text exposition format every Prometheus scraper reads."""
 
-BODY_READ_TIMEOUT_S = 10.0
-"""Seconds the hook waits for a request body. A body that stalls is an unusable request."""
 
-MAX_TARGET_LENGTH = 128
-"""No client id comes near this, so a longer `target` is refused without being looked up."""
-
-_BEARER = "bearer "
-_ACCEPTED = 202
-_BAD_REQUEST = 400
-_UNAUTHORIZED = 401
-_BODY_FIELDS = frozenset({"target", "text", "priority", "ttl_s"})
-_DOCUMENTED_STATUS: Mapping[ReasonCode, int] = {
-    ReasonCode.INVALID_ARGUMENTS: _BAD_REQUEST,
-    ReasonCode.SCOPE_MISSING: 403,
-    ReasonCode.CLIENT_SUSPENDED: 403,
-    ReasonCode.UNKNOWN_CLIENT: 404,
-    ReasonCode.RATE_LIMITED: 429,
-    ReasonCode.OUTBOX_FULL: 429,
-    ReasonCode.HOUSE_UNAVAILABLE: 503,
-}
-
-
-def _status_of(reason: ReasonCode) -> int:
-    undocumented = 503 if REASON_STATUS[reason] is EnvelopeStatus.UNAVAILABLE else 500
-    return _DOCUMENTED_STATUS.get(reason, undocumented)
-
-
-HTTP_STATUS_OF: Mapping[ReasonCode, int] = MappingProxyType(
-    {reason: _status_of(reason) for reason in ReasonCode}
-)
-"""The HTTP status the announce hook answers each reason code with (`ok` is 202).
-
-Complete: 503 for any other `unavailable` code, 500 for a code the hook's contract does not allow.
-"""
-
-
-def build_routes(
-    *,
-    announce: AnnounceUseCase,
-    clients: ClientDirectory,
-    guard: CallGuard,
-    metrics_page: Callable[[], bytes],
-    clock: Clock,
-    ids: IdSource,
-    telemetry: Telemetry,
-) -> list[Route]:
-    """Build the three plain routes for the ASGI composition to mount beside the MCP servers.
+def build_routes(*, metrics_page: Callable[[], bytes]) -> list[Route]:
+    """Build the two plain routes for the ASGI composition to mount beside the MCP servers.
 
     `metrics_page` renders the Prometheus text page, so this module imports no metrics library.
     """
-    hook = AnnounceHook(announce, clients, guard, clock, ids, telemetry)
 
     async def healthz(_request: Request) -> Response:
         # Liveness only: no dependency is asked, so it answers while Home Assistant is down, and it
@@ -111,156 +29,4 @@ def build_routes(
     return [
         Route("/healthz", healthz, methods=["GET"]),
         Route("/metrics", metrics, methods=["GET"]),
-        Route("/hooks/announce", hook.handle, methods=["POST"]),
     ]
-
-
-@dataclass(frozen=True, slots=True)
-class AnnounceHook:
-    """`POST /hooks/announce`: authenticate, build the call context, answer with an envelope.
-
-    The caller is whoever the bearer key belongs to, checked before a byte of the body is read;
-    neither the key nor the announcement text reaches telemetry.
-    """
-
-    announce: AnnounceUseCase
-    clients: ClientDirectory
-    guard: CallGuard
-    clock: Clock
-    ids: IdSource
-    telemetry: Telemetry
-
-    async def handle(self, request: Request) -> Response:
-        """Answer one hook call with its documented HTTP status and envelope."""
-        key = bearer_key(request.headers.get("authorization"))
-        client = self.clients.authenticate(key).principal if key is not None else None
-        if client is None:
-            # Missing, unknown or expired key. No envelope and no telemetry here: the gate sees
-            # this response and reports it as `auth.failed`.
-            return Response(status_code=_UNAUTHORIZED, headers={"WWW-Authenticate": "Bearer"})
-        ctx = CallContext(
-            request_id=RequestId(self.ids.new_id()),
-            client=client,
-            tool=EntryPoint.HOOK_ANNOUNCE,
-            claims=TurnClaims.untrusted(),
-            received_at=self.clock.now(),
-        )
-        with self.telemetry.bound(
-            request_id=ctx.request_id,
-            client_id=client.client_id,
-            client_kind=client.kind.value,
-            tool=ctx.tool.value,
-        ):
-            return await self._serve(ctx, request)
-
-    async def _serve(self, ctx: CallContext, request: Request) -> Response:
-        try:
-            with self.telemetry.span(SpanName.HOOK_ANNOUNCE) as span:
-                envelope = await self._answer(ctx, request)
-                span.set(status=envelope.status, reason=envelope.reason)
-        except ClientDisconnect:
-            # The caller hung up, or the gate cut a body over its cap short (and answers 413
-            # itself). An abandoned call is not accounted for: no rate-limit token, no audit
-            # record, no `tool.call.finished` line; the failed span is its one trace.
-            return Response(status_code=_BAD_REQUEST)
-        except Exception as error:
-            # A bug in the use case. Starlette answers 500; this line tells an operator who runs
-            # without tracing. The class name and the code location only, never the message.
-            self.telemetry.event(
-                LogEvent.TOOL_CALL_CRASHED, error_type=type(error).__name__, where=crash_site(error)
-            )
-            raise
-        return _response(envelope)
-
-    async def _answer(self, ctx: CallContext, request: Request) -> ToolEnvelope:
-        refusal = mount_refusal(ctx.client)
-        if refusal is not None:
-            return ToolEnvelope.because(refusal)
-        started = self.clock.monotonic()
-        try:
-            body = await wait_at_most(self.clock, request.body(), BODY_READ_TIMEOUT_S)
-        except TimeoutError:  # a body that stalls is unusable; a hang-up is for `_serve`
-            body = None
-        draft = parse_announcement(body)
-        if draft is not None:
-            return await self.announce.announce(ctx, draft)
-        # An unusable body never reaches the use case, so it is admitted (it costs a rate-limit
-        # token) and concluded (it is audited) here, like any other call.
-        refused = self.guard.admit(ctx)
-        if refused is None:
-            refused = ToolEnvelope.because(ReasonCode.INVALID_ARGUMENTS)
-        return await self.guard.conclude(ctx, refused, started)
-
-
-def bearer_key(header: str | None) -> str | None:
-    """Return the key of an `Authorization: Bearer <key>` header, or None when there is none.
-
-    Read exactly as the SDK's bearer backend reads it: the scheme in any case, the rest untouched.
-    """
-    if header is None or not header.lower().startswith(_BEARER):
-        return None
-    return header[len(_BEARER) :] or None
-
-
-def mount_refusal(client: Client) -> ReasonCode | None:
-    """Why the hook turns an authenticated client away with 403, or None to let it in.
-
-    The call guard repeats the check; this one runs before the body of a wrong key is read.
-    """
-    return door_refusal(client, EntryPoint.HOOK_ANNOUNCE)
-
-
-def parse_announcement(body: bytes | None) -> AnnouncementDraft | None:
-    """Turn the hook's JSON body into a draft, or None when it is unusable in any way.
-
-    Unusable covers malformed JSON, an unknown or missing field, a wrong type and any value
-    `AnnouncementDraft` refuses.
-    """
-    fields = _json_object(body)
-    if fields is None or not fields.keys() <= _BODY_FIELDS:
-        return None
-    try:
-        return _draft_of(fields)
-    except (ValueError, OverflowError):  # a refused value, an unknown priority, an absurd number
-        return None
-
-
-def _json_object(body: bytes | None) -> dict[str, object] | None:
-    if body is None:
-        return None
-    try:
-        payload = json.loads(body)
-    except (ValueError, RecursionError):  # bad JSON, bad UTF-8, or nesting deep enough to overflow
-        return None
-    return cast("dict[str, object]", payload) if isinstance(payload, dict) else None
-
-
-def _draft_of(fields: Mapping[str, object]) -> AnnouncementDraft:
-    target, text = fields.get("target"), fields.get("text")
-    if not isinstance(target, str) or not isinstance(text, str):
-        raise ValueError("target and text are strings")
-    if not 0 < len(target) <= MAX_TARGET_LENGTH:
-        raise ValueError("target is a client id")
-    # `json` lets a lone surrogate through (`"\ud800"`). Once queued it would fail every read of
-    # the node's outbox until it expired, so it is refused here: encoding it raises ValueError.
-    f"{target}{text}".encode()
-    draft = AnnouncementDraft(ClientId(target), text)
-    if "priority" in fields:
-        draft = replace(draft, priority=OutboxPriority(fields["priority"]))
-    if "ttl_s" in fields:
-        ttl_s = fields["ttl_s"]
-        if isinstance(ttl_s, bool) or not isinstance(ttl_s, int | float):
-            raise ValueError("ttl_s is a number")
-        draft = replace(draft, ttl_s=float(ttl_s))
-    return draft
-
-
-def _response(envelope: ToolEnvelope) -> Response:
-    status = _ACCEPTED if envelope.reason is None else HTTP_STATUS_OF[envelope.reason]
-    headers: dict[str, str] = {}
-    retry_after_s = (envelope.detail or {}).get("retry_after_s")
-    limited = envelope.reason is ReasonCode.RATE_LIMITED
-    if limited and isinstance(retry_after_s, int | float) and not isinstance(retry_after_s, bool):
-        # Whole seconds, rounded UP: a client that waits this long finds a token.
-        headers["Retry-After"] = str(max(1, math.ceil(retry_after_s)))
-    return JSONResponse(envelope.to_wire(), status_code=status, headers=headers)

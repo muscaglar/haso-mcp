@@ -36,10 +36,10 @@ passed again as a field or an attribute (a test enforces that).
 
 | Key | Bound by | Where |
 |---|---|---|
-| `request_id` | `auth.py`, `routes.py` | On entering a tool call (`MountDoor` in `auth.py`, for both MCP servers) or a hook route. Minted by the adapter. |
-| `client_id` | `auth.py`, `routes.py`, `witness.py` | `MountDoor`'s outermost middleware or the hook route, from the authenticated key. Never from an argument. `witness.py`: by the witness source and watcher around a press's verdict, from the pin's owner in the client directory (the watcher's task has no request). |
-| `client_kind` | `auth.py`, `routes.py` | Same place: `voice`, `operator` or `automation`. |
-| `tool` | `auth.py`, `routes.py` | By `MountDoor`'s outermost middleware for a `tools/call` that names a catalogued tool, so a refusal before any handler (`confirmation.state.rejected`) names it too; never a name a client invented. With `request_id` for a resource read or a hook route. |
+| `request_id` | `auth.py` | On entering a tool call or a resource read (`MountDoor` in `auth.py`, for every MCP server). Minted by the adapter. |
+| `client_id` | `auth.py`, `witness.py`, `usecases/announcements.py` | `MountDoor`'s outermost middleware, from the authenticated key. Never from an argument. `witness.py`: by the witness source and watcher around a press's verdict, from the pin's owner in the client directory (the watcher's task has no request). `usecases/announcements.py`: by the announcement pull around everything it does for ONE listing client (its rate limit, `outbox.queued`, a per-client `announce.dropped`), from the client directory. |
+| `client_kind` | `auth.py` | Same place: `voice` or `operator`. |
+| `tool` | `auth.py` | By `MountDoor`'s outermost middleware for a `tools/call` that names a catalogued tool, so a refusal before any handler (`confirmation.state.rejected`) names it too; never a name a client invented. With `request_id` for a resource read. |
 | `decision_id` | `usecases/actuation.py`, `usecases/operator.py` | Around everything one policy evaluation causes, including execution. |
 | `challenge_id` | `challenges.py`, `usecases/actuation.py` | By the challenge book around its own `challenge.minted` and `challenge.expired` (the id exists only then); by the use case around the minted audit record and every retry round of that challenge; by the book again around its verdict on a press it judged against a pending WITNESS challenge (`witness.evidence.accepted`, and `witness.evidence.rejected` with `outside_window`), because the watcher knows whose press it was and never which challenge it answers. |
 | `ha_connection_id` | `ha/link.py` | Around each connection's receive loop AND inside every `ask()`: a request runs in its caller's task, which never saw the connection being made. |
@@ -65,10 +65,10 @@ event has exactly one level; if two are needed, there are two events. "Emitted b
 | `config.invalid` | error | `error_type`, `source` | `config/loader.py` | A configuration source failed validation; the process exits. |
 | `http.gate.refused` | warning | `mount`, `rule` | `gate.py` | The pre-authentication gate turned a request away, or closed a connection that is not HTTP (`not_http`). |
 | `auth.failed` | warning | `failure`, `mount` | `auth_journal.py` | A request was answered 401 or 403; `failure` says which of the five reasons. |
-| `http.request.rejected` | warning | `http_status`, `mount` | `gate.py` | The application answered 4xx and it was no authentication failure: a protocol refusal of the MCP SDK (400 for a body or an `MCP-Protocol-Version` it cannot read, 405, 406) or a path nobody serves (404). Never beside `auth.failed` or `http.gate.refused`, never for a 5xx (each has its own line). The announce hook's own documented 400, 404 and 429 get this line as well as their `tool.call.finished`: left out, a `GET /hooks/announce` would be silent. |
+| `http.request.rejected` | warning | `http_status`, `mount` | `gate.py` | The application answered 4xx and it was no authentication failure: a protocol refusal of the MCP SDK (400 for a body or an `MCP-Protocol-Version` it cannot read, 405, 406) or a path nobody serves (404). Never beside `auth.failed` or `http.gate.refused`, never for a 5xx (each has its own line). |
 | `auth.backoff` | warning | `mount`, `seconds` | `gate.py` | Repeated requests without a valid key from one peer started a back-off. |
-| `tool.call.finished` | info | `contract`, `dry_run`, `duration_ms`, `reason`, `status` | `usecases/admission.py` | A tool call or an announce-hook call (`tool` `hook_announce`) was answered (any status). `dry_run` true: it was a dry run and nothing ran, whatever the status says. |
-| `tool.call.crashed` | error | `error_type`, `where` | `auth.py`, `routes.py` | An exception escaped a use case (a tool, or the announce hook): a bug. `where` is the code location it rose from. |
+| `tool.call.finished` | info | `contract`, `dry_run`, `duration_ms`, `reason`, `status` | `usecases/admission.py` | A tool call or a resource read was answered (any status). `dry_run` true: it was a dry run and nothing ran, whatever the status says. |
+| `tool.call.crashed` | error | `error_type`, `where` | `auth.py` | An exception escaped a use case: a bug. `where` is the code location it rose from. |
 | `tool.call.abandoned` | info | - | `auth.py` | The call was cancelled before it was answered: the caller hung up, or the server is stopping. No `tool.call.finished` and no `tool_call` audit record follow (`docs/CONTRACTS.md` section 9). |
 | `tool.call.denied` | warning | `mount` | `auth.py` | A key called a tool its scopes do not open; answered "unknown tool". |
 | `confirmation.requested` | info | `kind` | `voice_server.py` | A confirmation round was sent to the client. |
@@ -111,12 +111,14 @@ event has exactly one level; if two are needed, there are two events. "Emitted b
 | `witness.source.failed` | error | `error_type`, `evidence_kind` | `witness.py` | A witness source raised while examining a state change: a bug. The event was dropped. |
 | `taint.raised` | info | `cause` | `taint.py` | A session became tainted, or an ACTUATING call carried no usable claim. Cause `household_read`: the server answered a household read in that session. Cause `forgotten_taint`: a tainted session of this client was pushed out of the ledger by its per-client cap, so its unknown sessions are presumed tainted for one retention time. Never for `node_hello`, `outbox_ack` or a resource read: those carry no claim by design and name no session. |
 | `taint.claim.contradicted` | warning | - | `taint.py` | A client claimed a clean session the server holds as tainted. |
-| `ratelimit.limited` | warning | `bucket` | `ratelimit.py` | A client ran out of tokens. |
+| `ratelimit.limited` | warning | `bucket` | `ratelimit.py` | A client ran out of tokens. Bucket `announce`: its `announce_from` helpers said more in a minute than `announce_per_minute` allows. |
+| `announce.pulled` | info | `clients`, `length` | `usecases/announcements.py` | A listed text helper said something new. `clients`: for how many listing clients it was queued (each has its own `outbox.queued`, with priority and taint); `length`: its characters once flattened to one line. Never the text, never the helper's entity id: that is in the `announcement` audit record. |
+| `announce.dropped` | info | `reason` | `usecases/announcements.py` | A change of a text helper queued nothing (`AnnounceOutcome`). Once per change, with no client bound: `empty` (cleared, which is how an automation re-arms a sentence, or `unknown` / `unavailable`), `baseline` (the helper has only just appeared), `duplicate` (the same text again), `house_not_synced` (the mirror was loading, and takes the value as its baseline; an upper bound, since no helper can be recognised then), `backlog_full`. Once per listing client, bound as `client_id`: `rate_limited`, `outbox_full`, `store_failed`. |
 | `outbox.queued` | info | `priority`, `tainted`, `ttl_s` | `outbox.py` | An announcement was queued. |
 | `outbox.delivered` | info | `items`, `tainted` | `outbox.py` | A node read its pending announcements. Once per item per process, when a read first hands it over: re-polls and empty polls emit nothing. |
 | `outbox.acked` | info | `result` | `outbox.py` | A node acknowledged an announcement. |
 | `outbox.expired` | info | `items` | `outbox.py` | Announcements were dropped unacknowledged: past their expiry, or beyond the depth cap at load. |
-| `outbox.store.failed` | error | `error_type`, `operation` | `outbox.py`, `usecases/announcements.py` | The durable outbox store failed. The announcement use case reports a bounded enqueue (`put`) or acknowledgement (`discard`) it gave up on (`error_type` `TimeoutError`): the item may then be queued or removed with no audit record. |
+| `outbox.store.failed` | error | `error_type`, `operation` | `outbox.py`, `usecases/announcements.py` | The durable outbox store failed. The announcement pull and the acknowledgement report a bounded enqueue (`put`) or removal (`discard`) they gave up on (`error_type` `TimeoutError`): the item may then be queued or removed with no audit record. |
 | `outbox.store.repaired` | warning | `lines`, `tidied` | `app/container.py` | At start-up the outbox file had `lines` unreadable lines, or could not be tidied (`tidied` false); the damaged original is kept beside it as `<name>.damaged`. Emitted once after the outbox has loaded, from what the store reports. |
 | `audit.write.failed` | error | `error_type`, `kind` | `audit.py` and every caller of `record_within` | An audit record could not be written. The sink reports a write that FAILED. A caller reports, once, a write it gave up on after its bounded wait (`error_type` `TimeoutError`; the record may still land, a worker thread cannot be cancelled) or an error the port does not declare (its class name); it never repeats the sink's own report. |
 | `audit.history.dropped` | warning | `age_s` | `audit.py` | Rotation deleted the oldest audit file. `age_s` is how long ago its newest record was written: how far back the trail still reaches. |
@@ -184,6 +186,7 @@ too strict for a sentence. `None` is always allowed.
 | `is_owner` | boolean |
 | `items` | integer |
 | `kept` | integer |
+| `length` | integer |
 | `key_owner` | token |
 | `kind` | `ConfirmationKind` or `AuditKind` or `QueryKind` |
 | `lines` | integer |
@@ -198,7 +201,7 @@ too strict for a sentence. `None` is always allowed.
 | `outcome` | `DecisionOutcome` or `FastPathOutcome` or `WaitOutcome` or `UndoOutcome` |
 | `policy_serial` | integer |
 | `priority` | `OutboxPriority` |
-| `reason` | `ReasonCode` or `MailVerdict` |
+| `reason` | `ReasonCode` or `MailVerdict` or `AnnounceOutcome` |
 | `redacted` | integer |
 | `replayed` | boolean |
 | `request` | `HaRequestKind` |
@@ -272,7 +275,6 @@ attribute values are typed by the same table as log fields.
 |---|---|---|---|---|
 | `http.request` | `mount`, `status_class` | root | `gate.py` | One HTTP request, from the gate onwards. |
 | `tool.call` | `reason`, `status` | the SDK's `tools/call <tool>` server span | `auth.py` | One tool call, around the use case. |
-| `hook.announce` | `reason`, `status` | `http.request` | `routes.py` | One announce-hook call. |
 | `resolver.resolve` | `matched`, `status` | `tool.call` | `resolver.py` | Selector to entities. |
 | `policy.evaluate` | `entity_count`, `outcome`, `reason`, `tier` | `tool.call` | `policy/engine.py` | One policy evaluation. |
 | `fast_path.plan` | `outcome`, `source` | `tool.call` | `fast_path/planner.py` | Recognise and filter candidates. |
@@ -319,6 +321,7 @@ seconds; counters end in `_total`. `/metrics` serves them in the Prometheus text
 | `haso_house_entities` | gauge | 1 | - | `house_model.py` |
 | `haso_house_snapshot_age_seconds` | gauge | s | - | `house_model.py` |
 | `haso_house_syncs_total` | counter | 1 | `result` (SyncResult) | `house_model.py` |
+| `haso_announcements_pulled_total` | counter | 1 | `outcome` (AnnounceOutcome) | `usecases/announcements.py` |
 | `haso_outbox_items_total` | counter | 1 | `event` (OutboxEvent) | `outbox.py` |
 | `haso_outbox_depth` | gauge | 1 | `client_id` (client id) | `outbox.py` |
 | `haso_audit_records_total` | counter | 1 | `kind` (AuditKind) | `audit.py` |

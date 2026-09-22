@@ -19,6 +19,8 @@ clients:
       labels: [haso_witness]
     witness: {domain: binary_sensor, platform: esphome, unique_id: elm-kitchen-confirm}
     anchor: {domain: media_player, platform: demo, unique_id: elm-kitchen-speaker}
+    announce_from:
+      - entity: {domain: input_text, platform: input_text, unique_id: elm-house-notice}
   - id: lounge-node
     kind: voice
     scopes: [house:act, house:read, node:self]
@@ -27,16 +29,13 @@ clients:
       - sha256: "d2a3807d6f132147af9ae1fb7f643b2505d08818eba30940c2ff5a3b48e565fc"
     key_alone:
       areas: [lounge]
+    announce_from:
+      - entity: {domain: input_text, platform: input_text, unique_id: elm-house-notice}
   - id: laptop
     kind: operator
     scopes: [operator:read]
     keys:
       - sha256: "d802fa6bfbf29b16fc28ec097239cbcab3ba3da20c7441b49c0128e4be5bfc86"
-  - id: house-automations
-    kind: automation
-    scopes: [hooks:announce]
-    keys:
-      - sha256: "12ba8d0e702f2ee23049788b6bf5c77d4002d1ca53c9749f44598f44a34bc24a"
   - id: retired-node
     kind: voice
     scopes: [house:act, house:read, node:self]

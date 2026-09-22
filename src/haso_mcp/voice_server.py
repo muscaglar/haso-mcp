@@ -141,7 +141,7 @@ def build_voice_server(
 ) -> Server[Any]:
     """Build the server object of the voice mount. Build a fresh one per ASGI app.
 
-    `cue` must be the cue the announcement use case was given; `state_keys` is the key ring of
+    `cue` must be the cue the announcement pull was given; `state_keys` is the key ring of
     `state_security`, and a ring the SDK refuses raises `ValueError`.
     """
     door = MountDoor(MOUNT, services.clients, services.guard, clock, ids, telemetry)

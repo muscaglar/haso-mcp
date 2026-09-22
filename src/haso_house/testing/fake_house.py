@@ -206,6 +206,17 @@ class FakeHouse:
         self._states[entity.entity_id] = first
         self.recorder.remember(first, entity.name)
 
+    def appear(self, entity: Entity, state: str) -> StateChanged:
+        """Add an entity while somebody watches: its first state change has NO state before it.
+
+        The registry event that Home Assistant also fires is left to `update_entity`.
+        """
+        self.add_entity(entity, state)
+        first, now = self._states[entity.entity_id], self._clock.now()
+        event = StateChanged(entity.entity_id, None, first, now, EventOrigin.LOCAL)
+        self._tell(event)
+        return event
+
     def subscribe(self, subscriber: HouseSubscriber) -> None:
         """Be told of every state and registry change from now on."""
         self._subscribers.append(subscriber)

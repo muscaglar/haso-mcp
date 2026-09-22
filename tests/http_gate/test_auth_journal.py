@@ -136,7 +136,7 @@ async def test_a_failure_is_logged_counted_and_audited(
 async def test_every_failure_has_its_word_in_the_audit_trail(
     journal: AuthJournal, audit: InMemoryAuditSink, failure: AuthFailure, event: AuditEvent
 ) -> None:
-    await journal.report(Mount.HOOKS, failure, None)
+    await journal.report(Mount.HOUSEHOLD, failure, None)
 
     (record,) = audit.of_kind(AuditKind.AUTH)
     assert record.event is event
@@ -187,7 +187,7 @@ async def test_a_failure_of_another_kind_puts_an_overdue_tally_on_record_too(
     await fail(journal, 3)
     await clock.advance(WINDOW_S)
 
-    await journal.report(Mount.HOOKS, AuthFailure.MISSING, None)
+    await journal.report(Mount.HOUSEHOLD, AuthFailure.MISSING, None)
 
     assert [(record.event, record.count) for record in audit.records] == [
         (AuditEvent.UNKNOWN_KEY, 1),
@@ -251,7 +251,7 @@ async def test_flush_puts_the_waiting_tallies_on_record_at_once(
     journal: AuthJournal, audit: InMemoryAuditSink
 ) -> None:
     await fail(journal, 3)
-    await journal.report(Mount.HOOKS, AuthFailure.MISSING, None)
+    await journal.report(Mount.HOUSEHOLD, AuthFailure.MISSING, None)
 
     await journal.flush()
     await journal.flush()

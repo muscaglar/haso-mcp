@@ -11,6 +11,7 @@ import pytest
 
 from haso_house.domain import (
     ActionKind,
+    AnnounceSource,
     AreaId,
     ClientEntry,
     ClientsDocument,
@@ -61,7 +62,6 @@ async def test_reach_over_elm_cottage_is_the_reviewed_golden_list_summed_up_on_s
         "kitchen-node: with no witness it reaches 7 entities through 11 services",
         "lounge-node: with no witness it reaches 7 entities through 12 services",
         "laptop: with no witness it reaches 0 entities through 0 services",
-        "house-automations: with no witness it reaches 0 entities through 0 services",
         "retired-node: with no witness it reaches 0 entities through 0 services",
     ]
     assert haso.link.service_calls == ()
@@ -202,7 +202,7 @@ async def test_elm_cottage_is_clean_but_for_a_warning_about_its_unclassified_cov
     assert ended.code == cli.EXIT_OK
     assert warning.startswith("warning: cover.study_hatch: ")
     assert "treated as NEVER until you give it one" in warning
-    expected = "no problems found: 5 clients, 16 references checked, 1 cover without a device class"
+    expected = "no problems found: 4 clients, 18 references checked, 1 cover without a device class"
     assert summary == expected
 
 
@@ -213,7 +213,7 @@ async def test_a_house_where_everything_resolves_still_gets_an_answer(haso: Comm
 
     assert ended.code == cli.EXIT_OK
     assert ended.out == (
-        "no problems found: 5 clients, 16 references checked, 0 covers without a device class\n"
+        "no problems found: 4 clients, 18 references checked, 0 covers without a device class\n"
     )
 
 
@@ -230,6 +230,7 @@ async def test_lint_names_the_file_and_the_entry_of_everything_the_house_does_no
             frozenset({AreaId("larder")}), frozenset({EntityRef("light", "hue", NOWHERE)})
         ),
         witness_scope=WitnessScope(frozenset({AreaId("attic")})),
+        announce_from=(AnnounceSource(EntityRef("input_text", "input_text", NOWHERE)),),
     )
     script = EntityRef("script", "script", NOWHERE)
     haso.policy = replace(
@@ -249,11 +250,12 @@ async def test_lint_names_the_file_and_the_entry_of_everything_the_house_does_no
     unresolved = f"{NOWHERE} does not resolve to exactly one entity"
     errors, summary = _findings(ended.out)
     assert ended.code == cli.EXIT_FINDINGS
-    assert summary.startswith("10 problems found: 5 clients, ")
+    assert summary.startswith("11 problems found: 4 clients, ")
     assert errors == [
         f"{clients}: client kitchen-node: witness binary_sensor/esphome/{unresolved}",
         f"{clients}: client kitchen-node: anchor media_player/demo/{unresolved}",
         f"{clients}: client kitchen-node: key_alone.shared light/hue/{unresolved}",
+        f"{clients}: client kitchen-node: announce_from input_text/input_text/{unresolved}",
         f"{clients}: client kitchen-node: area pantry is not an area of the house",
         f"{clients}: client kitchen-node: key_alone.areas larder is not an area of the house",
         f"{clients}: client kitchen-node: witness_scope.areas attic is not an area of the house",
@@ -367,7 +369,7 @@ async def test_lint_reports_a_listed_calendar_the_house_does_not_have(
 
     errors, summary = _findings(ended.out)
     assert ended.code == cli.EXIT_FINDINGS
-    assert summary.startswith("1 problem found: 5 clients, 18 references checked, ")
+    assert summary.startswith("1 problem found: 4 clients, 20 references checked, ")
     assert errors == [
         f"{household}: calendar calendar/caldav/moved-away does not resolve to exactly one entity"
     ]

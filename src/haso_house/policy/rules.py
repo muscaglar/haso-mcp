@@ -302,8 +302,8 @@ def _ref_material(ref: EntityRef | None) -> JsonValue:
 
 
 def _client_material(client: Client) -> JsonValue:
-    # Everything about the caller a decision can depend on. Rate limits and the fast-path anchor
-    # are left out: neither changes what a request is allowed to do.
+    # Everything about the caller a decision can depend on. Rate limits, the fast-path anchor and
+    # `announce_from` are left out: none of them changes what a request is allowed to do.
     return {
         "id": client.client_id,
         "kind": client.kind.value,

@@ -27,6 +27,7 @@ from haso_house.domain.ids import (
     RequestId,
     SessionId,
 )
+from haso_house.domain.outbox import OutboxPriority
 
 
 class AuditKind(StrEnum):
@@ -72,7 +73,8 @@ class AuditRecord:
     Attributes:
         count: How many identical events this record stands for (coalesced floods).
         duration_ms: On a TOOL_CALL: how long the call took, in whole milliseconds.
-        tainted: The SERVER's view of the session, not the client's claim.
+        tainted: The SERVER's view of the session, not the client's claim; on a queued
+            ANNOUNCEMENT, what clients.yaml says of the helper its text came from.
         dry_run: True on the DECISION and the TOOL_CALL of a dry run; no EXECUTION ever follows.
         undo_of: On the DECISION and EXECUTION of an `undo`: the decision it reverses.
         text: The utterance, stored only when `audit_text` says so; `text_digest` always is.
@@ -106,6 +108,7 @@ class AuditRecord:
     evidence_kind: EvidenceKind | None = None
     evidence_entity: EntityId | None = None
     item_id: OutboxItemId | None = None
+    priority: OutboxPriority | None = None
     tainted: bool | None = None
     wake_word: bool | None = None
     text: str | None = None
@@ -193,6 +196,7 @@ _ENUMS: Mapping[str, type[StrEnum]] = {
     "outcome": DecisionOutcome,
     "tier": Tier,
     "evidence_kind": EvidenceKind,
+    "priority": OutboxPriority,
 }
 _LISTS = ("entity_ids", "failed_ids", "services")
 _FLAGS = ("tainted", "wake_word", "dry_run")

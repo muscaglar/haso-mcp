@@ -17,7 +17,6 @@ from haso_house.ratelimit import TokenBucketLimiter
 from haso_house.testing import (
     FakeClock,
     RecordingTelemetry,
-    automation_client,
     kitchen_node,
     lounge_node,
     operator_client,
@@ -124,7 +123,7 @@ def test_buckets_are_per_client_and_per_rate_bucket(limiter: TokenBucketLimiter)
         (kitchen_node(), RateBucket.HOUSE_READ, 60),
         (kitchen_node(), RateBucket.NODE_SELF, 12),
         (operator_client(), RateBucket.OPERATOR, 60),
-        (automation_client(), RateBucket.HOOKS, 12),
+        (kitchen_node(), RateBucket.ANNOUNCE, 12),
     ],
     ids=lambda value: value.value if isinstance(value, RateBucket) else "",
 )

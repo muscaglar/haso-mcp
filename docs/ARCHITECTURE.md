@@ -68,6 +68,7 @@ src/haso_house/
     telemetry_fields.py   bounded label vocabularies; the value type of every field name
     ha.py                 HaLink: the ONE connection, every request carries its caller's time limit; the role
                           ports ServiceCaller, SentenceRecogniser, RecorderReader, DiagnosticsReader, WitnessFeed
+                          (and its base StateFeed: state changes only, all the announcement pull sees)
     stores.py             AuditSink, OutboxStore, KeySource, OutboxCue, AnnouncementQueue; the ONE bounded audit
                           write: record_within, AuditCoalescer + record_all_within
     actuation_path.py     HouseView, TargetLookup, PolicyDecider, PolicyExplainer, ActionRunner, UtterancePlanner;
@@ -120,7 +121,7 @@ src/haso_house/
     undo.py               UndoMemory: each client's last action, five minutes; THE table of undoable kinds
                           and the prior state each is put back from  [tests/e2e, tests/usecases_actuation]
     reads.py              find, query and the three context documents             [tests/usecases_reads_node]
-    announcements.py      node_hello, the outbox, the announce hook               [tests/usecases_reads_node]
+    announcements.py      node_hello, the outbox, and the pull that fills it from text helpers [tests/usecases_reads_node]
     operator.py           operator diagnostics and policy_explain                 [tests/usecases_operator]
     redaction.py          what an operator result may carry out of the server     [tests/usecases_operator]
   household/              the household mount's core; `from haso_house.household import X` [tests/household]
@@ -143,7 +144,7 @@ src/haso_mcp/
                           household.yaml configures                               [tests/e2e]
   gate.py                 PreAuthGate: pure ASGI, ahead of all SDK parsing        [tests/http_gate]
   auth_journal.py         every 401 and 403: classified, logged, audited, once    [tests/http_gate]
-  routes.py               /healthz, /metrics, /hooks/announce                     [tests/routes_config]
+  routes.py               /healthz, /metrics                                      [tests/routes_config]
   config/models.py loader.py   settings for standalone | supervisor               [tests/routes_config]
   asgi.py                 Starlette composition: gate, mounts, lifespan; BackgroundServices; uvicorn_config and
                           serve: one loopback worker                              [tests/app]
@@ -341,6 +342,7 @@ the last line of defence is structural and sits in the lowest layer:
         +---------------+----------------+
      VoiceHa        OperatorHa       WitnessHa          HouseholdHa
   ServiceCaller   DiagnosticsReader  WitnessFeed        one request: GetCalendarEvents
+                                     (StateFeed)
   SentenceRecogniser
   RecorderReader
 ```
@@ -417,6 +419,7 @@ that the process supervisor restarts the server). They are:
 telemetry, `HaLink.run` (connect, authenticate, resubscribe, reconnect with bounded back-off),
 `HouseModel.run` (resync on every `LinkUp` and registry change, once the registries have been quiet for
 0.5 s, 5 s at most; a failed load is retried with a back-off of 2 s doubling to 60 s), `WitnessWatcher.run`,
+`AnnouncementPull.run` (queues what a listed text helper says; it only ever reads),
 the clients-file watcher (`KeyRegistry.reload_if_changed` every `clients_reload_s`, and on SIGHUP: this is
 what makes revocation take seconds), `mail-ingest` (`MailIngest.run`, only when household.yaml has a `mail`
 section; neither a message nor a mailbox error can end it), then the HTTP server. Shutdown: close the outbox cue's listen streams
@@ -452,17 +455,19 @@ admin-equivalent by nature. The answer is advice to the owner and changes no dec
 In v0.1: the two mounts and their tools as listed in `docs/CONTRACTS.md` (dry run and `undo` included), the optional household mount
 (calendar read, notes, mail ingest; section 12 below says what bounds it), the three tiers with soft and
 entity-edge witness confirmation, the NEVER list enforced twice, the fast path, the announcement outbox
-with the `/hooks/announce` route, per-client rate limits and mint cap, the JSONL audit log with rotation,
+filled by PULL from text helpers (`announce_from`), per-client rate limits and mint cap, the JSONL audit log with rotation,
 revocation within seconds (a changed clients.yaml is picked up by a poll and on SIGHUP), structured
 logging, tracing and metrics, `keygen`, `policy-explain`, `reach`, `lint` and `insights` commands, both
 deployment modes.
 
 NOT planned, because being local and in person is the security posture of this project and not a stage:
 a LAN or internet listener, TLS termination, remote access, a cloud relay, a companion app. A request is
-made by a person in the room, to a node on the same machine as this server. What follows from that and is
-still open: `/hooks/announce` can only be reached from the same machine, so a Home Assistant on ANOTHER
-machine cannot hand over an announcement yet; the way to close that without listening on the network is
-to have this server fetch announcements over the connection it already makes to Home Assistant.
+made by a person in the room, to a node on the same machine as this server. What followed from that is
+closed: a Home Assistant on ANOTHER machine could not reach the old `/hooks/announce` route, so the route
+is gone and announcements are PULLED. An automation writes the sentence into a text helper; the server sees
+the change over the one connection it already makes to Home Assistant and queues it for every voice client
+that lists the helper under `announce_from` (`docs/CONTRACTS.md` section 6). Nothing listens for Home
+Assistant, no key lives in Home Assistant, and nothing is written back: `input_text` is in no service table.
 
 Deferred, in rough order: signed policy
 documents and a label lock file; hot reload of policy.yaml; lists, notify and calendar writes on the household mount; a per-person hint from the node (speaker identity) for household reads, which may only choose among the calendars household.yaml already lists, never widens what a key can read, and is parsed into its own type: never a field of `TurnClaims` or of any other input of the policy engine (section 12); phone-approval and Zigbee-remote witnesses (new `WitnessSource`s); speech
@@ -507,8 +512,8 @@ against the same semantics. A test asserts that each double fits its port.
 | Port | Double | What it is |
 |---|---|---|
 | `Clock`, `IdSource`, `Telemetry` | `FakeClock`, `SequentialIdSource`, `RecordingTelemetry` | virtual time; predictable ids; a STRICT recorder that enforces the catalogue, field types included |
-| `HaLink` | `FakeHaLink` over `FakeHouse` (`elm_cottage()`) | an in-memory house with injectable failures, held requests that time out on virtual time, disconnects, REMOTE-origin events, area-context sentences |
-| the five role ports | `UncheckedHa` | straight through to a link, NO re-check: never use it to show that something is blocked |
+| `HaLink` | `FakeHaLink` over `FakeHouse` (`elm_cottage()`) | an in-memory house with injectable failures, held requests that time out on virtual time, disconnects, REMOTE-origin events, area-context sentences; `set_state` changes any entity (a text helper too), `appear` adds one with no state before it |
+| the five role ports (and `StateFeed`, the part of `WitnessFeed` that only watches) | `UncheckedHa` | straight through to a link, NO re-check: never use it to show that something is blocked |
 | `HouseView`, `TargetLookup` | `StaticHouseView`, `SimpleLookup`, `elm_snapshot` | a fixed snapshot (or none: unsynced); explicit ids, exact areas, `*` |
 | `PolicyDecider`, `PolicyExplainer` | `ScriptedPolicy` | queued decisions and explanations; remembers what it was asked |
 | `ActionRunner`, `UtterancePlanner` | `RecordingRunner`, `ScriptedPlanner` | reports every entity executed (or failing); queued plans, misses, errors |

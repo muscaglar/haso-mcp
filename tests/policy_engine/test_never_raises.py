@@ -47,7 +47,6 @@ from haso_house.testing import (
     KITCHEN_BUTTON,
     LOUNGE_BUTTON,
     FakeClock,
-    automation_client,
     clean_claims,
     elm_policy,
     elm_snapshot,
@@ -88,7 +87,7 @@ EVERY_LIGHT_NODE = replace(
 """All areas, lights only, on the key alone: the door release is a light, and in an area."""
 
 VOICE_NODES = (kitchen_node(), lounge_node(), ROAMING_NODE, EVERY_LIGHT_NODE)
-CLIENTS = (*VOICE_NODES, operator_client(), automation_client())
+CLIENTS = (*VOICE_NODES, operator_client())
 REQUESTS: tuple[tuple[str, ActionKind, float | str | None], ...] = (
     ("light", K.TURN_ON, None),
     ("light", K.TURN_OFF, None),

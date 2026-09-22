@@ -22,7 +22,7 @@ from itertools import chain, islice
 from pathlib import Path
 from typing import BinaryIO, cast
 
-from haso_house.domain import AuditKind, AuditRecord, ClientKind, EntryPoint, JsonValue
+from haso_house.domain import AuditKind, AuditRecord, EntryPoint, JsonValue
 from haso_house.ports import AuditReadError, AuditWriteError, Clock, LogEvent, MetricName, Telemetry
 
 AUDIT_FILE = "audit.jsonl"
@@ -42,9 +42,7 @@ _RECORD_FIELDS = frozenset(spec.name for spec in fields(AuditRecord))
 """The ONLY keys a line may hold, whatever type of record a caller hands over."""
 _UTTERANCE_FIELDS = frozenset({"text", "text_digest"})
 _KINDS_WITHOUT_UTTERANCE = frozenset({AuditKind.ANNOUNCEMENT, AuditKind.AUTH, AuditKind.CONFIG})
-_TOOLS_WITHOUT_UTTERANCE = frozenset(
-    {EntryPoint.HOOK_ANNOUNCE, EntryPoint.OUTBOX_ACK, EntryPoint.RESOURCE_OUTBOX}
-)
+_TOOLS_WITHOUT_UTTERANCE = frozenset({EntryPoint.OUTBOX_ACK, EntryPoint.RESOURCE_OUTBOX})
 
 
 class JsonlAuditLog:
@@ -280,9 +278,7 @@ def _encode(record: AuditRecord) -> bytes:
     ASCII-only JSON keeps a line break or a lone surrogate from splitting a line or failing.
     """
     no_utterance = (
-        record.kind in _KINDS_WITHOUT_UTTERANCE
-        or record.client_kind is ClientKind.AUTOMATION
-        or record.tool in _TOOLS_WITHOUT_UTTERANCE
+        record.kind in _KINDS_WITHOUT_UTTERANCE or record.tool in _TOOLS_WITHOUT_UTTERANCE
     )
     allowed = _RECORD_FIELDS - _UTTERANCE_FIELDS if no_utterance else _RECORD_FIELDS
     wire = {name: value for name, value in record.to_wire().items() if name in allowed}

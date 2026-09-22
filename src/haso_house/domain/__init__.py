@@ -64,10 +64,13 @@ from haso_house.domain.challenges import (
     ToolOutcome,
 )
 from haso_house.domain.clients import (
+    ANNOUNCE_DOMAIN,
     KIND_SCOPES,
+    MAX_ANNOUNCE_SOURCES,
     MAX_KEYS_PER_CLIENT,
     REFUSED_WITNESS_PLATFORMS,
     WITNESS_PIN_DOMAIN,
+    AnnounceSource,
     Client,
     ClientEntry,
     ClientKind,
@@ -287,8 +290,9 @@ __all__ = [
     "UNAVAILABLE_STATES", "Area", "Entity", "EntityRef", "EntityState", "HouseSnapshot",
     "folded",
     # clients, scopes and keys
-    "KIND_SCOPES", "MAX_KEYS_PER_CLIENT", "REFUSED_WITNESS_PLATFORMS", "WITNESS_PIN_DOMAIN",
-    "Client", "ClientEntry", "ClientKind", "ClientLimits", "ClientsDocument", "KeyAloneScope",
+    "ANNOUNCE_DOMAIN", "KIND_SCOPES", "MAX_ANNOUNCE_SOURCES", "MAX_KEYS_PER_CLIENT",
+    "REFUSED_WITNESS_PLATFORMS", "WITNESS_PIN_DOMAIN", "AnnounceSource", "Client", "ClientEntry",
+    "ClientKind", "ClientLimits", "ClientsDocument", "KeyAloneScope",
     "KeyCheck", "KeyCredential", "KeyStatus", "Scope", "WitnessScope", "covers", "key_hash",
     # entry points, turn claims and the call context
     "ENTRY_POINTS", "MOUNT_CLIENT_KINDS", "TURN_META_KEY", "CallContext", "EntryKind",

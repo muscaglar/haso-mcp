@@ -34,7 +34,6 @@ class ReasonCode(StrEnum):
     IDEMPOTENCY_CONFLICT = "idempotency_conflict"
     CONTRACT_UNSUPPORTED = "contract_unsupported"
     OUTBOX_ITEM_UNKNOWN = "outbox_item_unknown"
-    OUTBOX_FULL = "outbox_full"
     UNKNOWN_CLIENT = "unknown_client"
     NOTHING_TO_UNDO = "nothing_to_undo"
     NOT_UNDOABLE = "not_undoable"
@@ -89,7 +88,6 @@ DEFAULT_SAY: Mapping[ReasonCode, str] = MappingProxyType(
         ReasonCode.IDEMPOTENCY_CONFLICT: "I didn't understand that request.",
         ReasonCode.CONTRACT_UNSUPPORTED: "This speaker needs an update to use the house.",
         ReasonCode.OUTBOX_ITEM_UNKNOWN: "I couldn't find that message.",
-        ReasonCode.OUTBOX_FULL: "That speaker has too many messages waiting.",
         ReasonCode.UNKNOWN_CLIENT: "I don't know that speaker.",
         ReasonCode.NOTHING_TO_UNDO: "There is nothing to undo.",
         ReasonCode.NOT_UNDOABLE: "I can't undo that.",

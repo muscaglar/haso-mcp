@@ -3,12 +3,14 @@
 Five rooms, thirteen ordinary lights (enough to cross the 6 and 12 entity limits) and at least one
 entity for every tier and every NEVER rule. The intercom's door release is a `light` on purpose:
 only the policy pin stops `light.turn_on` opening the door, which the fail-closed tests rely on.
+Both voice nodes speak what the text helper `input_text.house_notice` is set to.
 """
 
 from __future__ import annotations
 
 from haso_house.domain import (
     ActionKind,
+    AnnounceSource,
     Area,
     AreaId,
     Client,
@@ -25,7 +27,6 @@ from haso_house.domain import (
 )
 from haso_house.ports import Clock
 from haso_house.testing.builders import (
-    automation_client,
     client_entry,
     clients_document,
     make_entity,
@@ -38,7 +39,6 @@ KITCHEN_NODE_KEY = "elm-kitchen-node-test-key"
 KITCHEN_NODE_NEXT_KEY = "elm-kitchen-node-next-test-key"
 LOUNGE_NODE_KEY = "elm-lounge-node-test-key"
 LAPTOP_KEY = "elm-laptop-test-key"
-AUTOMATIONS_KEY = "elm-house-automations-test-key"
 RETIRED_NODE_KEY = "elm-retired-node-test-key"
 
 KITCHEN_BUTTON = EntityRef("binary_sensor", "esphome", "elm-kitchen-confirm")
@@ -50,6 +50,7 @@ GOODNIGHT_SCRIPT = EntityRef("script", "script", "elm-goodnight")
 WELCOME_SCRIPT = EntityRef("script", "script", "elm-welcome-home")
 KITCHEN_COOKING_SCENE = EntityRef("scene", "homeassistant", "elm-kitchen-cooking")
 LOUNGE_MOVIE_SCENE = EntityRef("scene", "homeassistant", "elm-lounge-movie")
+HOUSE_NOTICE = EntityRef("input_text", "input_text", "elm-house-notice")
 KITCHEN_SPEAKER_DEVICE = "device-kitchen-speaker"
 
 
@@ -69,6 +70,7 @@ class Elm:
     kitchen_button = EntityId("binary_sensor.kitchen_confirm_button")
     kitchen_temperature = EntityId("sensor.kitchen_temperature")
     goodnight = EntityId("script.goodnight")
+    house_notice = EntityId("input_text.house_notice")
 
 
 _AREAS = (
@@ -142,6 +144,7 @@ def _add_comfort(house: FakeHouse) -> None:
     )
     add(make_entity("sensor.outdoor_temperature", device_class="temperature"), "7.0")
     add(make_entity("vacuum.downstairs", area="hallway"), "docked")
+    add(make_entity("input_text.house_notice", platform=HOUSE_NOTICE.platform), "")
 
 
 def _add_never_and_witness(house: FakeHouse) -> None:
@@ -217,6 +220,7 @@ def kitchen_node() -> Client:
         witness_labels=("haso_witness",),
         witness_pin=KITCHEN_BUTTON,
         anchor=KITCHEN_SPEAKER,
+        announce_from=(AnnounceSource(HOUSE_NOTICE),),
         household=True,
     )
 
@@ -226,7 +230,7 @@ def lounge_node() -> Client:
 
     It has no anchor either, so a sentence that names no area misses the fast path for it.
     """
-    return voice_client("lounge-node", area="lounge")
+    return voice_client("lounge-node", area="lounge", announce_from=(AnnounceSource(HOUSE_NOTICE),))
 
 
 def elm_clients() -> ClientsDocument:
@@ -238,7 +242,6 @@ def elm_clients() -> ClientsDocument:
         client_entry(kitchen_node(), KITCHEN_NODE_KEY, KITCHEN_NODE_NEXT_KEY),
         client_entry(lounge_node(), LOUNGE_NODE_KEY),
         client_entry(operator_client("laptop"), LAPTOP_KEY),
-        client_entry(automation_client("house-automations"), AUTOMATIONS_KEY),
         client_entry(voice_client("retired-node", area="study", suspended=True), RETIRED_NODE_KEY),
         serial=3,
     )

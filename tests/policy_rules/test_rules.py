@@ -396,7 +396,7 @@ def test_the_hash_changes_with_the_clients_scopes_reach_or_witness_pin(changed: 
 
 def test_the_hash_changes_with_the_kind_of_client_alone() -> None:
     # No scopes, because a kind limits the scopes a client may hold: this way ONLY the kind differs.
-    voice = replace(NODE, scopes=frozenset())
+    voice = replace(NODE, scopes=frozenset(), announce_from=())  # which only a voice client takes
     operator = replace(voice, kind=ClientKind.OPERATOR)
 
     assert voice.kind is ClientKind.VOICE

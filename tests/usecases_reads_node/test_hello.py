@@ -21,7 +21,6 @@ from haso_house.domain import (
     say_for,
 )
 from haso_house.ports import (
-    AnnounceUseCase,
     LogEvent,
     LogLevel,
     MetricName,
@@ -30,7 +29,6 @@ from haso_house.ports import (
 )
 from haso_house.testing import call_context, lounge_node
 from tests.usecases_reads_node.rig import (
-    HOOKS,
     KITCHEN,
     LOUNGE,
     as_kitchen,
@@ -172,13 +170,8 @@ def test_each_service_is_assignable_to_its_driving_port() -> None:
     # pyright checks these assignments; a method that drifts from its port fails the build.
     read_port: ReadUseCase = read_rig.service
     node_port: NodeUseCase = node_rig.announcements
-    announce_port: AnnounceUseCase = node_rig.announcements
 
-    for port, service in (
-        (ReadUseCase, read_port),
-        (NodeUseCase, node_port),
-        (AnnounceUseCase, announce_port),
-    ):
+    for port, service in ((ReadUseCase, read_port), (NodeUseCase, node_port)):
         methods = [name for name in vars(port) if not name.startswith("_")]
         assert methods, port
         assert all(inspect.iscoroutinefunction(getattr(service, name)) for name in methods)
@@ -186,7 +179,7 @@ def test_each_service_is_assignable_to_its_driving_port() -> None:
 
 async def test_the_uri_a_hello_answers_opens_the_callers_outbox_and_an_ack_empties_it() -> None:
     rig = build_node_rig()
-    item = await rig.queue.enqueue(AnnouncementDraft(KITCHEN, "Dinner is ready."), HOOKS)
+    item = await rig.queue.enqueue(AnnouncementDraft(KITCHEN, "Dinner is ready."))
 
     greeted = await rig.announcements.hello(HELLO, CURRENT)
     assert greeted.detail is not None

@@ -90,6 +90,8 @@ class LogEvent(StrEnum):
     TAINT_RAISED = "taint.raised"
     TAINT_CLAIM_CONTRADICTED = "taint.claim.contradicted"
     RATELIMIT_LIMITED = "ratelimit.limited"
+    ANNOUNCE_PULLED = "announce.pulled"
+    ANNOUNCE_DROPPED = "announce.dropped"
     OUTBOX_QUEUED = "outbox.queued"
     OUTBOX_DELIVERED = "outbox.delivered"
     OUTBOX_ACKED = "outbox.acked"
@@ -196,6 +198,8 @@ LOG_EVENTS: Mapping[LogEvent, LogEventSpec] = MappingProxyType(
         _E.TAINT_RAISED: _info("cause"),
         _E.TAINT_CLAIM_CONTRADICTED: _warning(),
         _E.RATELIMIT_LIMITED: _warning("bucket"),
+        _E.ANNOUNCE_PULLED: _info("clients", "length"),
+        _E.ANNOUNCE_DROPPED: _info("reason"),
         _E.OUTBOX_QUEUED: _info("priority", "tainted", "ttl_s"),
         _E.OUTBOX_DELIVERED: _info("items", "tainted"),
         _E.OUTBOX_ACKED: _info("result"),
@@ -231,7 +235,6 @@ class SpanName(StrEnum):
 
     HTTP_REQUEST = "http.request"
     TOOL_CALL = "tool.call"
-    HOOK_ANNOUNCE = "hook.announce"
     RESOLVER_RESOLVE = "resolver.resolve"
     POLICY_EVALUATE = "policy.evaluate"
     FAST_PATH_PLAN = "fast_path.plan"
@@ -249,7 +252,6 @@ SPANS: Mapping[SpanName, frozenset[str]] = MappingProxyType(
     {
         _N.HTTP_REQUEST: frozenset({"mount", "status_class"}),
         _N.TOOL_CALL: frozenset({"status", "reason"}),
-        _N.HOOK_ANNOUNCE: frozenset({"status", "reason"}),
         _N.RESOLVER_RESOLVE: frozenset({"status", "matched"}),
         _N.POLICY_EVALUATE: frozenset({"outcome", "tier", "reason", "entity_count"}),
         _N.FAST_PATH_PLAN: frozenset({"outcome", "source"}),

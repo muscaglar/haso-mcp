@@ -25,7 +25,6 @@ from haso_house.ports.actuation_path import (
 from haso_house.ports.admission import CallGuard, ClientDirectory, RateLimiter, TaintLedger
 from haso_house.ports.application import (
     AgendaUseCase,
-    AnnounceUseCase,
     ControlUseCase,
     ExplainUseCase,
     FastPathUseCase,
@@ -49,6 +48,7 @@ from haso_house.ports.ha import (
     RecorderReader,
     SentenceRecogniser,
     ServiceCaller,
+    StateFeed,
     UnauditedTargetError,
     Unsubscribe,
     WitnessFeed,
@@ -88,6 +88,7 @@ from haso_house.ports.telemetry import (
 from haso_house.ports.telemetry_fields import (
     FIELD_TYPES,
     MAX_TOKEN_LENGTH,
+    AnnounceOutcome,
     AuthFailure,
     ChallengeEvent,
     ConfigSource,
@@ -140,16 +141,16 @@ __all__ = [
     "METRICS", "LabelType", "LabelValue", "MetricKind", "MetricName", "MetricSpec",
     "check_metric", "label_text",
     # telemetry: label vocabularies and field types
-    "FIELD_TYPES", "MAX_TOKEN_LENGTH", "AuthFailure", "ChallengeEvent", "ConfigSource",
-    "ContextKey", "ErrorEvent", "EvidenceVerdict", "Exporter", "FastPathOutcome", "Flag",
-    "GateRule", "MailVerdict", "Number", "OutboxEvent", "PolicyLayer", "ReadSource",
-    "RequestResult", "StateRejection", "StatusClass", "StoreOperation", "SyncResult",
-    "TelemetryContractError", "Token", "TokenList", "UndoOutcome", "UnsyncCause",
-    "WaitOutcome", "Whole", "check_values", "crash_site", "fits",
+    "FIELD_TYPES", "MAX_TOKEN_LENGTH", "AnnounceOutcome", "AuthFailure", "ChallengeEvent",
+    "ConfigSource", "ContextKey", "ErrorEvent", "EvidenceVerdict", "Exporter",
+    "FastPathOutcome", "Flag", "GateRule", "MailVerdict", "Number", "OutboxEvent",
+    "PolicyLayer", "ReadSource", "RequestResult", "StateRejection", "StatusClass",
+    "StoreOperation", "SyncResult", "TelemetryContractError", "Token", "TokenList",
+    "UndoOutcome", "UnsyncCause", "WaitOutcome", "Whole", "check_values", "crash_site", "fits",
     # the Home Assistant link and the role ports
     "ActuationBlockedError", "DiagnosticsReader", "HaLink", "HaRequestFailedError",
     "HaRequestTimeoutError", "HouseError", "HouseEventListener", "HouseUnavailableError",
-    "NeverTierError", "RecorderReader", "SentenceRecogniser", "ServiceCaller",
+    "NeverTierError", "RecorderReader", "SentenceRecogniser", "ServiceCaller", "StateFeed",
     "UnauditedTargetError", "Unsubscribe", "WitnessFeed",
     # stores and the announcement queue; the bounded audit write and its coalescer
     "AnnouncementQueue", "AuditReadError", "AuditSink", "AuditWriteError", "KeySource",
@@ -164,6 +165,6 @@ __all__ = [
     # client state and admission
     "CallGuard", "ClientDirectory", "RateLimiter", "TaintLedger",
     # driving ports (one method per tool)
-    "AgendaUseCase", "AnnounceUseCase", "ControlUseCase", "ExplainUseCase", "FastPathUseCase",
+    "AgendaUseCase", "ControlUseCase", "ExplainUseCase", "FastPathUseCase",
     "NodeUseCase", "NotesUseCase", "OperatorUseCase", "ReadUseCase", "ResourceRefusedError",
 ]  # fmt: skip

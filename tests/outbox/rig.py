@@ -20,7 +20,6 @@ from haso_house.testing import (
 
 KITCHEN = ClientId("kitchen-node")
 LOUNGE = ClientId("lounge-node")
-HOOKS = ClientId("house-automations")
 URI_SECRET = b"elm-cottage-uri-secret-for-tests"
 
 
@@ -75,7 +74,6 @@ def stored_item(item_id: str, text: str = "The washing machine has finished.") -
         created_at=ELM_EPOCH,
         expires_at=ELM_EPOCH + timedelta(minutes=5),
         tainted=True,
-        posted_by=HOOKS,
     )
 
 

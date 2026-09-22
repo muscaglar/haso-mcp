@@ -8,7 +8,6 @@ from __future__ import annotations
 
 from haso_house.domain import (
     AckResult,
-    AnnouncementDraft,
     CallContext,
     ContextDocument,
     EntryPoint,
@@ -18,18 +17,17 @@ from haso_house.domain import (
     QueryKind,
     ReadQuery,
     TargetSelector,
-    TurnClaims,
 )
 from haso_house.ports import LogEvent
-from haso_house.testing import Elm, automation_client, call_context, clean_claims, kitchen_node
+from haso_house.testing import Elm, call_context, clean_claims, kitchen_node
 from tests.usecases_reads_node.rig import (
-    HOOKS,
     KITCHEN,
     PERSONA,
     QUIRKS,
     build_node_rig,
     build_read_rig,
     everything_emitted,
+    pulling,
 )
 
 TRANSCRIPT = "is the porch light still on and what about the garage"
@@ -69,12 +67,10 @@ async def test_no_read_puts_words_names_or_entity_ids_into_the_telemetry() -> No
 
 async def test_no_node_call_puts_announcement_text_answers_or_uris_into_the_telemetry() -> None:
     rig = build_node_rig()
-    hook = call_context(
-        automation_client(HOOKS), EntryPoint.HOOK_ANNOUNCE, claims=TurnClaims.untrusted()
-    )
     manifest = NodeManifest("voice-node", "0.1.0", contract_min=1, contract_max=1)
 
-    queued = await rig.announcements.announce(hook, AnnouncementDraft(KITCHEN, ANNOUNCEMENT))
+    async with pulling(rig):
+        await rig.say(ANNOUNCEMENT)
     await rig.announcements.hello(_speaking(EntryPoint.NODE_HELLO), manifest)
     uri = rig.queue.uri_for(KITCHEN)
     (item,) = await rig.announcements.read_outbox(_speaking(EntryPoint.RESOURCE_OUTBOX), uri)
@@ -82,11 +78,14 @@ async def test_no_node_call_puts_announcement_text_answers_or_uris_into_the_tele
         _speaking(EntryPoint.OUTBOX_ACK), OutboxAck(item.item_id, AckResult.SPOKEN, answer=ANSWER)
     )
 
-    assert queued.detail == {"id": item.item_id}
+    assert item.text == ANNOUNCEMENT
     emitted = everything_emitted(rig.telemetry)
     for secret in (ANNOUNCEMENT, ANSWER, TRANSCRIPT, uri, uri.rsplit("/", 1)[1], item.item_id):
         assert secret not in emitted
-    assert [event.event for event in rig.telemetry.events] == [LogEvent.NODE_HELLO]
+    assert [event.event for event in rig.telemetry.events] == [
+        LogEvent.ANNOUNCE_PULLED,
+        LogEvent.NODE_HELLO,
+    ]
     audited = "\n".join(str(record.to_wire()) for record in rig.audit.records)
     for secret in (ANNOUNCEMENT, ANSWER, TRANSCRIPT, uri):
         assert secret not in audited, "the audit trail names the item, never its words"

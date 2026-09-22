@@ -22,7 +22,6 @@ from starlette.applications import Starlette
 
 from haso_house.domain import AuditKind, Mount
 from haso_house.testing import (
-    AUTOMATIONS_KEY,
     KITCHEN_NODE_KEY,
     LAPTOP_KEY,
     FakeClock,
@@ -49,8 +48,6 @@ from tests.app.harness import (
     act_request,
     mcp_request,
 )
-
-ANNOUNCEMENT = {"target": "kitchen-node", "text": "The washing machine has finished."}
 
 
 async def test_a_key_alone_act_goes_all_the_way_to_the_house_and_back(running: Running) -> None:
@@ -133,17 +130,13 @@ async def test_the_refusals_of_the_last_minute_reach_the_audit_trail_at_shutdown
     assert [record.count for record in counts_of(AuditKind.AUTH)] == [1, 2]
 
 
-async def test_the_announce_hook_is_not_served_around_its_authentication(
-    running: Running,
-) -> None:
-    async with running.http() as http:
-        refused = await http.post("/hooks/announce", json=ANNOUNCEMENT)
-    async with running.http(AUTOMATIONS_KEY) as http:
-        queued = await http.post("/hooks/announce", json=ANNOUNCEMENT)
+async def test_the_announce_hook_is_gone_for_a_valid_key_too(running: Running) -> None:
+    body = {"target": "kitchen-node", "text": "The washing machine has finished."}
+    async with running.http(KITCHEN_NODE_KEY) as http:
+        answer = await http.post("/hooks/announce", json=body)
 
-    assert refused.status_code == 401
-    assert queued.status_code == 202
-    assert len(running.elm.audit.of_kind(AuditKind.ANNOUNCEMENT)) == 1, "only the second one"
+    assert answer.status_code == 404
+    assert running.elm.audit.of_kind(AuditKind.ANNOUNCEMENT) == []
 
 
 async def test_the_gate_stands_in_front_of_everything(running: Running) -> None:

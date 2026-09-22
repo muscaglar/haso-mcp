@@ -14,6 +14,7 @@ from types import MappingProxyType
 from haso_house.domain.entities import Entity, EntityRef
 from haso_house.domain.errors import InvalidValueError
 from haso_house.domain.ids import AreaId, ClientId, KeyHash, LabelId
+from haso_house.domain.outbox import OutboxPriority
 
 # ------------------------------------------------------------------------------------------------
 # Scopes: what a key may ask for at all, before any entity or tier is considered.
@@ -29,7 +30,6 @@ class Scope(StrEnum):
     OPERATOR_READ = "operator:read"
     OPERATOR_TRANSCRIPTS = "operator:transcripts"
     """Adds to `OPERATOR_READ` the words people said, which audit records hold. Opens no tool."""
-    HOOKS_ANNOUNCE = "hooks:announce"
     HOUSEHOLD_READ = "household:read"
     HOUSEHOLD_WRITE = "household:write"
 
@@ -61,7 +61,6 @@ class ClientKind(StrEnum):
 
     VOICE = "voice"
     OPERATOR = "operator"
-    AUTOMATION = "automation"
 
 
 KIND_SCOPES: Mapping[ClientKind, frozenset[Scope]] = MappingProxyType(
@@ -76,7 +75,6 @@ KIND_SCOPES: Mapping[ClientKind, frozenset[Scope]] = MappingProxyType(
             }
         ),
         ClientKind.OPERATOR: frozenset({Scope.OPERATOR_READ, Scope.OPERATOR_TRANSCRIPTS}),
-        ClientKind.AUTOMATION: frozenset({Scope.HOOKS_ANNOUNCE}),
     }
 )
 """The scopes each kind of client may hold."""
@@ -127,10 +125,32 @@ def covers(
     return entity.area_id in scope.areas
 
 
+ANNOUNCE_DOMAIN = "input_text"
+"""The only domain an `announce_from` helper may have. No `HouseService` targets it: the server
+reads what Home Assistant wrote there and can never write it back."""
+
+MAX_ANNOUNCE_SOURCES = 4
+"""Most helpers one client may list under `announce_from`."""
+
+
+@dataclass(frozen=True, slots=True)
+class AnnounceSource:
+    """One text helper whose new value is spoken by the client that lists it.
+
+    `tainted` defaults to True: whoever can write the helper in Home Assistant decides what the
+    node SAYS. The owner clears it only for a helper that fixed-text automations alone write.
+    """
+
+    entity: EntityRef
+    priority: OutboxPriority = OutboxPriority.NORMAL
+    tainted: bool = True
+
+
 @dataclass(frozen=True, slots=True)
 class ClientLimits:
     """Per-client rate limits; a bucket refills continuously up to its per-minute figure.
 
+    `announce_per_minute` bounds what a client's `announce_from` helpers may queue for it.
     `challenge_mints_per_10_min` is an exact sliding window of 600 s; retries are free.
     """
 
@@ -138,7 +158,7 @@ class ClientLimits:
     read_per_minute: int = 60
     self_per_minute: int = 12
     operator_per_minute: int = 60
-    hooks_per_minute: int = 12
+    announce_per_minute: int = 12
     challenge_mints_per_10_min: int = 6
     household_write_per_minute: int = 6
 
@@ -151,12 +171,14 @@ class Client:
         area: The caller's room, ALWAYS from here and never from an argument; None unless a node.
         witness_pin: The entity whose off-to-on edge is this client's witness; None: no WITNESS.
         anchor: Any entity of a device in the client's room; gives area-less sentences an area.
+        announce_from: The text helpers whose new value this node speaks (voice only).
         suspended: True refuses every request while keeping the entry.
 
     Raises:
         InvalidValueError: A scope the kind may not hold, `operator:transcripts` without
-            `operator:read`, or a pin that is not a `WITNESS_PIN_DOMAIN` entity or is on a
-            refused platform.
+            `operator:read`, a pin that is not a `WITNESS_PIN_DOMAIN` entity or is on a refused
+            platform, or an `announce_from` on a client that is not voice, with more than
+            `MAX_ANNOUNCE_SOURCES` entries, another domain than `ANNOUNCE_DOMAIN`, or a repeat.
     """
 
     client_id: ClientId
@@ -167,6 +189,7 @@ class Client:
     witness_scope: WitnessScope = field(default_factory=WitnessScope)
     witness_pin: EntityRef | None = None
     anchor: EntityRef | None = None
+    announce_from: tuple[AnnounceSource, ...] = ()
     limits: ClientLimits = field(default_factory=ClientLimits)
     suspended: bool = False
 
@@ -185,10 +208,27 @@ class Client:
             raise InvalidValueError(
                 f"a witness pin is a {WITNESS_PIN_DOMAIN} of a platform a person must touch"
             )
+        problem = _announce_problem(self.kind, self.announce_from)
+        if problem is not None:
+            raise InvalidValueError(problem)
 
     def has_scope(self, scope: Scope) -> bool:
         """Whether the client's key opens `scope`. A suspended client has no scopes."""
         return not self.suspended and scope in self.scopes
+
+
+def _announce_problem(kind: ClientKind, sources: Sequence[AnnounceSource]) -> str | None:
+    """What is wrong with a client's `announce_from`, or None when nothing is."""
+    helpers = [source.entity for source in sources]
+    if sources and kind is not ClientKind.VOICE:
+        return "only a voice client speaks, so only a voice client takes announce_from"
+    if len(sources) > MAX_ANNOUNCE_SOURCES:
+        return f"announce_from lists at most {MAX_ANNOUNCE_SOURCES} helpers"
+    if any(helper.domain != ANNOUNCE_DOMAIN for helper in helpers):
+        return f"an announce_from entity is an {ANNOUNCE_DOMAIN} helper"
+    if _has_repeat(helpers):
+        return "announce_from lists one helper twice"
+    return None
 
 
 # ------------------------------------------------------------------------------------------------

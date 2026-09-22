@@ -7,6 +7,7 @@ from datetime import datetime
 
 from haso_house.domain import (
     ActuationRef,
+    AnnounceSource,
     ApprovalMinter,
     ApprovalSeal,
     ApprovedAction,
@@ -92,6 +93,7 @@ def voice_client(
     witness_labels: Iterable[str] = (),
     witness_pin: EntityRef | None = None,
     anchor: EntityRef | None = None,
+    announce_from: Iterable[AnnounceSource] = (),
     suspended: bool = False,
     household: bool = False,
 ) -> Client:
@@ -111,6 +113,7 @@ def voice_client(
         ),
         witness_pin=witness_pin,
         anchor=anchor,
+        announce_from=tuple(announce_from),
         suspended=suspended,
     )
 
@@ -121,11 +124,6 @@ def operator_client(client_id: str = "laptop", *, transcripts: bool = False) -> 
     return Client(
         ClientId(client_id), ClientKind.OPERATOR, frozenset({Scope.OPERATOR_READ} | extra)
     )
-
-
-def automation_client(client_id: str = "house-automations") -> Client:
-    """Build an automation that may call the announce hook and nothing else."""
-    return Client(ClientId(client_id), ClientKind.AUTOMATION, frozenset({Scope.HOOKS_ANNOUNCE}))
 
 
 def client_entry(

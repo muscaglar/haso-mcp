@@ -17,7 +17,6 @@ from haso_house.domain import AckResult, ClientId, OutboxAck, OutboxItemId, Outb
 from haso_house.outbox import JsonlOutboxStore
 from haso_house.ports import OutboxStore, OutboxStoreError
 from tests.outbox.rig import (
-    HOOKS,
     KITCHEN,
     LOUNGE,
     build_rig,
@@ -71,10 +70,10 @@ async def test_a_missing_file_is_an_empty_outbox(tmp_path: Path) -> None:
 async def test_the_real_outbox_survives_a_restart_on_disk(tmp_path: Path) -> None:
     path = tmp_path / "outbox.jsonl"
     first = build_rig(JsonlOutboxStore(path))
-    spoken = await first.outbox.enqueue(draft("spoken"), HOOKS)
-    await first.outbox.enqueue(draft("short lived", ttl_s=10), HOOKS)
-    await first.outbox.enqueue(draft("still waiting"), HOOKS)
-    await first.outbox.enqueue(draft("urgent", priority=OutboxPriority.HIGH), HOOKS)
+    spoken = await first.outbox.enqueue(draft("spoken"))
+    await first.outbox.enqueue(draft("short lived", ttl_s=10))
+    await first.outbox.enqueue(draft("still waiting"))
+    await first.outbox.enqueue(draft("urgent", priority=OutboxPriority.HIGH))
     await first.outbox.acknowledge(KITCHEN, OutboxAck(spoken.item_id, AckResult.SPOKEN))
     await first.clock.advance(10)
 
@@ -179,7 +178,7 @@ async def test_a_file_that_cannot_be_tidied_is_still_read(tmp_path: Path) -> Non
     assert len(records_in(path)) == 1
 
 
-async def test_the_file_stays_bounded_whatever_a_looping_automation_does(
+async def test_the_file_stays_bounded_whatever_a_looping_automation_writes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(outbox_module, "COMPACT_AFTER_APPENDS", 16)

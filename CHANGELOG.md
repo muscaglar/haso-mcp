@@ -7,17 +7,32 @@ a metric name) is marked **contract**.
 
 The first version, so everything is new and nothing is marked.
 
+- **contract** (BREAKING, while the contract is alpha) Announcements are PULLED, and the announce hook is
+  gone. A voice client lists up to four text helpers under the new clients.yaml key `announce_from`
+  (`{entity: {domain: input_text, platform, unique_id}, priority?: normal|high, tainted?: true}`); when a
+  listed helper changes to a new, non-empty text, the server queues it for every client that lists it. It
+  only reads: nothing is written back, and what a helper held at start-up or across a reconnect is never
+  spoken. `tainted` defaults to `true`. REMOVED with no replacement shim: `POST /hooks/announce` (now 404),
+  the `hooks` mount, the client kind `automation` (a clients.yaml that still has one is refused, naming
+  `announce_from`), the scope `hooks:announce`, the reason code `outbox_full`, the span `hook.announce`, and
+  `examples/home-assistant/rest_command.yaml`. RENAMED: the limit `hooks_per_minute` is `announce_per_minute`
+  (per listing client), the rate bucket `hooks` is `announce`. NEW: the log events `announce.pulled` and
+  `announce.dropped`, the counter `haso_announcements_pulled_total`, the audit field `priority`; an
+  `announcement / queued` record now names the helper in `entity_ids` and no `client_id`. What a node uses
+  (`node_hello`, the outbox resource and its item, the cue, `outbox_ack`) is unchanged. This closes the item
+  that was open below: a Home Assistant on another machine can now make the house speak, and the server
+  still listens on loopback only. UNVERIFIED against a real Home Assistant (the in-memory one only).
+  `docs/CONTRACTS.md` section 6, `docs/RUNBOOK.md` section 9.
 - `ha_url` over `ws://` to another machine is now REFUSED at start-up, where it used to be a warning: the
   token would cross the network unencrypted on every connect. `ha_allow_cleartext: true` accepts that on a
   network you trust, and the server then still warns (`ha.link.cleartext`). `docs/RUNBOOK.md` section 8 says
   how to give a Home Assistant on the home network a certificate without touching what else talks to it.
 - Local and in person is the project's security posture, not a limit of this version: the server binds to
   the loopback address only and refuses any other, and README and `docs/ARCHITECTURE.md` section 11 list a
-  LAN listener, TLS termination, remote access, a cloud relay and a companion app as NOT planned. Still open,
-  and said so: a Home Assistant on another machine cannot reach `/hooks/announce`.
+  LAN listener, TLS termination, remote access, a cloud relay and a companion app as NOT planned.
 - Contract version 1, fixed in `docs/CONTRACTS.md`: the `ToolEnvelope`, the turn claims in request `_meta`,
-  the tools and resources of `/voice/mcp` and `/operator/mcp`, the confirmation rounds,
-  `POST /hooks/announce`, the schemas of `clients.yaml` and `policy.yaml`, the audit record and the settings.
+  the tools and resources of `/voice/mcp` and `/operator/mcp`, the confirmation rounds, announcements,
+  the schemas of `clients.yaml` and `policy.yaml`, the audit record and the settings.
 - The three tiers (KEY_ALONE, WITNESS, NEVER) decided on resolved entities; soft and entity-edge witness
   confirmation; the NEVER list enforced in the policy engine and again in the lowest layer, which can emit
   only a frozen table of (domain, service) pairs.
@@ -92,11 +107,11 @@ The first version, so everything is new and nothing is marked.
   first record read, and a read that finds none says on standard error which file it looked in, so a log
   that starts late or a wrong `data_dir` does not read like a quiet week. `docs/RUNBOOK.md` section 7 says
   how to read the report once a week.
-- `examples/home-assistant/`: the `haso_announce` rest_command with its key in a header from `!secret`, an
-  automation that announces "The washing is done" in the occupied room outside quiet hours, the labels that
-  change what voice can do, and how to point an MCP client at `/operator/mcp`. A test holds them to the
-  announce hook's documented fields, the example clients and the operator mount's tools. UNVERIFIED against
-  a real Home Assistant: the two YAML files have only been parsed, never loaded by one.
+- `examples/home-assistant/`: an automation that announces "The washing is done" outside quiet hours (by
+  writing a text helper since announcements are pulled: the first entry above), the labels that change
+  what voice can do, and how to point an MCP client at `/operator/mcp`. A test holds them to the example
+  clients and the operator mount's tools. UNVERIFIED against a real Home Assistant: the YAML file has only
+  been parsed, never loaded by one.
 
 - **contract** Hardening and observability after an audit of the whole tree.
   - The gate takes its mounts from the `Mount` enum, as the ASGI composition does. `/household/mcp` was

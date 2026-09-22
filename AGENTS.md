@@ -6,8 +6,8 @@ never repeats them. A quoted "title" is how a heading BEGINS: search for those w
 
 ## 1. What this is
 
-A policy-enforcing Model Context Protocol server in front of Home Assistant. Every client (voice node, operator tool,
-automation) has its own revocable key with scopes; the server alone holds the Home Assistant credential, decides on
+A policy-enforcing Model Context Protocol server in front of Home Assistant. Every client (voice node, operator
+tool) has its own revocable key with scopes; the server alone holds the Home Assistant credential, decides on
 RESOLVED entities (tiers KEY_ALONE, WITNESS, NEVER), verifies confirmations itself and audits every call.
 
 It is NOT a voice assistant (no language model, no audio), NOT a general Home Assistant API (a frozen table of
@@ -123,15 +123,15 @@ A name a client, an operator or a dashboard can see is a contract: write the doc
   `tests/policy_rules/test_service_table.py`. By hand, no test asks: the count in `README.md` and CONTRACTS section 8.
 - **A Home Assistant request:** `src/haso_house/domain/ha_messages.py`; `src/haso_house/ha/commands/`; a role port in
   `src/haso_house/ports/ha.py`; `src/haso_house/ha/facades.py`; `src/haso_house/testing/fake_house.py` answers alike.
+- **An announcement** is PULLED (`announce_from`): `AnnouncementPull`, `src/haso_house/usecases/announcements.py`.
 - **A witness or household source** (`docs/MAINTAINING.md` "A witness source", "A household source"): a port, ONE
   adapter, ONE double, wired only in `src/haso_mcp/app/container.py` or `src/haso_mcp/app/household.py`. Every new
   port gets a double in `src/haso_house/testing/` and a row in `docs/ARCHITECTURE.md` "13. Test doubles".
 - **A CLI command:** `described` in `parse` of `src/haso_mcp/app/cli.py` and a coroutine beside `_lint` (exit 0, 1
   or 2; standard output holds the answer only); tests in `tests/cli/`; the command table of `README.md`.
-- **Elm Cottage** (`src/haso_house/testing/elm.py`): five areas of lights; two scenes, scripts, media players,
-  thermostats and temperature sensors; a vacuum, three covers, most NEVER domains; its ONE switch is `critical_power`,
-  so NEVER. Add to `_add_comfort` or `_add_never_and_witness` and to `Elm` (for one scenario: the `furnish` of
-  `open_cottage`). `tests/fixtures/` mirrors `elm_clients()` and `elm_policy()` (`tests/meta/test_fixture_files.py`).
+- **Elm Cottage** (`src/haso_house/testing/elm.py`): lights in five areas; two each of scenes, scripts, media players,
+  thermostats; a vacuum, covers, most NEVER domains, ONE switch (`critical_power`, so NEVER), one text helper. Add
+  to `_add_comfort` or `_add_never_and_witness` and to `Elm` (for one scenario: the `furnish` of `open_cottage`).
 - **An end-to-end scenario** in `tests/e2e/` (an attack: `tests/e2e/test_red_team.py`), with `tests/e2e/harness.py`:
   `async with open_cottage() as cottage`, `answer = await cottage.call(key, tool, arguments, claims=, mount=)`, then
   `answer.outcome` (status, reason), `answer.detail`, `cottage.state_of(entity_id)`, `cottage.records(kind)`.

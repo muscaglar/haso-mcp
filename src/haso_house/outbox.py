@@ -148,7 +148,7 @@ class Outbox:
     """The `AnnouncementQueue`: what waits for each node, durable through an `OutboxStore`.
 
     Memory changes only after the store confirmed, within `STORE_TIMEOUT_S`, so a store failure
-    queues and removes nothing. Every item is stamped tainted, also when it comes back from disk.
+    queues and removes nothing. What comes back from disk is tainted, whatever the file says.
 
     Raises:
         WeakUriSecretError: `uri_secret` is shorter than `MIN_URI_SECRET_BYTES`.
@@ -194,8 +194,8 @@ class Outbox:
         token = hmac.new(self._uri_secret, message, "sha256").hexdigest()
         return OUTBOX_URI_PREFIX + token
 
-    async def enqueue(self, draft: AnnouncementDraft, posted_by: ClientId) -> OutboxItem:
-        """Queue an announcement for `draft.target`, stamped tainted, durable before it is visible.
+    async def enqueue(self, draft: AnnouncementDraft) -> OutboxItem:
+        """Queue an announcement for `draft.target`, durable before it is visible.
 
         Raises:
             OutboxFullError: The target's queue is at `MAX_OUTBOX_DEPTH`; nothing was queued.
@@ -215,13 +215,15 @@ class Outbox:
                 priority=draft.priority,
                 created_at=now,
                 expires_at=now + timedelta(seconds=draft.ttl_s),
-                tainted=True,
-                posted_by=posted_by,
+                tainted=draft.tainted,
             )
             await self._store_call(StoreOperation.PUT, self._store.put(item))
             self._items[item.item_id] = item
             self._telemetry.event(
-                LogEvent.OUTBOX_QUEUED, priority=item.priority, tainted=True, ttl_s=draft.ttl_s
+                LogEvent.OUTBOX_QUEUED,
+                priority=item.priority,
+                tainted=item.tainted,
+                ttl_s=draft.ttl_s,
             )
             self._count(OutboxEvent.QUEUED, 1)
             self._report_depth({item.client_id})
@@ -371,7 +373,6 @@ def _item_from_json(raw: object) -> OutboxItem:
         expires_at=_moment(fields["expires_at"]),
         # Fail closed: only an explicit `false` is untainted, and `Outbox.load` overrules that.
         tainted=fields.get("tainted") is not False,
-        posted_by=ClientId(_text(fields["posted_by"])),
     )
 
 

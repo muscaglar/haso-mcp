@@ -45,7 +45,6 @@ WASHING = OutboxItem(
     created_at=ELM_EPOCH,
     expires_at=ELM_EPOCH + timedelta(minutes=5),
     tainted=True,
-    posted_by=ClientId("house-automations"),
 )
 REFUSALS = [
     ReasonCode.SCOPE_MISSING,

@@ -366,7 +366,46 @@ Or run both on one machine: a loopback link is never called cleartext. Until one
 `ha_allow_cleartext: true` is an honest setting on a wired or otherwise trusted home network: the server
 starts, and says `ha.link.cleartext` at every start so that it is not forgotten.
 
-## 9. Anything else
+## 9. Making the house say something
+
+Nothing calls this server. An automation writes a sentence into a TEXT HELPER; the server, which already
+mirrors every state change, reads it and queues it for every voice node that lists the helper
+(`docs/CONTRACTS.md` section 6). Home Assistant holds no key and needs no URL.
+
+1. **Create the helper**, in Home Assistant: Settings -> Devices & services -> Helpers -> Create helper ->
+   Text. Name it (Elm Cottage: "House notice", which becomes `input_text.house_notice`), maximum length 255,
+   and leave the rest. One helper per node gives announcements for one room; one helper that several nodes
+   list is a whole-house announcement.
+2. **Find its reference.** With an operator key, `entity_get` on `input_text.house_notice` shows `platform`
+   (`input_text`) and `unique_id`: a reference survives a rename, an entity id does not.
+3. **List it** under the voice client in clients.yaml and raise `serial`; the server picks the file up within
+   5 seconds. Leave `tainted` out unless ONLY fixed-text automations write this helper: whoever can write it
+   decides what the node says, and a tainted announcement bars house actions in the session that hears it.
+
+   ```yaml
+       announce_from:
+         - entity: {domain: input_text, platform: input_text, unique_id: "(from step 2)"}
+           # priority: high      # spoken at once, even over media
+           # tainted: false      # only for a helper that nothing but fixed-text automations write
+   ```
+
+4. **Check it:** `haso-mcp lint` (section 1 says how to run it as the service) reports a reference that does
+   not resolve to exactly one entity.
+5. **Write the automation** (`examples/home-assistant/automation_washing_done.yaml`): `input_text.set_value`
+   with the sentence, a delay of a few seconds, then `input_text.set_value` with an EMPTY value. Only a
+   CHANGE is spoken, so without the clearing step the same sentence is never said twice.
+6. **Try it:** Developer tools -> Actions -> `input_text.set_value`. The log says `announce.pulled`
+   (`clients`: how many nodes got it) and one `outbox.queued` per node; the node speaks within 30 seconds, at
+   once when it holds its listen stream. `announce.dropped` says why nothing was queued: `duplicate` (the
+   helper still held that sentence: clear it), `empty`, `baseline` (the helper had only just appeared),
+   `house_not_synced` (the mirror was loading: try again), `rate_limited` (more than `announce_per_minute`,
+   12, for that node), `outbox_full`, `store_failed`. No `announce.*` line at all: no client lists that helper,
+   or step 4 has something to say.
+
+What was in the helper while the server was down, restarting or reconnecting is never spoken afterwards: an
+announcement is for the moment, and a restart must not replay an old one.
+
+## 10. Anything else
 
 `docs/TELEMETRY.md` section 3 lists the events worth an alert and why; `docs/MAINTAINING.md` section 3 says
 which log events, spans and metrics to read first for each symptom.

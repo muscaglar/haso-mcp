@@ -7,7 +7,7 @@ Examples use a fictional house, Elm Cottage.
 
 ## 1. The ToolEnvelope (`domain/envelope.py`)
 
-Every tool on every mount, and the announce hook, answer with one connector-neutral JSON object, carried
+Every tool on every mount answers with one connector-neutral JSON object, carried
 as MCP `structuredContent` and repeated as JSON text in `content[0]` (for clients that only read text),
 with `isError: false` for EVERY status:
 
@@ -59,7 +59,7 @@ Each code belongs to exactly one status. A code may be added, never renamed or r
 | Status | Codes |
 |---|---|
 | `refused` (not allowed) | `scope_missing`, `client_suspended`, `rate_limited`, `tainted_session`, `never_tier`, `out_of_scope`, `too_many_targets` |
-| `refused` (unusable request) | `invalid_arguments`, `unsupported_action`, `unknown_routine`, `idempotency_conflict`, `contract_unsupported`, `outbox_item_unknown`, `outbox_full`, `unknown_client`, `nothing_to_undo`, `not_undoable` |
+| `refused` (unusable request) | `invalid_arguments`, `unsupported_action`, `unknown_routine`, `idempotency_conflict`, `contract_unsupported`, `outbox_item_unknown`, `unknown_client`, `nothing_to_undo`, `not_undoable` |
 | `refused` (confirmation failed) | `challenge_unknown`, `challenge_expired`, `challenge_mismatch`, `challenge_rounds_exceeded`, `challenge_mint_limited`, `confirmation_declined`, `confirmation_unsupported`, `policy_changed`, `witness_unavailable` |
 | `needs_confirmation` | `soft_confirmation_required`, `witness_required` |
 | `unavailable` | `house_unavailable`, `house_not_synced`, `execution_failed`, `history_unavailable`, `audit_unavailable` |
@@ -445,7 +445,7 @@ or a coding assistant that looks after the house does not need it.
 
 Calendar and notes for a voice client's language model. Served ONLY when `household_file` is set, and
 then only the tools whose source household.yaml configures (section 12). A THIRD separate server object
-with its own tool registry: it takes `voice` keys (an operator or automation key is answered 403); a voice
+with its own tool registry: it takes `voice` keys (an operator key is answered 403); a voice
 key without the household scopes sees an empty tool list and gets the same JSON-RPC "Unknown tool" as on
 the other mounts, which is also what `act` gets here and `agenda` gets on `/voice/mcp`. Calls carry the
 turn claims of section 2.
@@ -509,7 +509,7 @@ successful `node_hello` and, when it differs from the one in use, subscribes to 
 | `id` | string | opaque and unique; what `outbox_ack` names, and a node's de-duplication key |
 | `text` | string | 1..300 characters; words to SPEAK, never to be given to a language model |
 | `priority` | `"normal"` \| `"high"` | a reader treats a value it does not know as `normal` |
-| `tainted` | boolean | `true` for everything that came through `/hooks/announce` (always, in v0.1); a reader treats an absent value as `true` |
+| `tainted` | boolean | `true` unless clients.yaml says `tainted: false` for the text helper the words came from (section 6); a reader treats an absent value as `true` |
 | `created_at`, `expires_at` | RFC 3339 with a UTC offset | after `expires_at` the item is neither delivered nor to be spoken |
 
 Contract 1 has NO relative `expires_in_s` and NO `kind` field: a node computes the time left from
@@ -650,47 +650,34 @@ re-resolves and re-evaluates on a fresh snapshot; if the entity ids or the polic
 | the client was removed or suspended while it waited, and a press confirmed | `refused / client_suspended` |
 | the client was REMOVED while it waited, and nothing confirmed (its pin went with its entry, so a press is no longer evidence) | the in-flight poll ends as an ordinary unconfirmed round at its 10 s hold; the next request is HTTP 401. Nothing actuates; the challenge expires at its deadline |
 
-## 6. `POST /hooks/announce` (`domain/outbox.py`)
+## 6. Announcements: pulled from a text helper (`domain/clients.py`, `usecases/announcements.py`)
 
-For Home Assistant automations. Plain HTTP, not MCP, on the same localhost listener, behind the same gate.
+The server listens on loopback only, so a Home Assistant on another machine cannot call it. It does not
+have to: the server already mirrors every state change over its ONE outbound connection. An announcement
+is therefore something an automation WRITES into a text helper (an `input_text` entity) that a voice
+client lists under `announce_from` in clients.yaml (section 7). The server reads it and never writes back:
+`input_text` is in no row of the frozen service table.
 
-```
-POST /hooks/announce
-Authorization: Bearer <key of an automation-kind client with scope hooks:announce>
-Content-Type: application/json
+| Rule | |
+|---|---|
+| What is spoken | the helper's NEW state, when it is not empty (nor `unknown` / `unavailable`) and differs from the state before it. Control characters are dropped, white space and line breaks become single spaces, and the text is cut to 300 characters |
+| To whom | every voice client that lists the helper (several may: a whole-house announcement), each with the `priority` and `tainted` of ITS entry; a suspended client is skipped. Life in the outbox: 300 s |
+| The same sentence again | needs a change in between: the automation clears the helper (sets it to the empty text) a few seconds after writing it. An empty value queues nothing |
+| Only an EDGE counts | a change the server SEES as an event. The value a helper holds when the server starts, when it reconnects and reloads the house, or when the helper first appears, is the baseline and is never spoken: a restart never replays an old sentence. A change that arrives while the mirror is loading (seconds after a reconnect or a registry change) belongs to that load's baseline and is dropped (`house_not_synced`) |
+| `tainted` (default `true`) | whoever can write the helper in Home Assistant decides what the node SAYS, and may be pasting text from outside. A tainted item taints the node's sessions on delivery (section 4), which bars house actions in them. Set `tainted: false` only for a helper that only fixed-text automations write. Either way the words are spoken verbatim and never given to a language model |
+| Limits | `announce_per_minute` (12) per listing client: what exceeds it is dropped and counted, as is what finds 32 items waiting (`outbox_full`). Items kept across a restart come back tainted, whatever they were |
+| What it leaves | per node an `announcement / queued` audit record (section 9) and `outbox.queued`; per change `announce.pulled` or `announce.dropped` with its reason, and `haso_announcements_pulled_total` by outcome (docs/TELEMETRY.md). The words are in none of them |
 
-{"target": "kitchen-node", "text": "The washing machine has finished.", "priority": "normal", "ttl_s": 300}
-```
-
-| Field | Type | Rule |
-|---|---|---|
-| `target` | string | the id of a voice-kind client |
-| `text` | string | 1..300 characters; always stored as TAINTED, because an automation templated it |
-| `priority` | `"normal"` \| `"high"` | default `normal` |
-| `ttl_s` | number | greater than 0, at most 3600, default 300; after that the item is neither delivered nor spoken |
-
-The response body is always a ToolEnvelope. Keep the key in a header taken from Home Assistant's secrets,
-never in a template variable, or it will appear in automation traces.
-
-| HTTP | Envelope | When |
-|---|---|---|
-| 202 | `ok`, `detail: {"id": str}` | queued, and the node cued |
-| 400 | `refused / invalid_arguments` | malformed JSON, a field out of range, an unknown field, an explicit `null` for `priority` or `ttl_s`, a `target` over 128 characters, text that is not valid Unicode, or a body that did not arrive within 10 s. Charged to the rate bucket and audited like any call |
-| 401 | none (`WWW-Authenticate: Bearer`) | missing, unknown or expired key |
-| 403 | `refused / scope_missing` or `client_suspended` | the key is not an automation's with `hooks:announce`, or its client is suspended |
-| 404 | `refused / unknown_client` | no voice client with that id |
-| 413, 421 | none | refused by the gate (body too large, wrong `Host`) |
-| 429 | `refused / rate_limited`, with `Retry-After` from `detail.retry_after_s` | the automation's bucket is empty |
-| 429 | `refused / outbox_full` | the target already has 32 announcements waiting |
-| 429 | none, with `Retry-After` | the gate's back-off: too many requests WITHOUT a valid key from this address |
-| 503 | `unavailable / house_unavailable` | the outbox store could not be written, or did not answer in time (the item MAY then be queued: an automation that retries can be heard twice) |
-| 500 | none | a crash of the server, logged as `tool.call.crashed` |
+**Removed in this contract version (a breaking change, made while the contract is still alpha):** the route
+`POST /hooks/announce`, the `hooks` mount, the client kind `automation`, the scope `hooks:announce` and the
+limit `hooks_per_minute`. The route answers 404 like any unknown path. A clients.yaml that still has an
+`automation` client is refused as a whole, with a message that names `announce_from`. What a node uses is
+UNCHANGED: `node_hello`, the outbox resource and its item, the cue, `outbox_ack`.
 
 **Back-off never delays a valid key.** Every client of a single-machine deployment shares the peer address
 `127.0.0.1`, so the gate counts only 401 answers and turns away only requests that do not carry a valid
 key; one revoked node that keeps saying hello cannot lock the house's other clients out. The back-off covers
-the three mounts only: `/healthz` and `/metrics` are never refused and never counted. A caller that hangs up
-before its body is in is an ABANDONED call: no token, no `tool_call` record, no `tool.call.finished` line. Every 401 and 403
+the three mounts only: `/healthz` and `/metrics` are never refused and never counted. Every 401 and 403
 on any mount is classified in ONE place, the gate (`missing`, `unknown_key`, `expired_key`, `suspended`,
 `wrong_mount`), logged as `auth.failed` and written to the audit trail, coalesced to one record per
 mount, reason and recognised client a minute (the first is written at once; repeats are carried in the
@@ -707,15 +694,16 @@ Holds key HASHES only. `haso-mcp keygen` prints a new key once and its hash; the
 |---|---|---|
 | `serial` | integer | increases with every edit |
 | `clients[].id` | string | the principal; appears in every audit record |
-| `clients[].kind` | `voice` \| `operator` \| `automation` | which mount the key works on |
-| `clients[].scopes` | list | `house:act`, `house:read`, `node:self`, `operator:read`, `hooks:announce`, for the household mount (section 3.3) `household:read`, `household:write`, and `operator:transcripts`, which lets an operator key that holds `operator:read` also read what people SAID (section 3.2) |
+| `clients[].kind` | `voice` \| `operator` | which mount the key works on |
+| `clients[].scopes` | list | `house:act`, `house:read`, `node:self`, `operator:read`, for the household mount (section 3.3) `household:read`, `household:write`, and `operator:transcripts`, which lets an operator key that holds `operator:read` also read what people SAID (section 3.2) |
 | `clients[].area` | area id | the caller's room (voice only) |
 | `clients[].keys[]` | `{sha256, not_after?}` | hex SHA-256 of the key; up to two entries, which is how a key is rotated |
 | `clients[].key_alone` | `{areas: [area id] \| all, domains?: [domain], shared: [{domain, platform, unique_id}]}` | reach with the key alone |
 | `clients[].witness_scope` | `{areas: [area id] \| all, domains?: [domain], labels: [label id]}` | reach once a witness confirms |
 | `clients[].witness` | `{domain, platform, unique_id}` | the ONE entity whose off-to-on edge confirms for this client. Always `domain: binary_sensor`; no two clients may share one. Refused platforms (`REFUSED_WITNESS_PLATFORMS` in `src/haso_house/domain/clients.py`): `mqtt`, `tasmota` (state arrives from a broker); `template`, `group`, `threshold`, `trend`, `bayesian` (follow other entities); `tod`, `workday` (follow the clock); `command_line`, `rest`, `ping` (polled by software). A guard-rail against likely mistakes, not a proof: the owner must still pin a physical button. A refused pin is a load error of the whole file, so on a reload the previous file stays in force |
 | `clients[].anchor` | `{domain, platform, unique_id}`, optional | any entity of a device that stands in the client's room; its device gives area-less sentences their area on the fast path. An anchor whose effective area is not the client's `area` is ignored |
-| `clients[].limits` | object | `act_per_minute` 30, `read_per_minute` 60, `self_per_minute` 12, `operator_per_minute` 60, `hooks_per_minute` 12, `household_write_per_minute` 6 (buckets that refill continuously), `challenge_mints_per_10_min` 6 (an exact sliding window of 600 s). Never negative |
+| `clients[].announce_from` | list of `{entity: {domain, platform, unique_id}, priority?, tainted?}`, at most 4 | the text helpers whose new value this node speaks (section 6; voice only). `entity` is always `domain: input_text`; `priority` is `normal` (default) or `high`, as the outbox item carries it; `tainted` defaults to `true`, and only the word `false` clears it. Several clients may list one helper; one client lists a helper once. `haso-mcp lint` reports a reference that does not resolve to exactly one entity, and until it does the helper is simply never heard |
+| `clients[].limits` | object | `act_per_minute` 30, `read_per_minute` 60, `self_per_minute` 12, `operator_per_minute` 60, `announce_per_minute` 12 (what the client's `announce_from` helpers may queue for it), `household_write_per_minute` 6 (buckets that refill continuously), `challenge_mints_per_10_min` 6 (an exact sliding window of 600 s). Never negative |
 | `clients[].suspended` | boolean | refuses everything while keeping the entry and its audit trail |
 
 Entities are always referenced by `{domain, platform, unique_id}`, never by entity id, so a rename changes
@@ -762,9 +750,11 @@ warns of it, naming the client, and `keys.loaded` counts such clients (`all_area
 The file is refused as a whole when: a client id, a key hash or a witness pin appears twice; a client holds
 more than two keys or a scope its kind may not hold (`voice`: `house:act`, `house:read`, `node:self`,
 `household:read`, `household:write`;
-`operator`: `operator:read`, `operator:transcripts`; `automation`: `hooks:announce`), or holds
+`operator`: `operator:read`, `operator:transcripts`), or holds
 `operator:transcripts` without `operator:read` (it adds to that scope and opens nothing alone); a hash is
-not 64 lower-case hex characters; an
+not 64 lower-case hex characters; a client of kind `automation` is present (removed: list the text helper
+under a voice client's `announce_from`); an `announce_from` has more than 4 entries, lists a helper twice,
+names an entity of another domain than `input_text`, or stands on a client that is not `voice`; an
 unknown key is present; a client id is longer than 64 characters, contains white space or equals a key or a
 hash of the same file (it is a log token and a metric label); a `not_after` is anything but an ISO 8601
 timestamp WITH a UTC offset (only an ABSENT `not_after` means "never expires"); a mapping key is written
@@ -799,14 +789,13 @@ clients:
       labels: [haso_witness]
     witness: {domain: binary_sensor, platform: esphome, unique_id: elm-kitchen-confirm}
     anchor: {domain: media_player, platform: demo, unique_id: elm-kitchen-speaker}
+    announce_from:
+      - entity: {domain: input_text, platform: input_text, unique_id: elm-house-notice}
+        # priority: normal and tainted: true are the defaults; the lounge node lists the same helper
   - id: laptop
     kind: operator
     scopes: [operator:read]
     keys: [{sha256: "d802fa…"}]
-  - id: house-automations
-    kind: automation
-    scopes: [hooks:announce]
-    keys: [{sha256: "12ba8d…"}]
 ```
 
 ## 8. `policy.yaml` (`domain/policy.py`)
@@ -905,19 +894,20 @@ keys it does not know.
 | `count` | integer | how many identical events one record stands for (coalesced `auth` records and coalesced admission refusals) |
 | `request_id`, `client_id`, `client_kind`, `session_id`, `tool` | string | whatever is known |
 | `target_client_id` | string | the node an announcement is for (`announcement`) |
-| `mount` | `voice` \| `operator` \| `hooks` \| `household` | the mount a request was refused on (`auth`); absent for a path outside the mounts |
+| `mount` | `voice` \| `operator` \| `household` | the mount a request was refused on (`auth`); absent for a path outside the mounts |
 | `status`, `reason` | envelope status, reason code | `tool_call`; `reason` also on refusals |
 | `duration_ms` | integer | `tool_call`: how long the call took, in whole milliseconds, a witness long-poll included. `haso-mcp insights` reads its p50 and p95 per tool from it |
 | `decision_id`, `outcome`, `tier`, `policy_hash` | string | `decision`, `execution` |
 | `undo_of` | string | the `decision_id` an `undo` reverses, on its `decision` and its `execution`; both are otherwise ordinary records |
 | `dry_run` | boolean | `true` on the `decision` and the `tool_call` of a dry run, which no `execution` ever follows; absent otherwise |
-| `entity_ids` | string[] | targets (`decision`) or entities that changed (`execution`) |
+| `entity_ids` | string[] | targets (`decision`), entities that changed (`execution`), or the text helper an announcement was read from (`announcement / queued`) |
 | `failed_ids` | string[] | `execution` |
 | `services` | string[] | dotted names from the frozen table |
 | `serial` | integer | `config`, `decision` |
 | `challenge_id`, `evidence_kind`, `evidence_entity` | string | `challenge`, and the `execution` it unlocked |
 | `item_id` | string | `announcement` |
-| `tainted`, `wake_word` | boolean | the SERVER's view of the session (what its taint ledger answered); the client's wake-word claim |
+| `priority` | `normal` \| `high` | `announcement / queued`: as clients.yaml rates the helper |
+| `tainted`, `wake_word` | boolean | the SERVER's view of the session (what its taint ledger answered), or on `announcement / queued` whether the item is tainted; the client's wake-word claim |
 | `text`, `text_digest` | string | what a person said (an utterance, the words of a `notes_append`, the query of a `notes_search`, the id of a `notes_read`) and its SHA-256, on the `tool_call` record |
 
 | `kind` | `event` | Written by |
@@ -926,14 +916,13 @@ keys it does not know.
 | `decision` | - | the actuation use case, BEFORE anything runs |
 | `execution` | - | the executor itself, inside the run it shields from cancellation, so the record exists even when the client has hung up |
 | `challenge` | `minted`, `consumed`, `declined` (reason `confirmation_declined`), `refused` (with `reason`: a ledger refusal, `client_suspended` or `policy_changed`) | the actuation use case. A challenge that silently expires or is superseded leaves no audit record (it is a log event); its later retry is `refused`. |
-| `announcement` | `queued`, `acked` | the announcement use case |
+| `announcement` | `queued`, `acked` | `queued`: the announcement pull, once per listing node, with `target_client_id`, `entity_ids` (the helper), `item_id`, `priority` and `tainted`, and NO `client_id`, `request_id` or `tool`, because no client asked. `acked`: the node's `outbox_ack` |
 | `auth` | `missing_key`, `unknown_key`, `expired_key`, `suspended`, `wrong_mount` | the gate, for every 401 and 403; at most one record per mount, event and recognised client a minute, with `count` and `mount`; `client_id` is set whenever the key was recognised |
 | `config` | `clients_loaded`, `policy_loaded` | the composition root, at start-up and on every reload, with `serial` |
 
 Never recorded: a key, a key hash, a token, state attributes, announcement text, the `answer` of an
 `outbox_ack`, or anything else a client sent; the log itself drops `text` and `text_digest` from
-announcement, auth and config records, from records of automation clients and from the announce hook, the
-acknowledgement and the outbox read. **Retention of what a person said:** `text` is stored only when the call was handled or refused;
+announcement, auth and config records, and from the acknowledgement and the outbox read. **Retention of what a person said:** `text` is stored only when the call was handled or refused;
 for a `miss` (the words went on to a language model) only `text_digest` is kept. **Who reads it:** the
 files are the service user's alone (mode 0600), so on the machine it is that user and root, which is also
 who can run `haso-mcp insights`; that command reads the files directly and asks for no key. Over the
@@ -1020,8 +1009,7 @@ The gate's refusals come ahead of all MCP parsing, so they are bare HTTP statuse
 HTTP status of 400 or more that has no JSON-RPC body as one generic error, so a client that wants to tell
 them apart has to look at the HTTP status itself. The 403 for a wrong-kind key and for a suspended client
 rests on the SDK turning away a token that lacks the mount's scope; if an SDK release changes that, those
-two cases are answered 401, so a client should treat 401 and 403 alike. `POST /hooks/announce` has its own
-table in section 6.
+two cases are answered 401, so a client should treat 401 and 403 alike.
 
 ## 12. `household.yaml` (`haso_house/household/config.py`)
 

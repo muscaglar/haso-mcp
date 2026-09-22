@@ -11,16 +11,19 @@ import pytest
 import yaml
 
 from haso_house.domain import (
+    AnnounceSource,
     AreaId,
     ClientLimits,
     EntityRef,
     KeyAloneScope,
     LabelId,
+    OutboxPriority,
     WitnessScope,
     key_hash,
 )
 from haso_house.keys import generate_key, parse_clients
 from haso_house.testing import (
+    HOUSE_NOTICE,
     client_entry,
     clients_document,
     elm_clients,
@@ -45,6 +48,7 @@ from tests.keys.rig import (
 # ------------------------------------------------------------------------------------------------
 
 LIGHT = {"domain": "light", "platform": "hue", "unique_id": "elm-hallway-ceiling"}
+NOTICE = {"domain": "input_text", "platform": "input_text", "unique_id": "elm-house-notice"}
 COVERS = frozenset({"cover"})
 
 
@@ -59,6 +63,23 @@ def test_a_minimal_entry_gets_the_safe_defaults_of_the_domain() -> None:
 
     assert document == clients_document(client_entry(operator_client("laptop")), serial=9)
     assert document.entries[0].keys == ()
+
+
+def test_a_listed_helper_is_tainted_and_normal_unless_the_file_says_otherwise() -> None:
+    vouched = {
+        "entity": NOTICE | {"unique_id": "elm-fixed-text"},
+        "priority": "high",
+        "tainted": False,
+    }
+
+    document = parse_clients(clients(voice(announce_from=[{"entity": NOTICE}, vouched])))
+
+    assert document.entries[0].client.announce_from == (
+        AnnounceSource(HOUSE_NOTICE),
+        AnnounceSource(
+            EntityRef("input_text", "input_text", "elm-fixed-text"), OutboxPriority.HIGH, False
+        ),
+    )
 
 
 def test_an_operator_may_be_given_what_people_said_on_top_of_operator_read() -> None:
@@ -161,7 +182,7 @@ def test_the_limit_names_of_the_file_are_the_documented_ones() -> None:
         "read_per_minute": 2,
         "self_per_minute": 3,
         "operator_per_minute": 4,
-        "hooks_per_minute": 5,
+        "announce_per_minute": 5,
         "challenge_mints_per_10_min": 6,
         "household_write_per_minute": 7,
     }
@@ -301,9 +322,49 @@ REFUSED: dict[str, tuple[dict[str, Any], tuple[str, ...]]] = {
         clients(voice("kitchen-node", FIRST_HASH, scopes=["house:act", "operator:transcripts"])),
         ("clients[0] (client 'kitchen-node')", "of kind voice cannot hold", "operator:transcripts"),
     ),
-    "an automation that would read what people said": (
-        clients({"id": "hooks", "kind": "automation", "scopes": ["operator:transcripts"]}),
-        ("clients[0] (client 'hooks')", "of kind automation cannot hold"),
+    "an automation client, which went with the announce hook": (
+        clients({"id": "house-automations", "kind": "automation", "scopes": ["hooks:announce"]}),
+        (
+            "clients[0].kind (client 'house-automations')",
+            "list the text helper under announce_from",
+        ),
+    ),
+    "the scope of the announce hook": (
+        clients(voice("kitchen-node", FIRST_HASH, scopes=["hooks:announce"])),
+        ("clients[0].scopes[0] (client 'kitchen-node')",),
+    ),
+    "the limit of the announce hook": (
+        clients(voice("kitchen-node", FIRST_HASH, limits={"hooks_per_minute": 12})),
+        ("clients[0].limits.hooks_per_minute (client 'kitchen-node')", "not a known key"),
+    ),
+    "a helper of another domain": (
+        clients(voice("kitchen-node", FIRST_HASH, announce_from=[{"entity": LIGHT}])),
+        ("clients[0] (client 'kitchen-node')", "an input_text helper"),
+    ),
+    "five helpers": (
+        clients(
+            voice(
+                "kitchen-node",
+                announce_from=[{"entity": NOTICE | {"unique_id": f"n{n}"}} for n in range(5)],
+            )
+        ),
+        ("clients[0] (client 'kitchen-node')", "at most 4"),
+    ),
+    "a helper on an operator": (
+        clients({"id": "laptop", "kind": "operator", "announce_from": [{"entity": NOTICE}]}),
+        ("clients[0] (client 'laptop')", "only a voice client"),
+    ),
+    "a helper whose taint is a word": (
+        clients(voice("kitchen-node", announce_from=[{"entity": NOTICE, "tainted": "no"}])),
+        ("clients[0].announce_from[0].tainted (client 'kitchen-node')",),
+    ),
+    "a helper of a priority the node does not know": (
+        clients(voice("kitchen-node", announce_from=[{"entity": NOTICE, "priority": "critical"}])),
+        ("clients[0].announce_from[0].priority (client 'kitchen-node')",),
+    ),
+    "a helper named by its entity id": (
+        clients(voice("kitchen-node", announce_from=[{"entity": "input_text.house_notice"}])),
+        ("clients[0].announce_from[0].entity (client 'kitchen-node')",),
     ),
     "the transcripts scope without operator:read": (
         clients({"id": "laptop", "kind": "operator", "scopes": ["operator:transcripts"]}),

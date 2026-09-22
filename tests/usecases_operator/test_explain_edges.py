@@ -117,7 +117,6 @@ def _kitchen_ceiling_on(client_id: str) -> ExplainRequest:
         ("kitchen-node", None),
         ("retired-node", "client_suspended"),
         ("laptop", "scope_missing"),
-        ("house-automations", "scope_missing"),
     ],
 )
 async def test_an_explanation_says_when_the_client_could_not_have_called_at_all(

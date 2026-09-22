@@ -14,7 +14,6 @@ import pytest
 
 from haso_house.domain import EntryPoint, Mount
 from haso_house.testing import (
-    AUTOMATIONS_KEY,
     ELM_EPOCH,
     KITCHEN_NODE_KEY,
     KITCHEN_NODE_NEXT_KEY,
@@ -63,18 +62,10 @@ async def test_an_expired_key_is_answered_401() -> None:
     ("mount", "key"),
     [
         (Mount.OPERATOR, KITCHEN_NODE_KEY),
-        (Mount.OPERATOR, AUTOMATIONS_KEY),
         (Mount.VOICE, LAPTOP_KEY),
-        (Mount.VOICE, AUTOMATIONS_KEY),
         (Mount.VOICE, RETIRED_NODE_KEY),
     ],
-    ids=[
-        "voice-on-operator",
-        "hook-on-operator",
-        "operator-on-voice",
-        "hook-on-voice",
-        "suspended",
-    ],
+    ids=["voice-on-operator", "operator-on-voice", "suspended"],
 )
 async def test_a_key_of_the_wrong_kind_and_a_suspended_client_are_answered_403(
     mount: Mount, key: str

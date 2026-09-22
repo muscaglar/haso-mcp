@@ -21,7 +21,6 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from haso_house.domain import AuditRecord, ClientsDocument, Mount, serves
 from haso_house.ports import LogEvent
 from haso_house.testing import (
-    AUTOMATIONS_KEY,
     ELM_EPOCH,
     KITCHEN_NODE_KEY,
     LAPTOP_KEY,
@@ -29,7 +28,6 @@ from haso_house.testing import (
     RETIRED_NODE_KEY,
     RecordingTelemetry,
     StaticClientDirectory,
-    automation_client,
     client_entry,
     clients_document,
     kitchen_node,
@@ -51,7 +49,7 @@ def gate_clients() -> ClientsDocument:
     """Elm Cottage's clients as the gate tests need them.
 
     The kitchen node is in good standing, the retired node's key EXPIRED yesterday, the lounge
-    node is suspended, and there is one operator and one automation.
+    node is suspended, and there is one operator.
     """
     yesterday = ELM_EPOCH - timedelta(days=1)
     return clients_document(
@@ -61,7 +59,6 @@ def gate_clients() -> ClientsDocument:
         ),
         client_entry(voice_client("lounge-node", area="lounge", suspended=True), LOUNGE_NODE_KEY),
         client_entry(operator_client("laptop"), LAPTOP_KEY),
-        client_entry(automation_client("house-automations"), AUTOMATIONS_KEY),
     )
 
 
@@ -145,7 +142,6 @@ MOUNT_PATHS = {
     "/voice/mcp": Mount.VOICE,
     "/operator/mcp": Mount.OPERATOR,
     "/household/mcp": Mount.HOUSEHOLD,
-    "/hooks/announce": Mount.HOOKS,
 }
 
 

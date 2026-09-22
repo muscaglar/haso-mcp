@@ -82,7 +82,7 @@ async def test_a_start_up_puts_the_configuration_on_record_and_says_it_is_servin
         "mode": "standalone",
         "version": __version__,
         "contract": CONTRACT_VERSION,
-        "mounts": ["voice", "operator", "hooks"],
+        "mounts": ["voice", "operator"],
     }
     assert telemetry.last(MetricName.CONTRACT_VERSION) == CONTRACT_VERSION
     assert config_records(running.elm) == [

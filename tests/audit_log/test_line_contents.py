@@ -59,7 +59,7 @@ ANSWER = "yes, start the tumble dryer"
 UTTERANCE = "turn on the kitchen lights"
 CANARIES = (API_KEY, KEY_HASH, HA_TOKEN, STATE_ATTRIBUTES, ANNOUNCEMENT, ANSWER)
 
-VOICE, OPERATOR, AUTOMATION = ClientKind.VOICE, ClientKind.OPERATOR, ClientKind.AUTOMATION
+VOICE, OPERATOR = ClientKind.VOICE, ClientKind.OPERATOR
 
 
 @dataclass(frozen=True, slots=True)
@@ -73,9 +73,7 @@ class Writer:
 
 WRITERS = [
     pytest.param(Writer(VOICE, EntryPoint.ACT, UTTERANCE), id="a-person-speaking"),
-    pytest.param(
-        Writer(AUTOMATION, EntryPoint.HOOK_ANNOUNCE, ANNOUNCEMENT), id="the-announce-hook"
-    ),
+    pytest.param(Writer(VOICE, EntryPoint.RESOURCE_OUTBOX, ANNOUNCEMENT), id="a-node-reading"),
     pytest.param(Writer(VOICE, EntryPoint.OUTBOX_ACK, ANSWER), id="a-node-answering"),
 ]
 
@@ -202,9 +200,6 @@ NEVER_AN_UTTERANCE = [
     pytest.param(AuditKind.ANNOUNCEMENT, VOICE, EntryPoint.ACT, id="kind-announcement"),
     pytest.param(AuditKind.AUTH, VOICE, EntryPoint.ACT, id="kind-auth"),
     pytest.param(AuditKind.CONFIG, VOICE, EntryPoint.ACT, id="kind-config"),
-    pytest.param(AuditKind.TOOL_CALL, AUTOMATION, EntryPoint.ACT, id="client-automation"),
-    pytest.param(AuditKind.DECISION, AUTOMATION, None, id="client-automation-no-tool"),
-    pytest.param(AuditKind.TOOL_CALL, VOICE, EntryPoint.HOOK_ANNOUNCE, id="tool-hook-announce"),
     pytest.param(AuditKind.TOOL_CALL, VOICE, EntryPoint.OUTBOX_ACK, id="tool-outbox-ack"),
     pytest.param(AuditKind.TOOL_CALL, None, EntryPoint.RESOURCE_OUTBOX, id="tool-resource-outbox"),
 ]

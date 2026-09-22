@@ -42,22 +42,17 @@ def test_the_mounts_have_disjoint_tool_sets() -> None:
     operator = {spec.name for spec in tools_of(Mount.OPERATOR)}
 
     assert not voice & operator
-    assert tools_of(Mount.HOOKS) == (), "the hook is an HTTP route, not a tool"
 
 
-def test_resources_and_the_hook_pass_admission_but_are_never_registered_as_tools() -> None:
+def test_resources_pass_admission_but_are_never_registered_as_tools() -> None:
     not_tools = {name for name, spec in ENTRY_POINTS.items() if spec.kind is not EntryKind.TOOL}
     registered = {spec.name for mount in Mount for spec in tools_of(mount)}
 
-    assert not_tools == {
-        EntryPoint.HOOK_ANNOUNCE,
-        EntryPoint.RESOURCE_CONTEXT,
-        EntryPoint.RESOURCE_OUTBOX,
-    }
+    assert not_tools == {EntryPoint.RESOURCE_CONTEXT, EntryPoint.RESOURCE_OUTBOX}
+    assert {kind.value for kind in EntryKind} == {"tool", "resource"}
     assert not registered & not_tools
     assert ENTRY_POINTS[EntryPoint.RESOURCE_CONTEXT].scope is Scope.HOUSE_READ
     assert ENTRY_POINTS[EntryPoint.RESOURCE_OUTBOX].scope is Scope.NODE_SELF
-    assert ENTRY_POINTS[EntryPoint.HOOK_ANNOUNCE].kind is EntryKind.HOOK
 
 
 def test_exactly_the_four_actuating_tools_actuate_and_all_need_house_act() -> None:
@@ -87,7 +82,7 @@ def test_the_harness_only_tools_are_never_meant_for_a_language_model() -> None:
 def test_scopes_have_their_documented_wire_values() -> None:
     assert {scope.value for scope in Scope} == {
         "house:act", "house:read", "node:self", "operator:read", "operator:transcripts",
-        "hooks:announce", "household:read", "household:write",
+        "household:read", "household:write",
     }  # fmt: skip
 
 
@@ -96,8 +91,8 @@ def test_each_mount_serves_exactly_one_kind_of_client() -> None:
     assert serves(Mount.VOICE, ClientKind.VOICE)
     assert not serves(Mount.VOICE, ClientKind.OPERATOR)
     assert not serves(Mount.OPERATOR, ClientKind.VOICE)
-    assert serves(Mount.HOOKS, ClientKind.AUTOMATION)
-    assert not serves(Mount.HOOKS, ClientKind.VOICE)
+    assert {mount.value for mount in Mount} == {"voice", "operator", "household"}
+    assert "announce" in {bucket.value for bucket in RateBucket}, "charged by the pull, no tool"
 
 
 def test_every_entry_point_is_reachable_by_a_kind_that_may_hold_its_scope() -> None:

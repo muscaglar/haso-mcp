@@ -188,8 +188,8 @@ class DiagnosticsReader(Protocol):
         ...
 
 
-class WitnessFeed(Protocol):
-    """What the witness watcher may observe: state changes with their origin, and one state."""
+class StateFeed(Protocol):
+    """State changes as Home Assistant reports them: all the announcement pull may observe."""
 
     def watch(self, listener: Callable[[StateChanged], None]) -> Unsubscribe:
         """Register `listener` for every state change, with the origin Home Assistant reported.
@@ -197,6 +197,10 @@ class WitnessFeed(Protocol):
         Like a `HouseEventListener`, it must return quickly and must not raise.
         """
         ...
+
+
+class WitnessFeed(StateFeed, Protocol):
+    """What the witness watcher may observe: the state changes, and one live state."""
 
     async def current_state(self, entity_id: EntityId) -> EntityState | None:
         """Ask Home Assistant, not the mirror, for one entity's state right now.

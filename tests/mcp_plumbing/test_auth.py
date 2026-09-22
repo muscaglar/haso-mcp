@@ -11,7 +11,6 @@ from mcp.server.auth.provider import AccessToken, TokenVerifier
 
 from haso_house.domain import Client, ClientKind, EntryPoint, Mount, Scope, tools_of
 from haso_house.testing import (
-    AUTOMATIONS_KEY,
     ELM_EPOCH,
     KITCHEN_NODE_KEY,
     KITCHEN_NODE_NEXT_KEY,
@@ -19,7 +18,6 @@ from haso_house.testing import (
     RETIRED_NODE_KEY,
     FakeClock,
     StaticClientDirectory,
-    automation_client,
     client_entry,
     clients_document,
     elm_clients,
@@ -102,17 +100,15 @@ async def test_a_key_of_the_wrong_kind_lacks_the_mount_scope() -> None:
     # The SDK is told to require the mount's scope, so this is what makes it answer 403.
     voice_key_on_operator = await _token(Mount.OPERATOR, KITCHEN_NODE_KEY)
     operator_key_on_voice = await _token(Mount.VOICE, LAPTOP_KEY)
-    automation_key_on_voice = await _token(Mount.VOICE, AUTOMATIONS_KEY)
 
     assert voice_key_on_operator.scopes == KITCHEN_SCOPES
     assert operator_key_on_voice.scopes == ["operator:read"]
-    assert automation_key_on_voice.scopes == ["hooks:announce"]
-    for token in (voice_key_on_operator, operator_key_on_voice, automation_key_on_voice):
+    for token in (voice_key_on_operator, operator_key_on_voice):
         assert not set(token.scopes) & set(MOUNT_SCOPE.values())
 
 
 async def test_each_kind_of_key_is_let_onto_its_own_mount_only() -> None:
-    keys = {Mount.VOICE: KITCHEN_NODE_KEY, Mount.OPERATOR: LAPTOP_KEY, Mount.HOOKS: AUTOMATIONS_KEY}
+    keys = {Mount.VOICE: KITCHEN_NODE_KEY, Mount.OPERATOR: LAPTOP_KEY}
 
     own = {**{mount: {mount} for mount in keys}, Mount.VOICE: {Mount.VOICE, Mount.HOUSEHOLD}}
     for mount in Mount:
@@ -179,10 +175,8 @@ def test_a_tool_is_visible_only_with_its_scope() -> None:
     ("client", "mount"),
     [
         (kitchen_node(), Mount.OPERATOR),
-        (kitchen_node(), Mount.HOOKS),
         (operator_client(), Mount.VOICE),
-        (automation_client(), Mount.VOICE),
-        (automation_client(), Mount.OPERATOR),
+        (operator_client(), Mount.HOUSEHOLD),
     ],
 )
 def test_a_mount_shows_nothing_to_a_client_it_does_not_serve(client: Client, mount: Mount) -> None:
@@ -204,7 +198,3 @@ def test_a_suspended_client_sees_nothing() -> None:
     assert (
         visible_tools(voice_client("retired-node", area="study", suspended=True), Mount.VOICE) == ()
     )
-
-
-def test_the_hooks_mount_has_no_tools_even_for_the_client_it_serves() -> None:
-    assert visible_tools(automation_client(), Mount.HOOKS) == ()

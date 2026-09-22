@@ -15,8 +15,8 @@ from haso_house.domain.ids import RequestId, SessionId
 
 # ------------------------------------------------------------------------------------------------
 # The entry-point catalogue: everything a client can call, with its mount, scope and rate bucket.
-# Resources and the announce hook are listed too: they pass the same admission and are counted
-# under the same name, which is called `tool` on the wire, in log context and in metric labels.
+# Resources are listed too: they pass the same admission and are counted under the same name,
+# which is called `tool` on the wire, in log context and in metric labels.
 # ------------------------------------------------------------------------------------------------
 
 
@@ -25,7 +25,6 @@ class Mount(StrEnum):
 
     VOICE = "voice"
     OPERATOR = "operator"
-    HOOKS = "hooks"
     HOUSEHOLD = "household"
     """Calendar, notes and mail: served only when a household.yaml is configured."""
 
@@ -34,7 +33,6 @@ MOUNT_CLIENT_KINDS: Mapping[Mount, frozenset[ClientKind]] = MappingProxyType(
     {
         Mount.VOICE: frozenset({ClientKind.VOICE}),
         Mount.OPERATOR: frozenset({ClientKind.OPERATOR}),
-        Mount.HOOKS: frozenset({ClientKind.AUTOMATION}),
         Mount.HOUSEHOLD: frozenset({ClientKind.VOICE}),
     }
 )
@@ -46,22 +44,22 @@ class EntryKind(StrEnum):
 
     TOOL = "tool"
     RESOURCE = "resource"
-    HOOK = "hook"
 
 
 class RateBucket(StrEnum):
-    """Which per-client token bucket a call is charged to."""
+    """Which per-client token bucket a call, or an announcement for the client, is charged to."""
 
     HOUSE_ACT = "house_act"
     HOUSE_READ = "house_read"
     NODE_SELF = "node_self"
     OPERATOR = "operator"
-    HOOKS = "hooks"
+    ANNOUNCE = "announce"
+    """No entry point: charged for every announcement a client's `announce_from` helpers queue."""
     HOUSEHOLD_WRITE = "household_write"
 
 
 class EntryPoint(StrEnum):
-    """The name of every entry point: a tool's wire name, or the label of a resource or hook."""
+    """The name of every entry point: a tool's wire name, or the label of a resource."""
 
     HANDLE_UTTERANCE = "handle_utterance"
     ACT = "act"
@@ -82,7 +80,6 @@ class EntryPoint(StrEnum):
     NOTES_SEARCH = "notes_search"
     NOTES_READ = "notes_read"
     NOTES_APPEND = "notes_append"
-    HOOK_ANNOUNCE = "hook_announce"
     RESOURCE_CONTEXT = "resource_context"
     RESOURCE_OUTBOX = "resource_outbox"
 
@@ -112,7 +109,6 @@ _ACT = (Mount.VOICE, Scope.HOUSE_ACT, RateBucket.HOUSE_ACT)
 _READ = (Mount.VOICE, Scope.HOUSE_READ, RateBucket.HOUSE_READ)
 _SELF = (Mount.VOICE, Scope.NODE_SELF, RateBucket.NODE_SELF)
 _OPERATOR = (Mount.OPERATOR, Scope.OPERATOR_READ, RateBucket.OPERATOR)
-_HOOKS = (Mount.HOOKS, Scope.HOOKS_ANNOUNCE, RateBucket.HOOKS)
 _HOUSEHOLD = (Mount.HOUSEHOLD, Scope.HOUSEHOLD_READ, RateBucket.HOUSE_READ)
 _E = EntryPoint
 
@@ -138,7 +134,6 @@ _SPECS = (
     EntryPointSpec(
         _E.NOTES_APPEND, Mount.HOUSEHOLD, Scope.HOUSEHOLD_WRITE, RateBucket.HOUSEHOLD_WRITE
     ),
-    EntryPointSpec(_E.HOOK_ANNOUNCE, *_HOOKS, kind=EntryKind.HOOK),
     EntryPointSpec(_E.RESOURCE_CONTEXT, *_READ, kind=EntryKind.RESOURCE),
     EntryPointSpec(
         _E.RESOURCE_OUTBOX, *_SELF, harness_only=True, kind=EntryKind.RESOURCE, audited=False
@@ -152,7 +147,7 @@ ENTRY_POINTS: Mapping[EntryPoint, EntryPointSpec] = MappingProxyType(
 
 
 def tools_of(mount: Mount) -> tuple[EntryPointSpec, ...]:
-    """Return the TOOLS a mount registers, in the order clients see them; no resources or hooks."""
+    """Return the TOOLS a mount registers, in the order clients see them; no resources."""
     return tuple(s for s in _SPECS if s.mount is mount and s.kind is EntryKind.TOOL)
 
 

@@ -4,32 +4,30 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-import httpx2
+from haso_house.domain import AuditEvent, AuditKind, FetchRegistries, LabelId, RateBucket
+from haso_house.ports import AnnounceOutcome, LogEvent, LogLevel, MetricName, UnsyncCause
+from haso_house.testing import KITCHEN_NODE_KEY, LOUNGE_NODE_KEY, Elm, FakeHouse
+from tests.e2e.harness import Cottage, act, open_cottage, turn
 
-from haso_house.domain import AuditEvent, AuditKind, FetchRegistries, LabelId
-from haso_house.ports import LogEvent, LogLevel, MetricName, UnsyncCause
-from haso_house.testing import AUTOMATIONS_KEY, KITCHEN_NODE_KEY, Elm
-from tests.e2e.harness import Cottage, act, turn
-
-OUTBOX_DEPTH = 32
+WASHING = "The washing machine has finished."
+PER_MINUTE = 12
 HEARTBEAT_S = 30.0
 
 # ---------------------------------------------------------------------------------- announce
 
 
-async def test_an_announcement_is_queued_read_acknowledged_and_taints_only_that_session(
+async def test_what_a_helper_says_is_queued_for_every_lister_read_acknowledged_and_taints(
     cottage: Cottage,
 ) -> None:
     turn_on = act("turn_on", key="before", ids=[Elm.kitchen_ceiling])
     await cottage.call(KITCHEN_NODE_KEY, "act", turn_on)  # the session the server knows
 
-    queued = await cottage.announce(
-        AUTOMATIONS_KEY, target="kitchen-node", text="The washing machine has finished."
-    )
-    assert queued.status_code == 202
+    await cottage.say(WASHING)
     items = await cottage.outbox_items(KITCHEN_NODE_KEY)
-    assert [item["text"] for item in items] == ["The washing machine has finished."]
-    assert queued.json()["detail"] == {"id": items[0]["id"]}
+    lounge = await cottage.outbox_items(LOUNGE_NODE_KEY)
+    assert [(item["text"], item["priority"], item["tainted"]) for item in (*items, *lounge)] == [
+        (WASHING, "normal", True)
+    ] * 2
 
     ack = {"id": items[0]["id"], "result": "spoken"}
     assert (await cottage.call(KITCHEN_NODE_KEY, "outbox_ack", ack)).outcome == ("ok", None)
@@ -40,22 +38,55 @@ async def test_an_announcement_is_queued_read_acknowledged_and_taints_only_that_
     new_wake = await cottage.call(KITCHEN_NODE_KEY, "act", turn_off, claims=turn("kitchen-s2"))
     assert same_session.outcome == ("refused", "tainted_session")
     assert new_wake.outcome == ("ok", None)
-    told = [record.event for record in cottage.records(AuditKind.ANNOUNCEMENT)]
-    assert told == [AuditEvent.QUEUED, AuditEvent.ACKED]
+    told = [(record.event, record.entity_ids) for record in cottage.records(AuditKind.ANNOUNCEMENT)]
+    assert told == [(AuditEvent.QUEUED, (Elm.house_notice,))] * 2 + [(AuditEvent.ACKED, ())]
+    assert cottage.link.service_calls == tuple(cottage.house.service_calls), "nothing written back"
+    assert not [call for call in cottage.house.service_calls if Elm.house_notice in call.entity_ids]
 
 
-async def test_the_thirty_third_waiting_announcement_is_answered_outbox_full(
+async def test_a_restart_and_a_reconnect_never_replay_what_a_helper_already_said() -> None:
+    def left_over(house: FakeHouse) -> None:
+        house.set_state(Elm.house_notice, "Said before the server started.")
+
+    async with open_cottage(left_over) as cottage:
+        at_start = await cottage.outbox_items(KITCHEN_NODE_KEY)
+        cottage.link.disconnect()
+        await cottage.clock.settle()
+        cottage.house.set_state(Elm.house_notice, "Said while the server could not hear.")
+        cottage.link.reconnect()
+        await cottage.clock.advance(1.0)  # the mirror has loaded the house again
+        after_the_reconnect = await cottage.outbox_items(KITCHEN_NODE_KEY)
+        await cottage.say(WASHING)
+        heard = await cottage.outbox_items(KITCHEN_NODE_KEY)
+
+    assert (at_start, after_the_reconnect) == ([], [])
+    assert [item["text"] for item in heard] == [WASHING]
+
+
+async def test_the_thirteenth_sentence_of_a_minute_is_dropped_for_the_node_and_counted(
     cottage: Cottage,
 ) -> None:
-    answers = list[httpx2.Response]()
-    for number in range(OUTBOX_DEPTH + 1):
-        answers.append(
-            await cottage.announce(AUTOMATIONS_KEY, target="lounge-node", text=f"Note {number}.")
-        )
-        await cottage.clock.advance(6.0)  # an automation may post twelve a minute
+    for number in range(PER_MINUTE + 1):
+        await cottage.say(f"Note {number}.")
 
-    assert [answer.status_code for answer in answers] == [202] * OUTBOX_DEPTH + [429]
-    assert answers[-1].json()["reason"] == "outbox_full"
+    texts = [item["text"] for item in await cottage.outbox_items(LOUNGE_NODE_KEY)]
+    assert texts == [f"Note {number}." for number in range(PER_MINUTE)]
+    limited = cottage.telemetry.events_named(LogEvent.RATELIMIT_LIMITED)
+    assert [event.fields["bucket"] for event in limited] == [RateBucket.ANNOUNCE] * 2
+    dropped = cottage.telemetry.total(
+        MetricName.ANNOUNCEMENTS_PULLED, outcome=AnnounceOutcome.RATE_LIMITED
+    )
+    assert dropped == 2, "once for each of the two nodes that list the helper"
+
+
+async def test_the_announce_hook_is_gone_and_so_is_its_mount(cottage: Cottage) -> None:
+    async with cottage.http(KITCHEN_NODE_KEY) as http:
+        answer = await http.post("/hooks/announce", json={"target": "kitchen-node", "text": "Hi."})
+
+    assert answer.status_code == 404
+    (started,) = cottage.telemetry.events_named(LogEvent.SERVER_STARTED)
+    assert started.fields["mounts"] == ["voice", "operator"]
+    assert cottage.records(AuditKind.AUTH) == [], "a path outside the mounts is nobody's failure"
 
 
 # --------------------------------------------------------------------------------- heartbeat

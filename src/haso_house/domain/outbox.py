@@ -22,7 +22,7 @@ MAX_ANNOUNCEMENT_TTL_S = 3600.0
 """Longest life of an announcement, in seconds."""
 
 MAX_OUTBOX_DEPTH = 32
-"""Most unexpired announcements one node can have waiting; more is refused as `outbox_full`."""
+"""Most unexpired announcements one node can have waiting; one more is dropped and counted."""
 OUTBOX_URI_PREFIX = "house://outbox/"
 """A node's outbox resource is `house://outbox/<token>`; the token comes from `node_hello`."""
 
@@ -51,9 +51,9 @@ class AckResult(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class AnnouncementDraft:
-    """What an automation asks to have said: the body of the announce hook.
+    """One sentence to queue for one node: what a text helper said, as clients.yaml rates it.
 
-    `text` is templated by an automation, so it is ALWAYS untrusted content.
+    `tainted` is False only where the owner vouched for the helper (`announce_from[].tainted`).
 
     Raises:
         InvalidValueError: Empty or over-long text, or `ttl_s` outside (0, 3600] seconds.
@@ -63,6 +63,7 @@ class AnnouncementDraft:
     text: str
     priority: OutboxPriority = OutboxPriority.NORMAL
     ttl_s: float = 300.0
+    tainted: bool = True
 
     def __post_init__(self) -> None:
         if not self.text.strip() or len(self.text) > MAX_ANNOUNCEMENT_LENGTH:
@@ -75,7 +76,7 @@ class AnnouncementDraft:
 class OutboxItem:
     """One queued announcement; only `client_id` can read or acknowledge it. Times are UTC.
 
-    `tainted` is True when the text did not originate from this server's own code.
+    `tainted` is True unless the owner vouched for the helper the text came from.
     """
 
     item_id: OutboxItemId
@@ -85,7 +86,6 @@ class OutboxItem:
     created_at: datetime
     expires_at: datetime
     tainted: bool
-    posted_by: ClientId
 
     def is_expired(self, moment: datetime) -> bool:
         """Whether the item is past its expiry at `moment`."""

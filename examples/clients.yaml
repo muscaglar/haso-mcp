@@ -17,7 +17,7 @@ serial: 3
 clients:
   # A voice node in the kitchen.
   - id: kitchen-node            # the principal: appears in every audit record
-    kind: voice                 # voice | operator | automation: which mount the key works on
+    kind: voice                 # voice | operator: which mount the key works on
     # The two household scopes open /household/mcp (calendar, notes), served only with a
     # household.yaml: docs/CONTRACTS.md sections 3.3 and 12. Leave them out and the key sees no tool there.
     scopes: [house:act, house:read, household:read, household:write, node:self]
@@ -41,6 +41,15 @@ clients:
     # Optional: any entity of a device that stands in the room. It gives sentences that name no
     # area ("turn on the lights") their area on the fast path.
     anchor: {domain: media_player, platform: demo, unique_id: elm-kitchen-speaker}
+    # Announcements: the text helpers (input_text, at most 4) whose NEW value this node speaks.
+    # Home Assistant writes the sentence into the helper and clears it a few seconds later
+    # (examples/home-assistant/automation_washing_done.yaml); the server only ever reads it.
+    # `priority`: normal (the default) or high. `tainted` defaults to true, because whoever can
+    # write the helper decides what the node SAYS: a tainted announcement bars house actions in
+    # the session that hears it. Say `tainted: false` only for a helper that nothing but
+    # fixed-text automations write. docs/CONTRACTS.md section 6.
+    announce_from:
+      - entity: {domain: input_text, platform: input_text, unique_id: elm-house-notice}
 
   # A second node with no witness: it can never do more than its key alone allows.
   - id: lounge-node
@@ -51,6 +60,8 @@ clients:
       - sha256: "3333333333333333333333333333333333333333333333333333333333333333"
     key_alone:
       areas: [lounge]
+    announce_from:                # the same helper: a whole-house announcement
+      - entity: {domain: input_text, platform: input_text, unique_id: elm-house-notice}
 
   # Scoping by TYPE and by ALL areas: `areas` also takes the one word `all` (every area the house
   # has; an entity with NO area is never covered), and `domains` narrows a scope to those entity
@@ -81,13 +92,6 @@ clients:
     scopes: [operator:read]
     keys:
       - sha256: "4444444444444444444444444444444444444444444444444444444444444444"
-
-  # Home Assistant automations that announce through POST /hooks/announce.
-  - id: house-automations
-    kind: automation
-    scopes: [hooks:announce]
-    keys:
-      - sha256: "5555555555555555555555555555555555555555555555555555555555555555"
 
   # `suspended: true` refuses everything while keeping the entry and its audit trail.
   - id: retired-node

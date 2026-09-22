@@ -13,7 +13,6 @@ from enum import Enum
 from haso_house.domain import Recognition, RecognitionSource
 from haso_house.ports import SpanName
 from haso_house.testing import (
-    AUTOMATIONS_KEY,
     KITCHEN_NODE_KEY,
     LAPTOP_KEY,
     Elm,
@@ -96,7 +95,7 @@ async def _a_day_at_the_cottage(cottage: Cottage) -> set[str]:
         mount=OPERATOR,
     )
     assert [said.outcome, found.outcome, explained.outcome] == [("ok", None)] * 3
-    await cottage.announce(AUTOMATIONS_KEY, target="kitchen-node", text=ANNOUNCEMENT)
+    await cottage.say(ANNOUNCEMENT)
     outbox_uri = await cottage.outbox_uri(KITCHEN_NODE_KEY)
     await cottage.read(KITCHEN_NODE_KEY, outbox_uri)
     assert first.state is not None

@@ -97,7 +97,7 @@ async def test_no_resource_and_no_hook_entry_point_is_a_tool() -> None:
     async with mounts.connect(Mount.VOICE, KITCHEN_NODE_KEY) as client:
         listed = {tool.name for tool in (await client.list_tools()).tools}
 
-    assert not_tools == {"hook_announce", "resource_context", "resource_outbox"}
+    assert not_tools == {"resource_context", "resource_outbox"}
     assert not listed & not_tools
 
 

@@ -140,8 +140,8 @@ class InMemoryAnnouncementQueue:
         """Return `house://outbox/test-<client id>`."""
         return f"{OUTBOX_URI_PREFIX}test-{client_id}"
 
-    async def enqueue(self, draft: AnnouncementDraft, posted_by: ClientId) -> OutboxItem:
-        """Queue one item, stamped tainted; raises `OutboxFullError` when the target is full."""
+    async def enqueue(self, draft: AnnouncementDraft) -> OutboxItem:
+        """Queue one item; raises `OutboxFullError` when the target is full."""
         self._check()
         if len(self._waiting(draft.target)) >= MAX_OUTBOX_DEPTH:
             raise OutboxFullError("the target's outbox is full")
@@ -153,8 +153,7 @@ class InMemoryAnnouncementQueue:
             priority=draft.priority,
             created_at=now,
             expires_at=now + timedelta(seconds=draft.ttl_s),
-            tainted=True,
-            posted_by=posted_by,
+            tainted=draft.tainted,
         )
         self._items[item.item_id] = item
         return item

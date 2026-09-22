@@ -17,7 +17,6 @@ import pytest
 from haso_house.domain import AuditEvent, AuditKind, ClientKind, Mount
 from haso_house.ports import AuthFailure, LogEvent, MetricName
 from haso_house.testing import (
-    AUTOMATIONS_KEY,
     KITCHEN_NODE_KEY,
     LAPTOP_KEY,
     LOUNGE_NODE_KEY,
@@ -42,7 +41,6 @@ MOUNTS = {
     "/voice/mcp": Mount.VOICE,
     "/operator/mcp": Mount.OPERATOR,
     "/household/mcp": Mount.HOUSEHOLD,
-    "/hooks/announce": Mount.HOOKS,
 }
 _MISSING, _UNKNOWN, _EXPIRED = AuthFailure.MISSING, AuthFailure.UNKNOWN_KEY, AuthFailure.EXPIRED_KEY
 _SUSPENDED, _WRONG_MOUNT = AuthFailure.SUSPENDED, AuthFailure.WRONG_MOUNT
@@ -95,14 +93,6 @@ CASES = [
         AuditEvent.WRONG_MOUNT,
         ("kitchen-node", ClientKind.VOICE),
     ),
-    Refused(
-        "/hooks/announce",
-        bearer(KITCHEN_NODE_KEY),
-        403,
-        _WRONG_MOUNT,
-        AuditEvent.WRONG_MOUNT,
-        ("kitchen-node", ClientKind.VOICE),
-    ),
 ]
 
 
@@ -129,7 +119,6 @@ async def test_each_refusal_is_classified_logged_counted_and_audited(
     [
         ("/voice/mcp", KITCHEN_NODE_KEY),
         ("/operator/mcp", LAPTOP_KEY),
-        ("/hooks/announce", AUTOMATIONS_KEY),
     ],
 )
 async def test_a_key_in_the_right_place_leaves_no_trace_in_the_journal(

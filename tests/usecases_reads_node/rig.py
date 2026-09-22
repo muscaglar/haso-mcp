@@ -8,7 +8,8 @@ At the end, two recorder doubles: canned answers, and no answer at all.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Sequence
+import contextlib
+from collections.abc import AsyncGenerator, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
@@ -41,6 +42,7 @@ from haso_house.testing import (
     FakeHouse,
     InMemoryAnnouncementQueue,
     InMemoryAuditSink,
+    OpenLimiter,
     RecordingCallGuard,
     RecordingOutboxCue,
     RecordingTaintLedger,
@@ -56,11 +58,10 @@ from haso_house.testing import (
     elm_cottage,
     kitchen_node,
 )
-from haso_house.usecases import AnnouncementService, ReadService
+from haso_house.usecases import AnnouncementPull, AnnouncementService, ReadService
 
 KITCHEN = ClientId("kitchen-node")
 LOUNGE = ClientId("lounge-node")
-HOOKS = ClientId("house-automations")
 PERSONA = "Speak plainly and briefly, as a good neighbour would."
 QUIRKS = "The porch light takes a few seconds to answer."
 READ_TIMEOUT_S = 3.0
@@ -189,9 +190,9 @@ class HeldQueue(InMemoryAnnouncementQueue):
         super().__init__(clock, SequentialIdSource("item"))
         self.gate = _Gate()
 
-    async def enqueue(self, draft: AnnouncementDraft, posted_by: ClientId) -> OutboxItem:
+    async def enqueue(self, draft: AnnouncementDraft) -> OutboxItem:
         await self.gate.pass_through()
-        return await super().enqueue(draft, posted_by)
+        return await super().enqueue(draft)
 
     async def read(self, uri: str, reader: ClientId) -> tuple[OutboxItem, ...]:
         await self.gate.pass_through()
@@ -228,9 +229,13 @@ class HeldCue(RecordingOutboxCue):
 
 @dataclass(slots=True)
 class NodeRig:
-    """The announcement service (hook, handshake, outbox) and its doubles."""
+    """The announcement service (handshake, outbox), the pull that fills it, and their doubles.
+
+    The pull watches Elm Cottage through the fake link: `say` sets the house notice helper.
+    """
 
     announcements: AnnouncementService
+    pull: AnnouncementPull
     guard: RecordingCallGuard
     clients: StaticClientDirectory
     queue: InMemoryAnnouncementQueue
@@ -240,6 +245,23 @@ class NodeRig:
     policy: ScriptedPolicy
     clock: FakeClock
     telemetry: RecordingTelemetry
+    house: FakeHouse
+    view: StaticHouseView
+    limiter: OpenLimiter
+
+    async def say(self, text: str, helper: EntityId = Elm.house_notice) -> None:
+        """Set a text helper as an automation would, and let the pull take it in."""
+        self.house.set_state(helper, text)
+        await self.drain()
+
+    async def drain(self, changes: int = 1) -> None:
+        """Give the pull the turns it needs for `changes` changes, each told to two nodes."""
+        for _ in range(8 * changes):
+            await self.clock.settle()
+
+    async def waiting(self, client_id: ClientId = KITCHEN) -> list[OutboxItem]:
+        """What a node would be handed right now."""
+        return list(await self.queue.read(self.queue.uri_for(client_id), client_id))
 
 
 def build_node_rig(
@@ -261,12 +283,15 @@ def build_node_rig(
     clients = StaticClientDirectory(elm_clients(), clock)
     taint = RecordingTaintLedger() if taint is None else taint
     policy, telemetry = ScriptedPolicy(serial=7), RecordingTelemetry()
-    announcements = AnnouncementService(
-        guard, clients, policy, queue, cue, taint, audit, clock, telemetry
-    )
+    announcements = AnnouncementService(guard, policy, queue, taint, audit, clock, telemetry)
+    house = elm_cottage(clock)
+    view, limiter = StaticHouseView(snapshot_of(house, clock)), OpenLimiter()
+    feed = UncheckedHa(FakeHaLink(house, clock))
+    pull = AnnouncementPull(feed, view, clients, limiter, queue, cue, audit, clock, telemetry)
     return NodeRig(
-        announcements, guard, clients, queue, cue, taint, audit, policy, clock, telemetry
-    )
+        announcements, pull, guard, clients, queue, cue, taint, audit, policy, clock, telemetry,
+        house, view, limiter,
+    )  # fmt: skip
 
 
 def as_kitchen(tool: EntryPoint) -> CallContext:
@@ -334,3 +359,15 @@ class HungRecorder:
         except asyncio.CancelledError:
             self.cancelled += 1
             raise
+
+
+@contextlib.asynccontextmanager
+async def pulling(rig: NodeRig) -> AsyncGenerator[asyncio.Task[None]]:
+    """Run the rig's announcement pull for the length of the block, as the lifespan does."""
+    task = asyncio.create_task(rig.pull.run())
+    await rig.clock.settle()
+    try:
+        yield task
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)

@@ -80,7 +80,7 @@ class AuthFailure(StrEnum):
     """A valid key of a suspended client (403)."""
 
     WRONG_MOUNT = "wrong_mount"
-    """A valid key on a mount, or the hook, that does not serve its kind or scope (403)."""
+    """A valid key on a mount that does not serve its kind or scope (403)."""
 
 
 class StateRejection(StrEnum):
@@ -237,6 +237,31 @@ class OutboxEvent(StrEnum):
     EXPIRED = "expired"
 
 
+class AnnounceOutcome(StrEnum):
+    """What became of one change of a text helper that a client lists under `announce_from`.
+
+    The first five are decided once per change, the last four once per listing client.
+    """
+
+    EMPTY = "empty"
+    """Cleared, or not answering: there is nothing to say."""
+
+    BASELINE = "baseline"
+    """The first value of a helper that has just appeared; only a later change is spoken."""
+
+    DUPLICATE = "duplicate"
+    """The text is what it was: clear the helper to have the same sentence said again."""
+
+    HOUSE_NOT_SYNCED = "house_not_synced"
+    """The house was being loaded, and that load takes this value as the helper's baseline."""
+
+    BACKLOG_FULL = "backlog_full"
+    RATE_LIMITED = "rate_limited"
+    OUTBOX_FULL = "outbox_full"
+    STORE_FAILED = "store_failed"
+    QUEUED = "queued"
+
+
 class Exporter(StrEnum):
     """Which telemetry pipeline failed to export. Export failures never break the work."""
 
@@ -321,8 +346,8 @@ type FieldType = (
 _WHOLE_FIELDS = (
     "all_area_clients", "areas", "attempt", "candidates", "clamps", "clients", "clients_serial",
     "consecutive", "contract", "contract_max", "contract_min", "entities", "entity_count",
-    "executed", "failed", "generation", "http_status", "items", "kept", "lines", "matched",
-    "never_rules", "policy_serial", "redacted", "rounds", "routines", "rows", "serial",
+    "executed", "failed", "generation", "http_status", "items", "kept", "length", "lines",
+    "matched", "never_rules", "policy_serial", "redacted", "rounds", "routines", "rows", "serial",
     "unresolved",
 )  # fmt: skip
 _NUMBER_FIELDS = (
@@ -348,7 +373,7 @@ _ENUM_FIELDS: Mapping[str, tuple[type[Enum], ...]] = {
     "operation": (StoreOperation,),
     "outcome": (DecisionOutcome, FastPathOutcome, WaitOutcome, UndoOutcome),
     "priority": (OutboxPriority,),
-    "reason": (ReasonCode, MailVerdict),
+    "reason": (ReasonCode, MailVerdict, AnnounceOutcome),
     "request": (HaRequestKind,),
     "result": (AckResult, RequestResult, SyncResult),
     "rule": (GateRule,),

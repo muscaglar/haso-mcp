@@ -35,7 +35,6 @@ def _item() -> OutboxItem:
         created_at=NOW,
         expires_at=NOW + timedelta(minutes=5),
         tainted=True,
-        posted_by=ClientId("house-automations"),
     )
 
 

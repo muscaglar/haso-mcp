@@ -34,7 +34,6 @@ from haso_house.testing import (
     InMemoryAuditSink,
     OpenLimiter,
     RecordingTelemetry,
-    automation_client,
     call_context,
     clean_claims,
     kitchen_node,
@@ -82,13 +81,9 @@ def test_a_suspended_client_is_refused_everything_and_pays_nothing(
     [
         (kitchen_node(), EntryPoint.REGISTRY_LIST),
         (kitchen_node(), EntryPoint.POLICY_EXPLAIN),
-        (kitchen_node(), EntryPoint.HOOK_ANNOUNCE),
         (operator_client(), EntryPoint.ACT),
         (operator_client(), EntryPoint.RESOURCE_CONTEXT),
-        (operator_client(), EntryPoint.HOOK_ANNOUNCE),
-        (automation_client(), EntryPoint.HANDLE_UTTERANCE),
-        (automation_client(), EntryPoint.RESOURCE_OUTBOX),
-        (automation_client(), EntryPoint.AUDIT_TAIL),
+        (operator_client(), EntryPoint.RESOURCE_OUTBOX),
     ],
     ids=lambda value: value.value if isinstance(value, EntryPoint) else value.kind.value,
 )
@@ -102,13 +97,13 @@ def test_a_client_of_a_kind_the_mount_does_not_serve_is_refused_and_pays_nothing
 def test_the_kind_is_checked_on_its_own_not_only_through_the_scope(
     guard: Admission, limiter: OpenLimiter
 ) -> None:
-    # The domain refuses to BUILD a voice client that holds hooks:announce, so one is forged here.
+    # The domain refuses to BUILD a voice client that holds operator:read, so one is forged here.
     # The guard's kind check must hold even if that validation is ever loosened.
-    forged = automation_client("forged-node")
+    forged = operator_client("forged-node")
     object.__setattr__(forged, "kind", ClientKind.VOICE)
-    assert forged.has_scope(Scope.HOOKS_ANNOUNCE)
+    assert forged.has_scope(Scope.OPERATOR_READ)
 
-    answer = guard.admit(call_context(forged, EntryPoint.HOOK_ANNOUNCE))
+    answer = guard.admit(call_context(forged, EntryPoint.AUDIT_TAIL))
 
     assert reason_of(answer) is ReasonCode.SCOPE_MISSING
     assert limiter.acquired == []
@@ -147,12 +142,11 @@ def test_a_key_without_the_scope_keeps_its_other_tools(guard: Admission) -> None
 def test_every_entry_point_is_admitted_through_the_same_table(
     guard: Admission, limiter: OpenLimiter, tool: EntryPoint
 ) -> None:
-    # Tools, the two resources and the announce hook: one table, one bucket each.
+    # Tools and the two resources: one table, one bucket each.
     spec = ENTRY_POINTS[tool]
     served = {
         ClientKind.VOICE: kitchen_node(),
         ClientKind.OPERATOR: operator_client(),
-        ClientKind.AUTOMATION: automation_client(),
     }
     (rightful,) = [client for client in served.values() if client.has_scope(spec.scope)]
 

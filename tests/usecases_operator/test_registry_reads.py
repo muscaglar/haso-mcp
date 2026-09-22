@@ -316,7 +316,7 @@ async def test_a_client_row_shows_id_kind_scopes_area_and_suspended() -> None:
 
     rows = rows_of(answer)
     assert column(answer, "id") == [
-        "kitchen-node", "lounge-node", "laptop", "house-automations", "retired-node",
+        "kitchen-node", "lounge-node", "laptop", "retired-node",
     ]  # fmt: skip
     assert all(set(row) == {"id", "kind", "scopes", "area", "suspended"} for row in rows)
     assert rows[2] == {
@@ -326,7 +326,7 @@ async def test_a_client_row_shows_id_kind_scopes_area_and_suspended() -> None:
         "area": None,
         "suspended": False,
     }
-    assert rows[4]["suspended"] is True
+    assert rows[3]["suspended"] is True
 
 
 async def test_a_client_listing_never_shows_key_material_hashes_or_expiry() -> None:
@@ -369,7 +369,7 @@ async def test_an_unsynced_house_is_unavailable_but_still_says_who_holds_a_key()
     for answer in (entity, entities, areas):
         assert answer.status is EnvelopeStatus.UNAVAILABLE
         assert answer.reason is ReasonCode.HOUSE_NOT_SYNCED
-    assert len(rows_of(clients)) == 5
+    assert len(rows_of(clients)) == 4
 
 
 async def test_only_the_rows_that_are_shown_are_shaped_and_counted() -> None:

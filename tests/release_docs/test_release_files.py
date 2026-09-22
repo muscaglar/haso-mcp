@@ -22,10 +22,8 @@ from haso_house.domain import (
     ENTRY_POINTS,
     WITNESS_LABEL,
     AnnouncementDraft,
-    ClientKind,
     KeyAloneScope,
     Mount,
-    OutboxPriority,
 )
 from haso_house.household import parse_household
 from haso_house.keys import parse_clients
@@ -148,44 +146,23 @@ def _ha_yaml(name: str) -> dict[str, Any]:
     return cast("dict[str, Any]", yaml.load(text, Loader=_HomeAssistantYaml))  # noqa: S506  safe
 
 
-def _announce_fields() -> set[str]:
-    """The body fields of the announce hook, read from the table that documents them."""
-    contracts = (REPO / "docs" / "CONTRACTS.md").read_text(encoding="utf-8")
-    hook = contracts.split("\n## 6. ", 1)[1].split("\n## ", 1)[0]
-    return set(re.findall(r"^\| `(\w+)` \|", hook, re.MULTILINE))
-
-
-def test_the_announce_command_posts_the_documented_body_with_its_key_in_a_header_from_secrets() -> (
-    None
-):
-    command = _ha_yaml("rest_command.yaml")["rest_command"]["haso_announce"]
-    port = Settings.model_fields["bind_port"].default
-
-    assert (command["method"], command["url"]) == (
-        "post",
-        f"http://127.0.0.1:{port}/hooks/announce",
-    )
-    assert command["headers"] == {"Authorization": ("!secret", "haso_announce_authorization")}
-    assert set(re.findall(r'"(\w+)":', command["payload"])) == _announce_fields()
-    assert "secret" not in command["payload"], "a template that holds the key shows it in traces"
-
-
-def test_the_washing_automation_says_what_the_hook_accepts_to_voice_clients_of_the_example() -> (
+def test_the_washing_automation_sets_a_helper_the_example_clients_list_and_clears_it_again() -> (
     None
 ):
     (automation,) = _ha_yaml("automation_washing_done.yaml")["automation"]
-    (action,) = automation["actions"]
-    data = action["data"]
+    said, _, cleared = automation["actions"]
     clients = parse_clients(_yaml(EXAMPLES / "clients.yaml")).entries
-    voice = {e.client.client_id for e in clients if e.client.kind is ClientKind.VOICE}
-    nodes = set(automation["variables"]["nodes"].values())
+    listed = {source.entity for entry in clients for source in entry.client.announce_from}
+    helper = next(e for e in elm_cottage(FakeClock()).registries().entities if e.ref in listed)
 
-    assert action["action"] == "rest_command.haso_announce", "the command of rest_command.yaml"
-    assert set(data) <= _announce_fields()
-    assert nodes and nodes <= voice
-    # The values pass the hook's own rules: a draft refuses what the hook would answer 400.
-    AnnouncementDraft(nodes.pop(), data["text"], OutboxPriority(data["priority"]), data["ttl_s"])
+    assert {said["action"], cleared["action"]} == {"input_text.set_value"}
+    assert said["target"] == cleared["target"] == {"entity_id": helper.entity_id}
+    assert cleared["data"] == {"value": ""}, (
+        "only a CHANGE is spoken: cleared, it can be said again"
+    )
+    AnnouncementDraft(clients[0].client.client_id, said["data"]["value"])  # a sentence it accepts
     assert [c for c in automation["conditions"] if c["condition"] == "time"], "quiet hours"
+    assert not (HA_EXAMPLES / "rest_command.yaml").exists(), "the hook is gone, and so is its key"
 
 
 def test_the_two_guides_name_the_labels_and_the_operator_tools_the_server_really_has() -> None:

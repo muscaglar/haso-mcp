@@ -15,7 +15,6 @@ import yaml
 
 from haso_house.domain import ClientEntry, EntityRef, NeverRule, NumericClamp, Routine, key_hash
 from haso_house.testing import (
-    AUTOMATIONS_KEY,
     KITCHEN_NODE_KEY,
     KITCHEN_NODE_NEXT_KEY,
     LAPTOP_KEY,
@@ -64,6 +63,7 @@ def _client(entry: ClientEntry) -> dict[str, Any]:
             "witness_scope": witness_scope,
             "witness": _ref(client.witness_pin) if client.witness_pin else None,
             "anchor": _ref(client.anchor) if client.anchor else None,
+            "announce_from": [{"entity": _ref(source.entity)} for source in client.announce_from],
             "suspended": client.suspended,
         }
     )
@@ -128,7 +128,6 @@ def test_the_hashes_in_the_clients_fixture_belong_to_the_published_test_keys() -
             KITCHEN_NODE_NEXT_KEY,
             LOUNGE_NODE_KEY,
             LAPTOP_KEY,
-            AUTOMATIONS_KEY,
             RETIRED_NODE_KEY,
         )
     ]

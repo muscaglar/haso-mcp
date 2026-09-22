@@ -34,7 +34,6 @@ from haso_house.testing import (
     InMemoryKeySource,
     InMemoryOutboxStore,
     RecordingOutboxCue,
-    automation_client,
     call_context,
     clean_claims,
     client_entry,
@@ -60,7 +59,6 @@ def _item(item_id: str) -> OutboxItem:
         ELM_EPOCH,
         ELM_EPOCH + timedelta(minutes=5),
         tainted=True,
-        posted_by=ClientId("house-automations"),
     )
 
 
@@ -168,7 +166,6 @@ def test_client_builders_give_each_kind_its_scopes() -> None:
     assert voice.key_alone.areas == {"study"}
     assert voice.witness_scope.areas == {"lounge"}
     assert operator_client().scopes == {Scope.OPERATOR_READ}
-    assert automation_client().scopes == {Scope.HOOKS_ANNOUNCE}
     assert operator_client().area is None
 
 

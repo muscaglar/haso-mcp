@@ -2,7 +2,7 @@
 
 A policy-enforcing [Model Context Protocol](https://modelcontextprotocol.io) server in front of Home Assistant.
 
-A voice node in a room, a diagnostic tool on a laptop or an automation each get their **own revocable API
+A voice node in a room and a diagnostic tool on a laptop each get their **own revocable API
 key with scopes**. The server alone holds the Home Assistant credential. It decides server-side, on resolved
 entities, what each key may do; asks for a confirmation **it can verify itself** when an action is wide or
 hard to undo; refuses a hard-coded NEVER list for everyone; and writes down who asked for what.
@@ -25,7 +25,10 @@ bind address and any request that arrived through a proxy, and its clients run o
 separate Unix users. There is no remote access, no cloud relay, no companion app and no LAN listener, and
 none is planned: the way to control a house through this server is to be in the room, speaking to a node
 that stands there. Being local is the security posture of this project, not a stage on the way to
-something else. The one thing that reaches out is the server's own connection to Home Assistant.
+something else. The one thing that reaches out is the server's own connection to Home Assistant, and
+that is also how the house SPEAKS: an automation writes a sentence into a text helper, the server sees
+the change and queues it for the voice nodes that list the helper (`announce_from` in `clients.yaml`).
+Home Assistant holds no key of this server and calls nothing.
 
 ## Status: alpha, and what is not verified yet
 
@@ -52,8 +55,9 @@ house, and by one manual run against a real Home Assistant. Not verified:
   calendar and a real mailbox: `calendar.get_events` and IMAP are imitated in the tests. It is off unless
   `household_file` is set. Before enabling it on a real house, the server's Home Assistant token must
   belong to a dedicated NON-admin user (`standalone` mode); see `docs/RUNBOOK.md` section 6.
-- **The Home Assistant examples.** The two YAML files of `examples/home-assistant/` are parsed by a test
-  and have never been loaded by a Home Assistant, so no real automation has called `/hooks/announce`. The
+- **Announcements by pull.** UNVERIFIED against a real Home Assistant: a text helper's `state_changed`
+  events (the first one after a restart included), what an empty `input_text` reports, and the example
+  automation of `examples/home-assistant/`, which a test parses and no Home Assistant has loaded. The
   systemd command that runs `insights` as the service's user (`docs/RUNBOOK.md` section 7) has not been run
   on an installed unit, and `insights` has only read audit logs the tests wrote.
 - **The `otlp` extra.** It is not installed where the tests run, so the one test of the exporter skips
@@ -181,7 +185,7 @@ Please report a security problem privately, through the repository's Security ta
 | [`docs/MAINTAINING.md`](docs/MAINTAINING.md) | For whoever changes the code: the flow with file names, how to add things, where to look, the tests |
 | [`docs/ENGINEERING.md`](docs/ENGINEERING.md) | The coding standard CI enforces |
 | [`examples/`](examples/) | A commented `clients.yaml`, `policy.yaml` and `household.yaml` for Elm Cottage |
-| [`examples/home-assistant/`](examples/home-assistant/) | Ready to paste into Home Assistant: the `haso_announce` rest_command (`rest_command.yaml`), an automation that says "The washing is done" where somebody is (`automation_washing_done.yaml`); the labels that change what voice can do (`labels.md`); pointing an MCP client at the operator mount (`operator-client.md`) |
+| [`examples/home-assistant/`](examples/home-assistant/) | Ready to paste into Home Assistant: an automation that says "The washing is done" by writing it into a text helper the voice nodes list (`automation_washing_done.yaml`); the labels that change what voice can do (`labels.md`); pointing an MCP client at the operator mount (`operator-client.md`) |
 | [`CHANGELOG.md`](CHANGELOG.md) | What changed; contract changes are marked |
 
 ## Development

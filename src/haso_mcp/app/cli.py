@@ -371,6 +371,7 @@ def _client_checks(clients: Sequence[Client], snapshot: HouseSnapshot) -> Iterat
             ("witness", client.witness_pin),
             ("anchor", client.anchor),
             *(("key_alone.shared", ref) for ref in sorted(client.key_alone.shared, key=astuple)),
+            *(("announce_from", source.entity) for source in client.announce_from),
         ]
         for field, ref in references:
             if ref is not None:

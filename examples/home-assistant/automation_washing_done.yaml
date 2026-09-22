@@ -1,34 +1,38 @@
-# "The washing is done", spoken in the room where somebody is. Paste under `automation:` in
-# configuration.yaml, or into automations.yaml without the first line. It needs the
-# rest_command of rest_command.yaml, and nothing else of haso-mcp: no key appears here.
+# "The washing is done", spoken by every voice node that lists the text helper. Paste under
+# `automation:` in configuration.yaml, or into automations.yaml without the first line. It needs
+# nothing of haso-mcp: no key, no URL. Home Assistant only writes into a helper of its own, and
+# the server, which already mirrors every state change, reads it (docs/CONTRACTS.md section 6).
 #
-# `nodes` maps an occupancy sensor of YOUR house to the id of the voice client in that room
-# (clients.yaml). The first occupied room wins; with nobody home, nothing is queued. The entity
-# ids below are made up for Elm Cottage; replace them with yours.
+# Once: create the helper (Settings -> Devices & services -> Helpers -> Create helper -> Text,
+# maximum length 255) and list it under `announce_from` of the voice clients that should speak
+# it (examples/clients.yaml). For a sentence only ONE room should hear, make a helper per node.
+# The entity ids below are made up for Elm Cottage; replace them with yours.
 automation:
   - id: haso_announce_washing_done
     alias: "Announce: the washing is done"
-    mode: single
+    mode: queued  # two announcements at once are said one after the other, and both are cleared
     triggers:
       - trigger: state
         entity_id: sensor.washing_machine_status
         to: "finished"
-    variables:
-      nodes:
-        binary_sensor.kitchen_occupancy: kitchen-node
-        binary_sensor.lounge_occupancy: lounge-node
-      occupied: "{{ nodes.keys() | select('is_state', 'on') | list }}"
     conditions:
-      - condition: template
-        value_template: "{{ occupied | count > 0 }}"
       # Quiet hours: nothing is said at night. The washing will still be done in the morning.
       - condition: time
         after: "08:00:00"
         before: "21:30:00"
     actions:
-      - action: rest_command.haso_announce
+      - action: input_text.set_value
+        target:
+          entity_id: input_text.house_notice
         data:
-          target: "{{ nodes[occupied | first] }}"
-          text: "The washing is done."
-          priority: normal
-          ttl_s: 900
+          # Fixed text. A template that quotes something from outside is why `tainted` is the
+          # default in clients.yaml.
+          value: "The washing is done."
+      # Only a CHANGE is spoken, so the helper is cleared again: the same sentence can then be
+      # said tomorrow. An empty value queues nothing.
+      - delay: "00:00:05"
+      - action: input_text.set_value
+        target:
+          entity_id: input_text.house_notice
+        data:
+          value: ""

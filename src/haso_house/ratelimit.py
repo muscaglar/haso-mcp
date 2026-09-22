@@ -91,8 +91,8 @@ def _per_minute(limits: ClientLimits, bucket: RateBucket) -> int:
             return limits.self_per_minute
         case RateBucket.OPERATOR:
             return limits.operator_per_minute
-        case RateBucket.HOOKS:
-            return limits.hooks_per_minute
+        case RateBucket.ANNOUNCE:
+            return limits.announce_per_minute
         case RateBucket.HOUSEHOLD_WRITE:
             return limits.household_write_per_minute
 

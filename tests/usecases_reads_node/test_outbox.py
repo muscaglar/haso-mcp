@@ -39,7 +39,6 @@ from haso_house.testing import (
     clean_claims,
 )
 from tests.usecases_reads_node.rig import (
-    HOOKS,
     KITCHEN,
     LOUNGE,
     HeldQueue,
@@ -87,7 +86,7 @@ class ConclusionOrderGuard(RecordingCallGuard):
 async def _announce(
     rig: NodeRig, target: ClientId = KITCHEN, text: str = "Dinner is ready."
 ) -> None:
-    await rig.queue.enqueue(AnnouncementDraft(target, text), HOOKS)
+    await rig.queue.enqueue(AnnouncementDraft(target, text))
 
 
 async def test_a_node_reads_its_own_outbox_and_the_read_is_concluded_with_ok() -> None:
@@ -255,7 +254,7 @@ ANSWER = "the alarm code is four seven one one"
 
 
 async def _queued_for(rig: NodeRig, target: ClientId = KITCHEN) -> OutboxItem:
-    return await rig.queue.enqueue(AnnouncementDraft(target, "Dinner is ready."), HOOKS)
+    return await rig.queue.enqueue(AnnouncementDraft(target, "Dinner is ready."))
 
 
 async def _waiting(rig: NodeRig, client_id: ClientId) -> list[OutboxItemId]:

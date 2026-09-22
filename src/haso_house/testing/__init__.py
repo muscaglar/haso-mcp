@@ -8,7 +8,6 @@ from haso_house.testing.builders import (
     actuation_ref,
     approval_authority,
     approved_action,
-    automation_client,
     call_context,
     clean_claims,
     client_entry,
@@ -19,10 +18,10 @@ from haso_house.testing.builders import (
     voice_client,
 )
 from haso_house.testing.elm import (
-    AUTOMATIONS_KEY,
     DOOR_RELEASE,
     GOODNIGHT_SCRIPT,
     HALLWAY_CEILING,
+    HOUSE_NOTICE,
     KITCHEN_BUTTON,
     KITCHEN_COOKING_SCENE,
     KITCHEN_NODE_KEY,
@@ -80,10 +79,10 @@ __all__ = [
     "FakeHaLink", "UncheckedHa",
     # builders for domain values
     "VOICE_SCOPES", "actuation_ref", "approval_authority", "approved_action",
-    "automation_client", "call_context", "clean_claims", "client_entry", "clients_document",
-    "make_entity", "make_state", "operator_client", "voice_client",
+    "call_context", "clean_claims", "client_entry", "clients_document", "make_entity",
+    "make_state", "operator_client", "voice_client",
     # Elm Cottage
-    "AUTOMATIONS_KEY", "DOOR_RELEASE", "GOODNIGHT_SCRIPT", "HALLWAY_CEILING", "KITCHEN_BUTTON",
+    "DOOR_RELEASE", "GOODNIGHT_SCRIPT", "HALLWAY_CEILING", "HOUSE_NOTICE", "KITCHEN_BUTTON",
     "KITCHEN_COOKING_SCENE", "KITCHEN_NODE_KEY", "KITCHEN_NODE_NEXT_KEY", "KITCHEN_SPEAKER",
     "KITCHEN_SPEAKER_DEVICE", "LAPTOP_KEY", "LOUNGE_BUTTON", "LOUNGE_NODE_KEY",
     "RETIRED_NODE_KEY", "WELCOME_SCRIPT", "Elm", "elm_clients", "elm_cottage", "elm_policy",

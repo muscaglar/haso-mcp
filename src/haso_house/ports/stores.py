@@ -278,8 +278,8 @@ class AnnouncementQueue(Protocol):
         """Return the client's outbox URI: unguessable, stable only for the life of the process."""
         ...
 
-    async def enqueue(self, draft: AnnouncementDraft, posted_by: ClientId) -> OutboxItem:
-        """Queue an announcement for `draft.target`, stamped tainted (its text is not ours).
+    async def enqueue(self, draft: AnnouncementDraft) -> OutboxItem:
+        """Queue an announcement for `draft.target`, tainted as the draft says.
 
         Making the item durable is the LAST thing the call waits for: a caller that gives up
         earlier has queued nothing.

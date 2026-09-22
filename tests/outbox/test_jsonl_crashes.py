@@ -17,7 +17,7 @@ from haso_house.domain import OutboxItemId
 from haso_house.outbox import STORE_TIMEOUT_S, JsonlOutboxStore
 from haso_house.ports import LogEvent, OutboxStoreError
 from haso_house.testing import FakeClock
-from tests.outbox.rig import HOOKS, build_rig, draft, stored_item, waiting
+from tests.outbox.rig import build_rig, draft, stored_item, waiting
 
 # ------------------------------------------------------------------------------------------------
 # A damaged JSON-lines file: what a crash or a bad card leaves is survived, counted and kept.
@@ -35,7 +35,6 @@ def _put_record(**changes: object) -> bytes:
         "created_at": "2026-03-02T08:00:00+00:00",
         "expires_at": "2026-03-02T08:05:00+00:00",
         "tainted": True,
-        "posted_by": "house-automations",
     }
     fields.update(changes)
     kept = {name: value for name, value in fields.items() if value is not None}
@@ -79,7 +78,6 @@ async def test_a_line_torn_by_a_crash_does_not_swallow_the_record_after_it(tmp_p
         _put_record(created_at="2026-03-02T08:00:00"),
         _put_record(expires_at="next tuesday"),
         _put_record(expires_at=1772438400),
-        _put_record(posted_by=None),
     ],
 )
 async def test_a_line_that_cannot_be_read_is_skipped_and_counted_never_fatal(
@@ -241,12 +239,12 @@ async def test_a_put_that_outlives_its_time_limit_is_taken_back_and_never_spoken
     rig = build_rig(JsonlOutboxStore(path))
     disk.answers.clear()
 
-    attempt = asyncio.ensure_future(rig.outbox.enqueue(draft("the card stalled"), HOOKS))
+    attempt = asyncio.ensure_future(rig.outbox.enqueue(draft("the card stalled")))
     await _happens(lambda: disk.asked.wait(10))
     await rig.clock.advance(STORE_TIMEOUT_S)
     with pytest.raises(OutboxStoreError):
         await attempt
-    assert await waiting(rig) == [], "the automation was told that nothing was queued"
+    assert await waiting(rig) == [], "the pull was told that nothing was queued"
     assert b"the card stalled" in path.read_bytes(), "and yet the line is in the file"
 
     disk.answers.set()
@@ -265,7 +263,7 @@ async def test_a_put_whose_caller_hung_up_is_taken_back_and_never_spoken(
     path = tmp_path / "outbox.jsonl"
     rig = build_rig(JsonlOutboxStore(path))
     disk.answers.clear()
-    attempt = asyncio.ensure_future(rig.outbox.enqueue(draft("the caller hung up"), HOOKS))
+    attempt = asyncio.ensure_future(rig.outbox.enqueue(draft("the caller hung up")))
     await _happens(lambda: disk.asked.wait(10))
 
     attempt.cancel()
@@ -276,7 +274,7 @@ async def test_a_put_whose_caller_hung_up_is_taken_back_and_never_spoken(
         await _happens(lambda: disk.synced.acquire(timeout=10))
 
     assert await JsonlOutboxStore(path).load() == ()
-    await rig.outbox.enqueue(draft("the next caller is served"), HOOKS)
+    await rig.outbox.enqueue(draft("the next caller is served"))
     assert await waiting(rig) == ["the next caller is served"]
 
 

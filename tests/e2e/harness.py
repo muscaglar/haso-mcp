@@ -6,9 +6,9 @@ the outbox store, the key source and the policy document. Requests go through
 `httpx2.ASGITransport`, so the gate, the bearer check, the SDK's state seal and the use cases all
 run as they do in production, on virtual time.
 
-A scenario pokes the doubles on `Cottage` (press a button, move the clock, edit the clients) and
-talks to the app with `call`, `read` and `announce`. `ASGITransport` buffers a whole response, so
-a long-poll is started with `begin` and awaited once virtual time has moved
+A scenario pokes the doubles on `Cottage` (press a button, set a text helper with `say`, move the
+clock, edit the clients) and talks to the app with `call` and `read`. `ASGITransport` buffers a
+whole response, so a long-poll is started with `begin` and awaited once virtual time has moved
 (`retry_while_pressing` does both around a button press).
 """
 
@@ -38,6 +38,7 @@ from haso_house.domain import (
 )
 from haso_house.household import Mailbox
 from haso_house.testing import (
+    Elm,
     FakeClock,
     FakeHaLink,
     FakeHouse,
@@ -65,6 +66,9 @@ WAIT_S = 5.0
 SETTLED_S = 30.0
 """Virtual seconds a cottage has already lived when a scenario begins: a confirm button counts
 only once it has rested in `off` for ten."""
+
+_TURNS_TO_QUEUE = 8
+"""Settles the announcement pull needs to queue, cue and record one sentence for two nodes."""
 
 LONG_POLL_S = 10.0
 """How long the server holds one retry of a WITNESS round (docs/CONTRACTS.md section 5)."""
@@ -242,11 +246,6 @@ class Cottage:
             response = await http.post(mount, json=body, headers=headers)
         return Answer(response.status_code, response.content, _message_of(response))
 
-    async def announce(self, key: str | None, **body: Any) -> httpx2.Response:
-        """One `POST /hooks/announce`, as a Home Assistant automation makes it."""
-        async with self.http(key) as http:
-            return await http.post("/hooks/announce", json=body)
-
     async def outbox_items(self, key: str) -> list[dict[str, Any]]:
         """Say hello and read the node's own outbox, as its harness does every 30 seconds."""
         read = await self.read(key, await self.outbox_uri(key))
@@ -269,6 +268,12 @@ class Cottage:
         return hello.detail["outbox_uri"]
 
     # ------------------------------------------------------------------ what happens around it
+
+    async def say(self, text: str, helper: EntityId = Elm.house_notice) -> None:
+        """Set a text helper as a Home Assistant automation does, and let the server take it in."""
+        self.house.set_state(helper, text)
+        for _ in range(_TURNS_TO_QUEUE):
+            await self.clock.settle()
 
     async def press(self, button: EntityId, **how: Any) -> None:
         """Press a confirm button one virtual second from now, and let the server notice."""

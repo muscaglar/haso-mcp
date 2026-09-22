@@ -27,7 +27,6 @@ from haso_house.domain import (
 )
 from haso_house.testing import (
     Elm,
-    automation_client,
     clean_claims,
     elm_policy,
     kitchen_node,
@@ -269,7 +268,7 @@ def test_a_client_with_no_reach_reads_nothing() -> None:
     everything = list(bench.snapshot.entities.values())
     homeless = voice_client("spare-node", area="attic")
 
-    for client in (operator_client(), automation_client(), homeless):
+    for client in (operator_client(), homeless):
         assert bench.engine.readable(client, everything, bench.snapshot) == ()
 
 

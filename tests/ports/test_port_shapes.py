@@ -47,14 +47,14 @@ def test_the_expected_ports_exist() -> None:
     assert set(_protocols()) == {
         "Clock", "IdSource", "Telemetry", "Span",
         "HaLink", "ServiceCaller", "SentenceRecogniser", "RecorderReader", "DiagnosticsReader",
-        "WitnessFeed", "WitnessSource",
+        "StateFeed", "WitnessFeed", "WitnessSource",
         "AuditSink", "OutboxStore", "KeySource", "OutboxCue",
         "HouseView", "TargetLookup", "PolicyDecider", "PolicyExplainer", "ActionRunner",
         "UtterancePlanner",
         "ChallengeLedger", "EvidenceInbox", "TaintLedger", "RateLimiter", "ClientDirectory",
         "AnnouncementQueue",
         "CallGuard",
-        "ControlUseCase", "FastPathUseCase", "ReadUseCase", "NodeUseCase", "AnnounceUseCase",
+        "ControlUseCase", "FastPathUseCase", "ReadUseCase", "NodeUseCase",
         "OperatorUseCase", "ExplainUseCase", "AgendaUseCase", "NotesUseCase",
     }  # fmt: skip
 

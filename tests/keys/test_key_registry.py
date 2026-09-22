@@ -14,7 +14,6 @@ from haso_house.keys import KeyRegistry, generate_key, parse_clients
 from haso_house.keys.registry import KEY_ENTROPY_BYTES
 from haso_house.ports import ClientDirectory
 from haso_house.testing import (
-    AUTOMATIONS_KEY,
     ELM_EPOCH,
     KITCHEN_NODE_KEY,
     KITCHEN_NODE_NEXT_KEY,
@@ -41,7 +40,6 @@ ELM_KEYS = (
     KITCHEN_NODE_NEXT_KEY,
     LOUNGE_NODE_KEY,
     LAPTOP_KEY,
-    AUTOMATIONS_KEY,
     RETIRED_NODE_KEY,
 )
 
@@ -227,7 +225,7 @@ async def test_no_repr_and_no_telemetry_holds_a_key_or_a_hash() -> None:
         ]
     )
 
-    assert repr(registry) == "KeyRegistry(serial=3, clients=5)"
+    assert repr(registry) == "KeyRegistry(serial=3, clients=4)"
     for key in ELM_KEYS:
         assert key not in shown
         assert key_hash(key) not in shown

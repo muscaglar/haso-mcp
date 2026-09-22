@@ -60,8 +60,8 @@ async def test_a_reload_puts_the_new_document_in_force_and_says_so(
     assert registry.serial == 4
     loaded = telemetry.events_named(LogEvent.KEYS_LOADED)
     assert [event.fields for event in loaded] == [
-        {"serial": 3, "clients": 5, "all_area_clients": 0},
-        {"serial": 4, "clients": 4, "all_area_clients": 0},
+        {"serial": 3, "clients": 4, "all_area_clients": 0},
+        {"serial": 4, "clients": 3, "all_area_clients": 0},
     ]
     assert {event.level for event in loaded} == {LogLevel.INFO}
 

@@ -98,7 +98,7 @@ def watched_gate(
         ("/voice", Mount.VOICE),
         ("/operator/mcp", Mount.OPERATOR),
         ("/household/mcp", Mount.HOUSEHOLD),
-        ("/hooks/announce", Mount.HOOKS),
+        ("/hooks/announce", None),  # the route is gone, and the gate knows no such mount
         ("/healthz", None),
         ("/metrics", None),
         ("/voicemail", None),
@@ -259,7 +259,7 @@ async def test_the_journal_hears_every_answer_of_the_app_with_what_the_key_turne
         await http.post("/voice/mcp", headers=bearer(KITCHEN_NODE_KEY))
         await http.post("/voice/mcp", headers=bearer(RETIRED_NODE_KEY))
         await http.post("/operator/mcp", headers=bearer(UNKNOWN_KEY))
-        await http.post("/hooks/announce")
+        await http.post("/household/mcp")
         await http.get("/healthz")
 
     told = [(mount, status, presented) for mount, status, presented, _ in heard.seen]
@@ -267,7 +267,7 @@ async def test_the_journal_hears_every_answer_of_the_app_with_what_the_key_turne
         (Mount.VOICE, 200, True),
         (Mount.VOICE, 401, True),
         (Mount.OPERATOR, 401, True),
-        (Mount.HOOKS, 401, False),
+        (Mount.HOUSEHOLD, 401, False),
         (None, 200, False),
     ]
     checks = [check for _, _, _, check in heard.seen]

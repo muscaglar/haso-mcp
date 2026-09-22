@@ -19,6 +19,7 @@ from pydantic_core import PydanticCustomError
 from haso_house.domain import (
     MAX_KEYS_PER_CLIENT,
     SCOPE_DOMAINS,
+    AnnounceSource,
     AreaId,
     Client,
     ClientEntry,
@@ -32,6 +33,7 @@ from haso_house.domain import (
     KeyCredential,
     KeyHash,
     LabelId,
+    OutboxPriority,
     Scope,
     WitnessScope,
     key_hash,
@@ -98,6 +100,14 @@ def _domains(written: object) -> frozenset[str]:
     return frozenset(names)
 
 
+def _kind(written: object) -> object:
+    """Say what replaced the one kind that is gone, where the validator would only list the rest."""
+    if written == "automation":
+        told = "automation is gone with the announce hook: list the text helper under announce_from"
+        raise PydanticCustomError("kind_removed", told)
+    return written
+
+
 class _Shape(BaseModel):
     """What a mapping of clients.yaml may hold: no unknown key, text trimmed and never blank."""
 
@@ -142,11 +152,19 @@ class _WitnessShape(_WhereShape):
         return WitnessScope(self.listed, self.labels, self.areas == _ALL, self.domains)
 
 
+class _AnnounceShape(_Shape):
+    """One entry of `announce_from`: the text helper, and how what it says is rated."""
+
+    entity: EntityRef
+    priority: OutboxPriority = OutboxPriority.NORMAL
+    tainted: Annotated[bool, Field(strict=True)] = True  # absent means tainted, never clean
+
+
 class _ClientShape(_Shape):
     """One entry of `clients`, under the names docs/CONTRACTS.md section 7 gives its keys."""
 
     client_id: str = Field(alias="id", strict=True, pattern=f"^{_CLIENT_ID.pattern}$")
-    kind: ClientKind
+    kind: Annotated[ClientKind, BeforeValidator(_kind)]
     scopes: frozenset[Scope] = frozenset()
     area: AreaId | None = None
     keys: Annotated[tuple[_KeyShape, ...], Field(max_length=MAX_KEYS_PER_CLIENT)] = ()
@@ -154,6 +172,7 @@ class _ClientShape(_Shape):
     witness_scope: _WitnessShape = _WitnessShape()
     witness: EntityRef | None = None
     anchor: EntityRef | None = None
+    announce_from: tuple[_AnnounceShape, ...] = ()
     limits: ClientLimits = ClientLimits()
     suspended: Annotated[bool, Field(strict=True)] = False  # "no" is a mistake, not a false
 
@@ -170,6 +189,10 @@ class _ClientShape(_Shape):
             witness_scope=self.witness_scope.scope(),
             witness_pin=self.witness,
             anchor=self.anchor,
+            announce_from=tuple(
+                AnnounceSource(listed.entity, listed.priority, listed.tainted)
+                for listed in self.announce_from
+            ),
             limits=self.limits,
             suspended=self.suspended,
         )

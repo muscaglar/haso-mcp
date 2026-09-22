@@ -30,6 +30,7 @@ from haso_house.domain import (
     Tier,
 )
 from haso_house.ports.telemetry_fields import (
+    AnnounceOutcome,
     AuthFailure,
     ChallengeEvent,
     ErrorEvent,
@@ -113,6 +114,7 @@ class MetricName(StrEnum):
     HOUSE_ENTITIES = "haso_house_entities"
     HOUSE_SNAPSHOT_AGE = "haso_house_snapshot_age_seconds"
     HOUSE_SYNCS = "haso_house_syncs_total"
+    ANNOUNCEMENTS_PULLED = "haso_announcements_pulled_total"
     OUTBOX_ITEMS = "haso_outbox_items_total"
     OUTBOX_DEPTH = "haso_outbox_depth"
     AUDIT_RECORDS = "haso_audit_records_total"
@@ -175,6 +177,7 @@ METRICS: Mapping[MetricName, MetricSpec] = MappingProxyType(
         _M.HOUSE_ENTITIES: _gauge("1"),
         _M.HOUSE_SNAPSHOT_AGE: _gauge("s"),
         _M.HOUSE_SYNCS: _counter(result=SyncResult),
+        _M.ANNOUNCEMENTS_PULLED: _counter(outcome=AnnounceOutcome),
         _M.OUTBOX_ITEMS: _counter(event=OutboxEvent),
         _M.OUTBOX_DEPTH: _gauge("1", client_id=str),
         _M.AUDIT_RECORDS: _counter(kind=AuditKind),

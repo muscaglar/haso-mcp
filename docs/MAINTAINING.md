@@ -50,9 +50,9 @@ The other entry points share the first four stages and then differ:
   `EntityAction`, and takes the actuation path above. Its records carry `undo_of`. After every run the memory logs
   what it made of it (`undo.remembered`), which is what a later `undo` answers from.
 - `find`, `query`, the context resources: `src/haso_house/usecases/reads.py` (`reads.answered`, debug).
-- `node_hello`, the outbox, `POST /hooks/announce`: `src/haso_mcp/routes.py`,
-  `src/haso_house/usecases/announcements.py`, `src/haso_house/outbox.py` (`node.hello`, `outbox.*`; a hook call is
-  concluded like a tool call: `tool.call.finished` with `tool: hook_announce`).
+- `node_hello`, the outbox: `src/haso_house/usecases/announcements.py`, `src/haso_house/outbox.py` (`node.hello`,
+  `outbox.*`). An announcement is no request: `AnnouncementPull`, a background service in that use-case module,
+  queues the NEW text of a helper listed under `announce_from` for each lister (`announce.pulled`, `announce.dropped`).
 - The household mount (only with a household.yaml): `src/haso_mcp/household_server.py`, then
   `src/haso_house/household/service.py`, where `HouseholdDesk` admits, watches the session's taint and concludes every
   call (`household.*`); a successful read taints the session in `src/haso_house/taint.py`.
@@ -231,7 +231,7 @@ sudo jq -c 'select(.request_id == "r-41")' /var/lib/haso-mcp/audit.jsonl   # the
 | A sentence is not understood | `fast_path.planned` (`outcome`, `candidates`, `kept`); `haso-mcp insights` counts the week's misses per sentence | `src/haso_house/fast_path/intent_table.py`; a client without an `anchor` misses area-less sentences by design |
 | The button press does nothing | `witness.evidence.rejected` (`verdict`), `challenge.expired`, `challenge.refused`, `tool.call.abandoned`; `select(.challenge_id == ...)` joins a press to its challenge | `docs/CONTRACTS.md` section 5: LOCAL origin, settled `off` for 10 s, a `delayed_off`, clocks on NTP. `tool.call.abandoned` on every retry: the node's per-request timeout is below the 25 s that section requires |
 | Calls are slow | span tree `http.request` > `tool.call` > `executor.execute` > `executor.call` > `ha.request`; `haso_tool_call_duration_seconds`, `haso_ha_request_duration_seconds` | `ha.request.timed_out` names the request kind |
-| Announcements do not arrive | `tool.call.finished` with `tool: hook_announce` (`status`, `reason`); `auth.failed` with `mount: hooks` for a 401 or 403, `http.request.rejected` for a wrong method or path; then `outbox.queued`, `outbox.delivered`, `outbox.store.failed`; `haso_outbox_depth` | `src/haso_house/outbox.py` |
+| Announcements do not arrive | No `announce.*` line at all: the helper is not listed, or its reference does not resolve (`haso-mcp lint`). `announce.dropped` says why a change queued nothing (`reason`: `duplicate` means the automation never cleared the helper; `baseline`, `house_not_synced`, `rate_limited` with `ratelimit.limited`, `outbox_full`, `store_failed`); then `announce.pulled` (`clients`), `outbox.queued`, `outbox.delivered`; `haso_announcements_pulled_total`, `haso_outbox_depth` | `AnnouncementPull` in `src/haso_house/usecases/announcements.py`, then `src/haso_house/outbox.py`; `docs/RUNBOOK.md` section 9 |
 | `ha.voice.blocked` or `executor.forged_approval` | these should be impossible: the engine and the lowest layer disagree | treat as a security bug; do not "fix" it by relaxing the facade |
 | Mail does not become notes | `household.mail.rejected` (`reason`), `household.mail.poll_failed` (`error_type` is the cause); `haso_household_mail_total` | `docs/RUNBOOK.md` section 6; the rules are `judge` in `src/haso_house/household/mail.py` |
 | `agenda` answers `unavailable` while the house is up, or misses a calendar | `household.agenda.read` (`unresolved`); `tool.call.finished` with `house_unavailable` | a listed calendar names no entity any more (an integration set up again gets new unique ids): `haso-mcp lint`, then fix `calendar.calendars` |
@@ -278,7 +278,7 @@ ruff check . && ruff format --check . && pyright
 - **Two runs at once** collide on the coverage file: give each run its own `COVERAGE_FILE=$(mktemp)`.
 - **The example and deployment files** (`examples/`, `deploy/`, this document's file names) are checked by
   `tests/release_docs/test_release_files.py`, which also runs `haso-mcp lint` over the two example files and holds
-  `examples/home-assistant/` to the announce hook's documented fields and the operator mount's tools.
+  `examples/home-assistant/` to a text helper the example clients list and to the operator mount's tools.
 
 ## 5. What is deliberately not built, and why
 

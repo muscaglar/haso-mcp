@@ -183,7 +183,8 @@ class Container:
         voice_ha = ha.VoiceHa(link, model, never, audited, telemetry, clock=clock)
         self._executor = executor = Executor(voice_ha, seal, audit, clock, telemetry)
         book = ChallengeBook(clock, ids, telemetry, ttl_s=policy.challenge_ttl_s)
-        feed = ha.WitnessHa(link)  # the watcher gets the book as an inbox: it only offers evidence
+        # The watcher gets the book as an inbox: it only offers evidence. The pull only watches.
+        feed = ha.WitnessHa(link)
         watcher = WitnessWatcher(
             feed, [EntityEdgeWitness(feed, telemetry)], book, registry, model, telemetry
         )
@@ -191,13 +192,6 @@ class Container:
         self.policy, self.clients, self.house = policy, registry, model
         self.explainer: PolicyExplainer = engine
         self.mirror: tuple[_Service, ...] = (*services, ("house-model", model.run))
-        # In dependency order; shutdown cancels them newest first.
-        self._to_run: list[_Service] = [
-            *self.mirror,
-            ("witness-watcher", watcher.run),
-            ("clients-watcher", self._watch_clients),
-        ]
-
         # The use cases, each handed the narrowest role it needs.
         limiter = TokenBucketLimiter(clock, telemetry)
         taint = SessionTaint(clock, telemetry)
@@ -208,8 +202,18 @@ class Container:
             telemetry, usecases.UndoMemory(clock, telemetry),
         )  # fmt: skip
         announcements = usecases.AnnouncementService(
-            guard, registry, engine, outbox, self._cue, taint, audit, clock, telemetry
+            guard, engine, outbox, taint, audit, clock, telemetry
         )
+        pull = usecases.AnnouncementPull(
+            feed, model, registry, limiter, outbox, self._cue, audit, clock, telemetry
+        )
+        # In dependency order; shutdown cancels them newest first.
+        self._to_run: list[_Service] = [
+            *self.mirror,
+            ("witness-watcher", watcher.run),
+            ("announcement-pull", pull.run),
+            ("clients-watcher", self._watch_clients),
+        ]
         reads = usecases.ReadService(
             guard, model, resolver, engine, voice_ha, clock, telemetry,
             persona=_owner_text("persona_file", settings.persona_file),
@@ -245,20 +249,12 @@ class Container:
 
         # The adapter. The gate asks the same registry as the verifiers behind it.
         gate_settings = GateSettings(settings.allowed_hosts, settings.max_body_bytes)
-        routes = build_routes(
-            announce=announcements, clients=registry, guard=guard, metrics_page=metrics_page,
-            clock=clock, ids=ids, telemetry=telemetry,
-        )  # fmt: skip
         return build_asgi_app(
             voice=build_voice_server(voice, clock, ids, telemetry, cue=self._cue),
             operator=build_operator_server(operator, clock, ids, telemetry),
             household=self.household.server if self.household else None,
-            verifiers={
-                mount: StaticKeyVerifier(registry, mount)
-                for mount in self._mounts
-                if mount is not Mount.HOOKS
-            },
-            routes=routes,
+            verifiers={mount: StaticKeyVerifier(registry, mount) for mount in self._mounts},
+            routes=build_routes(metrics_page=metrics_page),
             gate=lambda app: PreAuthGate(
                 app, gate_settings, registry.authenticate, self._journal, clock, telemetry
             ),
