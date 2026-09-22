@@ -178,5 +178,19 @@ The first version, so everything is new and nothing is marked.
   protocol and `httpx2` from what a reader may remember is now in `docs/ENGINEERING.md` section 9.
   `docs/MAINTAINING.md` no longer says the test directories mirror the modules (they are groupings), and its
   recipe for a new domain names `SCOPE_DOMAINS`.
+- **contract** Mail ingest takes a message's `Date` defensively (`docs/CONTRACTS.md` section 12). The note's
+  file name and its front matter `date` are the message's own date only when it has a zone and lies between
+  1970 and one day after the ingest; a date that is missing, that the standard library cannot parse
+  (whatever it raises: an absurd zone offset is an `OverflowError` on some interpreter releases and none on
+  others) or that lies outside that range is the time of ingest. Before, such a message from a listed,
+  authenticated sender was `unreadable` on one interpreter and accepted on another, and a readable date
+  from the year 9999 named a note that the newest-first scan of `mail/` would never have let go of. The file
+  name is built without the C library's `strftime`, whose `%Y` differs by platform before the year 1000.
+  The tests no longer depend on which bytes make one interpreter's email parser raise: a parser or a store
+  that raises `AttributeError`, `OverflowError`, `UnicodeEncodeError` or `RecursionError` is INJECTED, and the
+  hostile raw messages are kept as a separate test of what holds on every interpreter (the poll never
+  raises, the service keeps running, a stranger's message is never accepted, what is stored is sound).
+  UNVERIFIED on Linux and on Python 3.12: run on macOS with Python 3.13, and there also against an email
+  parser patched to raise nothing on those messages.
 
 What v0.1 has not been verified against is listed in `README.md` under Status.

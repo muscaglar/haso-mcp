@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import imaplib
+import re
 import ssl
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta, timezone
 from email.message import EmailMessage
 from pathlib import Path
 
@@ -20,14 +21,17 @@ from haso_house.household import (
     MarkdownNotes,
 )
 from haso_house.household.mail import (
+    EARLIEST_SENT,
     IMAP_TIMEOUT_S,
     MAX_BACKOFF_S,
     MAX_MESSAGE_BYTES,
     MAX_PARSED_HEADER_BYTES,
     MAX_PER_POLL,
+    MAX_SENT_AHEAD,
     MailboxError,
     judge,
     retry_delay,
+    sent_at,
 )
 from haso_house.household.notes import AcceptedMail
 from haso_house.household.testing import InMemoryNotes, ScriptedMailbox
@@ -240,32 +244,204 @@ async def test_a_poll_stores_what_it_accepts_files_everything_and_says_only_coun
     assert "Secret" not in said and "alice" not in said and "mallory" not in said
 
 
-_LISTED = VOUCHED.encode() + b"\nFrom: " + ALICE.encode() + b"\n"
+POISON = "poison"
+UNEXPECTED = [
+    AttributeError("'Group' object has no attribute 'local_part'"),
+    OverflowError("Python int too large to convert to C int"),
+    UnicodeEncodeError("utf-8", "\ud800", 0, 1, "surrogates not allowed"),
+    RecursionError("maximum recursion depth exceeded"),
+]
+"""What a crafted message can make a parser or a store raise: no error the ingest expects."""
+
+
+class _PoisonedNotes(InMemoryNotes):
+    """A notes store that a poisoned message breaks, with an error no store should raise."""
+
+    def __init__(self, error: Exception) -> None:
+        super().__init__()
+        self.error = error
+
+    def add_mail(self, mail: AcceptedMail) -> None:
+        if POISON in mail.body:
+            raise self.error
+        super().add_mail(mail)
+
+
+@pytest.mark.parametrize("error", UNEXPECTED, ids=lambda error: type(error).__name__)
+@pytest.mark.parametrize("broken", ["parser", "store"])
+async def test_a_message_that_breaks_the_parser_or_the_store_is_rejected_and_stops_nothing(
+    broken: str, error: Exception, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The failure is INJECTED. Which bytes make the standard library raise, and what, differs from
+    # one interpreter release to the next, so a raw message pins this on one of them only.
+    def poisoned(raw: bytes, config: MailConfig, received: datetime) -> AcceptedMail | MailVerdict:
+        if POISON.encode() in raw:
+            raise error
+        return judge(raw, config, received)
+
+    notes = InMemoryNotes() if broken == "parser" else _PoisonedNotes(error)
+    if broken == "parser":
+        monkeypatch.setattr("haso_house.household.mail.judge", poisoned)
+    mailbox = ScriptedMailbox(
+        {"1": message(VOUCHED, body=POISON).as_bytes(), "2": message(VOUCHED).as_bytes()}
+    )
+    ingest, telemetry, _ = await _ingest(mailbox, notes)
+
+    assert await ingest.poll() == (MailVerdict.UNREADABLE, MailVerdict.ACCEPTED)
+
+    assert mailbox.filed == {"1": True, "2": False}, "moved away: it cannot poison the next poll"
+    assert [mail.body.strip() for mail in notes.mail] == ["Bins go out on Tuesday."]
+    (rejected,) = telemetry.events_named(LogEvent.HOUSEHOLD_MAIL_REJECTED)
+    assert rejected.fields == {"reason": MailVerdict.UNREADABLE}
+    assert await ingest.poll() == ()
+
+
+def _dated(date: bytes) -> bytes:
+    return _BELIEVED + b"\r\nDate: " + date + b"\r\n\r\nhello"
+
+
+HOSTILE: dict[str, tuple[bytes, bool]] = {
+    # Raw messages of the kind the standard library chokes on (the first and the third raise on
+    # one interpreter release and not on another), and whether the mailbox believes the sender.
+    # From a stranger ANY verdict but ACCEPTED is safe; from a believed sender both ACCEPTED and
+    # UNREADABLE are, as long as what is stored is sound.
+    "junk_in_the_from_header": (b"From: a.?:\xff)[;)\xff\n\nhello", False),
+    "junk_from_a_listed_name": (b"From: " + ALICE.encode() + b" a.?:\xff)[;)\xff\n\nhello", False),
+    "an_absurd_date_offset": (_dated(b"Mon, 02 Mar 2026 08:00:00 +99999999999999999999"), True),
+    "a_date_offset_of_days": (_dated(b"Mon, 02 Mar 2026 08:00:00 +9999"), True),
+    "the_year_nought": (_dated(b"Sat, 01 Jan 0000 00:00:00 +0000"), True),
+    "a_year_of_three_digits": (_dated(b"Sat, 02 Mar 0999 08:00:00 +2359"), True),
+    "the_last_year_behind_utc": (_dated(b"Fri, 31 Dec 9999 23:59:59 -2359"), True),
+    "a_date_of_digits": (_dated(b"9" * 400), True),
+    "a_lone_surrogate_body": (
+        _BELIEVED + b"\r\nContent-Type: text/plain; charset=unicode_escape\r\n\r\n\\ud800",
+        True,
+    ),
+}
+
+
+def _stored(folder: Path) -> list[Path]:
+    """The mail notes under a folder, each checked: a sound name, UTF-8, a date one can use."""
+    stored = sorted((folder / "mail").iterdir())
+    for note in stored:
+        assert re.fullmatch(r"\d{4}-\d{2}-\d{2}-[0-9a-f]{16}\.md", note.name), note.name
+        (date,) = re.findall(r"^date: (.+)$", note.read_text(encoding="utf-8"), re.MULTILINE)
+        assert EARLIEST_SENT <= datetime.fromisoformat(date) <= NOW + MAX_SENT_AHEAD
+        assert note.name.startswith(date[:10])
+    return stored
+
+
+@pytest.mark.parametrize(("raw", "believed"), HOSTILE.values(), ids=HOSTILE.keys())
+async def test_whatever_this_interpreter_makes_of_a_hostile_message_the_poll_goes_on_safely(
+    raw: bytes, believed: bool, tmp_path: Path
+) -> None:
+    # Asserted here is only what holds on EVERY interpreter, whether its parser raises on these
+    # bytes or reads something into them. The verdict for a failure is pinned above, injected.
+    mailbox = ScriptedMailbox({"1": raw, "2": message(VOUCHED).as_bytes()})
+    ingest = MailIngest(
+        mailbox, MarkdownNotes(tmp_path), CONFIG, FakeClock(NOW), RecordingTelemetry()
+    )
+
+    hostile, healthy = await ingest.poll()
+
+    assert healthy is MailVerdict.ACCEPTED, "the message after it is handled as ever"
+    if believed:
+        assert hostile in {MailVerdict.ACCEPTED, MailVerdict.UNREADABLE}
+    else:
+        assert hostile is not MailVerdict.ACCEPTED
+    assert mailbox.filed == {"1": hostile is not MailVerdict.ACCEPTED, "2": False}
+    assert len(_stored(tmp_path)) == 1 + (hostile is MailVerdict.ACCEPTED), "rejected: not stored"
+
+
+async def _until_asleep(clock: FakeClock, service: asyncio.Future[None]) -> None:
+    """Wait for the service's next sleep. A service that ENDED fails the test: it hangs nothing."""
+    while clock.sleepers == 0:
+        assert not service.done(), f"the service ended: {service.exception()!r}"
+        await asyncio.wait_for(asyncio.to_thread(lambda: None), 5)  # let the worker finish
+
+
+async def test_a_mailbox_full_of_hostile_messages_never_ends_the_service(tmp_path: Path) -> None:
+    raws = {str(uid): raw for uid, (raw, _) in enumerate(HOSTILE.values(), 1)}
+    mailbox = ScriptedMailbox({**raws, "healthy": message(VOUCHED).as_bytes()})
+    clock, telemetry = FakeClock(NOW), RecordingTelemetry()
+    ingest = MailIngest(mailbox, MarkdownNotes(tmp_path), CONFIG, clock, telemetry)
+    running = asyncio.ensure_future(ingest.run())
+
+    await _until_asleep(clock, running)
+    await clock.advance(CONFIG.poll_s)  # the usual wait: no poll failed, so nothing backed off
+    await _until_asleep(clock, running)
+
+    assert not running.done() and not telemetry.events_named(LogEvent.HOUSEHOLD_MAIL_POLL_FAILED)
+    first, second = telemetry.spans_named(SpanName.HOUSEHOLD_MAIL_POLL)
+    assert first.attributes["candidates"] == len(mailbox.filed) == len(HOSTILE) + 1
+    assert second.attributes == {"candidates": 0, "kept": 0}, "every one was filed: none comes back"
+    assert mailbox.filed["healthy"] is False and mailbox.filed["1"] is True
+    kept = first.attributes["kept"]  # two with one sender, date and body are ONE note
+    assert isinstance(kept, int) and 1 <= len(_stored(tmp_path)) <= kept
+
+    running.cancel()
+    await asyncio.gather(running, return_exceptions=True)
+
+
+_FAR_BEHIND_UTC = timezone(-timedelta(hours=23, minutes=59))
+_FAR_AHEAD_OF_UTC = timezone(timedelta(hours=23, minutes=59))
+UNUSABLE_DATES: dict[str, object] = {
+    "nothing": None,
+    "not_a_date": "Mon, 02 Mar 2026 08:00:00 +0000",
+    "no_zone": NOW.replace(tzinfo=None),
+    "before_1970": EARLIEST_SENT - timedelta(seconds=1),
+    "before_the_year_one": datetime(1, 1, 1, tzinfo=_FAR_AHEAD_OF_UTC),
+    "a_year_of_three_digits": datetime(999, 3, 2, 8, 0, tzinfo=UTC),
+    "after_the_year_9999": datetime(9999, 12, 31, 23, 59, 59, tzinfo=_FAR_BEHIND_UTC),
+    "over_a_day_ahead": NOW + MAX_SENT_AHEAD + timedelta(seconds=1),
+}
+
+
+@pytest.mark.parametrize("written", UNUSABLE_DATES.values(), ids=UNUSABLE_DATES.keys())
+def test_a_date_nobody_can_use_is_the_time_of_ingest(written: object) -> None:
+    assert sent_at(written, NOW) is NOW
 
 
 @pytest.mark.parametrize(
-    "raw",
+    "written",
     [
-        # What each makes Python 3.13 raise; none of them is an error the ingest expects.
-        b"From: a.?:\xff)[;)\xff\n\nhello",  # AttributeError, in the From header's parser
-        b"Authentication-Results: " + _LISTED
-        + b"Date: Mon, 02 Mar 2026 08:00:00 +99999999999999999999\n\nhello",  # OverflowError
-        b"Authentication-Results: " + _LISTED
-        + b"Content-Type: text/plain; charset=unicode_escape\n\n\\ud800",  # UnicodeEncodeError,
-        # in the notes store: `judge` accepts a body that is one lone surrogate
+        EARLIEST_SENT,
+        datetime(1999, 12, 31, 23, 59, tzinfo=UTC),  # old mail, unseen until today
+        datetime(2026, 3, 2, 15, 0, tzinfo=timezone(timedelta(hours=5, minutes=30))),
+        NOW + MAX_SENT_AHEAD,  # a sender's clock may run ahead
     ],
-)  # fmt: skip
-async def test_a_message_that_breaks_the_parser_or_the_store_is_rejected_and_stops_nothing(
-    raw: bytes, tmp_path: Path
+    ids=["1970", "old_mail", "another_zone", "a_day_ahead"],
+)
+def test_a_usable_date_is_kept_as_written_zone_and_all(written: datetime) -> None:
+    assert sent_at(written, NOW) is written
+
+
+@pytest.mark.parametrize(
+    "parsed",
+    [*UNEXPECTED, ValueError("year 0 is out of range"), *UNUSABLE_DATES.values()],
+    ids=[*(type(error).__name__ for error in UNEXPECTED), "ValueError", *UNUSABLE_DATES],
+)
+async def test_whatever_the_parser_makes_of_the_date_a_note_is_named_and_dated_soundly(
+    parsed: object, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    mailbox = ScriptedMailbox({"1": raw})
-    ingest, telemetry, _ = await _ingest(mailbox, MarkdownNotes(tmp_path))
+    # The parser's answer is INJECTED, a raised error or a value: what a real interpreter makes of
+    # a given `Date` header is its own business, and the outcome must be the same on all of them.
+    def parse(_: str) -> object:
+        if isinstance(parsed, Exception):
+            raise parsed
+        return parsed
 
-    assert await ingest.poll() == (MailVerdict.UNREADABLE,)
+    monkeypatch.setattr("haso_house.household.mail.parsedate_to_datetime", parse)
+    mailbox = ScriptedMailbox({"1": message(VOUCHED).as_bytes()})
+    ingest = MailIngest(
+        mailbox, MarkdownNotes(tmp_path), CONFIG, FakeClock(NOW), RecordingTelemetry()
+    )
 
-    assert mailbox.filed == {"1": True}, "moved away: it cannot poison the next poll"
-    (rejected,) = telemetry.events_named(LogEvent.HOUSEHOLD_MAIL_REJECTED)
-    assert rejected.fields == {"reason": MailVerdict.UNREADABLE}
+    assert await ingest.poll() == (MailVerdict.ACCEPTED,), "its date never costs a message"
+
+    (note,) = _stored(tmp_path)
+    assert note.name.startswith("2026-03-02-")
+    assert "\ndate: 2026-03-02T09:30:00+00:00\n" in note.read_text(), "the time of ingest"
 
 
 async def test_mail_that_cannot_be_stored_stays_unseen_for_the_next_poll() -> None:
@@ -300,14 +476,10 @@ async def test_a_failed_poll_names_its_cause_and_is_retried_with_a_doubling_dela
     ingest, telemetry, clock = await _ingest(mailbox, notes)
     running = asyncio.ensure_future(ingest.run())
 
-    async def asleep() -> None:
-        while clock.sleepers == 0:
-            await asyncio.wait_for(asyncio.to_thread(lambda: None), 5)  # let the worker finish
-
-    await asleep()
+    await _until_asleep(clock, running)
     mailbox.down = False  # the second poll reaches the mailbox, and then the broken notes folder
     await clock.advance(2 * CONFIG.poll_s)
-    await asleep()
+    await _until_asleep(clock, running)
     failed = telemetry.events_named(LogEvent.HOUSEHOLD_MAIL_POLL_FAILED)
     assert [event.fields for event in failed] == [
         {"error_type": "scripted_down", "retry_in_s": 2 * CONFIG.poll_s},
@@ -315,7 +487,7 @@ async def test_a_failed_poll_names_its_cause_and_is_retried_with_a_doubling_dela
     ]
     notes.broken = False
     await clock.advance(4 * CONFIG.poll_s)
-    await asleep()
+    await _until_asleep(clock, running)
     assert len(telemetry.spans_named(SpanName.HOUSEHOLD_MAIL_POLL)) == 3
     assert [m.metric for m in telemetry.metrics] == [
         MetricName.HOUSEHOLD_MAIL_POLL_FAILURES, MetricName.HOUSEHOLD_MAIL_POLL_FAILURES,

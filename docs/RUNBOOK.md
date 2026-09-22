@@ -283,7 +283,8 @@ off); `refused_COPY` is a missing `Rejected` folder (create it in the mailbox); 
 `refused_SEARCH` is the mailbox itself, and passes; `NotesError` is the notes directory (full, not
 writable, or `notes/mail/` has reached 2,000 stored messages: delete old files). The poll retries by itself, doubling its delay up to an hour, and mail it could not store or
 file stays unseen until it can. Accepted mail is a note under `notes/mail/`; delete the file to
-remove it.
+remove it. A note is named by the day its message says it was sent; one named by the day it ARRIVED
+had no `Date` header the server could use (missing, unreadable, before 1970 or over a day ahead).
 
 **Rotating the mailbox password.** Change it at the provider, write the new one on line two of
 `mail.credentials_file` (keep the file `chmod 600`, owned by the server's user; the server refuses to start

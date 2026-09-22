@@ -167,7 +167,9 @@ class MarkdownNotes:
             f"{fence}text\n{body}\n{fence}\n"
         )
         folder = self._root / MAIL_FOLDER
-        path = folder / f"{mail.received:%Y-%m-%d}-{digest[:16]}.md"
+        # `isoformat`, not `strftime`: what the C library makes of `%Y` before the year 1000
+        # differs by platform, and newest-first is the ORDER OF THESE NAMES.
+        path = folder / f"{mail.received.date().isoformat()}-{digest[:16]}.md"
         try:  # a `mail` that is a symlink is refused: O_NOFOLLOW guards a file's name only
             folder.mkdir(mode=0o700, exist_ok=not folder.is_symlink())
             # A message an earlier poll stored still counts as stored when the folder is full.

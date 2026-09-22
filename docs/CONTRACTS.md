@@ -1066,7 +1066,12 @@ nothing is ever evicted. Of an accepted message only
 the `text/plain` body is kept (an HTML-only body has its tags stripped; nothing is rendered or fetched;
 attachments are ignored), cut to 8,000 characters and written as a NEW note `mail/<date>-<hash>.md`: the
 subject is never part of a path. The note starts with front matter (`source: email`, `trusted: false`,
-`from`, `date`, a one-line `subject`) and holds the body as DATA inside a fenced block. From then on it is
+`from`, `date`, a one-line `subject`) and holds the body as DATA inside a fenced block. `<date>` and `date`
+are the message's own `Date` header, zone and all, when it has a zone and lies between 1970 and one day
+after the ingest; a date that is missing, that the parser cannot read (whatever it raises) or that lies
+outside that range is replaced by the time of ingest. A date never makes an accepted message
+`unreadable`, and never names a note by a year nobody lived in: `mail/` is scanned newest first BY NAME.
+From then on it is
 a note like any other: found by `notes_search`, read by `notes_read`, untrusted, and tainting.
 
 ```yaml

@@ -16,7 +16,7 @@ import re
 import ssl
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from email.message import EmailMessage
 from email.parser import BytesHeaderParser
 from email.utils import parsedate_to_datetime
@@ -34,6 +34,8 @@ MAX_PER_POLL = 50
 MAX_BACKOFF_S = 3600.0
 _MAX_DOUBLINGS = 12  # an hour is reached long before; an unbounded 2**n overflows a float
 IMAP_TIMEOUT_S = 30.0
+EARLIEST_SENT = datetime(1970, 1, 1, tzinfo=UTC)
+MAX_SENT_AHEAD = timedelta(days=1)  # a sender's clock may run ahead of ours; its calendar may not
 
 _COMMENT = re.compile(r"\([^()]*\)")
 _SIZE = re.compile(rb"RFC822\.SIZE (\d+)")
@@ -109,7 +111,8 @@ def judge(raw: bytes, config: MailConfig, received: datetime) -> AcceptedMail | 
     body = _plain_text(message)
     if not body.strip():
         return MailVerdict.UNREADABLE
-    return AcceptedMail(sender[0], _sent(message, received), str(message["Subject"] or ""), body)
+    sent = sent_at(_written_date(message), received)
+    return AcceptedMail(sender[0], sent, str(message["Subject"] or ""), body)
 
 
 def _one_sender(head: EmailMessage) -> tuple[str, str] | None:
@@ -157,12 +160,27 @@ def _vouches(header: str, authserv_id: str, sender_domain: str) -> bool:
     return dmarc is not None and dmarc[0] == "dmarc=pass" and aligned in dmarc
 
 
-def _sent(message: EmailMessage, fallback: datetime) -> datetime:
+def sent_at(written: object, received: datetime) -> datetime:
+    """The date a message is stored under: its own when that is usable, else the time of ingest.
+
+    `written` is whatever the parser made of the `Date` header, which a sender writes freely. It
+    counts only as a `datetime` with a zone, from 1970 to a day after the ingest: the note's file
+    name and the newest-first order of stored mail are built from it.
+    """
+    if not isinstance(written, datetime) or written.utcoffset() is None:
+        return received
+    return written if EARLIEST_SENT <= written <= received + MAX_SENT_AHEAD else received
+
+
+def _written_date(message: EmailMessage) -> object:
+    """What the standard library makes of the `Date` header; None when it makes nothing of it."""
     try:
-        sent = parsedate_to_datetime(str(message["Date"]))
-    except (TypeError, ValueError):
-        return fallback
-    return sent if sent.tzinfo is not None else fallback
+        return parsedate_to_datetime(str(message["Date"]))
+    except Exception:
+        # Which dates make the standard library raise, and what, differs from one interpreter
+        # release to the next. A believed sender's message is not lost over its date, and what
+        # becomes of it must not depend on the interpreter: it is dated by its arrival.
+        return None
 
 
 class _TextOnly(HTMLParser):

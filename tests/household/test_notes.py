@@ -228,6 +228,32 @@ def test_mail_becomes_a_fenced_untrusted_note_named_by_date_and_hash_only(
     assert (hit.source, store.read(hit.note_id).source) == (NoteSource.EMAIL, NoteSource.EMAIL)  # type: ignore[union-attr]
 
 
+def test_a_mail_note_is_named_alike_on_every_platform_whatever_year_it_is_handed(
+    folder: Path, store: MarkdownNotes
+) -> None:
+    # The C library's `%Y` writes the year 999 as `999` on one platform and `0999` on another.
+    store.add_mail(AcceptedMail(MAIL.sender, datetime(999, 3, 2, 8, 0, tzinfo=UTC), "Old", "Hm."))
+
+    (path,) = (folder / "mail").iterdir()
+    assert path.name.startswith("0999-03-02-") and "\ndate: 0999-03-02T08:00:00+00:00\n" in (
+        path.read_text()
+    )
+
+
+def test_mail_that_cannot_be_encoded_is_refused_whole_and_leaves_nothing_behind(
+    folder: Path, store: MarkdownNotes
+) -> None:
+    # A lone surrogate, which a message's declared charset can decode to. Not a `NotesError`:
+    # the trouble is the message's, so the ingest rejects it and does not retry.
+    with pytest.raises(UnicodeEncodeError):
+        store.add_mail(AcceptedMail(MAIL.sender, AT, "Bin day", "\ud800"))
+
+    assert not (folder / "mail").exists(), "nothing was made for it, not even the folder"
+
+    store.add_mail(AcceptedMail(MAIL.sender, AT, "\udcff", MAIL.body))  # in a subject: dropped
+    assert "\nsubject: \n" in next((folder / "mail").iterdir()).read_text(encoding="utf-8")
+
+
 def test_a_full_mail_folder_refuses_new_mail_evicts_nothing_and_still_knows_what_it_stored(
     folder: Path, store: MarkdownNotes, monkeypatch: pytest.MonkeyPatch
 ) -> None:
