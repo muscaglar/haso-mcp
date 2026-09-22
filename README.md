@@ -27,7 +27,9 @@ v0.1 has been exercised by its own test-suite, which runs the whole server in me
 house, and by one manual run against a real Home Assistant. Not verified:
 
 - **A real Home Assistant, beyond that one run.** It exercised `lint`, `reach`, `policy-explain`, `serve`
-  and one light switched through `/voice/mcp` with a scoped key. Still unverified there: the fast path;
+  and the fast path (`handle_utterance`) through `/voice/mcp` with a scoped key: one light switched on and
+  off, and a sentence about another room answered as a silent miss with `out_of_scope` in the audit trail
+  only. Still unverified there: `act` and the confirmation rounds; the household mount; `dry_run`;
   `undo`, which reads the state real lights, players, thermostats and covers were in; a reconnect after
   Home Assistant restarts; and the credential question `auth/current_user`, whose reply shape is tested
   only against the scripted Home Assistant. The Home Assistant side of every test is an in-memory double.
