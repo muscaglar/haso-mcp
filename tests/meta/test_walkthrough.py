@@ -266,3 +266,24 @@ def test_every_link_inside_the_page_lands_and_the_rail_lists_every_section() -> 
 
     assert not sorted(links - ids)
     assert sorted(rail) == sorted(sections) and len(rail) >= 10
+
+
+def test_the_page_is_one_complete_document_that_a_browser_or_a_pages_site_can_serve() -> None:
+    """Widely usable means: double-click it from a clone, or switch on a Pages site for docs/."""
+    page = PAGE.read_text(encoding="utf-8")
+    for part in (
+        "<!doctype html>",
+        '<html lang="en">',
+        '<meta charset="utf-8">',
+        "<title>",
+        "</html>",
+    ):
+        assert part in page, f"the page is no complete HTML document any more: {part} is missing"
+    assert 'name="viewport"' in page, "without it a phone shows the desktop layout, shrunk"
+    front = (PAGE.parent / "index.html").read_text(encoding="utf-8")
+    assert 'href="walkthrough.html"' in front, (
+        "the front page of a Pages site leads to the walkthrough"
+    )
+    assert (PAGE.parent / ".nojekyll").exists(), (
+        "a Pages site must serve docs/ as the files they are"
+    )

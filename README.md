@@ -78,6 +78,19 @@ house, and by one manual run against a real Home Assistant. Not verified:
   line by line can say it is RIGHT, and that reading is the acceptance test of the tier model. Nobody
   outside the project has reviewed the code for security.
 
+## The walkthrough: the repository in one page
+
+[`docs/walkthrough.html`](docs/walkthrough.html) shows the repository with diagrams: what a request passes before anything in the house moves, the tier decision, the layers, where to open the code for a change. It is ONE
+complete HTML file that loads nothing from the network, so it works anywhere:
+
+- **From a clone:** open `docs/walkthrough.html` in any browser (`open docs/walkthrough.html` on macOS,
+  `xdg-open docs/walkthrough.html` on Linux).
+- **Online:** switch on GitHub Pages for the repository (Settings -> Pages -> Deploy from a branch -> `main`,
+  folder `/docs`). The walkthrough is then the front page of the repository's Pages site;
+  `docs/index.html` and `docs/.nojekyll` are there for exactly that.
+
+A test keeps it true: every path, command, key and log event the page names is checked against the code.
+
 ## The three tiers
 
 Decided by the server on the entities a request RESOLVES to, never on what the client says about itself.
