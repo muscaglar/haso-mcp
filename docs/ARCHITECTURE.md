@@ -155,7 +155,7 @@ tests/integration_core/   the real engine, resolver, facades, executor, ledger t
 tests/e2e/                the real ASGI app, real keys, Elm Cottage
 tests/release_docs/       the examples, the deployment files and the guides' file names
 tests/meta/               repository rules: secrets, local paths, file size, the layering no import contract can
-                          express, docs/TELEMETRY.md equal to the catalogue
+                          express, docs/TELEMETRY.md equal to the catalogue, AGENTS.md true to the tree
 ```
 
 ## 4. Layers

@@ -169,6 +169,7 @@ Please report a security problem privately, through the repository's Security ta
 | [`docs/CONTRACTS.md`](docs/CONTRACTS.md) | Everything a client, an operator or an automation can depend on: tools, envelopes, confirmation rounds, `clients.yaml`, `policy.yaml`, the audit record, settings |
 | [`docs/TELEMETRY.md`](docs/TELEMETRY.md) | Every log event, span and metric, and which deserve an alert |
 | [`docs/RUNBOOK.md`](docs/RUNBOOK.md) | Installing as a service; a node was stolen; the audit log cannot be written; key rotation; covers; the household mount |
+| [`AGENTS.md`](AGENTS.md) | Read first by whoever changes the code, person or coding agent: the commands, the map, what to touch for each change, the gates CI enforces |
 | [`docs/MAINTAINING.md`](docs/MAINTAINING.md) | For whoever changes the code: the flow with file names, how to add things, where to look, the tests |
 | [`docs/ENGINEERING.md`](docs/ENGINEERING.md) | The coding standard CI enforces |
 | [`examples/`](examples/) | A commented `clients.yaml`, `policy.yaml` and `household.yaml` for Elm Cottage |

@@ -99,6 +99,28 @@ import each other.
 - No vendored models or binaries, and nothing is downloaded at install or run time beyond the Python
   packages of `pyproject.toml`.
 
+### Where the libraries differ from what you may remember
+
+Read this before writing code against the MCP SDK, in `src/haso_mcp/` or in `tests/e2e/`. `pyproject.toml`
+asks for pydantic 2 and for pytest 8 or newer with pytest-asyncio 1.
+
+- MCP SDK 2.x has no `mcp.server.fastmcp` (its high-level class is `MCPServer`). Every mount here is the
+  low-level `mcp.server.Server`: handlers are constructor keywords (`on_call_tool=`) of the form
+  `async (ctx, params)`.
+- Protocol `2026-07-28` has no `initialize`, no session and no ping, and a server cannot send a request to a
+  client: a question travels in `types.InputRequiredResult`, and the client retries the SAME call with
+  `input_responses`.
+- The SDK seals `request_state` to principal, tool and argument digest but enforces NO single use: the
+  challenge ledger is the only authority. The low-level `Server` installs no state boundary;
+  `src/haso_mcp/confirmation.py` does.
+- Python attributes are snake_case (`input_schema`, `structured_content`, `is_error`), the wire is camelCase.
+  A middleware's `call_next` returns the wire dict, and `ctx.params` is raw and unvalidated.
+- The HTTP client is `httpx2`, not `httpx`. `streamable_http_client(url, http_client=...)` takes no headers:
+  give it an `httpx2.AsyncClient` that carries `Authorization`. `httpx2.ASGITransport` runs no lifespan and
+  buffers a whole response, so a long-poll starts as a task (`begin` in `tests/e2e/harness.py`).
+- A client re-validates structured content against an `outputSchema`, so no tool publishes one. `Client` is
+  two things here: `haso_house.domain.Client` (a principal) and `mcp.Client` (the SDK's, in tests only).
+
 ## 10. Commits and changes
 
 - Small commits with an imperative subject that says what changed and why it matters.

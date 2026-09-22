@@ -1,7 +1,7 @@
 # Maintaining haso-mcp
 
-For the person who opens this repository alone, in a year, to fix or add something. It tells you where to
-look; it does not repeat the other documents:
+For the person who opens this repository alone, in a year, to fix or add something. In a hurry? `AGENTS.md` is the
+one-page version: commands, map, gates. This tells you where to look; it does not repeat the other documents:
 
 | Question | Document |
 |---|---|
@@ -140,10 +140,11 @@ The frozen table has no `switch`, `fan` or `input_boolean` pair on purpose (a sw
 `src/haso_house/service_table.py`. Only a new verb needs an `ActionKind`; one that takes a value also needs
 `_PROBE_VALUES` in `src/haso_house/policy/reach.py`. The pinned tables in `tests/domain/` and `tests/policy_rules/`
 fail until you list the service and choose its tier: WITNESS by default, `KEY_ALONE_SERVICES` in
-`src/haso_house/domain/policy.py` otherwise. No test asks for these, so check by hand: its `_STATE_AFTER` row in
-`src/haso_house/testing/fake_house.py`, a row in `src/haso_house/fast_path/intent_table.py`, and "nineteen" in
-`README.md` and `docs/CONTRACTS.md` section 8. Finish with the golden reach review of "A policy rule" and a
-**contract** line in the changelog.
+`src/haso_house/domain/policy.py` otherwise. A new DOMAIN also joins `SCOPE_DOMAINS`, so clients.yaml begins to accept
+it under `domains`: `tests/keys/test_parse_clients.py` and `docs/CONTRACTS.md` section 7 name `switch` as refused. No
+test asks for these, so check by hand: its `_STATE_AFTER` row in `src/haso_house/testing/fake_house.py`, a row in
+`src/haso_house/fast_path/intent_table.py`, and "nineteen" in `README.md` and `docs/CONTRACTS.md` section 8. Finish
+with the golden reach review of "A policy rule" and a **contract** line in the changelog.
 
 ### A witness source
 
@@ -245,11 +246,10 @@ section 3 lists the events worth an alert.
 
 ```sh
 make check                                 # everything below, exactly as CI runs it (through `uv run`)
-ruff check . && ruff format --check .
-pyright
+ruff check . && ruff format --check . && pyright
 .venv/bin/lint-imports                     # the layer contracts of pyproject.toml
 .venv/bin/pytest -q                        # all of tests/; CI adds --cov for the 90 % branch-coverage floor
-.venv/bin/pytest tests/policy_engine -q    # one package's tests: directories mirror the modules
+.venv/bin/pytest tests/policy_engine -q    # one directory; a module's is in docs/ARCHITECTURE.md section 3
 .venv/bin/pytest tests/meta -q             # repository rules: secrets, paths, layering, the telemetry catalogue
 ```
 

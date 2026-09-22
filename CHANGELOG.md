@@ -169,5 +169,14 @@ The first version, so everything is new and nothing is marked.
 - `docs/RUNBOOK.md` section 2 said the words of a turn are on the `decision` record; they are on the
   `tool_call` record of the same `request_id`. Its audit-trail command now selects that kind too, and the
   table has its row.
+- `AGENTS.md`: the page to read first when changing the code (commands, the package map with each package's
+  test directories, the request flow, what to touch for each common change and which tests pin it, the gates,
+  the invariants), routing into the other documents. `tests/meta/test_agents_guide.py` fails when it outgrows
+  200 lines, names a path, a test, a heading, a make target, a command, an import contract or a code name
+  that does not exist, states a count the code does not have, leaves a directory of `tests/` unmentioned, or
+  disagrees with the package directories under `src/`. What differs in the MCP SDK 2.x, the `2026-07-28`
+  protocol and `httpx2` from what a reader may remember is now in `docs/ENGINEERING.md` section 9.
+  `docs/MAINTAINING.md` no longer says the test directories mirror the modules (they are groupings), and its
+  recipe for a new domain names `SCOPE_DOMAINS`.
 
 What v0.1 has not been verified against is listed in `README.md` under Status.
