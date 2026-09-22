@@ -7,7 +7,9 @@ from collections.abc import Callable
 from typing import Any, cast
 
 from haso_house.domain import (
+    AddTodoItem,
     CallService,
+    CompleteTodoItem,
     EntityId,
     EntityState,
     FetchHistory,
@@ -19,6 +21,7 @@ from haso_house.domain import (
     FetchSystemLog,
     ForecastEntry,
     GetCalendarEvents,
+    GetTodoItems,
     GetWeatherForecast,
     HaConnectionId,
     HaRequest,
@@ -36,6 +39,7 @@ from haso_house.domain import (
     StateChanged,
     StateSample,
     SystemLogEntry,
+    open_todo_items,
     typed_forecast,
 )
 from haso_house.ports import (
@@ -86,6 +90,11 @@ class FakeHaLink:
             RecogniseSentence: lambda request: house.recognise(request.text, request.device_id),
             GetCalendarEvents: lambda request: tuple(house.calendars.get(request.entity_id, ())),
             GetWeatherForecast: self._forecast,
+            GetTodoItems: lambda request: open_todo_items(house.todo_lists[request.entity_id]),
+            AddTodoItem: lambda request: house.add_todo_item(request.entity_id, request.summary),
+            CompleteTodoItem: lambda request: house.complete_todo_item(
+                request.entity_id, request.item
+            ),
         }
         house.subscribe(self._forward)
         if connected:
@@ -119,7 +128,11 @@ class FakeHaLink:
                 await wait_at_most(self._clock, self._wait_for_release(kind), timeout_s)
             except TimeoutError as error:
                 raise HaRequestTimeoutError("the held request ran out of time") from error
-        reply = cast("ReplyT", self._answers[kind](request))
+        answer = self._answers[kind]
+        try:
+            reply = cast("ReplyT", answer(request))
+        except KeyError as error:  # a target, a list or an item the house does not have
+            raise HaRequestFailedError("not_found") from error
         late_s = self._late.get(kind, 0.0)
         if late_s > 0:  # a slow hub: the house has ALREADY changed, only the reply is late
             await self._clock.sleep(min(late_s, timeout_s))
@@ -193,10 +206,7 @@ class FakeHaLink:
         return typed_forecast(rows, request.forecast)
 
     def _call_service(self, request: CallService) -> None:
-        try:
-            self.house.carry_out(request.call)
-        except KeyError as error:
-            raise HaRequestFailedError("not_found") from error
+        self.house.carry_out(request.call)
 
     def _forward(self, event: StateChanged | RegistryChanged) -> None:
         if self._connection_id is not None:

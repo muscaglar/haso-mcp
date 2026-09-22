@@ -28,6 +28,7 @@ from haso_house.domain import (
     ReasonCode,
     RoutineRequest,
     TailRequest,
+    TodoItemRequest,
     ToolEnvelope,
     ToolOutcome,
     UndoRequest,
@@ -207,4 +208,27 @@ class NotesUseCase(Protocol):
 
     async def notes_append(self, ctx: CallContext, text: str) -> ToolEnvelope:
         """Append one line to the voice inbox. Scope `household:write`; refused when tainted."""
+        ...
+
+
+class TodoUseCase(Protocol):
+    """The to-do tools of the household mount, over the lists household.yaml names.
+
+    A caller picks a list by the owner's NAME for it (None: the default list), never by entity.
+    Item summaries are untrusted text; the two writes are refused once the session is tainted.
+    """
+
+    async def todo_list(self, ctx: CallContext, list_name: str | None) -> ToolEnvelope:
+        """Return the open items of one list, summaries only; a successful read taints."""
+        ...
+
+    async def todo_add(self, ctx: CallContext, request: TodoItemRequest) -> ToolEnvelope:
+        """Add one item to one list. Scope `household:write`."""
+        ...
+
+    async def todo_done(self, ctx: CallContext, request: TodoItemRequest) -> ToolEnvelope:
+        """Complete the ONE open item whose summary equals the asked one, ignoring case.
+
+        No match and more than one match change nothing. Scope `household:write`.
+        """
         ...

@@ -1,4 +1,4 @@
-"""VoiceHa, OperatorHa, WitnessHa, HouseholdHa and WeatherHa: narrow roles over the one `HaLink`.
+"""VoiceHa, OperatorHa, WitnessHa, HouseholdHa, TodoHa, WeatherHa: narrow roles over one `HaLink`.
 
 Only `VoiceHa` builds `CallService`, the one request that changes the house, and it re-checks every
 target itself first; the role ports in `haso_house.ports` document each method's errors.
@@ -7,15 +7,18 @@ target itself first; the role ports in `haso_house.ports` document each method's
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from types import MappingProxyType
 from typing import Final
 
 from haso_house.domain import (
+    TODO_DOMAIN,
+    AddTodoItem,
     AgendaWindow,
     AuditedTargets,
     CalendarEvent,
     CallService,
+    CompleteTodoItem,
     EntityId,
     EntityRef,
     EntityState,
@@ -27,6 +30,7 @@ from haso_house.domain import (
     ForecastEntry,
     ForecastKind,
     GetCalendarEvents,
+    GetTodoItems,
     GetWeatherForecast,
     HaRequest,
     HouseEvent,
@@ -44,6 +48,7 @@ from haso_house.domain import (
     StateChanged,
     StateSample,
     SystemLogEntry,
+    TodoItem,
 )
 from haso_house.ports import (
     ActuationBlockedError,
@@ -281,6 +286,56 @@ class HouseholdHa:
         """Return the events of one calendar inside `window`, reduced to start, end and summary."""
         request = GetCalendarEvents(entity_id, window)
         return await self._link.ask(request, timeout_s=self._read_timeout_s)
+
+
+class TodoHa:
+    """The household mount's to-do lists: ONLY the lists household.yaml names, by reference.
+
+    Two of its three requests WRITE, as service calls, so this is where a wider door would open.
+    It has none: a caller says WHICH configured list, the item text and, to complete, an item
+    this facade read. The entity is found by reference on the mirror and must be a to-do list;
+    domain, service and the status `completed` are literals of the codec. It never touches the
+    frozen service table or the executor. Every call raises the three errors of `HaLink.ask`,
+    `HouseNotSyncedError`, and `HouseUnavailableError` for a reference that resolves to no list.
+    """
+
+    def __init__(
+        self,
+        link: HaLink,
+        house: HouseView,
+        lists: Collection[EntityRef],
+        *,
+        read_timeout_s: float = 6.0,
+        write_timeout_s: float = 10.0,
+    ) -> None:
+        self._link = link
+        self._house = house
+        self._lists = frozenset(lists)
+        self._read_timeout_s = read_timeout_s
+        self._write_timeout_s = write_timeout_s
+
+    async def open_items(self, todo_list: EntityRef) -> tuple[TodoItem, ...]:
+        """Return the list's open items, each reduced to a clean summary and its uid."""
+        request = GetTodoItems(self._entity_id(todo_list))
+        return await self._link.ask(request, timeout_s=self._read_timeout_s)
+
+    async def add(self, todo_list: EntityRef, summary: str) -> None:
+        """Add one item; `AddTodoItem` refuses a summary that is not one clean line."""
+        request = AddTodoItem(self._entity_id(todo_list), summary)
+        await self._link.ask(request, timeout_s=self._write_timeout_s)
+
+    async def complete(self, todo_list: EntityRef, item: TodoItem) -> None:
+        """Mark an item `open_items` returned as completed, by its uid where it has one."""
+        request = CompleteTodoItem(self._entity_id(todo_list), item.uid or item.summary)
+        await self._link.ask(request, timeout_s=self._write_timeout_s)
+
+    def _entity_id(self, todo_list: EntityRef) -> EntityId:
+        if todo_list not in self._lists:
+            raise InvalidValueError("not a to-do list household.yaml names")
+        found = self._house.snapshot().by_ref(todo_list)
+        if found is None or found.domain != TODO_DOMAIN:
+            raise HouseUnavailableError("the reference names no one to-do list")
+        return found.entity_id
 
 
 class WeatherHa:

@@ -1,13 +1,15 @@
-"""The household mount's vocabulary: agenda ranges, calendar events, notes and their limits.
+"""The household mount's vocabulary: agenda ranges, calendar events, notes, to-do items, limits.
 
 Everything a household read returns is third-party text, whoever wrote it and whenever.
 """
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
+from typing import cast
 
 from haso_house.domain.errors import InvalidValueError
 
@@ -18,6 +20,11 @@ MAX_NOTE_HITS = 5
 MAX_NOTE_ID_LENGTH = 200
 MAX_NOTE_BODY_LENGTH = 2000
 MAX_NOTE_APPEND_LENGTH = 500
+TODO_DOMAIN = "todo"
+MAX_TODO_LISTS = 8
+MAX_TODO_LIST_NAME_LENGTH = 32
+MAX_TODO_ITEMS = 50
+MAX_TODO_ITEM_LENGTH = 200
 
 
 class AgendaRange(StrEnum):
@@ -93,3 +100,65 @@ class Note:
     source: NoteSource
     body: str
     truncated: bool
+
+
+def printable_line(text: str) -> str:
+    """`text` as ONE printable line: a run of white space is one space, the unprintable is gone.
+
+    So no line break, escape sequence, NUL or direction override reaches Home Assistant, a
+    client's terminal or a log. Cut AFTER this: padding buys nothing.
+    """
+    kept = "".join(ch for ch in text if ch.isprintable() or ch.isspace())
+    return " ".join(kept.split())
+
+
+@dataclass(frozen=True, slots=True)
+class TodoItem:
+    """One open item of a to-do list, reduced to two fields where the reply is decoded.
+
+    `summary` is third-party text: one printable line cut to `MAX_TODO_ITEM_LENGTH`. `uid` is
+    Home Assistant's own handle, which completes the item and never leaves the server.
+    """
+
+    summary: str
+    uid: str | None = None
+
+
+_COMPLETED = "completed"
+
+
+def open_todo_items(rows: Sequence[object]) -> tuple[TodoItem, ...]:
+    """Reduce the rows of a to-do list to its open items, in the list's own order. Never raises.
+
+    A row that is no object, is completed or has no usable summary is dropped, and so is every
+    field but `summary` and `uid`: a description, a due date, a link cannot leave the server.
+    """
+    items: list[TodoItem] = []
+    nothing: Mapping[str, object] = {}
+    for row in rows:
+        held = cast("Mapping[str, object]", row) if isinstance(row, Mapping) else nothing
+        summary, uid = held.get("summary"), held.get("uid")
+        line = printable_line(summary)[:MAX_TODO_ITEM_LENGTH] if isinstance(summary, str) else ""
+        if line and held.get("status") != _COMPLETED:
+            items.append(TodoItem(line, uid if isinstance(uid, str) and uid else None))
+    return tuple(items)
+
+
+@dataclass(frozen=True, slots=True)
+class TodoItemRequest:
+    """The arguments of `todo_add` and `todo_done`: ONE clean line, and which list by its name.
+
+    Clean what a client sent with `printable_line` first. `list_name` None: the default list.
+
+    Raises:
+        InvalidValueError: An item that is not one printable line of 1 to `MAX_TODO_ITEM_LENGTH`.
+    """
+
+    item: str
+    list_name: str | None = None
+
+    def __post_init__(self) -> None:
+        if self.item != printable_line(self.item) or not 0 < len(self.item) <= MAX_TODO_ITEM_LENGTH:
+            raise InvalidValueError(
+                f"item must be one printable line of 1 to {MAX_TODO_ITEM_LENGTH} characters"
+            )

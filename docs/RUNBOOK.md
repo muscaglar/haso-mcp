@@ -271,7 +271,7 @@ as a warning ("treated as NEVER until you give it one").
    answer is `out_of_scope`). Covers always need a witness, so they never appear in `reach`.
    `policy-explain` evaluates only and cannot act.
 
-## 6. The household mount: calendar, notes and mail
+## 6. The household mount: calendar, notes, mail and to-do lists
 
 `/household/mcp` exists only when the `household_file` setting names a household.yaml
 (`examples/household.yaml`, `docs/CONTRACTS.md` section 12). **Before enabling it on a real house:** in
@@ -494,7 +494,48 @@ integration answers `weather.get_forecasts` in a shape this server does not know
 dropped; an envelope it cannot read is refused): that is a bug to report, with the output of step 1's
 Developer tools call (UNVERIFIED against a real Home Assistant: `README.md` "Status").
 
-## 11. Anything else
+## 11. Shopping and to-do lists
+
+"Add milk to the shopping list", "what's on the list?", "tick off milk". The lists are Home Assistant's
+OWN to-do entities, so they are also the lists on the household's phones and dashboards. This server
+reaches ONLY the lists `household.yaml` names; without its `todo` key the three tools are not listed.
+
+1. **Give Home Assistant a list**, if it has none. In the GUI: Settings -> Devices & services -> Add
+   integration -> "Local to-do" (name it, for example "Jobs"), or "Shopping list". An integration that
+   syncs a list from elsewhere works the same way, as long as it creates an entity of the domain `todo`.
+2. **Find its reference.** With an operator key, `entity_get` on the entity id (`todo.shopping_list`,
+   `todo.jobs`) shows `platform` (`shopping_list`, `local_todo`) and `unique_id`: a reference survives a
+   rename, an entity id does not. In the GUI the same two are in Settings -> Devices & services ->
+   Entities -> the entity -> the cogwheel, and in `config/.storage/core.entity_registry`.
+3. **Name it in `household.yaml`** (section 6 sets that file up) and restart. `name` is the household's
+   own short word for the list, in lower case: it is what a person says and the only thing a speaker
+   picks a list by. `default` is the list meant when nobody names one.
+
+   ```yaml
+   todo:
+     default: shopping
+     lists:
+       - {name: shopping, entity: {domain: todo, platform: shopping_list, unique_id: "(from step 2)"}}
+       - {name: jobs, entity: {domain: todo, platform: local_todo, unique_id: "(from step 2)"}}
+   ```
+
+4. **Check it.** `haso /opt/haso-mcp/bin/haso-mcp lint` reports `todo list jobs: todo/local_todo/... does
+   not resolve to exactly one entity` when a reference is wrong; until it resolves, that list answers
+   "The house isn't answering right now." and is never read out as empty. The node's key needs the
+   scopes `household:read` (to read a list) and `household:write` (to add and to tick off).
+
+**What to expect.** Whoever shares a list can write into it, so its items are handed to the language
+model as untrusted data, and READING a list ends house control and list writing for that conversation,
+exactly as reading a calendar or a note does: say the wake word again and ask afresh. Adding and ticking
+off do not. `todo_done` ticks an item only when exactly ONE open item has that name (case does not
+count); otherwise it says so and changes nothing. There is no delete, no rename and no due date. The
+audit trail holds the list's name and the dictated words of every call (`text`, withheld from an operator
+key without `operator:transcripts`); no log line holds either. If a list that Home Assistant shows stays
+"not answering" while `lint` is clean, the integration answers `todo.get_items` in a shape this server
+does not know: that is a bug to report, with the output of Developer tools -> Actions -> `todo.get_items`
+on the entity (UNVERIFIED against a real Home Assistant: `README.md` "Status").
+
+## 12. Anything else
 
 `docs/TELEMETRY.md` section 3 lists the events worth an alert and why; `docs/MAINTAINING.md` section 3 says
 which log events, spans and metrics to read first for each symptom.

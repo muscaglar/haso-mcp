@@ -7,6 +7,35 @@ a metric name) is marked **contract**.
 
 The first version, so everything is new and nothing is marked.
 
+- **contract** Shopping and to-do lists on the household mount: three tools, and the household.yaml key
+  that switches them on, `todo: {lists: [{entity: {domain: todo, platform, unique_id}, name}], default?}`
+  (1 to 8 lists; `name` is the owner's short lower-case word for a list and the ONLY thing a caller picks
+  one by; `default` is the first list when left out). WITHOUT the key the tools are not listed and answer
+  as any unknown tool; `lint` reports a reference that does not resolve to exactly one `todo` entity.
+  `todo_list(list?)` (scope `household:read`, the `read_per_minute` bucket) answers the open items of one
+  list, summaries only, at most 50 of 200 characters, `truncated` when more: `{"untrusted": true, "list",
+  "items": [summary]}`. `todo_add(item, list?)` and `todo_done(item, list?)` (scope `household:write`, the
+  `household_write_per_minute` bucket): `item` is reduced to one printable line of 1 to 200 characters;
+  `todo_done` completes the ONE open item whose summary equals it, ignoring case and outer white space,
+  and "not found" and "more than one" change nothing and say so (`miss / no_match`, `{"matches": n}`). A
+  `list` nobody configured is `miss / no_match` with `{"lists": [names]}`. No delete, no rename, no due
+  dates. Item summaries are text other people may have written: `todo_list` is untrusted content exactly
+  like notes and taints the session in the server's mirror; the two writes are refused with
+  `tainted_session` once tainted, so a poisoned item cannot have itself copied or ticked. Home Assistant's
+  `todo.get_items` (`return_response`), `todo.add_item` and `todo.update_item` (status `completed` only)
+  go through a NEW facade, `TodoHa`, which takes WHICH configured list, the item text and, to complete, an
+  item it read itself: no domain, no service, no entity id. They are NOT in the frozen table of actuating
+  services (nineteen pairs, as before) and never pass the executor. One `tool_call` audit record per call,
+  whose `text` is `<list name>: <item>` (`todo_list`: the list's name), handled as a dictated note's text
+  is; no item text and no list name in any log line or metric. NEW in the code: the requests
+  `GetTodoItems`, `AddTodoItem`, `CompleteTodoItem`; the log events `household.todo.read`,
+  `household.todo.added`, `household.todo.completed`; the telemetry label values `request="todo_items"`,
+  `"todo_add"`, `"todo_complete"` and `tool="todo_list"`, `"todo_add"`, `"todo_done"`. 23 tools on 3
+  mounts at full configuration. UNVERIFIED against a real Home Assistant, the shape of the
+  `todo.get_items` response above all (assumed: `{"response": {<entity id>: {"items": [{"summary", "uid",
+  "status"}]}}}`; rows that cannot be read are skipped, an envelope that cannot be read is
+  `unavailable / house_unavailable`). `docs/CONTRACTS.md` sections 3.3, 9 and 12, `docs/RUNBOOK.md`
+  section 11.
 - **contract** A read-only `weather` tool on the voice mount (scope `house:read`, the `read_per_minute`
   bucket, one argument `when`: `now | today | tomorrow | week`), and the policy.yaml key that switches it
   on: `weather: {entity: {domain: weather, platform, unique_id}, timezone?: UTC}`. WITHOUT the key the

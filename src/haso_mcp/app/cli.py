@@ -297,7 +297,7 @@ async def _lint(call: _Call) -> int:
         checks = [
             *_located(settings.clients_file, _client_checks(clients, snapshot)),
             *_located(settings.policy_file, _policy_checks(container.policy, snapshot)),
-            *_located(settings.household_file, _calendar_checks(container)),
+            *_located(settings.household_file, _household_checks(container, snapshot)),
         ]
         errors = [problem for problem in checks if problem]
         covers = sorted(
@@ -469,14 +469,17 @@ def _policy_checks(policy: PolicyDocument, snapshot: HouseSnapshot) -> Iterator[
             yield None if pins else nothing
 
 
-def _calendar_checks(container: Container) -> Iterator[str | None]:
-    """The same for the calendars household.yaml lists: one the house lacks is not served."""
-    wired = container.household
-    if wired is not None and wired.config.calendar is not None:
-        listed = wired.config.calendar.calendars
+def _household_checks(container: Container, snapshot: HouseSnapshot) -> Iterator[str | None]:
+    """The same for what household.yaml names: a calendar or list the house lacks is not served."""
+    config = None if container.household is None else container.household.config
+    if config is not None and config.calendar is not None:
+        listed = config.calendar.calendars
         _, missing = resolve_calendars(listed, container.house)
         for ref in listed:
             yield _unresolved("calendar", ref) if ref in missing else None
+    if config is not None and config.todo is not None:
+        for todo in config.todo.lists:
+            yield _resolved(f"todo list {todo.name}:", todo.entity, snapshot)
 
 
 def _resolved(field: str, ref: EntityRef, snapshot: HouseSnapshot) -> str | None:

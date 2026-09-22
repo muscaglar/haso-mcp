@@ -32,6 +32,8 @@ from haso_house.domain import (
     MAX_PERIOD_HOURS,
     MAX_QUERY_ENTITIES,
     MAX_TAIL_LIMIT,
+    MAX_TODO_ITEM_LENGTH,
+    MAX_TODO_LIST_NAME_LENGTH,
     MAX_UTTERANCE_LENGTH,
     AckResult,
     ActionKind,
@@ -57,11 +59,13 @@ from haso_house.domain import (
     RoutineRequest,
     TailRequest,
     TargetSelector,
+    TodoItemRequest,
     UndoRequest,
     UtteranceRequest,
     WeatherRequest,
     WeatherWhen,
     parse_entity_id,
+    printable_line,
 )
 
 _ROOT = "arguments"
@@ -368,3 +372,24 @@ def parse_notes_append(arguments: Mapping[str, object]) -> str:
     if not text.strip():
         raise InvalidValueError(f"{_ROOT}.text must not be blank")
     return text
+
+
+def _todo_list_name(fields: _Fields) -> str | None:
+    """Which list, by the owner's name for it. Whether there is one is the use case's call."""
+    if not fields.has("list"):
+        return None
+    return fields.text("list", least=1, most=MAX_TODO_LIST_NAME_LENGTH)
+
+
+def parse_todo_list(arguments: Mapping[str, object]) -> str | None:
+    """Parse the arguments of `todo_list`: a list's name, or None for the default list."""
+    return _todo_list_name(_Fields(arguments, _ROOT, "list"))
+
+
+def parse_todo_item(arguments: Mapping[str, object]) -> TodoItemRequest:
+    """Parse the arguments of `todo_add` and `todo_done`: the item as one clean line, and a list."""
+    fields = _Fields(arguments, _ROOT, "item", "list")
+    item = printable_line(fields.text("item", least=1, most=MAX_TODO_ITEM_LENGTH))
+    if not item:  # line breaks and control characters went, and nothing was left
+        raise InvalidValueError(f"{_ROOT}.item must not be blank")
+    return TodoItemRequest(item, _todo_list_name(fields))

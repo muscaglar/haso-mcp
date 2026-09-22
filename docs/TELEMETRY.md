@@ -132,6 +132,9 @@ event has exactly one level; if two are needed, there are two events. "Emitted b
 | `household.notes.searched` | info | `items`, `truncated` | `household/service.py` | `notes_search` ran; `items` is the number of hits, never the query. `truncated` true: a scan cap (2,000 files, 20 MB) cut the search short, so the oldest stored mail was not looked at and a miss may be no miss. |
 | `household.notes.read` | info | `source` | `household/service.py` | One note was served; `source` is its provenance (`voice`, `email`, `file`), never its id or body. |
 | `household.notes.appended` | info | - | `household/service.py` | One line was added to the voice inbox. The words are in the audit trail only. |
+| `household.todo.read` | info | `items`, `truncated` | `household/todo.py` | `todo_list` was served; `items` is the number of open items answered, never a summary or the list's name. `truncated` true: the list holds more than fifty open items and the rest was left out. |
+| `household.todo.added` | info | - | `household/todo.py` | One item was added to a to-do list. The list's name and the words are in the audit trail only. |
+| `household.todo.completed` | info | - | `household/todo.py` | `todo_done` found exactly one open item and marked it completed. No match and several matches change nothing and show as `tool.call.finished` with `status=miss`, `reason=no_match`. |
 | `household.notes.shared_directory` | warning | - | `app/container.py` | Once at start-up of `serve`: the mode of `notes.directory` lets its group or others write. Whoever can write there can put text in front of the language model and change what was dictated. Never a reason to refuse the start (a shared folder may be meant), and never the path; `haso-mcp lint` says the same to a person. `chmod go-w` the directory unless it is meant. |
 | `household.mail.ingested` | info | - | `household/mail.py` | One message passed every acceptance rule and was stored as an untrusted note. |
 | `household.mail.rejected` | warning | `reason` | `household/mail.py` | One message was moved to the rejected folder; `reason` is a `MailVerdict`. Nothing of it is stored or logged. |
@@ -284,7 +287,7 @@ attribute values are typed by the same table as log fields.
 | `executor.call` | `service`, `status` | `executor.execute` | `executor.py` | One entity's service call. |
 | `ha.request` | `request`, `result` | whatever is current | `ha/link.py` | One request to Home Assistant. |
 | `house.sync` | `entities`, `generation`, `result` | root (background) | `house_model.py` | One reload of the mirror. |
-| `household.mail.poll` | `candidates`, `kept` | root (background) | `household/mail.py` | One poll of the mailbox: unseen messages judged and filed, and how many became notes; a poll that fails midway still reports the ones before the failure. The four household tools are covered by `tool.call`. |
+| `household.mail.poll` | `candidates`, `kept` | root (background) | `household/mail.py` | One poll of the mailbox: unseen messages judged and filed, and how many became notes; a poll that fails midway still reports the ones before the failure. The household tools are covered by `tool.call`. |
 
 ## 5. Metrics
 

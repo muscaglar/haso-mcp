@@ -140,7 +140,9 @@ from haso_house.domain.errors import (
     SealAlreadyClaimedError,
 )
 from haso_house.domain.ha_messages import (
+    AddTodoItem,
     CallService,
+    CompleteTodoItem,
     FetchHistory,
     FetchLogbook,
     FetchRegistries,
@@ -149,6 +151,7 @@ from haso_house.domain.ha_messages import (
     FetchStatistics,
     FetchSystemLog,
     GetCalendarEvents,
+    GetTodoItems,
     GetWeatherForecast,
     HaRequest,
     HaRequestKind,
@@ -170,6 +173,11 @@ from haso_house.domain.household import (
     MAX_NOTE_HITS,
     MAX_NOTE_ID_LENGTH,
     MAX_NOTE_QUERY_LENGTH,
+    MAX_TODO_ITEM_LENGTH,
+    MAX_TODO_ITEMS,
+    MAX_TODO_LIST_NAME_LENGTH,
+    MAX_TODO_LISTS,
+    TODO_DOMAIN,
     AgendaRange,
     AgendaWindow,
     CalendarEvent,
@@ -177,6 +185,10 @@ from haso_house.domain.household import (
     NoteHit,
     NoteSource,
     NotesSearchRequest,
+    TodoItem,
+    TodoItemRequest,
+    open_todo_items,
+    printable_line,
 )
 from haso_house.domain.ids import (
     EMPTY_OBJECT,
@@ -361,17 +373,19 @@ __all__ = [
     "Resolution", "ResolutionStatus", "StateSample", "SystemLogEntry", "SystemLogLevel",
     "TailRequest",
     # requests and events of the Home Assistant link
-    "CallService", "FetchHistory", "FetchLogbook", "FetchRegistries", "FetchState",
-    "FetchStates", "FetchStatistics", "FetchSystemLog", "GetCalendarEvents",
-    "GetWeatherForecast", "HaRequest",
+    "AddTodoItem", "CallService", "CompleteTodoItem", "FetchHistory", "FetchLogbook",
+    "FetchRegistries", "FetchState", "FetchStates", "FetchStatistics", "FetchSystemLog",
+    "GetCalendarEvents", "GetTodoItems", "GetWeatherForecast", "HaRequest",
     "HaRequestKind",
     "HouseEvent", "HouseRegistries", "LinkDown", "LinkDownReason", "LinkUp",
     "RecogniseSentence", "RegistryChanged", "RegistryKind", "StateChanged",
-    # the household mount: agenda and notes
+    # the household mount: agenda, notes and to-do lists
     "MAX_AGENDA_EVENTS", "MAX_EVENT_SUMMARY_LENGTH", "MAX_NOTE_APPEND_LENGTH",
     "MAX_NOTE_BODY_LENGTH", "MAX_NOTE_HITS", "MAX_NOTE_ID_LENGTH", "MAX_NOTE_QUERY_LENGTH",
-    "AgendaRange", "AgendaWindow", "CalendarEvent", "Note", "NoteHit", "NoteSource",
-    "NotesSearchRequest",
+    "MAX_TODO_ITEMS", "MAX_TODO_ITEM_LENGTH", "MAX_TODO_LISTS", "MAX_TODO_LIST_NAME_LENGTH",
+    "TODO_DOMAIN", "AgendaRange", "AgendaWindow", "CalendarEvent", "Note", "NoteHit",
+    "NoteSource", "NotesSearchRequest", "TodoItem", "TodoItemRequest", "open_todo_items",
+    "printable_line",
     # outbox, node handshake and resources
     "HEARTBEAT_INTERVAL_S", "MAX_ACK_ANSWER_LENGTH", "MAX_ANNOUNCEMENT_LENGTH",
     "MAX_ANNOUNCEMENT_TTL_S", "MAX_CONTRACT_NUMBER", "MAX_NODE_NAME_LENGTH", "MAX_OUTBOX_DEPTH",

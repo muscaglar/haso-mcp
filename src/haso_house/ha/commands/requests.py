@@ -14,7 +14,9 @@ from typing import Any
 from haso_house.domain import (
     SERVICE_DATA,
     TARGET_KEYS,
+    AddTodoItem,
     CallService,
+    CompleteTodoItem,
     FetchHistory,
     FetchLogbook,
     FetchRegistries,
@@ -23,6 +25,7 @@ from haso_house.domain import (
     FetchStatistics,
     FetchSystemLog,
     GetCalendarEvents,
+    GetTodoItems,
     GetWeatherForecast,
     HaRequest,
     HouseService,
@@ -193,7 +196,7 @@ def _recognise(request: RecogniseSentence) -> tuple[JsonObject, ...]:
 
 
 def _calendar(request: GetCalendarEvents) -> tuple[JsonObject, ...]:
-    # A response-only read: one of the TWO services outside the frozen table. It changes nothing.
+    # A response-only read, outside the frozen table of actuating services. It changes nothing.
     window = request.window
     return (
         {
@@ -225,6 +228,33 @@ def _weather(request: GetWeatherForecast) -> tuple[JsonObject, ...]:
     )
 
 
+def _todo(
+    request: GetTodoItems | AddTodoItem | CompleteTodoItem, service: str, data: JsonObject
+) -> dict[str, JsonValue]:
+    # The household's own narrow path, outside the frozen table. The domain is written HERE, the
+    # one target is the to-do list the request was built for, and each service has ONE shape.
+    return {
+        "type": "call_service",
+        "domain": "todo",
+        "service": service,
+        "target": {"entity_id": [request.entity_id]},
+        "service_data": data,
+    }
+
+
+def _todo_items(request: GetTodoItems) -> tuple[JsonObject, ...]:
+    frame = _todo(request, "get_items", {"status": ["needs_action"]})
+    return (frame | {"return_response": True},)
+
+
+def _todo_add(request: AddTodoItem) -> tuple[JsonObject, ...]:
+    return (_todo(request, "add_item", {"item": request.summary}),)
+
+
+def _todo_complete(request: CompleteTodoItem) -> tuple[JsonObject, ...]:
+    return (_todo(request, "update_item", {"item": request.item, "status": "completed"}),)
+
+
 _ENCODERS: Mapping[type[HaRequest[Any]], _Encoder] = MappingProxyType(
     {
         CallService: _call_service,
@@ -238,5 +268,8 @@ _ENCODERS: Mapping[type[HaRequest[Any]], _Encoder] = MappingProxyType(
         RecogniseSentence: _recognise,
         GetCalendarEvents: _calendar,
         GetWeatherForecast: _weather,
+        GetTodoItems: _todo_items,
+        AddTodoItem: _todo_add,
+        CompleteTodoItem: _todo_complete,
     }
 )

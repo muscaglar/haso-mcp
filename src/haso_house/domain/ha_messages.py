@@ -11,7 +11,14 @@ from haso_house.domain.actions import Recognition
 from haso_house.domain.challenges import EventOrigin
 from haso_house.domain.entities import Area, Entity, EntityState
 from haso_house.domain.errors import InvalidValueError
-from haso_house.domain.household import AgendaWindow, CalendarEvent
+from haso_house.domain.household import (
+    MAX_TODO_ITEM_LENGTH,
+    TODO_DOMAIN,
+    AgendaWindow,
+    CalendarEvent,
+    TodoItem,
+    printable_line,
+)
 from haso_house.domain.ids import EntityId, HaConnectionId
 from haso_house.domain.queries import (
     LogbookEntry,
@@ -45,6 +52,9 @@ class HaRequestKind(StrEnum):
     RECOGNISE = "recognise"
     CALENDAR = "calendar"
     WEATHER = "weather"
+    TODO_ITEMS = "todo_items"
+    TODO_ADD = "todo_add"
+    TODO_COMPLETE = "todo_complete"
 
 
 @dataclass(frozen=True, slots=True)
@@ -180,6 +190,68 @@ class GetWeatherForecast(HaRequest[tuple[ForecastEntry, ...]]):
     def __post_init__(self) -> None:
         if not self.entity_id.startswith(f"{WEATHER_DOMAIN}."):
             raise InvalidValueError("a forecast is read from a weather entity and nothing else")
+
+
+def _only_a_todo_list(entity_id: EntityId) -> None:
+    if not entity_id.startswith(f"{TODO_DOMAIN}."):
+        raise InvalidValueError("a to-do request names a to-do list and nothing else")
+
+
+@dataclass(frozen=True, slots=True)
+class GetTodoItems(HaRequest[tuple[TodoItem, ...]]):
+    """Read the OPEN items of one to-do list: summary and uid only. A response-only service.
+
+    The three to-do requests are not part of the frozen service table and never pass the
+    executor; only `TodoHa` builds them, for a list household.yaml names. Nothing of them is a
+    caller's: there is no domain and no service to choose, and the entity must be a to-do list.
+
+    Raises:
+        InvalidValueError: An entity id of another domain than `todo`.
+    """
+
+    kind: ClassVar[HaRequestKind] = HaRequestKind.TODO_ITEMS
+    entity_id: EntityId
+
+    def __post_init__(self) -> None:
+        _only_a_todo_list(self.entity_id)
+
+
+@dataclass(frozen=True, slots=True)
+class AddTodoItem(HaRequest[None]):
+    """Add one item to one to-do list.
+
+    Raises:
+        InvalidValueError: Another domain's entity, or a summary that is not one printable line
+            of 1 to `MAX_TODO_ITEM_LENGTH` characters.
+    """
+
+    kind: ClassVar[HaRequestKind] = HaRequestKind.TODO_ADD
+    entity_id: EntityId
+    summary: str
+
+    def __post_init__(self) -> None:
+        _only_a_todo_list(self.entity_id)
+        clean = self.summary == printable_line(self.summary)
+        if not clean or not 0 < len(self.summary) <= MAX_TODO_ITEM_LENGTH:
+            raise InvalidValueError("an item is one printable line of limited length")
+
+
+@dataclass(frozen=True, slots=True)
+class CompleteTodoItem(HaRequest[None]):
+    """Mark one item of one to-do list completed; `item` is the uid (or summary) that was READ.
+
+    `completed` is the only status this project can write: there is no field for another.
+
+    Raises:
+        InvalidValueError: An entity id of another domain than `todo`.
+    """
+
+    kind: ClassVar[HaRequestKind] = HaRequestKind.TODO_COMPLETE
+    entity_id: EntityId
+    item: str
+
+    def __post_init__(self) -> None:
+        _only_a_todo_list(self.entity_id)
 
 
 # ------------------------------------------------------------------------------------------------

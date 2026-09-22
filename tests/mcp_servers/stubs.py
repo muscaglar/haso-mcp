@@ -37,6 +37,7 @@ from haso_house.domain import (
     ReadQuery,
     RoutineRequest,
     TailRequest,
+    TodoItemRequest,
     ToolEnvelope,
     ToolOutcome,
     UndoRequest,
@@ -215,6 +216,20 @@ class StubNotes:
 
     async def notes_append(self, ctx: CallContext, text: str) -> ToolEnvelope:
         return self.script.envelope(Asked("notes_append", ctx, text))
+
+
+@dataclass(frozen=True, slots=True)
+class StubTodo:
+    script: Script
+
+    async def todo_list(self, ctx: CallContext, list_name: str | None) -> ToolEnvelope:
+        return self.script.envelope(Asked("todo_list", ctx, list_name))
+
+    async def todo_add(self, ctx: CallContext, request: TodoItemRequest) -> ToolEnvelope:
+        return self.script.envelope(Asked("todo_add", ctx, request))
+
+    async def todo_done(self, ctx: CallContext, request: TodoItemRequest) -> ToolEnvelope:
+        return self.script.envelope(Asked("todo_done", ctx, request))
 
 
 PROMPT = "Shall I open the lounge blind?"

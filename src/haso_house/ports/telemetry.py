@@ -111,6 +111,9 @@ class LogEvent(StrEnum):
     HOUSEHOLD_NOTES_READ = "household.notes.read"
     HOUSEHOLD_NOTES_APPENDED = "household.notes.appended"
     HOUSEHOLD_NOTES_SHARED_DIRECTORY = "household.notes.shared_directory"
+    HOUSEHOLD_TODO_READ = "household.todo.read"
+    HOUSEHOLD_TODO_ADDED = "household.todo.added"
+    HOUSEHOLD_TODO_COMPLETED = "household.todo.completed"
     HOUSEHOLD_MAIL_INGESTED = "household.mail.ingested"
     HOUSEHOLD_MAIL_REJECTED = "household.mail.rejected"
     HOUSEHOLD_MAIL_POLL_FAILED = "household.mail.poll_failed"
@@ -221,6 +224,9 @@ LOG_EVENTS: Mapping[LogEvent, LogEventSpec] = MappingProxyType(
         _E.HOUSEHOLD_NOTES_READ: _info("source"),
         _E.HOUSEHOLD_NOTES_APPENDED: _info(),
         _E.HOUSEHOLD_NOTES_SHARED_DIRECTORY: _warning(),
+        _E.HOUSEHOLD_TODO_READ: _info("items", "truncated"),
+        _E.HOUSEHOLD_TODO_ADDED: _info(),
+        _E.HOUSEHOLD_TODO_COMPLETED: _info(),
         _E.HOUSEHOLD_MAIL_INGESTED: _info(),
         _E.HOUSEHOLD_MAIL_REJECTED: _warning("reason"),
         _E.HOUSEHOLD_MAIL_POLL_FAILED: _warning("error_type", "retry_in_s"),

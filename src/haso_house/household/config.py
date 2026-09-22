@@ -1,4 +1,4 @@
-"""household.yaml: which calendars, which notes folder and which mailbox the household mount serves.
+"""household.yaml: the calendars, the notes folder, the mailbox and the to-do lists of the mount.
 
 Every source is optional; a file with only `notes:` serves only the notes tools. Unknown keys are
 errors, and a message names a path in the document, never a value from it.
@@ -12,9 +12,23 @@ from pathlib import Path
 from typing import Annotated
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationError
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    ValidationError,
+    model_validator,
+)
 
-from haso_house.domain import EntityRef, HasoError
+from haso_house.domain import (
+    MAX_TODO_LIST_NAME_LENGTH,
+    MAX_TODO_LISTS,
+    TODO_DOMAIN,
+    EntityRef,
+    HasoError,
+)
 
 MAX_CALENDARS = 8
 
@@ -35,6 +49,12 @@ def _ascii(value: str) -> str:
     if not value.isascii():  # imaplib can send nothing else
         raise ValueError("must be ASCII: write a non-ASCII folder name in IMAP modified UTF-7")
     return value
+
+
+def _todo_entity(ref: EntityRef) -> EntityRef:
+    if ref.domain != TODO_DOMAIN:
+        raise ValueError("must be an entity of the domain todo")
+    return ref
 
 
 class _Shape(BaseModel):
@@ -71,12 +91,58 @@ class MailConfig(_Shape):
     poll_s: Annotated[float, Field(ge=30, le=86400)] = 300.0
 
 
+class TodoListConfig(_Shape):
+    """One to-do list, by rename-proof reference, under the short word the tools pick it by."""
+
+    entity: Annotated[EntityRef, AfterValidator(_todo_entity)]
+    name: Annotated[
+        str,
+        StringConstraints(pattern=r"^[a-z0-9][a-z0-9 _-]*$", max_length=MAX_TODO_LIST_NAME_LENGTH),
+    ]
+
+
+class TodoConfig(_Shape):
+    """The ONLY to-do lists the to-do tools reach. `default` is the first list when left out."""
+
+    lists: Annotated[tuple[TodoListConfig, ...], Field(min_length=1, max_length=MAX_TODO_LISTS)]
+    default: str | None = None
+
+    @model_validator(mode="after")
+    def _names_are_unique_and_the_default_is_one_of_them(self) -> TodoConfig:
+        names = [listed.name for listed in self.lists]
+        if len(set(names)) != len(names):
+            raise ValueError("two lists have the same name")
+        if self.default is not None and self.default not in names:
+            raise ValueError("default is not the name of a listed list")
+        return self
+
+    @property
+    def names(self) -> tuple[str, ...]:
+        """The owner's names, in the order of the document."""
+        return tuple(listed.name for listed in self.lists)
+
+    @property
+    def default_name(self) -> str:
+        """The list a call that names none is about."""
+        return self.default or self.lists[0].name
+
+    @property
+    def refs(self) -> tuple[EntityRef, ...]:
+        """The references of every listed list, in the order of the document."""
+        return tuple(listed.entity for listed in self.lists)
+
+    def ref_of(self, name: str) -> EntityRef | None:
+        """The list the owner gave exactly this name; None for a stranger."""
+        return next((listed.entity for listed in self.lists if listed.name == name), None)
+
+
 class HouseholdConfig(_Shape):
     """The whole document. Mail is stored as notes, so `mail` needs `notes`."""
 
     calendar: CalendarConfig | None = None
     notes: NotesConfig | None = None
     mail: MailConfig | None = None
+    todo: TodoConfig | None = None
 
 
 @dataclass(frozen=True, slots=True)

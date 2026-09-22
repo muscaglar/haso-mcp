@@ -34,7 +34,8 @@ MARKER = "zzMARKERzz"
 
 INVALID = ToolEnvelope.because(ReasonCode.INVALID_ARGUMENTS)
 NOTES = [EntryPoint.NOTES_SEARCH, EntryPoint.NOTES_READ, EntryPoint.NOTES_APPEND]
-EVERYTHING = [EntryPoint.AGENDA, *NOTES]
+TODO = [EntryPoint.TODO_LIST, EntryPoint.TODO_ADD, EntryPoint.TODO_DONE]
+EVERYTHING = [EntryPoint.AGENDA, *NOTES, *TODO]
 
 
 @pytest.mark.parametrize("tool", EVERYTHING)
@@ -71,6 +72,12 @@ BROKEN: dict[str, tuple[EntryPoint, dict[str, Any] | None]] = {
     "a-field-of-another-tool": (EntryPoint.NOTES_READ, {"note_id": "a.md", "query": MARKER}),
     "a-blank-line": (EntryPoint.NOTES_APPEND, {"text": "   "}),
     "a-wrong-type": (EntryPoint.NOTES_APPEND, {"text": [MARKER]}),
+    "an-entity-instead-of-a-list-name": (EntryPoint.TODO_LIST, {"entity_id": f"todo.{MARKER}"}),
+    "an-item-of-control-characters": (EntryPoint.TODO_ADD, {"item": "\x00\x1b", "list": MARKER}),
+    "a-status-the-model-made-up": (
+        EntryPoint.TODO_DONE,
+        {"item": MARKER, "status": "needs_action"},
+    ),
 }
 """What a language model gets wrong: a number it invented, a field it remembered from elsewhere."""
 
@@ -120,19 +127,23 @@ async def test_a_model_that_loops_on_a_broken_call_is_stopped_by_admission() -> 
 
 
 @pytest.mark.parametrize(
-    ("calendar", "served", "missing"),
+    ("configured", "served", "missing"),
     [
-        (False, NOTES, EntryPoint.AGENDA),
-        (True, [EntryPoint.AGENDA], EntryPoint.NOTES_SEARCH),
+        ("notes", NOTES, EntryPoint.AGENDA),
+        ("calendar", [EntryPoint.AGENDA], EntryPoint.NOTES_SEARCH),
+        ("todo", TODO, EntryPoint.NOTES_APPEND),
+        ("calendar", [EntryPoint.AGENDA], EntryPoint.TODO_ADD),
     ],
-    ids=["no-calendar", "no-notes"],
+    ids=["only-notes", "only-a-calendar", "only-to-do-lists", "no-to-do-key"],
 )
 async def test_only_the_tools_of_a_configured_source_are_listed_or_reachable(
-    calendar: bool, served: list[EntryPoint], missing: EntryPoint
+    configured: str, served: list[EntryPoint], missing: EntryPoint
 ) -> None:
     # A house without a calendar must not advertise `agenda` to the model: the model would call
     # it, and every attempt would end as a crash and an error-level log line.
-    mounts = Mounts(calendar=calendar, notes=not calendar)
+    mounts = Mounts(
+        calendar=configured == "calendar", notes=configured == "notes", todo=configured == "todo"
+    )
 
     async with mounts.connect(Mount.HOUSEHOLD, KITCHEN_NODE_KEY) as client:
         tools = (await client.list_tools()).tools
@@ -160,7 +171,7 @@ async def test_only_the_tools_of_a_configured_source_are_listed_or_reachable(
 
 
 async def test_a_household_with_no_source_at_all_serves_no_tool() -> None:
-    mounts = Mounts(calendar=False, notes=False)
+    mounts = Mounts(calendar=False, notes=False, todo=False)
 
     async with mounts.connect(Mount.HOUSEHOLD, KITCHEN_NODE_KEY) as client:
         assert (await client.list_tools()).tools == []
@@ -189,6 +200,8 @@ async def test_a_key_that_may_only_read_the_household_cannot_write_to_it() -> No
         listed = [tool.name for tool in (await client.list_tools()).tools]
         with pytest.raises(MCPError, match="Unknown tool"):
             await client.call_tool("notes_append", VALID[EntryPoint.NOTES_APPEND])
+        with pytest.raises(MCPError, match="Unknown tool"):
+            await client.call_tool("todo_add", VALID[EntryPoint.TODO_ADD])
 
-    assert listed == ["agenda", "notes_search", "notes_read"]
+    assert listed == ["agenda", "notes_search", "notes_read", "todo_list"]
     assert mounts.script.asked == []

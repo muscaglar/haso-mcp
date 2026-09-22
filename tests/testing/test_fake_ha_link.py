@@ -7,9 +7,11 @@ import pytest
 
 from haso_house import domain
 from haso_house.domain import (
+    AddTodoItem,
     AgendaWindow,
     CalendarEvent,
     CallService,
+    CompleteTodoItem,
     EntityId,
     FetchHistory,
     FetchLogbook,
@@ -20,6 +22,7 @@ from haso_house.domain import (
     FetchSystemLog,
     ForecastKind,
     GetCalendarEvents,
+    GetTodoItems,
     GetWeatherForecast,
     HaRequest,
     HouseEvent,
@@ -34,6 +37,7 @@ from haso_house.domain import (
     RegistryChanged,
     ServiceCall,
     StateChanged,
+    TodoItem,
 )
 from haso_house.ha.commands import decode
 from haso_house.ports import (
@@ -87,6 +91,11 @@ async def test_every_request_the_domain_exports_is_answered_with_its_typed_reply
     recognition = await port.ask(RecogniseSentence("hello there", "en-GB"), timeout_s=T)
     events = await port.ask(GetCalendarEvents(calendar, AgendaWindow(*hour)), timeout_s=T)
     week = await port.ask(GetWeatherForecast(Elm.weather, ForecastKind.DAILY), timeout_s=T)
+    shopping = EntityId("todo.shopping")
+    link.house.todo_lists[shopping] = [{"summary": "Bread", "uid": "b", "due": "2026-03-04"}]
+    await port.ask(AddTodoItem(shopping, "Oat milk"), timeout_s=T)
+    await port.ask(CompleteTodoItem(shopping, "b"), timeout_s=T)
+    still_open = await port.ask(GetTodoItems(shopping), timeout_s=T)
 
     # A new Home Assistant request must get its answer in the fake, and its line above: without
     # one it would surface as a KeyError inside whichever use-case test asks first.
@@ -103,6 +112,10 @@ async def test_every_request_the_domain_exports_is_answered_with_its_typed_reply
     assert events == (supper,)
     assert [day.condition for day in week][:3] == ["cloudy", "rainy", "partlycloudy"]
     assert len(week) == 7  # the house holds ten days RAW: reduced and capped as the decoder does
+    assert still_open == (TodoItem("Oat milk", "item-1"),), "RAW rows, reduced as the decoder does"
+    for unknown in (AddTodoItem(EntityId("todo.attic"), "x"), CompleteTodoItem(shopping, "gone")):
+        with pytest.raises(HaRequestFailedError):
+            await port.ask(unknown, timeout_s=T)
 
 
 async def test_a_history_longer_than_its_window_keeps_the_newest_rows_as_the_real_reply() -> None:

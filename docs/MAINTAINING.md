@@ -179,20 +179,25 @@ Read-only by construction: the operator mount has no executor in its object grap
 The household mount is deliberately small: `src/haso_house/household/` holds one module per source, each with ONE
 port, ONE real adapter and nothing else (`calendar.py`: `CalendarSource`, `HaCalendarSource`; `notes.py`:
 `NotesStore`, `MarkdownNotes`; `mail.py`: `Mailbox`, `ImapMailbox`, plus the acceptance rules `judge` and the
-`MailIngest` service), and one fake per port in `testing.py`.
+`MailIngest` service), and one fake per port in `testing.py`. `todo.py` is the exception that shows the smallest
+case: its source IS Home Assistant, so `TodoService` sits straight on the facade `TodoHa`, and its double is the
+in-memory house (`FakeHouse.todo_lists`), not a fake of its own.
 
 1. **Another implementation of a source** (a calendar read straight from CalDAV, notes in a database): copy the
    source's module, implement its port, and register it HERE: `_wired` in `src/haso_mcp/app/household.py`, the one
    place that knows the concrete classes. Add its section to `HouseholdConfig` (`config.py`) and to
    `docs/CONTRACTS.md` section 12.
 2. **Another tool:** the steps of "A tool", with `src/haso_mcp/household_server.py` as the server and a method on
-   `AgendaService` or `NotesService` that runs inside `HouseholdDesk.serve`. Keep the three rules the tests in
+   `AgendaService`, `NotesService` or `TodoService` that runs inside `HouseholdDesk.serve`. Keep the three rules the tests in
    `tests/household/` and `tests/e2e/test_household.py` hold the mount to: `detail` says `"untrusted": true`, a read
    that succeeds taints the session, a write is refused once tainted.
 3. **What Home Assistant is asked** goes through `HouseholdHa` (`src/haso_house/ha/facades.py`), which can emit ONE
-   request, `GetCalendarEvents` (as `WeatherHa` can emit only `GetWeatherForecast`). Fields are dropped where its reply is decoded
-   (`src/haso_house/ha/commands/replies.py`), so a new field must be added there on purpose.
-4. No event may carry a title, a body, a query, an address, a subject or a file name: counts and enums only.
+   request, `GetCalendarEvents` (as `WeatherHa` can emit only `GetWeatherForecast`), or through `TodoHa`, which can
+   emit three, on the to-do lists household.yaml names and nothing else. Fields are dropped where a reply is decoded
+   (`src/haso_house/ha/commands/replies.py`, `todo.py` beside it), so a new field must be added there on purpose.
+   A household WRITE to Home Assistant follows `TodoHa`: a request type that refuses every other domain, domain and
+   service as literals of the codec, nothing of the target from the caller, and never the frozen service table.
+4. No event may carry a title, a body, a query, an item, a list's name, an address, a subject or a file name: counts and enums only.
    `RecordingTelemetry` and `docs/TELEMETRY.md` section 3 hold you to the catalogue.
 
 ### A paragraph of `insights`

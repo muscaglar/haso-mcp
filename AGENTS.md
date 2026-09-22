@@ -46,11 +46,11 @@ commands run in process through `CommandLine` of `tests/cli/conftest.py`. From a
 | `src/haso_house/ports/` | ports (`typing.Protocol`), the telemetry catalogue | `application.py` | `ports`, `clock` |
 | `src/haso_house/usecases/` | admit, ONE actuation path, reads, operator | `actuation.py`, `reads.py` | `usecases_*` |
 | `src/haso_house/policy/` | the engine (the only minter), rules, policy.yaml, reach | `engine.py` | `policy_*` |
-| `src/haso_house/ha/` | the ONE Home Assistant connection, its five facades | `facades.py` | `ha_facades`, `ha_link` |
+| `src/haso_house/ha/` | the ONE Home Assistant connection, its six facades | `facades.py` | `ha_facades`, `ha_link` |
 | `src/haso_house/ha/commands/` | the ONLY Home Assistant command strings | `requests.py` | `ha_link` |
 | `src/haso_house/fast_path/` | from a sentence to a plan, executing nothing | `planner.py` | `fast_path` |
 | `src/haso_house/keys/` | the clients.yaml parser, the key registry and its reload, keygen | `registry.py` | `keys` |
-| `src/haso_house/household/` | the optional calendar, notes and mail mount | `service.py` | `household` |
+| `src/haso_house/household/` | the optional calendar, notes, mail and to-do mount | `service.py` | `household` |
 | `src/haso_house/telemetry/` | the production `Telemetry`: logs, traces, metrics | `facade.py` | `telemetry` |
 | `src/haso_house/testing/` | the shared doubles and Elm Cottage; for tests only | `elm.py` | `testing` |
 | `src/haso_mcp/` | the adapter: gate, auth, arguments, a server per mount | `voice_server.py` | `mcp_*`, `http_gate` |

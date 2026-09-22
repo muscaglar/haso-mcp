@@ -48,7 +48,8 @@ src/haso_house/
     actions.py            Tier, the entity caps' defaults (6, 12) and bounds (32, 64); ActionKind, TargetSelector (ALL_AREAS), ActRequest,
                           RoutineRequest, UtteranceRequest; Recognition, FastPathPlan, FastPathMiss
     household.py          the household mount's vocabulary: AgendaRange, CalendarEvent (four fields and no
-                          more), NotesSearchRequest, Note, NoteSource, and their limits
+                          more), NotesSearchRequest, Note, NoteSource, TodoItem, TodoItemRequest, their
+                          limits; `printable_line` and `open_todo_items`, which reduce somebody else's text
     services.py           HouseService: THE frozen table of (domain, service); ACTUATABLE_DOMAINS, SCOPE_DOMAINS;
                           SERVICE_DATA; ServiceCall; CallStatus, EntityOutcome, ExecutionReport
     policy.py             NeverRule, the built-in NEVER list, NEVER_SERVICE_DOMAINS; PolicyDocument, clamps,
@@ -94,13 +95,15 @@ src/haso_house/
       frames.py           the authentication exchange, the envelope of a command, events
       requests.py replies.py   encode a typed request into frames; decode the results into its typed reply
       registries.py json_fields.py   the registries merged as Home Assistant inherits; typed readers over its JSON
-      weather.py          the reply of `weather.get_forecasts`: a loud envelope, rows nobody trusts
+      weather.py todo.py  the replies of `weather.get_forecasts` and `todo.get_items`: a loud envelope,
+                          rows nobody trusts
     transport.py          WsTransport protocol + websockets implementation        [tests/ha_link]
     link.py               auth (standalone | supervisor), correlation, reconnect; says once how
                           privileged its credential is                            [tests/ha_link]
     facades.py            VoiceHa: actuation + voice reads, own re-checks; OperatorHa: read-only diagnostics;
                           WitnessHa: state changes with origin; HouseholdHa: one calendar read; WeatherHa:
-                          one forecast read, of the entity policy.yaml names  [tests/ha_facades]
+                          one forecast read, of the entity policy.yaml names; TodoHa: read, add and
+                          complete on the to-do lists household.yaml names      [tests/ha_facades]
   executor.py             ApprovedAction -> per-entity calls, 11 s backstop, shielded, audited [tests/executor]
   house_model.py          registry mirror, resync, no snapshot before first sync  [tests/house_model_resolver]
   resolver.py             TargetResolver: never truncates; a description means what the action acts on [tests/house_model_resolver]
@@ -135,7 +138,9 @@ src/haso_house/
     calendar.py notes.py  one port and one adapter each: CalendarSource/HaCalendarSource (listed calendars
                           only), NotesStore/MarkdownNotes (nothing outside the folder is ever opened)
     mail.py               Mailbox/ImapMailbox; `judge`, the acceptance rules; MailIngest, the background poll
-    service.py            HouseholdDesk (admit, taint, conclude); AgendaService, NotesService: the four tools
+    service.py            HouseholdDesk (admit, taint, conclude); AgendaService, NotesService: four tools
+    todo.py               TodoService: `todo_list`, `todo_add`, `todo_done` over `TodoHa`; its double is
+                          the in-memory house, so it has no port of its own
     config.py testing.py  the household.yaml model and the credentials file; a fake of each port
 src/haso_mcp/
   envelope.py             ToolEnvelope <-> MCP structured content                 [tests/mcp_plumbing]
@@ -363,7 +368,7 @@ evaluates again with the proof, and refuses with `policy_changed` if the entity 
 differ from what the challenge was bound to. A label added or an entity moved in the meantime therefore
 cancels the action.
 
-## 7. One HaLink, five facades, and why enforcement sits at the bottom
+## 7. One HaLink, six facades, and why enforcement sits at the bottom
 
 In `supervisor` mode the server's credential is admin-equivalent: a single wrong service string could
 reach `hassio.host_shutdown`. A policy engine that is right almost always is not good enough for that, so
@@ -373,9 +378,10 @@ the last line of defence is structural and sits in the lowest layer:
                      HaLink   one connection, one credential, a CLOSED set of typed requests
                         |
         +---------------+----------------+
-     VoiceHa        OperatorHa       WitnessHa          HouseholdHa, WeatherHa
+     VoiceHa        OperatorHa       WitnessHa          HouseholdHa, WeatherHa, TodoHa
   ServiceCaller   DiagnosticsReader  WitnessFeed        one request each: GetCalendarEvents,
-                                     (StateFeed)        GetWeatherForecast
+                                     (StateFeed)        GetWeatherForecast; TodoHa three:
+                                                        GetTodoItems, AddTodoItem, CompleteTodoItem
   SentenceRecogniser
   RecorderReader
 ```
@@ -410,6 +416,16 @@ the last line of defence is structural and sits in the lowest layer:
   What the provider sent is reduced where it is decoded to the typed fields of `domain/weather.py`: a
   condition of a fixed vocabulary, numbers inside their ranges, a time the server wrote. There is no text
   field, so a forecast cannot carry a sentence to a client's language model, and the read does not taint.
+- `TodoHa` is the one facade besides `VoiceHa` that WRITES, and it writes to-do lists only. It can build
+  three requests (`GetTodoItems`, `AddTodoItem`, `CompleteTodoItem`), each of which refuses an entity id
+  of another domain than `todo`. A caller says WHICH of the lists household.yaml names (any other
+  reference is refused before the mirror is asked), the item text, and to complete an item the facade
+  itself read; the entity is found by reference on the mirror; domain, service and the one writable
+  status, `completed`, are literals of the codec. None of it is `CallService`, is in the frozen table
+  (nineteen pairs, as before) or passes the executor, the policy engine or a confirmation: a shopping
+  list is not the house, and the household mount keeps its own narrow path, as the calendar read does.
+  An item's summary is somebody else's text: the decoder keeps one printable line and the uid (which
+  never leaves the server), the read taints, and the two writes are refused once tainted.
 - `policy_explain` is built from a `PolicyExplainer`, a port that cannot produce an `ApprovedAction`, and
   holds no executor: it is structurally unable to act.
 
@@ -497,7 +513,7 @@ admin-equivalent by nature. The answer is advice to the owner and changes no dec
 ## 11. Scope of v0.1, and the roadmap
 
 In v0.1: the two mounts and their tools as listed in `docs/CONTRACTS.md` (dry run and `undo` included), the optional household mount
-(calendar read, notes, mail ingest; section 12 below says what bounds it), the three tiers with soft and
+(calendar read, notes, mail ingest, to-do lists; section 12 below says what bounds it), the three tiers with soft and
 entity-edge witness confirmation, the NEVER list enforced twice, the fast path, the announcement outbox
 filled by PULL from text helpers (`announce_from`), per-client rate limits and mint cap, the JSONL audit log with rotation,
 revocation within seconds (a changed clients.yaml is picked up by a poll and on SIGHUP), structured
@@ -514,7 +530,7 @@ that lists the helper under `announce_from` (`docs/CONTRACTS.md` section 6). Not
 Assistant, no key lives in Home Assistant, and nothing is written back: `input_text` is in no service table.
 
 Deferred, in rough order: signed policy
-documents and a label lock file; hot reload of policy.yaml; lists, notify and calendar writes on the household mount; a per-person hint from the node (speaker identity) for household reads, which may only choose among the calendars household.yaml already lists, never widens what a key can read, and is parsed into its own type: never a field of `TurnClaims` or of any other input of the policy engine (section 12); phone-approval and Zigbee-remote witnesses (new `WitnessSource`s); speech
+documents and a label lock file; hot reload of policy.yaml; notify and calendar writes, and deleting, renaming or dating a to-do item, on the household mount; a per-person hint from the node (speaker identity) for household reads, which may only choose among the calendars household.yaml already lists, never widens what a key can read, and is parsed into its own type: never a field of `TurnClaims` or of any other input of the policy engine (section 12); phone-approval and Zigbee-remote witnesses (new `WitnessSource`s); speech
 relay routes; the fleet arbiter for multi-room wake; MQTT anchor-device discovery; per-entity cooldowns
 and daily actuation budgets; routine audit and trigger-reach lint; registry writes for operators; the
 weekly contract job against a Home Assistant beta; an audit record (not only a log line and a counter) for
@@ -528,7 +544,7 @@ explicit read-only allow-list so that a voice node may ask whether the front doo
 | **A manipulated model** on an honest node (prompt injection through a web page, a calendar entry, an announcement) | tool calls, in a session the node marks tainted | The node refuses tainted actuation; the server mirrors the taint and refuses too. Claims can only raise a tier. The fast path never sees model output. Reach is bounded by scope whatever the model asks for. |
 | **A compromised node or a stolen key** | a valid key; its taint claims and soft "yes" answers are worthless | **KEY_ALONE** bounds it to its own room plus a named shared set, six entities a request (the owner's `limits` can make that up to 32, and a speaker with no witness may answer its own "shall I go ahead?" for up to `witness_max_entities`: the same entities in fewer requests, never more of them), reversible services, values inside a CONFIGURED clamp, under a rate limit that stale confirmation states and malformed calls cannot get around: the generated `key_alone_reach` list is exactly what such a key can do, and reviewing it is the acceptance test. **WITNESS** needs evidence the server observes itself on a button the key cannot press, bound to one request, single use, with a deadline. **NEVER** is refused twice and mostly unrepresentable. It cannot probe what exists (out of scope looks like absent) and cannot fill the audit log to switch the house off (rotation, coalescing). Revocation is deleting one line of clients.yaml and takes seconds, pending confirmations included. |
 | **A network attacker** without a key | packets | Localhost binding in v0.1; the pre-auth gate drops oversized and proxied requests before SDK parsing, pins `Host`, and backs off requests without a valid key (never the valid ones); keys are compared in constant time and only hashes are stored; every 401 and 403 is audited. |
-| **Text that arrives through the household mount** (a calendar invitation, a note, an email) | words in the model's context | Everything the mount returns says `untrusted: true`; a read that succeeds taints the session in the SERVER's mirror, so no actuation follows in it, whatever the node claims, and taint is marked when a note is READ, so yesterday's mail taints today's fresh session. Mail becomes a note only from a listed sender the receiving provider vouches for (topmost `Authentication-Results`, DMARC aligned), as fenced data under a server-chosen name. The mount cannot send, fetch or write a calendar; `notes_append` writes one fixed file, in an untainted session. A stolen voice key reads the listed calendars' titles and the notes folder, and nothing else. |
+| **Text that arrives through the household mount** (a calendar invitation, a note, an email) | words in the model's context | Everything the mount returns says `untrusted: true`; a read that succeeds taints the session in the SERVER's mirror, so no actuation follows in it, whatever the node claims, and taint is marked when a note is READ, so yesterday's mail taints today's fresh session. Mail becomes a note only from a listed sender the receiving provider vouches for (topmost `Authentication-Results`, DMARC aligned), as fenced data under a server-chosen name. The mount cannot send, fetch or write a calendar; `notes_append` writes one fixed file, and `todo_add` and `todo_done` add to and tick off the to-do lists household.yaml names, each in an untainted session only. A stolen voice key reads the listed calendars' titles, the notes folder and the listed to-do lists, can add items to those lists and tick them off (six writes a minute), and nothing else. |
 | **A manipulated operator agent** | an operator key | A separate mount with a disjoint tool registry, read-only, no executor in its object graph; results pass an attribute allow-list, are redacted, and mark third-party text as untrusted data; the history of people, device trackers, zones, alarm panels and phone-app sensors is not served, and what people said (the `text` of an audit record) is served as its digest only unless the key also holds `operator:transcripts` (a short sentence can still be guessed: the residual risks below). |
 | **Forged confirmation** | the ability to fire events into Home Assistant, or a bug in this server | Evidence must be LOCAL-origin, an edge from a settled `off`, on a `binary_sensor` pinned by domain, platform and unique id (never MQTT, template or group), after the mint, confirmed against live state. Only the witness module can construct it, only the ledger hands it on, and the engine and the approval each check it again. |
 | **A television, a visitor, a replayed clip** | sound in the room | A soft confirmation when there was no wake word or media is playing; a witness for anything that matters. |
@@ -557,7 +573,7 @@ against the same semantics. A test asserts that each double fits its port.
 |---|---|---|
 | `Clock`, `IdSource`, `Telemetry` | `FakeClock`, `SequentialIdSource`, `RecordingTelemetry` | virtual time; predictable ids; a STRICT recorder that enforces the catalogue, field types included |
 | `HaLink` | `FakeHaLink` over `FakeHouse` (`elm_cottage()`) | an in-memory house with injectable failures, held requests that time out on virtual time, `answer_late` (the call is carried out at once and answered late: a slow hub), disconnects, REMOTE-origin events, area-context sentences; `set_state` changes any entity (a text helper too), `appear` adds one with no state before it. As Home Assistant does, the house accepts a call to an `unavailable` target and changes nothing. Elm Cottage furnishes two rooms as real ones are: the kitchen counter light has a same-named `switch` twin, sensors, a firmware `update` and a restart `button` |
-| the five role ports (and `StateFeed`, the part of `WitnessFeed` that only watches) | `UncheckedHa` | straight through to a link, NO re-check: never use it to show that something is blocked |
+| the five role ports of `ports/ha.py` (and `StateFeed`, the part of `WitnessFeed` that only watches) | `UncheckedHa` | straight through to a link, NO re-check: never use it to show that something is blocked |
 | `HouseView`, `TargetLookup` | `StaticHouseView`, `SimpleLookup`, `elm_snapshot` | a fixed snapshot (or none: unsynced); explicit ids, exact areas, `*` |
 | `PolicyDecider`, `PolicyExplainer` | `ScriptedPolicy` | queued decisions and explanations; remembers what it was asked |
 | `ActionRunner`, `UtterancePlanner` | `RecordingRunner`, `ScriptedPlanner` | reports every entity executed (or failing); queued plans, misses, errors |
@@ -568,6 +584,7 @@ against the same semantics. A test asserts that each double fits its port.
 | `TaintLedger`, `RateLimiter`, `CallGuard` | `RecordingTaintLedger`, `OpenLimiter`, `RecordingCallGuard` | the monotone rule, and a `peek` that leaves no trace; buckets a test can empty; admit, charge, conclude recorded |
 | `AnnouncementQueue`, `OutboxCue` | `InMemoryAnnouncementQueue`, `RecordingOutboxCue` | ownership, order, expiry, depth; remembered cues |
 | `AuditSink`, `OutboxStore`, `KeySource` | `InMemoryAuditSink`, `InMemoryOutboxStore`, `InMemoryKeySource` | each can be told to fail. (`NoAuditLog` of `haso_house.audit` is no double: it is the sink `lint`, `reach` and `policy-explain` run with, so that evaluating leaves nothing in the server's trail) |
+| `TodoHa`'s three requests | `FakeHouse.todo_lists` behind `FakeHaLink` | RAW rows per list, completed ones included, reduced by the domain's `open_todo_items` exactly as the real decoder does; `add_todo_item` and `complete_todo_item` do what the two services do. The to-do tools have no port and no fake of their own: their tests run on this house |
 | `CalendarSource`, `NotesStore`, `Mailbox` | `FakeCalendarSource`, `InMemoryNotes`, `ScriptedMailbox` | the household ports' doubles. They live in `haso_house.household.testing`, beside their ports, because `haso_house.testing` sits BELOW the household package in the layers; the same import contract and meta-test keep them out of production |
 
 The driving ports (`ports/application.py`) are stubbed by the adapter packages themselves: a stub there is three

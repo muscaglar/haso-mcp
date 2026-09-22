@@ -13,8 +13,10 @@ from typing import Any, TypeGuard, cast
 
 from haso_house.domain import (
     MAX_EVENT_SUMMARY_LENGTH,
+    AddTodoItem,
     CalendarEvent,
     CallService,
+    CompleteTodoItem,
     EntityId,
     EntityState,
     FetchHistory,
@@ -25,6 +27,7 @@ from haso_house.domain import (
     FetchStatistics,
     FetchSystemLog,
     GetCalendarEvents,
+    GetTodoItems,
     GetWeatherForecast,
     HaRequest,
     InvalidValueError,
@@ -41,7 +44,7 @@ from haso_house.domain import (
     SystemLogLevel,
     parse_entity_id,
 )
-from haso_house.ha.commands import registries, weather
+from haso_house.ha.commands import registries, todo, weather
 from haso_house.ha.commands.json_fields import (
     HaDecodeError,
     as_list,
@@ -264,5 +267,8 @@ _DECODERS: Mapping[type[HaRequest[Any]], _Decoder] = MappingProxyType(
         RecogniseSentence: _recognition,
         GetCalendarEvents: _calendar_events,
         GetWeatherForecast: weather.forecast_from,
+        GetTodoItems: todo.open_items_from,
+        AddTodoItem: lambda _request, _results: None,
+        CompleteTodoItem: lambda _request, _results: None,
     }
 )

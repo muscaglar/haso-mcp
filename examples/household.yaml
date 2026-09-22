@@ -3,7 +3,8 @@
 # section is optional: a file with only `notes:` serves only the notes tools.
 #
 # BEFORE enabling this on a real house: in standalone mode the server's Home Assistant token must
-# belong to a dedicated NON-admin user. UNVERIFIED against a real CalDAV calendar and a real mailbox.
+# belong to a dedicated NON-admin user. UNVERIFIED against a real CalDAV calendar, a real mailbox
+# and Home Assistant's real to-do lists.
 #
 # Everything read through this mount is UNTRUSTED text and taints the session that reads it: no
 # house control follows in that conversation. A voice key needs the scopes `household:read` and
@@ -26,3 +27,10 @@ mail:                           # a background ingest; needs `notes`. It never s
   allowed_senders: [alice@elm-cottage.example, ben@elm-cottage.example]
   # rejected_folder: Rejected   # must exist in the mailbox; rejected mail is moved here
   # poll_s: 300
+
+todo:                           # Home Assistant's own to-do and shopping lists; docs/RUNBOOK.md section 11
+  default: shopping             # the list a call that names none is about (the first one when left out)
+  lists:                        # ONLY these are reached, picked by `name`; `haso-mcp lint` reports one
+    # that does not resolve. `name`: the household's short word for the list, lower case.
+    - {name: shopping, entity: {domain: todo, platform: shopping_list, unique_id: elm-shopping}}
+    - {name: jobs, entity: {domain: todo, platform: local_todo, unique_id: elm-jobs}}

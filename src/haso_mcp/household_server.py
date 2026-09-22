@@ -1,4 +1,4 @@
-"""The MCP server for `/household/mcp`: calendar and notes, for a voice client's language model.
+"""The MCP server for `/household/mcp`: calendar, notes and to-do lists, for a language model.
 
 A THIRD separate server object with its own tool registry. It serves only the tools whose source
 household.yaml configures, and its object graph holds nothing that can act on the house.
@@ -23,6 +23,7 @@ from haso_house.ports import (
     IdSource,
     NotesUseCase,
     Telemetry,
+    TodoUseCase,
 )
 from haso_mcp import __version__, arguments
 from haso_mcp.auth import CrashedError, MountDoor, crash_result
@@ -43,6 +44,7 @@ class HouseholdServices:
     notes: NotesUseCase | None
     guard: CallGuard
     clients: ClientDirectory
+    todo: TodoUseCase | None = None
 
 
 def build_household_server(
@@ -66,7 +68,7 @@ def build_household_server(
 
 def _routes(services: HouseholdServices) -> Mapping[EntryPoint, _Route]:
     """One route per SERVED tool. Parsing runs first, so a bad argument never reaches a source."""
-    agenda, notes, parse = services.agenda, services.notes, arguments
+    agenda, notes, todo, parse = services.agenda, services.notes, services.todo, arguments
     routes: dict[EntryPoint, _Route] = {}
     if agenda is not None:
         routes[EntryPoint.AGENDA] = lambda ctx, raw: agenda.agenda(ctx, parse.parse_agenda(raw))
@@ -81,6 +83,12 @@ def _routes(services: HouseholdServices) -> Mapping[EntryPoint, _Route]:
             EntryPoint.NOTES_APPEND: lambda ctx, raw: notes.notes_append(
                 ctx, parse.parse_notes_append(raw)
             ),
+        }
+    if todo is not None:
+        routes |= {
+            EntryPoint.TODO_LIST: lambda ctx, raw: todo.todo_list(ctx, parse.parse_todo_list(raw)),
+            EntryPoint.TODO_ADD: lambda ctx, raw: todo.todo_add(ctx, parse.parse_todo_item(raw)),
+            EntryPoint.TODO_DONE: lambda ctx, raw: todo.todo_done(ctx, parse.parse_todo_item(raw)),
         }
     return routes
 

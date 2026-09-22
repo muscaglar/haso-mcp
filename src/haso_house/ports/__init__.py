@@ -33,6 +33,7 @@ from haso_house.ports.application import (
     OperatorUseCase,
     ReadUseCase,
     ResourceRefusedError,
+    TodoUseCase,
     WeatherUseCase,
 )
 from haso_house.ports.clock import Clock, IdSource, wait_at_most
@@ -169,5 +170,5 @@ __all__ = [
     # driving ports (one method per tool)
     "AgendaUseCase", "ControlUseCase", "ExplainUseCase", "FastPathUseCase",
     "NodeUseCase", "NotesUseCase", "OperatorUseCase", "ReadUseCase", "ResourceRefusedError",
-    "WeatherUseCase",
+    "TodoUseCase", "WeatherUseCase",
 ]  # fmt: skip

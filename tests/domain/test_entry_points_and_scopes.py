@@ -120,8 +120,8 @@ def test_only_the_two_thirty_second_polls_skip_the_audit_trail_when_they_succeed
 
 
 def test_the_household_mount_reads_with_one_scope_and_writes_with_another() -> None:
-    # Notes are read back to a language model as third-party text: a key that may only READ the
-    # household and could still append would be a stored prompt injection.
+    # Notes and list items are read back to a language model as third-party text: a key that may
+    # only READ the household and could still write would be a stored prompt injection.
     specs = {spec.name: spec for spec in tools_of(Mount.HOUSEHOLD)}
 
     assert {name: (spec.scope, spec.bucket) for name, spec in specs.items()} == {
@@ -129,6 +129,9 @@ def test_the_household_mount_reads_with_one_scope_and_writes_with_another() -> N
         EntryPoint.NOTES_SEARCH: (Scope.HOUSEHOLD_READ, RateBucket.HOUSE_READ),
         EntryPoint.NOTES_READ: (Scope.HOUSEHOLD_READ, RateBucket.HOUSE_READ),
         EntryPoint.NOTES_APPEND: (Scope.HOUSEHOLD_WRITE, RateBucket.HOUSEHOLD_WRITE),
+        EntryPoint.TODO_LIST: (Scope.HOUSEHOLD_READ, RateBucket.HOUSE_READ),
+        EntryPoint.TODO_ADD: (Scope.HOUSEHOLD_WRITE, RateBucket.HOUSEHOLD_WRITE),
+        EntryPoint.TODO_DONE: (Scope.HOUSEHOLD_WRITE, RateBucket.HOUSEHOLD_WRITE),
     }
     assert not {name for name, spec in specs.items() if spec.actuates}
 
@@ -142,6 +145,8 @@ AT_THE_DOOR: dict[str, tuple[Client, EntryPoint, ReasonCode | None]] = {
     "a node with both household scopes": (kitchen_node(), EntryPoint.NOTES_APPEND, None),
     "a read-only household key reads": (_READER, EntryPoint.NOTES_READ, None),
     "a read-only household key writes": (_READER, EntryPoint.NOTES_APPEND, _NO_SCOPE),
+    "a read-only household key reads a list": (_READER, EntryPoint.TODO_LIST, None),
+    "a read-only household key ticks an item": (_READER, EntryPoint.TODO_DONE, _NO_SCOPE),
     "a node at an operator tool": (kitchen_node(), EntryPoint.AUDIT_TAIL, _NO_SCOPE),
     "an operator reads": (operator_client(), EntryPoint.AUDIT_TAIL, None),
     "an operator acts": (operator_client(), EntryPoint.ACT, _NO_SCOPE),

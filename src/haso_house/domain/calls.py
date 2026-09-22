@@ -26,7 +26,7 @@ class Mount(StrEnum):
     VOICE = "voice"
     OPERATOR = "operator"
     HOUSEHOLD = "household"
-    """Calendar, notes and mail: served only when a household.yaml is configured."""
+    """Calendar, notes, mail and to-do lists: served only when a household.yaml is configured."""
 
 
 MOUNT_CLIENT_KINDS: Mapping[Mount, frozenset[ClientKind]] = MappingProxyType(
@@ -81,6 +81,9 @@ class EntryPoint(StrEnum):
     NOTES_SEARCH = "notes_search"
     NOTES_READ = "notes_read"
     NOTES_APPEND = "notes_append"
+    TODO_LIST = "todo_list"
+    TODO_ADD = "todo_add"
+    TODO_DONE = "todo_done"
     RESOURCE_CONTEXT = "resource_context"
     RESOURCE_OUTBOX = "resource_outbox"
 
@@ -111,6 +114,7 @@ _READ = (Mount.VOICE, Scope.HOUSE_READ, RateBucket.HOUSE_READ)
 _SELF = (Mount.VOICE, Scope.NODE_SELF, RateBucket.NODE_SELF)
 _OPERATOR = (Mount.OPERATOR, Scope.OPERATOR_READ, RateBucket.OPERATOR)
 _HOUSEHOLD = (Mount.HOUSEHOLD, Scope.HOUSEHOLD_READ, RateBucket.HOUSE_READ)
+_HOUSEHOLD_WRITE = (Mount.HOUSEHOLD, Scope.HOUSEHOLD_WRITE, RateBucket.HOUSEHOLD_WRITE)
 _E = EntryPoint
 
 _SPECS = (
@@ -133,9 +137,10 @@ _SPECS = (
     EntryPointSpec(_E.AGENDA, *_HOUSEHOLD),
     EntryPointSpec(_E.NOTES_SEARCH, *_HOUSEHOLD),
     EntryPointSpec(_E.NOTES_READ, *_HOUSEHOLD),
-    EntryPointSpec(
-        _E.NOTES_APPEND, Mount.HOUSEHOLD, Scope.HOUSEHOLD_WRITE, RateBucket.HOUSEHOLD_WRITE
-    ),
+    EntryPointSpec(_E.NOTES_APPEND, *_HOUSEHOLD_WRITE),
+    EntryPointSpec(_E.TODO_LIST, *_HOUSEHOLD),
+    EntryPointSpec(_E.TODO_ADD, *_HOUSEHOLD_WRITE),
+    EntryPointSpec(_E.TODO_DONE, *_HOUSEHOLD_WRITE),
     EntryPointSpec(_E.RESOURCE_CONTEXT, *_READ, kind=EntryKind.RESOURCE),
     EntryPointSpec(
         _E.RESOURCE_OUTBOX, *_SELF, harness_only=True, kind=EntryKind.RESOURCE, audited=False
@@ -201,7 +206,7 @@ class TaintCause(StrEnum):
     """The server delivered an announcement whose text it did not write itself."""
 
     HOUSEHOLD_READ = "household_read"
-    """The server answered a household read: calendar titles and notes are third-party text."""
+    """The server answered a household read: titles, notes and list items are third-party text."""
 
     FORGOTTEN_TAINT = "forgotten_taint"
     """A tainted session was evicted early, so this client's unknown sessions count as tainted."""

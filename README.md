@@ -19,6 +19,12 @@ back what that client's last action changed, within five minutes, as an ordinary
 no weather service and knows no location. What a provider sent is untrusted, so the `weather` tool answers
 typed fields only (a condition of a fixed vocabulary, numbers inside their ranges), never a provider's text.
 
+**Shopping and to-do lists** are Home Assistant's own to-do entities, and only the ones `household.yaml`
+names, each under the household's own word for it ("shopping"): `todo_list`, `todo_add` and `todo_done` on
+the household mount. A shared list is somebody else's text, so its items are served as untrusted data,
+reading them ends house control and list writing for that conversation, and the three services behind the
+tools stay outside the frozen table and the executor, on a narrow path of their own.
+
 **What it is not.** Not a voice assistant: it holds no language model and no audio. Not a replacement for
 Home Assistant's own users and permissions. Not a general Home Assistant API: a client can only reach the
 tools in `docs/CONTRACTS.md`, and the server can only emit a frozen table of nineteen (domain, service)
@@ -61,7 +67,7 @@ house, and by one manual run against a real Home Assistant. Not verified:
 - **Deployment.** `deploy/systemd/haso-mcp.service` and `deploy/addon/config.yaml` are checked as files and
   have never been installed. `supervisor` mode has never met a real Supervisor and has no container image:
   only the manifest ships.
-- **The household mount** (`/household/mcp`: calendar, notes, mail ingest). UNVERIFIED against a real CalDAV
+- **The household mount** (`/household/mcp`: calendar, notes, mail ingest, to-do lists). UNVERIFIED against a real CalDAV
   calendar and a real mailbox: `calendar.get_events` and IMAP are imitated in the tests. It is off unless
   `household_file` is set. Before enabling it on a real house, the server's Home Assistant token must
   belong to a dedicated NON-admin user (`standalone` mode); see `docs/RUNBOOK.md` section 6.
@@ -80,6 +86,12 @@ house, and by one manual run against a real Home Assistant. Not verified:
   answers above all: it was written from the documented service and parsed defensively (rows that cannot
   be read are dropped, an envelope that cannot be read answers "I can't look that up right now."), and has
   only met the in-memory house. `docs/RUNBOOK.md` section 10 says what to report if a forecast stays empty.
+- **The to-do tools** (`todo_list`, `todo_add`, `todo_done`). UNVERIFIED against a real Home Assistant:
+  `todo.get_items`, `todo.add_item` and `todo.update_item` are imitated by the in-memory house. Assumed of
+  `todo.get_items` with `return_response`: `{"response": {<entity id>: {"items": [{"summary", "uid",
+  "status"}]}}}`, that `status: [needs_action]` filters to open items, and that `todo.update_item` accepts a
+  uid as `item`. It is parsed defensively (a row that cannot be read is skipped, an envelope that cannot be
+  read answers "The house isn't answering right now."); `docs/RUNBOOK.md` section 11 says what to report.
 - **The `otlp` extra.** It is not installed where the tests run, so the one test of the exporter skips
   itself and exporting traces to a collector is untested; logs and `/metrics` need no extra.
 - **CI, Linux, other versions.** `.github/workflows/ci.yml` has not run yet. The five checks pass locally,

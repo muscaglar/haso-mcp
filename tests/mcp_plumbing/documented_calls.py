@@ -42,6 +42,9 @@ PARSERS: Mapping[EntryPoint, Parser] = {
     EntryPoint.NOTES_SEARCH: arguments.parse_notes_search,
     EntryPoint.NOTES_READ: arguments.parse_notes_read,
     EntryPoint.NOTES_APPEND: arguments.parse_notes_append,
+    EntryPoint.TODO_LIST: arguments.parse_todo_list,
+    EntryPoint.TODO_ADD: arguments.parse_todo_item,
+    EntryPoint.TODO_DONE: arguments.parse_todo_item,
 }
 
 _DIM_THE_KITCHEN: Arguments = {
@@ -100,6 +103,9 @@ DOCUMENTED: Mapping[EntryPoint, Arguments] = {
     EntryPoint.NOTES_SEARCH: {"query": "boiler service", "limit": 3},
     EntryPoint.NOTES_READ: {"note_id": "house/boiler.md"},
     EntryPoint.NOTES_APPEND: {"text": "buy oat milk"},
+    EntryPoint.TODO_LIST: {"list": "shopping"},
+    EntryPoint.TODO_ADD: {"item": "oat milk", "list": "shopping"},
+    EntryPoint.TODO_DONE: {"item": "oat milk", "list": "shopping"},
 }
 
 

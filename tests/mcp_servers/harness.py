@@ -65,6 +65,7 @@ from tests.mcp_servers.stubs import (
     StubNotes,
     StubOperator,
     StubReads,
+    StubTodo,
     StubWeather,
 )
 
@@ -123,6 +124,9 @@ VALID: Mapping[EntryPoint, dict[str, Any]] = {
     EntryPoint.NOTES_SEARCH: {"query": "boiler"},
     EntryPoint.NOTES_READ: {"note_id": "house/boiler.md"},
     EntryPoint.NOTES_APPEND: {"text": "buy oat milk"},
+    EntryPoint.TODO_LIST: {},
+    EntryPoint.TODO_ADD: {"item": "oat milk"},
+    EntryPoint.TODO_DONE: {"item": "oat milk", "list": "shopping"},
 }
 """One valid call of every tool of every mount."""
 
@@ -193,11 +197,12 @@ class Mounts:
         directory: ClientDirectory | None = None,
         calendar: bool = True,
         notes: bool = True,
+        todo: bool = True,
         routines: bool = True,
         weather: bool = True,
     ) -> None:
-        """`calendar` and `notes` say which sources household.yaml configures, `routines` whether
-        policy.yaml declares any routine at all, and `weather` whether it names a weather entity."""
+        """`calendar`, `notes` and `todo` say which sources household.yaml configures, `routines`
+        whether policy.yaml declares any routine, `weather` whether it names a weather entity."""
         self.clock = FakeClock()
         self.telemetry = RecordingTelemetry()
         self.guard = RecordingCallGuard()
@@ -233,6 +238,7 @@ class Mounts:
         household = HouseholdServices(
             agenda=StubAgenda(script) if calendar else None,
             notes=StubNotes(script) if notes else None,
+            todo=StubTodo(script) if todo else None,
             guard=guard,
             clients=self.directory,
         )

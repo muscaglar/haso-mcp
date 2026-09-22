@@ -183,7 +183,8 @@ class FakeHouse:
 
     `service_calls` lists every call it accepted, in order; `recorder` holds its history;
     `calendars` holds the events a test gave each calendar (the asked window is not applied);
-    `forecasts` the RAW rows a weather entity's provider sends, per kind of forecast.
+    `forecasts` the RAW rows a weather entity's provider sends, per kind of forecast;
+    `todo_lists` the RAW rows of each to-do list, completed ones included.
     """
 
     def __init__(self, clock: Clock) -> None:
@@ -198,6 +199,7 @@ class FakeHouse:
         self.service_calls: list[ServiceCall] = []
         self.calendars: dict[EntityId, list[CalendarEvent]] = {}
         self.forecasts: dict[EntityId, dict[ForecastKind, JsonValue]] = {}
+        self.todo_lists: dict[EntityId, list[dict[str, JsonValue]]] = {}
 
     def add_area(self, area: Area) -> None:
         """Add a room. Silent: furnish the house before anyone subscribes."""
@@ -294,6 +296,20 @@ class FakeHouse:
         if key in self._area_implicit and device_id is None:
             return Recognition(RecognitionSource.NONE)
         return self._sentences.get(key, Recognition(RecognitionSource.NONE))
+
+    def add_todo_item(self, entity_id: EntityId, summary: str) -> None:
+        """Append an open item under a uid of the house's own. `KeyError` for an unknown list."""
+        rows = self.todo_lists[entity_id]
+        rows.append({"summary": summary, "uid": f"item-{len(rows)}", "status": "needs_action"})
+
+    def complete_todo_item(self, entity_id: EntityId, item: str) -> None:
+        """Tick the item with this uid, else with this summary. `KeyError` when there is none."""
+        rows = self.todo_lists[entity_id]
+        by_uid = [row for row in rows if row.get("uid") == item]
+        found = by_uid or [row for row in rows if row.get("summary") == item]
+        if not found:
+            raise KeyError(item)
+        found[0]["status"] = "completed"
 
     def carry_out(self, call: ServiceCall) -> None:
         """Do what a service call says to every target that is alive, and remember the call.

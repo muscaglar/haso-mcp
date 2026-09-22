@@ -511,7 +511,7 @@ async def test_a_clients_file_that_cannot_be_loaded_is_one_line_and_exit_2(
     assert "Traceback" not in ended.err
 
 
-async def test_lint_reports_a_listed_calendar_the_house_does_not_have(
+async def test_lint_reports_a_listed_calendar_and_a_to_do_list_the_house_does_not_have(
     haso: CommandLine, tmp_path: Path
 ) -> None:
     household = tmp_path / "household.yaml"
@@ -519,16 +519,22 @@ async def test_lint_reports_a_listed_calendar_the_house_does_not_have(
         "calendar:\n  calendars:\n"
         "    - {domain: calendar, platform: caldav, unique_id: elm-family}\n"
         "    - {domain: calendar, platform: caldav, unique_id: moved-away}\n"
+        "todo:\n  lists:\n"
+        "    - {name: shop, entity: {domain: todo, platform: local_todo, unique_id: elm-shop}}\n"
+        "    - {name: jobs, entity: {domain: todo, platform: local_todo, unique_id: moved-away}}\n"
     )
     haso.house.add_entity(make_entity("calendar.family", platform="caldav", unique_id="elm-family"))
+    haso.house.add_entity(make_entity("todo.shopping", platform="local_todo", unique_id="elm-shop"))
 
     ended = await haso("lint", environ=haso.environ() | {"HASO_MCP_HOUSEHOLD_FILE": str(household)})
 
     errors, summary = _findings(ended.out)
     assert ended.code == cli.EXIT_FINDINGS
-    assert summary.startswith("1 problem found: 4 clients, 21 references checked, ")
+    assert summary.startswith("2 problems found: 4 clients, 23 references checked, ")
+    unresolved = "does not resolve to exactly one entity"
     assert errors == [
-        f"{household}: calendar calendar/caldav/moved-away does not resolve to exactly one entity"
+        f"{household}: calendar calendar/caldav/moved-away {unresolved}",
+        f"{household}: todo list jobs: todo/local_todo/moved-away {unresolved}",
     ]
 
 

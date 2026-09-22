@@ -13,11 +13,14 @@ from haso_house.domain import (
     EntryPoint,
     InvalidValueError,
     NotesSearchRequest,
+    TodoItemRequest,
 )
 from haso_mcp.arguments import (
     parse_notes_append,
     parse_notes_read,
     parse_notes_search,
+    parse_todo_item,
+    parse_todo_list,
 )
 from haso_mcp.schemas import TOOL_SCHEMAS
 from tests.mcp_plumbing.documented_calls import documented
@@ -44,3 +47,21 @@ def test_a_note_id_and_a_line_to_note_down_are_handed_on_exactly_as_written() ->
 def test_a_blank_line_is_not_something_to_note_down() -> None:
     with pytest.raises(InvalidValueError, match="must not be blank"):
         parse_notes_append({"text": "   "})
+
+
+def test_a_to_do_item_arrives_as_one_clean_line_and_no_list_means_the_default_list() -> None:
+    assert parse_todo_list({}) is None and parse_todo_list({"list": "Jobs"}) == "Jobs"
+    assert parse_todo_item(documented(EntryPoint.TODO_ADD)) == TodoItemRequest(
+        "oat milk", "shopping"
+    )
+    # What goes to Home Assistant is one printable line: no line break, no escape sequence.
+    dictated = parse_todo_item({"item": " Oat\tmilk\r\n\x1b[31m and \x00bread "})
+
+    assert dictated == TodoItemRequest("Oat milk [31m and bread", None)
+
+
+@pytest.mark.parametrize("item", ["   ", "\x00\x1b", "\n"])
+def test_an_item_of_which_nothing_printable_is_left_is_blank(item: str) -> None:
+    with pytest.raises(InvalidValueError, match="must not be blank") as refused:
+        parse_todo_item({"item": item})
+    assert refused.value.__context__ is None

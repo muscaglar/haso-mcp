@@ -527,7 +527,7 @@ or a coding assistant that looks after the house does not need it.
 
 ### 3.3 Mount `/household/mcp` — scopes `household:read`, `household:write`
 
-Calendar and notes for a voice client's language model. Served ONLY when `household_file` is set, and
+Calendar, notes and to-do lists for a voice client's language model. Served ONLY when `household_file` is set, and
 then only the tools whose source household.yaml configures (section 12). A THIRD separate server object
 with its own tool registry: it takes `voice` keys (an operator key is answered 403); a voice
 key without the household scopes sees an empty tool list and gets the same JSON-RPC "Unknown tool" as on
@@ -535,15 +535,16 @@ the other mounts, which is also what `act` gets here and `agenda` gets on `/voic
 turn claims of section 2.
 
 **Everything this mount returns is untrusted, on every read.** `detail` always carries `"untrusted": true`:
-calendar titles, notes and stored mail are text a third party may have written, WHOEVER wrote the note and
-WHENEVER. There is no trusted namespace. Nothing of it is ever put into `say`.
+calendar titles, notes, stored mail and the items of a shared list are text a third party may have
+written, WHOEVER wrote it and WHENEVER. There is no trusted namespace. Nothing of it is ever put into `say`.
 
-**A read ends house control for the session.** Every `agenda`, `notes_search` and `notes_read` answered
+**A read ends house control for the session.** Every `agenda`, `notes_search`, `notes_read` and `todo_list` answered
 `ok` marks the caller's session tainted in the SERVER's mirror (cause `household_read`), whatever the
 client claims afterwards, so a following `act`, `run_routine`, `undo` or wake-word-less `handle_utterance` of that
 session is `refused / tainted_session`. Taint is marked when a note is READ, not when it was written: mail
-stored yesterday taints the fresh session that reads it today. `notes_append` is refused with
-`tainted_session` once the session is tainted (a turn without a usable claim counts as tainted).
+stored yesterday taints the fresh session that reads it today. The three writes (`notes_append`,
+`todo_add`, `todo_done`) are refused with `tainted_session` once the session is tainted (a turn without a
+usable claim counts as tainted): a poisoned note or item cannot have itself copied, or an item ticked.
 
 | Tool | Scope, bucket | Input | `detail` |
 |---|---|---|---|
@@ -551,12 +552,31 @@ stored yesterday taints the fresh session that reads it today. `notes_append` is
 | `notes_search` | `household:read`, `read_per_minute` | `{"query": 1..80 characters, "limit"?: 1..5 (5)}`. A case-insensitive SUBSTRING, never a pattern | `{"untrusted": true, "notes": [{"note_id", "title", "source"}]}`; nothing found is `miss / no_match`. Scans at most 2,000 files and 20 MB: the folder's own notes in name order, then `mail/` newest first; `"truncated": true` in `detail` when a cap cut the scan, on a miss too (the key is absent otherwise) |
 | `notes_read` | `household:read`, `read_per_minute` | `{"note_id": 1..200 characters}`, an opaque id a search answered | `{"untrusted": true, "note_id", "source": "voice" \| "email" \| "file", "body", "truncated"}`; the body is cut to 2,000 characters. ANY id that does not resolve to a regular `.md` file inside the notes directory (`..`, an absolute path, a symlink out, a hidden file, another suffix) is `miss / no_match`, exactly like a note that does not exist. The file is then opened from the directory down with no symlink followed at any step, so a file or folder swapped for a symlink AFTER that check is `unavailable / history_unavailable`, never another file's text |
 | `notes_append` | `household:write`, the `household_write_per_minute` bucket | `{"text": 1..500 characters, not blank}` | none; `say` is "Noted.". Appends `- <date> <time> <text>` to the ONE file `voice-inbox.md`; control characters and line breaks are removed; the client never names a file |
+| `todo_list` | `household:read`, `read_per_minute` | `{"list"?: 1..32 characters}`: the OWNER's name for one of the lists household.yaml names (section 12), ignoring case and outer spaces; absent means `todo.default`. Never an entity id: there is no field for one | `{"untrusted": true, "list": name, "items": [summary]}`: the OPEN items in the list's own order, summaries only (description, due date and uid are dropped where the reply is decoded), each one printable line cut to 200 characters, at most 50; `"truncated": true` when the list holds more (the key is absent otherwise). An empty list is `ok` with `items: []` |
+| `todo_add` | `household:write`, `household_write_per_minute` | `{"item": 1..200 characters, "list"?}`. `item` is reduced to ONE printable line (white space runs become a space, control and invisible characters go); nothing left is `invalid_arguments` | none; `say` is "Added.". ONE item per call. An add that timed out may still land |
+| `todo_done` | `household:write`, `household_write_per_minute` | as `todo_add` | none; `say` is "Ticked off.". Marks completed the ONE open item whose summary equals `item`, ignoring case and white space at either end. No such item is `miss / no_match`, "I can't find that on the list.", `{"matches": 0}`; several are `miss / no_match`, "More than one item matches that, so I've left them.", `{"matches": n}`; both change nothing. Nothing that was read is answered, so it does not taint. No delete, no rename, no due dates |
+
+A `list` that is not one of the configured names is `miss / no_match`, "I don't know a list called that.",
+with `detail: {"lists": [the configured names]}` (the owner's words, not third-party text) and nothing is
+asked of Home Assistant. The to-do tools reach Home Assistant through a facade of their own (`TodoHa`) that
+takes WHICH configured list, the item text and, to complete, an item it read itself: `todo.get_items` (with
+`return_response`, open items only), `todo.add_item` and `todo.update_item` with the one status `completed`.
+These three are NOT among the nineteen pairs of the frozen service table and never pass the executor, the
+policy engine or a confirmation: what they can touch is a list the owner named, and nothing else. A client
+should treat `todo_list` as a read of untrusted content and refuse `todo_add` and `todo_done` itself in a
+conversation that has read any; the server makes both checks again, on its own mirror, whatever a client does.
+UNVERIFIED against a real Home Assistant, the shape of the `todo.get_items` response above all (assumed:
+`{"response": {<entity id>: {"items": [{"summary", "uid", "status"}]}}}`; an envelope of another shape is
+`unavailable / house_unavailable`, a row of another shape is skipped).
 
 Reasons: `scope_missing`, `client_suspended`, `rate_limited`, `invalid_arguments`, `tainted_session`
-(`notes_append`), `no_match`, `house_unavailable` and `house_not_synced` (`agenda`: Home Assistant is down, or NOT ONE listed calendar resolves
-any more, which is never answered as an empty day; the notes tools keep working meanwhile), `history_unavailable` (the notes directory cannot be read or
-written). Every call is audited as a TOOL_CALL record; the query, the note id and the appended words are
-its `text` and never reach a log line.
+(the three writes), `no_match`, `house_unavailable` and `house_not_synced` (`agenda`: Home Assistant is down, or NOT ONE listed calendar resolves
+any more, which is never answered as an empty day; the to-do tools: Home Assistant is down, late or refuses,
+or the asked list's reference resolves to no one `todo` entity, which is never answered as an empty list;
+the notes tools keep working meanwhile), `history_unavailable` (the notes directory cannot be read or
+written). Every call is audited as a TOOL_CALL record; the query, the note id, the appended words and, for
+the to-do tools, `<list name>: <item>` (`todo_list`: the list's name) are its `text` and never reach a log
+line.
 
 ## 4. Resources (`domain/outbox.py`)
 
@@ -1017,7 +1037,7 @@ keys it does not know.
 | `item_id` | string | `announcement` |
 | `priority` | `normal` \| `high` | `announcement / queued`: as clients.yaml rates the helper |
 | `tainted`, `wake_word` | boolean | the SERVER's view of the session (what its taint ledger answered), or on `announcement / queued` whether the item is tainted; the client's wake-word claim |
-| `text`, `text_digest` | string | what a person said (an utterance, the words of a `notes_append`, the query of a `notes_search`, the id of a `notes_read`) or, for `weather`, the `when` that was asked for, and its SHA-256, on the `tool_call` record |
+| `text`, `text_digest` | string | what a person said (an utterance, the words of a `notes_append`, the query of a `notes_search`, the id of a `notes_read`, `<list name>: <item>` of a `todo_add` or `todo_done`, the list's name of a `todo_list`) or, for `weather`, the `when` that was asked for, and its SHA-256, on the `tool_call` record |
 
 | `kind` | `event` | Written by |
 |---|---|---|
@@ -1124,12 +1144,13 @@ two cases are answered 401, so a client should treat 401 and 403 alike.
 
 ## 12. `household.yaml` (`haso_house/household/config.py`)
 
-Named by the `household_file` setting and read once, at start-up. Each of the three sections is optional and
+Named by the `household_file` setting and read once, at start-up. Each of the four sections is optional and
 switches its source on; `mail` needs `notes`. An unknown key is an error, a mapping key written twice is
 an error, `mail.rejected_folder` and the mailbox log-in must be ASCII, and so is a notes directory that does
 not exist or that the server's user cannot write, or a credentials file that is readable by group or
 others: the server does not start. A calendar reference that does not resolve to exactly one `calendar`
-entity is NOT served and is an error of `haso-mcp lint`.
+entity, or a to-do reference that does not resolve to exactly one `todo` entity, is NOT served and is an
+error of `haso-mcp lint`.
 
 **Before enabling this mount on a real house:** in `standalone` mode the server's Home Assistant token must
 belong to a dedicated NON-admin user. This mount hands third-party text to a language model; the token
@@ -1146,6 +1167,8 @@ behind it should not be able to administer the house.
 | `mail.allowed_senders` | required, 1..32 | the household's own addresses |
 | `mail.rejected_folder` | `Rejected` | where rejected mail is moved; it must exist |
 | `mail.poll_s` | `300` | 30..86400; a failed poll is retried with a doubling delay, one hour at most |
+| `todo.lists` | required, 1..8 | the ONLY to-do lists the to-do tools reach: `{entity: {domain: todo, platform, unique_id}, name}`. `entity` is a rename-proof reference whose domain must be `todo`. `name` is the owner's short word for the list, the only thing a caller picks a list by: 1..32 characters of `a-z`, `0-9`, space, `_` and `-`, starting with a letter or digit, and no two lists share one. Without the `todo` key the three tools are NOT LISTED and answer as any unknown tool |
+| `todo.default` | the first list | the `name` a call that gives no `list` is about; it must be one of the listed names |
 
 **Mail ingest** is a background service, not a tool: it never sends mail, never follows a link and never
 acts on what a message says. A message is ACCEPTED only when it is at most 256 KB (a message whose size the mailbox does not state
@@ -1189,4 +1212,9 @@ mail:
   credentials_file: /etc/haso-mcp/mailbox-login
   authserv_id: mx.mailhost.example
   allowed_senders: [alice@elm-cottage.example, ben@elm-cottage.example]
+todo:
+  default: shopping
+  lists:
+    - {name: shopping, entity: {domain: todo, platform: shopping_list, unique_id: elm-shopping}}
+    - {name: jobs, entity: {domain: todo, platform: local_todo, unique_id: elm-jobs}}
 ```
