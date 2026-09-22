@@ -162,7 +162,9 @@ def refuse_public_listener(host: str) -> None:
     except ValueError:  # a name, `localhost` included: what it resolves to is not ours to say
         loopback = False
     if not loopback:
-        raise NonLoopbackBindError("v0.1 binds to a literal loopback address only")
+        raise NonLoopbackBindError(
+            "by design, this server binds to a literal loopback address only"
+        )
 
 
 def uvicorn_config(app: ASGIApp, *, host: str, port: int) -> uvicorn.Config:

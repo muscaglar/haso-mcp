@@ -439,7 +439,7 @@ uvicorn worker: challenges, taint and rate limits are in-process state.
 | Chosen by | `mode: standalone` | `mode: supervisor` |
 
 Only `haso_house.ha.link` and `haso_mcp.config` know the difference. The server runs on Linux and macOS
-(the audit log takes a `flock`). In both modes v0.1 binds to localhost
+(the audit log takes a `flock`). In both modes the server binds to the loopback address
 only. When the server and a voice node share one machine they run as separate Unix users, and the node
 authenticates with its own scoped key exactly as a remote client would. No Home Assistant credential ever
 reaches a client. Once per process the link says how privileged its credential is: in `standalone`
@@ -457,7 +457,14 @@ revocation within seconds (a changed clients.yaml is picked up by a poll and on 
 logging, tracing and metrics, `keygen`, `policy-explain`, `reach`, `lint` and `insights` commands, both
 deployment modes.
 
-Deferred, in rough order: TLS with a private CA and a LAN listener (v0.1 binds localhost); signed policy
+NOT planned, because being local and in person is the security posture of this project and not a stage:
+a LAN or internet listener, TLS termination, remote access, a cloud relay, a companion app. A request is
+made by a person in the room, to a node on the same machine as this server. What follows from that and is
+still open: `/hooks/announce` can only be reached from the same machine, so a Home Assistant on ANOTHER
+machine cannot hand over an announcement yet; the way to close that without listening on the network is
+to have this server fetch announcements over the connection it already makes to Home Assistant.
+
+Deferred, in rough order: signed policy
 documents and a label lock file; hot reload of policy.yaml; lists, notify and calendar writes on the household mount; a per-person hint from the node (speaker identity) for household reads, which may only choose among the calendars household.yaml already lists, never widens what a key can read, and is parsed into its own type: never a field of `TurnClaims` or of any other input of the policy engine (section 12); phone-approval and Zigbee-remote witnesses (new `WitnessSource`s); speech
 relay routes; the fleet arbiter for multi-room wake; MQTT anchor-device discovery; per-entity cooldowns
 and daily actuation budgets; routine audit and trigger-reach lint; registry writes for operators; the

@@ -132,7 +132,7 @@ EVERY_INTERFACE = "0.0.0.0"  # noqa: S104  # a bind the settings must REFUSE
     [EVERY_INTERFACE, "::", "203.0.113.5", "2001:db8::1", "localhost", "elm-cottage.example", ""],
 )
 def test_any_bind_that_is_not_a_literal_loopback_address_is_refused(host: str) -> None:
-    assert "bind_host: Value error, v0.1 binds to a literal loopback address only" in _refusal(
+    assert "bind_host: Value error, by design, only a literal loopback address" in _refusal(
         bind_host=host
     )
 

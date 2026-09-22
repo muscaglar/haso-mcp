@@ -108,7 +108,7 @@ class Settings(BaseSettings):
     @classmethod
     def _loopback_only(cls, value: str) -> str:
         if not _is_loopback_literal(value):
-            raise ValueError("v0.1 binds to a literal loopback address only (127.0.0.1 or ::1)")
+            raise ValueError("by design, only a literal loopback address: 127.0.0.1 or ::1")
         return value
 
     @field_validator("ha_url")

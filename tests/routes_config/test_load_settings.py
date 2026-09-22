@@ -183,9 +183,9 @@ def test_a_bind_that_is_not_loopback_is_refused_whichever_source_asks(tmp_path: 
     from_environment = _refused(_settings_file(tmp_path), {"HASO_MCP_BIND_HOST": "203.0.113.5"})
 
     assert from_file.source is ConfigSource.SETTINGS_FILE
-    assert "bind_host: v0.1 binds to a literal loopback address only" in str(from_file)
+    assert "bind_host: by design, only a literal loopback address" in str(from_file)
     assert from_environment.source is ConfigSource.ENVIRONMENT
-    assert str(from_environment).startswith("environment HASO_MCP_BIND_HOST: v0.1 binds to")
+    assert str(from_environment).startswith("environment HASO_MCP_BIND_HOST: by design, only")
 
 
 def test_every_problem_is_listed_and_the_first_one_names_the_source(tmp_path: Path) -> None:

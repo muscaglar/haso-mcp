@@ -18,8 +18,14 @@ back what that client's last action changed, within five minutes, as an ordinary
 **What it is not.** Not a voice assistant: it holds no language model and no audio. Not a replacement for
 Home Assistant's own users and permissions. Not a general Home Assistant API: a client can only reach the
 tools in `docs/CONTRACTS.md`, and the server can only emit a frozen table of nineteen (domain, service)
-pairs. And not yet a network service: **v0.1 binds to localhost only**, has no TLS, and refuses requests
-that arrived through a proxy. Clients run on the same machine, as separate Unix users.
+pairs. And never a network service: see the next paragraph.
+
+**Local and in person, by design.** The server listens on the loopback address only, refuses any other
+bind address and any request that arrived through a proxy, and its clients run on the same machine as
+separate Unix users. There is no remote access, no cloud relay, no companion app and no LAN listener, and
+none is planned: the way to control a house through this server is to be in the room, speaking to a node
+that stands there. Being local is the security posture of this project, not a stage on the way to
+something else. The one thing that reaches out is the server's own connection to Home Assistant.
 
 ## Status: alpha, and what is not verified yet
 

@@ -7,6 +7,10 @@ a metric name) is marked **contract**.
 
 The first version, so everything is new and nothing is marked.
 
+- Local and in person is the project's security posture, not a limit of this version: the server binds to
+  the loopback address only and refuses any other, and README and `docs/ARCHITECTURE.md` section 11 list a
+  LAN listener, TLS termination, remote access, a cloud relay and a companion app as NOT planned. Still open,
+  and said so: a Home Assistant on another machine cannot reach `/hooks/announce`.
 - Contract version 1, fixed in `docs/CONTRACTS.md`: the `ToolEnvelope`, the turn claims in request `_meta`,
   the tools and resources of `/voice/mcp` and `/operator/mcp`, the confirmation rounds,
   `POST /hooks/announce`, the schemas of `clients.yaml` and `policy.yaml`, the audit record and the settings.
