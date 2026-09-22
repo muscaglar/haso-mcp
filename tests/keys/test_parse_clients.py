@@ -61,6 +61,16 @@ def test_a_minimal_entry_gets_the_safe_defaults_of_the_domain() -> None:
     assert document.entries[0].keys == ()
 
 
+def test_an_operator_may_be_given_what_people_said_on_top_of_operator_read() -> None:
+    scopes = ["operator:read", "operator:transcripts"]
+
+    (entry,) = parse_clients(
+        clients({"id": "laptop", "kind": "operator", "scopes": scopes})
+    ).entries
+
+    assert entry.client == operator_client("laptop", transcripts=True)
+
+
 def test_absent_scopes_mean_no_scopes_at_all() -> None:
     document = parse_clients(clients({"id": "kitchen-node", "kind": "voice"}))
 
@@ -286,6 +296,18 @@ REFUSED: dict[str, tuple[dict[str, Any], tuple[str, ...]]] = {
     "an operator with a voice scope": (
         clients({"id": "laptop", "kind": "operator", "scopes": ["house:act"]}),
         ("clients[0] (client 'laptop')", "house:act"),
+    ),
+    "a voice node that would read what people said": (
+        clients(voice("kitchen-node", FIRST_HASH, scopes=["house:act", "operator:transcripts"])),
+        ("clients[0] (client 'kitchen-node')", "of kind voice cannot hold", "operator:transcripts"),
+    ),
+    "an automation that would read what people said": (
+        clients({"id": "hooks", "kind": "automation", "scopes": ["operator:transcripts"]}),
+        ("clients[0] (client 'hooks')", "of kind automation cannot hold"),
+    ),
+    "the transcripts scope without operator:read": (
+        clients({"id": "laptop", "kind": "operator", "scopes": ["operator:transcripts"]}),
+        ("clients[0] (client 'laptop')", "adds to operator:read", "list both"),
     ),
     "a hash in upper case": (
         clients(voice("kitchen-node", FIRST_HASH.upper())),

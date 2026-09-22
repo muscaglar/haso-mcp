@@ -38,6 +38,7 @@ from haso_house.testing import (
     elm_policy,
     kitchen_node,
     make_entity,
+    operator_client,
     voice_client,
 )
 
@@ -138,11 +139,26 @@ def test_a_client_carries_no_key_material() -> None:
 
 
 def test_a_client_holds_only_the_scopes_of_its_kind() -> None:
-    assert KIND_SCOPES[ClientKind.OPERATOR] == {Scope.OPERATOR_READ}
+    assert KIND_SCOPES[ClientKind.OPERATOR] == {Scope.OPERATOR_READ, Scope.OPERATOR_TRANSCRIPTS}
     with pytest.raises(InvalidValueError):
         Client(ClientId("laptop"), ClientKind.OPERATOR, frozenset({Scope.HOUSE_ACT}))
     with pytest.raises(InvalidValueError):
         Client(ClientId("hooks"), ClientKind.AUTOMATION, frozenset({Scope.OPERATOR_READ}))
+
+
+@pytest.mark.parametrize("kind", [ClientKind.VOICE, ClientKind.AUTOMATION])
+def test_what_people_said_is_for_an_operator_key_and_no_other_kind(kind: ClientKind) -> None:
+    assert Scope.OPERATOR_TRANSCRIPTS not in KIND_SCOPES[kind]
+    with pytest.raises(InvalidValueError, match=r"cannot hold .*operator:transcripts"):
+        Client(ClientId("kitchen-node"), kind, frozenset({Scope.OPERATOR_TRANSCRIPTS}))
+
+
+def test_the_transcripts_scope_only_adds_to_operator_read() -> None:
+    both = frozenset({Scope.OPERATOR_READ, Scope.OPERATOR_TRANSCRIPTS})
+
+    assert operator_client(transcripts=True).scopes == both
+    with pytest.raises(InvalidValueError, match=r"adds to operator:read .* list both"):
+        Client(ClientId("laptop"), ClientKind.OPERATOR, frozenset({Scope.OPERATOR_TRANSCRIPTS}))
 
 
 def test_a_witness_pin_is_a_binary_sensor_a_person_must_touch() -> None:

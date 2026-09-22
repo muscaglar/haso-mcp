@@ -324,7 +324,7 @@ async def test_the_decision_id_is_bound_around_everything_an_explanation_causes(
     (span,) = rig.telemetry.spans_named(SpanName.POLICY_EVALUATE)
     (logged,) = rig.telemetry.events_named(LogEvent.OPERATOR_READ)
     assert span.context == logged.context == {"decision_id": asked_of(rig).decision_id}
-    assert logged.fields == {"rows": 1, "redacted": 0}
+    assert logged.fields == {"rows": 1, "redacted": 0, "transcripts": False}
 
 
 class RecognisingPlanner:

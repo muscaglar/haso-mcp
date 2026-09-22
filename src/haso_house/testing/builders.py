@@ -115,9 +115,12 @@ def voice_client(
     )
 
 
-def operator_client(client_id: str = "laptop") -> Client:
-    """Build a read-only operator."""
-    return Client(ClientId(client_id), ClientKind.OPERATOR, frozenset({Scope.OPERATOR_READ}))
+def operator_client(client_id: str = "laptop", *, transcripts: bool = False) -> Client:
+    """Build a read-only operator; `transcripts` lets it read what people said as well."""
+    extra = {Scope.OPERATOR_TRANSCRIPTS} if transcripts else set[Scope]()
+    return Client(
+        ClientId(client_id), ClientKind.OPERATOR, frozenset({Scope.OPERATOR_READ} | extra)
+    )
 
 
 def automation_client(client_id: str = "house-automations") -> Client:

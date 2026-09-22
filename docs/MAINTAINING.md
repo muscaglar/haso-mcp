@@ -170,7 +170,7 @@ Read-only by construction: the operator mount has no executor in its object grap
 2. The use case in `src/haso_house/usecases/operator.py`. EVERY value leaves through
    `src/haso_house/usecases/redaction.py`: an attribute ALLOW-list, token-bearing fields masked, third-party text
    marked `untrusted`. Occupancy (`OCCUPANCY_DOMAINS` and `OCCUPANCY_PLATFORMS` in `src/haso_house/domain/queries.py`)
-   is not served.
+   is not served, and what people SAID (an audit record's `text`) only to a key with `operator:transcripts`.
 3. Then the steps of "A tool", with `src/haso_mcp/operator_server.py` in place of the voice server.
 
 ### A household source
@@ -234,7 +234,7 @@ sudo jq -c 'select(.request_id == "r-41")' /var/lib/haso-mcp/audit.jsonl   # the
 | `ha.voice.blocked` or `executor.forged_approval` | these should be impossible: the engine and the lowest layer disagree | treat as a security bug; do not "fix" it by relaxing the facade |
 | Mail does not become notes | `household.mail.rejected` (`reason`), `household.mail.poll_failed` (`error_type` is the cause); `haso_household_mail_total` | `docs/RUNBOOK.md` section 6; the rules are `judge` in `src/haso_house/household/mail.py` |
 | `agenda` answers `unavailable` while the house is up, or misses a calendar | `household.agenda.read` (`unresolved`); `tool.call.finished` with `house_unavailable` | a listed calendar names no entity any more (an integration set up again gets new unique ids): `haso-mcp lint`, then fix `calendar.calendars` |
-| `notes_search`, `notes_read` or `notes_append` answers `unavailable` while the house is up | `tool.call.finished` with `tool` `notes_*` and `reason` `history_unavailable`; with mail on, `household.mail.poll_failed` with `error_type` `NotesError` as well | On these tools `history_unavailable` means the notes directory, not the recorder (`docs/CONTRACTS.md` section 3.3): `notes.directory` of household.yaml must exist, belong to the service's user and be writable, on a disk that is not full and answers within 5 s. The store is `src/haso_house/household/notes.py`; the tools log no cause of their own, and `insights` shows these calls only as the remainder of calls minus ok, refused and miss. |
+| `notes_search`, `notes_read` or `notes_append` answers `unavailable` while the house is up | `tool.call.finished` with `tool` `notes_*` and `reason` `history_unavailable`; with mail on, `household.mail.poll_failed` with `error_type` `NotesError` as well | On these tools `history_unavailable` means the notes directory, not the recorder (`docs/CONTRACTS.md` section 3.3): `notes.directory` of household.yaml must exist, belong to the service's user and be writable, on a disk that is not full and answers within 5 s. The store is `src/haso_house/household/notes.py`; the tools log no cause of their own, and `insights` shows these calls only as the remainder of calls minus ok, refused and miss. A directory its group or others can WRITE is served, with the start-up warning `household.notes.shared_directory` (the mode is read in `src/haso_mcp/app/household.py`; `lint` says it too): `chmod go-w` it unless the share is meant. |
 | House control refused after a calendar or notes question | `taint.raised` with cause `household_read` | by design: a household read ends actuation for that session (`docs/CONTRACTS.md` section 3.3) |
 | Traces or metrics stop | `telemetry.export.failed` | telemetry fails open: the work itself is unaffected |
 

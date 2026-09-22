@@ -6,7 +6,8 @@ can change nothing. It has no tool that acts, and no executor behind it (`docs/A
 
 1. Give the client its OWN key: `haso-mcp keygen`, then an entry of `kind: operator` with
    `scopes: [operator:read]` in clients.yaml (`laptop` in `examples/clients.yaml`). A voice key is answered
-   403 here, and an operator key is answered 403 on `/voice/mcp`.
+   403 here, and an operator key is answered 403 on `/voice/mcp`. Leave `operator:transcripts` out: it
+   adds what people SAID to `audit_tail`, which diagnostics do not need (see the last paragraph).
 2. Add the server to the client's MCP configuration. Most clients read a JSON file of this shape; the
    transport is streamable HTTP, and the key travels in the `Authorization` header:
 
@@ -40,6 +41,15 @@ can change nothing. It has no tool that acts, and no executor behind it (`docs/A
 
 What comes back passes an attribute allow-list and is redacted. Text a third party wrote (logbook and
 system-log messages, media titles) arrives marked `"untrusted": true`, which tells the client's model to
-read it as data; `audit_tail` masks what a person said. The history of people, device trackers, zones,
-alarm panels and phone-app sensors is not served. To take the access away again, delete the client's
-entry from clients.yaml: it stops working within seconds.
+read it as data. The history of people, device trackers, zones, alarm panels and phone-app sensors is not
+served. To take the access away again, delete the client's entry from clients.yaml: it stops working
+within seconds.
+
+What people said to the house, dictated into a note or searched for is personal, and a key with
+`operator:read` alone is not handed the words: `audit_tail` serves those records with
+`"text_withheld": true` and the `text_digest`, which still tells equal sentences apart from different ones.
+Know the limit before you hand the key to a tool you do not fully trust: the digest is an unsalted SHA-256,
+so a short or guessable sentence, such as a one-word notes search, can be confirmed by guessing
+(`docs/CONTRACTS.md` section 9). When an investigation needs the words, add `operator:transcripts` beside
+`operator:read` on the entry (the text then arrives masked for token-shaped content, and untrusted), and
+delete it again afterwards (`docs/CONTRACTS.md` section 3.2, `docs/RUNBOOK.md` section 2).

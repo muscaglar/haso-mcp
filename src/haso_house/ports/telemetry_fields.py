@@ -331,7 +331,7 @@ _NUMBER_FIELDS = (
 )  # fmt: skip
 _FLAG_FIELDS = (
     "compatible", "confirmed", "dry_run", "is_admin", "is_owner", "replayed", "tainted", "tidied",
-    "truncated",
+    "transcripts", "truncated",
 )  # fmt: skip
 _TOKEN_FIELDS = (
     "clamp_id", "error_code", "error_type", "ha_version", "intent", "key_owner", "mode",

@@ -83,6 +83,13 @@ SYNC_LIMIT_S = 30.0
 
 _SYNC_POLL_S = 0.1
 
+_SHARED_NOTES = (
+    "warning: notes.directory of household.yaml can be written by its group or by others, and "
+    "whoever writes there puts text in front of the language model: `chmod go-w` it unless "
+    "that is meant"
+)
+"""What `lint` says where the server logs `household.notes.shared_directory`."""
+
 _CLI_OPERATOR = Client(
     ClientId("haso-mcp-cli"), ClientKind.OPERATOR, frozenset({Scope.OPERATOR_READ})
 )
@@ -282,12 +289,14 @@ async def _lint(call: _Call) -> int:
             for client in clients
             if client.key_alone.all_areas and client.key_alone.domains is None
         )
+        household = container.household
+        notes = [_SHARED_NOTES] if household is not None and household.notes_shared else []
         summary = (
             f"{_counted(len(errors), 'problem') if errors else 'no problems'} found: "
             f"{_counted(len(clients), 'client')}, {_counted(len(checks), 'reference')} checked, "
             f"{_counted(len(covers), 'cover')} without a device class"
         )
-        call.out.writelines(f"{line}\n" for line in [*errors, *covers, *wide, summary])
+        call.out.writelines(f"{line}\n" for line in [*errors, *covers, *wide, *notes, summary])
         return EXIT_FINDINGS if errors else EXIT_OK
 
 

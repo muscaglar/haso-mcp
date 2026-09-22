@@ -371,3 +371,23 @@ async def test_lint_reports_a_listed_calendar_the_house_does_not_have(
     assert errors == [
         f"{household}: calendar calendar/caldav/moved-away does not resolve to exactly one entity"
     ]
+
+
+@pytest.mark.parametrize(("mode", "warned"), [(0o700, False), (0o770, True)])
+async def test_lint_warns_of_a_notes_directory_that_others_can_write_and_never_fails(
+    haso: CommandLine, tmp_path: Path, mode: int, warned: bool
+) -> None:
+    notes = tmp_path / "notes"
+    notes.mkdir()
+    notes.chmod(mode)
+    household = tmp_path / "household.yaml"
+    household.write_text(f"notes: {{directory: {notes}}}")
+
+    ended = await haso("lint", environ=haso.environ() | {"HASO_MCP_HOUSEHOLD_FILE": str(household)})
+
+    said = [line for line in ended.out.splitlines() if "notes.directory" in line]
+    assert ended.code == cli.EXIT_OK
+    assert [line.startswith("warning: ") and "chmod go-w" in line for line in said] == (
+        [True] if warned else []
+    )
+    assert str(notes) not in ended.out

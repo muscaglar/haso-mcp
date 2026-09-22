@@ -125,11 +125,12 @@ event has exactly one level; if two are needed, there are two events. "Emitted b
 | `keys.expiring` | warning | `days_left`, `key_owner` | `keys/registry.py` | A client's longest-lived key expires within 14 days, or already has. After every load, and at most once a day between loads. |
 | `node.hello` | info | `compatible`, `contract_max`, `contract_min`, `node_name`, `node_version` | `usecases/announcements.py` | A node said hello (also its 30 s heartbeat). |
 | `reads.answered` | debug | `entities`, `kind`, `source` | `usecases/reads.py` | A voice read was answered. |
-| `operator.read` | info | `redacted`, `rows` | `usecases/operator.py` | An operator read was SERVED (status `ok`, `policy_explain` included). `rows` is the number of rows sent; `redacted` the number of values dropped, masked or cut, never the values. |
+| `operator.read` | info | `redacted`, `rows`, `transcripts` | `usecases/operator.py` | An operator read was SERVED (status `ok`, `policy_explain` included). `rows` is the number of rows sent; `redacted` the number of values dropped, masked, cut or withheld, never the values. `transcripts` true: what somebody SAID (the `text` of an audit record) left the server in this result, which only `audit_tail` for a key with the scope `operator:transcripts` can do; the bound `client_id` says whose key. |
 | `household.agenda.read` | info | `items`, `unresolved` | `household/service.py` | `agenda` was served; `items` is the number of events, never a title. `unresolved` above 0: that many listed calendars name no entity any more (run `haso-mcp lint`); when NONE resolves the call is `unavailable / house_unavailable` instead. |
 | `household.notes.searched` | info | `items`, `truncated` | `household/service.py` | `notes_search` ran; `items` is the number of hits, never the query. `truncated` true: a scan cap (2,000 files, 20 MB) cut the search short, so the oldest stored mail was not looked at and a miss may be no miss. |
 | `household.notes.read` | info | `source` | `household/service.py` | One note was served; `source` is its provenance (`voice`, `email`, `file`), never its id or body. |
 | `household.notes.appended` | info | - | `household/service.py` | One line was added to the voice inbox. The words are in the audit trail only. |
+| `household.notes.shared_directory` | warning | - | `app/container.py` | Once at start-up of `serve`: the mode of `notes.directory` lets its group or others write. Whoever can write there can put text in front of the language model and change what was dictated. Never a reason to refuse the start (a shared folder may be meant), and never the path; `haso-mcp lint` says the same to a person. `chmod go-w` the directory unless it is meant. |
 | `household.mail.ingested` | info | - | `household/mail.py` | One message passed every acceptance rule and was stored as an untrusted note. |
 | `household.mail.rejected` | warning | `reason` | `household/mail.py` | One message was moved to the rejected folder; `reason` is a `MailVerdict`. Nothing of it is stored or logged. |
 | `household.mail.poll_failed` | warning | `error_type`, `retry_in_s` | `household/mail.py` | A poll failed. `error_type` is the cause and never the server's words: the library error's class (`error`: the log-in was refused; `gaierror`, `TimeoutError`: the network; `SSLCertVerificationError`: TLS; `UnicodeEncodeError`: a folder name, a log-in or a host that is not ASCII), `refused_<COMMAND>` for a command the mailbox refused (`refused_COPY`: the rejected folder is missing), or `NotesError` for the notes folder. Retried with a doubling delay, one hour at most. |
@@ -220,6 +221,7 @@ too strict for a sentence. `None` is always allowed.
 | `tidied` | boolean |
 | `tier` | `Tier` |
 | `timeout_s` | number |
+| `transcripts` | boolean |
 | `truncated` | boolean |
 | `ttl_s` | number |
 | `unresolved` | integer |

@@ -400,7 +400,7 @@ acknowledged, expired, or not this node's) is FINAL: a node does not retry it. T
 Reasons: `scope_missing`, `client_suspended`, `rate_limited`, `invalid_arguments`, `outbox_item_unknown`,
 `house_unavailable` (the store could not be written).
 
-### 3.2 Mount `/operator/mcp` — scope `operator:read`, read-only
+### 3.2 Mount `/operator/mcp` — scope `operator:read` (and `operator:transcripts`), read-only
 
 A separate server object with a disjoint tool registry. A voice key presented here is answered 403. Every
 result passes an attribute ALLOW-list (`domain/queries.py`), has token-bearing fields redacted, and
@@ -413,10 +413,23 @@ or manipulated operator key must not be a week of who was home. `history` and `l
 for an id the mirror does not know and `house_not_synced` while the mirror is unsynced. All tools share the reasons
 `scope_missing`, `client_suspended`, `rate_limited`, `invalid_arguments`, `house_unavailable`,
 `house_not_synced`, `history_unavailable`, `no_match`. `untrusted: true` is ALWAYS set on `history`,
-`logbook`, `system_log` and `audit_tail` (which masks the client-written `text` and `session_id` and nothing
-else), and on `entity_get` when the state is not a plain number or the attributes include `media_title` or
-`source`. An empty listing is `ok` with `rows: []`; `registry_list` serves clients while the house is
+`logbook`, `system_log` and `audit_tail` (which withholds `text` unless the key holds
+`operator:transcripts`, masks `text` and `session_id`, and nothing else), and on `entity_get` when the
+state is not a plain number or the attributes include `media_title` or `source`. An empty listing is `ok` with `rows: []`; `registry_list` serves clients while the house is
 unsynced; an audit trail that cannot be read is `unavailable / history_unavailable`.
+
+**What people said is not diagnostics.** The `text` of an audit record is what somebody SAID to the house,
+dictated into `notes_append` or searched their notes for. `operator:read` opens every tool of this mount
+and never that: `audit_tail` then serves each such record WITHOUT `text`, with its `text_digest` (so that
+records can still be joined) and with `"text_withheld": true`. A key that ALSO holds `operator:transcripts`
+gets `text` as well, masked for token-shaped content and cut to 500 characters. The second scope opens no
+tool by itself; `audit_tail` is the only tool that serves audit records, and no other tool repeats a
+recorded sentence (`policy_explain` answers the sentence the operator itself wrote, and does not echo it).
+**What the digest still gives away:** it is an unsalted SHA-256, so a short or guessable sentence, such as
+a one-word notes search or a command made of the names `registry_list` shows, can be confirmed by guessing;
+withholding protects what cannot be guessed (section 9). Give the second scope to a key for the
+investigation that needs the words and take it away again (clients.yaml reloads within seconds); a laptop
+or a coding assistant that looks after the house does not need it.
 
 | Tool | Input | `detail` |
 |---|---|---|
@@ -425,7 +438,7 @@ unsynced; an audit trail that cannot be read is `unavailable / history_unavailab
 | `history` | `{"entity_ids": 1..8, "period_hours"?: 1..168 (24)}` | `{"rows": [{"entity_id", "state", "at"}], "truncated"}`; at most 2000 rows, the newest |
 | `logbook` | as `history` | `{"rows": [{"at", "name", "message", "entity_id"?}], "untrusted": true}` |
 | `system_log` | `{"limit"?: 1..200 (50)}` | `{"rows": [{"at", "level", "source", "message", "count"}], "untrusted": true}`. Home Assistant serves its system log to ADMINISTRATORS only: in `standalone` mode with a non-admin token this tool answers `unavailable / history_unavailable` |
-| `audit_tail` | `{"limit"?: 1..200 (50)}` | `{"rows": [audit record]}` (section 9) |
+| `audit_tail` | `{"limit"?: 1..200 (50)}` | `{"rows": [audit record], "untrusted": true}` (section 9). Without the scope `operator:transcripts` a record that holds a `text` comes without it, as `{..., "text_digest", "text_withheld": true}`; with it, `text` is served masked. `session_id` is masked either way |
 | `policy_explain` | `{"client": str, "utterance"?: str, "language"?: str, "action"?: {"action", "targets", "value"?, "unit"?}}`, exactly one of `utterance` and `action` | `{"outcome", "tier", "reason", "confirmation", "services": [str], "verdicts": [{"entity_id", "tier", "rule", "rule_id"?, "clamp_id"?}], "adjustment"?: {"clamp_id", "requested", "applied"}, "policy_serial"}`. Shows the TRUE reason (`out_of_scope` included). Also `admission`: null, `client_suspended` or `scope_missing`, the refusal the named client would meet at the call guard (rate limits are not modelled), and `intent` for an utterance. A sentence that misses is `miss / not_recognised`, `not_actionable` or `no_match` with `detail: {"fast_path", "admission"}`; a blank or over-long utterance is `invalid_arguments`. Evaluates only; adds `unknown_client`. |
 
 ### 3.3 Mount `/household/mcp` — scopes `household:read`, `household:write`
@@ -695,7 +708,7 @@ Holds key HASHES only. `haso-mcp keygen` prints a new key once and its hash; the
 | `serial` | integer | increases with every edit |
 | `clients[].id` | string | the principal; appears in every audit record |
 | `clients[].kind` | `voice` \| `operator` \| `automation` | which mount the key works on |
-| `clients[].scopes` | list | `house:act`, `house:read`, `node:self`, `operator:read`, `hooks:announce`, and for the household mount (section 3.3) `household:read`, `household:write` |
+| `clients[].scopes` | list | `house:act`, `house:read`, `node:self`, `operator:read`, `hooks:announce`, for the household mount (section 3.3) `household:read`, `household:write`, and `operator:transcripts`, which lets an operator key that holds `operator:read` also read what people SAID (section 3.2) |
 | `clients[].area` | area id | the caller's room (voice only) |
 | `clients[].keys[]` | `{sha256, not_after?}` | hex SHA-256 of the key; up to two entries, which is how a key is rotated |
 | `clients[].key_alone` | `{areas: [area id] \| all, domains?: [domain], shared: [{domain, platform, unique_id}]}` | reach with the key alone |
@@ -749,7 +762,9 @@ warns of it, naming the client, and `keys.loaded` counts such clients (`all_area
 The file is refused as a whole when: a client id, a key hash or a witness pin appears twice; a client holds
 more than two keys or a scope its kind may not hold (`voice`: `house:act`, `house:read`, `node:self`,
 `household:read`, `household:write`;
-`operator`: `operator:read`; `automation`: `hooks:announce`); a hash is not 64 lower-case hex characters; an
+`operator`: `operator:read`, `operator:transcripts`; `automation`: `hooks:announce`), or holds
+`operator:transcripts` without `operator:read` (it adds to that scope and opens nothing alone); a hash is
+not 64 lower-case hex characters; an
 unknown key is present; a client id is longer than 64 characters, contains white space or equals a key or a
 hash of the same file (it is a log token and a metric label); a `not_after` is anything but an ISO 8601
 timestamp WITH a UTC offset (only an ABSENT `not_after` means "never expires"); a mapping key is written
@@ -903,7 +918,7 @@ keys it does not know.
 | `challenge_id`, `evidence_kind`, `evidence_entity` | string | `challenge`, and the `execution` it unlocked |
 | `item_id` | string | `announcement` |
 | `tainted`, `wake_word` | boolean | the SERVER's view of the session (what its taint ledger answered); the client's wake-word claim |
-| `text`, `text_digest` | string | the utterance and its SHA-256 |
+| `text`, `text_digest` | string | what a person said (an utterance, the words of a `notes_append`, the query of a `notes_search`, the id of a `notes_read`) and its SHA-256, on the `tool_call` record |
 
 | `kind` | `event` | Written by |
 |---|---|---|
@@ -919,7 +934,13 @@ Never recorded: a key, a key hash, a token, state attributes, announcement text,
 `outbox_ack`, or anything else a client sent; the log itself drops `text` and `text_digest` from
 announcement, auth and config records, from records of automation clients and from the announce hook, the
 acknowledgement and the outbox read. **Retention of what a person said:** `text` is stored only when the call was handled or refused;
-for a `miss` (the words went on to a language model) only `text_digest` is kept. **Fail closed:** the
+for a `miss` (the words went on to a language model) only `text_digest` is kept. **Who reads it:** the
+files are the service user's alone (mode 0600), so on the machine it is that user and root, which is also
+who can run `haso-mcp insights`; that command reads the files directly and asks for no key. Over the
+network it is only an operator key that holds `operator:transcripts` (section 3.2): `audit_tail` hands every
+other operator key the record with `text_digest` and `"text_withheld": true` in place of `text`. The digest
+is a plain SHA-256: it joins records, and whoever GUESSES a sentence can check the guess against it, so it
+is a correlation handle and not a secret. **Fail closed:** the
 `decision` record is written BEFORE an action runs; if it cannot be written the call is answered
 `unavailable / audit_unavailable` and nothing runs. One exception, where nothing would run anyway: a lost
 DECISION record of a first-round fast-path `out_of_scope` is answered with the silent miss, because
@@ -1016,7 +1037,7 @@ behind it should not be able to administer the house.
 |---|---|---|
 | `calendar.calendars` | required, 1..8 | rename-proof references `{domain, platform, unique_id}` of the ONLY calendars `agenda` reads |
 | `calendar.timezone` | `UTC` | an IANA zone; "today" is a whole day of it |
-| `notes.directory` | required | the Markdown folder. Every `.md` file in it is served, as untrusted text |
+| `notes.directory` | required | the Markdown folder. Every `.md` file in it is served, as untrusted text; one that its group or others can write is served, with the warning `household.notes.shared_directory` |
 | `mail.host`, `mail.port` | required, `993` | the IMAPS server of ONE dedicated mailbox. TLS verification cannot be switched off |
 | `mail.credentials_file` | required | a mode-600 file: the username on line one, the password on line two. Never logged |
 | `mail.authserv_id` | required | the authserv-id the RECEIVING provider writes into `Authentication-Results`. Only safe when that provider stamps this header on EVERY delivered message and removes incoming ones that carry its id (RFC 8601 section 5); check a delivered message before enabling. Never the id of an upstream relay: nothing would stop a sender from forging that header |

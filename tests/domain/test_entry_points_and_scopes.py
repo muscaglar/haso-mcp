@@ -86,8 +86,8 @@ def test_the_harness_only_tools_are_never_meant_for_a_language_model() -> None:
 
 def test_scopes_have_their_documented_wire_values() -> None:
     assert {scope.value for scope in Scope} == {
-        "house:act", "house:read", "node:self", "operator:read", "hooks:announce",
-        "household:read", "household:write",
+        "house:act", "house:read", "node:self", "operator:read", "operator:transcripts",
+        "hooks:announce", "household:read", "household:write",
     }  # fmt: skip
 
 

@@ -124,7 +124,7 @@ among them.
 
 ```sh
 sudo sh -c 'cat /var/lib/haso-mcp/audit*.jsonl' | jq -cs 'map(select(.client_id == "kitchen-node"
-  and (.kind | IN("decision", "execution", "challenge", "auth")))) | sort_by(.at) | .[]'
+  and (.kind | IN("tool_call", "decision", "execution", "challenge", "auth")))) | sort_by(.at) | .[]'
 ```
 
 Start from when the node was last known to be in the right hands, and check FIRST that the trail still
@@ -134,12 +134,23 @@ key running flat out wraps the default 300 MB in about three and a half days, an
 
 | `kind` | What it tells you |
 |---|---|
-| `decision` | What was asked for and what policy answered: `outcome`, `tier`, `reason`, `entity_ids`, and the words of the turn (`text`) when the call was handled or refused. Written BEFORE anything ran. |
+| `tool_call` | How each call ended: `tool`, `status`, `reason`. It alone carries the WORDS of the turn (`text`), kept when the call was handled or refused; a miss keeps only `text_digest`. The `request_id` joins it to the records below. |
+| `decision` | What was asked for and what policy answered: `outcome`, `tier`, `reason`, `entity_ids`. Written BEFORE anything ran. |
 | `execution` | What actually changed (`entity_ids`), what failed (`failed_ids`), which `services`. An execution with `tier: "witness"` names the button that confirmed it (`evidence_entity`): somebody in the house pressed it. |
 | `challenge` | Confirmations that were `minted`, `consumed`, `declined` or `refused`. Many `minted` with no `consumed` is a key asking for things it could not confirm. |
 | `auth` | Refused requests, coalesced to one record a minute with a `count`: `expired_key`, `suspended`, `wrong_mount` (the key was tried on the operator mount). |
 
 A `decision` and an `execution` with no `tool_call` record is a client that hung up; the action ran anyway.
+
+**Who sees the words.** The command above reads the files as root, so it shows every `text`. Through the
+operator tool `audit_tail`, a key with `operator:read` alone gets each such record WITHOUT the words: the
+`text_digest` and `"text_withheld": true` (`docs/CONTRACTS.md` section 3.2). That is nearly always enough:
+what ran, when, for which key and on which entities is all there, and equal digests are equal sentences.
+The digest is no secret, though: it is an unsalted SHA-256, so whoever holds that key can confirm a short
+or guessable sentence by hashing guesses, the way section 7 checks a missed one. When the investigation does need the words through the mount (was that sentence spoken, or injected?), add
+`operator:transcripts` beside `operator:read` on that operator's entry, raise `serial`, and delete it again
+when you are done; both edits take effect within 5 seconds. Every read that carried words is an
+`operator.read` log line with `transcripts: true` and the key's `client_id`.
 
 **4. Issue a new key** for the replacement node.
 
@@ -237,7 +248,10 @@ sudoedit /etc/haso-mcp/mailbox-login         # username on line one, password on
 A calendar is any `calendar` entity Home Assistant already has, so add the calendar integration there
 first; `entity_get` on the operator mount shows its `platform` and `unique_id`. `lint` wires the mount
 exactly as `serve` does, so a notes directory or a log-in file the server would refuse is exit 2 here,
-before the restart. Then give a voice key the scopes `household:read` and `household:write`, run
+before the restart. A notes directory that its group or others can WRITE is served all the same, with one
+warning from `lint` and one in the log (`household.notes.shared_directory`): whoever can write there can
+put text in front of the language model and change what was dictated, so `chmod go-w` it unless the share
+is meant. Then give a voice key the scopes `household:read` and `household:write`, run
 `haso-mcp lint` (a listed calendar that does not resolve is an error, and is not served), and restart.
 
 **What a stolen voice key can read through this mount:** with `household:read`, the start, end and title
@@ -283,6 +297,11 @@ house did not understand, how the witness button is used, and how long calls too
 read-only: it opens the audit files in `data_dir` and asks Home Assistant nothing, so it works with the
 server stopped. It must read the REAL data directory as the service's user (the files are that user's
 alone), so it does not go through the `haso` function of section 1, whose data directory is a throw-away.
+**Who can run it:** whoever can read those files, which is the service's user and root (hence the `sudo`
+below), and nobody else. It takes no API key and no scope: the FILES it reads hold the words of sentences
+the house handled or refused (the report itself lists only MISSED sentences, which the log keeps as a
+digest), and the machine's file permissions are what protects them, not `operator:transcripts`, which
+governs the operator MOUNT only (`docs/CONTRACTS.md` section 9).
 It names a token file because `standalone` settings must, and never opens it:
 
 ```sh

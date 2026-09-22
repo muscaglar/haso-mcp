@@ -287,7 +287,8 @@ TOOL_DESCRIPTIONS: Mapping[EntryPoint, str] = MappingProxyType(
         ),
         _E.AUDIT_TAIL: (
             "The newest records of this server's audit trail: who asked for what, what policy "
-            "decided and what ran. Read-only."
+            "decided and what ran. Read-only. What people SAID is left out (`text_withheld`, with "
+            "`text_digest` to join records by) unless the key also holds `operator:transcripts`."
         ),
         _E.POLICY_EXPLAIN: (
             "Say what WOULD happen if the named client asked for this: the tier, the outcome and "

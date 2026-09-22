@@ -146,4 +146,28 @@ The first version, so everything is new and nothing is marked.
   - New log event `audit.history.dropped` (warning, new number field `age_s`) each time rotation deletes
     an audit file; the documents state how long the default 300 MB lasts under one key running flat out.
 
+- **contract** Least privilege for the read-only operator key: this NARROWS what `operator:read` returns.
+  What people said to the house, dictated into `notes_append` or searched their notes for (the `text` of a
+  `tool_call` audit record) is personal, and house diagnostics do not need it. `audit_tail`, the one
+  operator tool that serves audit records, now hands a key with `operator:read` alone each such record
+  WITHOUT `text`, with its `text_digest` (records can still be joined) and the new boolean
+  `"text_withheld": true`. The new scope `operator:transcripts` brings `text` back exactly as it was served
+  before: masked for token-shaped content, cut to 500 characters, marked untrusted. It opens no tool by
+  itself, so clients.yaml refuses it without `operator:read`, and on a `voice` or `automation` client;
+  `session_id` is masked as before. **To keep the old behaviour** add `operator:transcripts` beside
+  `operator:read` on the operator's entry; `examples/clients.yaml` gives the laptop `operator:read` only.
+  **Known limit:** `text_digest` is an unsalted SHA-256, so a short or guessable sentence can still be
+  confirmed by guessing; the threat model states it as a residual risk (`docs/ARCHITECTURE.md` section 12).
+  The log event `operator.read` gains the boolean field `transcripts` (words left the server in this
+  result), and a withheld text counts in its `redacted`. `haso-mcp insights` is unchanged: it reads the
+  audit files directly, so the machine's file permissions decide who can run it (the service's user and
+  root), and its documents now say so.
+- **contract** (additive) New log event `household.notes.shared_directory` (warning, no field, never a
+  path), once at start-up when the mode of `notes.directory` lets its group or others write: whoever can
+  write there can put text in front of the language model. The server starts all the same, and
+  `haso-mcp lint` prints the same warning for a person.
+- `docs/RUNBOOK.md` section 2 said the words of a turn are on the `decision` record; they are on the
+  `tool_call` record of the same `request_id`. Its audit-trail command now selects that kind too, and the
+  table has its row.
+
 What v0.1 has not been verified against is listed in `README.md` under Status.

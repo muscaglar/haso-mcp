@@ -7,6 +7,7 @@ register the adapter in `_wired` below. Nothing else knows the concrete classes.
 from __future__ import annotations
 
 import os
+import stat
 from collections.abc import Callable, Coroutine
 from dataclasses import dataclass
 from pathlib import Path
@@ -47,11 +48,16 @@ class HouseholdDeps:
 
 @dataclass(frozen=True, slots=True)
 class Household:
-    """The wired mount: its config (for `lint`), its server, and its background services."""
+    """The wired mount: its config (for `lint`), its server, and its background services.
+
+    `notes_shared`: the notes directory can be written by its group or by others; start-up and
+    `lint` warn of it.
+    """
 
     config: household.HouseholdConfig
     server: Server[Any]
     services: tuple[tuple[str, Callable[[], Coroutine[Any, Any, None]]], ...]
+    notes_shared: bool = False
 
 
 def wire_household(
@@ -81,6 +87,7 @@ def _wired(
     clock, telemetry = deps.clock, deps.telemetry
     desk = household.HouseholdDesk(deps.guard, deps.taint, clock, telemetry)
     agenda = notes = store = None
+    notes_shared = False
     if config.calendar is not None:
         source = household.HaCalendarSource(
             ha.HouseholdHa(deps.link), deps.house, config.calendar.calendars
@@ -90,6 +97,10 @@ def _wired(
         directory = config.notes.directory
         if not directory.is_dir() or not os.access(directory, os.W_OK | os.X_OK):
             raise household.HouseholdConfigError("notes.directory is missing or not writable")
+        # Never refused: a shared folder may be meant. But whoever else can write here can put
+        # text in front of the language model and change what was dictated: start-up and `lint`
+        # say so.
+        notes_shared = bool(directory.stat().st_mode & (stat.S_IWGRP | stat.S_IWOTH))
         store = household.MarkdownNotes(directory)
         notes = household.NotesService(desk, store)
     services: list[tuple[str, Callable[[], Coroutine[Any, Any, None]]]] = []
@@ -102,4 +113,4 @@ def _wired(
     server = build_household_server(
         HouseholdServices(agenda, notes, deps.guard, deps.clients), clock, deps.ids, telemetry
     )
-    return Household(config, server, tuple(services))
+    return Household(config, server, tuple(services), notes_shared)

@@ -352,6 +352,8 @@ class Container:
         )
         if self._settings.ha_token_travels_in_clear:
             self._telemetry.event(LogEvent.HA_LINK_CLEARTEXT)
+        if self.household is not None and self.household.notes_shared:
+            self._telemetry.event(LogEvent.HOUSEHOLD_NOTES_SHARED_DIRECTORY)
         self._telemetry.gauge(MetricName.CONTRACT_VERSION, CONTRACT_VERSION)
 
     async def _shut_down(self) -> None:

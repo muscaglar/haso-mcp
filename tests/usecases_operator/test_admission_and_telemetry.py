@@ -118,7 +118,7 @@ async def test_a_served_read_is_logged_as_rows_and_redactions_and_nothing_else()
     (logged,) = rig.telemetry.events_named(LogEvent.OPERATOR_READ)
     assert logged.level is LogLevel.INFO
     # Four attributes were dropped: the token, the picture, the webhook id and the unknown one.
-    assert logged.fields == {"rows": 1, "redacted": 4}
+    assert logged.fields == {"rows": 1, "redacted": 4, "transcripts": False}
 
 
 async def test_third_party_text_is_never_logged() -> None:
@@ -129,8 +129,8 @@ async def test_third_party_text_is_never_logged() -> None:
     await rig.operator.entity_get(rig.ctx(EntryPoint.ENTITY_GET), Elm.kitchen_speaker)
 
     assert [event.fields for event in rig.telemetry.events] == [
-        {"rows": 1, "redacted": 1},
-        {"rows": 1, "redacted": 0},
+        {"rows": 1, "redacted": 1, "transcripts": False},
+        {"rows": 1, "redacted": 0, "transcripts": False},
     ]
     assert rig.telemetry.spans == []
     assert rig.telemetry.metrics == []

@@ -132,9 +132,9 @@ and read every line. A voice client connects to `http://127.0.0.1:8765/voice/mcp
 |---|---|
 | `haso-mcp serve` | Runs the server: one process, one worker, loopback only. SIGHUP re-reads `clients.yaml`. |
 | `haso-mcp keygen` | Prints a new key once, with the hash to store. Nothing is written anywhere. |
-| `haso-mcp lint` | Reports references that do not resolve, and warns of covers that lack a device class and of a client whose `key_alone` says `areas: all` with no `domains`. Its last line always sums up: `no problems found: 5 clients, 16 references checked, 1 cover without a device class`. Exit 1 when a reference does not resolve; a warning never changes the exit code; 2 when the files or Home Assistant cannot be read. |
+| `haso-mcp lint` | Reports references that do not resolve, and warns of covers that lack a device class, of a client whose `key_alone` says `areas: all` with no `domains`, and of a notes directory its group or others can write. Its last line always sums up: `no problems found: 5 clients, 16 references checked, 1 cover without a device class`. Exit 1 when a reference does not resolve; a warning never changes the exit code; 2 when the files or Home Assistant cannot be read. |
 | `haso-mcp reach` | Prints everything each key can do with no witness, one line each, on standard output; then, on standard error, one line per client that counts the entities and services it reaches alone. |
-| `haso-mcp insights [--since 7d] [--json]` | Sums up the audit log, offline and read-only: requests per client and tool, refusals by reason, how often each sentence the house did not recognise came up (by digest: the log does not keep the words of a miss), how the witness button is used, dry runs and undos, p50 and p95 of each tool's duration. `docs/RUNBOOK.md` section 7 says how to read it once a week. |
+| `haso-mcp insights [--since 7d] [--json]` | Sums up the audit log, offline and read-only: requests per client and tool, refusals by reason, how often each sentence the house did not recognise came up (by digest: the log does not keep the words of a miss), how the witness button is used, dry runs and undos, p50 and p95 of each tool's duration. `docs/RUNBOOK.md` section 7 says how to read it once a week. It takes no key: it reads the audit files directly, so only the service's user and root can run it. |
 | `haso-mcp policy-explain --client ID (--utterance TEXT \| --action JSON)` | Says what policy would answer, and why. Evaluates only; it cannot act. Exit 1 when the answer is a refusal, also for a client that is suspended or lacks the scope. |
 | `haso-mcp --config FILE COMMAND` | Names the optional YAML settings file; `HASO_MCP_*` variables override it. |
 
@@ -152,7 +152,9 @@ A manipulated model on an honest node is stopped by session taint and by scopes.
 bounded to the KEY_ALONE tier under a rate limit; everything wider needs a button the key cannot press, and
 revoking the key is deleting one entry of `clients.yaml`, effective within seconds. A network attacker
 meets a loopback listener and a gate ahead of all protocol parsing. An operator tool gets a separate,
-read-only mount. The full table, and the residual risks, are in
+read-only mount, which serves what people SAID as a digest only unless its key also holds
+`operator:transcripts`; a short sentence can still be confirmed from that digest by guessing. The full
+table, and the residual risks, are in
 [`docs/ARCHITECTURE.md` section 12](docs/ARCHITECTURE.md#12-threat-model-in-brief).
 
 Please report a security problem privately, through the repository's Security tab, not in a public issue.

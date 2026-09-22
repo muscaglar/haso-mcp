@@ -148,9 +148,9 @@ class Bench:
     operator: OperatorService
     explainer: ExplainService
 
-    def ctx(self, tool: EntryPoint) -> CallContext:
-        """A call by the laptop, the operator of Elm Cottage."""
-        return call_context(operator_client("laptop"), tool)
+    def ctx(self, tool: EntryPoint, *, transcripts: bool = False) -> CallContext:
+        """A call by the laptop, the operator of Elm Cottage; `transcripts` adds that scope."""
+        return call_context(operator_client("laptop", transcripts=transcripts), tool)
 
     def add_phone(self) -> None:
         """Pair a phone: the Companion app reports its street address as a `sensor`."""

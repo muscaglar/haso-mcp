@@ -20,7 +20,7 @@ from haso_house.domain import (
 )
 from haso_house.executor import Executor
 from haso_house.house_model import HouseModel
-from haso_house.ports import AuditWriteError, ConfigSource, LogEvent, MetricName
+from haso_house.ports import AuditWriteError, ConfigSource, LogEvent, LogLevel, MetricName
 from haso_house.testing import (
     KITCHEN_NODE_KEY,
     LOUNGE_NODE_KEY,
@@ -368,6 +368,31 @@ async def test_a_token_that_would_cross_the_network_unencrypted_is_warned_about_
     served = await Running.start(elm, elm.container(tmp_path, ha_url=ha_url))
 
     assert len(elm.telemetry.events_named(LogEvent.HA_LINK_CLEARTEXT)) == warned
+    await served.stop()
+
+
+@pytest.mark.parametrize(
+    ("mode", "warned"),
+    [(0o700, False), (0o750, False), (0o770, True), (0o702, True)],
+    ids=["owner-only", "group-reads", "group-writes", "others-write"],
+)
+async def test_a_notes_directory_that_others_can_write_is_warned_of_once_and_never_refused(
+    elm: Elm, tmp_path: Path, mode: int, warned: bool
+) -> None:
+    notes = tmp_path / "notes"
+    notes.mkdir()
+    notes.chmod(mode)
+    household = tmp_path / "household.yaml"
+    household.write_text(f"notes: {{directory: {notes}}}")
+
+    served = await Running.start(elm, elm.container(tmp_path, household_file=household))
+
+    said = elm.telemetry.events_named(LogEvent.HOUSEHOLD_NOTES_SHARED_DIRECTORY)
+    # No field at all: the event names no path.
+    assert [(event.level, event.fields) for event in said] == (
+        [(LogLevel.WARNING, {})] if warned else []
+    )
+    assert elm.telemetry.events_named(LogEvent.SERVER_STARTED), "it starts either way"
     await served.stop()
 
 

@@ -234,10 +234,14 @@ class Redactor:
 
     Identifiers this server or the owner chose pass as they are; all other text is redacted.
     `changed` is how many values were dropped, masked or cut so far; the values are never logged.
+    `transcripts` says whether the caller may read what people SAID (scope `operator:transcripts`);
+    `text_served` whether any of it left in this result.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, *, transcripts: bool = False) -> None:
         self.changed = 0
+        self.text_served = False
+        self._transcripts = transcripts
 
     def text(self, text: str) -> str:
         """Return `redact_text(text)`, counting it when that changed anything."""
@@ -308,10 +312,20 @@ class Redactor:
         }
 
     def audit_row(self, record: AuditRecord) -> Row:
-        """One audit record in its own wire form, with the two fields a CLIENT wrote masked."""
+        """One audit record in its own wire form, with the two fields a CLIENT wrote masked.
+
+        What was said in a home is personal: without `transcripts` the `text` stays inside, and
+        `text_digest` is what still joins the record to the others.
+        """
         row = record.to_wire()
         if record.text is not None:
-            row["text"] = self.text(record.text)
+            if self._transcripts:
+                row["text"] = self.text(record.text)
+                self.text_served = True
+            else:
+                del row["text"]
+                row["text_withheld"] = True
+                self.changed += 1
         if record.session_id is not None:
             row["session_id"] = self.text(record.session_id)
         return row

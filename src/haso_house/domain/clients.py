@@ -27,6 +27,8 @@ class Scope(StrEnum):
     HOUSE_READ = "house:read"
     NODE_SELF = "node:self"
     OPERATOR_READ = "operator:read"
+    OPERATOR_TRANSCRIPTS = "operator:transcripts"
+    """Adds to `OPERATOR_READ` the words people said, which audit records hold. Opens no tool."""
     HOOKS_ANNOUNCE = "hooks:announce"
     HOUSEHOLD_READ = "household:read"
     HOUSEHOLD_WRITE = "household:write"
@@ -73,7 +75,7 @@ KIND_SCOPES: Mapping[ClientKind, frozenset[Scope]] = MappingProxyType(
                 Scope.HOUSEHOLD_WRITE,
             }
         ),
-        ClientKind.OPERATOR: frozenset({Scope.OPERATOR_READ}),
+        ClientKind.OPERATOR: frozenset({Scope.OPERATOR_READ, Scope.OPERATOR_TRANSCRIPTS}),
         ClientKind.AUTOMATION: frozenset({Scope.HOOKS_ANNOUNCE}),
     }
 )
@@ -152,8 +154,9 @@ class Client:
         suspended: True refuses every request while keeping the entry.
 
     Raises:
-        InvalidValueError: A scope the kind may not hold, or a pin that is not a
-            `WITNESS_PIN_DOMAIN` entity or is on a refused platform.
+        InvalidValueError: A scope the kind may not hold, `operator:transcripts` without
+            `operator:read`, or a pin that is not a `WITNESS_PIN_DOMAIN` entity or is on a
+            refused platform.
     """
 
     client_id: ClientId
@@ -170,7 +173,11 @@ class Client:
     def __post_init__(self) -> None:
         foreign = sorted(scope.value for scope in self.scopes - KIND_SCOPES[self.kind])
         if foreign:
-            raise InvalidValueError(f"a {self.kind.value} client cannot hold {foreign}")
+            raise InvalidValueError(f"a client of kind {self.kind.value} cannot hold {foreign}")
+        if Scope.OPERATOR_TRANSCRIPTS in self.scopes and Scope.OPERATOR_READ not in self.scopes:
+            raise InvalidValueError(
+                "operator:transcripts adds to operator:read and opens nothing alone: list both"
+            )
         pin = self.witness_pin
         if pin is not None and (
             pin.domain != WITNESS_PIN_DOMAIN or pin.platform in REFUSED_WITNESS_PLATFORMS

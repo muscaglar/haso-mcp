@@ -71,6 +71,11 @@ clients:
   #     domains: [light]
 
   # A diagnostic client for /operator/mcp: read-only, no area, no reach.
+  # `operator:read` is all a laptop or a coding assistant needs: `audit_tail` then shows what ran,
+  # for whom and when, and keeps back the words people SAID (it serves `text_digest` and
+  # `text_withheld: true` in place of `text`; the digest is an unsalted SHA-256, so a short
+  # sentence can still be confirmed by guessing). Add `operator:transcripts` BESIDE it only for an
+  # investigation that needs the words, and delete it afterwards: docs/CONTRACTS.md section 3.2.
   - id: laptop
     kind: operator
     scopes: [operator:read]

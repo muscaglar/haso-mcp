@@ -30,6 +30,7 @@ from haso_house.domain import (
     ReasonCode,
     RecorderWindow,
     ResolutionStatus,
+    Scope,
     StateSample,
     TailRequest,
     ToolEnvelope,
@@ -153,10 +154,14 @@ class OperatorService:
     async def _serve(self, ctx: CallContext, tool: EntryPoint, read: _Read) -> ToolEnvelope:
         # The tool is fixed HERE: admission and audit must not trust what an adapter wrote.
         ctx = replace(ctx, tool=tool)
-        return await _guarded(self._guard, self._clock, ctx, lambda: self._answer(read))
+        # From the KEY, like the client itself: no argument can ask for what people said.
+        transcripts = ctx.client.has_scope(Scope.OPERATOR_TRANSCRIPTS)
+        return await _guarded(
+            self._guard, self._clock, ctx, lambda: self._answer(read, transcripts)
+        )
 
-    async def _answer(self, read: _Read) -> ToolEnvelope:
-        redactor = Redactor()
+    async def _answer(self, read: _Read, transcripts: bool) -> ToolEnvelope:
+        redactor = Redactor(transcripts=transcripts)
         try:
             detail = await wait_at_most(self._clock, read(redactor), READ_LIMIT_S)
         except (HouseError, TimeoutError) as error:
@@ -167,7 +172,12 @@ class OperatorService:
         # result without rows describes one thing.
         rows = detail.get("rows")
         count = len(rows) if isinstance(rows, list) else 1
-        self._telemetry.event(LogEvent.OPERATOR_READ, rows=count, redacted=redactor.changed)
+        self._telemetry.event(
+            LogEvent.OPERATOR_READ,
+            rows=count,
+            redacted=redactor.changed,
+            transcripts=redactor.text_served,
+        )
         return ToolEnvelope.ok(detail=detail)
 
     async def _rows[ItemT](self, items: Sequence[ItemT], row: Callable[[ItemT], Row]) -> list[Row]:
@@ -256,7 +266,8 @@ class OperatorService:
         except AuditReadError:
             # The message names a file, so it goes no further than this.
             return ToolEnvelope.because(ReasonCode.HISTORY_UNAVAILABLE)
-        # Always marked: session ids and what was said in a room are written by clients.
+        # Always marked: session ids and what was said in a room are written by clients. What
+        # was SAID is served only to a key with `operator:transcripts` (`Redactor.audit_row`).
         return {"rows": await self._rows(records, redactor.audit_row), "untrusted": True}
 
 
@@ -320,7 +331,9 @@ class ExplainService:
             proposal = ProposedAction(decision_id, client, tool, claims, False, work)
             explanation = self._explainer.explain(proposal, snapshot)
             verdicts = len(explanation.verdicts)
-            self._telemetry.event(LogEvent.OPERATOR_READ, rows=verdicts, redacted=0)
+            self._telemetry.event(
+                LogEvent.OPERATOR_READ, rows=verdicts, redacted=0, transcripts=False
+            )
             detail = explanation_row(explanation, admission)
             if intent is not None:
                 detail["intent"] = intent
