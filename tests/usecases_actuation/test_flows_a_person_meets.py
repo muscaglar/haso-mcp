@@ -7,22 +7,40 @@ challenge book, the witness, the engine and the executor are the production ones
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any
 
 import pytest
 
 from haso_house.domain import (
+    PRESS_ONCE_MORE,
     AuditKind,
     CallService,
     DecisionOutcome,
     EntityId,
+    EventOrigin,
     Recognition,
     RecognitionSource,
 )
-from haso_house.ports import HaRequestFailedError
-from haso_house.testing import KITCHEN_NODE_KEY, LOUNGE_NODE_KEY, Elm, FakeHouse
+from haso_house.ports import EvidenceVerdict, HaRequestFailedError, MetricName
+from haso_house.testing import (
+    KITCHEN_NODE_KEY,
+    LOUNGE_NODE_KEY,
+    Elm,
+    FakeHouse,
+    client_entry,
+    kitchen_node,
+)
 from haso_house.usecases.undo import UNDONE, UNDONE_WITHIN_BOUNDS
-from tests.e2e.harness import LONG_POLL_S, Cottage, act, open_cottage, turn
+from tests.e2e.harness import (
+    LONG_POLL_S,
+    Answer,
+    Cottage,
+    act,
+    edited_clients,
+    open_cottage,
+    turn,
+)
 
 LIGHT = Elm.kitchen_ceiling
 TABLE = EntityId("light.kitchen_table")
@@ -254,12 +272,6 @@ async def test_the_trail_says_what_was_asked_of_a_blind_that_nobody_confirmed() 
         assert cottage.records(AuditKind.EXECUTION) == []
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="OPEN: a press within ten seconds of the button's last release is still dropped in "
-    "silence. Either the settle floor of the witness shrinks, or the held round says so: both "
-    "are the owner's call (docs/CONTRACTS.md section 5).",
-)
 async def test_a_second_witness_action_right_after_the_first_takes_its_own_press() -> None:
     open_it, close_it = act("open", key="b-1", ids=[BLIND]), act("close", key="b-2", ids=[BLIND])
     async with open_cottage() as cottage:
@@ -297,15 +309,6 @@ async def _open_the_blind_and_lose_the_answer(cottage: Cottage, open_it: dict[st
     return len(cottage.link.service_calls)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="BUG: docs/CONTRACTS.md section 3 promises that the same client, key and arguments "
-    "within 60 seconds return the stored result and call nothing. For an action that needed a "
-    "confirmation the path never gets that far: `_decide` in usecases/actuation.py asks policy "
-    "first, policy wants a confirmation again, and `_open_challenge` mints a NEW challenge "
-    "before the executor's replay memory is ever looked at. The person is asked to press the "
-    "button for something that is already done.",
-)
 async def test_a_confirmed_action_whose_answer_was_lost_is_answered_from_memory() -> None:
     open_it = act("open", key="blind-1", ids=[BLIND])
     async with open_cottage() as cottage:
@@ -319,15 +322,15 @@ async def test_a_confirmed_action_whose_answer_was_lost_is_answered_from_memory(
 
 
 async def test_however_a_lost_answer_is_asked_for_again_the_action_does_not_run_twice() -> None:
-    # What holds today, whichever way the re-sent call is answered: inside the replay window a
-    # second press confirms a run the executor REPLAYS. For a script or a relative action (next
-    # track, volume up) a second run is a second action somebody hears.
+    # Whichever way the re-sent call is answered (from the answer memory, or, had that lost it,
+    # after a second press that confirms a run the executor REPLAYS), nothing runs twice. For a
+    # script or a relative action (next track, volume up) a second run is one somebody hears.
     open_it = act("open", key="blind-1", ids=[BLIND])
     async with open_cottage() as cottage:
         ran = await _open_the_blind_and_lose_the_answer(cottage, open_it)
 
         again = await cottage.call(KITCHEN_NODE_KEY, "act", open_it)
-        if again.state is not None:  # today it asks for the button again
+        if again.state is not None:  # only a memory that lost the answer asks again
             again = await cottage.retry_while_pressing(
                 KITCHEN_NODE_KEY, open_it, again.state, Elm.kitchen_button
             )
@@ -336,3 +339,271 @@ async def test_however_a_lost_answer_is_asked_for_again_the_action_does_not_run_
         assert again.detail["replayed"] is True
         assert len(cottage.link.service_calls) == ran
         assert len(cottage.records(AuditKind.EXECUTION)) == 1
+
+
+# ------------------------------------------------------------------------------------------------
+# The witness button, as a person's finger meets it: the two-second debounce and "Press once more."
+# ------------------------------------------------------------------------------------------------
+
+BUTTON = Elm.kitchen_button
+OPEN_IT, CLOSE_IT = act("open", key="b-1", ids=[BLIND]), act("close", key="b-2", ids=[BLIND])
+WAITING = ("needs_confirmation", "witness_required")
+
+
+async def _asked(cottage: Cottage, arguments: dict[str, Any]) -> Answer:
+    """The first round of a WITNESS action: the prompt, and the state to retry with."""
+    asked = await cottage.call(KITCHEN_NODE_KEY, "act", arguments)
+    assert asked.outcome == WAITING
+    return asked
+
+
+async def _held_round(cottage: Cottage, arguments: dict[str, Any], state: str | None) -> Answer:
+    """One retry that nobody confirms: the server holds it, then answers "not yet"."""
+    waiting = cottage.begin(cottage.call(KITCHEN_NODE_KEY, "act", arguments, state=state))
+    return await cottage.finish(waiting, after_s=LONG_POLL_S)
+
+
+async def _let_go(cottage: Cottage, after_s: float) -> None:
+    await cottage.clock.advance(after_s)
+    cottage.house.release(BUTTON)
+    await cottage.clock.settle()
+
+
+def _debounced(cottage: Cottage) -> float:
+    return cottage.telemetry.total(MetricName.WITNESS_EVIDENCE, verdict=EvidenceVerdict.DEBOUNCED)
+
+
+async def test_two_witness_actions_with_presses_three_seconds_apart_are_each_confirmed() -> None:
+    async with open_cottage() as cottage:
+        first = await _asked(cottage, OPEN_IT)
+        opened = await cottage.retry_while_pressing(KITCHEN_NODE_KEY, OPEN_IT, first.state, BUTTON)
+        await _let_go(cottage, 0.5)  # a button with a short hold time
+
+        second = await _asked(cottage, CLOSE_IT)
+        waiting = cottage.begin(cottage.call(KITCHEN_NODE_KEY, "act", CLOSE_IT, state=second.state))
+        await cottage.clock.advance(1.5)
+        await cottage.press(BUTTON)  # three seconds after the first press, 2.5 s after it let go
+        closed = await cottage.finish(waiting)
+
+        assert (opened.outcome, closed.outcome) == (("ok", None), ("ok", None))
+        assert cottage.state_of(BLIND) == "closed"
+        # Each by its OWN edge: two executions, each naming the press that unlocked it.
+        unlocked = [r.evidence_entity for r in cottage.records(AuditKind.EXECUTION)]
+        assert unlocked == [BUTTON, BUTTON]
+        assert _debounced(cottage) == 0
+
+
+async def test_a_bounce_confirms_the_challenge_it_was_pressed_for_and_never_a_second() -> None:
+    async with open_cottage() as cottage:
+        first = await _asked(cottage, OPEN_IT)
+        opened = await cottage.retry_while_pressing(KITCHEN_NODE_KEY, OPEN_IT, first.state, BUTTON)
+        second = await _asked(cottage, CLOSE_IT)  # minted BEFORE the contact bounces
+        await _let_go(cottage, 0.1)
+        waiting = cottage.begin(cottage.call(KITCHEN_NODE_KEY, "act", CLOSE_IT, state=second.state))
+        await cottage.clock.advance(0.1)
+        cottage.house.press(BUTTON)  # the second edge, 200 ms after the first, 100 ms after `off`
+        told = await cottage.finish(waiting)  # it is answered at once: the round does not sit out
+
+        assert opened.outcome == ("ok", None)
+        assert told.outcome == WAITING, (
+            "after the mint, local, a real edge: ONLY the debounce stops it"
+        )
+        assert told.envelope["say"] == PRESS_ONCE_MORE
+        assert cottage.state_of(BLIND) == "open"
+        assert len(cottage.records(AuditKind.EXECUTION)) == 1
+        assert _debounced(cottage) == 1
+
+
+async def test_press_once_more_is_said_once_and_the_challenge_it_kept_open_still_confirms() -> None:
+    async with open_cottage() as cottage:
+        first = await _asked(cottage, OPEN_IT)
+        await cottage.retry_while_pressing(KITCHEN_NODE_KEY, OPEN_IT, first.state, BUTTON)
+        second = await _asked(cottage, CLOSE_IT)
+        says = [second.envelope["say"]]
+        for _ in range(2):  # two presses in a row that come too soon
+            await _let_go(cottage, 0.1)
+            waiting = cottage.begin(
+                cottage.call(KITCHEN_NODE_KEY, "act", CLOSE_IT, state=second.state)
+            )
+            await cottage.clock.advance(0.5)
+            cottage.house.press(BUTTON)
+            second = await cottage.finish(waiting, after_s=LONG_POLL_S)
+            says.append(second.envelope["say"])
+        await _let_go(cottage, 0.1)
+        await cottage.clock.advance(2.0)
+        closed = await cottage.retry_while_pressing(
+            KITCHEN_NODE_KEY, CLOSE_IT, second.state, BUTTON
+        )
+
+        prompt = says[0]
+        assert prompt != PRESS_ONCE_MORE
+        assert says == [prompt, PRESS_ONCE_MORE, prompt], "said ONCE in the life of a challenge"
+        assert second.detail["expires_in_s"] < 45, "the deadline did not move"
+        assert closed.outcome == ("ok", None)
+        assert cottage.state_of(BLIND) == "closed"
+
+
+async def _too_soon_and(cottage: Cottage, **how: Any) -> None:
+    """A press 500 ms after the button let go, with whatever else is wrong with it."""
+    await _let_go(cottage, 0.1)
+    await cottage.clock.advance(0.5)
+    cottage.house.press(BUTTON, **how)
+    await cottage.clock.settle()
+
+
+async def test_what_the_debounce_is_not_alone_in_rejecting_is_never_answered_in_words() -> None:
+    async with open_cottage() as cottage:
+        first = await _asked(cottage, OPEN_IT)
+        await cottage.retry_while_pressing(KITCHEN_NODE_KEY, OPEN_IT, first.state, BUTTON)
+
+        await _too_soon_and(cottage)  # too soon, and BEFORE the mint: pressed for nothing
+        second = await _asked(cottage, CLOSE_IT)
+        before_the_mint = await _held_round(cottage, CLOSE_IT, second.state)
+        await _too_soon_and(cottage, origin=EventOrigin.REMOTE)  # too soon, and forged
+        forged = await _held_round(cottage, CLOSE_IT, before_the_mint.state)
+        cottage.house.set_state(Elm.kitchen_ceiling, "on")  # an edge, of another entity
+        await cottage.clock.settle()
+        not_mine = await _held_round(cottage, CLOSE_IT, forged.state)
+
+        prompt = second.envelope["say"]
+        assert [a.outcome for a in (before_the_mint, forged, not_mine)] == [WAITING] * 3
+        assert [a.envelope["say"] for a in (before_the_mint, forged, not_mine)] == [prompt] * 3
+        assert cottage.state_of(BLIND) == "open"
+
+
+async def test_a_button_held_for_minutes_confirms_nothing_new() -> None:
+    async with open_cottage() as cottage:
+        first = await _asked(cottage, OPEN_IT)
+        await cottage.retry_while_pressing(KITCHEN_NODE_KEY, OPEN_IT, first.state, BUTTON)
+        await cottage.clock.advance(180.0)  # something leans on it
+
+        second = await _asked(cottage, CLOSE_IT)
+        cottage.house.set_state(BUTTON, "on", battery=80)  # it reports `on` once more
+        still = await _held_round(cottage, CLOSE_IT, second.state)
+
+        assert still.outcome == WAITING
+        assert still.envelope["say"] == second.envelope["say"], "no edge: nothing to press again"
+        assert cottage.state_of(BLIND) == "open"
+        assert len(cottage.records(AuditKind.EXECUTION)) == 1
+
+
+# ------------------------------------------------------------------------------------------------
+# An answer that was lost on its way, and the same call sent again (docs/CONTRACTS.md section 3).
+# ------------------------------------------------------------------------------------------------
+
+SPEAKER = Elm.kitchen_speaker
+PAUSE = act("media_pause", key="pause-1", ids=[SPEAKER])
+ACTS_IN_A_MINUTE = 30
+"""`act_per_minute` of every Elm Cottage client: the documented default."""
+
+
+async def _pause_after_a_yes(cottage: Cottage) -> Answer:
+    """A SOFT-confirmed pause (the turn had no wake word) that RAN; its answer never arrived."""
+    cottage.house.set_state(SPEAKER, "playing")
+    await cottage.clock.settle()
+    asked = await cottage.call(KITCHEN_NODE_KEY, "act", PAUSE, claims=NO_WAKE_WORD)
+    assert asked.outcome == ("needs_confirmation", "soft_confirmation_required")
+    done = await cottage.call(
+        KITCHEN_NODE_KEY, "act", PAUSE, claims=NO_WAKE_WORD, state=asked.state, confirm=True
+    )
+    assert (done.outcome, cottage.state_of(SPEAKER)) == (("ok", None), "paused")
+    return done
+
+
+async def test_a_soft_confirmed_pause_sent_again_is_not_asked_about_and_stays_paused() -> None:
+    async with open_cottage() as cottage:
+        done = await _pause_after_a_yes(cottage)
+        ran = len(cottage.link.service_calls)
+
+        again = await cottage.call(KITCHEN_NODE_KEY, "act", PAUSE, claims=NO_WAKE_WORD)
+
+        assert again.state is None, "asked to say yes to something that is done"
+        assert again.outcome == ("ok", None)
+        assert again.detail == done.detail | {"replayed": True}
+        assert (cottage.state_of(SPEAKER), len(cottage.link.service_calls)) == ("paused", ran)
+        # The trail: ONE decision that ran, one execution, and the repeat's own call, marked.
+        assert len(cottage.records(AuditKind.EXECUTION)) == 1
+        assert [d.outcome for d in cottage.records(AuditKind.DECISION)].count(
+            DecisionOutcome.APPROVED
+        ) == 1
+        assert cottage.records(AuditKind.TOOL_CALL)[-1].replayed is True
+        assert len(cottage.records(AuditKind.CHALLENGE)) == 2  # minted and consumed: no third
+
+
+async def test_after_the_sixty_seconds_the_same_call_is_decided_afresh() -> None:
+    async with open_cottage() as cottage:
+        await _pause_after_a_yes(cottage)
+        await cottage.clock.advance(61.0)
+
+        late = await cottage.call(KITCHEN_NODE_KEY, "act", PAUSE, claims=NO_WAKE_WORD)
+
+        assert late.outcome == ("needs_confirmation", "soft_confirmation_required")
+
+
+async def test_the_same_key_with_other_arguments_is_a_conflict_and_nobody_is_asked() -> None:
+    async with open_cottage() as cottage:
+        await _pause_after_a_yes(cottage)
+        other = act("media_play", key="pause-1", ids=[SPEAKER])
+
+        mixed_up = await cottage.call(KITCHEN_NODE_KEY, "act", other, claims=NO_WAKE_WORD)
+
+        assert mixed_up.state is None
+        assert mixed_up.outcome == ("refused", "idempotency_conflict")
+        assert cottage.state_of(SPEAKER) == "paused"
+
+
+async def test_another_clients_identical_key_is_decided_on_its_own() -> None:
+    async with open_cottage() as cottage:
+        await _pause_after_a_yes(cottage)
+        lamp_on = act("turn_on", key="pause-1", ids=[Elm.lounge_lamp])
+
+        theirs = await cottage.call(LOUNGE_NODE_KEY, "act", lamp_on)
+
+        assert theirs.outcome == ("ok", None)
+        assert theirs.detail["replayed"] is False
+        assert cottage.state_of(Elm.lounge_lamp) == "on"
+
+
+async def test_a_suspended_client_is_refused_before_the_memory_is_looked_at() -> None:
+    async with open_cottage() as cottage:
+        await _pause_after_a_yes(cottage)
+        suspended = client_entry(replace(kitchen_node(), suspended=True), KITCHEN_NODE_KEY)
+        await cottage.edit_clients(edited_clients("kitchen-node", suspended))
+
+        again = await cottage.call(KITCHEN_NODE_KEY, "act", PAUSE, claims=NO_WAKE_WORD)
+
+        # Turned away at the door of the mount, so no use case and no memory ever saw it
+        # (the order INSIDE the use case is `tests/usecases_actuation/test_answer_memory.py`).
+        assert (again.http_status, again.result) == (403, {})
+
+
+async def test_a_rate_limited_client_is_refused_before_the_memory_is_looked_at() -> None:
+    async with open_cottage() as cottage:
+        await _pause_after_a_yes(cottage)
+
+        answers = [
+            await cottage.call(KITCHEN_NODE_KEY, "act", PAUSE, claims=NO_WAKE_WORD)
+            for _ in range(ACTS_IN_A_MINUTE + 5)
+        ]
+
+        outcomes = [answer.outcome for answer in answers]
+        assert outcomes[0] == ("ok", None), "a replay is an admitted call, and pays like one"
+        assert outcomes[-1] == ("refused", "rate_limited")
+        assert set(outcomes) == {("ok", None), ("refused", "rate_limited")}
+
+
+async def test_a_dry_run_is_never_stored_and_never_answered_from_memory() -> None:
+    light_on = act("turn_on", key="lamp-1", ids=[LIGHT])
+    async with open_cottage() as cottage:
+        rehearsed = await cottage.call(KITCHEN_NODE_KEY, "act", light_on | {"dry_run": True})
+        real = await cottage.call(KITCHEN_NODE_KEY, "act", light_on)
+        rehearsed_again = await cottage.call(KITCHEN_NODE_KEY, "act", light_on | {"dry_run": True})
+
+        assert rehearsed.detail["dry_run"] is True
+        assert (real.outcome, real.detail["replayed"]) == (("ok", None), False), (
+            "the rehearsal left nothing behind that the real call could be answered from"
+        )
+        assert rehearsed_again.detail["dry_run"] is True, "and it is never answered from memory"
+        assert "replayed" not in rehearsed_again.detail
+        assert "would_change" in rehearsed_again.detail
+        assert len(cottage.link.service_calls) == 1

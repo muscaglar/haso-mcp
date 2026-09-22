@@ -79,7 +79,7 @@ async def _a_day_at_the_cottage(cottage: Cottage) -> set[str]:
     """Act, confirm, be refused, speak a sentence, search, explain and announce: every entry
     point that is handed a person's words or a secret. Returns the secrets only this run knows."""
     spoken = turn(transcript=TRANSCRIPT)
-    blind = act("open", ids=[Elm.lounge_blind])
+    blind = act("open", key="turn-2", ids=[Elm.lounge_blind])  # every call has a key of its own
     sentence = {"text": SENTENCE, "idempotency_key": "turn-3"}
     await cottage.call(KITCHEN_NODE_KEY, "act", act("turn_on", domain="light"), claims=spoken)
     first = await cottage.call(KITCHEN_NODE_KEY, "act", blind, claims=spoken)

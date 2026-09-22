@@ -9,6 +9,7 @@ from haso_house.ports import EvidenceVerdict, LogEvent, LogLevel, MetricName
 from haso_house.testing import Elm, ScriptedWitnessSource
 from haso_house.witness import EVENT_BACKLOG_LIMIT
 from tests.challenges_witness.rig import (
+    KITCHEN,
     BrokenSource,
     CountingFeed,
     Kitchen,
@@ -54,6 +55,22 @@ async def test_a_genuine_press_reaches_the_inbox_through_the_real_witness() -> N
         await room.clock.settle()
 
     assert [evidence.entity_id for evidence in inbox.offered] == [BUTTON]
+    assert inbox.too_soon == []
+
+
+async def test_a_press_that_came_too_soon_is_handed_in_as_such_and_never_as_evidence() -> None:
+    room = kitchen()
+    inbox = OfferOnlyInbox()
+
+    async with running(watch_over(room, inbox)):
+        room.house.press(BUTTON)  # the button was added a moment ago: it has not rested
+        pressed_at = room.clock.now()
+        await room.clock.settle()
+
+    assert inbox.offered == []
+    assert [(press.client_id, press.observed_at) for press in inbox.too_soon] == [
+        (KITCHEN, pressed_at)
+    ]
 
 
 async def test_each_event_is_judged_on_a_fresh_snapshot_so_a_rename_counts_at_once() -> None:

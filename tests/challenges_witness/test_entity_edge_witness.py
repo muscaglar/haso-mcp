@@ -9,6 +9,7 @@ from dataclasses import replace
 import pytest
 
 from haso_house.domain import (
+    DebouncedPress,
     EntityId,
     EventOrigin,
     Evidence,
@@ -33,7 +34,7 @@ from tests.challenges_witness.rig import KITCHEN, Kitchen, finished, kitchen
 BUTTON = Elm.kitchen_button
 
 
-async def _examine(room: Kitchen, event: StateChanged) -> Evidence | None:
+async def _examine(room: Kitchen, event: StateChanged) -> Evidence | DebouncedPress | None:
     return await room.witness.examine(event, room.clients, room.snapshot())
 
 
@@ -133,36 +134,57 @@ async def test_a_change_to_on_that_does_not_start_from_off_is_rejected_as_not_an
 
 
 @pytest.mark.parametrize(
-    ("rested_s", "verdict"),
+    ("rested_s", "debounced"),
     [
-        pytest.param(9, EvidenceVerdict.NOT_SETTLED, id="nine-seconds-is-not-settled"),
-        pytest.param(10, None, id="exactly-ten-seconds-is-settled"),
+        pytest.param(0.2, True, id="a-bounce-200-ms-after-the-release"),
+        pytest.param(1.9, True, id="just-inside-the-debounce"),
+        pytest.param(2.0, False, id="exactly-two-seconds-counts"),
     ],
 )
-async def test_a_button_must_have_rested_in_off_for_ten_seconds_before_its_press_counts(
-    rested_s: float, verdict: EvidenceVerdict | None
+async def test_a_button_must_have_rested_in_off_for_two_seconds_before_its_press_counts(
+    rested_s: float, debounced: bool
 ) -> None:
     room = kitchen()
     await room.let_the_button_settle()
 
-    evidence = await _examine(room, await _press_again_after(room, rested_s))
+    seen = await _examine(room, await _press_again_after(room, rested_s))
 
-    if verdict is None:
-        assert evidence is not None
-    else:
-        assert evidence is None
-        _assert_rejected_as(room, verdict)
+    if not debounced:
+        assert isinstance(seen, Evidence)
+        return
+    # Never evidence: all it carries is whose press it was and when, for "Press once more.".
+    assert seen == DebouncedPress(KITCHEN, room.clock.now())
+    _assert_rejected_as(room, EvidenceVerdict.DEBOUNCED)
 
 
-async def test_an_attribute_update_while_resting_does_not_restart_the_settle_time() -> None:
+async def test_the_debounce_is_the_last_rule_so_a_forged_bounce_is_never_a_press_to_repeat() -> (
+    None
+):
     room = kitchen()
-    await room.clock.advance(8)
+    await room.let_the_button_settle()
+    room.house.press(BUTTON)
+    resting = room.house.release(BUTTON).new_state
+    assert resting is not None
+    await room.clock.advance(0.2)
+    forged = StateChanged(
+        BUTTON, resting, replace(resting, state="on"), room.clock.now(), EventOrigin.LOCAL
+    )
+
+    assert await _examine(room, forged) is None, "the house says off: nobody is asked to press"
+    _assert_rejected_as(room, EvidenceVerdict.UNCONFIRMED)
+
+
+async def test_an_attribute_update_while_resting_does_not_restart_the_debounce() -> None:
+    room = kitchen()
+    await room.clock.advance(1.5)
     room.house.set_state(BUTTON, "off", battery=79)
-    await room.clock.advance(2)
+    await room.clock.advance(0.5)
 
     evidence = await _examine(room, room.house.press(BUTTON))
 
-    assert evidence is not None, "it has BEEN off for ten seconds; only its battery level is new"
+    assert isinstance(evidence, Evidence), (
+        "it has BEEN off for two seconds; only its battery is new"
+    )
 
 
 async def test_an_event_with_no_real_state_behind_it_is_rejected_as_unconfirmed() -> None:
@@ -260,7 +282,7 @@ async def test_the_pin_survives_a_rename() -> None:
 
     evidence = await _examine(room, room.house.press(renamed))
 
-    assert evidence is not None
+    assert isinstance(evidence, Evidence)
     assert (evidence.client_id, evidence.witness, evidence.entity_id) == (
         KITCHEN,
         KITCHEN_BUTTON,

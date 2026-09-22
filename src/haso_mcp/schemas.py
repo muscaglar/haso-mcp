@@ -167,7 +167,8 @@ _SCHEMAS: Mapping[EntryPoint, JsonObject] = {
                 "enum": [when.value for when in WeatherWhen],
                 "description": (
                     "now: the current weather only; today: hour by hour for the rest of the day; "
-                    "tomorrow: that day; week: day by day"
+                    "tomorrow: that day; week: today and the following days, day by day: the one "
+                    "to ask for a weekend or any day after tomorrow. One call is enough"
                 ),
             }
         },
@@ -287,8 +288,9 @@ TOOL_DESCRIPTIONS: Mapping[EntryPoint, str] = MappingProxyType(
         _E.WEATHER: (
             "The weather at the house, from Home Assistant's own weather entity: the current "
             "condition, temperature, humidity and wind, with their units, and for `today` "
-            "(hour by hour), `tomorrow` or the `week` (day by day) the forecast. It answers data "
-            "and no sentence: word the answer yourself. Times are UTC."
+            "(hour by hour), `tomorrow` or the `week` (today and the days after it, day by day) "
+            "the forecast. It answers data and no sentence: word the answer yourself. Times are "
+            "UTC."
         ),
         _E.NODE_HELLO: (
             "Harness-only: a node introduces itself and learns the contract range the server "

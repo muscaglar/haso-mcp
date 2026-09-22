@@ -170,30 +170,12 @@ async def test_a_sentence_ends_in_the_one_service_call_a_person_meant(spoken: Sp
         assert _asked_of_the_house(cottage) == [(spoken.service, (spoken.target,), spoken.data)]
 
 
-_REPLAY_COMES_TOO_LATE = (
-    "docs/CONTRACTS.md section 3 promises the stored result for the same client, key and "
-    "arguments within 60 s. The replay memory sits in the executor, BEHIND planning and policy "
-    "(src/haso_house/usecases/control.py, FastPathService.handle_utterance): a repeat is planned "
-    "again on the state its own first run left, and judged again by policy"
-)
-
-
 @pytest.mark.parametrize(
     "said",
     [
         "dim the kitchen ceiling to forty percent",
-        pytest.param(
-            "pause",
-            marks=pytest.mark.xfail(
-                strict=True, reason=f"{_REPLAY_COMES_TOO_LATE}; a paused speaker reads as a miss"
-            ),
-        ),
-        pytest.param(
-            "set the lounge blind to fifty percent",
-            marks=pytest.mark.xfail(
-                strict=True, reason=f"{_REPLAY_COMES_TOO_LATE}; the button is asked for again"
-            ),
-        ),
+        "pause",  # planned again, a paused speaker would read as a miss
+        "set the lounge blind to fifty percent",  # judged again, the button would be asked for
     ],
 )
 async def test_a_repeat_of_a_call_that_was_carried_out_is_a_replay_and_touches_nothing(

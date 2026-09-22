@@ -28,6 +28,7 @@ from haso_house.domain import (
     ConfirmationKind,
     ConfirmationProof,
     ConfirmedChallenge,
+    DebouncedPress,
     Decision,
     Entity,
     EntityId,
@@ -288,6 +289,7 @@ class FakeChallengeLedger:
         self._ttl = timedelta(seconds=ttl_s)
         self._rounds: dict[ChallengeId, int] = {}
         self._evidence: dict[ChallengeId, Evidence] = {}
+        self._press_again: set[ChallengeId] = set()
         self.pending: dict[ChallengeId, Challenge] = {}
         self.waits: list[float] = []
 
@@ -344,6 +346,19 @@ class FakeChallengeLedger:
                 return True
         return False
 
+    def debounced(self, press: DebouncedPress) -> None:
+        """Owe the client's pending WITNESS challenge a "Press once more."; it confirms nothing."""
+        for challenge in self.pending.values():
+            binding = challenge.binding
+            if binding.client_id == press.client_id and binding.kind is ConfirmationKind.WITNESS:
+                self._press_again.add(challenge.challenge_id)
+
+    def take_press_again(self, challenge_id: ChallengeId) -> bool:
+        """Whether "Press once more." is owed; asking settles it."""
+        owed = challenge_id in self._press_again
+        self._press_again.discard(challenge_id)
+        return owed
+
     def consume(self, challenge_id: ChallengeId) -> ConfirmedChallenge:
         """Close the challenge for good and hand back its proof."""
         challenge = self._live(challenge_id)
@@ -360,6 +375,7 @@ class FakeChallengeLedger:
         self.pending.pop(challenge_id, None)
         self._rounds.pop(challenge_id, None)
         self._evidence.pop(challenge_id, None)
+        self._press_again.discard(challenge_id)
 
     def _live(self, challenge_id: ChallengeId) -> Challenge:
         challenge = self.pending.get(challenge_id)
@@ -379,8 +395,8 @@ class ScriptedWitnessSource:
         examined: Every event it was shown, in order.
     """
 
-    def __init__(self, *verdicts: Evidence | None) -> None:
-        self.verdicts: list[Evidence | None] = list(verdicts)
+    def __init__(self, *verdicts: Evidence | DebouncedPress | None) -> None:
+        self.verdicts: list[Evidence | DebouncedPress | None] = list(verdicts)
         self.examined: list[StateChanged] = []
 
     @property
@@ -390,7 +406,7 @@ class ScriptedWitnessSource:
 
     async def examine(
         self, event: StateChanged, clients: Sequence[Client], snapshot: HouseSnapshot
-    ) -> Evidence | None:
+    ) -> Evidence | DebouncedPress | None:
         """Remember the event and answer with the next scripted verdict."""
         del clients, snapshot
         self.examined.append(event)

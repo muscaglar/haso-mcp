@@ -214,7 +214,8 @@ async def test_a_hang_up_while_the_run_goes_on_leaves_nothing_to_undo() -> None:
     assert rig.deps.undo.last(client_id, undo_key) is not None
 
     rig.runner.gate = asyncio.Event()
-    call = asyncio.ensure_future(rig.control.act(ctx(), turn_on(Elm.hallway_ceiling), FIRST))
+    hallway = turn_on(Elm.hallway_ceiling, key="turn-2-call-1")
+    call = asyncio.ensure_future(rig.control.act(ctx(), hallway, FIRST))
     await rig.clock.settle()
     call.cancel()
     await asyncio.gather(call, return_exceptions=True)
@@ -238,7 +239,8 @@ async def test_a_run_in_which_every_call_failed_leaves_the_last_action_to_undo()
     await rig.control.act(ctx(), turn_on(Elm.kitchen_ceiling), FIRST)
     rig.runner.failing = {Elm.hallway_ceiling}
 
-    failed = final(await rig.control.act(ctx(), turn_on(Elm.hallway_ceiling), FIRST))
+    hallway = turn_on(Elm.hallway_ceiling, key="turn-2-call-1")
+    failed = final(await rig.control.act(ctx(), hallway, FIRST))
 
     assert failed.reason is ReasonCode.EXECUTION_FAILED
     last = rig.deps.undo.last(kitchen_node().client_id, IdempotencyKey("undo-1"))

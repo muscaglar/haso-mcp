@@ -7,6 +7,7 @@ composition root builds; everything else is internal.
 from haso_house.usecases.actuation import ActuationDeps
 from haso_house.usecases.admission import Admission
 from haso_house.usecases.announcements import AnnouncementPull, AnnouncementService
+from haso_house.usecases.answers import AnswerMemory
 from haso_house.usecases.control import ControlService, FastPathService
 from haso_house.usecases.operator import ExplainService, OperatorService
 from haso_house.usecases.reads import ReadService
@@ -18,6 +19,7 @@ __all__ = [
     "Admission",
     "AnnouncementPull",
     "AnnouncementService",
+    "AnswerMemory",
     "ControlService",
     "ExplainService",
     "FastPathService",

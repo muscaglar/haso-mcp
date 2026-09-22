@@ -10,7 +10,7 @@ import asyncio
 import contextlib
 import contextvars
 from dataclasses import dataclass, field
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from haso_house.domain import (
     DEFAULT_CHALLENGE_TTL_S,
@@ -25,6 +25,7 @@ from haso_house.domain import (
     ConfirmationKind,
     ConfirmationProof,
     ConfirmedChallenge,
+    DebouncedPress,
     EntryPoint,
     Evidence,
     InvalidValueError,
@@ -54,13 +55,16 @@ from haso_house.ports import (
 class _Pending:
     """One challenge the book holds and what it has learned about it since the mint.
 
-    `changed` wakes a long-poll: it is set when evidence is accepted and when the entry is dropped.
+    `changed` wakes a long-poll: it is set when evidence is accepted, when a press came too soon
+    and when the entry is dropped. "Press once more." is owed after such a press, and said once.
     """
 
     challenge: Challenge
     minted_monotonic: float
     rounds: int = 0
     evidence: Evidence | None = None
+    press_again_owed: bool = False
+    press_again_said: bool = False
     expiry_logged: bool = False
     changed: asyncio.Event = field(default_factory=asyncio.Event)
 
@@ -144,6 +148,7 @@ class ChallengeBook:
             outcome = self._wait_outcome(challenge_id)
             if entry is not None and outcome is None:
                 patience = min(timeout_s, self._seconds_left(entry))
+                entry.changed.clear()  # an earlier round may have been woken to say "press again"
                 with contextlib.suppress(TimeoutError):
                     await wait_at_most(self._clock, entry.changed.wait(), patience)
                 outcome = self._wait_outcome(challenge_id)
@@ -189,22 +194,53 @@ class ChallengeBook:
             self._report_verdict(evidence, verdict)
         return verdict is EvidenceVerdict.ACCEPTED
 
+    def debounced(self, press: DebouncedPress) -> None:
+        """Note a press that ONLY the debounce rejected. It confirms nothing.
+
+        Its witness has counted it already, so the book reports no verdict of its own.
+
+        The challenge it was meant for stays open and unchanged: its held round ends early, and
+        says "Press once more." (`take_press_again`), once in the life of the challenge.
+        """
+        self._note_expiries()
+        entry = self._witness_challenge_of(press.client_id)
+        if entry is None or entry.evidence is not None or entry.press_again_said:
+            return  # nobody is waiting, a press already counted, or it has been said
+        if self._in_window(entry, press.observed_at):
+            entry.press_again_owed = True
+            entry.changed.set()
+
+    def take_press_again(self, challenge_id: ChallengeId) -> bool:
+        """Whether the round that ends now says "Press once more.". True ONCE per challenge."""
+        entry = self._pending.get(challenge_id)
+        if entry is None or not entry.press_again_owed:
+            return False
+        entry.press_again_owed, entry.press_again_said = False, True
+        return True
+
     def _verdict_on(self, evidence: Evidence) -> tuple[EvidenceVerdict, _Pending | None]:
         """The verdict on a press, and the pending WITNESS challenge it was judged against."""
-        mine = self._of_client(evidence.client_id)
-        entry = next((e for e in mine if e.kind is ConfirmationKind.WITNESS), None)
+        entry = self._witness_challenge_of(evidence.client_id)
         if entry is None:
             return EvidenceVerdict.NO_PENDING_CHALLENGE, None
-        # The window opens after the mint, closes at the deadline and is never in the future: a
-        # Home Assistant clock that runs ahead makes a press BEFORE the request look like one after.
-        not_yet = self._clock.now() + timedelta(seconds=EVIDENCE_CLOCK_TOLERANCE_S)
-        closes = min(entry.challenge.deadline, not_yet)
-        in_window = entry.challenge.minted_at < evidence.observed_at < closes
-        if not in_window or self._expired(entry):
+        if not self._in_window(entry, evidence.observed_at):
             return EvidenceVerdict.OUTSIDE_WINDOW, entry
         entry.evidence = evidence
         entry.changed.set()
         return EvidenceVerdict.ACCEPTED, entry
+
+    def _witness_challenge_of(self, client_id: ClientId) -> _Pending | None:
+        mine = self._of_client(client_id)
+        return next((e for e in mine if e.kind is ConfirmationKind.WITNESS), None)
+
+    def _in_window(self, entry: _Pending, observed_at: datetime) -> bool:
+        """Whether a press counts for `entry`: after its mint, before its deadline, not yet to come.
+
+        A Home Assistant clock that runs ahead makes a press BEFORE the request look like one after.
+        """
+        not_yet = self._clock.now() + timedelta(seconds=EVIDENCE_CLOCK_TOLERANCE_S)
+        closes = min(entry.challenge.deadline, not_yet)
+        return entry.challenge.minted_at < observed_at < closes and not self._expired(entry)
 
     def _proof_of(self, entry: _Pending) -> ConfirmationProof:
         # Only SOFT closes without evidence; any other kind, even one added later, fails closed.
@@ -222,7 +258,9 @@ class ChallengeBook:
             return WaitOutcome.GONE
         if self._expired(entry):
             return WaitOutcome.TIMEOUT
-        return WaitOutcome.EVIDENCE if entry.evidence is not None else None
+        if entry.evidence is not None:
+            return WaitOutcome.EVIDENCE
+        return WaitOutcome.PRESS_AGAIN if entry.press_again_owed else None
 
     def _live(self, challenge_id: ChallengeId) -> _Pending:
         self._note_expiries()

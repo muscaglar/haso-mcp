@@ -19,6 +19,7 @@ from haso_house.domain import (
     Client,
     ClientId,
     ConfirmationKind,
+    DebouncedPress,
     EntityId,
     EntityState,
     EntryPoint,
@@ -58,8 +59,8 @@ KITCHEN = ClientId("kitchen-node")
 LOUNGE = ClientId("lounge-node")
 DIGEST = ArgsDigest("digest-1")
 PROMPT = "Press the kitchen button and I will open the lounge blind."
-SETTLE_S = 10.0
-"""How long these tests let a button rest: what the CONTRACT asks for, whatever the code says."""
+SETTLE_S = 2.0
+"""How long these tests let a button rest: the CONTRACT's debounce, whatever the code says."""
 
 
 def binding(
@@ -169,7 +170,7 @@ class Kitchen:
         return snapshot_of(self.house, self.clock)
 
     async def let_the_button_settle(self) -> None:
-        """Let the button rest in `off` for as long as the settle rule asks."""
+        """Let the button rest in `off` for as long as the debounce asks."""
         await self.clock.advance(SETTLE_S)
 
 
@@ -260,14 +261,18 @@ class SteppedClock(FakeClock):
 
 
 class OfferOnlyInbox:
-    """All the watcher may hold of the challenge ledger: `offer`, and nothing else."""
+    """All the watcher may hold of the challenge ledger: what it saw goes in, nothing comes out."""
 
     def __init__(self) -> None:
         self.offered: list[Evidence] = []
+        self.too_soon: list[DebouncedPress] = []
 
     def offer(self, evidence: Evidence) -> bool:
         self.offered.append(evidence)
         return True
+
+    def debounced(self, press: DebouncedPress) -> None:
+        self.too_soon.append(press)
 
 
 class BrokenSource:

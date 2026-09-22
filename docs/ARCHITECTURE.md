@@ -127,6 +127,8 @@ src/haso_house/
     admission.py          the CallGuard: admit, charge and conclude               [tests/admission_limits]
     actuation.py control.py   the one actuation path (a dry run stops on it); act, run_routine, undo,
                           handle_utterance                                        [tests/usecases_actuation]
+    answers.py            what the path ANSWERS (a run, a dry run, a refusal, THE "nothing there"), and
+                          AnswerMemory: a call sent again is answered before it is decided [tests/usecases_actuation]
     undo.py               UndoMemory: each client's last action, five minutes; THE table of undoable kinds
                           and the prior state each is put back from  [tests/e2e, tests/usecases_actuation]
     reads.py              find, query and the three context documents             [tests/usecases_reads_node]
@@ -257,6 +259,14 @@ A kitchen node calls `act(action="turn_on", targets={"area": "lounge", "domain":
    `TaintLedger.observe` folds the claim into the server's own view of the session; a claim can only
    raise it. (A dry run asks with `peek`, which reads that view and leaves it as it was: a replay of
    recorded sessions must not push the live ones out of the bounded mirror.)
+   THEN, for a first round that is no dry run, `AnswerMemory.recall` (`usecases/answers.py`): a call that
+   was carried out in the last 60 seconds (same client, idempotency key and argument digest) is answered
+   with its first answer, marked `replayed`, and steps 6 to 9 do not happen: nothing is resolved, put to
+   policy, asked or run, and the trail gets the `tool_call` record only. The same key with another digest is
+   `idempotency_conflict`. The memory is filled in step 9, from the run's own final answer, only when
+   something executed; it is bounded (256 answers, least recently asked first) and in memory only. It sits
+   HERE, behind admission and in front of policy, because policy would otherwise ask for a confirmation of
+   something that is done, and the fast path would recognise a sentence on the state its own run left.
 6. **Resolve.** One `HouseView.snapshot()` is taken (or the answer is `unavailable / house_not_synced`).
    `TargetLookup.resolve` turns the selector into EVERY matching entity. It never truncates. An absent area
    means the caller's own room, from its key and never from an argument; `"*"` means the whole house. A
@@ -302,7 +312,9 @@ A kitchen node calls `act(action="turn_on", targets={"area": "lounge", "domain":
      byte what a target that does not exist gets. Only a NEVER refusal names targets, and only the ones
      the caller had named itself.
 9. **Executor.** `ActionRunner.execute` refuses an action its `ApprovalSeal` does not cover, answers a
-   repeated (client, idempotency key, digest) from its cache, refuses a reused key with other arguments,
+   repeated (client, idempotency key, digest) from its cache (the LAST guard against a second run: it
+   also joins a run still in flight, and covers a call whose caller hung up, which the answer memory of
+   step 5 never saw), refuses a reused key with other arguments,
    and otherwise calls `ServiceCaller.call_service` once per entity, at most four at a time. A call takes
    its turn on its entity when its run STARTS, so a later run's call on the same entity lands after the
    earlier one, even while that one still waits for room ("all the lights on ... no, not the study" leaves
@@ -345,9 +357,12 @@ unsealing, is logged and counted (`confirmation.state.rejected`).
 - **Witness** (everything wider): the round carries state only. The client speaks the server-authored
   prompt once and retries; each retry long-polls about ten seconds for evidence. Evidence is something the
   SERVER observes through Home Assistant: an off-to-on edge of the `binary_sensor` pinned to that client by
-  domain, platform and unique id, from a real `off`, settled for ten seconds beforehand, of LOCAL origin,
-  confirmed against the entity's live state, and observed after the mint and before the deadline. A press
-  before the request proves nothing. Nothing the client sends is evidence.
+  domain, platform and unique id, from a real `off`, of LOCAL origin, confirmed against the entity's live
+  state, observed after the mint and before the deadline, serving one challenge only, and debounced: `off`
+  for two seconds beforehand (`MIN_SETTLE_S`). A press before the request proves nothing. Nothing the
+  client sends is evidence. A press that ONLY the debounce rejects is no evidence either (the witness
+  hands the ledger a `DebouncedPress`, never an `Evidence`): the challenge stays as it was, its held round
+  ends, and that one round says "Press once more.", once in the life of the challenge.
 
 **Nobody but the witness module can make evidence, and nobody but the ledger can hand it on.** A
 meta-test allows `Evidence(...)` to be constructed only in `haso_house.witness`. The witness watcher holds
@@ -546,7 +561,7 @@ explicit read-only allow-list so that a voice node may ask whether the front doo
 | **A network attacker** without a key | packets | Localhost binding in v0.1; the pre-auth gate drops oversized and proxied requests before SDK parsing, pins `Host`, and backs off requests without a valid key (never the valid ones); keys are compared in constant time and only hashes are stored; every 401 and 403 is audited. |
 | **Text that arrives through the household mount** (a calendar invitation, a note, an email) | words in the model's context | Everything the mount returns says `untrusted: true`; a read that succeeds taints the session in the SERVER's mirror, so no actuation follows in it, whatever the node claims, and taint is marked when a note is READ, so yesterday's mail taints today's fresh session. Mail becomes a note only from a listed sender the receiving provider vouches for (topmost `Authentication-Results`, DMARC aligned), as fenced data under a server-chosen name. The mount cannot send, fetch or write a calendar; `notes_append` writes one fixed file, and `todo_add` and `todo_done` add to and tick off the to-do lists household.yaml names, each in an untainted session only. A stolen voice key reads the listed calendars' titles, the notes folder and the listed to-do lists, can add items to those lists and tick them off (six writes a minute), and nothing else. |
 | **A manipulated operator agent** | an operator key | A separate mount with a disjoint tool registry, read-only, no executor in its object graph; results pass an attribute allow-list, are redacted, and mark third-party text as untrusted data; the history of people, device trackers, zones, alarm panels and phone-app sensors is not served, and what people said (the `text` of an audit record) is served as its digest only unless the key also holds `operator:transcripts` (a short sentence can still be guessed: the residual risks below). |
-| **Forged confirmation** | the ability to fire events into Home Assistant, or a bug in this server | Evidence must be LOCAL-origin, an edge from a settled `off`, on a `binary_sensor` pinned by domain, platform and unique id (never MQTT, template or group), after the mint, confirmed against live state. Only the witness module can construct it, only the ledger hands it on, and the engine and the approval each check it again. |
+| **Forged confirmation** | the ability to fire events into Home Assistant, or a bug in this server | Evidence must be LOCAL-origin, a debounced edge from `off`, on a `binary_sensor` pinned by domain, platform and unique id (never MQTT, template or group), after the mint, confirmed against live state. Only the witness module can construct it, only the ledger hands it on, and the engine and the approval each check it again. |
 | **A television, a visitor, a replayed clip** | sound in the room | A soft confirmation when there was no wake word or media is playing; a witness for anything that matters. |
 | **A bug in this server** | everything | The frozen service table with a property test, the independent NEVER re-check, the facade split, unforgeable approvals, a small dependency set, no language model, no fetch tool, no tool that edits keys or policy, and an audit trail. This is the code that deserves the most review. |
 

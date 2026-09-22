@@ -144,6 +144,23 @@ The key is IDENTICAL in every round and retry of one call and differs between an
 restart of the node too; the server checks only its length. Only EXECUTED actions are stored: a refusal or
 a miss is evaluated again. `find`, `query`, `node_hello` and `outbox_ack` take no key.
 
+**A call sent again because its answer was lost** (the same client, key and arguments, NO `requestState`)
+is answered from an answer memory that is looked at right after admission (authentication, suspension,
+scope and the rate limit apply, and are charged, as for any call) and BEFORE anything is resolved,
+recognised, put to policy or asked: whatever tier the action was in, nobody is asked to confirm, or to
+press, a second time for something that is done, and on the fast path a sentence is not recognised again
+on the state its own first run left. The answer is the FIRST answer, its `say` and `detail` included,
+with `detail.replayed: true`. The trail gets the call's ordinary `tool_call` record, marked
+`replayed: true`, and NO second `decision` or `execution` record (section 9). What is stored: the final
+answer of a call in which at least one entity EXECUTED (`ok` or `partial`), for 60 seconds from the moment
+the run was dispatched, in memory only (a restart forgets it), at most 256 answers (the one not asked for
+the longest goes first). Never stored, so evaluated again: a refusal, a miss, a run in which nothing
+executed, a dry run; and a dry run is never ANSWERED from it either. The same key with other arguments,
+or on another tool, is `idempotency_conflict` at once, before policy and before any question. Another
+client's identical key is its own. One case is still evaluated again: a call whose CALLER HUNG UP while
+its run went on has no final answer to store, so its repeat is decided afresh (and may be asked to
+confirm); the executor's own replay of that run still guarantees that nothing runs twice in the 60 seconds.
+
 **Dry run.** `act`, `run_routine` and `handle_utterance` take an optional boolean `dry_run` (default
 `false`). With `dry_run: true` the server does everything up to the point of acting (authenticate, scope,
 rate limit, resolve, recognise, policy, clamps) and then STOPS: nothing is sent to Home Assistant, no
@@ -399,7 +416,7 @@ gets `miss / no_match`. Reasons: as `find`, plus `history_unavailable`.
 ```json
 {"type": "object", "required": ["when"], "additionalProperties": false,
  "properties": {"when": {"enum": ["now", "today", "tomorrow", "week"],
-                         "description": "now: the current weather only; today: hour by hour for the rest of the day; tomorrow: that day; week: day by day"}}}
+                         "description": "now: the current weather only; today: hour by hour for the rest of the day; tomorrow: that day; week: today and the following days, day by day: the one to ask for a weekend or any day after tomorrow. One call is enough"}}}
 ```
 
 The weather is Home Assistant's own weather entity, the ONE that policy.yaml names: the caller picks `when`
@@ -681,7 +698,13 @@ stamps result `_meta` keys of its own beside ours (`io.modelcontextprotocol/serv
 every `_meta` key it does not know.
 
 **What the client does.** SOFT: ask the person (a spoken code word, a knob press) and answer the form.
-WITNESS: speak `say` ONCE, then simply retry; the client cannot answer this one, it can only wait.
+WITNESS: speak the FIRST round's `say` once, then simply retry; the client cannot answer this one, it can
+only wait. Every later round repeats that prompt, which is NOT spoken again, with ONE exception: when a
+press came too soon after the button's last release (the debounce below) the round that is being held
+ends at once and its `say` is the fixed sentence "Press once more." in place of the prompt. A client
+speaks a later round's `say` exactly when it DIFFERS from the first round's. The server says it at most
+once in the life of a challenge; the challenge itself is unchanged (same deadline, same binding, the round
+counts as any other), and the rounds after it carry the prompt again.
 
 **Round 2..n.** The client calls the SAME tool with IDENTICAL arguments (the `idempotency_key` INCLUDED:
 the seal covers every argument, while the challenge's digest leaves the key out), its turn claims again,
@@ -706,7 +729,9 @@ input-required result with a FRESH `requestState` (an older one stays valid unti
 challenge is consumed or gone, and one more retry would be answered `refused / challenge_unknown`. A
 JSON-RPC error is final too. Only a transport failure (the request timed out, the connection was lost)
 means "not yet". If the final answer of a confirmed action is lost in transit, the next retry is answered
-`challenge_unknown` although the action ran; the run is shielded and audited either way.
+`challenge_unknown` although the action ran; the run is shielded and audited either way. A client that
+then STARTS THE CALL OVER (same key and arguments, no `requestState`) gets the first answer back, marked
+`detail.replayed: true`, and is not asked to confirm again (section 3).
 
 **Request timeout** (the figures are for the default cap of twelve entities; an owner who raises
 `limits.witness_max_entities` lengthens the worst run by 10 seconds for every four entities, and a
@@ -735,8 +760,16 @@ refused for it; a challenge that was declined, expired, superseded or abandoned 
 
 **Evidence for WITNESS** is observed by the server through Home Assistant and never comes from the client:
 an off-to-on edge of the entity pinned to the client by domain, platform and unique id, from exactly `off`,
-which had been `off` for at least 10 seconds (a fixed floor: no setting shortens it), of LOCAL origin,
-confirmed against the entity's live state, observed after the mint and before the deadline. An event that
+of LOCAL origin, confirmed against the entity's live state, observed strictly after the mint and before the
+deadline, each edge counting for at most ONE challenge, and DEBOUNCED: the entity had been `off` for at
+least 2 seconds (`MIN_SETTLE_S = 2.0`, a constant of the code: no setting changes it). Two seconds defeat
+contact bounce, a chattering wireless button and a held one, and no longer ignore a person who confirms one
+action and asks for the next a few seconds later; because an edge must follow the mint and serves one
+challenge only, a press made for one challenge can never confirm another. An edge that ONLY the debounce
+rejects (every other rule holds, and it fell inside the window of that client's open challenge) confirms
+nothing and leaves the challenge open: the person is told "Press once more.", once (above). It is counted
+as `haso_witness_evidence_total{verdict="debounced"}`. An edge that fails any other rule is never
+answered with that sentence. An event that
 Home Assistant dates more than 1 second ahead of the server's clock is refused by all three layers: a
 house clock that runs ahead would otherwise let a press made just before the request count. Keep both
 hosts on NTP. A momentary button needs a `delayed_off` of about 5 seconds, or a tap shorter than the
@@ -1028,6 +1061,7 @@ keys it does not know.
 | `decision_id`, `outcome`, `tier`, `policy_hash` | string | `decision`, `execution` |
 | `undo_of` | string | the `decision_id` an `undo` reverses, on its `decision` and its `execution`; both are otherwise ordinary records |
 | `dry_run` | boolean | `true` on the `decision` and the `tool_call` of a dry run, which no `execution` ever follows; absent otherwise |
+| `replayed` | boolean | `true` on the `tool_call` of a call that was answered with a result already given (`detail.replayed: true`, section 3); absent otherwise. A call answered from the answer memory leaves this record and no other |
 | `entity_ids` | string[] | targets (`decision`), entities that changed (`execution`), or the text helper an announcement was read from (`announcement / queued`) |
 | `entity_count` | integer | `decision`: how many entities were held against the caps of `limits` (section 8): a group is its members, each once, so it can differ from the length of `entity_ids`, which are the targets as ASKED for. Absent when nothing was put to policy |
 | `failed_ids` | string[] | `execution` |

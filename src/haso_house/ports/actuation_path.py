@@ -21,6 +21,7 @@ from haso_house.domain import (
     ClientId,
     ConfirmationProof,
     ConfirmedChallenge,
+    DebouncedPress,
     Decision,
     Entity,
     EntryPoint,
@@ -267,9 +268,13 @@ class ChallengeLedger(Protocol):
         """Drop a challenge: the person declined, or the client was revoked. Unknown ids pass."""
         ...
 
+    def take_press_again(self, challenge_id: ChallengeId) -> bool:
+        """Whether the round that ends now says "Press once more.". True ONCE per challenge."""
+        ...
+
 
 class EvidenceInbox(Protocol):
-    """Where the witness watcher hands in what it saw: it can offer evidence and nothing else.
+    """Where the witness watcher hands in what it saw: evidence, or a press that came too soon.
 
     Implemented by the same `ChallengeBook` as the ledger.
     """
@@ -279,6 +284,14 @@ class EvidenceInbox(Protocol):
 
         Only that client's pending WITNESS challenge accepts it, and only when it was minted
         strictly before `evidence.observed_at` and its deadline is after it.
+        """
+        ...
+
+    def debounced(self, press: DebouncedPress) -> None:
+        """Hand in a press that ONLY the debounce rejected. It confirms nothing.
+
+        That client's pending WITNESS challenge, if the press fell inside its window, stays open
+        and unchanged; its held round ends, and says "Press once more." once.
         """
         ...
 
@@ -297,9 +310,10 @@ class WitnessSource(Protocol):
 
     async def examine(
         self, event: StateChanged, clients: Sequence[Client], snapshot: HouseSnapshot
-    ) -> Evidence | None:
+    ) -> Evidence | DebouncedPress | None:
         """Return evidence when `event` is a genuine confirmation for one of `clients`, else None.
 
+        A `DebouncedPress` is a confirmation that was genuine and came too soon: no evidence.
         Never raises: an event that cannot be confirmed with Home Assistant is rejected.
         """
         ...

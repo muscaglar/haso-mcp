@@ -183,6 +183,7 @@ class WaitOutcome(StrEnum):
     """How one long-poll for witness evidence ended."""
 
     EVIDENCE = "evidence"
+    PRESS_AGAIN = "press_again"
     TIMEOUT = "timeout"
     GONE = "gone"
 
@@ -193,8 +194,8 @@ class EvidenceVerdict(StrEnum):
     ACCEPTED = "accepted"
     NOT_AN_EDGE = "not_an_edge"
     NOT_LOCAL = "not_local"
-    NOT_SETTLED = "not_settled"
     UNCONFIRMED = "unconfirmed"
+    DEBOUNCED = "debounced"
     NO_PENDING_CHALLENGE = "no_pending_challenge"
     OUTSIDE_WINDOW = "outside_window"
 

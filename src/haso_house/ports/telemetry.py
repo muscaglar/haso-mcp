@@ -154,7 +154,9 @@ LOG_EVENTS: Mapping[LogEvent, LogEventSpec] = MappingProxyType(
         _E.HTTP_REQUEST_REJECTED: _warning("mount", "http_status"),
         _E.AUTH_FAILED: _warning("mount", "failure"),
         _E.AUTH_BACKOFF: _warning("mount", "seconds"),
-        _E.TOOL_CALL_FINISHED: _info("status", "reason", "duration_ms", "contract", "dry_run"),
+        _E.TOOL_CALL_FINISHED: _info(
+            "status", "reason", "duration_ms", "contract", "dry_run", "replayed"
+        ),
         _E.TOOL_CALL_CRASHED: _error("error_type", "where"),
         _E.TOOL_CALL_ABANDONED: _info(),
         _E.TOOL_CALL_DENIED: _warning("mount"),

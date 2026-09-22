@@ -69,6 +69,17 @@ type ConfirmationProof = SoftConfirmation | Evidence
 """What the challenge ledger hands back when a challenge is consumed."""
 
 
+@dataclass(frozen=True, slots=True)
+class DebouncedPress:
+    """A genuine press that came too soon after the button's last release. It proves NOTHING.
+
+    It passed every other rule of its witness, so whoever pressed is owed "Press once more.".
+    """
+
+    client_id: ClientId
+    observed_at: datetime
+
+
 # ------------------------------------------------------------------------------------------------
 # Confirmation challenges: a server-minted, single-use promise to act once confirmed.
 # ------------------------------------------------------------------------------------------------
@@ -196,6 +207,9 @@ _REASON_OF = {
     ConfirmationKind.WITNESS: ReasonCode.WITNESS_REQUIRED,
 }
 
+PRESS_ONCE_MORE = "Press once more."
+"""What ONE held round of a WITNESS challenge says after a press that only the debounce rejected."""
+
 
 @dataclass(frozen=True, slots=True)
 class PendingConfirmation:
@@ -218,12 +232,18 @@ class PendingConfirmation:
             raise InvalidValueError(f"expected reason {expected.value} for this challenge")
 
     @classmethod
-    def of(cls, challenge: Challenge, now: datetime) -> PendingConfirmation:
-        """Build the standard answer for `challenge`: its prompt, its kind, whole seconds left."""
+    def of(
+        cls, challenge: Challenge, now: datetime, *, press_again: bool = False
+    ) -> PendingConfirmation:
+        """Build the standard answer for `challenge`: its prompt, its kind, whole seconds left.
+
+        `press_again`: this round says `PRESS_ONCE_MORE` in place of the prompt.
+        """
         kind = challenge.binding.kind
         left = max(0, round((challenge.deadline - now).total_seconds()))
         detail = {"kind": kind.value, "expires_in_s": left}
-        envelope = ToolEnvelope.because(_REASON_OF[kind], say=challenge.prompt, detail=detail)
+        say = PRESS_ONCE_MORE if press_again else challenge.prompt
+        envelope = ToolEnvelope.because(_REASON_OF[kind], say=say, detail=detail)
         return cls(challenge, envelope)
 
 

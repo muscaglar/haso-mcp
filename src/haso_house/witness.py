@@ -11,6 +11,7 @@ from collections.abc import Sequence
 
 from haso_house.domain import (
     Client,
+    DebouncedPress,
     Entity,
     EntityId,
     EventOrigin,
@@ -37,8 +38,12 @@ from haso_house.ports import (
 _PRESSED = "on"
 _RELEASED = "off"
 
-MIN_SETTLE_S = 10.0
-"""Seconds a button must have rested in `off` before its press counts. Fixed by the contract."""
+MIN_SETTLE_S = 2.0
+"""The debounce: seconds a button must have rested in `off` before its press counts.
+
+Long enough for contact bounce, a chattering wireless button and a held one; short enough for a
+person who confirms one action and asks for the next. Fixed by the contract, not a setting.
+"""
 
 EVENT_BACKLOG_LIMIT = 256
 """Most state changes the watcher keeps waiting while a source is busy; more are dropped."""
@@ -62,10 +67,11 @@ class EntityEdgeWitness:
 
     async def examine(
         self, event: StateChanged, clients: Sequence[Client], snapshot: HouseSnapshot
-    ) -> Evidence | None:
+    ) -> Evidence | DebouncedPress | None:
         """Return evidence when `event` is a genuine press of one client's pin, else None.
 
-        Never raises for a Home Assistant failure: a failed live-state check rejects the event.
+        A press that ONLY the debounce rejects comes back as a `DebouncedPress`, never as
+        evidence. Never raises for a Home Assistant failure: a failed live-state check rejects.
         """
         pinned = _pinned(event.entity_id, clients, snapshot) if _claims_a_press(event) else None
         if pinned is None:
@@ -74,11 +80,14 @@ class EntityEdgeWitness:
         verdict = self._broken_rule(event)
         if verdict is None:
             verdict = await self._live_state_disagrees(entity.entity_id)
+        if verdict is None and _rested_s(event) < MIN_SETTLE_S:
+            verdict = EvidenceVerdict.DEBOUNCED  # checked LAST: nothing else is wrong with it
         if verdict is not None:
             # The watcher's task has no request: the pin's owner is the only identifier there is.
             with self._telemetry.bound(client_id=owner.client_id):
                 _report_rejected(self._telemetry, self.kind, verdict)
-            return None
+            too_soon = verdict is EvidenceVerdict.DEBOUNCED
+            return DebouncedPress(owner.client_id, event.fired_at) if too_soon else None
         return Evidence(
             kind=self.kind,
             client_id=owner.client_id,
@@ -95,8 +104,6 @@ class EntityEdgeWitness:
         before = event.old_state
         if before is None or before.state != _RELEASED:
             return EvidenceVerdict.NOT_AN_EDGE
-        if (event.fired_at - before.last_changed).total_seconds() < MIN_SETTLE_S:
-            return EvidenceVerdict.NOT_SETTLED
         return None
 
     async def _live_state_disagrees(self, entity_id: EntityId) -> EvidenceVerdict | None:
@@ -159,10 +166,13 @@ class WitnessWatcher:
             return
         clients = self._clients.everyone()
         for source in self._sources:
-            evidence = await self._ask(source, event, clients, snapshot)
-            if evidence is not None:
-                with self._telemetry.bound(client_id=evidence.client_id):
-                    self._inbox.offer(evidence)
+            seen = await self._ask(source, event, clients, snapshot)
+            if seen is not None:
+                with self._telemetry.bound(client_id=seen.client_id):
+                    if isinstance(seen, Evidence):
+                        self._inbox.offer(seen)
+                    else:
+                        self._inbox.debounced(seen)
 
     async def _ask(
         self,
@@ -170,7 +180,7 @@ class WitnessWatcher:
         event: StateChanged,
         clients: Sequence[Client],
         snapshot: HouseSnapshot,
-    ) -> Evidence | None:
+    ) -> Evidence | DebouncedPress | None:
         try:
             return await source.examine(event, clients, snapshot)
         except Exception as error:  # a source's bug costs this event, never the watcher
@@ -218,6 +228,12 @@ def _pinned(
 
 def _claims_a_press(event: StateChanged) -> bool:
     return event.new_state is not None and event.new_state.state == _PRESSED
+
+
+def _rested_s(event: StateChanged) -> float:
+    """Seconds the button had been in the state it left; an event with no state before: none."""
+    before = event.old_state
+    return 0.0 if before is None else (event.fired_at - before.last_changed).total_seconds()
 
 
 def _report_rejected(

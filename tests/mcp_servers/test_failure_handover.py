@@ -49,8 +49,10 @@ async def test_an_odd_failure_on_one_light_is_a_partial_answer_and_a_retry_rerun
     assert first.detail["replayed"] is False
     assert before == dict.fromkeys(LIGHTS, "off")
     assert states == {light: "off" if light == failed else "on" for light in LIGHTS}
-    # Everything is on the trail: the decision, what ran, and both calls.
-    assert len(decisions) == 2 and len(executions) == 1 and len(calls) == 2
+    # Everything is on the trail: ONE decision and what ran, and both calls. The retry was put
+    # to nobody again, so it left no record but its own, which says that it was a replay.
+    assert len(decisions) == 1 and len(executions) == 1 and len(calls) == 2
+    assert [record.replayed for record in calls] == [None, True]
     assert {record.request_id for record in executions} <= {record.request_id for record in calls}
     # The retry is answered from the first run: the two lights that went on are not switched
     # again, and the one that failed is not quietly tried a second time either.

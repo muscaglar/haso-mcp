@@ -332,6 +332,45 @@ The first version, so everything is new and nothing is marked.
 
 ### Fixed
 
+- **contract** A call SENT AGAIN because its answer was lost is no longer asked about again. The promise of
+  `docs/CONTRACTS.md` section 3 (same client, idempotency key and arguments within 60 seconds: the stored
+  result, and nothing is called) held only for an action a key may do alone, because the replay memory sat
+  in the executor, behind policy. For a confirmed action the person was asked to say yes, or to press the
+  button, for something that was done; on the fast path a repeated "pause" was recognised on a speaker
+  that was already paused and read as a `miss`. Now an ANSWER MEMORY (`src/haso_house/usecases/answers.py`)
+  is looked at at the start of the one actuation path (`act`, `handle_utterance`, `run_routine`, `undo`),
+  AFTER admission (suspension, scope and the rate limit apply and are charged as before) and BEFORE
+  anything is resolved, recognised, put to policy or asked. It holds the final answer of a call in which
+  something EXECUTED, keyed by client and idempotency key, for the executor's own 60 seconds, in memory
+  only, at most 256 answers. What a client sees: the first answer with `detail.replayed: true`, in every
+  tier. What the trail shows: the `tool_call` record, with the NEW optional field `replayed: true`, and no
+  second `decision` or `execution` record (before, a replay of a key-alone action wrote a second
+  `decision`). The log line `tool.call.finished` has the new field `replayed`. CHANGED for a client that
+  REUSES a key for another call (which section 3 never allowed): `idempotency_conflict` now comes at
+  once and in every tier, before policy and before any question; it used to come only once the second
+  call had been approved. A refusal, a miss, a run in which nothing executed and a dry run are never
+  stored, and a dry run is never answered from memory. The executor's replay book stays as the last guard
+  against a second run. Moved, unchanged: the functions that build the path's answers went from
+  `usecases/actuation.py` (which was at the 500-line cap) to the new module.
+- **contract** A SECOND witness press a few seconds after the first is no longer dropped in silence. The
+  rule that a confirm button must have rested in `off` for 10 seconds before its press counts is now a
+  2-second DEBOUNCE (`MIN_SETTLE_S = 2.0` in `src/haso_house/witness.py`, a constant, not a setting): it
+  still defeats contact bounce, a chattering wireless button and a held one. Everything else about the
+  evidence is as it was: an off-to-on edge of the pinned entity, of LOCAL origin, confirmed against the
+  live state, strictly after the mint and before the deadline, each edge for at most one challenge; so a
+  press made for one challenge still cannot confirm another. NEW: a press that ONLY the debounce rejects,
+  inside the window of that client's open challenge, leaves the challenge exactly as it was, ends the held
+  round at once, and that one round's `say` is "Press once more." in place of the prompt, once in the life
+  of the challenge (`docs/CONTRACTS.md` section 5 says what a client does with it: speak a later round's
+  `say` when it differs from the first round's). The label value `verdict="not_settled"` of
+  `haso_witness_evidence_total`, and of the log line `witness.evidence.rejected`, is now `debounced`; the
+  debounce is judged LAST, after the live-state check, so a forged event is `unconfirmed`, never a press
+  to repeat. A long-poll that such a press ended reports `outcome="press_again"` (new value) on
+  `haso_challenge_wait_seconds` and the span `challenge.wait`. UNVERIFIED against a real button and a
+  real voice node.
+- The published description of the `weather` tool's `when` says that `week` covers today and the following
+  days, day by day, and is the one to ask for a weekend or any day after tomorrow: a chat model asked about
+  the weekend called the tool twice (`tomorrow`, then `week`). Words only; `docs/CONTRACTS.md` section 3.
 Found by using the running server against a real Home Assistant. Each has a functional test that was red
 first.
 
@@ -408,20 +447,14 @@ first.
 
 ### Known and open
 
-- A call RE-SENT with the same idempotency key and no `requestState`, after an action that needed a
-  confirmation has run, is asked to confirm again (`needs_confirmation`), and on the fast path a repeated
-  "pause" is a `miss`: the replay memory sits in the executor, behind planning and policy, so only an
-  action a key may do alone is answered `detail.replayed: true` as `docs/CONTRACTS.md` section 3 promises.
-  Nothing runs twice inside the 60 seconds; a press after them runs it again. The fix moves the look-up
-  ahead of planning and policy on the one actuation path and has to keep the answer's `say` and `detail`,
-  also for a caller that hung up mid-run: a change of the path's order, not taken here. Pinned as strict
-  expected failures in
-  `tests/usecases_actuation/test_flows_a_person_meets.py` and
-  `tests/fast_path/test_sentences_reach_the_house.py`.
-- A SECOND witness press within 10 seconds of the button's last release is `not_settled` and is dropped
-  without a word to the person. Either the fixed settle floor of `docs/CONTRACTS.md` section 5 shrinks, or
-  the held round tells the person to press again: a security decision for the owner, not taken here. The
-  flow is pinned as a strict expected failure in `tests/usecases_actuation/test_flows_a_person_meets.py`.
+- A call whose CALLER HUNG UP while its run went on has no final answer for the answer memory to keep, so
+  the same call sent again is decided afresh: a key-alone action is answered `detail.replayed: true` by the
+  executor as before, a confirmed one is asked to confirm again. Nothing runs twice inside the 60 seconds.
+  Keeping an answer for a caller that is gone means building it after the shielded run ends, outside any
+  call: not taken here. No test pins it.
+- After "Press once more." a momentary button whose `delayed_off` is still running is `on`, and pressing it
+  again makes no edge: the person has to wait for it to fall back to `off` (about 5 seconds with the
+  `delayed_off` that `docs/CONTRACTS.md` section 5 recommends). The sentence does not say so.
 - A REFUSED `decision` record still has no `services`: the engine refuses NEVER and out-of-scope targets
   before it reads the service table.
 - The fast path still misses a sentence for which the recogniser lists a light AND its same-named `switch`

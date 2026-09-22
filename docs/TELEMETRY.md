@@ -67,7 +67,7 @@ event has exactly one level; if two are needed, there are two events. "Emitted b
 | `auth.failed` | warning | `failure`, `mount` | `auth_journal.py` | A request was answered 401 or 403; `failure` says which of the five reasons. |
 | `http.request.rejected` | warning | `http_status`, `mount` | `gate.py` | The application answered 4xx and it was no authentication failure: a protocol refusal of the MCP SDK (400 for a body or an `MCP-Protocol-Version` it cannot read, 405, 406) or a path nobody serves (404). Never beside `auth.failed` or `http.gate.refused`, never for a 5xx (each has its own line). |
 | `auth.backoff` | warning | `mount`, `seconds` | `gate.py` | Repeated requests without a valid key from one peer started a back-off. |
-| `tool.call.finished` | info | `contract`, `dry_run`, `duration_ms`, `reason`, `status` | `usecases/admission.py` | A tool call or a resource read was answered (any status). `dry_run` true: it was a dry run and nothing ran, whatever the status says. |
+| `tool.call.finished` | info | `contract`, `dry_run`, `duration_ms`, `reason`, `replayed`, `status` | `usecases/admission.py` | A tool call or a resource read was answered (any status). `dry_run` true: it was a dry run and nothing ran, whatever the status says. `replayed` true: the answer is one already given (`detail.replayed`); when it came from the answer memory no `policy.*`, `challenge.*` or `executor.*` line belongs to this call. |
 | `tool.call.crashed` | error | `error_type`, `where` | `auth.py` | An exception escaped a use case: a bug. `where` is the code location it rose from. |
 | `tool.call.abandoned` | info | - | `auth.py` | The call was cancelled before it was answered: the caller hung up, or the server is stopping. No `tool.call.finished` and no `tool_call` audit record follow (`docs/CONTRACTS.md` section 9). |
 | `tool.call.denied` | warning | `mount` | `auth.py` | A key called a tool its scopes do not open; answered "unknown tool". |
@@ -96,7 +96,7 @@ event has exactly one level; if two are needed, there are two events. "Emitted b
 | `policy.clamped` | info | `clamp_id` | `policy/engine.py` | A clamp changed a requested value. |
 | `executor.finished` | info | `duration_ms`, `executed`, `failed`, `replayed`, `services` | `executor.py` | An approved action ran. |
 | `executor.call.failed` | warning | `error_code`, `service`, `status` | `executor.py` | One entity's service call did not succeed. `error_code` `entity_unavailable`: the target's device is `unavailable`, so nothing was sent for it. |
-| `executor.idempotency.conflict` | warning | - | `executor.py` | A key was reused with other arguments. |
+| `executor.idempotency.conflict` | warning | - | `executor.py`, `usecases/answers.py` | A key was reused with other arguments: found by the answer memory ahead of policy, or by the executor. |
 | `executor.forged_approval` | error | - | `executor.py` | An action not covered by the executor's seal was refused. |
 | `fast_path.planned` | info | `candidates`, `intent`, `kept`, `outcome`, `source` | `fast_path/planner.py` | The fast path planned or missed a sentence. |
 | `undo.remembered` | info | `entity_count`, `outcome` | `usecases/undo.py` | What the undo memory made of a run that just ended, which is what a later `undo` of that client answers from. `entity_count` is how many entities the run found in another state than the one asked for (0 where that is not known); never an id. `remembered`: an `undo` would put those back. `unchanged`: every target was as asked already, so there is `nothing_to_undo`. `not_undoable`: the action kind has no row in the undo table, or a target's state did not tell. `mixed_states`: the targets were in different states before, so no single inverse exists (`not_undoable` too). `undone`: the run was an `undo`, and the action it reversed cannot be undone again. `forgotten`: the caller hung up while its run went on, so there is `nothing_to_undo`. A replay and a run in which every call failed change nothing and log nothing. |
@@ -310,7 +310,7 @@ seconds; counters end in `_total`. `/metrics` serves them in the Prometheus text
 | `haso_resolver_duration_seconds` | histogram | s | - | `resolver.py` |
 | `haso_executor_calls_total` | counter | 1 | `service` (HouseService), `status` (CallStatus) | `executor.py` |
 | `haso_executor_duration_seconds` | histogram | s | - | `executor.py` |
-| `haso_idempotent_replays_total` | counter | 1 | - | `executor.py` |
+| `haso_idempotent_replays_total` | counter | 1 | - | `executor.py`, `usecases/answers.py` |
 | `haso_challenges_total` | counter | 1 | `kind` (ConfirmationKind), `event` (ChallengeEvent) | `challenges.py` |
 | `haso_challenge_wait_seconds` | histogram | s | `kind` (ConfirmationKind), `outcome` (WaitOutcome) | `challenges.py` |
 | `haso_witness_evidence_total` | counter | 1 | `verdict` (EvidenceVerdict) | `challenges.py`, `witness.py` |

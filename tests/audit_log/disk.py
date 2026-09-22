@@ -163,6 +163,7 @@ def complete_record() -> AuditRecord:
         decision_id=DecisionId("decision-17"),
         undo_of=DecisionId("decision-16"),
         dry_run=True,
+        replayed=True,
         outcome=DecisionOutcome.APPROVED,
         tier=Tier.WITNESS,
         entity_ids=(EntityId("cover.lounge_blind"),),

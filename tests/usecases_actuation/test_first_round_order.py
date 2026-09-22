@@ -230,7 +230,7 @@ async def test_named_ids_are_exactly_the_entity_ids_the_caller_wrote_out() -> No
     rig.approves(Elm.kitchen_ceiling)
 
     await rig.control.act(ctx(), turn_on(Elm.kitchen_ceiling, Elm.hallway_ceiling), FIRST)
-    await rig.control.act(ctx(), turn_on(domain="light"), FIRST)
+    await rig.control.act(ctx(), turn_on(domain="light", key="turn-2-call-1"), FIRST)
 
     named, described = (asked.proposal.work for asked in rig.policy.evaluations)
     assert isinstance(named, EntityAction)

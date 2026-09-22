@@ -125,6 +125,7 @@ class Admission:
             duration_ms=round(duration_s * _MS_PER_S, 3),
             contract=envelope.contract,
             dry_run=dry_run,
+            replayed=_replayed(envelope),
         )
 
     def _to_write(
@@ -172,4 +173,10 @@ class Admission:
             text=stored_text,
             text_digest=digest,
             dry_run=True if dry_run else None,
+            replayed=True if _replayed(envelope) else None,
         )
+
+
+def _replayed(envelope: ToolEnvelope) -> bool:
+    """Whether the answer is one already given: read off the answer, so the two cannot disagree."""
+    return (envelope.detail or {}).get("replayed") is True

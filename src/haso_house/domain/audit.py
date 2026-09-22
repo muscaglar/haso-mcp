@@ -76,6 +76,7 @@ class AuditRecord:
         tainted: The SERVER's view of the session, not the client's claim; on a queued
             ANNOUNCEMENT, what clients.yaml says of the helper its text came from.
         dry_run: True on the DECISION and the TOOL_CALL of a dry run; no EXECUTION ever follows.
+        replayed: True on the TOOL_CALL of a call answered with a result already given.
         undo_of: On the DECISION and EXECUTION of an `undo`: the decision it reverses.
         entity_count: On a DECISION: how many entities were held against the caps (a group is
             its members, each once), which `entity_ids`, the ids as ASKED for, does not say.
@@ -99,6 +100,7 @@ class AuditRecord:
     decision_id: DecisionId | None = None
     undo_of: DecisionId | None = None
     dry_run: bool | None = None
+    replayed: bool | None = None
     outcome: DecisionOutcome | None = None
     tier: Tier | None = None
     entity_ids: tuple[EntityId, ...] = ()
@@ -202,7 +204,7 @@ _ENUMS: Mapping[str, type[StrEnum]] = {
     "priority": OutboxPriority,
 }
 _LISTS = ("entity_ids", "failed_ids", "services")
-_FLAGS = ("tainted", "wake_word", "dry_run")
+_FLAGS = ("tainted", "wake_word", "dry_run", "replayed")
 
 
 def _reader_for(name: str) -> Callable[[JsonValue], object]:

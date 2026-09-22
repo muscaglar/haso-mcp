@@ -346,9 +346,24 @@ async def test_every_call_is_logged_with_its_status_reason_duration_and_contract
         "duration_ms": 250.0,
         "contract": CONTRACT_VERSION,
         "dry_run": False,
+        "replayed": False,
     }
     assert (done.fields["status"], done.fields["reason"]) == (EnvelopeStatus.OK, None)
     assert done.fields["duration_ms"] == 0.0
+
+
+async def test_an_answer_already_given_is_marked_on_its_record_and_its_log_line(
+    guard: Admission, sink: InMemoryAuditSink, telemetry: RecordingTelemetry
+) -> None:
+    # A replay leaves no DECISION and no EXECUTION record: this mark is all that tells a reader
+    # of the trail why a call that answered `ok` changed nothing. It is read off the ANSWER.
+    await guard.conclude(ACT, ToolEnvelope.ok(detail={"changed": [], "replayed": True}), 0.0)
+    await guard.conclude(ACT, ToolEnvelope.ok(detail={"changed": [], "replayed": False}), 0.0)
+    await guard.conclude(ACT, ToolEnvelope.ok(), 0.0)
+
+    assert [record.replayed for record in sink.records] == [True, None, None]
+    logged = telemetry.events_named(LogEvent.TOOL_CALL_FINISHED)
+    assert [line.fields["replayed"] for line in logged] == [True, False, False]
 
 
 async def test_a_dry_run_is_marked_on_its_record_and_its_log_line_whatever_the_answer(

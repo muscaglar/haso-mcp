@@ -31,13 +31,8 @@ from haso_house.domain import (
     args_digest,
 )
 from haso_house.ports import TargetLookup, UtterancePlanner
-from haso_house.usecases.actuation import (
-    ActuationDeps,
-    ActuationPipeline,
-    Proposed,
-    nothing_there,
-    too_many,
-)
+from haso_house.usecases.actuation import ActuationDeps, ActuationPipeline
+from haso_house.usecases.answers import Proposed, nothing_there, too_many
 from haso_house.usecases.undo import UNDONE, UNDONE_WITHIN_BOUNDS
 
 

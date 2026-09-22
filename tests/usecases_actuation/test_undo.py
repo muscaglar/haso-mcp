@@ -193,11 +193,13 @@ async def test_an_action_is_undone_once_and_only_the_key_that_undid_it_may_ask_a
 
     undone = await _undo(rig, "undo-1")
     said_again = await _undo(rig, "undo-2")  # "undo" a second time would turn the light ON again
-    sent_again = await _undo(rig, "undo-1")  # the node never got the answer: the executor replays
+    sent_again = await _undo(rig, "undo-1")  # the node never got the answer: it is given again
 
     assert (undone.say, sent_again.say) == ("Undone.", "Undone.")
+    assert sent_again.detail is not None and sent_again.detail["replayed"] is True
     assert said_again.reason is ReasonCode.NOTHING_TO_UNDO
-    assert len(rig.policy.evaluations) == 3, "the refused one was never put to policy"
+    # The action and ONE undo: the refused undo and the repeated one were never put to policy.
+    assert len(rig.policy.evaluations) == 2
 
 
 async def test_two_undos_in_flight_under_two_keys_run_the_inverse_once() -> None:
@@ -240,8 +242,9 @@ async def test_an_undo_the_executor_refused_as_a_key_conflict_leaves_the_action_
 
 async def test_an_answer_the_executor_replayed_does_not_change_what_undo_puts_back() -> None:
     # The node lost the answer and sent the call again. By now the mirror shows the light ON, so
-    # a "before" read for the replay would say there is nothing to put back.
-    rig = Rig()
+    # a "before" read for the replay would say there is nothing to put back. The answer memory
+    # has lost it too (evicted), so the call is decided again and the EXECUTOR replays its run.
+    rig = Rig(answers_kept=0)
     await _acted(rig, turn_on(CEILING), HouseService.LIGHT_TURN_ON)
     rig.shows(make_state(CEILING, "on"))
     rig.runner.replaying = True

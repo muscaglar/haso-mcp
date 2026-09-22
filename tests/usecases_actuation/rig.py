@@ -69,7 +69,13 @@ from haso_house.testing import (
     elm_snapshot,
     kitchen_node,
 )
-from haso_house.usecases import ActuationDeps, ControlService, FastPathService, UndoMemory
+from haso_house.usecases import (
+    ActuationDeps,
+    AnswerMemory,
+    ControlService,
+    FastPathService,
+    UndoMemory,
+)
 from tests.usecases_actuation.doubles import (
     Journal,
     JournalingAudit,
@@ -99,6 +105,8 @@ class Rig:
     telemetry: RecordingTelemetry = field(default_factory=RecordingTelemetry)
     minter: ApprovalMinter = field(default_factory=lambda: approval_authority()[1])
     limits: EntityLimits = field(default_factory=EntityLimits)
+    answers_kept: int = 256
+    """How many answers the answer memory holds; 0 is a memory that has lost every answer."""
     guard: JournalingGuard = field(init=False)
     taint: JournalingTaint = field(init=False)
     clients: JournalingClients = field(init=False)
@@ -142,6 +150,7 @@ class Rig:
             ids=SequentialIdSource("decision"),
             telemetry=telemetry,
             undo=UndoMemory(clock, telemetry),
+            answers=AnswerMemory(clock, telemetry, capacity=self.answers_kept),
             limits=self.limits,
         )
         self.control = ControlService(self.deps, self.lookup, routines=elm_policy().routines)
@@ -254,11 +263,18 @@ def tainted_claims(*, wake_word: bool) -> TurnClaims:
 
 
 def turn_on(
-    *entity_ids: EntityId, area: str | None = None, domain: str | None = None
+    *entity_ids: EntityId,
+    area: str | None = None,
+    domain: str | None = None,
+    key: str = "turn-1-call-1",
 ) -> ActRequest:
-    """An `act` request that names entity ids, or describes targets by area and domain."""
+    """An `act` request that names entity ids, or describes targets by area and domain.
+
+    A SECOND action of one test takes a `key` of its own, as a node's harness gives every call:
+    the same key with other arguments is an `idempotency_conflict`.
+    """
     selector = TargetSelector(entity_ids, area, domain)
-    return ActRequest(ActionKind.TURN_ON, selector, IdempotencyKey("turn-1-call-1"))
+    return ActRequest(ActionKind.TURN_ON, selector, IdempotencyKey(key))
 
 
 def routine(name: str = "goodnight") -> RoutineRequest:

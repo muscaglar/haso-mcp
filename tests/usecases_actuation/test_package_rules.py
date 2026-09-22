@@ -22,8 +22,12 @@ _ACTUATION = ("actuation", "control", "undo")
 _ALLOWED = ("haso_house.domain", "haso_house.ports")
 # The only use cases another use case builds on: the path its tools ride, and what may leave.
 _BUILT_ON = {
-    "actuation": {"haso_house.usecases.undo"},
-    "control": {"haso_house.usecases.actuation", "haso_house.usecases.undo"},
+    "actuation": {"haso_house.usecases.answers", "haso_house.usecases.undo"},
+    "control": {
+        "haso_house.usecases.actuation",
+        "haso_house.usecases.answers",
+        "haso_house.usecases.undo",
+    },
     "operator": {"haso_house.usecases.redaction"},
 }
 _PROOFS = {"Evidence", "SoftConfirmation"}

@@ -60,6 +60,9 @@ house, and by one manual run against a real Home Assistant. Not verified:
   met only the scripted transport. The Home Assistant side of every test is an in-memory double.
 - **The witness button (hardware).** The witness tier needs a physical button that Home Assistant shows as
   a `binary_sensor` of LOCAL origin. Nobody has pressed a real one: every press in the tests is scripted.
+  So the 2-second debounce is UNVERIFIED against a real button's bounce, chatter and `delayed_off`, and
+  so is "Press once more.": no voice node speaks the `say` of a LATER witness round yet
+  (`docs/CONTRACTS.md` section 5 says when a client must).
 - **A voice node.** None has connected yet. The turn claims in `_meta`, both confirmation rounds,
   `node_hello`, the outbox resource and `dry_run` have only been driven by the test-suite's own MCP client.
 - **Real sockets.** The listener of `haso-mcp serve` and the WebSocket transport are covered only by the

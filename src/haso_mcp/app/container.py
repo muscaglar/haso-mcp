@@ -205,7 +205,8 @@ class Container:
         planner = FastPathPlanner(voice_ha, telemetry)
         deps = usecases.ActuationDeps(
             guard, taint, registry, model, engine, executor, book, limiter, audit, clock, ids,
-            telemetry, usecases.UndoMemory(clock, telemetry), policy.limits,
+            telemetry, usecases.UndoMemory(clock, telemetry),
+            usecases.AnswerMemory(clock, telemetry), policy.limits,
         )  # fmt: skip
         announcements = usecases.AnnouncementService(
             guard, engine, outbox, taint, audit, clock, telemetry

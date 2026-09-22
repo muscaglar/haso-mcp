@@ -59,6 +59,7 @@ FULL = AuditRecord(
     decision_id=DecisionId("decision-1"),
     undo_of=DecisionId("decision-0"),
     dry_run=False,
+    replayed=True,
     outcome=DecisionOutcome.APPROVED,
     tier=Tier.WITNESS,
     entity_ids=(EntityId("cover.lounge_blind"),),
