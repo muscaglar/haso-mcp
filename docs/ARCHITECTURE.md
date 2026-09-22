@@ -58,6 +58,8 @@ src/haso_house/
                           ProposedAction (EntityAction | RoutineRun), Decision, explanations, ReachEntry
     queries.py            find/resolve, the query tool's readings, the operator's diagnostic types
     ha_messages.py        the typed requests and events of the one HA connection
+    weather.py            the weather read: WeatherWhen, the fixed condition vocabulary, and the ONLY shape a
+                          provider's data can take (`typed_forecast`: typed fields, no text)  [tests/domain]
     outbox.py             announcements, node_hello, resource URIs
     audit.py              audit records and AuditEvent
   ports/                  small typing.Protocols, errors next to the port that raises them
@@ -67,7 +69,8 @@ src/haso_house/
     telemetry_metrics.py  the catalogue of metrics
     telemetry_fields.py   bounded label vocabularies; the value type of every field name
     ha.py                 HaLink: the ONE connection, every request carries its caller's time limit; the role
-                          ports ServiceCaller, SentenceRecogniser, RecorderReader, DiagnosticsReader, WitnessFeed
+                          ports ServiceCaller, SentenceRecogniser, RecorderReader, DiagnosticsReader, WitnessFeed,
+                          WeatherReader
                           (and its base StateFeed: state changes only, all the announcement pull sees)
     stores.py             AuditSink, OutboxStore, KeySource, OutboxCue, AnnouncementQueue; the ONE bounded audit
                           write: record_within, AuditCoalescer + record_all_within
@@ -91,11 +94,13 @@ src/haso_house/
       frames.py           the authentication exchange, the envelope of a command, events
       requests.py replies.py   encode a typed request into frames; decode the results into its typed reply
       registries.py json_fields.py   the registries merged as Home Assistant inherits; typed readers over its JSON
+      weather.py          the reply of `weather.get_forecasts`: a loud envelope, rows nobody trusts
     transport.py          WsTransport protocol + websockets implementation        [tests/ha_link]
     link.py               auth (standalone | supervisor), correlation, reconnect; says once how
                           privileged its credential is                            [tests/ha_link]
     facades.py            VoiceHa: actuation + voice reads, own re-checks; OperatorHa: read-only diagnostics;
-                          WitnessHa: state changes with origin; HouseholdHa: one calendar read [tests/ha_facades]
+                          WitnessHa: state changes with origin; HouseholdHa: one calendar read; WeatherHa:
+                          one forecast read, of the entity policy.yaml names  [tests/ha_facades]
   executor.py             ApprovedAction -> per-entity calls, 11 s backstop, shielded, audited [tests/executor]
   house_model.py          registry mirror, resync, no snapshot before first sync  [tests/house_model_resolver]
   resolver.py             TargetResolver: never truncates; a description means what the action acts on [tests/house_model_resolver]
@@ -122,6 +127,7 @@ src/haso_house/
     undo.py               UndoMemory: each client's last action, five minutes; THE table of undoable kinds
                           and the prior state each is put back from  [tests/e2e, tests/usecases_actuation]
     reads.py              find, query and the three context documents             [tests/usecases_reads_node]
+    weather.py            weather: the mirror's state and one bounded forecast read [tests/usecases_reads_node]
     announcements.py      node_hello, the outbox, and the pull that fills it from text helpers [tests/usecases_reads_node]
     operator.py           operator diagnostics and policy_explain                 [tests/usecases_operator]
     redaction.py          what an operator result may carry out of the server     [tests/usecases_operator]
@@ -151,6 +157,7 @@ src/haso_mcp/
                           serve: one loopback worker                              [tests/app]
   app/container.py        the composition root                                    [tests/app]
   app/household.py        its household corner: household.yaml in, the wired mount out [tests/app]
+  app/weather.py          its weather corner: built only when policy.yaml names an entity [tests/e2e]
   app/cli.py              serve, keygen, policy-explain, reach, lint, insights    [tests/cli]
 tests/fixtures/           elm_clients.yaml, elm_policy.yaml: the documented example files, frozen
 tests/integration_core/   the real engine, resolver, facades, executor, ledger together
@@ -356,7 +363,7 @@ evaluates again with the proof, and refuses with `policy_changed` if the entity 
 differ from what the challenge was bound to. A label added or an entity moved in the meantime therefore
 cancels the action.
 
-## 7. One HaLink, four facades, and why enforcement sits at the bottom
+## 7. One HaLink, five facades, and why enforcement sits at the bottom
 
 In `supervisor` mode the server's credential is admin-equivalent: a single wrong service string could
 reach `hassio.host_shutdown`. A policy engine that is right almost always is not good enough for that, so
@@ -366,9 +373,9 @@ the last line of defence is structural and sits in the lowest layer:
                      HaLink   one connection, one credential, a CLOSED set of typed requests
                         |
         +---------------+----------------+
-     VoiceHa        OperatorHa       WitnessHa          HouseholdHa
-  ServiceCaller   DiagnosticsReader  WitnessFeed        one request: GetCalendarEvents
-                                     (StateFeed)
+     VoiceHa        OperatorHa       WitnessHa          HouseholdHa, WeatherHa
+  ServiceCaller   DiagnosticsReader  WitnessFeed        one request each: GetCalendarEvents,
+                                     (StateFeed)        GetWeatherForecast
   SentenceRecogniser
   RecorderReader
 ```
@@ -394,6 +401,15 @@ the last line of defence is structural and sits in the lowest layer:
 - The household mount's `HouseholdHa` can build ONE request, `GetCalendarEvents`: a response-only read of
   one explicit calendar, which is not `CallService` and is not in the frozen table. Its decoder keeps
   start, end and a cut title; a description or a location has no field to travel in.
+- `WeatherHa` can build ONE request too, `GetWeatherForecast`: the response-only read
+  `weather.get_forecasts`. Home Assistant takes it as a service call, so this is where a wider door
+  could open, and it has none: the facade's only argument is the KIND of forecast (hourly, daily); the
+  entity is the one policy.yaml names, found by its reference on the mirror; the request type refuses an
+  entity id of another domain; domain and service are written in the codec and nowhere else. It is not
+  `CallService`, is not in the frozen table (nineteen pairs, as before) and never passes the executor.
+  What the provider sent is reduced where it is decoded to the typed fields of `domain/weather.py`: a
+  condition of a fixed vocabulary, numbers inside their ranges, a time the server wrote. There is no text
+  field, so a forecast cannot carry a sentence to a client's language model, and the read does not taint.
 - `policy_explain` is built from a `PolicyExplainer`, a port that cannot produce an `ApprovedAction`, and
   holds no executor: it is structurally unable to act.
 
@@ -547,6 +563,7 @@ against the same semantics. A test asserts that each double fits its port.
 | `ActionRunner`, `UtterancePlanner` | `RecordingRunner`, `ScriptedPlanner` | reports every entity executed (or failing); queued plans, misses, errors |
 | `ChallengeLedger`, `EvidenceInbox` | `FakeChallengeLedger` | a small honest ledger: one pending per client, deadline, single use, proof handed out by the ledger |
 | `WitnessSource` | `ScriptedWitnessSource` | queued evidence |
+| `WeatherReader` | `HouseWeather` | one entity's RAW forecast rows from the `FakeHouse`, reduced by the domain's own `typed_forecast` as the real decoder reduces them; can be told to fail |
 | `ClientDirectory` | `StaticClientDirectory` | VALID, EXPIRED, UNKNOWN; constant-time; `replace` imitates a reload |
 | `TaintLedger`, `RateLimiter`, `CallGuard` | `RecordingTaintLedger`, `OpenLimiter`, `RecordingCallGuard` | the monotone rule, and a `peek` that leaves no trace; buckets a test can empty; admit, charge, conclude recorded |
 | `AnnouncementQueue`, `OutboxCue` | `InMemoryAnnouncementQueue`, `RecordingOutboxCue` | ownership, order, expiry, depth; remembered cues |

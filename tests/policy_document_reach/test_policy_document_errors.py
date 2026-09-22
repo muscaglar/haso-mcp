@@ -304,7 +304,8 @@ SECTIONS = [
     pytest.param(
         (),
         "policy",
-        "serial, never, clamps, routines, audited_scenes, soft_confirm, challenge_ttl_s, limits",
+        "serial, never, clamps, routines, audited_scenes, soft_confirm, challenge_ttl_s, limits, "
+        "weather",
         id="the file itself",
     ),
     pytest.param(
@@ -324,6 +325,8 @@ SECTIONS = [
         "key_alone_max_entities, witness_max_entities, many_without_witness",
         id="the caps",
     ),
+    pytest.param(("weather",), "weather", "entity, timezone", id="the weather"),
+    pytest.param(("weather", "entity"), "weather.entity", REF_KEYS, id="the weather entity"),
 ]
 
 

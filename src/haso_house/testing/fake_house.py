@@ -14,6 +14,7 @@ from haso_house.domain import (
     EntityId,
     EntityState,
     EventOrigin,
+    ForecastKind,
     HouseRegistries,
     HouseService,
     JsonObject,
@@ -181,7 +182,8 @@ class FakeHouse:
     """The house behind a `FakeHaLink`. Holds no policy: it does whatever it is told.
 
     `service_calls` lists every call it accepted, in order; `recorder` holds its history;
-    `calendars` holds the events a test gave each calendar (the asked window is not applied).
+    `calendars` holds the events a test gave each calendar (the asked window is not applied);
+    `forecasts` the RAW rows a weather entity's provider sends, per kind of forecast.
     """
 
     def __init__(self, clock: Clock) -> None:
@@ -195,6 +197,7 @@ class FakeHouse:
         self.recorder = FakeRecorder()
         self.service_calls: list[ServiceCall] = []
         self.calendars: dict[EntityId, list[CalendarEvent]] = {}
+        self.forecasts: dict[EntityId, dict[ForecastKind, JsonValue]] = {}
 
     def add_area(self, area: Area) -> None:
         """Add a room. Silent: furnish the house before anyone subscribes."""

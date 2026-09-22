@@ -454,7 +454,47 @@ mirrors every state change, reads it and queues it for every voice node that lis
 What was in the helper while the server was down, restarting or reconnecting is never spoken afterwards: an
 announcement is for the moment, and a restart must not replay an old one.
 
-## 10. Anything else
+## 10. The weather
+
+The `weather` tool reads Home Assistant's OWN weather entity. This server calls no weather service, knows
+no location and needs no key of any provider: whatever forecast your Home Assistant already has is what a
+speaker can be asked about ("what's the weather tomorrow?"). Without the `weather` key in `policy.yaml`
+the tool is not listed at all.
+
+1. **Give Home Assistant a weather entity**, if it has none (many installations get `weather.forecast_home`
+   when they are set up). In the GUI: Settings -> Devices & services -> Add integration -> search
+   "Meteorologisk institutt" (Met.no) -> accept the home location Home Assistant already stores. Any
+   weather integration will do, as long as its entity offers a daily and an hourly forecast (Developer
+   tools -> Actions -> `weather.get_forecasts` on the entity shows what it answers).
+2. **Find its reference.** With an operator key, `entity_get` on the entity id (`weather.forecast_home`)
+   shows `platform` (`met` for Met.no) and `unique_id`: a reference survives a rename, an entity id does
+   not. In the GUI the same two are in Settings -> Devices & services -> Entities -> the entity -> the
+   cogwheel, and in `config/.storage/core.entity_registry`.
+3. **Name it in `policy.yaml`**, with the house's time zone, raise `serial`, restart:
+
+   ```yaml
+   weather:
+     entity: {domain: weather, platform: met, unique_id: "(from step 2)"}
+     timezone: Europe/London
+   ```
+
+   `timezone` is an IANA name and defaults to `UTC`. "Today" and "tomorrow" are whole days of it, so a
+   house far from Greenwich that leaves it out gets the wrong day for part of every day.
+4. **Check it.** `haso /opt/haso-mcp/bin/haso-mcp lint` reports `weather: entity weather/met/... does not resolve to exactly one
+   entity` when the reference is wrong; until it resolves, the tool answers "I can't look that up right
+   now." A node then lists `weather` beside `find` and `query`, under the same `read_per_minute` limit.
+
+What leaves the server is typed and nothing else: a condition of Home Assistant's fifteen words (anything
+else is `unknown`), numbers inside fixed ranges, times the server wrote. No sentence of the weather
+provider (an attribution, an alert text) is ever passed on, so a forecast cannot talk to the language
+model, and asking for the weather does not end house control for the conversation as reading a calendar
+does. The exact shape is in `docs/CONTRACTS.md` section 3.1. If `now` answers and a forecast comes back
+EMPTY, or as "I can't look that up right now.", while Home Assistant's own weather card shows one, the
+integration answers `weather.get_forecasts` in a shape this server does not know (rows it cannot read are
+dropped; an envelope it cannot read is refused): that is a bug to report, with the output of step 1's
+Developer tools call (UNVERIFIED against a real Home Assistant: `README.md` "Status").
+
+## 11. Anything else
 
 `docs/TELEMETRY.md` section 3 lists the events worth an alert and why; `docs/MAINTAINING.md` section 3 says
 which log events, spans and metrics to read first for each symptom.

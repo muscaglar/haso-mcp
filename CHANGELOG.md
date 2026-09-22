@@ -7,6 +7,30 @@ a metric name) is marked **contract**.
 
 The first version, so everything is new and nothing is marked.
 
+- **contract** A read-only `weather` tool on the voice mount (scope `house:read`, the `read_per_minute`
+  bucket, one argument `when`: `now | today | tomorrow | week`), and the policy.yaml key that switches it
+  on: `weather: {entity: {domain: weather, platform, unique_id}, timezone?: UTC}`. WITHOUT the key the
+  tool is not listed and answers as any unknown tool; the key is part of the policy hash (format 5), and
+  `lint` reports a reference that does not resolve. The weather is Home Assistant's OWN weather entity: the
+  server calls no weather service and knows no location. The current weather is the mirror's state; a
+  forecast is `weather.get_forecasts` with `return_response` (hourly for `today`, daily for `tomorrow` and
+  `week`, none for `now`), bounded at 10 seconds, through a new read facade (`WeatherHa`) that takes a
+  forecast KIND and nothing a caller could aim: no domain, no service, no entity. It is a READ: the frozen
+  table of actuating services stays at nineteen pairs, and it never passes the executor. What the provider
+  sent is untrusted: `detail` holds typed fields only (`{"when", "now": {condition, temperature, humidity,
+  wind_speed}, "units": {...}, "forecast": [{time, condition, high, low | temperature, precipitation,
+  precipitation_probability, wind_speed}]}`), a condition outside Home Assistant's fifteen words is
+  `unknown`, a number outside its range and a unit outside a fixed set are left out, at most 24 hourly or
+  7 daily entries, and NO text of a provider is ever passed on, so the read does not taint the session and
+  has no `say`. What cannot be read now (no one entity behind the reference, an unavailable entity, a
+  failed, late or unreadable forecast) is `unavailable / history_unavailable`, never an error. The
+  `tool_call` audit record carries `when` under `text`; no weather data reaches the trail or a log line.
+  NEW in the code: the request `GetWeatherForecast`, the port `WeatherReader`, the telemetry label value
+  `request="weather"`. 20 tools on 3 mounts at full configuration. UNVERIFIED against a real Home
+  Assistant, the shape of the `weather.get_forecasts` response above all (assumed: `{"response":
+  {<entity id>: {"forecast": [row]}}}`, rows with `datetime`, `condition`, `temperature`, `templow`,
+  `precipitation`, `precipitation_probability`, `wind_speed`). `docs/CONTRACTS.md` sections 3.1 and 8,
+  `docs/RUNBOOK.md` section 10.
 - **contract** A speaker with no confirm button ASKS about many things at once, where it used to refuse.
   New policy.yaml key `limits.many_without_witness: ask | refuse`, default `ask`, part of the policy hash
   (its format is 4; any other word is a load error that names the key). It concerns ONE case: only the

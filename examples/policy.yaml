@@ -59,3 +59,14 @@ challenge_ttl_s: 45
 # wants it pressed. The yes is the speaker's own answer: it stops a misheard sentence, not a
 # stolen key, for which `witness_max_entities` is the limit that holds.
 limits: {key_alone_max_entities: 6, witness_max_entities: 12, many_without_witness: ask}
+
+# The weather, read from Home Assistant's OWN weather entity: this server calls no weather
+# service and knows no location. With this key the read-only tool `weather` is listed (now, today,
+# tomorrow, week); without it the tool does not exist. Name the entity by its registry entry, as
+# every reference here (docs/RUNBOOK.md says where to find `platform` and `unique_id`), and write
+# the house's time zone, so that "today" and "tomorrow" are the days the house means. What the
+# weather provider sends is never passed on as it came: a condition of Home Assistant's fixed
+# vocabulary, numbers inside their ranges, and nothing else.
+weather:
+  entity: {domain: weather, platform: met, unique_id: elm-home}
+  timezone: Europe/London

@@ -149,6 +149,7 @@ from haso_house.domain.ha_messages import (
     FetchStatistics,
     FetchSystemLog,
     GetCalendarEvents,
+    GetWeatherForecast,
     HaRequest,
     HaRequestKind,
     HouseEvent,
@@ -283,6 +284,21 @@ from haso_house.domain.services import (
     HouseService,
     ServiceCall,
 )
+from haso_house.domain.weather import (
+    MAX_DAILY_FORECASTS,
+    MAX_HOURLY_FORECASTS,
+    UNKNOWN_CONDITION,
+    WEATHER_CONDITIONS,
+    WEATHER_DOMAIN,
+    ForecastEntry,
+    ForecastKind,
+    WeatherConfig,
+    WeatherNow,
+    WeatherRequest,
+    WeatherUnits,
+    WeatherWhen,
+    typed_forecast,
+)
 
 __all__ = [
     # errors
@@ -346,7 +362,8 @@ __all__ = [
     "TailRequest",
     # requests and events of the Home Assistant link
     "CallService", "FetchHistory", "FetchLogbook", "FetchRegistries", "FetchState",
-    "FetchStates", "FetchStatistics", "FetchSystemLog", "GetCalendarEvents", "HaRequest",
+    "FetchStates", "FetchStatistics", "FetchSystemLog", "GetCalendarEvents",
+    "GetWeatherForecast", "HaRequest",
     "HaRequestKind",
     "HouseEvent", "HouseRegistries", "LinkDown", "LinkDownReason", "LinkUp",
     "RecogniseSentence", "RegistryChanged", "RegistryKind", "StateChanged",
@@ -360,6 +377,10 @@ __all__ = [
     "MAX_ANNOUNCEMENT_TTL_S", "MAX_CONTRACT_NUMBER", "MAX_NODE_NAME_LENGTH", "MAX_OUTBOX_DEPTH",
     "OUTBOX_URI_PREFIX", "AckResult", "AnnouncementDraft", "ContextDocument", "HelloReply",
     "NodeManifest", "OutboxAck", "OutboxItem", "OutboxPriority",
+    # the weather read: the only shape a provider's data can take
+    "MAX_DAILY_FORECASTS", "MAX_HOURLY_FORECASTS", "UNKNOWN_CONDITION", "WEATHER_CONDITIONS",
+    "WEATHER_DOMAIN", "ForecastEntry", "ForecastKind", "WeatherConfig", "WeatherNow",
+    "WeatherRequest", "WeatherUnits", "WeatherWhen", "typed_forecast",
     # audit records
     "AuditEvent", "AuditKind", "AuditRecord", "audit_text",
 ]  # fmt: skip

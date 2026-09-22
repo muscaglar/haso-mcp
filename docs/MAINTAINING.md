@@ -190,7 +190,7 @@ port, ONE real adapter and nothing else (`calendar.py`: `CalendarSource`, `HaCal
    `tests/household/` and `tests/e2e/test_household.py` hold the mount to: `detail` says `"untrusted": true`, a read
    that succeeds taints the session, a write is refused once tainted.
 3. **What Home Assistant is asked** goes through `HouseholdHa` (`src/haso_house/ha/facades.py`), which can emit ONE
-   request, `GetCalendarEvents`. Fields are dropped where its reply is decoded
+   request, `GetCalendarEvents` (as `WeatherHa` can emit only `GetWeatherForecast`). Fields are dropped where its reply is decoded
    (`src/haso_house/ha/commands/replies.py`), so a new field must be added there on purpose.
 4. No event may carry a title, a body, a query, an address, a subject or a file name: counts and enums only.
    `RecordingTelemetry` and `docs/TELEMETRY.md` section 3 hold you to the catalogue.

@@ -154,6 +154,7 @@ def test_a_tool_is_visible_only_with_its_scope() -> None:
     assert [s.name for s in visible_tools(read_only, Mount.VOICE)] == [
         EntryPoint.FIND,
         EntryPoint.QUERY,
+        EntryPoint.WEATHER,
     ]
     assert [s.name for s in visible_tools(housekeeping, Mount.VOICE)] == [
         EntryPoint.NODE_HELLO,

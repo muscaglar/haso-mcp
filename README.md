@@ -15,6 +15,10 @@ decided in full and then stops, so yesterday's conversations can be replayed aga
 and compared by what each WOULD have done to the house, with zero actuation. **Undo:** "no, undo that" puts
 back what that client's last action changed, within five minutes, as an ordinary request under the same policy.
 
+**The weather** comes from Home Assistant's own weather entity, the one `policy.yaml` names: the server calls
+no weather service and knows no location. What a provider sent is untrusted, so the `weather` tool answers
+typed fields only (a condition of a fixed vocabulary, numbers inside their ranges), never a provider's text.
+
 **What it is not.** Not a voice assistant: it holds no language model and no audio. Not a replacement for
 Home Assistant's own users and permissions. Not a general Home Assistant API: a client can only reach the
 tools in `docs/CONTRACTS.md`, and the server can only emit a frozen table of nineteen (domain, service)
@@ -72,6 +76,10 @@ house, and by one manual run against a real Home Assistant. Not verified:
   doubles. `haso-mcp reach` on the real house shows it: a group with a line of its own is NOT being read so.
   The question a speaker with no confirm button asks about many things at once ("That's 11 things at
   once. Shall I go ahead?") has been answered by the test harness only, never by a real voice node.
+- **The `weather` tool.** UNVERIFIED against a real Home Assistant, the shape of what `weather.get_forecasts`
+  answers above all: it was written from the documented service and parsed defensively (rows that cannot
+  be read are dropped, an envelope that cannot be read answers "I can't look that up right now."), and has
+  only met the in-memory house. `docs/RUNBOOK.md` section 10 says what to report if a forecast stays empty.
 - **The `otlp` extra.** It is not installed where the tests run, so the one test of the exporter skips
   itself and exporting traces to a collector is untested; logs and `/metrics` need no extra.
 - **CI, Linux, other versions.** `.github/workflows/ci.yml` has not run yet. The five checks pass locally,

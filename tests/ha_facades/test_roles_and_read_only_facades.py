@@ -28,7 +28,7 @@ from haso_house.domain import (
     ServiceCall,
     StateChanged,
 )
-from haso_house.ha import HouseholdHa, OperatorHa, VoiceHa, WitnessHa
+from haso_house.ha import HouseholdHa, OperatorHa, VoiceHa, WeatherHa, WitnessHa
 from haso_house.ports import (
     HaRequestFailedError,
     HaRequestTimeoutError,
@@ -55,6 +55,7 @@ def test_each_facade_offers_its_role_and_not_one_method_more() -> None:
     assert _public_members(OperatorHa) == {"history", "logbook", "system_log"}
     assert _public_members(WitnessHa) == {"watch", "current_state"}
     assert _public_members(HouseholdHa) == {"calendar_events"}
+    assert _public_members(WeatherHa) == {"forecast"}  # tests/ha_facades/test_weather_facade.py
 
 
 def _deaf_listener(event: StateChanged) -> None:

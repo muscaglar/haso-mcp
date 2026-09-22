@@ -39,6 +39,7 @@ from haso_house.domain import (
     JsonValue,
     ListingKind,
     QueryKind,
+    WeatherWhen,
     frozen_object,
 )
 
@@ -153,6 +154,18 @@ _SCHEMAS: Mapping[EntryPoint, JsonObject] = {
         },
         "kind",
     ),
+    _E.WEATHER: _closed(
+        {
+            "when": {
+                "enum": [when.value for when in WeatherWhen],
+                "description": (
+                    "now: the current weather only; today: hour by hour for the rest of the day; "
+                    "tomorrow: that day; week: day by day"
+                ),
+            }
+        },
+        "when",
+    ),
     _E.NODE_HELLO: _closed(
         {
             "manifest": _closed(
@@ -260,6 +273,12 @@ TOOL_DESCRIPTIONS: Mapping[EntryPoint, str] = MappingProxyType(
             "Ask one question about entities this key may read. `kind` picks it: `state`, "
             "`last_changed`, `when_was` and `how_long_on` (with `state`), `min_max_avg` of a "
             "numeric sensor, or a `summary` of an area. History looks back `period_hours`."
+        ),
+        _E.WEATHER: (
+            "The weather at the house, from Home Assistant's own weather entity: the current "
+            "condition, temperature, humidity and wind, with their units, and for `today` "
+            "(hour by hour), `tomorrow` or the `week` (day by day) the forecast. It answers data "
+            "and no sentence: word the answer yourself. Times are UTC."
         ),
         _E.NODE_HELLO: (
             "Harness-only: a node introduces itself and learns the contract range the server "

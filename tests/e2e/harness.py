@@ -78,7 +78,9 @@ HELLO: dict[str, Any] = {
     "manifest": {"name": "voice-node", "version": "0.1.0", "contract_min": 1, "contract_max": 1}
 }
 
-IN_A_TURN = frozenset({"act", "run_routine", "undo", "handle_utterance", "find", "query"})
+IN_A_TURN = frozenset(
+    {"act", "run_routine", "undo", "handle_utterance", "find", "query", "weather"}
+)
 """The tools a node calls inside a turn. Only these carry turn claims: a hello, an acknowledgement,
 a resource read and `tools/list` are made by the node's harness and carry none."""
 

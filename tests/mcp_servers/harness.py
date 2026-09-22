@@ -65,6 +65,7 @@ from tests.mcp_servers.stubs import (
     StubNotes,
     StubOperator,
     StubReads,
+    StubWeather,
 )
 
 BASE_URL = "http://127.0.0.1:8765"
@@ -106,6 +107,7 @@ VALID: Mapping[EntryPoint, dict[str, Any]] = {
     EntryPoint.UNDO: {"idempotency_key": "turn-9"},
     EntryPoint.FIND: {"query": "ceiling", "limit": 3},
     EntryPoint.QUERY: {"kind": "state", "entity_ids": ["light.kitchen_ceiling"]},
+    EntryPoint.WEATHER: {"when": "today"},
     EntryPoint.NODE_HELLO: {
         "manifest": {"name": "voice-node", "version": "0.1.0", "contract_min": 1, "contract_max": 1}
     },
@@ -192,9 +194,10 @@ class Mounts:
         calendar: bool = True,
         notes: bool = True,
         routines: bool = True,
+        weather: bool = True,
     ) -> None:
-        """`calendar` and `notes` say which sources household.yaml configures, and `routines`
-        whether policy.yaml declares any routine at all."""
+        """`calendar` and `notes` say which sources household.yaml configures, `routines` whether
+        policy.yaml declares any routine at all, and `weather` whether it names a weather entity."""
         self.clock = FakeClock()
         self.telemetry = RecordingTelemetry()
         self.guard = RecordingCallGuard()
@@ -212,6 +215,7 @@ class Mounts:
             node=StubNode(script),
             guard=guard,
             clients=self.directory,
+            weather=StubWeather(script) if weather else None,
         )
         operator = OperatorServices(
             StubOperator(script), StubExplain(script), guard, self.directory

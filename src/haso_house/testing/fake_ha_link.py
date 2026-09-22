@@ -17,7 +17,9 @@ from haso_house.domain import (
     FetchStates,
     FetchStatistics,
     FetchSystemLog,
+    ForecastEntry,
     GetCalendarEvents,
+    GetWeatherForecast,
     HaConnectionId,
     HaRequest,
     HouseEvent,
@@ -34,6 +36,7 @@ from haso_house.domain import (
     StateChanged,
     StateSample,
     SystemLogEntry,
+    typed_forecast,
 )
 from haso_house.ports import (
     Clock,
@@ -82,6 +85,7 @@ class FakeHaLink:
             FetchSystemLog: lambda _: house.recorder.system_log(),
             RecogniseSentence: lambda request: house.recognise(request.text, request.device_id),
             GetCalendarEvents: lambda request: tuple(house.calendars.get(request.entity_id, ())),
+            GetWeatherForecast: self._forecast,
         }
         house.subscribe(self._forward)
         if connected:
@@ -182,6 +186,11 @@ class FakeHaLink:
             await waiter
         finally:
             self._waiting.remove(entry)
+
+    def _forecast(self, request: GetWeatherForecast) -> tuple[ForecastEntry, ...]:
+        """The provider's RAW rows through the domain's own reduction, as the real decoder does."""
+        rows = self.house.forecasts.get(request.entity_id, {}).get(request.forecast, [])
+        return typed_forecast(rows, request.forecast)
 
     def _call_service(self, request: CallService) -> None:
         try:

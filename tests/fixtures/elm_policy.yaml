@@ -20,3 +20,6 @@ audited_scenes:
 soft_confirm: {when_no_wake_word: true, when_media_playing: true}
 challenge_ttl_s: 45
 limits: {key_alone_max_entities: 6, witness_max_entities: 12, many_without_witness: ask}
+weather:
+  entity: {domain: weather, platform: met, unique_id: elm-home}
+  timezone: Europe/London

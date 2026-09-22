@@ -21,6 +21,7 @@ from haso_house.domain.queries import (
     SystemLogEntry,
 )
 from haso_house.domain.services import ServiceCall
+from haso_house.domain.weather import WEATHER_DOMAIN, ForecastEntry, ForecastKind
 
 # ------------------------------------------------------------------------------------------------
 # Requests to Home Assistant. The set is closed on purpose: there is no "send this raw command"
@@ -43,6 +44,7 @@ class HaRequestKind(StrEnum):
     SYSTEM_LOG = "system_log"
     RECOGNISE = "recognise"
     CALENDAR = "calendar"
+    WEATHER = "weather"
 
 
 @dataclass(frozen=True, slots=True)
@@ -157,6 +159,27 @@ class GetCalendarEvents(HaRequest[tuple[CalendarEvent, ...]]):
     kind: ClassVar[HaRequestKind] = HaRequestKind.CALENDAR
     entity_id: EntityId
     window: AgendaWindow
+
+
+@dataclass(frozen=True, slots=True)
+class GetWeatherForecast(HaRequest[tuple[ForecastEntry, ...]]):
+    """Read one weather entity's forecast, reduced to typed entries. A response-only service.
+
+    Not an actuation and not part of the frozen service table; only `WeatherHa` builds it, for
+    the one entity policy.yaml names. Nothing of it is a caller's: there is no domain and no
+    service to choose, and the entity must be a weather entity.
+
+    Raises:
+        InvalidValueError: An entity id of another domain than `weather`.
+    """
+
+    kind: ClassVar[HaRequestKind] = HaRequestKind.WEATHER
+    entity_id: EntityId
+    forecast: ForecastKind
+
+    def __post_init__(self) -> None:
+        if not self.entity_id.startswith(f"{WEATHER_DOMAIN}."):
+            raise InvalidValueError("a forecast is read from a weather entity and nothing else")
 
 
 # ------------------------------------------------------------------------------------------------

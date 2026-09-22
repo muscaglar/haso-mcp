@@ -46,6 +46,7 @@ from haso_house.ports import (
     ReadUseCase,
     ResourceRefusedError,
     Telemetry,
+    WeatherUseCase,
 )
 from haso_mcp import __version__, arguments
 from haso_mcp.auth import CrashedError, MountDoor, crash_result
@@ -84,6 +85,8 @@ class VoiceServices:
     node: NodeUseCase
     guard: CallGuard
     clients: ClientDirectory
+    weather: WeatherUseCase | None = None
+    """None unless policy.yaml names a weather entity: no route then, so the tool is not listed."""
 
 
 class BusOutboxCue:
@@ -186,8 +189,12 @@ def _route[RequestT](
 
 def _routes(services: VoiceServices) -> Mapping[EntryPoint, _Route]:
     control, reads, node = services.control, services.reads, services.node
-    parse = arguments
-    return {
+    parse, weather = arguments, services.weather
+    served: dict[EntryPoint, _Route] = {}
+    if weather is not None:  # a tool that can do nothing is not listed: no route, not served
+        ask = weather.weather
+        served[EntryPoint.WEATHER] = _route(parse.parse_weather, lambda ctx, r, _: ask(ctx, r))
+    return served | {
         EntryPoint.HANDLE_UTTERANCE: _route(
             parse.parse_handle_utterance, services.fast_path.handle_utterance
         ),

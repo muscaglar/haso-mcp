@@ -457,6 +457,7 @@ def _policy_checks(policy: PolicyDocument, snapshot: HouseSnapshot) -> Iterator[
         *((f"routine {routine.routine_id}: script", routine.script) for routine in policy.routines),
         *(("audited_scenes:", scene) for scene in sorted(policy.audited_scenes, key=astuple)),
         *((f"clamp {clamp.clamp_id}: entity", clamp.entity) for clamp in policy.clamps),
+        ("weather: entity", None if policy.weather is None else policy.weather.entity),
     ]
     for field, ref in references:
         if ref is not None:

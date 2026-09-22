@@ -24,11 +24,13 @@ from haso_house.domain import (
     NumericClamp,
     PolicyDocument,
     SoftConfirmPolicy,
+    WeatherConfig,
 )
 from haso_house.policy import PolicyDocumentError, PolicyDocumentParser, parse_policy
 from haso_house.ports import LogEvent, LogLevel
 from haso_house.testing import (
     DOOR_RELEASE,
+    ELM_WEATHER,
     Elm,
     FakeClock,
     RecordingTelemetry,
@@ -199,6 +201,56 @@ def test_a_cap_outside_its_bounds_is_refused_by_its_key_and_its_bound(
     written: object, path: str, problem: str
 ) -> None:
     error = refusal_of(broken(("limits",), written))
+
+    assert (error.path, error.problem) == (path, problem)
+
+
+HOME = {"domain": "weather", "platform": "met", "unique_id": "elm-home"}
+
+
+def test_with_no_weather_key_there_is_no_weather_and_with_one_its_days_are_utc_unless_said() -> (
+    None
+):
+    assert parse_policy({"serial": 2}).weather is None
+    assert parse_policy({"serial": 2, "weather": {"entity": HOME}}).weather == WeatherConfig(
+        EntityRef("weather", "met", "elm-home"), timezone="UTC"
+    )
+    written = {"entity": HOME, "timezone": "Europe/London"}
+    assert parse_policy({"serial": 2, "weather": written}).weather == ELM_WEATHER
+
+
+@pytest.mark.parametrize(
+    ("written", "path", "problem"),
+    [
+        ({}, "weather.entity", "is required"),
+        ({"entity": "weather.home"}, "weather.entity", "must be a mapping"),
+        ({"entity": HOME | {"domain": "sensor"}}, "weather.entity.domain", "must be `weather`"),
+        ({"entity": HOME | {"domain": "light"}}, "weather.entity.domain", "must be `weather`"),
+        (
+            {"entity": {"domain": "weather", "platform": "met"}},
+            "weather.entity.unique_id",
+            "is required",
+        ),
+        (
+            {"entity": HOME, "timezone": "Elm/Cottage"},
+            "weather.timezone",
+            "must be an IANA time zone",
+        ),
+        ({"entity": HOME, "timezone": SECRET}, "weather.timezone", "must be an IANA time zone"),
+        ({"entity": HOME, "timezone": ""}, "weather.timezone", "must not be empty"),
+        ({"entity": HOME, "timezone": 1}, "weather.timezone", TEXT_PROBLEM),
+        (
+            {"entity": HOME, "entity_id": "weather.home"},
+            "weather",
+            "has a key this file does not know (it knows: entity, timezone)",
+        ),
+        ("weather.home", "weather", "must be a mapping"),
+    ],
+)
+def test_a_weather_key_that_names_no_weather_entity_or_no_zone_is_refused_by_its_path(
+    written: object, path: str, problem: str
+) -> None:
+    error = refusal_of(broken(("weather",), written))
 
     assert (error.path, error.problem) == (path, problem)
 

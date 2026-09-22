@@ -17,6 +17,7 @@ from haso_house.domain.entities import Entity, EntityRef
 from haso_house.domain.errors import InvalidValueError
 from haso_house.domain.ids import LabelId, RoutineId
 from haso_house.domain.services import HouseService
+from haso_house.domain.weather import WeatherConfig
 
 # ------------------------------------------------------------------------------------------------
 # The NEVER list: what no client, operators included, can ever actuate.
@@ -299,6 +300,7 @@ class PolicyDocument:
     soft_confirm: SoftConfirmPolicy = field(default_factory=SoftConfirmPolicy)
     challenge_ttl_s: float = DEFAULT_CHALLENGE_TTL_S
     limits: EntityLimits = field(default_factory=EntityLimits)
+    weather: WeatherConfig | None = None
 
     def __post_init__(self) -> None:
         if not 0 < self.challenge_ttl_s <= MAX_CHALLENGE_TTL_S:

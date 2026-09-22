@@ -74,6 +74,7 @@ from haso_house.telemetry import (
 from haso_house.witness import EntityEdgeWitness, WitnessWatcher
 from haso_mcp import __version__
 from haso_mcp.app.household import Household, HouseholdDeps, wire_household
+from haso_mcp.app.weather import wire_weather
 from haso_mcp.asgi import BackgroundServices, build_asgi_app, refuse_public_listener, serve
 from haso_mcp.auth import StaticKeyVerifier
 from haso_mcp.auth_journal import AuthJournal
@@ -231,6 +232,7 @@ class Container:
             node=announcements,
             guard=guard,
             clients=registry,
+            weather=wire_weather(policy, link, model, guard, clock),
         )
         self.explain: ExplainUseCase = usecases.ExplainService(
             guard, model, registry, resolver, planner, engine, ids, telemetry, clock

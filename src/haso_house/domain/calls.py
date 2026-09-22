@@ -67,6 +67,7 @@ class EntryPoint(StrEnum):
     UNDO = "undo"
     FIND = "find"
     QUERY = "query"
+    WEATHER = "weather"
     NODE_HELLO = "node_hello"
     OUTBOX_ACK = "outbox_ack"
     REGISTRY_LIST = "registry_list"
@@ -119,6 +120,7 @@ _SPECS = (
     EntryPointSpec(_E.UNDO, *_ACT, actuates=True),
     EntryPointSpec(_E.FIND, *_READ),
     EntryPointSpec(_E.QUERY, *_READ),
+    EntryPointSpec(_E.WEATHER, *_READ),
     EntryPointSpec(_E.NODE_HELLO, *_SELF, harness_only=True, audited=False),
     EntryPointSpec(_E.OUTBOX_ACK, *_SELF, harness_only=True),
     EntryPointSpec(_E.REGISTRY_LIST, *_OPERATOR),

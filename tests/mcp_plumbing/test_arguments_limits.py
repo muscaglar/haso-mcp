@@ -10,7 +10,7 @@ from collections.abc import Callable
 
 import pytest
 
-from haso_house.domain import EntryPoint, InvalidValueError
+from haso_house.domain import EntryPoint, InvalidValueError, WeatherRequest, WeatherWhen
 from haso_mcp.arguments import (
     parse_act,
     parse_entity_get,
@@ -20,6 +20,7 @@ from haso_mcp.arguments import (
     parse_query,
     parse_registry_list,
     parse_tail,
+    parse_weather,
 )
 from tests.mcp_plumbing.documented_calls import documented, without
 
@@ -103,6 +104,34 @@ VOCABULARIES: dict[str, tuple[E, Callable[[dict[str, object]], object], str]] = 
         "kind must be one of: entities, areas, clients",
     ),
 }
+
+
+@pytest.mark.parametrize("when", list(WeatherWhen))
+def test_weather_takes_one_of_its_four_words(when: WeatherWhen) -> None:
+    assert parse_weather({"when": when.value}) == WeatherRequest(when)
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        {},
+        {"when": None},
+        {"when": "Tomorrow"},
+        {"when": "tomorrow "},
+        {"when": "next week"},
+        {"when": 1},
+        {"when": ["now"]},
+        {"when": "now", "entity_id": "weather.home"},
+        {"when": "now", "service": "weather.get_forecasts"},
+        {"when": "now", "domain": "lock"},
+        {"when": "now", "type": "hourly"},
+    ],
+)
+def test_weather_takes_nothing_else_and_nothing_a_caller_could_aim_with(
+    arguments: dict[str, object],
+) -> None:
+    with pytest.raises(InvalidValueError, match=r"^arguments"):
+        parse_weather(arguments)
 
 
 @pytest.mark.parametrize("word", [None, "States", "summary ", "keys", "Entities", 3, ["state"]])

@@ -7,6 +7,7 @@ it is safe to log.
 from __future__ import annotations
 
 import re
+import zoneinfo
 from collections.abc import Mapping, Sequence
 from types import MappingProxyType
 from typing import Annotated, LiteralString, cast
@@ -21,6 +22,7 @@ from haso_house.domain import (
     HARD_KEY_ALONE_MAX_ENTITIES,
     HARD_WITNESS_MAX_ENTITIES,
     MAX_CHALLENGE_TTL_S,
+    WEATHER_DOMAIN,
     ActionKind,
     EntityLimits,
     EntityRef,
@@ -35,6 +37,7 @@ from haso_house.domain import (
     Routine,
     RoutineId,
     SoftConfirmPolicy,
+    WeatherConfig,
 )
 from haso_house.ports import MAX_TOKEN_LENGTH, LogEvent, Telemetry
 
@@ -269,6 +272,23 @@ class _LimitsSection(_Section):
         return EntityLimits(alone, most, ManyWithoutWitness(self.many_without_witness))
 
 
+class _WeatherSection(_Section):
+    """The ONE weather entity the `weather` tool reads, and the zone its days are days of."""
+
+    entity: _RefSection
+    timezone: _Text = "UTC"
+
+    def to_config(self, path: str) -> WeatherConfig:
+        entity = self.entity.to_ref(f"{path}.entity", WEATHER_DOMAIN)
+        try:
+            zoneinfo.ZoneInfo(self.timezone)
+        except (zoneinfo.ZoneInfoNotFoundError, ValueError, OSError):
+            zone = PolicyDocumentError(f"{path}.timezone", "must be an IANA time zone")
+        else:
+            return WeatherConfig(entity, self.timezone)
+        raise zone  # out here: the lookup's own error repeats the name that was written
+
+
 class _PolicyFile(_Section):
     """The whole file, key for key as docs/CONTRACTS.md section 8 lists it."""
 
@@ -280,6 +300,7 @@ class _PolicyFile(_Section):
     soft_confirm: _SoftConfirmSection = Field(default_factory=_SoftConfirmSection)
     challenge_ttl_s: float = DEFAULT_CHALLENGE_TTL_S
     limits: _LimitsSection = Field(default_factory=_LimitsSection)
+    weather: _WeatherSection | None = None
 
     def to_document(self) -> PolicyDocument:
         if not 0 < self.challenge_ttl_s <= MAX_CHALLENGE_TTL_S:
@@ -307,6 +328,7 @@ class _PolicyFile(_Section):
             ),
             challenge_ttl_s=float(self.challenge_ttl_s),
             limits=self.limits.to_limits("limits"),
+            weather=None if self.weather is None else self.weather.to_config("weather"),
         )
 
 
@@ -321,6 +343,8 @@ _SECTIONS: Mapping[tuple[str, ...], type[_Section]] = MappingProxyType(
         ("audited_scenes",): _RefSection,
         ("soft_confirm",): _SoftConfirmSection,
         ("limits",): _LimitsSection,
+        ("weather",): _WeatherSection,
+        ("weather", "entity"): _RefSection,
     }
 )
 """Which section sits where, by the key names on the way to it (list positions left out)."""

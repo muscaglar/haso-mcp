@@ -67,6 +67,7 @@ from haso_house.testing.memory_stores import (
     RecordingOutboxCue,
 )
 from haso_house.testing.recording_telemetry import RecordingTelemetry
+from haso_house.testing.weather import ELM_WEATHER, WEATHER_HOME, HouseWeather
 
 __all__ = [
     # clock and ids
@@ -82,11 +83,12 @@ __all__ = [
     "call_context", "clean_claims", "client_entry", "clients_document", "make_entity",
     "make_state", "operator_client", "voice_client",
     # Elm Cottage
-    "DOOR_RELEASE", "GOODNIGHT_SCRIPT", "HALLWAY_CEILING", "HOUSE_NOTICE", "KITCHEN_BUTTON",
-    "KITCHEN_COOKING_SCENE", "KITCHEN_NODE_KEY", "KITCHEN_NODE_NEXT_KEY", "KITCHEN_SPEAKER",
-    "KITCHEN_SPEAKER_DEVICE", "LAPTOP_KEY", "LOUNGE_BUTTON", "LOUNGE_NODE_KEY",
-    "RETIRED_NODE_KEY", "WELCOME_SCRIPT", "Elm", "elm_clients", "elm_cottage", "elm_policy",
-    "elm_snapshot", "kitchen_node", "lounge_node",
+    "DOOR_RELEASE", "ELM_WEATHER", "GOODNIGHT_SCRIPT", "HALLWAY_CEILING", "HOUSE_NOTICE",
+    "KITCHEN_BUTTON", "KITCHEN_COOKING_SCENE", "KITCHEN_NODE_KEY", "KITCHEN_NODE_NEXT_KEY",
+    "KITCHEN_SPEAKER", "KITCHEN_SPEAKER_DEVICE", "LAPTOP_KEY", "LOUNGE_BUTTON",
+    "LOUNGE_NODE_KEY", "RETIRED_NODE_KEY", "WEATHER_HOME", "WELCOME_SCRIPT", "Elm",
+    "HouseWeather", "elm_clients", "elm_cottage", "elm_policy", "elm_snapshot", "kitchen_node",
+    "lounge_node",
     # the actuation path
     "FakeChallengeLedger", "RecordingRunner", "ScriptedPlanner", "ScriptedPolicy",
     "ScriptedWitnessSource", "SimpleLookup", "StaticHouseView",

@@ -50,6 +50,10 @@ def valid_file() -> dict[str, Any]:
         "soft_confirm": {"when_no_wake_word": True},
         "challenge_ttl_s": 30,
         "limits": {"key_alone_max_entities": 8, "witness_max_entities": 16},
+        "weather": {
+            "entity": {"domain": "weather", "platform": "met", "unique_id": SECRET},
+            "timezone": "Europe/London",
+        },
     }
 
 

@@ -8,6 +8,8 @@ from typing import Protocol
 from haso_house.domain import (
     EntityId,
     EntityState,
+    ForecastEntry,
+    ForecastKind,
     HaConnectionId,
     HaRequest,
     HasoError,
@@ -210,5 +212,22 @@ class WitnessFeed(StateFeed, Protocol):
 
         Raises:
             HouseError: Any of the three that `HaLink.ask` raises.
+        """
+        ...
+
+
+class WeatherReader(Protocol):
+    """The forecast of the ONE weather entity policy.yaml names (`WeatherHa`), and nothing else.
+
+    A caller picks the KIND of forecast. It has no way to name a domain, a service or an entity.
+    """
+
+    async def forecast(self, kind: ForecastKind) -> tuple[ForecastEntry, ...]:
+        """Return the configured entity's forecast as typed entries, earliest first, capped.
+
+        Raises:
+            HouseError: Any of the three that `HaLink.ask` raises; `HouseNotSyncedError` while
+                the mirror serves no snapshot; `HouseUnavailableError` when the reference
+                resolves to no weather entity, or to several.
         """
         ...

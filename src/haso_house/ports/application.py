@@ -32,6 +32,7 @@ from haso_house.domain import (
     ToolOutcome,
     UndoRequest,
     UtteranceRequest,
+    WeatherRequest,
 )
 
 
@@ -103,6 +104,17 @@ class ReadUseCase(Protocol):
         Raises:
             ResourceRefusedError: Admission refused the read (scope, suspension, rate limit).
         """
+        ...
+
+
+class WeatherUseCase(Protocol):
+    """The weather read of a voice client (`haso_house.usecases.weather`). Scope `house:read`.
+
+    Wired, and its tool listed, only when policy.yaml names a weather entity.
+    """
+
+    async def weather(self, ctx: CallContext, request: WeatherRequest) -> ToolEnvelope:
+        """Answer the current weather and, for a period, its forecast: typed fields only."""
         ...
 
 

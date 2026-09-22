@@ -30,6 +30,7 @@ from haso_house.domain import (
     ServiceCall,
     Tier,
     ValueAdjustment,
+    WeatherConfig,
     WitnessScope,
 )
 from haso_house.service_table import finite_number
@@ -289,7 +290,7 @@ def _spelled_decimal(words: Sequence[str]) -> float | None:
     return float(f"{int(whole[0])}.{''.join(str(digit) for digit in digits)}")
 
 
-_FORMAT = 4
+_FORMAT = 5
 """Raised whenever the material below changes shape, so that old and new hashes never collide."""
 
 
@@ -300,12 +301,15 @@ def policy_hash(
     tier: Tier,
     calls: Sequence[ServiceCall],
     limits: EntityLimits,
+    weather: WeatherConfig | None = None,
 ) -> PolicyHash:
     """Return the hash a confirmation is bound to: SHA-256 over canonical JSON.
 
     It covers what a decision reads and produces, and nothing that differs between a call and its
     retry. The order of `entities`, of `calls` and of the targets inside a call does not matter.
     `limits` are the POLICY's entity caps; a client's own lower cap is part of `client`.
+    `weather` is the policy's weather key: no decision reads it, and the document's hash covers
+    the whole of what an owner can write there.
     """
     material: dict[str, JsonValue] = {
         "format": _FORMAT,
@@ -315,6 +319,7 @@ def policy_hash(
             limits.witness_max_entities,
             limits.many_without_witness.value,
         ],
+        "weather": None if weather is None else [*_ref_list(weather.entity), weather.timezone],
         "client": _client_material(client),
         "entities": sorted(_canonical(_entity_material(entity)) for entity in entities),
         "tier": tier.value,
@@ -327,8 +332,12 @@ def _canonical(value: JsonValue) -> str:
     return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
 
 
+def _ref_list(ref: EntityRef) -> list[JsonValue]:
+    return [ref.domain, ref.platform, ref.unique_id]
+
+
 def _ref_material(ref: EntityRef | None) -> JsonValue:
-    return None if ref is None else [ref.domain, ref.platform, ref.unique_id]
+    return None if ref is None else _ref_list(ref)
 
 
 def _client_material(client: Client) -> JsonValue:

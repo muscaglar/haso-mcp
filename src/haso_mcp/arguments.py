@@ -59,6 +59,8 @@ from haso_house.domain import (
     TargetSelector,
     UndoRequest,
     UtteranceRequest,
+    WeatherRequest,
+    WeatherWhen,
     parse_entity_id,
 )
 
@@ -270,6 +272,11 @@ def parse_query(arguments: Mapping[str, object]) -> ReadQuery:
         state=fields.optional_text("state"),
         period_hours=fields.integer("period_hours", 1, MAX_PERIOD_HOURS, DEFAULT_PERIOD_HOURS),
     )
+
+
+def parse_weather(arguments: Mapping[str, object]) -> WeatherRequest:
+    """Parse the arguments of `weather`: the period, and nothing a caller could aim with."""
+    return WeatherRequest(_Fields(arguments, _ROOT, "when").choice("when", WeatherWhen))
 
 
 def parse_node_hello(arguments: Mapping[str, object]) -> NodeManifest:

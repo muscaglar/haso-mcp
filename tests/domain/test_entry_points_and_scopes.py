@@ -37,10 +37,10 @@ def test_every_tool_name_has_access_rules() -> None:
     assert set(ENTRY_POINTS) == set(EntryPoint)
 
 
-def test_the_voice_mount_serves_the_eight_voice_tools_in_catalogue_order() -> None:
+def test_the_voice_mount_serves_the_nine_voice_tools_in_catalogue_order() -> None:
     assert [spec.name.value for spec in tools_of(Mount.VOICE)] == [
-        "handle_utterance", "act", "run_routine", "undo", "find", "query", "node_hello",
-        "outbox_ack",
+        "handle_utterance", "act", "run_routine", "undo", "find", "query", "weather",
+        "node_hello", "outbox_ack",
     ]  # fmt: skip
 
 

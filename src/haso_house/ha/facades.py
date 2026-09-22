@@ -1,4 +1,4 @@
-"""VoiceHa, OperatorHa, WitnessHa and HouseholdHa: four narrow roles over the one `HaLink`.
+"""VoiceHa, OperatorHa, WitnessHa, HouseholdHa and WeatherHa: narrow roles over the one `HaLink`.
 
 Only `VoiceHa` builds `CallService`, the one request that changes the house, and it re-checks every
 target itself first; the role ports in `haso_house.ports` document each method's errors.
@@ -17,13 +17,17 @@ from haso_house.domain import (
     CalendarEvent,
     CallService,
     EntityId,
+    EntityRef,
     EntityState,
     FetchHistory,
     FetchLogbook,
     FetchState,
     FetchStatistics,
     FetchSystemLog,
+    ForecastEntry,
+    ForecastKind,
     GetCalendarEvents,
+    GetWeatherForecast,
     HaRequest,
     HouseEvent,
     HouseService,
@@ -48,6 +52,7 @@ from haso_house.ports import (
     HaRequestFailedError,
     HaRequestTimeoutError,
     HouseNotSyncedError,
+    HouseUnavailableError,
     HouseView,
     LogEvent,
     MetricName,
@@ -275,6 +280,32 @@ class HouseholdHa:
     ) -> tuple[CalendarEvent, ...]:
         """Return the events of one calendar inside `window`, reduced to start, end and summary."""
         request = GetCalendarEvents(entity_id, window)
+        return await self._link.ask(request, timeout_s=self._read_timeout_s)
+
+
+class WeatherHa:
+    """`WeatherReader`: the forecast of the ONE weather entity policy.yaml names.
+
+    A read that Home Assistant takes as a service call, so this is where a wider door would
+    open. It has none: the only argument is the KIND of forecast, the entity is found by the
+    policy's reference on the mirror, and the one request it builds can name a weather entity
+    and nothing else. It never touches the frozen service table or the executor.
+    """
+
+    def __init__(
+        self, link: HaLink, house: HouseView, entity: EntityRef, *, read_timeout_s: float = 10.0
+    ) -> None:
+        self._link = link
+        self._house = house
+        self._entity = entity
+        self._read_timeout_s = read_timeout_s
+
+    async def forecast(self, kind: ForecastKind) -> tuple[ForecastEntry, ...]:
+        """Return the configured entity's forecast, reduced to typed entries by the decoder."""
+        found = self._house.snapshot().by_ref(self._entity)
+        if found is None or found.domain != self._entity.domain:
+            raise HouseUnavailableError("the weather reference names no one weather entity")
+        request = GetWeatherForecast(found.entity_id, kind)
         return await self._link.ask(request, timeout_s=self._read_timeout_s)
 
 

@@ -27,7 +27,7 @@ pytest --cov --cov-report=term-missing     # all of tests/, with the 90 % branch
 .venv/bin/pytest tests/policy_engine -q    # ONE directory: 1 to 3 s; `path::name` runs one test
 ```
 
-The suite is about 5,400 tests and a minute with coverage. `--cov` is not a default, so a partial run never trips the
+The suite is about 5,500 tests and a minute with coverage. `--cov` is not a default, so a partial run never trips the
 coverage floor. Run your module's test directory first (the last column of section 3: the directories are GROUPINGS,
 not mirrors of the module path), then `tests/meta`, and `make check` once at the end; pytest is its last step, so a
 red meta-test there means lint, format, types and imports passed. Two runs at once need a `COVERAGE_FILE` each.
@@ -46,7 +46,7 @@ commands run in process through `CommandLine` of `tests/cli/conftest.py`. From a
 | `src/haso_house/ports/` | ports (`typing.Protocol`), the telemetry catalogue | `application.py` | `ports`, `clock` |
 | `src/haso_house/usecases/` | admit, ONE actuation path, reads, operator | `actuation.py`, `reads.py` | `usecases_*` |
 | `src/haso_house/policy/` | the engine (the only minter), rules, policy.yaml, reach | `engine.py` | `policy_*` |
-| `src/haso_house/ha/` | the ONE Home Assistant connection, its four facades | `facades.py` | `ha_facades`, `ha_link` |
+| `src/haso_house/ha/` | the ONE Home Assistant connection, its five facades | `facades.py` | `ha_facades`, `ha_link` |
 | `src/haso_house/ha/commands/` | the ONLY Home Assistant command strings | `requests.py` | `ha_link` |
 | `src/haso_house/fast_path/` | from a sentence to a plan, executing nothing | `planner.py` | `fast_path` |
 | `src/haso_house/keys/` | the clients.yaml parser, the key registry and its reload, keygen | `registry.py` | `keys` |

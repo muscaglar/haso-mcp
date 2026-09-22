@@ -365,7 +365,10 @@ class PolicyEngine:
             counted = len(case.entities)
             return Refused(decision_id, found.reason, found.tier, found.blocked, counted, found.say)
         tier, calls, owed = found.tier, found.calls, found.owed
-        digest = policy_hash(self.serial, client, case.entities, tier, calls, self._document.limits)
+        policy = self._document
+        digest = policy_hash(
+            self.serial, client, case.entities, tier, calls, policy.limits, policy.weather
+        )
         if owed is not None:
             ids = tuple(entity.entity_id for entity in case.entities)
             services = tuple(dict.fromkeys(call.service for call in calls))

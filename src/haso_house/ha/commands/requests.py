@@ -23,6 +23,7 @@ from haso_house.domain import (
     FetchStatistics,
     FetchSystemLog,
     GetCalendarEvents,
+    GetWeatherForecast,
     HaRequest,
     HouseService,
     InvalidValueError,
@@ -192,7 +193,7 @@ def _recognise(request: RecogniseSentence) -> tuple[JsonObject, ...]:
 
 
 def _calendar(request: GetCalendarEvents) -> tuple[JsonObject, ...]:
-    # A response-only read: the ONE service outside the frozen table, and it changes nothing.
+    # A response-only read: one of the TWO services outside the frozen table. It changes nothing.
     window = request.window
     return (
         {
@@ -204,6 +205,21 @@ def _calendar(request: GetCalendarEvents) -> tuple[JsonObject, ...]:
                 "start_date_time": window.start.isoformat(),
                 "end_date_time": window.end.isoformat(),
             },
+            "return_response": True,
+        },
+    )
+
+
+def _weather(request: GetWeatherForecast) -> tuple[JsonObject, ...]:
+    # The other response-only read. Domain and service are written HERE and nowhere else, and
+    # the one target is the entity the request was built for: nothing of it is a caller's.
+    return (
+        {
+            "type": "call_service",
+            "domain": "weather",
+            "service": "get_forecasts",
+            "target": {"entity_id": [request.entity_id]},
+            "service_data": {"type": request.forecast.value},
             "return_response": True,
         },
     )
@@ -221,5 +237,6 @@ _ENCODERS: Mapping[type[HaRequest[Any]], _Encoder] = MappingProxyType(
         FetchSystemLog: lambda _: ({"type": "system_log/list"},),
         RecogniseSentence: _recognise,
         GetCalendarEvents: _calendar,
+        GetWeatherForecast: _weather,
     }
 )

@@ -28,6 +28,7 @@ PARSERS: Mapping[EntryPoint, Parser] = {
     EntryPoint.UNDO: arguments.parse_undo,
     EntryPoint.FIND: arguments.parse_find,
     EntryPoint.QUERY: arguments.parse_query,
+    EntryPoint.WEATHER: arguments.parse_weather,
     EntryPoint.NODE_HELLO: arguments.parse_node_hello,
     EntryPoint.OUTBOX_ACK: arguments.parse_outbox_ack,
     EntryPoint.REGISTRY_LIST: arguments.parse_registry_list,
@@ -74,6 +75,7 @@ DOCUMENTED: Mapping[EntryPoint, Arguments] = {
         "state": "on",
         "period_hours": 48,
     },
+    EntryPoint.WEATHER: {"when": "tomorrow"},
     EntryPoint.NODE_HELLO: {
         "manifest": {"name": "voice-node", "version": "0.1.0", "contract_min": 1, "contract_max": 1}
     },

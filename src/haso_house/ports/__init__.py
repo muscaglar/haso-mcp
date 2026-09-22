@@ -33,6 +33,7 @@ from haso_house.ports.application import (
     OperatorUseCase,
     ReadUseCase,
     ResourceRefusedError,
+    WeatherUseCase,
 )
 from haso_house.ports.clock import Clock, IdSource, wait_at_most
 from haso_house.ports.ha import (
@@ -51,6 +52,7 @@ from haso_house.ports.ha import (
     StateFeed,
     UnauditedTargetError,
     Unsubscribe,
+    WeatherReader,
     WitnessFeed,
 )
 from haso_house.ports.stores import (
@@ -151,7 +153,7 @@ __all__ = [
     "ActuationBlockedError", "DiagnosticsReader", "HaLink", "HaRequestFailedError",
     "HaRequestTimeoutError", "HouseError", "HouseEventListener", "HouseUnavailableError",
     "NeverTierError", "RecorderReader", "SentenceRecogniser", "ServiceCaller", "StateFeed",
-    "UnauditedTargetError", "Unsubscribe", "WitnessFeed",
+    "UnauditedTargetError", "Unsubscribe", "WeatherReader", "WitnessFeed",
     # stores and the announcement queue; the bounded audit write and its coalescer
     "AnnouncementQueue", "AuditReadError", "AuditSink", "AuditWriteError", "KeySource",
     "KeySourceError", "OutboxAccessError", "OutboxCue", "OutboxFullError", "OutboxStore",
@@ -167,4 +169,5 @@ __all__ = [
     # driving ports (one method per tool)
     "AgendaUseCase", "ControlUseCase", "ExplainUseCase", "FastPathUseCase",
     "NodeUseCase", "NotesUseCase", "OperatorUseCase", "ReadUseCase", "ResourceRefusedError",
+    "WeatherUseCase",
 ]  # fmt: skip

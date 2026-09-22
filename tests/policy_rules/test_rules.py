@@ -34,6 +34,7 @@ from haso_house.domain import (
     ServiceCall,
     Tier,
     ValueAdjustment,
+    WeatherConfig,
     WitnessScope,
 )
 from haso_house.policy.rules import (
@@ -44,7 +45,14 @@ from haso_house.policy.rules import (
     tier_for_count,
 )
 from haso_house.service_table import plan_service
-from haso_house.testing import HALLWAY_CEILING, LOUNGE_BUTTON, elm_policy, kitchen_node, make_entity
+from haso_house.testing import (
+    ELM_WEATHER,
+    HALLWAY_CEILING,
+    LOUNGE_BUTTON,
+    elm_policy,
+    kitchen_node,
+    make_entity,
+)
 
 # ------------------------------------------------------------------------------------------------
 # The number of resolved entities alone places a call in a tier, or in none.
@@ -259,8 +267,9 @@ def lights_hash(
     tier: Tier = Tier.KEY_ALONE,
     calls: tuple[ServiceCall, ...] = LIGHTS_ON,
     limits: EntityLimits = DEFAULTS,
+    weather: WeatherConfig | None = None,
 ) -> str:
-    return policy_hash(serial, client, entities, tier, calls, limits)
+    return policy_hash(serial, client, entities, tier, calls, limits, weather)
 
 
 def test_equal_inputs_give_the_same_sha256_hex_digest() -> None:
@@ -302,7 +311,7 @@ def test_the_hash_of_a_known_decision_is_pinned() -> None:
 
     digest = policy_hash(7, client, (speaker, THERMOSTAT), Tier.WITNESS, calls, DEFAULTS)
 
-    assert digest == "f313c1fe74734a5812bba0d8e935db68cc3eedad81f5509486ca5da7eb9f7f2e"
+    assert digest == "23c4f1a0b98f72d0aae8d2c685024f8f5fd1141471998563e9220c89658acca8"
 
 
 def changed_entity(**changes: Any) -> dict[str, Any]:
@@ -328,6 +337,7 @@ WHAT_A_DECISION_DEPENDS_ON: dict[str, dict[str, Any]] = {
     "the policy serial": {"serial": SERIAL + 1},
     "the policy's key-alone cap": {"limits": EntityLimits(key_alone_max_entities=7)},
     "the policy's witness cap": {"limits": EntityLimits(witness_max_entities=13)},
+    "the policy's weather entity": {"weather": ELM_WEATHER},
     "whether many at once is asked or refused": {
         "limits": EntityLimits(many_without_witness=ManyWithoutWitness.REFUSE)
     },
@@ -430,6 +440,12 @@ def test_the_order_in_which_a_resolver_lists_things_does_not_matter() -> None:
     )
 
     assert first == second
+
+
+def test_the_days_of_another_time_zone_are_another_weather_and_another_hash() -> None:
+    elsewhere = replace(ELM_WEATHER, timezone="Pacific/Auckland")
+
+    assert lights_hash(weather=elsewhere) != lights_hash(weather=ELM_WEATHER)
 
 
 def test_what_no_decision_reads_does_not_change_the_hash() -> None:

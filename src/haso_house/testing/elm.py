@@ -39,6 +39,7 @@ from haso_house.testing.builders import (
     voice_client,
 )
 from haso_house.testing.fake_house import FakeHouse
+from haso_house.testing.weather import ELM_WEATHER, WEATHER_ENTITY, add_weather
 
 KITCHEN_NODE_KEY = "elm-kitchen-node-test-key"
 KITCHEN_NODE_NEXT_KEY = "elm-kitchen-node-next-test-key"
@@ -80,6 +81,7 @@ class Elm:
     kitchen_temperature = EntityId("sensor.kitchen_temperature")
     goodnight = EntityId("script.goodnight")
     house_notice = EntityId("input_text.house_notice")
+    weather = WEATHER_ENTITY
 
 
 _AREAS = (
@@ -114,6 +116,7 @@ def elm_cottage(clock: Clock) -> FakeHouse:
     _add_comfort(house)
     _add_never_and_witness(house)
     _add_siblings(house)
+    add_weather(house, clock)
     return house
 
 
@@ -281,7 +284,7 @@ def elm_clients() -> ClientsDocument:
 
 
 def elm_policy() -> PolicyDocument:
-    """The policy.yaml of Elm Cottage: one extra NEVER pin, two clamps, two routines."""
+    """The policy.yaml of Elm Cottage: a NEVER pin, two clamps, two routines, the weather."""
     return PolicyDocument(
         serial=7,
         never=(
@@ -303,4 +306,5 @@ def elm_policy() -> PolicyDocument:
             Routine(RoutineId("welcome_home"), WELCOME_SCRIPT, "Welcome home."),
         ),
         audited_scenes=frozenset({KITCHEN_COOKING_SCENE, LOUNGE_MOVIE_SCENE}),
+        weather=ELM_WEATHER,
     )

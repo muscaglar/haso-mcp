@@ -123,7 +123,7 @@ async def test_a_key_without_house_act_is_not_shown_any_actuating_tool() -> None
     async with mounts.connect(Mount.VOICE, NARROW_KEY) as client:
         listed = [tool.name for tool in (await client.list_tools()).tools]
 
-    assert listed == ["find", "query", "node_hello", "outbox_ack"]
+    assert listed == ["find", "query", "weather", "node_hello", "outbox_ack"]
     assert not any(ENTRY_POINTS[EntryPoint(name)].actuates for name in listed)
 
 
@@ -147,6 +147,39 @@ async def test_a_house_with_no_routine_lists_no_tool_to_run_one_and_answers_it_a
         None,
     )
     _assert_denied_once(without, Mount.VOICE)
+
+
+async def test_with_no_weather_entity_in_policy_the_weather_tool_is_unknown_and_unlisted() -> None:
+    with_weather, without = Mounts(), Mounts(weather=False)
+
+    async with with_weather.connect(Mount.VOICE, KITCHEN_NODE_KEY) as client:
+        full = [tool.name for tool in (await client.list_tools()).tools]
+    async with without.connect(Mount.VOICE, KITCHEN_NODE_KEY) as client:
+        listed = [tool.name for tool in (await client.list_tools()).tools]
+        with pytest.raises(MCPError) as refusal:
+            await client.call_tool("weather", VALID[EntryPoint.WEATHER])
+
+    assert "weather" in full
+    assert listed == [name for name in full if name != "weather"]  # and nothing else moved
+    assert (refusal.value.code, refusal.value.message, refusal.value.data) == (
+        -32602,
+        "Unknown tool",
+        None,
+    )
+    _assert_denied_once(without, Mount.VOICE)
+
+
+async def test_a_key_without_house_read_is_not_shown_the_weather_and_cannot_call_it() -> None:
+    mounts = Mounts(document=narrow_house(Scope.HOUSE_ACT, Scope.NODE_SELF))
+
+    async with mounts.connect(Mount.VOICE, NARROW_KEY) as client:
+        listed = [tool.name for tool in (await client.list_tools()).tools]
+        with pytest.raises(MCPError) as refusal:
+            await client.call_tool("weather", VALID[EntryPoint.WEATHER])
+
+    assert not {"weather", "find", "query"} & set(listed)
+    assert (refusal.value.code, refusal.value.message) == (-32602, "Unknown tool")
+    _assert_denied_once(mounts, Mount.VOICE)
 
 
 @pytest.mark.parametrize(

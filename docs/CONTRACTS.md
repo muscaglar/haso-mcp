@@ -190,7 +190,8 @@ server ignores every request `_meta` key it does not know, and answers `applicat
 Tools a key's scopes do not open are hidden from `tools/list` and answer "unknown tool" (JSON-RPC
 `-32602`). So is a tool that can do nothing: `run_routine` is listed only when policy.yaml declares at
 least one routine, because a model that is shown the tool calls it, with a routine it made up. With
-`routines: []` it is not listed for any key, and a call to it is answered as any unknown tool is. A key of another kind than `voice`, and a suspended client, are turned away with HTTP 403 before
+`routines: []` it is not listed for any key, and a call to it is answered as any unknown tool is. `weather`
+is listed only when policy.yaml has a `weather` key (section 8). A key of another kind than `voice`, and a suspended client, are turned away with HTTP 403 before
 any tool is reached.
 
 #### `handle_utterance` — scope `house:act`, harness-only (never declare it to a model, never feed it model output)
@@ -392,6 +393,49 @@ narrows by domain or names ids. `when_was` answers when the entity most recently
 back from `unavailable` in the state it left (a radio dropout) is not an entry. No target at all (no
 `entity_ids`, `area` or `domain`) means the caller's own room, taken from its key; a caller without an area
 gets `miss / no_match`. Reasons: as `find`, plus `history_unavailable`.
+
+#### `weather` — scope `house:read`. Listed only when policy.yaml names a weather entity (section 8)
+
+```json
+{"type": "object", "required": ["when"], "additionalProperties": false,
+ "properties": {"when": {"enum": ["now", "today", "tomorrow", "week"],
+                         "description": "now: the current weather only; today: hour by hour for the rest of the day; tomorrow: that day; week: day by day"}}}
+```
+
+The weather is Home Assistant's own weather entity, the ONE that policy.yaml names: the caller picks `when`
+and nothing else, and the server makes no call of its own to any weather service and knows no location. The
+current weather is read from the mirror; a forecast is read with Home Assistant's response-only service
+`weather.get_forecasts` (`hourly` for `today`, `daily` for `tomorrow` and `week`; none at all for `now`),
+bounded at 10 seconds. That service is a READ: it is not one of the nineteen pairs of the frozen service
+table, it never passes the executor, and the facade that sends it takes no domain, service or entity from
+anybody. No `say`: the client's language model words the answer. `detail`:
+
+```json
+{"when": "tomorrow",
+ "now": {"condition": "cloudy", "temperature": 8.4, "humidity": 81, "wind_speed": 14.2},
+ "units": {"temperature": "°C", "wind_speed": "km/h", "precipitation": "mm"},
+ "forecast": [{"time": "2026-03-04T12:00:00+00:00", "condition": "rainy", "high": 9.3, "low": 3.1,
+               "precipitation": 1.4, "precipitation_probability": 60, "wind_speed": 18.0}]}
+```
+
+`forecast` is absent for `now`. An hourly entry (`today`) has `temperature` where a daily one has `high` and
+`low`. `time` is UTC; the days are whole days of `weather.timezone` (section 8): `today` is what is left of
+it, at most 24 hourly entries; `tomorrow` is its one daily entry; `week` is at most 7 daily entries from
+today on. What the provider sent is UNTRUSTED, so only typed fields leave the server: `condition` is one of
+Home Assistant's fifteen words (`clear-night`, `cloudy`, `fog`, `hail`, `lightning`, `lightning-rainy`,
+`partlycloudy`, `pouring`, `rainy`, `snowy`, `snowy-rainy`, `sunny`, `windy`, `windy-variant`,
+`exceptional`) and anything else is `unknown`; a number is finite, inside a fixed range (temperatures
+-150..150, humidity and probability 0..100, wind speed 0..500, precipitation 0..2000) and rounded to one
+decimal (humidity and probability to a whole number), and one that is not is left out; a unit is one of
+`°C` `°F`, `km/h` `mph` `m/s` `kn` `ft/s`, `mm` `in`, or left out; `time` is written by the server from a
+time it could parse, and an entry without one is dropped. No text of the provider (an attribution, an alert,
+a name) is ever passed on, which is why this read does not taint the session. Nothing is cached.
+Reasons: `scope_missing`, `client_suspended`, `rate_limited` (the `read_per_minute` bucket, as `query`),
+`invalid_arguments`, `house_not_synced`, and `unavailable / history_unavailable` ("I can't look that up
+right now.") when the weather cannot be read now: the reference resolves to no entity or to several, the
+entity is `unavailable` or `unknown`, or the forecast call failed, timed out or answered something that is
+not a forecast. The `tool_call` audit record carries `when` under `text`; no weather data is written to the
+audit trail or to any log line.
 
 #### `node_hello` — scope `node:self`, harness-only. Also the 30-second liveness heartbeat.
 
@@ -863,6 +907,7 @@ clients:
 | `audited_scenes[]` | `{domain, platform, unique_id}` | scenes the owner has reviewed; any other scene is out of scope |
 | `soft_confirm` | `{when_no_wake_word: true, when_media_playing: true}` | soft confirmation triggers (a third one is `limits.many_without_witness: ask`, below) |
 | `challenge_ttl_s` | number, at most 60 | seconds a person has to confirm (default 45) |
+| `weather` | `{entity: {domain: weather, platform, unique_id}, timezone?: UTC}` | optional. The ONE weather entity the `weather` tool reads (section 3.1); `domain` is always `weather`. `timezone` is an IANA zone (default `UTC`): "today" and "tomorrow" are whole days of it, so write the house's. ABSENT: the tool is not listed and answers as any unknown tool does. `haso-mcp lint` reports a reference that does not resolve to exactly one entity; until it does the tool answers `unavailable`. Part of every policy hash |
 | `limits` | `{key_alone_max_entities: 6, witness_max_entities: 12, many_without_witness: ask}` | how many entities ONE call may touch: on the key alone, and at all (more is `too_many_targets`). Part of every policy hash, as is a client's own `key_alone.max_entities` (section 7). Whole numbers; `key_alone_max_entities` is 1 to 32, `witness_max_entities` is at least `key_alone_max_entities` and at most 64. Anything else is a load error that names the key and the bound, and so is a file that raises `key_alone_max_entities` above 12 and leaves `witness_max_entities` unwritten: the witness cap never follows by itself. `many_without_witness` is `ask` (default) or `refuse`, and any other word is a load error: what a client with NO witness set up is answered when ONLY the count of a call asks for one. `ask`: a soft confirmation that says how many, and after a yes the call runs on the key alone (at most 32 entities, whatever the witness cap). `refuse`: `witness_unavailable`, in words that say how many would do. It concerns nothing else: a client that has a witness still needs the press, and a label, a witness-tier service, the witness scope or a missing clamp never take a spoken yes. A yes is the CLIENT's answer, so it stops a misheard sentence and a television, not a stolen key (`docs/RUNBOOK.md`) |
 
 The parser refuses a file that would load and then silently protect or bound nothing. Never, clamp and
@@ -925,6 +970,9 @@ audited_scenes:
 soft_confirm: {when_no_wake_word: true, when_media_playing: true}
 challenge_ttl_s: 45
 limits: {key_alone_max_entities: 6, witness_max_entities: 12, many_without_witness: ask}
+weather:
+  entity: {domain: weather, platform: met, unique_id: elm-home}
+  timezone: Europe/London
 ```
 
 This is `tests/fixtures/elm_policy.yaml`; a meta-test keeps it equal to the Elm Cottage test double.
@@ -969,7 +1017,7 @@ keys it does not know.
 | `item_id` | string | `announcement` |
 | `priority` | `normal` \| `high` | `announcement / queued`: as clients.yaml rates the helper |
 | `tainted`, `wake_word` | boolean | the SERVER's view of the session (what its taint ledger answered), or on `announcement / queued` whether the item is tainted; the client's wake-word claim |
-| `text`, `text_digest` | string | what a person said (an utterance, the words of a `notes_append`, the query of a `notes_search`, the id of a `notes_read`) and its SHA-256, on the `tool_call` record |
+| `text`, `text_digest` | string | what a person said (an utterance, the words of a `notes_append`, the query of a `notes_search`, the id of a `notes_read`) or, for `weather`, the `when` that was asked for, and its SHA-256, on the `tool_call` record |
 
 | `kind` | `event` | Written by |
 |---|---|---|

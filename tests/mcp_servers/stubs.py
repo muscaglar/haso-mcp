@@ -41,6 +41,7 @@ from haso_house.domain import (
     ToolOutcome,
     UndoRequest,
     UtteranceRequest,
+    WeatherRequest,
 )
 from haso_house.testing import ELM_EPOCH, Elm
 
@@ -138,6 +139,14 @@ class StubReads:
     async def context_document(self, ctx: CallContext, document: ContextDocument) -> str:
         answer = self.script.reply(Asked("context_document", ctx, document))
         return answer if isinstance(answer, str) else f"the text of {document.value}"
+
+
+@dataclass(frozen=True, slots=True)
+class StubWeather:
+    script: Script
+
+    async def weather(self, ctx: CallContext, request: WeatherRequest) -> ToolEnvelope:
+        return self.script.envelope(Asked("weather", ctx, request))
 
 
 @dataclass(frozen=True, slots=True)
