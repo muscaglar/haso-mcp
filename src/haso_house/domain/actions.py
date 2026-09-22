@@ -25,11 +25,17 @@ from haso_house.domain.ids import (
 # The three policy tiers and the hard limits that separate them.
 # ------------------------------------------------------------------------------------------------
 
-KEY_ALONE_MAX_ENTITIES = 6
-"""Most entities one call may touch on the strength of the key alone."""
+DEFAULT_KEY_ALONE_MAX_ENTITIES = 6
+"""Most entities one call may touch on the strength of the key alone, unless policy.yaml says."""
 
-WITNESS_MAX_ENTITIES = 12
-"""Most entities one call may touch at all. A larger target set is refused, never truncated."""
+DEFAULT_WITNESS_MAX_ENTITIES = 12
+"""Most entities one call may touch at all, unless policy.yaml says. More is refused, never cut."""
+
+HARD_KEY_ALONE_MAX_ENTITIES = 32
+"""The highest key-alone cap a policy file or a client entry can state."""
+
+HARD_WITNESS_MAX_ENTITIES = 64
+"""The highest cap there is: no file raises it, and no approval exists for a larger set."""
 
 
 class Tier(StrEnum):
@@ -165,7 +171,8 @@ class TargetSelector:
         area: A name, alias or id, or `ALL_AREAS`. None means the CALLER's area, from its key.
 
     Raises:
-        InvalidValueError: More than `WITNESS_MAX_ENTITIES` explicit ids.
+        InvalidValueError: More than `HARD_WITNESS_MAX_ENTITIES` explicit ids; the cap in force is
+            policy's, applied before anything is resolved.
     """
 
     entity_ids: tuple[EntityId, ...] = ()
@@ -174,8 +181,8 @@ class TargetSelector:
     name: str | None = None
 
     def __post_init__(self) -> None:
-        if len(self.entity_ids) > WITNESS_MAX_ENTITIES:
-            raise InvalidValueError(f"at most {WITNESS_MAX_ENTITIES} explicit entity ids")
+        if len(self.entity_ids) > HARD_WITNESS_MAX_ENTITIES:
+            raise InvalidValueError(f"at most {HARD_WITNESS_MAX_ENTITIES} explicit entity ids")
 
     @property
     def is_empty(self) -> bool:

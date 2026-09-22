@@ -16,6 +16,7 @@ from haso_house.domain import (
     ClientEntry,
     ClientsDocument,
     EntityId,
+    EntityLimits,
     EntityRef,
     KeyAloneScope,
     NeverRule,
@@ -61,12 +62,71 @@ async def test_reach_over_elm_cottage_is_the_reviewed_golden_list_summed_up_on_s
     assert ended.code == cli.EXIT_OK
     assert ended.out.encode("utf-8") == GOLDEN_REACH.read_bytes()  # the list, and nothing else
     assert ended.err.splitlines() == [  # counted by hand from the golden list; every client
-        "kitchen-node: with no witness it reaches 7 entities through 11 services",
-        "lounge-node: with no witness it reaches 7 entities through 12 services",
+        "kitchen-node: with no witness it reaches 7 entities through 11 services, "
+        "at most 6 in one request (12 with a witness)",
+        "lounge-node: with no witness it reaches 7 entities through 12 services, "
+        "at most 6 in one request (12 with a witness)",
         "laptop: with no witness it reaches 0 entities through 0 services",
         "retired-node: with no witness it reaches 0 entities through 0 services",
     ]
     assert haso.link.service_calls == ()
+
+
+async def test_reach_says_the_caps_each_client_meets_so_the_owner_sees_what_he_chose(
+    haso: CommandLine,
+) -> None:
+    haso.policy = replace(haso.policy, limits=EntityLimits(16, 20))
+    lowered = replace(haso.clients.entries[0].client.key_alone, max_entities=4)
+    haso.clients = _kitchen_node(haso.clients, key_alone=lowered)
+
+    ended = await haso("reach")
+
+    assert ended.code == cli.EXIT_OK
+    assert ended.out.encode("utf-8") == GOLDEN_REACH.read_bytes()  # WHAT a key reaches is as it was
+    kitchen, lounge, *_ = ended.err.splitlines()
+    assert kitchen.endswith("11 services, at most 4 in one request (20 with a witness)")
+    assert lounge.endswith("12 services, at most 16 in one request (20 with a witness)")
+
+
+@pytest.mark.parametrize("command", ["lint", "reach"])
+async def test_a_client_cap_above_the_policys_is_one_line_naming_key_and_bound_and_exit_2(
+    haso: CommandLine, command: str
+) -> None:
+    raised = replace(haso.clients.entries[0].client.key_alone, max_entities=7)
+    haso.clients = _kitchen_node(haso.clients, key_alone=raised)
+
+    ended = await haso(command)
+
+    assert (ended.code, ended.out) == (cli.EXIT_UNUSABLE, "")
+    assert ended.err == (
+        "haso-mcp: the clients document was not loaded: clients[0].key_alone.max_entities: must "
+        "not be above key_alone_max_entities of policy.yaml (6): a client can only lower it\n"
+    )
+
+
+@pytest.mark.parametrize(
+    ("written", "told"),
+    [
+        ("{key_alone_max_entities: 33}", "limits.key_alone_max_entities: must be 1 to 32"),
+        (
+            "{key_alone_max_entities: 16}",
+            "limits.witness_max_entities: must be at least key_alone_max_entities and at most 64 "
+            "(12 when not written)",
+        ),
+        ("{witness_max_entities: twelve}", "limits.witness_max_entities: must be a whole number"),
+    ],
+)
+async def test_lint_reports_a_cap_outside_its_bounds_like_any_policy_error(
+    haso: CommandLine, written: str, told: str
+) -> None:
+    policy_file = haso.root / "policy.yaml"
+    policy_file.write_text(f"serial: 8\nlimits: {written}\n", encoding="utf-8")
+    haso.policy_from_file = True
+
+    ended = await haso("lint")
+
+    assert (ended.code, ended.out) == (cli.EXIT_UNUSABLE, "")
+    assert ended.err == f"haso-mcp: policy file {policy_file}: {told}\n"
 
 
 async def test_reach_gives_a_group_no_line_of_its_own_its_members_have_theirs(

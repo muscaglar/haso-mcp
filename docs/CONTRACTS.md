@@ -73,8 +73,10 @@ sent to a voice client; it appears in the audit trail and in `policy_explain`, w
 true reason. The engine checks size first, then scope, then the NEVER list, so `never_tier` can only be
 answered for a target INSIDE the caller's scopes, and it names only entity ids the caller wrote out itself:
 a NEVER entity reached through a description ("the hallway lights") is refused without being named.
-Checking size first reveals one thing and nothing else: that a selector matched more than 12 entities
-somewhere in the house (`too_many_targets` instead of `no_match`). It never says which, or how many.
+Checking size first reveals one thing and nothing else: that a selector matched more entities than the
+policy's cap (12 by default) somewhere in the house (`too_many_targets` instead of `no_match`). It never
+says which, or how many. Ids a caller WROTE OUT are held against the same cap before the house is asked at
+all, existing or not, so that a list padded with one foreign id cannot tell whether that id exists.
 The fast-path answers are identical byte for byte, but the work behind them is not: a sentence that was
 planned costs one more fsync'd DECISION write than one that was not recognised, so timing can still tell
 them apart. `rate_limited` carries `detail: {"retry_after_s": number}`.
@@ -216,7 +218,7 @@ language model calls `act` instead, where an absent area means the caller's own 
                        "media_next", "media_previous", "open", "close", "stop", "set_position",
                        "start", "return_to_base"]},
    "targets": {"type": "object", "additionalProperties": false, "minProperties": 1, "properties": {
-     "entity_ids": {"type": "array", "maxItems": 12, "items": {"type": "string", "pattern": "^[a-z0-9_]+\\.[a-z0-9_]+$"}},
+     "entity_ids": {"type": "array", "maxItems": 64, "items": {"type": "string", "pattern": "^[a-z0-9_]+\\.[a-z0-9_]+$"}},
      "area": {"type": "string", "description": "an area name, alias or id; \"*\" means the whole house; absent means the caller's own room"},
      "domain": {"type": "string", "description": "the kind of thing: light, scene, climate, media_player, cover or vacuum; give it whenever you can"},
      "name": {"type": "string", "description": "an entity's exact name or alias"}}},
@@ -239,11 +241,11 @@ Tier behaviour, decided on RESOLVED entity ids:
 
 | Tier | When | What happens |
 |---|---|---|
-| - | more than 12 entities | `refused / too_many_targets`; the resolver never truncates. Checked first. |
+| - | more entities than `limits.witness_max_entities` of policy.yaml (12 by default), counted as section 8 says, or more WRITTEN-OUT ids than that | `refused / too_many_targets`; the resolver never truncates. Checked first. The schema's `maxItems` of 64 is only the highest cap any policy can state |
 | - | any target outside both of the client's scopes | `miss / no_match`, exactly as if it did not exist. Checked second. |
 | NEVER | any target on the NEVER list | `refused / never_tier`, for every client |
-| KEY_ALONE | every target in the client's own area or its named shared set, at most 6 entities, a key-alone service (lights, audited scenes, media transport and volume, climate set-point), and for volume and set-point a CONFIGURED clamp the value is brought inside | runs at once; or a SOFT confirmation when the turn had no wake word or media is playing |
-| WITNESS | another area inside the witness scope, 7 to 12 entities, covers, vacuum, climate mode, anything labelled `haso_witness`, and a volume or set-point for which policy.yaml has NO clamp | a WITNESS challenge; `witness_unavailable` when the client has no usable pinned witness |
+| KEY_ALONE | every target in the client's own area or its named shared set, at most `limits.key_alone_max_entities` entities (6 by default; a client's own `key_alone.max_entities` can lower it), a key-alone service (lights, audited scenes, media transport and volume, climate set-point), and for volume and set-point a CONFIGURED clamp the value is brought inside | runs at once; or a SOFT confirmation when the turn had no wake word or media is playing |
+| WITNESS | another area inside the witness scope, more entities than the key-alone cap and at most the witness cap (7 to 12 by default), covers, vacuum, climate mode, anything labelled `haso_witness`, and a volume or set-point for which policy.yaml has NO clamp | a WITNESS challenge; `witness_unavailable` when the client has no usable pinned witness |
 | - | a tainted session | `refused / tainted_session` ("ask me again after the wake word") |
 
 `detail`:
@@ -254,7 +256,7 @@ Tier behaviour, decided on RESOLVED entity ids:
 | `ok` of a dry run | `{"dry_run": true, "services": [str], "would_change": [entity_id], "would_need"?: "soft" \| "witness", "count"?: int, "clamped"?: {...}}`; with `"witness"`, `would_change` is only what the caller named itself and `count` is how many would change (section 3, "Dry run") |
 | `needs_confirmation` (only in the result `_meta` of a confirmation round, section 5) | `{"kind": "soft" \| "witness", "expires_in_s": whole seconds, never negative}` |
 | `refused / never_tier` | `{"blocked": [entity_id]}`: only ids the caller named itself; absent otherwise |
-| `refused / too_many_targets` | `{"limit": 12}` (not how many matched: that would count what the caller may not see) |
+| `refused / too_many_targets` | `{"limit": 12}`: the witness cap in force (not how many matched: that would count what the caller may not see) |
 | `refused / rate_limited` | `{"retry_after_s": number}` |
 | others | absent |
 
@@ -620,7 +622,9 @@ JSON-RPC error is final too. Only a transport failure (the request timed out, th
 means "not yet". If the final answer of a confirmed action is lost in transit, the next retry is answered
 `challenge_unknown` although the action ran; the run is shielded and audited either way.
 
-**Request timeout.** One retry can take about 10 seconds of holding plus up to 30 seconds of execution
+**Request timeout** (the figures are for the default cap of twelve entities; an owner who raises
+`limits.witness_max_entities` lengthens the worst run by 10 seconds for every four entities, and a
+client's timeouts must follow). One retry can take about 10 seconds of holding plus up to 30 seconds of execution
 (twelve entities, four at a time, 10 seconds each: the one bound of a Home Assistant call, long enough for
 a slow hub whose late answer is still a success), so a client needs a per-request timeout GREATER THAN 40
 seconds (45 is a good value), and a bound on the whole call of at least `challenge_ttl_s + 30`, so that the
@@ -724,7 +728,7 @@ Holds key HASHES only. `haso-mcp keygen` prints a new key once and its hash; the
 | `clients[].scopes` | list | `house:act`, `house:read`, `node:self`, `operator:read`, for the household mount (section 3.3) `household:read`, `household:write`, and `operator:transcripts`, which lets an operator key that holds `operator:read` also read what people SAID (section 3.2) |
 | `clients[].area` | area id | the caller's room (voice only) |
 | `clients[].keys[]` | `{sha256, not_after?}` | hex SHA-256 of the key; up to two entries, which is how a key is rotated |
-| `clients[].key_alone` | `{areas: [area id] \| all, domains?: [domain], shared: [{domain, platform, unique_id}]}` | reach with the key alone |
+| `clients[].key_alone` | `{areas: [area id] \| all, domains?: [domain], shared: [{domain, platform, unique_id}], max_entities?: integer}` | reach with the key alone. `max_entities` (1 to 32) LOWERS, for this client, how many entities one call may touch on the key alone; absent means the policy's `limits.key_alone_max_entities` (section 8). It can never raise it: a value above the policy's is a load error of the whole file, which names the place and the bound |
 | `clients[].witness_scope` | `{areas: [area id] \| all, domains?: [domain], labels: [label id]}` | reach once a witness confirms |
 | `clients[].witness` | `{domain, platform, unique_id}` | the ONE entity whose off-to-on edge confirms for this client. Always `domain: binary_sensor`; no two clients may share one. Refused platforms (`REFUSED_WITNESS_PLATFORMS` in `src/haso_house/domain/clients.py`): `mqtt`, `tasmota` (state arrives from a broker); `template`, `group`, `threshold`, `trend`, `bayesian` (follow other entities); `tod`, `workday` (follow the clock); `command_line`, `rest`, `ping` (polled by software). A guard-rail against likely mistakes, not a proof: the owner must still pin a physical button. A refused pin is a load error of the whole file, so on a reload the previous file stays in force |
 | `clients[].anchor` | `{domain, platform, unique_id}`, optional | any entity of a device that stands in the client's room; its device gives area-less sentences their area on the fast path. An anchor whose effective area is not the client's `area` is ignored |
@@ -755,7 +759,8 @@ may return all ask it:
   that nobody takes it for a grant. It narrows READS too: a client of `domains: [light]` finds and queries
   lights only; pin the one sensor it should read under `shared`.
 - Nothing else moves. The NEVER list (twice), `critical_power`, `haso_witness`, the service table, the
-  clamps, the 6 and 12 entity limits, the rate limits and the taint rule apply on top, unchanged. What is
+  clamps, the two entity caps (6 and 12 unless policy.yaml says otherwise), the rate limits and the taint
+  rule apply on top, unchanged. What is
   hidden by `domains` is answered exactly like a name that does not exist.
 
 `key_alone: {areas: all}` with no `domains` is the widest reach a key alone can have: `haso-mcp lint`
@@ -780,7 +785,8 @@ more than two keys or a scope its kind may not hold (`voice`: `house:act`, `hous
 `operator:transcripts` without `operator:read` (it adds to that scope and opens nothing alone); a hash is
 not 64 lower-case hex characters; a client of kind `automation` is present (removed: list the text helper
 under a voice client's `announce_from`); an `announce_from` has more than 4 entries, lists a helper twice,
-names an entity of another domain than `input_text`, or stands on a client that is not `voice`; an
+names an entity of another domain than `input_text`, or stands on a client that is not `voice`; a
+`key_alone.max_entities` is not a whole number from 1 to 32, or is above the policy's cap; an
 unknown key is present; a client id is longer than 64 characters, contains white space or equals a key or a
 hash of the same file (it is a log token and a metric label); a `not_after` is anything but an ISO 8601
 timestamp WITH a UTC offset (only an ABSENT `not_after` means "never expires"); a mapping key is written
@@ -835,6 +841,7 @@ clients:
 | `audited_scenes[]` | `{domain, platform, unique_id}` | scenes the owner has reviewed; any other scene is out of scope |
 | `soft_confirm` | `{when_no_wake_word: true, when_media_playing: true}` | soft confirmation triggers |
 | `challenge_ttl_s` | number, at most 60 | seconds a person has to confirm (default 45) |
+| `limits` | `{key_alone_max_entities: 6, witness_max_entities: 12}` | how many entities ONE call may touch: on the key alone, and at all (more is `too_many_targets`). Part of every policy hash, as is a client's own `key_alone.max_entities` (section 7). Whole numbers; `key_alone_max_entities` is 1 to 32, `witness_max_entities` is at least `key_alone_max_entities` and at most 64. Anything else is a load error that names the key and the bound, and so is a file that raises `key_alone_max_entities` above 12 and leaves `witness_max_entities` unwritten: the witness cap never follows by itself |
 
 The parser refuses a file that would load and then silently protect or bound nothing. Never, clamp and
 routine ids are 1 to 64 characters of `A-Z a-z 0-9 . _ + -`, and a never id may not start with `builtin.`.
@@ -852,8 +859,10 @@ every blind a device class in Home Assistant ("Show as": blind, shade, curtain),
 the covers that lack one. A door release that an integration exposes as a `light` or a `switch` is known to
 no built-in rule: pin it under `never` by domain, platform and unique id. A GROUP light (any entity of
 Home Assistant's own platform `group`) is never one target: it is replaced by its members, all the way
-down, read from its state attribute `entity_id`. The MEMBERS are counted against the 6 and 12 limits,
-held to scope, labels and NEVER, called one by one and written to the EXECUTION record (the DECISION record
+down, read from its state attribute `entity_id`. The MEMBERS are what is counted against the two caps of
+`limits`, each ONCE: a room that resolves to nine bulbs, two groups made of those bulbs and two more lamps
+is thirteen entities and ELEVEN counted lights, because a group named beside its own members adds
+nothing. Every member is held to scope, labels (`critical_power`, `haso_witness`) and NEVER, called one by one and written to the EXECUTION record (the DECISION record
 keeps the id the caller named); `haso-mcp reach` gives a group no line, because each member has its own. A
 group whose member list cannot be read in full (the group is unavailable, or lists an entity the mirror
 does not hold) is answered like a target that is not there, and nothing is sent. What the server CANNOT
@@ -893,13 +902,15 @@ audited_scenes:
   - {domain: scene, platform: homeassistant, unique_id: elm-lounge-movie}
 soft_confirm: {when_no_wake_word: true, when_media_playing: true}
 challenge_ttl_s: 45
+limits: {key_alone_max_entities: 6, witness_max_entities: 12}
 ```
 
 This is `tests/fixtures/elm_policy.yaml`; a meta-test keeps it equal to the Elm Cottage test double.
 
 `haso-mcp reach` generates `key_alone_reach`: every (client, entity, service) a key can use with NO witness,
 key-alone routines included, each numeric service with the clamp that bounds it. Reviewing that list is the
-acceptance test for the tier model (a key-alone routine is house-wide: EVERY voice client with `house:act`
+acceptance test for the tier model, and its summary (on standard error) says for each client how many of
+those entities ONE request may touch: the caps as that client meets them (a key-alone routine is house-wide: EVERY voice client with `house:act`
 reaches it, whatever its area, and the list shows that line for each of them), and the first page of the
 "a node was stolen" runbook
 (`docs/RUNBOOK.md`). The list for Elm Cottage, produced with the real policy engine, is checked in as a
@@ -927,6 +938,7 @@ keys it does not know.
 | `undo_of` | string | the `decision_id` an `undo` reverses, on its `decision` and its `execution`; both are otherwise ordinary records |
 | `dry_run` | boolean | `true` on the `decision` and the `tool_call` of a dry run, which no `execution` ever follows; absent otherwise |
 | `entity_ids` | string[] | targets (`decision`), entities that changed (`execution`), or the text helper an announcement was read from (`announcement / queued`) |
+| `entity_count` | integer | `decision`: how many entities were held against the caps of `limits` (section 8): a group is its members, each once, so it can differ from the length of `entity_ids`, which are the targets as ASKED for. Absent when nothing was put to policy |
 | `failed_ids` | string[] | `execution` |
 | `services` | string[] | dotted names from the frozen table: on an `execution`, and on a `decision` that was approved or that asked for a confirmation (a challenge nobody confirms leaves no other record of whether a cover was to open or to close). A refused `decision` has none |
 | `serial` | integer | `config`, `decision` |

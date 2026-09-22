@@ -7,6 +7,32 @@ a metric name) is marked **contract**.
 
 The first version, so everything is new and nothing is marked.
 
+- **contract** The two entity caps are the owner's. policy.yaml takes
+  `limits: {key_alone_max_entities: 6, witness_max_entities: 12}` (the values that were fixed in the code are
+  the defaults): how many entities ONE call may touch on the key alone, and at all. Bounds in the code:
+  `key_alone_max_entities` 1 to 32, `witness_max_entities` from that value up to 64; a value outside them, a
+  witness cap below the key-alone cap (also: a key-alone cap raised above 12 with no witness cap written) or
+  a number that is not whole is refused when the file loads, by its key and its bound, and `lint` reports it
+  like any policy error. clients.yaml takes `key_alone: {max_entities: N}` (1 to 32), which only LOWERS the
+  policy's cap for that client; a value above it fails the load of the whole file, at start-up and on a
+  reload (the file of before stays in force). Why: a room speaker with no confirm button could not switch
+  off a room of more than six lights, ever ("That needs the confirm button, which I can't see now."). A
+  larger cap puts nothing new within a key's reach: the same entities, in fewer requests
+  (`docs/RUNBOOK.md` "Choosing how many entities one request may touch"). What is counted is unchanged and
+  now stated with an example: a group light is its members, each ONCE, so a room of nine bulbs, two groups
+  of those bulbs and two more lamps is eleven. Scope, NEVER, `critical_power`, `haso_witness` and the
+  clamps are judged on every member as before. With it: `policy_hash` covers both caps and a client's own
+  (its format is 3, so every hash differs from the one an earlier build wrote for the same decision);
+  `refused / too_many_targets` names the cap IN FORCE in `detail.limit`; the DECISION audit record has the
+  new field `entity_count` (what was counted, where `entity_ids` stays what was asked for); `haso-mcp reach`
+  says per client `at most N in one request (M with a witness)` on standard error, and its list is
+  unchanged. Written-out ids: the `act` schema's `maxItems` is 64 (was 12), the highest cap a policy can
+  state, and more WRITTEN ids than the cap in force are `refused / too_many_targets` (was
+  `invalid_arguments`), decided before the house is asked so that a padded list cannot tell whether an id
+  exists. `ApprovedAction` itself now refuses a set above 64 (32 on the key alone) where it refused above
+  12 (6): the caps in force are the engine's to apply. The worst run grows with the witness cap, 10 seconds
+  for every four entities (`docs/CONTRACTS.md` section 5). UNVERIFIED against a real Home Assistant (the
+  in-memory one only). `docs/CONTRACTS.md` sections 3, 7, 8 and 9.
 - **contract** (BREAKING, while the contract is alpha) Announcements are PULLED, and the announce hook is
   gone. A voice client lists up to four text helpers under the new clients.yaml key `announce_from`
   (`{entity: {domain: input_text, platform, unique_id}, priority?: normal|high, tainted?: true}`); when a

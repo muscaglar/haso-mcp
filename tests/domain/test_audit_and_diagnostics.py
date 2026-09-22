@@ -62,6 +62,7 @@ FULL = AuditRecord(
     outcome=DecisionOutcome.APPROVED,
     tier=Tier.WITNESS,
     entity_ids=(EntityId("cover.lounge_blind"),),
+    entity_count=1,
     failed_ids=(EntityId("light.lounge_lamp"),),
     services=("cover.open_cover",),
     policy_hash=PolicyHash("hash-1"),

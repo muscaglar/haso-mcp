@@ -34,6 +34,7 @@ from haso_house.domain import (
     ClientId,
     ClientsDocument,
     EntityId,
+    PolicyDocument,
     ReasonCode,
 )
 from haso_house.household import Mailbox
@@ -164,6 +165,7 @@ class Cottage:
     outbox_store: InMemoryOutboxStore = field(default_factory=InMemoryOutboxStore)
     outlived: FakeHouse | None = None
     """The house a server that is started AGAIN finds: `restarted` hands it over."""
+    policy: PolicyDocument = field(default_factory=elm_policy)
     house: FakeHouse = field(init=False)
     link: FakeHaLink = field(init=False)
     app: ASGIApp = field(init=False)
@@ -179,7 +181,7 @@ class Cottage:
             audit=self.audit,
             outbox_store=self.outbox_store,
             key_source=self.keys,
-            policy=elm_policy(),
+            policy=self.policy,
             mailbox=self.mailbox,
         )
         self.app = Container(_settings(self.household_file), overrides).app
@@ -332,15 +334,19 @@ async def open_cottage(
     *,
     household_file: Path | None = None,
     mailbox: Mailbox | None = None,
+    policy: PolicyDocument | None = None,
 ) -> AsyncGenerator[Cottage]:
     """A fresh cottage whose app has started: clients loaded, the mirror synced, watchers up.
 
-    `furnish` adds to the house before the server first looks at it, and `clients` replaces Elm
-    Cottage's clients.yaml. The ASGI lifespan is driven inside ONE task (`_running`), so the
-    task groups the app opens at start-up are closed by the task that opened them.
+    `furnish` adds to the house before the server first looks at it, `clients` replaces Elm
+    Cottage's clients.yaml and `policy` its policy.yaml. The ASGI lifespan is driven inside ONE
+    task (`_running`), so the task groups the app opens at start-up are closed by the task that
+    opened them.
     """
     keys = InMemoryKeySource(clients or elm_clients())
-    cottage = Cottage(keys, household_file=household_file, mailbox=mailbox)
+    cottage = Cottage(
+        keys, household_file=household_file, mailbox=mailbox, policy=policy or elm_policy()
+    )
     if furnish is not None:
         furnish(cottage.house)
     async with _running(cottage):

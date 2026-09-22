@@ -15,12 +15,11 @@ from collections.abc import Iterable, Iterator, Mapping, Sequence
 from types import MappingProxyType
 
 from haso_house.domain import (
-    KEY_ALONE_MAX_ENTITIES,
-    WITNESS_MAX_ENTITIES,
     ActionKind,
     Client,
     Entity,
     EntityId,
+    EntityLimits,
     EntityRef,
     HouseSnapshot,
     JsonValue,
@@ -35,14 +34,16 @@ from haso_house.domain import (
 from haso_house.service_table import finite_number
 
 
-def tier_for_count(count: int) -> Tier | None:
+def tier_for_count(count: int, limits: EntityLimits) -> Tier | None:
     """Return the lowest tier for a call touching `count` resolved entities; None when none exists.
 
-    Count EVERY entity the selector resolved to; never trim a list to fit a limit.
+    Count EVERY entity the selector resolved to (a group as its members, each once: see
+    `group_leaves`); never trim a list to fit a limit. `limits` are the policy's caps as the
+    calling client meets them.
     """
-    if count < 1 or count > WITNESS_MAX_ENTITIES:
+    if count < 1 or count > limits.witness_max_entities:
         return None
-    return Tier.KEY_ALONE if count <= KEY_ALONE_MAX_ENTITIES else Tier.WITNESS
+    return Tier.KEY_ALONE if count <= limits.key_alone_max_entities else Tier.WITNESS
 
 
 GROUP_PLATFORM = "group"
@@ -266,7 +267,7 @@ def _spelled_decimal(words: Sequence[str]) -> float | None:
     return float(f"{int(whole[0])}.{''.join(str(digit) for digit in digits)}")
 
 
-_FORMAT = 2
+_FORMAT = 3
 """Raised whenever the material below changes shape, so that old and new hashes never collide."""
 
 
@@ -276,15 +277,18 @@ def policy_hash(
     entities: Sequence[Entity],
     tier: Tier,
     calls: Sequence[ServiceCall],
+    limits: EntityLimits,
 ) -> PolicyHash:
     """Return the hash a confirmation is bound to: SHA-256 over canonical JSON.
 
     It covers what a decision reads and produces, and nothing that differs between a call and its
     retry. The order of `entities`, of `calls` and of the targets inside a call does not matter.
+    `limits` are the POLICY's entity caps; a client's own lower cap is part of `client`.
     """
     material: dict[str, JsonValue] = {
         "format": _FORMAT,
         "serial": document_serial,
+        "limits": [limits.key_alone_max_entities, limits.witness_max_entities],
         "client": _client_material(client),
         "entities": sorted(_canonical(_entity_material(entity)) for entity in entities),
         "tier": tier.value,
@@ -311,6 +315,7 @@ def _client_material(client: Client) -> JsonValue:
         "area": client.area,
         "suspended": client.suspended,
         "key_alone": _where_material(client.key_alone),
+        "key_alone_max": client.key_alone.max_entities,
         "key_alone_shared": sorted(
             _canonical(_ref_material(ref)) for ref in client.key_alone.shared
         ),

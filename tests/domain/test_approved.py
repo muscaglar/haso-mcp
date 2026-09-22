@@ -149,8 +149,9 @@ NOT_EVEN_THE_MINTER: dict[str, tuple[tuple[ServiceCall, ...], dict[str, Any]]] =
     "evidence of another client": ((BLIND_OPEN,), {"tier": Tier.WITNESS, "proof": _THEIRS}),
     "evidence of remote origin": ((BLIND_OPEN,), {"tier": Tier.WITNESS, "proof": _REMOTE}),
     "a witness-only service on the key alone": ((BLIND_OPEN,), {"tier": Tier.KEY_ALONE}),
-    "seven entities on the key alone": ((_lamps(7),), {}),
-    "thirteen entities, witnessed": ((_lamps(13),), _WITNESSED),
+    # The caps in force are the engine's to apply; these are the highest any policy can state.
+    "thirty-three entities on the key alone": ((_lamps(33),), {}),
+    "sixty-five entities, witnessed": ((_lamps(65),), _WITNESSED),
 }
 
 
@@ -166,8 +167,8 @@ def test_what_not_even_the_minter_can_approve(case: str) -> None:
 def test_the_widest_sets_each_tier_allows_are_minted() -> None:
     _, minter = approval_authority()
 
-    assert len(approved_action(minter, (_lamps(6),)).entity_ids) == 6
-    assert len(approved_action(minter, (_lamps(12),), **_WITNESSED).entity_ids) == 12
+    assert len(approved_action(minter, (_lamps(32),)).entity_ids) == 32
+    assert len(approved_action(minter, (_lamps(64),), **_WITNESSED).entity_ids) == 64
 
 
 def test_a_witness_action_with_evidence_is_minted() -> None:

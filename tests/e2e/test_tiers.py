@@ -261,7 +261,8 @@ async def test_how_many_lights_its_own_room_holds_decides_the_tier_to_the_light(
         if count > 12:
             by_id = await cottage.call(KITCHEN_NODE_KEY, "act", act("turn_on", "ids", ids=lights))
             assert answer.detail == {"limit": 12}
-            assert by_id.outcome == ("refused", "invalid_arguments")  # written out: no better
+            assert by_id.outcome == ("refused", "too_many_targets")  # written out: no better
+            assert by_id.detail == {"limit": 12}
             assert cottage.link.service_calls == ()  # refused whole, never trimmed to twelve
         else:
             assert answer.outcome == ("ok", None)

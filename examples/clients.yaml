@@ -66,7 +66,7 @@ clients:
   # Scoping by TYPE and by ALL areas: `areas` also takes the one word `all` (every area the house
   # has; an entity with NO area is never covered), and `domains` narrows a scope to those entity
   # types. Pins under `shared`, `labels` and the key-alone routines of policy.yaml are not
-  # narrowed. Everything else still applies on top: NEVER, clamps, the 6 and 12 entity limits.
+  # narrowed. Everything else still applies on top: NEVER, clamps, the entity caps of policy.yaml.
   # A Home Assistant GROUP light is judged and counted as its MEMBERS. An integration's own room or
   # zone light is ONE target, whatever its members are: keep a wide one out of reach with the
   # label `haso_witness`. `haso-mcp reach` lists the result, and `haso-mcp lint` warns of
@@ -80,6 +80,8 @@ clients:
   #   key_alone:
   #     areas: all
   #     domains: [light]
+  #     max_entities: 4           # optional: LOWERS, for this client, the policy's
+  #                               # `limits.key_alone_max_entities`; a higher value is refused
 
   # A diagnostic client for /operator/mcp: read-only, no area, no reach.
   # `operator:read` is all a laptop or a coding assistant needs: `audit_tail` then shows what ran,

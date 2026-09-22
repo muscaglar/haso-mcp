@@ -10,7 +10,12 @@ from dataclasses import InitVar, dataclass, field
 from datetime import datetime, timedelta
 from enum import StrEnum
 
-from haso_house.domain.actions import KEY_ALONE_MAX_ENTITIES, WITNESS_MAX_ENTITIES, ActionKind, Tier
+from haso_house.domain.actions import (
+    HARD_KEY_ALONE_MAX_ENTITIES,
+    HARD_WITNESS_MAX_ENTITIES,
+    ActionKind,
+    Tier,
+)
 from haso_house.domain.calls import EntryPoint, TurnClaims
 from haso_house.domain.challenges import (
     EVIDENCE_CLOCK_TOLERANCE_S,
@@ -106,7 +111,8 @@ class ApprovedAction:
 
     Raises:
         ForgedApprovalError: Not minted through an `ApprovalMinter`, the NEVER tier, no entity or
-            more than 12, a key-alone action beyond key-alone reach, a script outside
+            more than ANY policy can allow (64; 32 on the key alone: the caps in force are the
+            engine's to apply), a key-alone action beyond key-alone reach, a script outside
             `run_routine`, or WITNESS evidence that is missing, foreign, not LOCAL or stale.
     """
 
@@ -126,14 +132,14 @@ class ApprovedAction:
         if permit is not _MINT_PERMIT:
             raise ForgedApprovalError("an ApprovedAction can only be minted by a policy engine")
         count = len(self.entity_ids)
-        if self.tier is Tier.NEVER or not 0 < count <= WITNESS_MAX_ENTITIES:
+        if self.tier is Tier.NEVER or not 0 < count <= HARD_WITNESS_MAX_ENTITIES:
             raise ForgedApprovalError("no approval exists for the NEVER tier or for such a set")
         services = {call.service for call in self.calls}
         if HouseService.SCRIPT_TURN_ON in services and self.tool is not EntryPoint.RUN_ROUTINE:
             raise ForgedApprovalError("only run_routine can turn a script on")
         if self.tier is Tier.WITNESS:
             self._check_witnessed()
-        elif count > KEY_ALONE_MAX_ENTITIES or not services <= _KEY_ALONE_REACH:
+        elif count > HARD_KEY_ALONE_MAX_ENTITIES or not services <= _KEY_ALONE_REACH:
             raise ForgedApprovalError("this action is wider than the key alone can reach")
 
     def _check_witnessed(self) -> None:
@@ -289,12 +295,14 @@ class Refused:
     """No. `reason` says why; nothing will make the same request succeed.
 
     `blocked` lists only NEVER targets the caller had named itself (`EntityAction.named_ids`).
+    `counted` is how many entities were held against the caps, for the audit trail alone.
     """
 
     decision_id: DecisionId
     reason: ReasonCode
     tier: Tier | None = None
     blocked: tuple[EntityId, ...] = ()
+    counted: int | None = None
 
 
 type Decision = Approved | NeedsConfirmation | Refused

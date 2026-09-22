@@ -45,7 +45,7 @@ src/haso_house/
     calls.py              EntryPoint/EntryPointSpec catalogue, MOUNT_CLIENT_KINDS, door_refusal (the ONE door rule);
                           TurnClaims (_meta); CallContext
     envelope.py           reason codes, server-authored wording, ToolEnvelope and the contract version
-    actions.py            Tier and the 6 and 12 entity limits; ActionKind, TargetSelector (ALL_AREAS), ActRequest,
+    actions.py            Tier, the entity caps' defaults (6, 12) and bounds (32, 64); ActionKind, TargetSelector (ALL_AREAS), ActRequest,
                           RoutineRequest, UtteranceRequest; Recognition, FastPathPlan, FastPathMiss
     household.py          the household mount's vocabulary: AgendaRange, CalendarEvent (four fields and no
                           more), NotesSearchRequest, Note, NoteSource, and their limits
@@ -255,11 +255,18 @@ A kitchen node calls `act(action="turn_on", targets={"area": "lounge", "domain":
 7. **Policy tier.** The use case builds a `ProposedAction` (what policy may look at) and an `ActuationRef`
    (request id, idempotency key, argument digest: what an approval carries and no decision reads), and
    calls `PolicyDecider.evaluate`. On resolved ids the engine applies, in order: the size limit (more than
-   12 is refused), the client's scopes, the NEVER list, the frozen service table, the blast-radius tier
-   (7 to 12 entities is WITNESS), labels and services that always need a witness, a missing clamp (WITNESS),
+   `limits.witness_max_entities` of policy.yaml, 12 by default, is refused), the client's scopes, the NEVER
+   list, the frozen service table, the blast-radius tier (more than `limits.key_alone_max_entities`, 6 by
+   default, is WITNESS; a client's own `key_alone.max_entities` can lower that number for it, never raise
+   it), labels and services that always need a witness, a missing clamp (WITNESS),
    the taint rule, the clamps, and the soft-confirmation triggers. Size and scope come first so that a
    refusal can never name something the caller could not already see; all that size-first reveals is that
-   a selector matched more than 12 entities somewhere in the house. The decision is audited
+   a selector matched more entities than the cap somewhere in the house. WHAT is counted is what Home
+   Assistant would act on: a group light is its members, each once, so a group named beside its own bulbs
+   adds nothing; scope, NEVER, labels and clamps are still judged on every member. The two caps are the
+   owner's blast-radius choice and nothing else: they change how many entities ONE request may touch, never
+   which entities a key reaches (`EntityLimits` in `domain/policy.py`; the code bounds them at 32 and 64,
+   and `ApprovedAction` refuses a larger set whatever a policy says). The decision is audited
    BEFORE anything runs; if the audit trail cannot be written, the answer is
    `unavailable / audit_unavailable` and nothing runs.
 8. **Execute, or confirm first.** A call with `dry_run: true` stops HERE, whatever was decided: it answers
@@ -282,7 +289,7 @@ A kitchen node calls `act(action="turn_on", targets={"area": "lounge", "domain":
    the study light off); only then does a run wait for another. The caller's own limit (`VoiceHa`, 10 s:
    ONE bound, long enough for a slow hub whose late answer is still a success) reports a dead call, and a
    target whose state is `unavailable` is a failed call (`entity_unavailable`) for which nothing is sent;
-   the executor's 11 s `wait_at_most` is a backstop above it, so the worst run of 12 entities takes 35 s,
+   the executor's 11 s `wait_at_most` is a backstop above it, so the worst run of 12 entities (the default cap) takes 35 s,
    its audit write included. The run is a task the executor OWNS (its `aclose` drains it at shutdown),
    shielded from the client's cancellation, and it writes the EXECUTION audit record itself, so the record
    exists even when the client has hung up.
@@ -495,7 +502,7 @@ explicit read-only allow-list so that a voice node may ask whether the front doo
 | Adversary | What they have | What stops them |
 |---|---|---|
 | **A manipulated model** on an honest node (prompt injection through a web page, a calendar entry, an announcement) | tool calls, in a session the node marks tainted | The node refuses tainted actuation; the server mirrors the taint and refuses too. Claims can only raise a tier. The fast path never sees model output. Reach is bounded by scope whatever the model asks for. |
-| **A compromised node or a stolen key** | a valid key; its taint claims and soft "yes" answers are worthless | **KEY_ALONE** bounds it to its own room plus a named shared set, six entities, reversible services, values inside a CONFIGURED clamp, under a rate limit that stale confirmation states and malformed calls cannot get around: the generated `key_alone_reach` list is exactly what such a key can do, and reviewing it is the acceptance test. **WITNESS** needs evidence the server observes itself on a button the key cannot press, bound to one request, single use, with a deadline. **NEVER** is refused twice and mostly unrepresentable. It cannot probe what exists (out of scope looks like absent) and cannot fill the audit log to switch the house off (rotation, coalescing). Revocation is deleting one line of clients.yaml and takes seconds, pending confirmations included. |
+| **A compromised node or a stolen key** | a valid key; its taint claims and soft "yes" answers are worthless | **KEY_ALONE** bounds it to its own room plus a named shared set, six entities a request (the owner's `limits` can make that up to 32: the same entities in fewer requests, never more of them), reversible services, values inside a CONFIGURED clamp, under a rate limit that stale confirmation states and malformed calls cannot get around: the generated `key_alone_reach` list is exactly what such a key can do, and reviewing it is the acceptance test. **WITNESS** needs evidence the server observes itself on a button the key cannot press, bound to one request, single use, with a deadline. **NEVER** is refused twice and mostly unrepresentable. It cannot probe what exists (out of scope looks like absent) and cannot fill the audit log to switch the house off (rotation, coalescing). Revocation is deleting one line of clients.yaml and takes seconds, pending confirmations included. |
 | **A network attacker** without a key | packets | Localhost binding in v0.1; the pre-auth gate drops oversized and proxied requests before SDK parsing, pins `Host`, and backs off requests without a valid key (never the valid ones); keys are compared in constant time and only hashes are stored; every 401 and 403 is audited. |
 | **Text that arrives through the household mount** (a calendar invitation, a note, an email) | words in the model's context | Everything the mount returns says `untrusted: true`; a read that succeeds taints the session in the SERVER's mirror, so no actuation follows in it, whatever the node claims, and taint is marked when a note is READ, so yesterday's mail taints today's fresh session. Mail becomes a note only from a listed sender the receiving provider vouches for (topmost `Authentication-Results`, DMARC aligned), as fenced data under a server-chosen name. The mount cannot send, fetch or write a calendar; `notes_append` writes one fixed file, in an untainted session. A stolen voice key reads the listed calendars' titles and the notes folder, and nothing else. |
 | **A manipulated operator agent** | an operator key | A separate mount with a disjoint tool registry, read-only, no executor in its object graph; results pass an attribute allow-list, are redacted, and mark third-party text as untrusted data; the history of people, device trackers, zones, alarm panels and phone-app sensors is not served, and what people said (the `text` of an audit record) is served as its digest only unless the key also holds `operator:transcripts` (a short sentence can still be guessed: the residual risks below). |

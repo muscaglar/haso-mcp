@@ -49,6 +49,7 @@ def valid_file() -> dict[str, Any]:
         "audited_scenes": [{"domain": "scene", "platform": "homeassistant", "unique_id": SECRET}],
         "soft_confirm": {"when_no_wake_word": True},
         "challenge_ttl_s": 30,
+        "limits": {"key_alone_max_entities": 8, "witness_max_entities": 16},
     }
 
 

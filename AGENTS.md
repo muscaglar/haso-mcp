@@ -27,7 +27,7 @@ pytest --cov --cov-report=term-missing     # all of tests/, with the 90 % branch
 .venv/bin/pytest tests/policy_engine -q    # ONE directory: 1 to 3 s; `path::name` runs one test
 ```
 
-The suite is about 5,100 tests and a minute with coverage. `--cov` is not a default, so a partial run never trips the
+The suite is about 5,300 tests and a minute with coverage. `--cov` is not a default, so a partial run never trips the
 coverage floor. Run your module's test directory first (the last column of section 3: the directories are GROUPINGS,
 not mirrors of the module path), then `tests/meta`, and `make check` once at the end; pytest is its last step, so a
 red meta-test there means lint, format, types and imports passed. Two runs at once need a `COVERAGE_FILE` each.
@@ -112,7 +112,7 @@ A name a client, an operator or a dashboard can see is a contract: write the doc
 - **A policy or NEVER rule** (`docs/MAINTAINING.md` "A policy rule" tells four kinds apart). For every house:
   `BUILT_IN_NEVER` in `src/haso_house/domain/policy.py`. What a scope reaches, for acting AND reading: `covers` in
   `src/haso_house/domain/clients.py`; `areas: all` never covers an entity with no area, only a `shared` pin or a
-  label does. A tier or a refusal: the ordered steps of `src/haso_house/policy/engine.py`.
+  label does. A tier or a refusal: the steps of `src/haso_house/policy/engine.py`; its two entity caps: `EntityLimits`.
 - **A service or a domain** (`docs/MAINTAINING.md` "A service, or a domain"; the contract is in `docs/CONTRACTS.md`
   "8. `policy.yaml`"). "The service table" is two things: `HouseService` in `src/haso_house/domain/services.py`, the
   frozen (domain, service) pairs a call can emit, and `_ROWS` in `src/haso_house/service_table.py`, from an action
@@ -176,8 +176,8 @@ A name a client, an operator or a dashboard can see is a contract: write the doc
 If a test of these files goes red, the code is wrong, not the test. `ha.voice.blocked` or `executor.forged_approval`
 in a log is a security bug: never "fix" it by relaxing the facade.
 
-- NEVER is refused for every client, by the engine AND again by `VoiceHa`; more than twelve entities are refused,
-  never trimmed: `tests/policy_engine/test_order_and_never.py`, `tests/ha_facades/test_voice_refusals.py`.
+- NEVER is refused for every client, by the engine AND again by `VoiceHa`; more entities than policy's cap (12) are
+  refused, never trimmed: `tests/policy_engine/test_order_and_never.py`, `tests/ha_facades/test_voice_refusals.py`.
 - The frozen service table, which no call data can widen: `tests/domain/test_services.py`.
 - What a key can do alone is a REVIEWED list: `tests/integration_core/test_key_alone_reach_golden.py`.
 - Only the policy engine mints an approval, a client's own yes never opens the WITNESS tier, and evidence is what the

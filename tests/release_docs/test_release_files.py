@@ -112,7 +112,7 @@ def test_every_example_key_hash_is_a_placeholder_nobody_holds_the_key_of() -> No
 
 
 def test_the_commented_wall_panel_loads_as_written_once_it_is_uncommented() -> None:
-    # The one example of `areas: all` and `domains` that a stranger will copy.
+    # The one example of `areas: all`, `domains` and `max_entities` that a stranger will copy.
     lines = (EXAMPLES / "clients.yaml").read_text(encoding="utf-8").splitlines()
     first = lines.index("  # - id: wall-panel")
     last = next(at for at in range(first, len(lines)) if not lines[at].startswith("  #"))
@@ -120,7 +120,9 @@ def test_the_commented_wall_panel_loads_as_written_once_it_is_uncommented() -> N
 
     (entry,) = parse_clients({"serial": 1, "clients": yaml.safe_load(written)}).entries
 
-    assert entry.client.key_alone == KeyAloneScope(all_areas=True, domains=frozenset({"light"}))
+    assert entry.client.key_alone == KeyAloneScope(
+        all_areas=True, domains=frozenset({"light"}), max_entities=4
+    )
     assert len(set(entry.keys[0].sha256)) == 1  # a placeholder, like every other hash of the file
 
 

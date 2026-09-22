@@ -75,15 +75,42 @@ once with `sudo systemctl reload haso-mcp`; `policy.yaml` needs `sudo systemctl 
 A restart reads BOTH files, so it needs no reload after it. (A reload that arrives while the server is still
 starting ends that start, and the unit starts it again 5 seconds later.)
 
+### Choosing how many entities one request may touch
+
+"Turn off the lounge lights", said to the lounge speaker, is ONE request for every light of the lounge. With
+the defaults a key alone may touch 6 entities in one request and a witnessed one 12
+(`limits.key_alone_max_entities`, `limits.witness_max_entities` in `policy.yaml`); a room with more lights
+than the first number asks for the confirm button, and a speaker with no button answers "That needs the
+confirm button, which I can't see now." (`witness_unavailable`) every time. To choose the number:
+
+1. Run `haso /opt/haso-mcp/bin/haso-mcp reach` and, for the speaker of your largest room, count the `light.turn_off` lines of that
+   room. That is the number to fit. A Home Assistant GROUP light has no line and costs nothing: a group is
+   counted as its members, each once, however many groups hold the same bulbs. (An integration's own room
+   or zone light is one line and one entity.)
+2. Write it, with a witness cap at least as large, raise `serial`, and restart:
+   `limits: {key_alone_max_entities: 16, witness_max_entities: 16}`. The bounds are 1 to 32 and up to 64;
+   raising the first above 12 without writing the second is refused, so that the witness cap is a choice too.
+3. Run `reach` again: its summary now says, per client, `at most 16 in one request (16 with a witness)`.
+   For a client you trust less, lower it there: `key_alone: {max_entities: 4}` in `clients.yaml`. A client can
+   only lower the policy's number; a higher one is refused when the file loads.
+
+What a larger number means if that speaker's key is stolen: nothing new is within reach. The key reaches the
+same lights, the same reversible services and the same clamped numbers as the `reach` list says, in fewer
+requests: a thief turns a room dark with one sentence instead of three. What it changes is how fast, not
+what, so choose it for the room, and keep the LIST short instead. A request that may run for longer also
+holds its answer for longer when devices are dead: 10 seconds for every four entities
+(`docs/CONTRACTS.md` section 5, "Request timeout").
+
 ## 2. A node was stolen
 
-A key alone is deliberately worth little: its own room plus a small named set, six entities at a time,
+A key alone is deliberately worth little: its own room plus a small named set, six entities at a time
+(or the number you chose above),
 reversible services, numbers inside your clamps, and the routines you marked `key_alone: true` (any voice
 key runs those, whatever its room). Anything wider needed a press of the confirm button, which the server
 observes through Home Assistant and a key cannot fake. Revoke first, investigate afterwards.
 
 If that client's `key_alone` said `areas: all`, "its own room" was the whole house (every area, or every
-entity of its `domains`), still six at a time and still never a NEVER entity. Do not work that out from the
+entity of its `domains`), still only so many at a time and still never a NEVER entity. Do not work that out from the
 file: step 2 prints the list, and it is the FIRST thing to read once the key is revoked. A Home Assistant
 GROUP light is not in it: the server judges, counts, calls and audits a group as its members, and each
 member has its own line. An integration's own room or zone light IS in it, as one line and one target,

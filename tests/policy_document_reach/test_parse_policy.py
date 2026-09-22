@@ -14,6 +14,7 @@ from haso_house.domain import (
     SERVICE_DATA,
     ActionKind,
     EntityId,
+    EntityLimits,
     EntityRef,
     HouseService,
     LabelId,
@@ -61,6 +62,7 @@ def test_a_file_with_only_a_serial_is_the_empty_policy_with_the_documented_defau
     assert document == PolicyDocument(serial=1)
     assert document.soft_confirm == SoftConfirmPolicy(True, True)
     assert document.challenge_ttl_s == 45.0
+    assert document.limits == EntityLimits(key_alone_max_entities=6, witness_max_entities=12)
 
 
 def test_any_mapping_will_do_not_only_a_dict() -> None:
@@ -121,6 +123,60 @@ def test_soft_confirmation_triggers_and_the_deadline_can_be_set() -> None:
 
     assert document.soft_confirm == SoftConfirmPolicy(True, when_media_playing=False)
     assert document.challenge_ttl_s == 60.0
+
+
+@pytest.mark.parametrize(
+    ("written", "limits"),
+    [
+        ({}, EntityLimits(6, 12)),
+        ({"key_alone_max_entities": 4}, EntityLimits(4, 12)),
+        ({"witness_max_entities": 20}, EntityLimits(6, 20)),
+        ({"key_alone_max_entities": 16, "witness_max_entities": 16}, EntityLimits(16, 16)),
+        ({"key_alone_max_entities": 1, "witness_max_entities": 1}, EntityLimits(1, 1)),
+        ({"key_alone_max_entities": 32, "witness_max_entities": 64}, EntityLimits(32, 64)),
+    ],
+)
+def test_the_owner_chooses_how_many_entities_one_call_may_touch(
+    written: dict[str, int], limits: EntityLimits
+) -> None:
+    assert parse_policy({"serial": 2, "limits": written}).limits == limits
+
+
+ALONE, MOST = "limits.key_alone_max_entities", "limits.witness_max_entities"
+WHOLE = "must be a whole number"
+FOLLOWS = "must be at least key_alone_max_entities and at most 64 (12 when not written)"
+
+
+@pytest.mark.parametrize(
+    ("written", "path", "problem"),
+    [
+        ({"key_alone_max_entities": 0}, ALONE, "must be 1 to 32"),
+        ({"key_alone_max_entities": -6}, ALONE, "must be 1 to 32"),
+        ({"key_alone_max_entities": 33, "witness_max_entities": 64}, ALONE, "must be 1 to 32"),
+        ({"witness_max_entities": 65}, MOST, FOLLOWS),
+        ({"witness_max_entities": 5}, MOST, FOLLOWS),  # below the key-alone cap of 6
+        ({"key_alone_max_entities": 16}, MOST, FOLLOWS),  # the witness cap stayed at 12
+        ({"key_alone_max_entities": 9, "witness_max_entities": 8}, MOST, FOLLOWS),
+        ({"key_alone_max_entities": 6.5}, ALONE, WHOLE),
+        ({"key_alone_max_entities": "6"}, ALONE, WHOLE),
+        ({"key_alone_max_entities": True}, ALONE, WHOLE),
+        ({"witness_max_entities": 12.0}, MOST, WHOLE),
+        ({"witness_max_entities": None}, MOST, WHOLE),
+        (
+            {"max_entities": 6},
+            "limits",
+            "has a key this file does not know "
+            "(it knows: key_alone_max_entities, witness_max_entities)",
+        ),
+        ([6, 12], "limits", "must be a mapping"),
+    ],
+)
+def test_a_cap_outside_its_bounds_is_refused_by_its_key_and_its_bound(
+    written: object, path: str, problem: str
+) -> None:
+    error = refusal_of(broken(("limits",), written))
+
+    assert (error.path, error.problem) == (path, problem)
 
 
 def test_a_routine_is_witness_tier_unless_the_file_says_key_alone() -> None:

@@ -2,9 +2,15 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
-from haso_house.domain.actions import ActionKind
+from haso_house.domain.actions import (
+    DEFAULT_KEY_ALONE_MAX_ENTITIES,
+    DEFAULT_WITNESS_MAX_ENTITIES,
+    HARD_KEY_ALONE_MAX_ENTITIES,
+    HARD_WITNESS_MAX_ENTITIES,
+    ActionKind,
+)
 from haso_house.domain.challenges import DEFAULT_CHALLENGE_TTL_S, MAX_CHALLENGE_TTL_S
 from haso_house.domain.entities import Entity, EntityRef
 from haso_house.domain.errors import InvalidValueError
@@ -227,6 +233,37 @@ class SoftConfirmPolicy:
 
 
 @dataclass(frozen=True, slots=True)
+class EntityLimits:
+    """How many entities ONE call may touch: the blast radius the owner chose in policy.yaml.
+
+    What is counted is what Home Assistant would act on: a group is its members, each once.
+    More than `witness_max_entities` is refused, never trimmed.
+
+    Raises:
+        InvalidValueError: `key_alone_max_entities` outside 1..32, or `witness_max_entities`
+            below it or above 64.
+    """
+
+    key_alone_max_entities: int = DEFAULT_KEY_ALONE_MAX_ENTITIES
+    witness_max_entities: int = DEFAULT_WITNESS_MAX_ENTITIES
+
+    def __post_init__(self) -> None:
+        alone, most = self.key_alone_max_entities, self.witness_max_entities
+        if not 1 <= alone <= HARD_KEY_ALONE_MAX_ENTITIES:
+            raise InvalidValueError(f"key_alone_max_entities: 1 to {HARD_KEY_ALONE_MAX_ENTITIES}")
+        if not alone <= most <= HARD_WITNESS_MAX_ENTITIES:
+            raise InvalidValueError(
+                f"witness_max_entities: key_alone_max_entities to {HARD_WITNESS_MAX_ENTITIES}"
+            )
+
+    def lowered_to(self, own: int | None) -> EntityLimits:
+        """These limits as ONE client meets them: its own cap can lower the key's, never raise."""
+        if own is None or own >= self.key_alone_max_entities:
+            return self
+        return replace(self, key_alone_max_entities=own)
+
+
+@dataclass(frozen=True, slots=True)
 class PolicyDocument:
     """The parsed content of policy.yaml; `serial` increases with every edit.
 
@@ -243,6 +280,7 @@ class PolicyDocument:
     audited_scenes: frozenset[EntityRef] = frozenset()
     soft_confirm: SoftConfirmPolicy = field(default_factory=SoftConfirmPolicy)
     challenge_ttl_s: float = DEFAULT_CHALLENGE_TTL_S
+    limits: EntityLimits = field(default_factory=EntityLimits)
 
     def __post_init__(self) -> None:
         if not 0 < self.challenge_ttl_s <= MAX_CHALLENGE_TTL_S:

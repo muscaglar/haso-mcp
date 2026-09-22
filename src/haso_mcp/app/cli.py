@@ -37,6 +37,7 @@ from haso_house.domain import (
     ClientId,
     ClientKind,
     DecisionOutcome,
+    EntityLimits,
     EntityRef,
     EntryPoint,
     EnvelopeStatus,
@@ -235,17 +236,25 @@ async def _reach(call: _Call) -> int:
         )
         call.out.write(render_reach(entries))
     # Last, below the link's closing log lines, where the person at the terminal is looking.
-    call.err.writelines(f"{line}\n" for line in _reach_summary(clients, entries))
+    summary = _reach_summary(clients, entries, container.policy.limits)
+    call.err.writelines(f"{line}\n" for line in summary)
     return EXIT_OK
 
 
-def _reach_summary(clients: Sequence[Client], entries: Sequence[ReachEntry]) -> Iterator[str]:
-    """One line per client, with reach or without: how much of the house its key alone gets to."""
+def _reach_summary(
+    clients: Sequence[Client], entries: Sequence[ReachEntry], limits: EntityLimits
+) -> Iterator[str]:
+    """One line per client: how much of the house its key alone gets to, and how much AT ONCE."""
     for client in clients:
         mine = [entry for entry in entries if entry.client_id == client.client_id]
         entities = _counted(len({entry.entity_id for entry in mine}), "entity", "entities")
         services = _counted(len({entry.service for entry in mine}), "service")
-        yield f"{client.client_id}: with no witness it reaches {entities} through {services}"
+        line = f"{client.client_id}: with no witness it reaches {entities} through {services}"
+        if mine:  # the caps as THIS client meets them: its own can only lower the policy's
+            met = limits.lowered_to(client.key_alone.max_entities)
+            line += f", at most {met.key_alone_max_entities} in one request"
+            line += f" ({met.witness_max_entities} with a witness)"
+        yield line
 
 
 def _counted(count: int, noun: str, plural: str | None = None) -> str:

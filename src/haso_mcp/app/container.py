@@ -146,7 +146,8 @@ class Container:
             store, clock, ids, telemetry, uri_secret=secrets.token_bytes(_URI_SECRET_BYTES)
         )
         key_source = overrides.key_source or YamlKeySource(settings.clients_file)
-        self._registry = KeyRegistry(key_source, clock, telemetry)
+        ceiling = self._policy.limits.key_alone_max_entities  # a client's own cap only lowers it
+        self._registry = KeyRegistry(key_source, clock, telemetry, key_alone_ceiling=ceiling)
         self._cue = BusOutboxCue()
         self._journal = AuthJournal(audit, clock, telemetry)
         self._serve = overrides.serve or functools.partial(
@@ -203,7 +204,7 @@ class Container:
         planner = FastPathPlanner(voice_ha, telemetry)
         deps = usecases.ActuationDeps(
             guard, taint, registry, model, engine, executor, book, limiter, audit, clock, ids,
-            telemetry, usecases.UndoMemory(clock, telemetry),
+            telemetry, usecases.UndoMemory(clock, telemetry), policy.limits,
         )  # fmt: skip
         announcements = usecases.AnnouncementService(
             guard, engine, outbox, taint, audit, clock, telemetry

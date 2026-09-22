@@ -10,10 +10,8 @@ from hypothesis import strategies as st
 
 from haso_house.domain import (
     EVIDENCE_CLOCK_TOLERANCE_S,
-    KEY_ALONE_MAX_ENTITIES,
     KEY_ALONE_SERVICES,
     MAX_CHALLENGE_TTL_S,
-    WITNESS_MAX_ENTITIES,
     ActionKind,
     Approved,
     Client,
@@ -22,6 +20,7 @@ from haso_house.domain import (
     DecisionId,
     EntityAction,
     EntityId,
+    EntityLimits,
     EntryPoint,
     EventOrigin,
     Evidence,
@@ -229,7 +228,8 @@ PARTY = Routine(RoutineId("party"), HALLWAY_CEILING, "Done.", key_alone=True)
 """A routine whose reference is a LIGHT: the type allows what the file parser refuses."""
 
 MISFILED = replace(elm_policy(), routines=(*elm_policy().routines, PARTY))
-DOCUMENTS = st.sampled_from([elm_policy(), PolicyDocument(serial=1), MISFILED])
+TIGHT = replace(elm_policy(), limits=EntityLimits(2, 3))
+DOCUMENTS = st.sampled_from([elm_policy(), PolicyDocument(serial=1), MISFILED, TIGHT])
 KEY_ALONE_REACH = KEY_ALONE_SERVICES | {HouseService.SCRIPT_TURN_ON}
 
 
@@ -253,7 +253,7 @@ def test_evaluate_never_raises_and_whatever_it_allows_stays_inside_every_limit(
     ids = decision.action.entity_ids if isinstance(decision, Approved) else decision.entity_ids
     tier = decision.action.tier if isinstance(decision, Approved) else decision.tier
     targets = [bench.snapshot.entities[entity_id] for entity_id in ids]
-    assert 0 < len(ids) <= WITNESS_MAX_ENTITIES
+    assert 0 < len(ids) <= document.limits.witness_max_entities
     assert tier in (Tier.KEY_ALONE, Tier.WITNESS)
     never = NeverRules.with_additions(document.never)
     assert all(never.match(target) is None for target in targets)
@@ -261,11 +261,15 @@ def test_evaluate_never_raises_and_whatever_it_allows_stays_inside_every_limit(
         readable = bench.engine.readable(proposal.client, targets, bench.snapshot)
         assert len(readable) == len(targets)
     if isinstance(decision, Approved):
-        check_approval(decision, proposal, proof, bench)
+        check_approval(decision, proposal, proof, bench, document.limits)
 
 
 def check_approval(
-    decision: Approved, proposal: ProposedAction, proof: ConfirmationProof | None, bench: Bench
+    decision: Approved,
+    proposal: ProposedAction,
+    proof: ConfirmationProof | None,
+    bench: Bench,
+    limits: EntityLimits,
 ) -> None:
     action = decision.action
     services = {call.service for call in action.calls}
@@ -284,7 +288,7 @@ def check_approval(
         assert isinstance(proposal.work, RoutineRun)
         assert proposal.tool is EntryPoint.RUN_ROUTINE
     if action.tier is Tier.KEY_ALONE:
-        assert len(action.entity_ids) <= KEY_ALONE_MAX_ENTITIES
+        assert len(action.entity_ids) <= limits.key_alone_max_entities
         assert services <= KEY_ALONE_REACH
     else:
         assert isinstance(proof, Evidence)

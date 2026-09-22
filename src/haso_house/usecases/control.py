@@ -36,6 +36,7 @@ from haso_house.usecases.actuation import (
     ActuationPipeline,
     Proposed,
     nothing_there,
+    too_many,
 )
 from haso_house.usecases.undo import UNDONE, UNDONE_WITHIN_BOUNDS
 
@@ -49,6 +50,7 @@ class ControlService:
         """Only `say` is read from `routines`; whether one exists or may run is for policy."""
         self._pipeline = ActuationPipeline(deps)
         self._undo = deps.undo
+        self._limits = deps.limits
         self._lookup = lookup
         self._sentences = {routine.routine_id: routine.say for routine in routines}
 
@@ -61,6 +63,10 @@ class ControlService:
         ref = ActuationRef(ctx.request_id, request.idempotency_key, request.digest)
 
         async def propose(snapshot: HouseSnapshot) -> Proposed | ToolEnvelope:
+            if len(request.targets.entity_ids) > self._limits.witness_max_entities:
+                # Refused for what was WRITTEN, before the house is asked: a list padded with one
+                # foreign id would otherwise tell, by "too many" or "not there", if that id exists.
+                return too_many(self._limits)
             # The caller's area comes from its key (`ctx.client`), never from an argument.
             resolution = self._lookup.resolve(
                 request.targets, ctx.client, snapshot, kind=request.kind

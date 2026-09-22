@@ -8,6 +8,7 @@ cannot notice it change.
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -20,6 +21,8 @@ from haso_house.testing import (
     FakeClock,
     InMemoryKeySource,
     RecordingTelemetry,
+    client_entry,
+    clients_document,
     elm_clients,
     kitchen_node,
 )
@@ -74,6 +77,44 @@ async def test_when_the_file_turns_invalid_the_previous_document_stays_in_force(
     failed = telemetry.events_named(LogEvent.KEYS_LOAD_FAILED)
     assert [event.fields for event in failed] == [{"error_type": "KeySourceError"}]
     assert failed[0].level is LogLevel.ERROR
+
+
+def _capped(own: int, serial: int) -> dict[str, object]:
+    kitchen = voice("kitchen-node", FIRST_HASH, key_alone={"areas": ["kitchen"], "max_entities": 4})
+    lounge = voice("lounge-node", SECOND_HASH, key_alone={"areas": ["lounge"], "max_entities": own})
+    return clients(kitchen, lounge, serial=serial)
+
+
+async def test_a_client_cap_above_the_policys_is_refused_at_the_load_and_names_key_and_bound(
+    tmp_path: Path, clock: FakeClock, telemetry: RecordingTelemetry
+) -> None:
+    path = write(tmp_path / "clients.yaml", _capped(own=8, serial=1))
+    registry = KeyRegistry(YamlKeySource(path), clock, telemetry, key_alone_ceiling=8)
+    await registry.reload()  # at the policy's cap: it lowers nothing, and raises nothing
+    assert registry.serial == 1
+
+    write(path, _capped(own=9, serial=2))
+    with pytest.raises(KeySourceError) as refusal:
+        await registry.reload()
+
+    assert str(refusal.value) == (
+        "the clients document was not loaded: clients[1].key_alone.max_entities: must not be "
+        "above key_alone_max_entities of policy.yaml (8): a client can only lower it"
+    )
+    assert registry.serial == 1  # the file of before stays in force, as after any failed load
+    assert registry.authenticate(SECOND_KEY).status is KeyStatus.VALID
+    assert len(telemetry.events_named(LogEvent.KEYS_LOAD_FAILED)) == 1
+
+
+async def test_with_no_ceiling_given_a_client_cap_is_held_to_the_default_of_six(
+    clock: FakeClock, telemetry: RecordingTelemetry
+) -> None:
+    node = kitchen_node()
+    raised = replace(node, key_alone=replace(node.key_alone, max_entities=7))
+    source = InMemoryKeySource(clients_document(client_entry(raised, KITCHEN_NODE_KEY)))
+
+    with pytest.raises(KeySourceError, match=r"clients\[0\]\.key_alone\.max_entities: .*\(6\)"):
+        await KeyRegistry(source, clock, telemetry).reload()
 
 
 async def test_a_date_that_cannot_exist_fails_the_load_and_the_poll_carries_on(

@@ -19,6 +19,7 @@ from typing import Any
 import yaml
 
 from haso_house.domain import (
+    DEFAULT_KEY_ALONE_MAX_ENTITIES,
     Client,
     ClientEntry,
     ClientId,
@@ -141,11 +142,20 @@ class KeyRegistry:
     """The `ClientDirectory`: who the clients are, by the document in force (at first, nobody).
 
     It runs no task of its own: the composition root calls `reload` and `reload_if_changed`.
-    A failed load never takes a working document away.
+    A failed load never takes a working document away. `key_alone_ceiling` is the policy's
+    key-alone entity cap: a document in which a client states a HIGHER one fails its load.
     """
 
-    def __init__(self, source: KeySource, clock: Clock, telemetry: Telemetry) -> None:
+    def __init__(
+        self,
+        source: KeySource,
+        clock: Clock,
+        telemetry: Telemetry,
+        *,
+        key_alone_ceiling: int = DEFAULT_KEY_ALONE_MAX_ENTITIES,
+    ) -> None:
         self._source = source
+        self._ceiling = key_alone_ceiling
         self._clock = clock
         self._telemetry = telemetry
         self._expiry = _ExpiryReport(clock, telemetry)
@@ -219,6 +229,7 @@ class KeyRegistry:
                 if polled and fingerprint == self._fingerprint:
                     return False
                 document = await self._ask(self._source.load())
+                _refuse_raised_caps(document, self._ceiling)
             except Exception as error:  # whatever a source raises, the poll must outlive it
                 return self._failed(error, fingerprint, polled=polled)
             self._install(document)
@@ -248,6 +259,17 @@ class KeyRegistry:
         self._document = document
         self._clients = {entry.client.client_id: entry.client for entry in document.entries}
         self._credentials = [(key, e.client) for e in document.entries for key in e.keys]
+
+
+def _refuse_raised_caps(document: ClientsDocument, ceiling: int) -> None:
+    """A client's own key-alone cap only ever LOWERS the policy's. Names a place, never an id."""
+    for at, entry in enumerate(document.entries):
+        own = entry.client.key_alone.max_entities
+        if own is not None and own > ceiling:
+            raise KeySourceError(
+                f"clients[{at}].key_alone.max_entities: must not be above key_alone_max_entities "
+                f"of policy.yaml ({ceiling}): a client can only lower it"
+            )
 
 
 def generate_key() -> tuple[str, KeyHash]:

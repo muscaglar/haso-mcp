@@ -78,7 +78,7 @@ def _act_on(ids: list[str]) -> tuple[object, ...]:
 
 
 ID_LISTS: dict[str, tuple[Callable[[list[str]], tuple[object, ...]], int]] = {
-    "act": (_act_on, 12),
+    "act": (_act_on, 64),  # the highest cap any policy can state; the cap in force is policy's
     "query": (lambda ids: parse_query(documented(E.QUERY, entity_ids=ids)).targets.entity_ids, 8),
     "history": (lambda ids: parse_history({"entity_ids": ids}).entity_ids, 8),
 }
@@ -86,12 +86,12 @@ ID_LISTS: dict[str, tuple[Callable[[list[str]], tuple[object, ...]], int]] = {
 
 @pytest.mark.parametrize("tool", list(ID_LISTS))
 def test_an_id_list_holds_as_many_ids_as_documented_and_not_one_more(tool: str) -> None:
-    # More than twelve targets are refused, never trimmed: that starts here.
+    # More targets than any policy allows are refused, never trimmed: that starts here.
     parse, most = ID_LISTS[tool]
     ids = [f"light.spot_{number}" for number in range(most + 1)]
 
     assert len(parse(ids[:most])) == most
-    with pytest.raises(InvalidValueError, match=rf"entity_ids must hold \d to {most} entity ids"):
+    with pytest.raises(InvalidValueError, match=rf"entity_ids must hold \d+ to {most} entity ids"):
         parse(ids)
 
 

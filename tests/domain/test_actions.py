@@ -30,12 +30,13 @@ def test_the_argument_digest_ignores_key_order_but_not_values() -> None:
     assert len(args_digest({})) == 64
 
 
-def test_more_than_twelve_explicit_ids_cannot_even_be_asked_for() -> None:
-    thirteen = tuple(EntityId(f"light.lamp_{number}") for number in range(13))
+def test_more_explicit_ids_than_any_policy_allows_cannot_even_be_asked_for() -> None:
+    # The cap in force is policy's (12 unless the owner chose another); 64 is the highest there is.
+    too_many = tuple(EntityId(f"light.lamp_{number}") for number in range(65))
 
     with pytest.raises(InvalidValueError):
-        TargetSelector(entity_ids=thirteen)
-    assert len(TargetSelector(entity_ids=thirteen[:12]).entity_ids) == 12
+        TargetSelector(entity_ids=too_many)
+    assert len(TargetSelector(entity_ids=too_many[:64]).entity_ids) == 64
 
 
 def test_an_empty_selector_knows_it_names_nothing() -> None:

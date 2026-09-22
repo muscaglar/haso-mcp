@@ -16,6 +16,7 @@ from haso_house.domain import (
     DEFAULT_LANGUAGE,
     DEFAULT_PERIOD_HOURS,
     DEFAULT_ROWS,
+    HARD_WITNESS_MAX_ENTITIES,
     MAX_ACK_ANSWER_LENGTH,
     MAX_CONTRACT_NUMBER,
     MAX_FIND_LIMIT,
@@ -32,7 +33,6 @@ from haso_house.domain import (
     MAX_QUERY_ENTITIES,
     MAX_TAIL_LIMIT,
     MAX_UTTERANCE_LENGTH,
-    WITNESS_MAX_ENTITIES,
     AckResult,
     ActionKind,
     ActRequest,
@@ -210,7 +210,7 @@ def _selector(fields: _Fields, most: int) -> TargetSelector:
 
 def _action(fields: _Fields) -> ExplainedAction:
     """Read `action`, `targets`, `value` and `unit`, which `act` and `policy_explain` share."""
-    targets = _selector(fields.child("targets", *_TARGET_KEYS), WITNESS_MAX_ENTITIES)
+    targets = _selector(fields.child("targets", *_TARGET_KEYS), HARD_WITNESS_MAX_ENTITIES)
     if targets.is_empty:
         raise InvalidValueError(f"{fields.path}.targets must name at least one target")
     return ExplainedAction(

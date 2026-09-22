@@ -77,6 +77,8 @@ class AuditRecord:
             ANNOUNCEMENT, what clients.yaml says of the helper its text came from.
         dry_run: True on the DECISION and the TOOL_CALL of a dry run; no EXECUTION ever follows.
         undo_of: On the DECISION and EXECUTION of an `undo`: the decision it reverses.
+        entity_count: On a DECISION: how many entities were held against the caps (a group is
+            its members, each once), which `entity_ids`, the ids as ASKED for, does not say.
         text: The utterance, stored only when `audit_text` says so; `text_digest` always is.
     """
 
@@ -100,6 +102,7 @@ class AuditRecord:
     outcome: DecisionOutcome | None = None
     tier: Tier | None = None
     entity_ids: tuple[EntityId, ...] = ()
+    entity_count: int | None = None
     failed_ids: tuple[EntityId, ...] = ()
     services: tuple[str, ...] = ()
     policy_hash: PolicyHash | None = None
@@ -209,7 +212,7 @@ def _reader_for(name: str) -> Callable[[JsonValue], object]:
         return _texts
     if name in _FLAGS:
         return _flag
-    wholes = dict.fromkeys(("serial", "count", "duration_ms"), _whole)
+    wholes = dict.fromkeys(("serial", "count", "duration_ms", "entity_count"), _whole)
     return {"at": _instant, **wholes}.get(name, _text)
 
 

@@ -14,7 +14,6 @@ from dataclasses import dataclass, field, replace
 from haso_house.domain import (
     EMPTY_OBJECT,
     LONG_POLL_S,
-    WITNESS_MAX_ENTITIES,
     ActuationRef,
     Approved,
     AuditEvent,
@@ -31,6 +30,7 @@ from haso_house.domain import (
     DecisionId,
     DecisionOutcome,
     EntityAction,
+    EntityLimits,
     EntryPoint,
     EnvelopeStatus,
     Evidence,
@@ -107,6 +107,7 @@ class ActuationDeps:
     ids: IdSource
     telemetry: Telemetry
     undo: UndoMemory
+    limits: EntityLimits = field(default_factory=EntityLimits)  # policy's caps: only NAMED here
 
 
 class ActuationPipeline:
@@ -218,7 +219,7 @@ class _Call:
                 # FAIL CLOSED: attribution lives only in the trail, so without it nothing runs.
                 return ToolEnvelope.because(ReasonCode.AUDIT_UNAVAILABLE)
             if self.dry_run:
-                return _would(proposal, decision, ctx.tool)
+                return _would(proposal, decision, ctx.tool, deps.limits)
             if isinstance(decision, NeedsConfirmation) and closed is None:
                 return await self._open_challenge(decision)
             return await self._carry_out(proposal, decision, closed, snapshot)
@@ -247,7 +248,7 @@ class _Call:
         snapshot: HouseSnapshot,
     ) -> ToolEnvelope:
         if isinstance(decision, Refused):
-            return _refusal(decision, self.ctx.tool, confirmed=closed is not None)
+            return _refusal(decision, self.ctx.tool, self.deps.limits, confirmed=closed is not None)
         if not isinstance(decision, Approved) or _differs(decision, closed):
             # Asked again WITH a proof, policy wants another one, or decided on something else.
             return ToolEnvelope.because(ReasonCode.POLICY_CHANGED)
@@ -387,7 +388,15 @@ def _hidden_on_the_fast_path(
     )
 
 
-def _refusal(decision: Refused, tool: EntryPoint, *, confirmed: bool) -> ToolEnvelope:
+def too_many(limits: EntityLimits) -> ToolEnvelope:
+    """The ONE answer to "too many": the cap, never how many matched (what a caller may not see)."""
+    detail: JsonObject = {"limit": limits.witness_max_entities}
+    return ToolEnvelope.because(ReasonCode.TOO_MANY_TARGETS, detail=detail)
+
+
+def _refusal(
+    decision: Refused, tool: EntryPoint, limits: EntityLimits, *, confirmed: bool
+) -> ToolEnvelope:
     if decision.reason is ReasonCode.OUT_OF_SCOPE:
         # Whoever confirmed held a challenge for these very targets: there is nothing to hide
         # from them any more, and "it changed while you waited" is the truth.
@@ -395,8 +404,7 @@ def _refusal(decision: Refused, tool: EntryPoint, *, confirmed: bool) -> ToolEnv
     if decision.reason is ReasonCode.NEVER_TIER and decision.blocked:
         return ToolEnvelope.because(decision.reason, detail={"blocked": list(decision.blocked)})
     if decision.reason is ReasonCode.TOO_MANY_TARGETS:
-        # The limit, never how many matched: that would count what the caller may not see.
-        return ToolEnvelope.because(decision.reason, detail={"limit": WITNESS_MAX_ENTITIES})
+        return too_many(limits)
     return ToolEnvelope.because(decision.reason)
 
 
@@ -413,7 +421,9 @@ def _silent_dry_run(envelope: ToolEnvelope) -> ToolEnvelope:
     return replace(envelope, say=None, detail={**(envelope.detail or {}), "dry_run": True})
 
 
-def _would(proposed: Proposed, decision: Decision, tool: EntryPoint) -> ToolEnvelope:
+def _would(
+    proposed: Proposed, decision: Decision, tool: EntryPoint, limits: EntityLimits
+) -> ToolEnvelope:
     """What a dry run answers once policy has decided: nothing ran, and no challenge was opened.
 
     A refusal is the refusal a real call gets. A confirmation that WOULD be asked is `ok` with
@@ -422,7 +432,7 @@ def _would(proposed: Proposed, decision: Decision, tool: EntryPoint) -> ToolEnve
     caller reads back the ids it named itself and the count (the rule of a NEVER refusal).
     """
     if isinstance(decision, Refused):
-        return _refusal(decision, tool, confirmed=False)
+        return _refusal(decision, tool, limits, confirmed=False)
     detail: dict[str, JsonValue] = dict(proposed.detail)
     if isinstance(decision, Approved):
         entity_ids, calls = decision.action.entity_ids, decision.action.calls
@@ -469,7 +479,8 @@ def _decision_record(base: AuditRecord, work: ProposedWork, decision: Decision) 
     proposed = sorted(e.entity_id for e in work.entities) if isinstance(work, EntityAction) else []
     record = replace(base, outcome=outcome_of(decision), entity_ids=tuple(proposed))
     if isinstance(decision, Refused):
-        return replace(record, reason=decision.reason, tier=decision.tier)
+        counted = decision.counted
+        return replace(record, reason=decision.reason, tier=decision.tier, entity_count=counted)
     # An approval and a request for confirmation both name a tier, the targets, the policy and
     # the services: a challenge nobody confirms leaves no other record of what was asked.
     if isinstance(decision, Approved):
@@ -480,6 +491,7 @@ def _decision_record(base: AuditRecord, work: ProposedWork, decision: Decision) 
         record,
         tier=decided.tier,
         entity_ids=record.entity_ids or tuple(sorted(decided.entity_ids)),
+        entity_count=len(decided.entity_ids),
         services=tuple(sorted(service.dotted for service in services)),
         policy_hash=decided.policy_hash,
     )

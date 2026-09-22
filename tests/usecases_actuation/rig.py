@@ -26,6 +26,7 @@ from haso_house.domain import (
     ConfirmationRound,
     DecisionId,
     EntityId,
+    EntityLimits,
     EntityState,
     EntryPoint,
     EventOrigin,
@@ -97,6 +98,7 @@ class Rig:
     clock: FakeClock = field(default_factory=FakeClock)
     telemetry: RecordingTelemetry = field(default_factory=RecordingTelemetry)
     minter: ApprovalMinter = field(default_factory=lambda: approval_authority()[1])
+    limits: EntityLimits = field(default_factory=EntityLimits)
     guard: JournalingGuard = field(init=False)
     taint: JournalingTaint = field(init=False)
     clients: JournalingClients = field(init=False)
@@ -140,6 +142,7 @@ class Rig:
             ids=SequentialIdSource("decision"),
             telemetry=telemetry,
             undo=UndoMemory(clock, telemetry),
+            limits=self.limits,
         )
         self.control = ControlService(self.deps, self.lookup, routines=elm_policy().routines)
         self.fast_path = FastPathService(self.deps, self.planner)
@@ -185,10 +188,15 @@ class Rig:
         return decision
 
     def refuses(
-        self, reason: ReasonCode, *, tier: Tier | None = None, blocked: tuple[EntityId, ...] = ()
+        self,
+        reason: ReasonCode,
+        *,
+        tier: Tier | None = None,
+        blocked: tuple[EntityId, ...] = (),
+        counted: int | None = None,
     ) -> Refused:
         """Script policy's next answer: no."""
-        decision = Refused(DecisionId("scripted"), reason, tier, blocked)
+        decision = Refused(DecisionId("scripted"), reason, tier, blocked, counted)
         self.policy.decisions.append(decision)
         return decision
 

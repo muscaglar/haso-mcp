@@ -17,6 +17,7 @@ from haso_house.domain import (
     DecisionOutcome,
     EntityAction,
     EntityId,
+    EntityLimits,
     EntryPoint,
     EnvelopeStatus,
     HouseService,
@@ -28,7 +29,7 @@ from haso_house.domain import (
     ValueAdjustment,
 )
 from haso_house.ports import HouseUnavailableError, IdempotencyConflictError
-from haso_house.testing import Elm
+from haso_house.testing import Elm, elm_snapshot
 from tests.usecases_actuation.rig import FIRST, Rig, ctx, final, routine, turn_on
 
 GHOST = EntityId("light.no_such_light")
@@ -190,6 +191,50 @@ async def test_too_many_targets_tells_the_limit_and_never_how_many_matched() -> 
     assert envelope.reason is ReasonCode.TOO_MANY_TARGETS
     assert envelope.detail == {"limit": 12}
     assert len(rig.records(AuditKind.DECISION)[0].entity_ids) == 14
+
+
+async def test_too_many_targets_tells_the_cap_the_owner_chose_and_the_trail_what_was_counted() -> (
+    None
+):
+    rig = Rig(limits=EntityLimits(16, 20))
+    rig.refuses(ReasonCode.TOO_MANY_TARGETS, counted=23)
+
+    envelope = final(await rig.control.act(ctx(), turn_on(area="*", domain="light"), FIRST))
+
+    assert envelope.detail == {"limit": 20}
+    assert rig.records(AuditKind.DECISION)[0].entity_count == 23  # for the operator alone
+
+
+@pytest.mark.parametrize("known", [True, False], ids=["lights of the house", "ids of nothing"])
+async def test_more_written_ids_than_the_cap_are_refused_before_the_house_is_asked(
+    known: bool,
+) -> None:
+    # Twelve of its own lights and ONE foreign id: were the list resolved first, "too many" or
+    # "nothing there" would tell a caller whether that one id exists.
+    rig = Rig()
+    real = [entity_id for entity_id in elm_snapshot(rig.clock).entities if "light." in entity_id]
+    thirteen = real[:13] if known else [EntityId(f"light.nothing_{n}") for n in range(13)]
+
+    envelope = final(await rig.control.act(ctx(), turn_on(*thirteen), FIRST))
+
+    assert (envelope.status, envelope.reason) == (
+        EnvelopeStatus.REFUSED,
+        ReasonCode.TOO_MANY_TARGETS,
+    )
+    assert envelope.detail == {"limit": 12}
+    assert "resolve" not in rig.journal and "evaluate" not in rig.journal
+    assert rig.journal[-1] == "conclude"
+
+
+async def test_as_many_written_ids_as_the_cap_are_resolved_and_put_to_policy() -> None:
+    rig = Rig()
+    rig.refuses(ReasonCode.WITNESS_UNAVAILABLE, tier=Tier.WITNESS, counted=12)
+    lights = [entity_id for entity_id in elm_snapshot(rig.clock).entities if "light." in entity_id]
+
+    envelope = final(await rig.control.act(ctx(), turn_on(*lights[:12]), FIRST))
+
+    assert envelope.reason is ReasonCode.WITNESS_UNAVAILABLE
+    assert rig.records(AuditKind.DECISION)[0].entity_count == 12
 
 
 @pytest.mark.parametrize(

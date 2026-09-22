@@ -6,11 +6,13 @@ THIS package, never from its modules.
 
 from haso_house.domain.actions import (
     ALL_AREAS,
+    DEFAULT_KEY_ALONE_MAX_ENTITIES,
     DEFAULT_LANGUAGE,
-    KEY_ALONE_MAX_ENTITIES,
+    DEFAULT_WITNESS_MAX_ENTITIES,
+    HARD_KEY_ALONE_MAX_ENTITIES,
+    HARD_WITNESS_MAX_ENTITIES,
     MAX_IDEMPOTENCY_KEY_LENGTH,
     MAX_UTTERANCE_LENGTH,
-    WITNESS_MAX_ENTITIES,
     ActionKind,
     ActRequest,
     FastPathMiss,
@@ -221,6 +223,7 @@ from haso_house.domain.policy import (
     NEVER_SERVICE_DOMAINS,
     WITNESS_LABEL,
     AuditedTargets,
+    EntityLimits,
     NeverRule,
     NeverRules,
     NumericClamp,
@@ -302,17 +305,18 @@ __all__ = [
     "CONTRACT_MIN", "CONTRACT_VERSION", "DEFAULT_SAY", "ENVELOPE_META_KEY", "REASON_STATUS",
     "EnvelopeStatus", "ReasonCode", "ToolEnvelope", "say_for",
     # tiers, actions and fast-path recognition
-    "ALL_AREAS", "DEFAULT_LANGUAGE", "KEY_ALONE_MAX_ENTITIES", "MAX_IDEMPOTENCY_KEY_LENGTH",
-    "MAX_UTTERANCE_LENGTH", "WITNESS_MAX_ENTITIES", "ActRequest", "ActionKind", "FastPathMiss",
-    "FastPathPlan", "Recognition", "RecognitionSource", "RoutineRequest", "TargetSelector",
-    "Tier", "UndoRequest", "UtteranceRequest", "args_digest", "strictest",
+    "ALL_AREAS", "DEFAULT_KEY_ALONE_MAX_ENTITIES", "DEFAULT_LANGUAGE",
+    "DEFAULT_WITNESS_MAX_ENTITIES", "HARD_KEY_ALONE_MAX_ENTITIES", "HARD_WITNESS_MAX_ENTITIES",
+    "MAX_IDEMPOTENCY_KEY_LENGTH", "MAX_UTTERANCE_LENGTH", "ActRequest", "ActionKind",
+    "FastPathMiss", "FastPathPlan", "Recognition", "RecognitionSource", "RoutineRequest",
+    "TargetSelector", "Tier", "UndoRequest", "UtteranceRequest", "args_digest", "strictest",
     # the frozen service table and execution reports
     "ACTUATABLE_DOMAINS", "HVAC_MODES", "SCOPE_DOMAINS", "SERVICE_DATA", "TARGET_KEYS",
     "CallStatus", "DataField", "EntityOutcome", "ExecutionReport", "HouseService", "ServiceCall",
     # the NEVER list and the policy document
     "BUILT_IN_NEVER", "CLAMPED_KEY_ALONE_SERVICES", "CRITICAL_LABEL", "KEY_ALONE_SERVICES",
-    "NEVER_SERVICE_DOMAINS", "WITNESS_LABEL", "AuditedTargets", "NeverRule", "NeverRules",
-    "NumericClamp", "PolicyDocument", "Routine", "SoftConfirmPolicy",
+    "NEVER_SERVICE_DOMAINS", "WITNESS_LABEL", "AuditedTargets", "EntityLimits", "NeverRule",
+    "NeverRules", "NumericClamp", "PolicyDocument", "Routine", "SoftConfirmPolicy",
     # evidence, challenges and confirmation rounds
     "DEFAULT_CHALLENGE_TTL_S", "EVIDENCE_CLOCK_TOLERANCE_S", "LONG_POLL_S",
     "MAX_CHALLENGE_ROUNDS", "MAX_CHALLENGE_TTL_S", "STATE_SEAL_TTL_S", "Challenge",

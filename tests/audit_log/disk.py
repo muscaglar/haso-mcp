@@ -166,6 +166,7 @@ def complete_record() -> AuditRecord:
         outcome=DecisionOutcome.APPROVED,
         tier=Tier.WITNESS,
         entity_ids=(EntityId("cover.lounge_blind"),),
+        entity_count=1,
         failed_ids=(EntityId("cover.study_blind"),),
         services=("cover.open_cover",),
         policy_hash=PolicyHash("policy-hash-1"),

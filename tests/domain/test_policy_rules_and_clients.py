@@ -21,6 +21,7 @@ from haso_house.domain import (
     ClientId,
     ClientKind,
     Entity,
+    EntityLimits,
     EntityRef,
     HouseService,
     InvalidValueError,
@@ -118,6 +119,47 @@ def test_a_clamp_needs_minimum_then_maximum_then_stated_maximum(
 def test_nobody_can_configure_a_challenge_to_outlive_sixty_seconds(ttl: float) -> None:
     with pytest.raises(InvalidValueError):
         PolicyDocument(serial=1, challenge_ttl_s=ttl)
+
+
+def test_the_entity_caps_are_six_and_twelve_unless_the_owner_chose_others() -> None:
+    assert EntityLimits() == EntityLimits(key_alone_max_entities=6, witness_max_entities=12)
+    assert PolicyDocument(serial=1).limits == EntityLimits()
+
+
+@pytest.mark.parametrize(("alone", "witnessed"), [(1, 1), (6, 12), (16, 16), (32, 64), (1, 64)])
+def test_caps_inside_the_hard_bounds_are_accepted(alone: int, witnessed: int) -> None:
+    limits = EntityLimits(alone, witnessed)
+
+    assert (limits.key_alone_max_entities, limits.witness_max_entities) == (alone, witnessed)
+
+
+@pytest.mark.parametrize(
+    ("alone", "witnessed"),
+    [(0, 12), (-1, 12), (33, 64), (6, 65), (7, 6), (13, 12)],
+    ids=["none", "negative", "key alone over 32", "witness over 64", "below", "default below"],
+)
+def test_no_cap_leaves_the_hard_bounds_and_a_witness_never_allows_less_than_the_key(
+    alone: int, witnessed: int
+) -> None:
+    with pytest.raises(InvalidValueError):
+        EntityLimits(alone, witnessed)
+
+
+@pytest.mark.parametrize(("own", "effective"), [(None, 6), (4, 4), (1, 1), (6, 6), (7, 6), (32, 6)])
+def test_a_clients_own_cap_can_lower_the_key_alone_cap_and_never_raise_it(
+    own: int | None, effective: int
+) -> None:
+    met = EntityLimits().lowered_to(own)
+
+    assert (met.key_alone_max_entities, met.witness_max_entities) == (effective, 12)
+
+
+@pytest.mark.parametrize("own", [0, -3, 33])
+def test_a_clients_own_cap_is_one_to_thirty_two(own: int) -> None:
+    with pytest.raises(InvalidValueError):
+        KeyAloneScope(max_entities=own)
+    assert KeyAloneScope(max_entities=32).max_entities == 32
+    assert KeyAloneScope().max_entities is None
 
 
 def test_a_policy_document_finds_its_routines() -> None:

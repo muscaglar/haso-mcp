@@ -12,8 +12,8 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from haso_house.domain import (
-    KEY_ALONE_MAX_ENTITIES,
-    WITNESS_MAX_ENTITIES,
+    DEFAULT_KEY_ALONE_MAX_ENTITIES,
+    DEFAULT_WITNESS_MAX_ENTITIES,
     ActionKind,
     AreaId,
     Client,
@@ -22,6 +22,7 @@ from haso_house.domain import (
     ClientLimits,
     Entity,
     EntityId,
+    EntityLimits,
     EntityRef,
     HouseService,
     JsonValue,
@@ -60,17 +61,42 @@ from haso_house.testing import HALLWAY_CEILING, LOUNGE_BUTTON, elm_policy, kitch
         (12, Tier.WITNESS),
         (13, None),
         (10_000, None),
-        # The boundaries are the domain's limits, and not a copy of them.
-        (KEY_ALONE_MAX_ENTITIES, Tier.KEY_ALONE),
-        (KEY_ALONE_MAX_ENTITIES + 1, Tier.WITNESS),
-        (WITNESS_MAX_ENTITIES, Tier.WITNESS),
-        (WITNESS_MAX_ENTITIES + 1, None),
+        # The defaults are the domain's, and not a copy of them.
+        (DEFAULT_KEY_ALONE_MAX_ENTITIES, Tier.KEY_ALONE),
+        (DEFAULT_KEY_ALONE_MAX_ENTITIES + 1, Tier.WITNESS),
+        (DEFAULT_WITNESS_MAX_ENTITIES, Tier.WITNESS),
+        (DEFAULT_WITNESS_MAX_ENTITIES + 1, None),
     ],
 )
 def test_the_entity_count_alone_places_a_call_in_a_tier_or_in_none(
     count: int, tier: Tier | None
 ) -> None:
-    assert tier_for_count(count) is tier
+    assert tier_for_count(count, EntityLimits()) is tier
+
+
+@pytest.mark.parametrize(
+    ("limits", "count", "tier"),
+    [
+        # the owner's caps, each met below, at and above its bound
+        (EntityLimits(16, 20), 15, Tier.KEY_ALONE),
+        (EntityLimits(16, 20), 16, Tier.KEY_ALONE),
+        (EntityLimits(16, 20), 17, Tier.WITNESS),
+        (EntityLimits(16, 20), 19, Tier.WITNESS),
+        (EntityLimits(16, 20), 20, Tier.WITNESS),
+        (EntityLimits(16, 20), 21, None),
+        (EntityLimits(3, 12), 3, Tier.KEY_ALONE),
+        (EntityLimits(3, 12), 4, Tier.WITNESS),
+        (EntityLimits(8, 8), 8, Tier.KEY_ALONE),  # no room between the caps: never a witness
+        (EntityLimits(8, 8), 9, None),
+        (EntityLimits(32, 64), 32, Tier.KEY_ALONE),
+        (EntityLimits(32, 64), 64, Tier.WITNESS),
+        (EntityLimits(32, 64), 65, None),
+    ],
+)
+def test_the_caps_the_owner_chose_move_both_boundaries(
+    limits: EntityLimits, count: int, tier: Tier | None
+) -> None:
+    assert tier_for_count(count, limits) is tier
 
 
 # ------------------------------------------------------------------------------------------------
@@ -211,6 +237,7 @@ def test_a_clamped_number_is_always_inside_the_owners_bounds(
 # ------------------------------------------------------------------------------------------------
 
 SERIAL = 7
+DEFAULTS = EntityLimits()
 NODE = kitchen_node()
 CEILING = make_entity("light.kitchen_ceiling", area="kitchen", platform="hue")
 COUNTER = make_entity("light.kitchen_counter", area="kitchen", platform="hue")
@@ -230,8 +257,9 @@ def lights_hash(
     entities: tuple[Entity, ...] = LIGHTS,
     tier: Tier = Tier.KEY_ALONE,
     calls: tuple[ServiceCall, ...] = LIGHTS_ON,
+    limits: EntityLimits = DEFAULTS,
 ) -> str:
-    return policy_hash(serial, client, entities, tier, calls)
+    return policy_hash(serial, client, entities, tier, calls, limits)
 
 
 def test_equal_inputs_give_the_same_sha256_hex_digest() -> None:
@@ -271,9 +299,9 @@ def test_the_hash_of_a_known_decision_is_pinned() -> None:
         ),
     )
 
-    digest = policy_hash(7, client, (speaker, THERMOSTAT), Tier.WITNESS, calls)
+    digest = policy_hash(7, client, (speaker, THERMOSTAT), Tier.WITNESS, calls, DEFAULTS)
 
-    assert digest == "9c7b98366fc78ad409bbf259ca521223501e501806b3a8341daed460f3da3a47"
+    assert digest == "f1871aaa5c65861c117eafadde4fd840bf370ce0697979a4534fc7f4852656ea"
 
 
 def changed_entity(**changes: Any) -> dict[str, Any]:
@@ -297,6 +325,8 @@ ALL_WITNESS = replace(NODE.witness_scope, all_areas=True)
 ONLY_LIGHTS_WITNESS = replace(NODE.witness_scope, domains=frozenset({"light"}))
 WHAT_A_DECISION_DEPENDS_ON: dict[str, dict[str, Any]] = {
     "the policy serial": {"serial": SERIAL + 1},
+    "the policy's key-alone cap": {"limits": EntityLimits(key_alone_max_entities=7)},
+    "the policy's witness cap": {"limits": EntityLimits(witness_max_entities=13)},
     "the tier": {"tier": Tier.WITNESS},
     # the targets, as the NEVER list, the scopes and the tiers read them
     "entity: label": changed_entity(labels=frozenset({LabelId("haso_witness")})),
@@ -326,6 +356,9 @@ WHAT_A_DECISION_DEPENDS_ON: dict[str, dict[str, Any]] = {
     ),
     "client: key-alone all areas": changed_client(key_alone=ALL_KEY_ALONE),
     "client: key-alone domains": changed_client(key_alone=ONLY_LIGHTS_ALONE),
+    "client: its own key-alone cap": changed_client(
+        key_alone=replace(NODE.key_alone, max_entities=4)
+    ),
     "client: witness all areas": changed_client(witness_scope=ALL_WITNESS),
     "client: witness domains": changed_client(witness_scope=ONLY_LIGHTS_WITNESS),
     "client: witness pin": changed_client(witness_pin=LOUNGE_BUTTON),
@@ -361,7 +394,7 @@ def test_the_hash_tells_the_values_of_the_call_data_apart_and_21_from_21_0_not()
 
     def hashed(service: HouseService, entity: Entity, **data: JsonValue) -> str:
         call = ServiceCall(service, (entity.entity_id,), data)
-        return policy_hash(SERIAL, NODE, (entity,), Tier.WITNESS, (call,))
+        return policy_hash(SERIAL, NODE, (entity,), Tier.WITNESS, (call,), DEFAULTS)
 
     def heating(temperature: float) -> str:
         return hashed(HouseService.CLIMATE_SET_TEMPERATURE, THERMOSTAT, temperature=temperature)
@@ -380,9 +413,16 @@ def test_the_order_in_which_a_resolver_lists_things_does_not_matter() -> None:
         HouseService.LIGHT_TURN_ON, (COUNTER.entity_id, CEILING.entity_id)
     )
 
-    first = policy_hash(SERIAL, NODE, (*LIGHTS, BLIND), Tier.WITNESS, (*LIGHTS_ON, blind_open))
+    first = policy_hash(
+        SERIAL, NODE, (*LIGHTS, BLIND), Tier.WITNESS, (*LIGHTS_ON, blind_open), DEFAULTS
+    )
     second = policy_hash(
-        SERIAL, NODE, (BLIND, COUNTER, CEILING), Tier.WITNESS, (blind_open, swapped_targets)
+        SERIAL,
+        NODE,
+        (BLIND, COUNTER, CEILING),
+        Tier.WITNESS,
+        (blind_open, swapped_targets),
+        DEFAULTS,
     )
 
     assert first == second

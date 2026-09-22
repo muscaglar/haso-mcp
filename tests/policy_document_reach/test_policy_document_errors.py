@@ -304,7 +304,7 @@ SECTIONS = [
     pytest.param(
         (),
         "policy",
-        "serial, never, clamps, routines, audited_scenes, soft_confirm, challenge_ttl_s",
+        "serial, never, clamps, routines, audited_scenes, soft_confirm, challenge_ttl_s, limits",
         id="the file itself",
     ),
     pytest.param(
@@ -317,6 +317,9 @@ SECTIONS = [
     pytest.param(("audited_scenes", 0), "audited_scenes[0]", REF_KEYS, id="an audited scene"),
     pytest.param(
         ("soft_confirm",), "soft_confirm", "when_no_wake_word, when_media_playing", id="soft"
+    ),
+    pytest.param(
+        ("limits",), "limits", "key_alone_max_entities, witness_max_entities", id="the caps"
     ),
 ]
 

@@ -42,3 +42,12 @@ soft_confirm: {when_no_wake_word: true, when_media_playing: true}
 
 # Seconds a person has to confirm (at most 60).
 challenge_ttl_s: 45
+
+# How many entities ONE call may touch: on the key alone, and at all (more is refused, never
+# trimmed). What is counted is what Home Assistant would switch: a group is its members, each
+# once. These are the defaults. Choose the key-alone number from YOUR house: run `haso-mcp reach`,
+# count the lights of the largest room a speaker should switch off in one sentence, and write
+# that. A larger number unlocks nothing new for a stolen key: the same entities, in fewer
+# requests. Bounds: key_alone 1..32, witness from key_alone up to 64; a client's own
+# `key_alone: {max_entities: N}` in clients.yaml can only LOWER the first for that client.
+limits: {key_alone_max_entities: 6, witness_max_entities: 12}

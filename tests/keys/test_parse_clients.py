@@ -246,6 +246,27 @@ def test_areas_written_as_a_yaml_set_load_as_they_did_before_the_word_all() -> N
     assert document.entries[0].client.witness_scope == WitnessScope(rooms)
 
 
+@pytest.mark.parametrize("own", [1, 4, 32])
+def test_a_client_can_state_its_own_lower_key_alone_cap(own: int) -> None:
+    written = {"areas": ["kitchen"], "max_entities": own}
+
+    document = parse_clients(clients(voice(key_alone=written), voice("lounge-node")))
+
+    kitchen, lounge = (entry.client.key_alone for entry in document.entries)
+    assert kitchen == KeyAloneScope(frozenset({AreaId("kitchen")}), max_entities=own)
+    assert lounge.max_entities is None  # absent: the policy's cap, whatever it is
+
+
+@pytest.mark.parametrize("own", [0, -1, 33, 6.0, "6", True, None, [6]])
+def test_a_clients_own_cap_is_a_whole_number_from_one_to_thirty_two(own: object) -> None:
+    refusal = refusal_of(clients(voice(key_alone={"areas": ["kitchen"], "max_entities": own})))
+
+    assert refusal.startswith(
+        "clients[0].key_alone.max_entities (client 'kitchen-node'): "
+        "must be a whole number from 1 to 32 "
+    )
+
+
 WHERE_REFUSED: dict[str, tuple[dict[str, Any], str]] = {
     "areas as a bare name": ({"areas": "kitchen"}, "areas (client 'kitchen-node'): must be a list"),
     "areas left blank": ({"areas": None}, "areas (client 'kitchen-node'): must be a list"),

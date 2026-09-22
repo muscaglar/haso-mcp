@@ -14,6 +14,7 @@ from haso_house.domain import (
     DEFAULT_LANGUAGE,
     DEFAULT_PERIOD_HOURS,
     DEFAULT_ROWS,
+    HARD_WITNESS_MAX_ENTITIES,
     MAX_ACK_ANSWER_LENGTH,
     MAX_CONTRACT_NUMBER,
     MAX_FIND_LIMIT,
@@ -30,7 +31,6 @@ from haso_house.domain import (
     MAX_QUERY_ENTITIES,
     MAX_TAIL_LIMIT,
     MAX_UTTERANCE_LENGTH,
-    WITNESS_MAX_ENTITIES,
     AckResult,
     ActionKind,
     AgendaRange,
@@ -92,7 +92,7 @@ _HISTORY_PERIOD = _integer(1, MAX_HISTORY_HOURS, DEFAULT_PERIOD_HOURS)
 
 _TARGETS = _closed(
     {
-        "entity_ids": _entity_ids(WITNESS_MAX_ENTITIES),
+        "entity_ids": _entity_ids(HARD_WITNESS_MAX_ENTITIES),
         "area": {"type": "string", "description": _AREA_MEANING},
         "domain": {"type": "string", "description": _DOMAIN_MEANING},
         "name": {"type": "string", "description": _NAME_MEANING},

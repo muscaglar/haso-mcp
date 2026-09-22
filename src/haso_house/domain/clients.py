@@ -11,6 +11,7 @@ from datetime import datetime
 from enum import StrEnum
 from types import MappingProxyType
 
+from haso_house.domain.actions import HARD_KEY_ALONE_MAX_ENTITIES
 from haso_house.domain.entities import Entity, EntityRef
 from haso_house.domain.errors import InvalidValueError
 from haso_house.domain.ids import AreaId, ClientId, KeyHash, LabelId
@@ -86,12 +87,25 @@ class KeyAloneScope:
 
     `shared` is a small named set outside `areas`, by rename-proof reference. `all_areas` stands
     for every area of the house; `domains`, when given, narrows the areas to those domains.
+    `max_entities` LOWERS, for this client, how many entities the key alone may touch in one
+    call; None leaves the policy's cap, and the key registry refuses one above it.
+
+    Raises:
+        InvalidValueError: `max_entities` outside 1..`HARD_KEY_ALONE_MAX_ENTITIES`.
     """
 
     areas: frozenset[AreaId] = frozenset()
     shared: frozenset[EntityRef] = frozenset()
     all_areas: bool = False
     domains: frozenset[str] | None = None
+    max_entities: int | None = None
+
+    def __post_init__(self) -> None:
+        own = self.max_entities
+        if own is not None and not 1 <= own <= HARD_KEY_ALONE_MAX_ENTITIES:
+            raise InvalidValueError(
+                f"key_alone.max_entities must be 1 to {HARD_KEY_ALONE_MAX_ENTITIES}"
+            )
 
 
 @dataclass(frozen=True, slots=True)

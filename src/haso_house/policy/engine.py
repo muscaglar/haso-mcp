@@ -2,7 +2,7 @@
 
 Targets arrive RESOLVED. The checks run in this order, which is part of the security design:
 
-1. size      more than 12 targets is `too_many_targets`; nothing is ever trimmed to fit
+1. size      more targets than the policy's cap (12) is `too_many_targets`; nothing is trimmed
 2. scope     a target outside the client's key-alone AND witness scopes is `out_of_scope`
 3. NEVER     a target on the NEVER list is `never_tier`, for every client
 4. services  the frozen service table, then the owner's audited scenes and scripts
@@ -281,7 +281,8 @@ class PolicyEngine:
         if not entities:  # nothing to act on: no target, or no such routine or script
             is_routine = isinstance(work, RoutineRun)
             return _Stopped(_R.UNKNOWN_ROUTINE if is_routine else _R.OUT_OF_SCOPE)
-        by_count = tier_for_count(len(entities))
+        caps = self._document.limits.lowered_to(case.proposal.client.key_alone.max_entities)
+        by_count = tier_for_count(len(entities), caps)  # a group is its members, each once
         if by_count is None:
             return _Stopped(_R.TOO_MANY_TARGETS)
         if isinstance(work, EntityAction):
@@ -352,9 +353,9 @@ class PolicyEngine:
         proposal = case.proposal
         decision_id, client = proposal.decision_id, proposal.client
         if isinstance(found, _Stopped):
-            return Refused(decision_id, found.reason, found.tier, found.blocked)
+            return Refused(decision_id, found.reason, found.tier, found.blocked, len(case.entities))
         tier, calls, owed = found.tier, found.calls, found.owed
-        digest = policy_hash(self.serial, client, case.entities, tier, calls)
+        digest = policy_hash(self.serial, client, case.entities, tier, calls, self._document.limits)
         if owed is not None:
             ids = tuple(entity.entity_id for entity in case.entities)
             services = tuple(dict.fromkeys(call.service for call in calls))

@@ -17,6 +17,7 @@ from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, ValidationEr
 from pydantic_core import PydanticCustomError
 
 from haso_house.domain import (
+    HARD_KEY_ALONE_MAX_ENTITIES,
     MAX_KEYS_PER_CLIENT,
     SCOPE_DOMAINS,
     AnnounceSource,
@@ -100,6 +101,14 @@ def _domains(written: object) -> frozenset[str]:
     return frozenset(names)
 
 
+def _cap(written: object) -> int:
+    """Read `max_entities`. Only an ABSENT key means the policy's cap: a blank line is a slip."""
+    if type(written) is not int or not 1 <= written <= HARD_KEY_ALONE_MAX_ENTITIES:
+        bound = {"most": HARD_KEY_ALONE_MAX_ENTITIES}  # the bound is said; what was written, never
+        raise PydanticCustomError("not_a_cap", "must be a whole number from 1 to {most}", bound)
+    return written
+
+
 def _kind(written: object) -> object:
     """Say what replaced the one kind that is gone, where the validator would only list the rest."""
     if written == "automation":
@@ -135,12 +144,14 @@ class _WhereShape(_Shape):
 
 
 class _KeyAloneShape(_WhereShape):
-    """`key_alone`: where, and the entities pinned one by one."""
+    """`key_alone`: where, the entities pinned one by one, and how many one call may touch."""
 
     shared: frozenset[EntityRef] = frozenset()
+    max_entities: Annotated[int | None, BeforeValidator(_cap)] = None
 
     def scope(self) -> KeyAloneScope:
-        return KeyAloneScope(self.listed, self.shared, self.areas == _ALL, self.domains)
+        everywhere = self.areas == _ALL
+        return KeyAloneScope(self.listed, self.shared, everywhere, self.domains, self.max_entities)
 
 
 class _WitnessShape(_WhereShape):

@@ -16,8 +16,13 @@ from pydantic_core import PydanticCustomError
 
 from haso_house.domain import (
     DEFAULT_CHALLENGE_TTL_S,
+    DEFAULT_KEY_ALONE_MAX_ENTITIES,
+    DEFAULT_WITNESS_MAX_ENTITIES,
+    HARD_KEY_ALONE_MAX_ENTITIES,
+    HARD_WITNESS_MAX_ENTITIES,
     MAX_CHALLENGE_TTL_S,
     ActionKind,
+    EntityLimits,
     EntityRef,
     HasoError,
     HouseService,
@@ -238,6 +243,27 @@ class _SoftConfirmSection(_Section):
     when_media_playing: bool = True
 
 
+class _LimitsSection(_Section):
+    """How many entities one call may touch: the owner's two caps, inside the code's bounds."""
+
+    key_alone_max_entities: int = DEFAULT_KEY_ALONE_MAX_ENTITIES
+    witness_max_entities: int = DEFAULT_WITNESS_MAX_ENTITIES
+
+    def to_limits(self, path: str) -> EntityLimits:
+        alone, most = self.key_alone_max_entities, self.witness_max_entities
+        if not 1 <= alone <= HARD_KEY_ALONE_MAX_ENTITIES:
+            bound = f"must be 1 to {HARD_KEY_ALONE_MAX_ENTITIES}"
+            raise PolicyDocumentError(f"{path}.key_alone_max_entities", bound)
+        if not alone <= most <= HARD_WITNESS_MAX_ENTITIES:
+            # Also the file that raises the key-alone cap alone: the witness cap never follows.
+            bound = (
+                f"must be at least key_alone_max_entities and at most {HARD_WITNESS_MAX_ENTITIES}"
+                f" ({DEFAULT_WITNESS_MAX_ENTITIES} when not written)"
+            )
+            raise PolicyDocumentError(f"{path}.witness_max_entities", bound)
+        return EntityLimits(alone, most)
+
+
 class _PolicyFile(_Section):
     """The whole file, key for key as docs/CONTRACTS.md section 8 lists it."""
 
@@ -248,6 +274,7 @@ class _PolicyFile(_Section):
     audited_scenes: list[_RefSection] = Field(default_factory=list[_RefSection])
     soft_confirm: _SoftConfirmSection = Field(default_factory=_SoftConfirmSection)
     challenge_ttl_s: float = DEFAULT_CHALLENGE_TTL_S
+    limits: _LimitsSection = Field(default_factory=_LimitsSection)
 
     def to_document(self) -> PolicyDocument:
         if not 0 < self.challenge_ttl_s <= MAX_CHALLENGE_TTL_S:
@@ -274,6 +301,7 @@ class _PolicyFile(_Section):
                 self.soft_confirm.when_no_wake_word, self.soft_confirm.when_media_playing
             ),
             challenge_ttl_s=float(self.challenge_ttl_s),
+            limits=self.limits.to_limits("limits"),
         )
 
 
@@ -287,6 +315,7 @@ _SECTIONS: Mapping[tuple[str, ...], type[_Section]] = MappingProxyType(
         ("routines", "script"): _RefSection,
         ("audited_scenes",): _RefSection,
         ("soft_confirm",): _SoftConfirmSection,
+        ("limits",): _LimitsSection,
     }
 )
 """Which section sits where, by the key names on the way to it (list positions left out)."""
