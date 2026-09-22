@@ -19,6 +19,7 @@ from haso_house.domain import (
     EntityLimits,
     EntityRef,
     KeyAloneScope,
+    ManyWithoutWitness,
     NeverRule,
     NumericClamp,
     RecogniseSentence,
@@ -65,7 +66,8 @@ async def test_reach_over_elm_cottage_is_the_reviewed_golden_list_summed_up_on_s
         "kitchen-node: with no witness it reaches 7 entities through 11 services, "
         "at most 6 in one request (12 with a witness)",
         "lounge-node: with no witness it reaches 7 entities through 12 services, "
-        "at most 6 in one request (12 with a witness)",
+        "at most 6 in one request; more is asked about, up to 12 after a yes "
+        "(no witness is set up)",
         "laptop: with no witness it reaches 0 entities through 0 services",
         "retired-node: with no witness it reaches 0 entities through 0 services",
     ]
@@ -85,7 +87,38 @@ async def test_reach_says_the_caps_each_client_meets_so_the_owner_sees_what_he_c
     assert ended.out.encode("utf-8") == GOLDEN_REACH.read_bytes()  # WHAT a key reaches is as it was
     kitchen, lounge, *_ = ended.err.splitlines()
     assert kitchen.endswith("11 services, at most 4 in one request (20 with a witness)")
-    assert lounge.endswith("12 services, at most 16 in one request (20 with a witness)")
+    assert lounge.endswith(
+        "12 services, at most 16 in one request; more is asked about, up to 20 after a yes "
+        "(no witness is set up)"
+    )
+
+
+@pytest.mark.parametrize(
+    ("limits", "told"),
+    [
+        (
+            EntityLimits(many_without_witness=ManyWithoutWitness.REFUSE),
+            "at most 6 in one request; more is refused (no witness is set up)",
+        ),
+        (EntityLimits(16, 16), "at most 16 in one request; more is refused (no witness is set up)"),
+        (
+            EntityLimits(6, 64),
+            "at most 6 in one request; more is asked about, up to 32 after a yes "
+            "(no witness is set up)",
+        ),
+    ],
+)
+async def test_reach_says_whether_many_at_once_is_asked_about_or_refused(
+    haso: CommandLine, limits: EntityLimits, told: str
+) -> None:
+    haso.policy = replace(haso.policy, limits=limits)
+
+    ended = await haso("reach")
+
+    kitchen, lounge, *_ = ended.err.splitlines()
+    assert ended.out.encode("utf-8") == GOLDEN_REACH.read_bytes()
+    assert lounge.endswith(f"12 services, {told}")  # the lounge speaker has no confirm button
+    assert kitchen.endswith(f"({limits.witness_max_entities} with a witness)")  # it has one
 
 
 @pytest.mark.parametrize("command", ["lint", "reach"])

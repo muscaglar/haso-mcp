@@ -79,9 +79,21 @@ starting ends that start, and the unit starts it again 5 seconds later.)
 
 "Turn off the lounge lights", said to the lounge speaker, is ONE request for every light of the lounge. With
 the defaults a key alone may touch 6 entities in one request and a witnessed one 12
-(`limits.key_alone_max_entities`, `limits.witness_max_entities` in `policy.yaml`); a room with more lights
-than the first number asks for the confirm button, and a speaker with no button answers "That needs the
-confirm button, which I can't see now." (`witness_unavailable`) every time. To choose the number:
+(`limits.key_alone_max_entities`, `limits.witness_max_entities` in `policy.yaml`). A room with more lights
+than the first number asks for more than the key:
+
+- A speaker that HAS a confirm button asks for the press ("Press the confirm button to turn off 11 things in
+  the Lounge.").
+- A speaker with NO button set up ASKS, because only the number stands in the way and you are at home:
+  "That's 11 things at once. Shall I go ahead?", and a yes runs it (`limits.many_without_witness: ask`, the
+  default). With `many_without_witness: refuse` it answers instead "That's 11 things at once. From here I
+  can do up to 6 at a time."
+- What needs a button for ANOTHER reason is never opened by a yes, in either setting: a light labelled
+  `haso_witness`, a cover, the vacuum, a heating mode, another room. Such a speaker says "That one always
+  needs a confirm button, and none is set up for this speaker.": pin a button under `witness` in
+  `clients.yaml`, or take the label off.
+
+If the question itself is one too many for a room you switch every evening, raise the number:
 
 1. Run `haso /opt/haso-mcp/bin/haso-mcp reach` and, for the speaker of your largest room, count the `light.turn_off` lines of that
    room. That is the number to fit. A Home Assistant GROUP light has no line and costs nothing: a group is
@@ -90,14 +102,21 @@ confirm button, which I can't see now." (`witness_unavailable`) every time. To c
 2. Write it, with a witness cap at least as large, raise `serial`, and restart:
    `limits: {key_alone_max_entities: 16, witness_max_entities: 16}`. The bounds are 1 to 32 and up to 64;
    raising the first above 12 without writing the second is refused, so that the witness cap is a choice too.
-3. Run `reach` again: its summary now says, per client, `at most 16 in one request (16 with a witness)`.
+3. Run `reach` again: its summary now says, per client, `at most 16 in one request (16 with a witness)`,
+   and for a speaker with no button `at most 6 in one request; more is asked about, up to 12 after a yes
+   (no witness is set up)` or `...; more is refused (no witness is set up)`.
    For a client you trust less, lower it there: `key_alone: {max_entities: 4}` in `clients.yaml`. A client can
    only lower the policy's number; a higher one is refused when the file loads.
 
 What a larger number means if that speaker's key is stolen: nothing new is within reach. The key reaches the
 same lights, the same reversible services and the same clamped numbers as the `reach` list says, in fewer
 requests: a thief turns a room dark with one sentence instead of three. What it changes is how fast, not
-what, so choose it for the room, and keep the LIST short instead. A request that may run for longer also
+what, so choose it for the room, and keep the LIST short instead. The same holds for `ask`: the yes is
+the speaker's own answer, so a stolen key can give it. It stops a sentence that was misheard and a
+television that said "everything off"; it does not stop a thief, who with `ask` switches up to
+`witness_max_entities` of the same lights at once (never more than 32). `witness_max_entities` is the
+limit that holds against a stolen key of such a speaker, and `many_without_witness: refuse` makes
+`key_alone_max_entities` hold as well. A request that may run for longer also
 holds its answer for longer when devices are dead: 10 seconds for every four entities
 (`docs/CONTRACTS.md` section 5, "Request timeout").
 

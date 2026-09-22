@@ -70,6 +70,8 @@ house, and by one manual run against a real Home Assistant. Not verified:
   real Home Assistant: that a room's group lights list their members under `entity_id` exactly as the
   in-memory house does, which is what makes a group count as its members, each once, has only met the
   doubles. `haso-mcp reach` on the real house shows it: a group with a line of its own is NOT being read so.
+  The question a speaker with no confirm button asks about many things at once ("That's 11 things at
+  once. Shall I go ahead?") has been answered by the test harness only, never by a real voice node.
 - **The `otlp` extra.** It is not installed where the tests run, so the one test of the exporter skips
   itself and exporting traces to a collector is untested; logs and `/metrics` need no extra.
 - **CI, Linux, other versions.** `.github/workflows/ci.yml` has not run yet. The five checks pass locally,
@@ -101,11 +103,11 @@ Decided by the server on the entities a request RESOLVES to, never on what the c
 
 | Tier | What falls in it | What it takes |
 |---|---|---|
-| **KEY_ALONE** | The client's own area plus a small named shared set; at most 6 entities a request (policy.yaml `limits.key_alone_max_entities`, 1 to 32); reversible services only: lights, scenes the owner has read, media transport, and volume or a heating set-point inside a configured clamp. Also the routines the owner marked `key_alone: true`, and those are house-wide: EVERY voice key with `house:act` reaches them, whatever its room. | The key. When the turn had no wake word or media is playing, also a spoken or pressed "yes", which defeats a television, not a stolen node. |
-| **WITNESS** | Everything wider: another area inside the client's witness scope, more entities than that (up to `limits.witness_max_entities`, 12 by default), covers, the vacuum, climate mode, every other routine, anything labelled `haso_witness`, a number no clamp bounds. | A single-use challenge bound to that exact request, and evidence the SERVER observes through Home Assistant: a press of the physical button pinned to that client. Nothing a client sends counts. |
+| **KEY_ALONE** | The client's own area plus a small named shared set; at most 6 entities a request (policy.yaml `limits.key_alone_max_entities`, 1 to 32); reversible services only: lights, scenes the owner has read, media transport, and volume or a heating set-point inside a configured clamp. Also the routines the owner marked `key_alone: true`, and those are house-wide: EVERY voice key with `house:act` reaches them, whatever its room. | The key. When the turn had no wake word or media is playing, also a spoken or pressed "yes", which defeats a television, not a stolen node. The same "yes" is asked for MORE entities than that, up to the witness cap, from a speaker with no confirm button set up ("That's 11 things at once. Shall I go ahead?"; `limits.many_without_witness: ask`, the default). |
+| **WITNESS** | Everything wider: another area inside the client's witness scope, more entities than that (up to `limits.witness_max_entities`, 12 by default) for a speaker that HAS a confirm button, covers, the vacuum, climate mode, every other routine, anything labelled `haso_witness`, a number no clamp bounds. | A single-use challenge bound to that exact request, and evidence the SERVER observes through Home Assistant: a press of the physical button pinned to that client. Nothing a client sends counts. |
 | **NEVER** | Locks, alarm panels, garage doors, doors and gates (and covers with no device class), cameras, people and trackers, sirens, valves, automations, updates, anything labelled `critical_power`, and every administrative service. | Nothing: refused for every client, operators included. Enforced in the policy engine and again in the lowest layer. |
 
-More entities than the witness cap is refused, never trimmed; a group light counts as its members, each once. What each key can do with NO witness is generated as a
+More entities than the witness cap is refused, never trimmed; a group light counts as its members, each once. A tool that can do nothing is not listed: `run_routine` appears only when policy.yaml declares a routine. What each key can do with NO witness is generated as a
 list (`haso-mcp reach`); reading that list is the acceptance test of your configuration.
 
 "The client's own area" is what `clients.yaml` usually says, not a limit of the file: either scope may list

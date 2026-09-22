@@ -13,10 +13,12 @@ import pytest
 from haso_house.domain import (
     ActionKind,
     Client,
+    ConfirmationKind,
     Decision,
     DecisionOutcome,
     EntityLimits,
     HouseService,
+    ManyWithoutWitness,
     PolicyDocument,
     ReasonCode,
     Tier,
@@ -35,6 +37,7 @@ from tests.policy_engine.bench import (
 )
 
 K = ActionKind
+SOFT, REFUSE = ConfirmationKind.SOFT, ManyWithoutWitness.REFUSE
 SPOTS = more_kitchen_lights(62)
 SPOT_IDS = tuple(spot.entity_id for spot in SPOTS)
 NINE = (*KITCHEN_LIGHTS, *SPOT_IDS[:6])
@@ -81,13 +84,17 @@ def test_a_group_named_beside_its_own_members_adds_nothing_to_the_count() -> Non
     assert (call.service, call.entity_ids) == (HouseService.LIGHT_TURN_OFF, tuple(sorted(six)))
 
 
-def test_the_room_of_thirteen_entities_is_eleven_lights_and_needs_a_witness_by_default() -> None:
-    bench = furnished()
+def test_the_room_of_thirteen_entities_is_eleven_lights_and_over_the_default_cap() -> None:
+    refusing = replace(elm_policy(), limits=EntityLimits(many_without_witness=REFUSE))
 
-    with_button = lights_off(bench, kitchen_node(), *ROOM)
-    without = lights_off(bench, NO_BUTTON, *ROOM)
+    with_button = lights_off(furnished(), kitchen_node(), *ROOM)
+    asked_about = lights_off(
+        furnished(), NO_BUTTON, *ROOM
+    )  # tests/policy_engine/test_many_at_once.py
+    without = lights_off(furnished(refusing), NO_BUTTON, *ROOM)
 
     assert (asked(with_button).tier, asked(with_button).entity_ids) == (Tier.WITNESS, ELEVEN)
+    assert (asked(asked_about).kind, asked(asked_about).entity_ids) == (SOFT, ELEVEN)
     assert (refused(without).reason, refused(without).tier, refused(without).counted) == (
         ReasonCode.WITNESS_UNAVAILABLE,
         Tier.WITNESS,

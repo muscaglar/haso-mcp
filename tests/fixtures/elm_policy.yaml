@@ -19,4 +19,4 @@ audited_scenes:
   - {domain: scene, platform: homeassistant, unique_id: elm-lounge-movie}
 soft_confirm: {when_no_wake_word: true, when_media_playing: true}
 challenge_ttl_s: 45
-limits: {key_alone_max_entities: 6, witness_max_entities: 12}
+limits: {key_alone_max_entities: 6, witness_max_entities: 12, many_without_witness: ask}

@@ -24,7 +24,6 @@ from types import MappingProxyType
 
 from haso_house.domain import (
     CLAMPED_KEY_ALONE_SERVICES,
-    DEFAULT_SAY,
     EVIDENCE_CLOCK_TOLERANCE_S,
     KEY_ALONE_SERVICES,
     MAX_CHALLENGE_TTL_S,
@@ -70,11 +69,14 @@ from haso_house.domain import (
 )
 from haso_house.policy.rules import (
     apply_clamp,
+    asked_not_refused,
     clamp_for,
     group_leaves,
     policy_hash,
+    raised_by_count_alone,
     tier_for_count,
 )
+from haso_house.policy.wording import prompt_for, unavailable_say
 from haso_house.ports import (
     Clock,
     LogEvent,
@@ -140,6 +142,7 @@ class _Stopped:
     verdicts: tuple[EntityVerdict, ...] = ()
     tier: Tier | None = None
     blocked: tuple[EntityId, ...] = ()
+    say: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -151,6 +154,7 @@ class _Allowed:
     calls: tuple[ServiceCall, ...]
     adjustment: ValueAdjustment | None
     owed: ConfirmationKind | None
+    many: bool = False  # asked about because of how MANY things: the question says the number
 
     @property
     def reason(self) -> ReasonCode | None:
@@ -299,13 +303,18 @@ class PolicyEngine:
             return _Stopped(refusal, verdicts, Tier.NEVER, tuple(sorted(never & named)))
         if refusal is not None:
             return _Stopped(refusal, verdicts)
-        tier = strictest(by_count, *(v.tier for v in verdicts if v.tier is not None))
+        client, count = case.proposal.client, len(entities)
+        tiers = [v.tier for v in verdicts if v.tier is not None]
+        alone = raised_by_count_alone(by_count, tiers)  # only the NUMBER asks for a witness
+        many = alone and asked_not_refused(client, caps, count)  # then a yes stands in for it
+        tier = strictest(Tier.KEY_ALONE if many else by_count, *tiers)
         objection = _objection(case, tier)
         if objection is not None:
-            return _Stopped(objection, verdicts, tier)
+            say = unavailable_say(objection, client, caps, count, alone)
+            return _Stopped(objection, verdicts, tier, say=say)
         adjustment = next((t.adjustment for t in judged if t.adjustment is not None), None)
-        owed = _owed(case, tier, self._document.soft_confirm)
-        return _Allowed(verdicts, tier, _calls(judged), adjustment, owed)
+        owed = _owed(case, tier, self._document.soft_confirm, many)
+        return _Allowed(verdicts, tier, _calls(judged), adjustment, owed, many)
 
     def _judge(self, case: _Case, work: EntityAction, entity: Entity) -> _Target:
         """Steps 2 to 5, and the clamp, for one target of `act` or of the fast path."""
@@ -353,13 +362,14 @@ class PolicyEngine:
         proposal = case.proposal
         decision_id, client = proposal.decision_id, proposal.client
         if isinstance(found, _Stopped):
-            return Refused(decision_id, found.reason, found.tier, found.blocked, len(case.entities))
+            counted = len(case.entities)
+            return Refused(decision_id, found.reason, found.tier, found.blocked, counted, found.say)
         tier, calls, owed = found.tier, found.calls, found.owed
         digest = policy_hash(self.serial, client, case.entities, tier, calls, self._document.limits)
         if owed is not None:
             ids = tuple(entity.entity_id for entity in case.entities)
             services = tuple(dict.fromkeys(call.service for call in calls))
-            prompt = _prompt(case, owed)
+            prompt = prompt_for(proposal.work, case.entities, case.snapshot, owed, found.many)
             return NeedsConfirmation(decision_id, owed, tier, ids, digest, prompt, services)
         action = self._minter.mint(
             decision_id=decision_id,
@@ -441,7 +451,7 @@ def _objection(case: _Case, tier: Tier) -> ReasonCode | None:
     return None
 
 
-def _owed(case: _Case, tier: Tier, soft: SoftConfirmPolicy) -> ConfirmationKind | None:
+def _owed(case: _Case, tier: Tier, soft: SoftConfirmPolicy, many: bool) -> ConfirmationKind | None:
     """Step 8: which confirmation is still owed. A soft one is only ever asked for KEY_ALONE."""
     if case.proof is not None:
         return None
@@ -450,28 +460,7 @@ def _owed(case: _Case, tier: Tier, soft: SoftConfirmPolicy) -> ConfirmationKind 
     claims = case.proposal.claims
     unattended = soft.when_no_wake_word and not claims.wake_word
     over_media = soft.when_media_playing and claims.media_playing
-    return ConfirmationKind.SOFT if unattended or over_media else None
-
-
-def _prompt(case: _Case, owed: ConfirmationKind) -> str:
-    """Say WHAT a button press will approve, so that a person can refuse the wrong request.
-
-    No entity id, name or script is spoken.
-    """
-    work = case.proposal.work
-    if owed is not ConfirmationKind.WITNESS:
-        return DEFAULT_SAY[_ASKED[owed]]
-    if isinstance(work, RoutineRun):
-        return f"Press the confirm button to run {work.routine.replace('_', ' ')}."
-    rooms = {entity.area_id for entity in case.entities}
-    names = [area.name for area in case.snapshot.areas.values() if area.area_id in rooms]
-    if len(names) > 1:
-        where = f" in {len(names)} rooms"
-    else:
-        where = f" in the {names[0]}" if names and len(rooms) == 1 else ""
-    count, action = len(case.entities), work.kind.value.replace("_", " ")
-    things = "thing" if count == 1 else "things"
-    return f"Press the confirm button to {action} {count} {things}{where}."
+    return ConfirmationKind.SOFT if unattended or over_media or many else None
 
 
 def _is_enough(proof: ConfirmationProof, client: Client, tier: Tier, now: datetime) -> bool:

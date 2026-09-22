@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
+from enum import StrEnum
 
 from haso_house.domain.actions import (
     DEFAULT_KEY_ALONE_MAX_ENTITIES,
@@ -232,12 +233,23 @@ class SoftConfirmPolicy:
     when_media_playing: bool = True
 
 
+class ManyWithoutWitness(StrEnum):
+    """What a client with NO witness is told when ONLY the count of a call asks for one."""
+
+    ASK = "ask"
+    """A soft confirmation that says how many: the person is at home, and can say yes."""
+
+    REFUSE = "refuse"
+    """`witness_unavailable`, with a sentence that says how many, and how many would do."""
+
+
 @dataclass(frozen=True, slots=True)
 class EntityLimits:
     """How many entities ONE call may touch: the blast radius the owner chose in policy.yaml.
 
     What is counted is what Home Assistant would act on: a group is its members, each once.
-    More than `witness_max_entities` is refused, never trimmed.
+    More than `witness_max_entities` is refused, never trimmed. `many_without_witness` only
+    ever concerns a call that the COUNT ALONE raised, from a client with no witness set up.
 
     Raises:
         InvalidValueError: `key_alone_max_entities` outside 1..32, or `witness_max_entities`
@@ -246,6 +258,7 @@ class EntityLimits:
 
     key_alone_max_entities: int = DEFAULT_KEY_ALONE_MAX_ENTITIES
     witness_max_entities: int = DEFAULT_WITNESS_MAX_ENTITIES
+    many_without_witness: ManyWithoutWitness = ManyWithoutWitness.ASK
 
     def __post_init__(self) -> None:
         alone, most = self.key_alone_max_entities, self.witness_max_entities
@@ -255,6 +268,11 @@ class EntityLimits:
             raise InvalidValueError(
                 f"witness_max_entities: key_alone_max_entities to {HARD_WITNESS_MAX_ENTITIES}"
             )
+
+    @property
+    def most_on_a_yes(self) -> int:
+        """The most one call may touch once its client said yes: what a key-alone approval holds."""
+        return min(self.witness_max_entities, HARD_KEY_ALONE_MAX_ENTITIES)
 
     def lowered_to(self, own: int | None) -> EntityLimits:
         """These limits as ONE client meets them: its own cap can lower the key's, never raise."""

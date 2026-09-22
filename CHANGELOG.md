@@ -7,6 +7,34 @@ a metric name) is marked **contract**.
 
 The first version, so everything is new and nothing is marked.
 
+- **contract** A speaker with no confirm button ASKS about many things at once, where it used to refuse.
+  New policy.yaml key `limits.many_without_witness: ask | refuse`, default `ask`, part of the policy hash
+  (its format is 4; any other word is a load error that names the key). It concerns ONE case: only the
+  COUNT of a call asks for a witness (more than the key-alone cap in force, at most the witness cap, never
+  more than 32, every target by itself key-alone) AND the calling client has no `witness` set up. `ask`: a
+  SOFT confirmation through the existing machinery (same kind, deadline, single use, binding to client,
+  tool, arguments digest and policy hash), whose prompt is "That's 11 things at once. Shall I go ahead?";
+  after the yes the call runs at KEY_ALONE and is audited as a soft-confirmed action is. No wake word AND
+  the count is still one question, in the count's words. `refuse`: `witness_unavailable`. UNCHANGED: a
+  client that has a witness needs the press; a `haso_witness` label, a witness-tier service or routine,
+  the witness scope and a missing clamp never take a spoken yes; above the witness cap is
+  `too_many_targets`; a tainted session is refused before any challenge; NEVER, clamps, scope, the service
+  table, the rate limits and the mint cap. `undo` of such an action is an ordinary action on the same
+  entities, so it is asked about too. A yes is the CLIENT's own answer: it stops a misheard sentence, not a
+  stolen key, for which `witness_max_entities` is the limit that holds (`docs/RUNBOOK.md` "Choosing how
+  many entities one request may touch"). `haso-mcp reach` says per client with no witness `more is asked
+  about, up to N after a yes (no witness is set up)` or `more is refused (no witness is set up)`.
+- **contract** `witness_unavailable` says WHY, in fixed templates with whole numbers only (the reason code,
+  the tier and the audit record are as they were; `docs/CONTRACTS.md` section 1 lists the sentences). No
+  witness set up and only the count in the way: "That's 11 things at once. From here I can do up to 6 at a
+  time." No witness set up and anything else asks for one: "That one always needs a confirm button, and
+  none is set up for this speaker." A witness that IS set up and cannot be seen keeps "That needs the
+  confirm button, which I can't see now.", which stays the `DEFAULT_SAY` of the reason.
+- **contract** A tool that can do nothing is not listed: with no routine in policy.yaml, `run_routine` is
+  left out of `tools/list` on the voice mount, for every key, and a call to it is answered "Unknown tool"
+  (JSON-RPC `-32602`) like any undeclared name. A model that was shown the tool called it with a routine it
+  had made up. With at least one routine the listing is as before (19 tools on 3 mounts).
+  All three: UNVERIFIED against a real Home Assistant and a real voice node (the in-memory ones only).
 - **contract** The two entity caps are the owner's. policy.yaml takes
   `limits: {key_alone_max_entities: 6, witness_max_entities: 12}` (the values that were fixed in the code are
   the defaults): how many entities ONE call may touch on the key alone, and at all. Bounds in the code:

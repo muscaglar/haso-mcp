@@ -20,11 +20,13 @@ from haso_house.domain import (
     DecisionOutcome,
     Entity,
     EntityAction,
+    EntityLimits,
     EntryPoint,
     EntryPointSpec,
     HasoError,
     HouseService,
     HouseSnapshot,
+    ManyWithoutWitness,
     NumericClamp,
     PolicyDocument,
     PolicyExplanation,
@@ -136,6 +138,24 @@ def render_reach(entries: Sequence[ReachEntry]) -> str:
     """
     ordered = sorted(set(entries), key=_review_order)
     return "".join(f"{_line(entry)}\n" for entry in ordered)
+
+
+def request_caps(client: Client, limits: EntityLimits) -> str:
+    """How much of its reach ONE request of `client` may touch: the caps as that client meets them.
+
+    A client with no witness set up is told apart: whether more than the key-alone cap is ASKED
+    about (and how much a yes then opens) or refused is the owner's `many_without_witness`.
+    """
+    met = limits.lowered_to(client.key_alone.max_entities)
+    alone = f"at most {met.key_alone_max_entities} in one request"
+    if client.witness_pin is not None:
+        return f"{alone} ({met.witness_max_entities} with a witness)"
+    asks = met.many_without_witness is ManyWithoutWitness.ASK
+    if asks and met.most_on_a_yes > met.key_alone_max_entities:
+        more = f"more is asked about, up to {met.most_on_a_yes} after a yes"
+    else:
+        more = "more is refused"
+    return f"{alone}; {more} (no witness is set up)"
 
 
 def _admitted(client: Client, tool: EntryPointSpec) -> bool:

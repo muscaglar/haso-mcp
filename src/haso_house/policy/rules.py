@@ -24,6 +24,7 @@ from haso_house.domain import (
     HouseSnapshot,
     JsonValue,
     KeyAloneScope,
+    ManyWithoutWitness,
     NumericClamp,
     PolicyHash,
     ServiceCall,
@@ -44,6 +45,27 @@ def tier_for_count(count: int, limits: EntityLimits) -> Tier | None:
     if count < 1 or count > limits.witness_max_entities:
         return None
     return Tier.KEY_ALONE if count <= limits.key_alone_max_entities else Tier.WITNESS
+
+
+def raised_by_count_alone(by_count: Tier, tiers: Iterable[Tier]) -> bool:
+    """Whether ONLY the number of targets asks for a witness: each target by itself is key-alone.
+
+    A label, a witness-tier service, a missing clamp or the witness scope make it False.
+    """
+    return by_count is Tier.WITNESS and all(tier is Tier.KEY_ALONE for tier in tiers)
+
+
+def asked_not_refused(client: Client, caps: EntityLimits, count: int) -> bool:
+    """Whether a call that the count alone raised is ASKED about (a soft yes) instead of refused.
+
+    Only for a client with NO witness set up (one that has a button still needs the press), when
+    the owner's `many_without_witness` says so, and never more than a key-alone approval holds.
+    """
+    return (
+        client.witness_pin is None
+        and caps.many_without_witness is ManyWithoutWitness.ASK
+        and count <= caps.most_on_a_yes
+    )
 
 
 GROUP_PLATFORM = "group"
@@ -267,7 +289,7 @@ def _spelled_decimal(words: Sequence[str]) -> float | None:
     return float(f"{int(whole[0])}.{''.join(str(digit) for digit in digits)}")
 
 
-_FORMAT = 3
+_FORMAT = 4
 """Raised whenever the material below changes shape, so that old and new hashes never collide."""
 
 
@@ -288,7 +310,11 @@ def policy_hash(
     material: dict[str, JsonValue] = {
         "format": _FORMAT,
         "serial": document_serial,
-        "limits": [limits.key_alone_max_entities, limits.witness_max_entities],
+        "limits": [
+            limits.key_alone_max_entities,
+            limits.witness_max_entities,
+            limits.many_without_witness.value,
+        ],
         "client": _client_material(client),
         "entities": sorted(_canonical(_entity_material(entity)) for entity in entities),
         "tier": tier.value,

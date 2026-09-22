@@ -26,6 +26,7 @@ from haso_house.domain import (
     Evidence,
     HouseService,
     KeyAloneScope,
+    ManyWithoutWitness,
     NeedsConfirmation,
     NeverRules,
     PolicyDocument,
@@ -36,6 +37,7 @@ from haso_house.domain import (
     RoutineId,
     RoutineRun,
     SessionId,
+    SoftConfirmation,
     Tier,
     TurnClaims,
     outcome_of,
@@ -229,7 +231,9 @@ PARTY = Routine(RoutineId("party"), HALLWAY_CEILING, "Done.", key_alone=True)
 
 MISFILED = replace(elm_policy(), routines=(*elm_policy().routines, PARTY))
 TIGHT = replace(elm_policy(), limits=EntityLimits(2, 3))
-DOCUMENTS = st.sampled_from([elm_policy(), PolicyDocument(serial=1), MISFILED, TIGHT])
+"""Caps low enough for the generated requests to cross: asked about with `ask`, refused below."""
+STRICT = replace(elm_policy(), limits=EntityLimits(2, 3, ManyWithoutWitness.REFUSE))
+DOCUMENTS = st.sampled_from([elm_policy(), PolicyDocument(serial=1), MISFILED, TIGHT, STRICT])
 KEY_ALONE_REACH = KEY_ALONE_SERVICES | {HouseService.SCRIPT_TURN_ON}
 
 
@@ -288,7 +292,16 @@ def check_approval(
         assert isinstance(proposal.work, RoutineRun)
         assert proposal.tool is EntryPoint.RUN_ROUTINE
     if action.tier is Tier.KEY_ALONE:
-        assert len(action.entity_ids) <= limits.key_alone_max_entities
+        # More than the key-alone cap only ever runs on the key after a YES, for a client with no
+        # witness set up, and never more than a key-alone approval holds.
+        asked = (
+            isinstance(proof, SoftConfirmation)
+            and proposal.client.witness_pin is None
+            and limits.many_without_witness is ManyWithoutWitness.ASK
+        )
+        own = limits.lowered_to(proposal.client.key_alone.max_entities)
+        most = own.most_on_a_yes if asked else own.key_alone_max_entities
+        assert len(action.entity_ids) <= most
         assert services <= KEY_ALONE_REACH
     else:
         assert isinstance(proof, Evidence)

@@ -50,4 +50,12 @@ challenge_ttl_s: 45
 # that. A larger number unlocks nothing new for a stolen key: the same entities, in fewer
 # requests. Bounds: key_alone 1..32, witness from key_alone up to 64; a client's own
 # `key_alone: {max_entities: N}` in clients.yaml can only LOWER the first for that client.
-limits: {key_alone_max_entities: 6, witness_max_entities: 12}
+#
+# `many_without_witness` is for a speaker with NO confirm button set up, when ONLY the number of
+# things stands in the way ("turn off the lounge lights", eleven of them). `ask` (the default):
+# it asks "That's 11 things at once. Shall I go ahead?" and a yes runs it. `refuse`: it says how
+# many it can do from there. Nothing else is ever opened by a yes: a `haso_witness` label, a
+# cover, the vacuum or another room still need the button, and a speaker that HAS a button still
+# wants it pressed. The yes is the speaker's own answer: it stops a misheard sentence, not a
+# stolen key, for which `witness_max_entities` is the limit that holds.
+limits: {key_alone_max_entities: 6, witness_max_entities: 12, many_without_witness: ask}

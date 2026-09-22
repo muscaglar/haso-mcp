@@ -194,9 +194,10 @@ class Rig:
         tier: Tier | None = None,
         blocked: tuple[EntityId, ...] = (),
         counted: int | None = None,
+        say: str | None = None,
     ) -> Refused:
         """Script policy's next answer: no."""
-        decision = Refused(DecisionId("scripted"), reason, tier, blocked, counted)
+        decision = Refused(DecisionId("scripted"), reason, tier, blocked, counted, say)
         self.policy.decisions.append(decision)
         return decision
 

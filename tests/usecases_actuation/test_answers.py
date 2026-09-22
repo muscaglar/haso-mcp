@@ -237,6 +237,22 @@ async def test_as_many_written_ids_as_the_cap_are_resolved_and_put_to_policy() -
     assert rig.records(AuditKind.DECISION)[0].entity_count == 12
 
 
+async def test_a_refusal_that_policy_worded_by_its_cause_is_spoken_in_those_words() -> None:
+    rig = Rig()
+    told = "That's 11 things at once. From here I can do up to 6 at a time."
+    rig.refuses(ReasonCode.WITNESS_UNAVAILABLE, tier=Tier.WITNESS, counted=11, say=told)
+
+    envelope = final(await rig.control.act(ctx(), turn_on(area="kitchen", domain="light"), FIRST))
+
+    assert (envelope.status, envelope.reason, envelope.say, envelope.detail) == (
+        EnvelopeStatus.REFUSED,
+        ReasonCode.WITNESS_UNAVAILABLE,
+        told,
+        None,
+    )
+    assert rig.records(AuditKind.DECISION)[0].reason is ReasonCode.WITNESS_UNAVAILABLE
+
+
 @pytest.mark.parametrize(
     "reason",
     [ReasonCode.TAINTED_SESSION, ReasonCode.UNSUPPORTED_ACTION, ReasonCode.WITNESS_UNAVAILABLE],

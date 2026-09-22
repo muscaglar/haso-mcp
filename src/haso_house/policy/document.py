@@ -28,6 +28,7 @@ from haso_house.domain import (
     HouseService,
     InvalidValueError,
     LabelId,
+    ManyWithoutWitness,
     NeverRule,
     NumericClamp,
     PolicyDocument,
@@ -248,6 +249,7 @@ class _LimitsSection(_Section):
 
     key_alone_max_entities: int = DEFAULT_KEY_ALONE_MAX_ENTITIES
     witness_max_entities: int = DEFAULT_WITNESS_MAX_ENTITIES
+    many_without_witness: _Text = ManyWithoutWitness.ASK.value
 
     def to_limits(self, path: str) -> EntityLimits:
         alone, most = self.key_alone_max_entities, self.witness_max_entities
@@ -261,7 +263,10 @@ class _LimitsSection(_Section):
                 f" ({DEFAULT_WITNESS_MAX_ENTITIES} when not written)"
             )
             raise PolicyDocumentError(f"{path}.witness_max_entities", bound)
-        return EntityLimits(alone, most)
+        if self.many_without_witness not in ManyWithoutWitness:
+            words = " or ".join(f"`{word.value}`" for word in ManyWithoutWitness)
+            raise PolicyDocumentError(f"{path}.many_without_witness", f"must be {words}")
+        return EntityLimits(alone, most, ManyWithoutWitness(self.many_without_witness))
 
 
 class _PolicyFile(_Section):

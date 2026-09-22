@@ -121,6 +121,23 @@ def say_for(reason: ReasonCode) -> str | None:
     return DEFAULT_SAY[reason] or None
 
 
+# Two reasons are worded by their CAUSE. Fixed templates and whole numbers, nothing else.
+
+NO_WITNESS_SET_UP = "That one always needs a confirm button, and none is set up for this speaker."
+"""`witness_unavailable` for a client with NO witness, when more than the count asks for one.
+(The default sentence stays for a button that IS set up and cannot be seen.)"""
+
+
+def say_many_at_once(count: int) -> str:
+    """The soft question of a call that ONLY its count raised, from a client with no witness."""
+    return f"That's {count} things at once. {DEFAULT_SAY[ReasonCode.SOFT_CONFIRMATION_REQUIRED]}"
+
+
+def say_too_many_from_here(count: int, most: int) -> str:
+    """`witness_unavailable` when only the COUNT asked for a witness that nobody set up."""
+    return f"That's {count} things at once. From here I can do up to {most} at a time."
+
+
 # ------------------------------------------------------------------------------------------------
 # The ToolEnvelope: the one shape every tool returns, and its contract version.
 # ------------------------------------------------------------------------------------------------

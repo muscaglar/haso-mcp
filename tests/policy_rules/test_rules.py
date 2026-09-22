@@ -28,6 +28,7 @@ from haso_house.domain import (
     JsonValue,
     KeyAloneScope,
     LabelId,
+    ManyWithoutWitness,
     NumericClamp,
     Scope,
     ServiceCall,
@@ -301,7 +302,7 @@ def test_the_hash_of_a_known_decision_is_pinned() -> None:
 
     digest = policy_hash(7, client, (speaker, THERMOSTAT), Tier.WITNESS, calls, DEFAULTS)
 
-    assert digest == "f1871aaa5c65861c117eafadde4fd840bf370ce0697979a4534fc7f4852656ea"
+    assert digest == "f313c1fe74734a5812bba0d8e935db68cc3eedad81f5509486ca5da7eb9f7f2e"
 
 
 def changed_entity(**changes: Any) -> dict[str, Any]:
@@ -327,6 +328,9 @@ WHAT_A_DECISION_DEPENDS_ON: dict[str, dict[str, Any]] = {
     "the policy serial": {"serial": SERIAL + 1},
     "the policy's key-alone cap": {"limits": EntityLimits(key_alone_max_entities=7)},
     "the policy's witness cap": {"limits": EntityLimits(witness_max_entities=13)},
+    "whether many at once is asked or refused": {
+        "limits": EntityLimits(many_without_witness=ManyWithoutWitness.REFUSE)
+    },
     "the tier": {"tier": Tier.WITNESS},
     # the targets, as the NEVER list, the scopes and the tiers read them
     "entity: label": changed_entity(labels=frozenset({LabelId("haso_witness")})),

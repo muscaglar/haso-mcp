@@ -296,6 +296,7 @@ class Refused:
 
     `blocked` lists only NEVER targets the caller had named itself (`EntityAction.named_ids`).
     `counted` is how many entities were held against the caps, for the audit trail alone.
+    `say` replaces the reason's default sentence where the CAUSE words it (`witness_unavailable`).
     """
 
     decision_id: DecisionId
@@ -303,6 +304,7 @@ class Refused:
     tier: Tier | None = None
     blocked: tuple[EntityId, ...] = ()
     counted: int | None = None
+    say: str | None = None
 
 
 type Decision = Approved | NeedsConfirmation | Refused

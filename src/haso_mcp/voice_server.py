@@ -138,14 +138,19 @@ def build_voice_server(
     *,
     cue: BusOutboxCue,
     state_keys: Sequence[str] | None = None,
+    routines: bool = True,
 ) -> Server[Any]:
     """Build the server object of the voice mount. Build a fresh one per ASGI app.
 
     `cue` must be the cue the announcement pull was given; `state_keys` is the key ring of
-    `state_security`, and a ring the SDK refuses raises `ValueError`.
+    `state_security`, and a ring the SDK refuses raises `ValueError`. `routines` says whether
+    policy.yaml declares any routine: a tool that can do nothing is not listed, and a model that
+    is not shown `run_routine` does not call it with a routine it made up.
     """
-    door = MountDoor(MOUNT, services.clients, services.guard, clock, ids, telemetry)
-    mount = _VoiceMount(services, _routes(services), door, cue)
+    routes = _routes(services)
+    served = frozenset(routes) - (frozenset() if routines else {EntryPoint.RUN_ROUTINE})
+    door = MountDoor(MOUNT, services.clients, services.guard, clock, ids, telemetry, served=served)
+    mount = _VoiceMount(services, routes, door, cue)
     server: Server[Any] = Server(
         SERVER_NAME,
         version=__version__,

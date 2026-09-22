@@ -405,7 +405,7 @@ def _refusal(
         return ToolEnvelope.because(decision.reason, detail={"blocked": list(decision.blocked)})
     if decision.reason is ReasonCode.TOO_MANY_TARGETS:
         return too_many(limits)
-    return ToolEnvelope.because(decision.reason)
+    return ToolEnvelope.because(decision.reason, say=decision.say)  # policy's words, by the cause
 
 
 def _differs(decision: Approved, closed: ConfirmedChallenge | None) -> bool:

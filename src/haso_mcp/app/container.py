@@ -255,7 +255,9 @@ class Container:
         # The adapter. The gate asks the same registry as the verifiers behind it.
         gate_settings = GateSettings(settings.allowed_hosts, settings.max_body_bytes)
         return build_asgi_app(
-            voice=build_voice_server(voice, clock, ids, telemetry, cue=self._cue),
+            voice=build_voice_server(
+                voice, clock, ids, telemetry, cue=self._cue, routines=bool(policy.routines)
+            ),
             operator=build_operator_server(operator, clock, ids, telemetry),
             household=self.household.server if self.household else None,
             verifiers={mount: StaticKeyVerifier(registry, mount) for mount in self._mounts},

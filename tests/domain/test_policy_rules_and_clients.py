@@ -27,6 +27,7 @@ from haso_house.domain import (
     InvalidValueError,
     KeyAloneScope,
     LabelId,
+    ManyWithoutWitness,
     NumericClamp,
     OutboxPriority,
     PolicyDocument,
@@ -152,6 +153,18 @@ def test_a_clients_own_cap_can_lower_the_key_alone_cap_and_never_raise_it(
     met = EntityLimits().lowered_to(own)
 
     assert (met.key_alone_max_entities, met.witness_max_entities) == (effective, 12)
+
+
+def test_a_call_only_its_count_raised_is_asked_about_unless_the_owner_says_refuse() -> None:
+    assert EntityLimits().many_without_witness is ManyWithoutWitness.ASK
+    assert [word.value for word in ManyWithoutWitness] == ["ask", "refuse"]
+
+
+@pytest.mark.parametrize(("witnessed", "on_a_yes"), [(12, 12), (16, 16), (32, 32), (64, 32)])
+def test_a_yes_never_opens_more_than_a_key_alone_approval_can_hold(
+    witnessed: int, on_a_yes: int
+) -> None:
+    assert EntityLimits(6, witnessed).most_on_a_yes == on_a_yes
 
 
 @pytest.mark.parametrize("own", [0, -3, 33])

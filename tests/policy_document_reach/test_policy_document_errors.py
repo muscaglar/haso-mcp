@@ -319,7 +319,10 @@ SECTIONS = [
         ("soft_confirm",), "soft_confirm", "when_no_wake_word, when_media_playing", id="soft"
     ),
     pytest.param(
-        ("limits",), "limits", "key_alone_max_entities, witness_max_entities", id="the caps"
+        ("limits",),
+        "limits",
+        "key_alone_max_entities, witness_max_entities, many_without_witness",
+        id="the caps",
     ),
 ]
 

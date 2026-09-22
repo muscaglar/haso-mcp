@@ -123,11 +123,14 @@ from haso_house.domain.envelope import (
     CONTRACT_VERSION,
     DEFAULT_SAY,
     ENVELOPE_META_KEY,
+    NO_WITNESS_SET_UP,
     REASON_STATUS,
     EnvelopeStatus,
     ReasonCode,
     ToolEnvelope,
     say_for,
+    say_many_at_once,
+    say_too_many_from_here,
 )
 from haso_house.domain.errors import (
     EnvelopeFormatError,
@@ -224,6 +227,7 @@ from haso_house.domain.policy import (
     WITNESS_LABEL,
     AuditedTargets,
     EntityLimits,
+    ManyWithoutWitness,
     NeverRule,
     NeverRules,
     NumericClamp,
@@ -302,8 +306,9 @@ __all__ = [
     "EntryPoint", "EntryPointSpec", "Mount", "RateBucket", "TaintCause", "TurnClaims",
     "door_refusal", "serves", "tools_of",
     # the envelope, reason codes and wording
-    "CONTRACT_MIN", "CONTRACT_VERSION", "DEFAULT_SAY", "ENVELOPE_META_KEY", "REASON_STATUS",
-    "EnvelopeStatus", "ReasonCode", "ToolEnvelope", "say_for",
+    "CONTRACT_MIN", "CONTRACT_VERSION", "DEFAULT_SAY", "ENVELOPE_META_KEY", "NO_WITNESS_SET_UP",
+    "REASON_STATUS", "EnvelopeStatus", "ReasonCode", "ToolEnvelope", "say_for",
+    "say_many_at_once", "say_too_many_from_here",
     # tiers, actions and fast-path recognition
     "ALL_AREAS", "DEFAULT_KEY_ALONE_MAX_ENTITIES", "DEFAULT_LANGUAGE",
     "DEFAULT_WITNESS_MAX_ENTITIES", "HARD_KEY_ALONE_MAX_ENTITIES", "HARD_WITNESS_MAX_ENTITIES",
@@ -315,8 +320,9 @@ __all__ = [
     "CallStatus", "DataField", "EntityOutcome", "ExecutionReport", "HouseService", "ServiceCall",
     # the NEVER list and the policy document
     "BUILT_IN_NEVER", "CLAMPED_KEY_ALONE_SERVICES", "CRITICAL_LABEL", "KEY_ALONE_SERVICES",
-    "NEVER_SERVICE_DOMAINS", "WITNESS_LABEL", "AuditedTargets", "EntityLimits", "NeverRule",
-    "NeverRules", "NumericClamp", "PolicyDocument", "Routine", "SoftConfirmPolicy",
+    "NEVER_SERVICE_DOMAINS", "WITNESS_LABEL", "AuditedTargets", "EntityLimits",
+    "ManyWithoutWitness", "NeverRule", "NeverRules", "NumericClamp", "PolicyDocument", "Routine",
+    "SoftConfirmPolicy",
     # evidence, challenges and confirmation rounds
     "DEFAULT_CHALLENGE_TTL_S", "EVIDENCE_CLOCK_TOLERANCE_S", "LONG_POLL_S",
     "MAX_CHALLENGE_ROUNDS", "MAX_CHALLENGE_TTL_S", "STATE_SEAL_TTL_S", "Challenge",

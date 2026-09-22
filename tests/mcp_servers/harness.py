@@ -191,8 +191,10 @@ class Mounts:
         directory: ClientDirectory | None = None,
         calendar: bool = True,
         notes: bool = True,
+        routines: bool = True,
     ) -> None:
-        """`calendar` and `notes` say which sources household.yaml configures."""
+        """`calendar` and `notes` say which sources household.yaml configures, and `routines`
+        whether policy.yaml declares any routine at all."""
         self.clock = FakeClock()
         self.telemetry = RecordingTelemetry()
         self.guard = RecordingCallGuard()
@@ -215,7 +217,13 @@ class Mounts:
             StubOperator(script), StubExplain(script), guard, self.directory
         )
         self.voice = build_voice_server(
-            voice, self.clock, self.ids, self.telemetry, state_keys=[STATE_KEY], cue=self.cue
+            voice,
+            self.clock,
+            self.ids,
+            self.telemetry,
+            state_keys=[STATE_KEY],
+            cue=self.cue,
+            routines=routines,
         )
         self.operator = build_operator_server(operator, self.clock, self.ids, self.telemetry)
         household = HouseholdServices(

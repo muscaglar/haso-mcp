@@ -56,7 +56,7 @@ from haso_house.domain import (
 from haso_house.household import resolve_calendars
 from haso_house.insights import render_json, render_text, summarise
 from haso_house.keys import generate_key
-from haso_house.policy import KeyAloneReach, render_reach
+from haso_house.policy import KeyAloneReach, render_reach, request_caps
 from haso_house.ports import (
     Clock,
     HouseUnavailableError,
@@ -250,11 +250,7 @@ def _reach_summary(
         entities = _counted(len({entry.entity_id for entry in mine}), "entity", "entities")
         services = _counted(len({entry.service for entry in mine}), "service")
         line = f"{client.client_id}: with no witness it reaches {entities} through {services}"
-        if mine:  # the caps as THIS client meets them: its own can only lower the policy's
-            met = limits.lowered_to(client.key_alone.max_entities)
-            line += f", at most {met.key_alone_max_entities} in one request"
-            line += f" ({met.witness_max_entities} with a witness)"
-        yield line
+        yield f"{line}, {request_caps(client, limits)}" if mine else line
 
 
 def _counted(count: int, noun: str, plural: str | None = None) -> str:

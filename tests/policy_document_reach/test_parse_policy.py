@@ -18,6 +18,7 @@ from haso_house.domain import (
     EntityRef,
     HouseService,
     LabelId,
+    ManyWithoutWitness,
     NeverRule,
     NeverRules,
     NumericClamp,
@@ -142,6 +143,29 @@ def test_the_owner_chooses_how_many_entities_one_call_may_touch(
     assert parse_policy({"serial": 2, "limits": written}).limits == limits
 
 
+@pytest.mark.parametrize(
+    ("written", "meant"),
+    [
+        ({}, ManyWithoutWitness.ASK),
+        ({"many_without_witness": "ask"}, ManyWithoutWitness.ASK),
+        ({"many_without_witness": "refuse"}, ManyWithoutWitness.REFUSE),
+    ],
+)
+def test_the_owner_says_whether_many_at_once_is_asked_about_or_refused(
+    written: dict[str, str], meant: ManyWithoutWitness
+) -> None:
+    assert parse_policy({"serial": 2, "limits": written}).limits.many_without_witness is meant
+
+
+@pytest.mark.parametrize("written", ["Ask", "yes", "confirm", "", True, False, 1, None, ["ask"]])
+def test_any_other_word_than_ask_or_refuse_is_refused_by_its_key(written: object) -> None:
+    error = refusal_of(broken(("limits", "many_without_witness"), written))
+
+    assert error.path == "limits.many_without_witness"
+    assert error.problem in ("must be `ask` or `refuse`", TEXT_PROBLEM, "must not be empty")
+
+
+TEXT_PROBLEM = "must be text (quote it if it looks like a number)"
 ALONE, MOST = "limits.key_alone_max_entities", "limits.witness_max_entities"
 WHOLE = "must be a whole number"
 FOLLOWS = "must be at least key_alone_max_entities and at most 64 (12 when not written)"
@@ -166,7 +190,7 @@ FOLLOWS = "must be at least key_alone_max_entities and at most 64 (12 when not w
             {"max_entities": 6},
             "limits",
             "has a key this file does not know "
-            "(it knows: key_alone_max_entities, witness_max_entities)",
+            "(it knows: key_alone_max_entities, witness_max_entities, many_without_witness)",
         ),
         ([6, 12], "limits", "must be a mapping"),
     ],

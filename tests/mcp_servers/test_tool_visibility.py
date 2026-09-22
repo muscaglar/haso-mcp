@@ -127,6 +127,28 @@ async def test_a_key_without_house_act_is_not_shown_any_actuating_tool() -> None
     assert not any(ENTRY_POINTS[EntryPoint(name)].actuates for name in listed)
 
 
+async def test_a_house_with_no_routine_lists_no_tool_to_run_one_and_answers_it_as_unknown() -> None:
+    # A model that is shown `run_routine` calls it, with a routine it invented. With nothing to
+    # run the tool is not there, for a full key too, and a call is answered like any invented name.
+    with_routines, without = Mounts(), Mounts(routines=False)
+
+    async with with_routines.connect(Mount.VOICE, KITCHEN_NODE_KEY) as client:
+        full = [tool.name for tool in (await client.list_tools()).tools]
+    async with without.connect(Mount.VOICE, KITCHEN_NODE_KEY) as client:
+        listed = [tool.name for tool in (await client.list_tools()).tools]
+        with pytest.raises(MCPError) as refusal:
+            await client.call_tool("run_routine", VALID[EntryPoint.RUN_ROUTINE])
+
+    assert "run_routine" in full
+    assert listed == [name for name in full if name != "run_routine"]  # and nothing else moved
+    assert (refusal.value.code, refusal.value.message, refusal.value.data) == (
+        -32602,
+        "Unknown tool",
+        None,
+    )
+    _assert_denied_once(without, Mount.VOICE)
+
+
 @pytest.mark.parametrize(
     "tool", [EntryPoint.ACT, EntryPoint.RUN_ROUTINE, EntryPoint.HANDLE_UTTERANCE]
 )

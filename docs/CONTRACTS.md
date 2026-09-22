@@ -27,7 +27,19 @@ with `isError: false` for EVERY status:
 
 An absent optional field is OMITTED, never sent as `null` (a reader treats an explicit `null` as absent).
 Every `refused`, `unavailable` and `partial` envelope carries `say`; `run_routine` also speaks on `ok` (the
-routine's own sentence).
+routine's own sentence). The sentences are fixed per reason (`DEFAULT_SAY` in
+`src/haso_house/domain/envelope.py`), and two reasons are worded by their CAUSE, in fixed templates that
+hold whole numbers and never an entity, a name or an area:
+
+| Reason | When | `say` |
+|---|---|---|
+| `soft_confirmation_required` | no wake word, or media is playing | "Shall I go ahead?" |
+| `soft_confirmation_required` | ONLY the count asks for a witness, the client has none set up, and policy.yaml says `many_without_witness: ask` (the default; section 8). Also when the wake word is missing as well: it is ONE question | "That's 11 things at once. Shall I go ahead?" |
+| `witness_unavailable` | a witness IS set up for the client and cannot be seen now (its entity does not resolve) | "That needs the confirm button, which I can't see now." |
+| `witness_unavailable` | no witness is set up, and ONLY the count asks for one: with `many_without_witness: refuse`, or for more than a yes can open | "That's 11 things at once. From here I can do up to 6 at a time." (the second number is what would do from here: the key-alone cap this client meets, or, where more is asked about, what a yes opens) |
+| `witness_unavailable` | no witness is set up, and anything ELSE asks for one: the label `haso_witness`, a witness-tier service or routine, the witness scope, a number no clamp bounds | "That one always needs a confirm button, and none is set up for this speaker." |
+
+The reason CODE, the tier and the audit record are the same in every row of a reason; only the words differ.
 
 | `status` | Meaning | Retry? |
 |---|---|---|
@@ -176,7 +188,9 @@ server ignores every request `_meta` key it does not know, and answers `applicat
 ### 3.1 Mount `/voice/mcp`
 
 Tools a key's scopes do not open are hidden from `tools/list` and answer "unknown tool" (JSON-RPC
-`-32602`). A key of another kind than `voice`, and a suspended client, are turned away with HTTP 403 before
+`-32602`). So is a tool that can do nothing: `run_routine` is listed only when policy.yaml declares at
+least one routine, because a model that is shown the tool calls it, with a routine it made up. With
+`routines: []` it is not listed for any key, and a call to it is answered as any unknown tool is. A key of another kind than `voice`, and a suspended client, are turned away with HTTP 403 before
 any tool is reached.
 
 #### `handle_utterance` — scope `house:act`, harness-only (never declare it to a model, never feed it model output)
@@ -245,7 +259,8 @@ Tier behaviour, decided on RESOLVED entity ids:
 | - | any target outside both of the client's scopes | `miss / no_match`, exactly as if it did not exist. Checked second. |
 | NEVER | any target on the NEVER list | `refused / never_tier`, for every client |
 | KEY_ALONE | every target in the client's own area or its named shared set, at most `limits.key_alone_max_entities` entities (6 by default; a client's own `key_alone.max_entities` can lower it), a key-alone service (lights, audited scenes, media transport and volume, climate set-point), and for volume and set-point a CONFIGURED clamp the value is brought inside | runs at once; or a SOFT confirmation when the turn had no wake word or media is playing |
-| WITNESS | another area inside the witness scope, more entities than the key-alone cap and at most the witness cap (7 to 12 by default), covers, vacuum, climate mode, anything labelled `haso_witness`, and a volume or set-point for which policy.yaml has NO clamp | a WITNESS challenge; `witness_unavailable` when the client has no usable pinned witness |
+| KEY_ALONE, asked | every target key-alone as above, MORE of them than the key-alone cap and at most the witness cap (never more than 32), a client with NO witness set up, and `limits.many_without_witness: ask` (the default) | a SOFT confirmation that says how many ("That's 11 things at once. Shall I go ahead?"); after the yes it runs on the key alone and is audited like any soft-confirmed action. A client that HAS a witness is not asked: it needs the press, as below |
+| WITNESS | another area inside the witness scope, more entities than the key-alone cap and at most the witness cap (7 to 12 by default), covers, vacuum, climate mode, anything labelled `haso_witness`, and a volume or set-point for which policy.yaml has NO clamp | a WITNESS challenge; `witness_unavailable` when the client has no usable pinned witness, in words that say why (section 1). A spoken yes never opens this row, whatever `many_without_witness` says |
 | - | a tainted session | `refused / tainted_session` ("ask me again after the wake word") |
 
 `detail`:
@@ -287,7 +302,8 @@ confirmation code, `house_unavailable`, `house_not_synced`, `execution_failed`, 
 
 Tier behaviour: WITNESS, unless policy.yaml marks the routine `key_alone: true`. Scripts are reachable ONLY
 this way; `act` never yields a script call. `detail`: `{"routine": str, "replayed": bool}`. `say` is the
-routine's own sentence. Reasons: as `act`, plus `unknown_routine`.
+routine's own sentence. Reasons: as `act`, plus `unknown_routine`. Listed only when policy.yaml declares a
+routine (section 3.1).
 
 #### `undo` — scope `house:act`
 
@@ -585,6 +601,12 @@ The JSON-RPC `result` of a SOFT round, exactly:
      "reason": "soft_confirmation_required"}}}
 ```
 
+The `message` and the `say` are "That's 11 things at once. Shall I go ahead?" when the question is asked
+because of how MANY things the call touches (section 1); everything else about that round is the soft round
+above: the same challenge kind, deadline, single use, and binding to the client, the tool, the digest of the
+arguments, the resolved ids and the policy hash. `undo` of such an action is an ordinary action on the same
+entities, so it is asked about in the same words.
+
 A WITNESS round is the same, except that `inputRequests` is ABSENT, `reason` is `witness_required`,
 `detail.kind` is `"witness"` and `say` is the prompt to speak. It names the action, a count and a room, or
 the routine: "Press the confirm button to open 1 thing in the Lounge." The constant "Press the confirm
@@ -839,9 +861,9 @@ clients:
 | `clamps[]` | `{id, action, min, max, stated_max?, entity?: {domain, platform, unique_id}}` | numeric bounds, in the unit of the action's value (percent for volume); `stated_max` applies when the server finds the number in the turn transcript. WITHOUT a clamp, `set_volume` and `set_temperature` need a witness |
 | `routines[]` | `{id, script: {domain, platform, unique_id}, say, key_alone?: false}` | what `run_routine` offers; the ONLY scripts that can ever run |
 | `audited_scenes[]` | `{domain, platform, unique_id}` | scenes the owner has reviewed; any other scene is out of scope |
-| `soft_confirm` | `{when_no_wake_word: true, when_media_playing: true}` | soft confirmation triggers |
+| `soft_confirm` | `{when_no_wake_word: true, when_media_playing: true}` | soft confirmation triggers (a third one is `limits.many_without_witness: ask`, below) |
 | `challenge_ttl_s` | number, at most 60 | seconds a person has to confirm (default 45) |
-| `limits` | `{key_alone_max_entities: 6, witness_max_entities: 12}` | how many entities ONE call may touch: on the key alone, and at all (more is `too_many_targets`). Part of every policy hash, as is a client's own `key_alone.max_entities` (section 7). Whole numbers; `key_alone_max_entities` is 1 to 32, `witness_max_entities` is at least `key_alone_max_entities` and at most 64. Anything else is a load error that names the key and the bound, and so is a file that raises `key_alone_max_entities` above 12 and leaves `witness_max_entities` unwritten: the witness cap never follows by itself |
+| `limits` | `{key_alone_max_entities: 6, witness_max_entities: 12, many_without_witness: ask}` | how many entities ONE call may touch: on the key alone, and at all (more is `too_many_targets`). Part of every policy hash, as is a client's own `key_alone.max_entities` (section 7). Whole numbers; `key_alone_max_entities` is 1 to 32, `witness_max_entities` is at least `key_alone_max_entities` and at most 64. Anything else is a load error that names the key and the bound, and so is a file that raises `key_alone_max_entities` above 12 and leaves `witness_max_entities` unwritten: the witness cap never follows by itself. `many_without_witness` is `ask` (default) or `refuse`, and any other word is a load error: what a client with NO witness set up is answered when ONLY the count of a call asks for one. `ask`: a soft confirmation that says how many, and after a yes the call runs on the key alone (at most 32 entities, whatever the witness cap). `refuse`: `witness_unavailable`, in words that say how many would do. It concerns nothing else: a client that has a witness still needs the press, and a label, a witness-tier service, the witness scope or a missing clamp never take a spoken yes. A yes is the CLIENT's answer, so it stops a misheard sentence and a television, not a stolen key (`docs/RUNBOOK.md`) |
 
 The parser refuses a file that would load and then silently protect or bound nothing. Never, clamp and
 routine ids are 1 to 64 characters of `A-Z a-z 0-9 . _ + -`, and a never id may not start with `builtin.`.
@@ -902,7 +924,7 @@ audited_scenes:
   - {domain: scene, platform: homeassistant, unique_id: elm-lounge-movie}
 soft_confirm: {when_no_wake_word: true, when_media_playing: true}
 challenge_ttl_s: 45
-limits: {key_alone_max_entities: 6, witness_max_entities: 12}
+limits: {key_alone_max_entities: 6, witness_max_entities: 12, many_without_witness: ask}
 ```
 
 This is `tests/fixtures/elm_policy.yaml`; a meta-test keeps it equal to the Elm Cottage test double.
@@ -910,7 +932,8 @@ This is `tests/fixtures/elm_policy.yaml`; a meta-test keeps it equal to the Elm 
 `haso-mcp reach` generates `key_alone_reach`: every (client, entity, service) a key can use with NO witness,
 key-alone routines included, each numeric service with the clamp that bounds it. Reviewing that list is the
 acceptance test for the tier model, and its summary (on standard error) says for each client how many of
-those entities ONE request may touch: the caps as that client meets them (a key-alone routine is house-wide: EVERY voice client with `house:act`
+those entities ONE request may touch: the caps as that client meets them and, for a client with no witness
+set up, whether more is asked about (and how much a yes opens) or refused (a key-alone routine is house-wide: EVERY voice client with `house:act`
 reaches it, whatever its area, and the list shows that line for each of them), and the first page of the
 "a node was stolen" runbook
 (`docs/RUNBOOK.md`). The list for Elm Cottage, produced with the real policy engine, is checked in as a
