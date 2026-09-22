@@ -37,6 +37,7 @@ _TEXT_SUFFIXES = {
     ".env",
     ".py",
     ".md",
+    ".html",
     ".toml",
     ".yaml",
     ".yml",

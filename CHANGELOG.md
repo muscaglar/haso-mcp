@@ -192,6 +192,13 @@ The first version, so everything is new and nothing is marked.
 - `docs/RUNBOOK.md` section 2 said the words of a turn are on the `decision` record; they are on the
   `tool_call` record of the same `request_id`. Its audit-trail command now selects that kind too, and the
   table has its row.
+- `docs/walkthrough.html`: the repository in one page for an engineer who has just cloned it, with five diagrams
+  (the deployment, the path of one `act` call and where each refusal leaves, the tier decision, the layers, and
+  announcements by pull), a filterable table from a change to the files it touches, the four owner-edited files
+  annotated, and how to read the trail. It loads nothing from the network. `tests/meta/test_walkthrough.py` fails
+  when a path, a command, a key of one of the four files (asked of the real loader), a log event, a metric, a reason
+  code, a tool, a count, a printed example file or the list of strict expected failures on the page is no longer
+  true of the code; the repository-hygiene scan now reads `.html` files too.
 - `AGENTS.md`: the page to read first when changing the code (commands, the package map with each package's
   test directories, the request flow, what to touch for each common change and which tests pin it, the gates,
   the invariants), routing into the other documents. `tests/meta/test_agents_guide.py` fails when it outgrows

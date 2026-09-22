@@ -1,0 +1,1107 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>haso-mcp walkthrough</title>
+<!-- FRAGMENT-START: everything from here to FRAGMENT-END is also what gets published as a page elsewhere -->
+<style>
+/* ---------------------------------------------------------------------------------------------
+   One visual system. No web fonts, no scripts from elsewhere, no images: this page loads
+   nothing from the network. Colours exist only as tokens; both themes are defined at token
+   level. The accent (indigo) is the one value a sibling page that shares this system changes.
+   --------------------------------------------------------------------------------------------- */
+:root {
+  --ground: #f2f5f8; --surface: #ffffff; --sunk: #e8edf2; --ink: #15202b; --muted: #55677a;
+  --rule: #d3dbe4; --accent: #4338ca; --accent-ink: #ffffff; --accent-soft: #e6e8fb;
+  --ok: #15803d; --ok-soft: #e2f3e7; --warn: #a3560b; --warn-soft: #fbecd7; --stop: #b42318; --stop-soft: #fbe4e1;
+  --sans: "Avenir Next", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  --step--1: 0.8125rem; --step-0: 1rem; --step-1: 1.1875rem; --step-2: 1.5rem; --step-3: 2.125rem;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --ground: #0e141a; --surface: #151d26; --sunk: #0a0f14; --ink: #e4ebf2; --muted: #93a5b7;
+    --rule: #273543; --accent: #a5abff; --accent-ink: #14143a; --accent-soft: #1f2250;
+    --ok: #4ade80; --ok-soft: #12301f; --warn: #fbbf6b; --warn-soft: #38260f; --stop: #ff8a7a; --stop-soft: #3a1714;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --ground: #0e141a; --surface: #151d26; --sunk: #0a0f14; --ink: #e4ebf2; --muted: #93a5b7;
+  --rule: #273543; --accent: #a5abff; --accent-ink: #14143a; --accent-soft: #1f2250;
+  --ok: #4ade80; --ok-soft: #12301f; --warn: #fbbf6b; --warn-soft: #38260f; --stop: #ff8a7a; --stop-soft: #3a1714;
+}
+
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; scroll-padding-top: 1rem; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } * { transition: none !important; } }
+body { margin: 0; background: var(--ground); color: var(--ink); font: var(--step-0)/1.6 var(--sans); }
+.wt { display: grid; grid-template-columns: 15rem minmax(0, 1fr); gap: 2.5rem; max-width: 84rem; margin-inline: auto;
+      padding-inline: 1.25rem; padding-block: 2rem 4rem; }
+@media (max-width: 60rem) { .wt { grid-template-columns: minmax(0, 1fr); gap: 1rem; padding-inline: 1rem; } }
+
+/* ---- navigation: a rail on wide screens, a row of chips that scrolls sideways on narrow ones ---- */
+.rail { position: sticky; top: calc(env(safe-area-inset-top, 0px) + 1.5rem); align-self: start; display: flex; flex-direction: column; gap: .25rem;
+        font-size: var(--step--1); max-height: calc(100vh - 3rem); overflow-y: auto; }
+.rail .product { font: 600 var(--step--1)/1.2 var(--mono); letter-spacing: .04em; text-transform: uppercase; color: var(--accent); padding-block: 0 .75rem; }
+.rail a { color: var(--muted); text-decoration: none; padding: .3rem .6rem; border-left: 2px solid var(--rule); }
+.rail a:hover, .rail a:focus-visible { color: var(--ink); }
+.rail a[aria-current="true"] { color: var(--ink); border-left-color: var(--accent); font-weight: 600; }
+@media (max-width: 60rem) {
+  .rail { position: static; flex-direction: row; overflow-x: auto; max-height: none; gap: .4rem; padding-block: .25rem .5rem; }
+  .rail .product { display: none; }
+  .rail a { white-space: nowrap; border: 1px solid var(--rule); border-radius: 999px; padding: .25rem .7rem; background: var(--surface); }
+  .rail a[aria-current="true"] { border-color: var(--accent); }
+}
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* ---- type ---- */
+main { display: flex; flex-direction: column; gap: 4rem; min-width: 0; }
+section { display: flex; flex-direction: column; gap: 1.25rem; min-width: 0; }
+h1, h2, h3 { margin: 0; text-wrap: balance; line-height: 1.15; letter-spacing: -0.01em; }
+h1 { font-size: var(--step-3); font-weight: 700; }
+h2 { font-size: var(--step-2); font-weight: 700; }
+h3 { font-size: var(--step-1); font-weight: 650; }
+p, ul, ol, dl { margin: 0; }
+.prose { max-width: 68ch; display: flex; flex-direction: column; gap: .9rem; }
+.eyebrow { font: 600 var(--step--1)/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--accent); }
+.lede { font-size: var(--step-1); line-height: 1.5; max-width: 60ch; }
+.muted { color: var(--muted); }
+a { color: var(--accent); }
+code, kbd, .mono { font-family: var(--mono); font-size: .92em; }
+code { background: var(--sunk); border-radius: 3px; padding: .08em .35em; overflow-wrap: anywhere; }
+
+/* ---- the opening: a name, one paragraph, and three plain facts (not tiles) ---- */
+.hero { display: flex; flex-direction: column; gap: 1.25rem; }
+.facts-inline { display: flex; flex-wrap: wrap; gap: .5rem 2rem; font: var(--step--1)/1.4 var(--mono); color: var(--muted); padding: 0; list-style: none; }
+.facts-inline b { color: var(--ink); font-weight: 600; }
+
+/* ---- figures: every diagram sits in its own sideways-scrolling box, so the page never does ---- */
+figure.diagram { margin: 0; display: flex; flex-direction: column; gap: .6rem; }
+figure.diagram .scroll { overflow-x: auto; background: var(--surface); border: 1px solid var(--rule); border-radius: 6px; padding: 1rem; }
+figure.diagram svg { display: block; width: 100%; min-width: 44rem; height: auto; color: var(--ink); }
+figure.diagram figcaption { font-size: var(--step--1); color: var(--muted); max-width: 72ch; }
+/* SVG vocabulary. Strokes and text are currentColor; ONE hue (the accent) marks what the figure is about. */
+svg .box { fill: var(--surface); stroke: currentColor; stroke-width: 1.25; }
+svg .box--sunk { fill: var(--sunk); stroke: var(--rule); stroke-width: 1; }
+svg .box--accent { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 1.5; }
+svg .box--stop { fill: var(--stop-soft); stroke: var(--stop); stroke-width: 1.25; }
+svg .zone { fill: none; stroke: var(--rule); stroke-width: 1; stroke-dasharray: 5 4; }
+svg .wire { fill: none; stroke: currentColor; stroke-width: 1.25; }
+svg .wire--accent { fill: none; stroke: var(--accent); stroke-width: 1.75; }
+svg .wire--quiet { fill: none; stroke: var(--muted); stroke-width: 1; stroke-dasharray: 4 3; }
+svg .head { fill: currentColor; } svg .head--accent { fill: var(--accent); } svg .head--quiet { fill: var(--muted); }
+svg text { font: 12px var(--mono); fill: currentColor; }
+svg text.t-title { font: 600 12.5px var(--sans); }
+svg text.t-quiet { fill: var(--muted); font-size: 11px; }
+svg text.t-accent { fill: var(--accent); font-weight: 600; }
+svg a { cursor: pointer; } svg a:hover .box, svg a:focus-visible .box { stroke: var(--accent); stroke-width: 2; }
+
+/* ---- a real sequence: the stages of one turn / one request. Numbers mean order here. ---- */
+ol.stages { list-style: none; padding: 0; display: flex; flex-direction: column; gap: 0; counter-reset: stage; border-top: 1px solid var(--rule); }
+li.stage { counter-increment: stage; display: grid; grid-template-columns: 3.25rem minmax(0, 1fr); gap: 0 1rem; padding-block: 1.25rem; border-bottom: 1px solid var(--rule); scroll-margin-top: 1rem; }
+li.stage::before { content: counter(stage, decimal-leading-zero); font: 600 var(--step-1)/1.2 var(--mono); color: var(--accent); }
+li.stage > div { display: flex; flex-direction: column; gap: .6rem; min-width: 0; }
+li.stage.is-flash { background: var(--accent-soft); transition: background 1.2s ease-out; }
+dl.facts { display: grid; grid-template-columns: 7.5rem minmax(0, 1fr); gap: .3rem 1rem; font-size: var(--step--1); }
+dl.facts dt { font: 600 var(--step--1)/1.6 var(--mono); color: var(--muted); letter-spacing: .03em; text-transform: uppercase; }
+dl.facts dd { margin: 0; min-width: 0; }
+@media (max-width: 34rem) { dl.facts { grid-template-columns: minmax(0, 1fr); } li.stage { grid-template-columns: 2.25rem minmax(0, 1fr); } }
+
+/* ---- tables: each inside its own scroll box ---- */
+.table-scroll { overflow-x: auto; border: 1px solid var(--rule); border-radius: 6px; background: var(--surface); }
+table { border-collapse: collapse; width: 100%; font-size: var(--step--1); font-variant-numeric: tabular-nums; }
+th, td { text-align: left; vertical-align: top; padding: .6rem .8rem; border-bottom: 1px solid var(--rule); }
+th { font: 600 var(--step--1)/1.3 var(--mono); letter-spacing: .04em; text-transform: uppercase; color: var(--muted); background: var(--sunk); white-space: nowrap; }
+tr:last-child td { border-bottom: 0; }
+td:first-child { min-width: 14rem; }
+.filter { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; font-size: var(--step--1); }
+.filter input { font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--rule); border-radius: 4px; padding: .45rem .6rem; width: min(100%, 22rem); }
+
+/* ---- code and commands ---- */
+pre { margin: 0; font: var(--step--1)/1.55 var(--mono); background: var(--sunk); border: 1px solid var(--rule); border-radius: 6px; padding: .9rem 1rem; overflow-x: auto; }
+pre code { background: none; padding: 0; font-size: inherit; overflow-wrap: normal; }
+.cmd { display: flex; align-items: stretch; gap: 0; }
+.cmd pre { flex: 1; border-radius: 6px 0 0 6px; }
+.cmd button { font: 600 var(--step--1)/1 var(--mono); color: var(--accent); background: var(--surface); border: 1px solid var(--rule); border-left: 0; border-radius: 0 6px 6px 0; padding-inline: .8rem; cursor: pointer; }
+.cmd button:hover { background: var(--accent-soft); }
+/* annotated configuration: code on the left, plain words on the right; stacks on narrow screens */
+.annot { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 1rem 1.5rem; align-items: start; }
+.annot > .notes { display: flex; flex-direction: column; gap: .7rem; font-size: var(--step--1); }
+.annot > .notes b { font-family: var(--mono); font-weight: 600; }
+@media (max-width: 52rem) { .annot { grid-template-columns: minmax(0, 1fr); } }
+
+/* ---- marks that carry state: used for tiers, tool classes, outcomes. Never as decoration. ---- */
+.pill { display: inline-block; font: 600 .75rem/1 var(--mono); letter-spacing: .03em; padding: .28rem .5rem; border-radius: 3px; border: 1px solid var(--rule); background: var(--sunk); color: var(--ink); white-space: nowrap; }
+.pill--ok { background: var(--ok-soft); border-color: var(--ok); color: var(--ok); }
+.pill--warn { background: var(--warn-soft); border-color: var(--warn); color: var(--warn); }
+.pill--stop { background: var(--stop-soft); border-color: var(--stop); color: var(--stop); }
+
+/* ---- two kinds of aside, by role: a rule that must hold, and a gap that is known ---- */
+.callout { border-left: 3px solid var(--accent); background: var(--surface); padding: .9rem 1.1rem; display: flex; flex-direction: column; gap: .4rem; max-width: 72ch; }
+.callout .label { font: 600 var(--step--1)/1 var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--accent); }
+.callout--gap { border-left-color: var(--warn); } .callout--gap .label { color: var(--warn); }
+.cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr)); gap: 1.5rem 2rem; }
+.cols > div { display: flex; flex-direction: column; gap: .5rem; min-width: 0; }
+footer { font-size: var(--step--1); color: var(--muted); border-top: 1px solid var(--rule); padding-top: 1.25rem; max-width: 72ch; }
+/* Added for this page. A clickable block keeps the ink colour, so the accent still marks ONE thing per figure;
+   hover and focus show the accent, as above. */
+figure.diagram svg a { color: inherit; }
+</style>
+
+<div class="wt">
+  <nav class="rail" aria-label="Sections">
+    <span class="product">haso-mcp</span>
+    <a href="#what">What this is</a>
+    <a href="#request">Life of a request</a>
+    <a href="#map">The map</a>
+    <a href="#change">I want to change…</a>
+    <a href="#files">The files an owner edits</a>
+    <a href="#safety">What keeps it safe</a>
+    <a href="#trail">Reading the trail</a>
+    <a href="#checks">The checks</a>
+    <a href="#run">Running it</a>
+    <a href="#gaps">Known gaps</a>
+  </nav>
+
+  <main>
+    <section class="hero" id="what">
+      <span class="eyebrow">Walkthrough</span>
+      <h1>haso-mcp in one page</h1>
+      <p class="lede">haso-mcp is a Model Context Protocol server that stands between voice nodes and Home Assistant. Every client has its own revocable key with scopes. The server alone holds the Home Assistant token, decides on the entities a request resolves to, confirms wide or hard-to-undo actions itself, and writes down who asked for what.</p>
+      <div class="prose">
+        <p>Control is local and in person. A person in the room speaks to a node that runs on the same machine as the server. The server listens on the loopback address only and refuses any other bind address. There is no remote access, no cloud relay and no LAN listener, and none is planned.</p>
+        <p>The code is two packages. <code data-path="src/haso_house">src/haso_house</code> is the core: it knows about a house and imports no MCP SDK and no web framework. <code data-path="src/haso_mcp">src/haso_mcp</code> translates MCP and HTTP into calls on the core and holds the one composition root. Everything that matters for safety lives in the core and is tested without any protocol.</p>
+        <p>It holds no language model and no audio. It is no general Home Assistant API: a client reaches only the tools listed in <code data-path="docs/CONTRACTS.md">docs/CONTRACTS.md</code>. Status is alpha; <a href="#gaps">Known gaps</a> lists what has never met the real world.</p>
+      </div>
+      <ul class="facts-inline">
+        <li><b data-count="tools">19</b> tools on <b data-count="mounts">3</b> mounts</li>
+        <li><b data-count="services">19</b> (domain, service) pairs the server can emit</li>
+        <li><b data-count="import-contracts">7</b> import contracts</li>
+        <li><b data-count="checks">5</b> checks before a commit</li>
+      </ul>
+
+      <figure class="diagram">
+        <div class="scroll">
+          <svg viewBox="0 0 940 380" role="img" aria-label="A voice node and an operator tool run on the same machine as the server and call its three MCP mounts over loopback, each with its own key. The server makes one outbound WebSocket connection to Home Assistant on the home network. Home Assistant holds no key of the server and never calls it. Nothing else on the network can connect, because the server binds to loopback only.">
+            <defs>
+              <marker id="f1-ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="head" d="M0 0 L10 5 L0 10 z"/></marker>
+              <marker id="f1-ah-accent" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="head--accent" d="M0 0 L10 5 L0 10 z"/></marker>
+              <marker id="f1-ah-quiet" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="head--quiet" d="M0 0 L10 5 L0 10 z"/></marker>
+            </defs>
+            <rect class="zone" x="20" y="20" width="560" height="340" rx="4"/>
+            <text class="t-quiet" x="32" y="38">one machine: clients reach the server on 127.0.0.1:8765, each as its own Unix user</text>
+
+            <rect class="box" x="40" y="100" width="180" height="40" rx="3"/><text class="t-title" x="130" y="118" text-anchor="middle">Voice node</text><text class="t-quiet" x="130" y="133" text-anchor="middle">own Unix user, own key</text>
+            <rect class="box" x="40" y="220" width="180" height="40" rx="3"/><text class="t-title" x="130" y="238" text-anchor="middle">Operator tool</text><text class="t-quiet" x="130" y="253" text-anchor="middle">own key, reads only</text>
+
+            <rect class="box--sunk" x="320" y="60" width="240" height="280" rx="3"/>
+            <text class="t-title" x="332" y="82">haso-mcp serve</text><text class="t-quiet" x="548" y="82" text-anchor="end">one worker</text>
+            <rect class="box" x="340" y="100" width="200" height="40" rx="3"/><text x="440" y="118" text-anchor="middle">/voice/mcp</text><text class="t-quiet" x="440" y="133" text-anchor="middle">act, undo, find, query</text>
+            <rect class="box" x="340" y="160" width="200" height="40" rx="3"/><text x="440" y="178" text-anchor="middle">/household/mcp</text><text class="t-quiet" x="440" y="193" text-anchor="middle">only with a household.yaml</text>
+            <rect class="box" x="340" y="220" width="200" height="40" rx="3"/><text x="440" y="238" text-anchor="middle">/operator/mcp</text><text class="t-quiet" x="440" y="253" text-anchor="middle">diagnostics, no executor</text>
+            <rect class="box" x="340" y="280" width="200" height="40" rx="3"/><text x="440" y="298" text-anchor="middle">/healthz  /metrics</text><text class="t-quiet" x="440" y="313" text-anchor="middle">plain routes, no key</text>
+
+            <path class="wire" d="M220 120 H338" marker-end="url(#f1-ah)"/><text class="t-quiet" x="279" y="112" text-anchor="middle">calls</text>
+            <path class="wire" d="M130 140 V180 H338" marker-end="url(#f1-ah)"/><text class="t-quiet" x="240" y="172" text-anchor="middle">asks calendar, notes</text>
+            <path class="wire" d="M220 240 H338" marker-end="url(#f1-ah)"/><text class="t-quiet" x="279" y="232" text-anchor="middle">reads</text>
+
+            <rect class="zone" x="700" y="20" width="220" height="180" rx="4"/>
+            <text class="t-quiet" x="712" y="38">home network</text>
+            <rect class="box" x="720" y="100" width="180" height="40" rx="3"/><text class="t-title" x="810" y="118" text-anchor="middle">Home Assistant</text><text class="t-quiet" x="810" y="133" text-anchor="middle">a non-admin user's token</text>
+            <text class="t-quiet" x="810" y="160" text-anchor="middle">holds no key of the server</text><text class="t-quiet" x="810" y="174" text-anchor="middle">and never calls it</text>
+            <path class="wire--accent" d="M560 120 H718" marker-end="url(#f1-ah-accent)"/><text class="t-accent" x="639" y="112" text-anchor="middle">connects out</text><text class="t-quiet" x="639" y="136" text-anchor="middle">one WebSocket</text>
+
+            <rect class="box--sunk" x="720" y="280" width="180" height="40" rx="3"/><text class="t-title" x="810" y="298" text-anchor="middle">Anywhere else</text><text class="t-quiet" x="810" y="313" text-anchor="middle">LAN, internet, cloud</text>
+            <path class="wire--quiet" d="M718 300 H598" marker-end="url(#f1-ah-quiet)"/><path class="wire" d="M590 286 V314"/>
+            <text class="t-quiet" x="652" y="292" text-anchor="middle">cannot connect</text><text class="t-quiet" x="652" y="318" text-anchor="middle">loopback only</text>
+          </svg>
+        </div>
+        <figcaption>The server listens on 127.0.0.1 and makes one outbound connection. A client needs a key and a place on the same machine. Home Assistant needs neither a key nor a route to the server, which is also how the house speaks: see <a href="#announce">announcements by pull</a>.</figcaption>
+      </figure>
+    </section>
+
+    <section id="request">
+      <span class="eyebrow">Follow one through</span>
+      <h2>Life of a request</h2>
+      <div class="prose">
+        <p>The kitchen node of Elm Cottage calls <code data-tool="act">act</code> with <code>{"action": "turn_on", "targets": {"area": "lounge", "domain": "light"}}</code>. The call passes thirteen stages before a light changes. Each stage takes a typed value, logs one event about what it decided and records one span, so the log of one <code>request_id</code> reads like this list.</p>
+        <p>A refusal is an ordinary tool result with <code>isError: false</code>. The client reads <code>status</code> and <code>reason</code>, and speaks <code>say</code> word for word. Only the gate and the key check answer with a bare HTTP status.</p>
+      </div>
+
+      <figure class="diagram">
+        <div class="scroll">
+          <svg viewBox="0 0 960 500" role="img" aria-label="The thirteen stages of an act call in order: pre-auth gate, key and tool list, claims and arguments, admission, taint mirror, resolve targets, policy engine, decision record, challenge if owed, executor, VoiceHa re-check, the one link to Home Assistant, conclude and answer. Beside each stage is the way a refusal leaves it: HTTP statuses at the gate and the key check, refused, miss or unavailable envelopes further in.">
+            <defs>
+              <marker id="f2-ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="head" d="M0 0 L10 5 L0 10 z"/></marker>
+              <marker id="f2-ah-quiet" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="head--quiet" d="M0 0 L10 5 L0 10 z"/></marker>
+            </defs>
+            <text class="t-quiet" x="20" y="28">the adapter, then the core</text>
+            <text class="t-quiet" x="262" y="28">how a refusal leaves</text>
+            <text class="t-quiet" x="742" y="28">how a refusal leaves</text>
+
+            <a href="#stage-gate"><g><rect class="box" x="20" y="40" width="200" height="40" rx="3"/><text class="t-title" x="120" y="58" text-anchor="middle">1 Pre-auth gate</text><text class="t-quiet" x="120" y="73" text-anchor="middle" data-path="src/haso_mcp/gate.py">haso_mcp/gate.py</text></g></a>
+            <path class="wire" d="M120 80 V98" marker-end="url(#f2-ah)"/><text class="t-quiet" x="130" y="94">lets through</text>
+            <path class="wire--quiet" d="M220 60 H256" marker-end="url(#f2-ah-quiet)"/><text class="t-quiet" x="262" y="57">HTTP 413, 403, 421 or 429,</text><text class="t-quiet" x="262" y="71">before any MCP parsing</text>
+
+            <a href="#stage-key"><g><rect class="box" x="20" y="100" width="200" height="40" rx="3"/><text class="t-title" x="120" y="118" text-anchor="middle">2 Key and tool list</text><text class="t-quiet" x="120" y="133" text-anchor="middle" data-path="src/haso_mcp/auth.py">haso_mcp/auth.py</text></g></a>
+            <path class="wire" d="M120 140 V158" marker-end="url(#f2-ah)"/><text class="t-quiet" x="130" y="154">names the client</text>
+            <path class="wire--quiet" d="M220 120 H256" marker-end="url(#f2-ah-quiet)"/><text class="t-quiet" x="262" y="117">HTTP 401 or 403; a hidden</text><text class="t-quiet" x="262" y="131">tool answers unknown tool</text>
+
+            <a href="#stage-claims"><g><rect class="box" x="20" y="160" width="200" height="40" rx="3"/><text class="t-title" x="120" y="178" text-anchor="middle">3 Claims, arguments</text><text class="t-quiet" x="120" y="193" text-anchor="middle" data-path="src/haso_mcp/arguments.py">haso_mcp/arguments.py</text></g></a>
+            <path class="wire" d="M120 200 V218" marker-end="url(#f2-ah)"/><text class="t-quiet" x="130" y="214">builds an ActRequest</text>
+            <path class="wire--quiet" d="M220 180 H256" marker-end="url(#f2-ah-quiet)"/><text class="t-quiet" x="262" y="177">refused / invalid_arguments,</text><text class="t-quiet" x="262" y="191">charged and audited</text>
+
+            <a href="#stage-admit"><g><rect class="box" x="20" y="220" width="200" height="40" rx="3"/><text class="t-title" x="120" y="238" text-anchor="middle">4 Admission</text><text class="t-quiet" x="120" y="253" text-anchor="middle" data-path="src/haso_house/usecases/admission.py">usecases/admission.py</text></g></a>
+            <path class="wire" d="M120 260 V278" marker-end="url(#f2-ah)"/><text class="t-quiet" x="130" y="274">admits, takes a token</text>
+            <path class="wire--quiet" d="M220 240 H256" marker-end="url(#f2-ah-quiet)"/><text class="t-quiet" x="262" y="237">refused / client_suspended,</text><text class="t-quiet" x="262" y="251">scope_missing, rate_limited</text>
+
+            <a href="#stage-taint"><g><rect class="box" x="20" y="280" width="200" height="40" rx="3"/><text class="t-title" x="120" y="298" text-anchor="middle">5 Taint mirror</text><text class="t-quiet" x="120" y="313" text-anchor="middle" data-path="src/haso_house/taint.py">haso_house/taint.py</text></g></a>
+            <path class="wire" d="M120 320 V338" marker-end="url(#f2-ah)"/><text class="t-quiet" x="130" y="334">marks the session</text>
+            <text class="t-quiet" x="262" y="304">no exit: a claim only raises</text>
+
+            <a href="#stage-resolve"><g><rect class="box" x="20" y="340" width="200" height="40" rx="3"/><text class="t-title" x="120" y="358" text-anchor="middle">6 Resolve targets</text><text class="t-quiet" x="120" y="373" text-anchor="middle" data-path="src/haso_house/resolver.py">haso_house/resolver.py</text></g></a>
+            <path class="wire" d="M120 380 V398" marker-end="url(#f2-ah)"/><text class="t-quiet" x="130" y="394">hands on every match</text>
+            <path class="wire--quiet" d="M220 360 H256" marker-end="url(#f2-ah-quiet)"/><text class="t-quiet" x="262" y="357">unavailable / house_not_synced;</text><text class="t-quiet" x="262" y="371">no match: miss / no_match</text>
+
+            <a href="#stage-policy"><g><rect class="box--accent" x="20" y="400" width="200" height="40" rx="3"/><text class="t-title" x="120" y="418" text-anchor="middle">7 Policy engine</text><text class="t-quiet" x="120" y="433" text-anchor="middle" data-path="src/haso_house/policy/engine.py">policy/engine.py</text></g></a>
+            <path class="wire--quiet" d="M220 420 H256" marker-end="url(#f2-ah-quiet)"/><text class="t-quiet" x="262" y="410">refused / too_many_targets,</text><text class="t-quiet" x="262" y="424">never_tier, tainted_session;</text><text class="t-quiet" x="262" y="438">out of scope: miss / no_match</text>
+
+            <path class="wire" d="M120 440 V470 H480 V20 H600 V38" marker-end="url(#f2-ah)"/><text class="t-quiet" x="300" y="464" text-anchor="middle">decides: Approved, NeedsConfirmation or Refused</text>
+
+            <a href="#stage-decision"><g><rect class="box" x="500" y="40" width="200" height="40" rx="3"/><text class="t-title" x="600" y="58" text-anchor="middle">8 Decision record</text><text class="t-quiet" x="600" y="73" text-anchor="middle">before anything runs</text></g></a>
+            <path class="wire" d="M600 80 V98" marker-end="url(#f2-ah)"/><text class="t-quiet" x="610" y="94">is on the trail</text>
+            <path class="wire--quiet" d="M700 60 H736" marker-end="url(#f2-ah-quiet)"/><text class="t-quiet" x="742" y="57">unavailable / audit_unavailable;</text><text class="t-quiet" x="742" y="71">a dry run stops here</text>
+
+            <a href="#stage-challenge"><g><rect class="box" x="500" y="100" width="200" height="40" rx="3"/><text class="t-title" x="600" y="118" text-anchor="middle">9 Challenge, if owed</text><text class="t-quiet" x="600" y="133" text-anchor="middle" data-path="src/haso_house/challenges.py">challenges.py, witness.py</text></g></a>
+            <path class="wire" d="M600 140 V158" marker-end="url(#f2-ah)"/><text class="t-quiet" x="610" y="154">confirms, decides again</text>
+            <path class="wire--quiet" d="M700 120 H736" marker-end="url(#f2-ah-quiet)"/><text class="t-quiet" x="742" y="117">asks: a soft yes or the button;</text><text class="t-quiet" x="742" y="131">too late: challenge_expired</text>
+
+            <a href="#stage-execute"><g><rect class="box" x="500" y="160" width="200" height="40" rx="3"/><text class="t-title" x="600" y="178" text-anchor="middle">10 Executor</text><text class="t-quiet" x="600" y="193" text-anchor="middle" data-path="src/haso_house/executor.py">haso_house/executor.py</text></g></a>
+            <path class="wire" d="M600 200 V218" marker-end="url(#f2-ah)"/><text class="t-quiet" x="610" y="214">calls once per entity</text>
+            <path class="wire--quiet" d="M700 180 H736" marker-end="url(#f2-ah-quiet)"/><text class="t-quiet" x="742" y="177">partial / some_calls_failed,</text><text class="t-quiet" x="742" y="191">unavailable / execution_failed</text>
+
+            <a href="#stage-facade"><g><rect class="box" x="500" y="220" width="200" height="40" rx="3"/><text class="t-title" x="600" y="238" text-anchor="middle">11 VoiceHa re-check</text><text class="t-quiet" x="600" y="253" text-anchor="middle" data-path="src/haso_house/ha/facades.py">ha/facades.py</text></g></a>
+            <path class="wire" d="M600 260 V278" marker-end="url(#f2-ah)"/><text class="t-quiet" x="610" y="274">builds CallService</text>
+            <path class="wire--quiet" d="M700 240 H736" marker-end="url(#f2-ah-quiet)"/><text class="t-quiet" x="742" y="237">blocks the call and logs</text><text class="t-quiet" x="742" y="251">ha.voice.blocked: a bug</text>
+
+            <a href="#stage-link"><g><rect class="box" x="500" y="280" width="200" height="40" rx="3"/><text class="t-title" x="600" y="298" text-anchor="middle">12 The one link</text><text class="t-quiet" x="600" y="313" text-anchor="middle" data-path="src/haso_house/ha/link.py">ha/link.py</text></g></a>
+            <path class="wire" d="M600 320 V338" marker-end="url(#f2-ah)"/><text class="t-quiet" x="610" y="334">reports each call</text>
+            <path class="wire--quiet" d="M700 300 H736" marker-end="url(#f2-ah-quiet)"/><text class="t-quiet" x="742" y="297">ha.request.failed or timed_out:</text><text class="t-quiet" x="742" y="311">that entity is a failed call</text>
+
+            <a href="#stage-answer"><g><rect class="box" x="500" y="340" width="200" height="40" rx="3"/><text class="t-title" x="600" y="358" text-anchor="middle">13 Conclude, answer</text><text class="t-quiet" x="600" y="373" text-anchor="middle" data-path="src/haso_mcp/envelope.py">admission.py, envelope.py</text></g></a>
+            <path class="wire" d="M700 360 H736" marker-end="url(#f2-ah)"/><text class="t-quiet" x="742" y="357">answers a ToolEnvelope;</text><text class="t-quiet" x="742" y="371">a complete success is silent</text>
+          </svg>
+        </div>
+        <figcaption>Size and scope are judged before NEVER, so a refusal never names something the caller could not already see. The decision is on the audit trail before anything runs. Click a block to jump to its stage.</figcaption>
+      </figure>
+
+      <ol class="stages">
+        <li class="stage" id="stage-gate"><div>
+          <h3>Pre-auth gate</h3>
+          <p>Pure ASGI code that runs before any byte reaches the MCP SDK. It caps the body size, refuses a request that carries a proxy header (<code>CF-Connecting-IP</code>, <code>Cf-Ray</code>, <code>X-Forwarded-For</code>), pins <code>Host</code>, and backs off a peer that keeps sending requests without a valid key. A valid key is never delayed: every client on one machine shares 127.0.0.1, so one revoked node cannot lock the others out.</p>
+          <dl class="facts">
+            <dt>Code</dt><dd><code data-path="src/haso_mcp/gate.py">src/haso_mcp/gate.py</code> (<code>PreAuthGate</code>), <code data-path="src/haso_mcp/auth_journal.py">src/haso_mcp/auth_journal.py</code></dd>
+            <dt>Port</dt><dd><code>ClientDirectory</code> in <code data-path="src/haso_house/ports/admission.py">src/haso_house/ports/admission.py</code>: the gate asks it once whether the key is valid</dd>
+            <dt>Logs</dt><dd><code data-event="http.gate.refused">http.gate.refused</code> (<code>rule</code>), <code data-event="auth.backoff">auth.backoff</code>, <code data-event="http.request.rejected">http.request.rejected</code>; span <code>http.request</code>; <code data-metric="haso_gate_refusals_total">haso_gate_refusals_total</code></dd>
+            <dt>If it refuses</dt><dd>A bare HTTP status and no envelope, so the node has nothing to speak: 413 for a body over <code data-key="settings:max_body_bytes">max_body_bytes</code>, 403 for a proxy header, 421 for a <code>Host</code> outside <code data-key="settings:allowed_hosts">allowed_hosts</code>, 429 with <code>Retry-After</code> during a back-off.</dd>
+          </dl>
+        </div></li>
+
+        <li class="stage" id="stage-key"><div>
+          <h3>Key to principal, and which tools this key may see</h3>
+          <p>The SDK's bearer check calls <code>StaticKeyVerifier</code>. The key is hashed and compared in constant time with every stored hash; clients.yaml holds hashes only. The principal is the client id of that entry, never anything the request says about itself. <code>MountDoor</code> then leaves every tool the key's scopes do not open out of <code>tools/list</code>.</p>
+          <dl class="facts">
+            <dt>Code</dt><dd><code data-path="src/haso_mcp/auth.py">src/haso_mcp/auth.py</code>, <code data-path="src/haso_house/keys/registry.py">src/haso_house/keys/registry.py</code> (<code>KeyRegistry</code>, the 5-second reload)</dd>
+            <dt>Port</dt><dd><code>ClientDirectory</code> in <code data-path="src/haso_house/ports/admission.py">src/haso_house/ports/admission.py</code></dd>
+            <dt>Logs</dt><dd><code data-event="auth.failed">auth.failed</code> (<code>failure</code>: <code>missing</code>, <code>unknown_key</code>, <code>expired_key</code>, <code>suspended</code>, <code>wrong_mount</code>), <code data-event="tool.call.denied">tool.call.denied</code>. Audit: an <code>auth</code> record, at most one a minute per mount, reason and client, with <code>count</code></dd>
+            <dt>If it refuses</dt><dd>HTTP 401 for no key, an unknown key or an expired one. HTTP 403 for a key of the wrong kind for this mount, or a suspended client. A hidden tool answers JSON-RPC <code>-32602</code>, Unknown tool, exactly as a tool that does not exist.</dd>
+          </dl>
+        </div></li>
+
+        <li class="stage" id="stage-claims"><div>
+          <h3>Turn claims and arguments</h3>
+          <p>The voice server reads the node's description of the turn from the request <code>_meta</code>, under <code>io.github.voice-node/turn</code>: session id, wake word, tainted, sources, transcript. A missing or malformed claim reads as tainted with no wake word. The caller's room always comes from its key. <code>parse_act</code> turns the raw arguments into an <code>ActRequest</code>; the server validates them itself, against the schema it publishes.</p>
+          <dl class="facts">
+            <dt>Code</dt><dd><code data-path="src/haso_mcp/voice_server.py">src/haso_mcp/voice_server.py</code>, <code data-path="src/haso_mcp/arguments.py">src/haso_mcp/arguments.py</code>, <code data-path="src/haso_mcp/schemas.py">src/haso_mcp/schemas.py</code>; <code>TurnClaims</code> in <code data-path="src/haso_house/domain/calls.py">src/haso_house/domain/calls.py</code></dd>
+            <dt>Port</dt><dd><code>ControlUseCase</code> in <code data-path="src/haso_house/ports/application.py">src/haso_house/ports/application.py</code>: one method per tool</dd>
+            <dt>Logs</dt><dd>None of its own. The refusal shows on <code data-event="tool.call.finished">tool.call.finished</code>.</dd>
+            <dt>If it refuses</dt><dd><code>refused</code> / <code data-reason="invalid_arguments">invalid_arguments</code>; the person hears: I didn't understand that request. The call still costs a rate-limit token and gets a TOOL_CALL audit record. The offending value is never repeated.</dd>
+          </dl>
+        </div></li>
+
+        <li class="stage" id="stage-admit"><div>
+          <h3>Admission: suspension, scope, rate limit</h3>
+          <p>Every use case starts with <code>CallGuard.admit</code> and ends with <code>CallGuard.conclude</code>. Admission checks suspension, then the client kind and the scope again (this is the check that counts), then takes one token from the tool's rate bucket. A retry of a pending confirmation is free; a retry whose challenge the ledger refuses pays after all.</p>
+          <dl class="facts">
+            <dt>Code</dt><dd><code data-path="src/haso_house/usecases/admission.py">src/haso_house/usecases/admission.py</code>, <code data-path="src/haso_house/ratelimit.py">src/haso_house/ratelimit.py</code>; <code>door_refusal</code> and the entry-point table in <code data-path="src/haso_house/domain/calls.py">src/haso_house/domain/calls.py</code></dd>
+            <dt>Port</dt><dd><code>CallGuard</code>, <code>RateLimiter</code> in <code data-path="src/haso_house/ports/admission.py">src/haso_house/ports/admission.py</code></dd>
+            <dt>Logs</dt><dd><code data-event="ratelimit.limited">ratelimit.limited</code> (<code>bucket</code>); <code data-metric="haso_rate_limited_total">haso_rate_limited_total</code>. Audit: these three refusals are coalesced to one TOOL_CALL record a minute per client, bucket and reason, with <code>count</code>, so a flood cannot fill the log.</dd>
+            <dt>If it refuses</dt><dd><code>refused</code> / <code data-reason="rate_limited">rate_limited</code> with <code>detail.retry_after_s</code>: That's a lot of requests. Give me a moment and try again. <code data-reason="client_suspended">client_suspended</code> and <code data-reason="scope_missing">scope_missing</code>: Sorry, I'm not able to do that from here.</dd>
+          </dl>
+        </div></li>
+
+        <li class="stage" id="stage-taint"><div>
+          <h3>The taint mirror</h3>
+          <p>The server keeps its own view of every session's taint. <code>observe</code> folds the node's claim in, and a claim can only raise it: <code>tainted: false</code> never cleans a session the server holds as tainted. A household read and the delivery of a tainted announcement taint sessions in the same mirror, whatever the node says later. A dry run asks with <code>peek</code> and leaves the mirror as it was.</p>
+          <dl class="facts">
+            <dt>Code</dt><dd><code data-path="src/haso_house/taint.py">src/haso_house/taint.py</code> (<code>SessionTaint</code>), asked from <code>decide_and_act</code> in <code data-path="src/haso_house/usecases/actuation.py">src/haso_house/usecases/actuation.py</code></dd>
+            <dt>Port</dt><dd><code>TaintLedger</code> in <code data-path="src/haso_house/ports/admission.py">src/haso_house/ports/admission.py</code></dd>
+            <dt>Logs</dt><dd><code data-event="taint.raised">taint.raised</code> (<code>cause</code>), <code data-event="taint.claim.contradicted">taint.claim.contradicted</code>; <code data-metric="haso_taint_raised_total">haso_taint_raised_total</code></dd>
+            <dt>If it refuses</dt><dd>Nothing leaves here. The refusal comes from policy at stage 7: <code>refused</code> / <code data-reason="tainted_session">tainted_session</code>, and the person hears: Ask me again after the wake word and I'll do it.</dd>
+          </dl>
+        </div></li>
+
+        <li class="stage" id="stage-resolve"><div>
+          <h3>Resolve the targets on one snapshot</h3>
+          <p>One snapshot of the mirrored house is taken. The resolver turns the selector into every matching entity and never truncates. An absent area means the caller's own room; <code>"*"</code> means the whole house. A selector that only describes (a name, an area) means what the action can act on, so a room's sensors, its <code>update</code> and <code>button</code> entities and a lamp's same-named <code>switch</code> twin are no targets and count toward no cap. Written-out ids and a written-out domain are handed on as written, for policy to judge.</p>
+          <dl class="facts">
+            <dt>Code</dt><dd><code data-path="src/haso_house/resolver.py">src/haso_house/resolver.py</code> (<code>TargetResolver</code>), <code data-path="src/haso_house/house_model.py">src/haso_house/house_model.py</code> (the registry mirror), <code>domains_of</code> in <code data-path="src/haso_house/service_table.py">src/haso_house/service_table.py</code></dd>
+            <dt>Port</dt><dd><code>HouseView</code>, <code>TargetLookup</code> in <code data-path="src/haso_house/ports/actuation_path.py">src/haso_house/ports/actuation_path.py</code></dd>
+            <dt>Logs</dt><dd><code data-event="resolver.resolved">resolver.resolved</code> (debug), span <code>resolver.resolve</code>; the mirror itself: <code data-event="house.sync.finished">house.sync.finished</code>, <code data-event="house.unsynced">house.unsynced</code></dd>
+            <dt>If it refuses</dt><dd>Before the first complete load of the house: <code>unavailable</code> / <code data-reason="house_not_synced">house_not_synced</code>, The house isn't answering right now. Nothing matched: <code>miss</code> / <code data-reason="no_match">no_match</code>, I couldn't find anything like that. That miss writes a DECISION record too, so that a target that is absent costs what a target out of scope costs.</dd>
+          </dl>
+        </div></li>
+
+        <li class="stage" id="stage-policy"><div>
+          <h3>The policy engine decides on resolved entities</h3>
+          <p>The engine judges in a fixed order that is part of the security design: size, scope, NEVER, the service table, the tier, taint, clamps, the confirmation still owed. A Home Assistant group light stands for its members, which are counted and judged one by one. A clamp brings a volume or a set-point inside the owner's bounds. The answer is one of three values: <code>Approved</code>, <code>NeedsConfirmation</code> or <code>Refused</code>. The engine is the only code that can mint an <code>ApprovedAction</code>. <a href="#tiers">How the tier falls out</a> is drawn further down.</p>
+          <dl class="facts">
+            <dt>Code</dt><dd><code data-path="src/haso_house/policy/engine.py">src/haso_house/policy/engine.py</code>, <code data-path="src/haso_house/policy/rules.py">src/haso_house/policy/rules.py</code>, <code data-path="src/haso_house/service_table.py">src/haso_house/service_table.py</code>, <code data-path="src/haso_house/domain/policy.py">src/haso_house/domain/policy.py</code></dd>
+            <dt>Port</dt><dd><code>PolicyDecider</code> in <code data-path="src/haso_house/ports/actuation_path.py">src/haso_house/ports/actuation_path.py</code></dd>
+            <dt>Logs</dt><dd><code data-event="policy.decision">policy.decision</code> (<code>tier</code>, <code>outcome</code>, <code>reason</code>, <code>entity_count</code>), <code data-event="policy.never.blocked">policy.never.blocked</code>, <code data-event="policy.clamped">policy.clamped</code>; span <code>policy.evaluate</code>; <code data-metric="haso_policy_decisions_total">haso_policy_decisions_total</code></dd>
+            <dt>If it refuses</dt><dd><code data-reason="too_many_targets">too_many_targets</code>: That would change too many things at once. Try one room. <code data-reason="never_tier">never_tier</code>: That's something I never control by voice; <code>detail.blocked</code> names only ids the caller wrote out itself. <code data-reason="unsupported_action">unsupported_action</code>: That isn't something that device can do. A target outside both scopes is answered <code>miss</code> / <code data-reason="no_match">no_match</code>, byte for byte what an absent target gets; only the DECISION record and <code data-tool="policy_explain">policy_explain</code> say <code data-reason="out_of_scope">out_of_scope</code>.</dd>
+          </dl>
+        </div></li>
+
+        <li class="stage" id="stage-decision"><div>
+          <h3>The decision is recorded before anything runs</h3>
+          <p>The DECISION audit record says who asked, for which entities, in which tier, with which outcome, services and policy hash. If it cannot be written within its bounded wait of 2 seconds, nothing runs. A call with <code>dry_run: true</code> stops here: it answers what would have happened, opens no challenge, caches nothing and leaves nothing for <code data-tool="undo">undo</code>.</p>
+          <dl class="facts">
+            <dt>Code</dt><dd><code>_decide</code> in <code data-path="src/haso_house/usecases/actuation.py">src/haso_house/usecases/actuation.py</code>; the writer is <code data-path="src/haso_house/audit.py">src/haso_house/audit.py</code></dd>
+            <dt>Port</dt><dd><code>AuditSink</code> and <code>record_within</code> in <code data-path="src/haso_house/ports/stores.py">src/haso_house/ports/stores.py</code></dd>
+            <dt>Logs</dt><dd><code data-event="audit.write.failed">audit.write.failed</code> (<code>kind</code>, <code>error_type</code>); <code data-metric="haso_audit_write_failures_total">haso_audit_write_failures_total</code></dd>
+            <dt>If it refuses</dt><dd><code>unavailable</code> / <code data-reason="audit_unavailable">audit_unavailable</code>: I can't do that safely right now. Please try again shortly. Voice control is failing closed; <code data-path="docs/RUNBOOK.md">docs/RUNBOOK.md</code> section 3 says what to check.</dd>
+          </dl>
+        </div></li>
+
+        <li class="stage" id="stage-challenge"><div>
+          <h3>A challenge, when one is owed</h3>
+          <p>When policy answers allowed once confirmed, the server opens a single-use challenge bound to the client, the tool, the argument digest, the resolved ids, the policy hash and a deadline (45 s by default, 60 at most). The client gets an input-required result and retries the same call. A soft challenge, asked in the key-alone tier when the turn had no wake word or media is playing, takes a yes from the person. A witness challenge takes only what the server observes through Home Assistant: an off-to-on edge of the button pinned to that client, of local origin, from an <code>off</code> that had settled for 10 seconds, after the mint and before the deadline. Each retry is held for about 10 seconds. After a confirmation the server looks the client up again, consumes the challenge, takes a new snapshot and decides again; changed ids or a changed policy hash cancel the action.</p>
+          <dl class="facts">
+            <dt>Code</dt><dd><code>_open_challenge</code> and <code>_retry</code> in <code data-path="src/haso_house/usecases/actuation.py">src/haso_house/usecases/actuation.py</code>, <code data-path="src/haso_house/challenges.py">src/haso_house/challenges.py</code>, <code data-path="src/haso_house/witness.py">src/haso_house/witness.py</code>, <code data-path="src/haso_mcp/confirmation.py">src/haso_mcp/confirmation.py</code></dd>
+            <dt>Port</dt><dd><code>ChallengeLedger</code>, <code>EvidenceInbox</code>, <code>WitnessSource</code> in <code data-path="src/haso_house/ports/actuation_path.py">src/haso_house/ports/actuation_path.py</code>; <code>WitnessFeed</code> in <code data-path="src/haso_house/ports/ha.py">src/haso_house/ports/ha.py</code></dd>
+            <dt>Logs</dt><dd><code data-event="confirmation.requested">confirmation.requested</code>, <code data-event="challenge.minted">challenge.minted</code>, <code data-event="challenge.consumed">challenge.consumed</code>, <code data-event="challenge.expired">challenge.expired</code>, <code data-event="challenge.declined">challenge.declined</code>, <code data-event="challenge.refused">challenge.refused</code>, <code data-event="witness.evidence.accepted">witness.evidence.accepted</code>, <code data-event="witness.evidence.rejected">witness.evidence.rejected</code> (<code>verdict</code>), <code data-event="confirmation.state.rejected">confirmation.state.rejected</code>. Audit: <code>challenge</code> records <code>minted</code>, <code>consumed</code>, <code>declined</code>, <code>refused</code></dd>
+            <dt>If it refuses</dt><dd>The person hears the prompt once, for example: Press the confirm button to open 1 thing in the Lounge. Nobody presses: <code data-reason="challenge_expired">challenge_expired</code>, I didn't get a confirmation in time, so I've left it. A said no: <code data-reason="confirmation_declined">confirmation_declined</code>. No usable pinned button: <code data-reason="witness_unavailable">witness_unavailable</code>. More than 6 unconfirmed challenges in 10 minutes: <code data-reason="challenge_mint_limited">challenge_mint_limited</code>. Something changed while the person walked to the button: <code data-reason="policy_changed">policy_changed</code>.</dd>
+          </dl>
+        </div></li>
+
+        <li class="stage" id="stage-execute"><div>
+          <h3>The executor runs one call per entity</h3>
+          <p>The executor refuses an action its <code>ApprovalSeal</code> does not cover, answers a repeated client, idempotency key and digest from its 60-second memory, and otherwise makes one service call per entity, four at a time. A target whose state is <code>unavailable</code> is a failed call and nothing is sent for it. One call may take 10 seconds, so a slow hub's late answer is still a success; the executor's own 11 seconds are a backstop, and the worst run of 12 dead entities takes 35 seconds. The run is a task the executor owns, shielded from the client hanging up, and it writes the EXECUTION record itself. Just before the run, the state of each target is read from the snapshot so that <code data-tool="undo">undo</code> can put it back.</p>
+          <dl class="facts">
+            <dt>Code</dt><dd><code data-path="src/haso_house/executor.py">src/haso_house/executor.py</code>; the undo memory is <code data-path="src/haso_house/usecases/undo.py">src/haso_house/usecases/undo.py</code></dd>
+            <dt>Port</dt><dd><code>ActionRunner</code> in <code data-path="src/haso_house/ports/actuation_path.py">src/haso_house/ports/actuation_path.py</code>; <code>ServiceCaller</code> in <code data-path="src/haso_house/ports/ha.py">src/haso_house/ports/ha.py</code></dd>
+            <dt>Logs</dt><dd><code data-event="executor.finished">executor.finished</code>, <code data-event="executor.call.failed">executor.call.failed</code> (<code>error_code</code>, for example <code>entity_unavailable</code>), <code data-event="executor.idempotency.conflict">executor.idempotency.conflict</code>, <code data-event="executor.forged_approval">executor.forged_approval</code>, <code data-event="undo.remembered">undo.remembered</code>; spans <code>executor.execute</code> and <code>executor.call</code>. Audit: the <code>execution</code> record with <code>entity_ids</code> and <code>failed_ids</code></dd>
+            <dt>If it refuses</dt><dd>Some calls failed: <code>partial</code> / <code data-reason="some_calls_failed">some_calls_failed</code>, I did some of that, but not everything responded; <code>detail</code> lists <code>changed</code> and <code>failed</code>. Every call failed: <code>unavailable</code> / <code data-reason="execution_failed">execution_failed</code>, I tried, but it didn't respond. A reused key with other arguments: <code data-reason="idempotency_conflict">idempotency_conflict</code>.</dd>
+          </dl>
+        </div></li>
+
+        <li class="stage" id="stage-facade"><div>
+          <h3>VoiceHa, the last line of defence</h3>
+          <p>The lowest layer trusts nothing above it. <code>VoiceHa.call_service</code> looks every target up in the current snapshot and checks the NEVER list again, on the same <code>NeverRules</code> object the engine uses, and for a scene or a script the owner's audited list. Only then does it build the one request that changes the house, <code>CallService</code>. Its service can only be a member of <code>HouseService</code>, its targets only explicit entity ids of that service's domain, its data only the keys <code>SERVICE_DATA</code> lists for it.</p>
+          <dl class="facts">
+            <dt>Code</dt><dd><code data-path="src/haso_house/ha/facades.py">src/haso_house/ha/facades.py</code>, <code data-path="src/haso_house/domain/services.py">src/haso_house/domain/services.py</code></dd>
+            <dt>Port</dt><dd><code>ServiceCaller</code> in <code data-path="src/haso_house/ports/ha.py">src/haso_house/ports/ha.py</code></dd>
+            <dt>Logs</dt><dd><code data-event="ha.voice.blocked">ha.voice.blocked</code> (<code>rule_id</code>, <code>service</code>); <code data-metric="haso_never_blocks_total">haso_never_blocks_total</code> with <code>layer="facade"</code></dd>
+            <dt>If it refuses</dt><dd>That entity is a failed call with status <code>blocked</code>. The event should never fire: it means the engine and the facade disagree. Treat it as a security bug and never relax the facade to make it go away.</dd>
+          </dl>
+        </div></li>
+
+        <li class="stage" id="stage-link"><div>
+          <h3>The one connection to Home Assistant</h3>
+          <p>One WebSocket, one credential, a closed set of typed requests. The link accepts only the request types of <code data-path="src/haso_house/domain/ha_messages.py">src/haso_house/domain/ha_messages.py</code>; there is no way to send a raw command. <code data-path="src/haso_house/ha/commands">src/haso_house/ha/commands</code> is the only package with Home Assistant command strings. The link authenticates, correlates replies and reconnects with a bounded back-off. Every request carries the time limit its caller gave.</p>
+          <dl class="facts">
+            <dt>Code</dt><dd><code data-path="src/haso_house/ha/link.py">src/haso_house/ha/link.py</code>, <code data-path="src/haso_house/ha/commands/requests.py">src/haso_house/ha/commands/requests.py</code>, <code data-path="src/haso_house/ha/transport.py">src/haso_house/ha/transport.py</code></dd>
+            <dt>Port</dt><dd><code>HaLink</code> in <code data-path="src/haso_house/ports/ha.py">src/haso_house/ports/ha.py</code></dd>
+            <dt>Logs</dt><dd><code data-event="ha.request.failed">ha.request.failed</code>, <code data-event="ha.request.timed_out">ha.request.timed_out</code>, <code data-event="ha.link.up">ha.link.up</code>, <code data-event="ha.link.down">ha.link.down</code>, <code data-event="ha.link.auth_rejected">ha.link.auth_rejected</code>; span <code>ha.request</code>; gauge <code data-metric="haso_ha_link_up">haso_ha_link_up</code></dd>
+            <dt>If it fails</dt><dd>That entity is a failed call and stage 10 reports it. With the link down, every tool answers <code>unavailable</code> with <code data-reason="house_unavailable">house_unavailable</code> or <code data-reason="house_not_synced">house_not_synced</code>. <code>/healthz</code> is liveness only and stays 200.</dd>
+          </dl>
+        </div></li>
+
+        <li class="stage" id="stage-answer"><div>
+          <h3>Conclude, and answer with an envelope</h3>
+          <p><code>CallGuard.conclude</code> counts the call, logs it and writes the TOOL_CALL audit record, the one record that carries the words of the turn. The adapter wraps the <code>ToolEnvelope</code> as MCP structured content: <code>contract</code>, <code>status</code>, and where they apply <code>say</code>, <code>detail</code> and <code>reason</code>. A complete success carries no <code>say</code>, and the node stays silent.</p>
+          <dl class="facts">
+            <dt>Code</dt><dd><code data-path="src/haso_house/usecases/admission.py">src/haso_house/usecases/admission.py</code>, <code data-path="src/haso_mcp/envelope.py">src/haso_mcp/envelope.py</code>, <code data-path="src/haso_house/domain/envelope.py">src/haso_house/domain/envelope.py</code> (statuses, reason codes, the wording)</dd>
+            <dt>Port</dt><dd><code>CallGuard</code> in <code data-path="src/haso_house/ports/admission.py">src/haso_house/ports/admission.py</code></dd>
+            <dt>Logs</dt><dd><code data-event="tool.call.finished">tool.call.finished</code> (<code>status</code>, <code>reason</code>, <code>duration_ms</code>, <code>dry_run</code>) for every answered call; <code data-metric="haso_tool_calls_total">haso_tool_calls_total</code>, <code data-metric="haso_tool_call_duration_seconds">haso_tool_call_duration_seconds</code></dd>
+            <dt>If it fails</dt><dd>A crash inside the server is the one case with <code>isError: true</code>: a fixed text, no structured content, and <code data-event="tool.call.crashed">tool.call.crashed</code> with <code>where</code>. A caller that hangs up leaves <code data-event="tool.call.abandoned">tool.call.abandoned</code> and no TOOL_CALL record; the run and its EXECUTION record still complete.</dd>
+          </dl>
+        </div></li>
+      </ol>
+
+      <h3>The other ways in share the first stages</h3>
+      <div class="cols">
+        <div><p><b><code data-tool="handle_utterance">handle_utterance</code></b>, the fast path. The server asks Home Assistant what a plain sentence would do, without executing it, narrows the candidates against the snapshot, and sends the plan down the same path from stage 7. Every miss is the same silent <code>miss</code> / <code data-reason="not_recognised">not_recognised</code>, so the node hands the words to its language model. Code: <code data-path="src/haso_house/fast_path/planner.py">src/haso_house/fast_path/planner.py</code>. Log: <code data-event="fast_path.planned">fast_path.planned</code>.</p></div>
+        <div><p><b><code data-tool="undo">undo</code></b> and <b><code data-tool="run_routine">run_routine</code></b>. Undo proposes the inverse of the caller's last executed action, within five minutes and one level deep, as an ordinary action under the same policy. A routine is a script the owner declared in policy.yaml; it needs a witness unless marked key-alone. Code: <code data-path="src/haso_house/usecases/control.py">src/haso_house/usecases/control.py</code>.</p></div>
+        <div><p><b><code data-tool="find">find</code></b> and <b><code data-tool="query">query</code></b>. Reads filter first and search afterwards: only entities inside a scope and off the NEVER list are looked at, so an id the caller may not read gets the same <code>no_match</code> as one that does not exist. Out go ids, names, states and units, never raw attributes. Code: <code data-path="src/haso_house/usecases/reads.py">src/haso_house/usecases/reads.py</code>. Log: <code data-event="reads.answered">reads.answered</code>.</p></div>
+        <div><p><b>The operator mount</b>: <code data-tool="registry_list">registry_list</code>, <code data-tool="entity_get">entity_get</code>, <code data-tool="history">history</code>, <code data-tool="logbook">logbook</code>, <code data-tool="system_log">system_log</code>, <code data-tool="audit_tail">audit_tail</code>, <code data-tool="policy_explain">policy_explain</code>. Read-only by construction: no executor is in its object graph. Every value leaves through <code data-path="src/haso_house/usecases/redaction.py">src/haso_house/usecases/redaction.py</code>. Log: <code data-event="operator.read">operator.read</code>.</p></div>
+        <div><p><b>The household mount</b>: <code data-tool="agenda">agenda</code>, <code data-tool="notes_search">notes_search</code>, <code data-tool="notes_read">notes_read</code>, <code data-tool="notes_append">notes_append</code>. Served only with a household.yaml. Everything it returns says <code>"untrusted": true</code>, and a read that succeeds taints the session, so no house action follows in it. Code: <code data-path="src/haso_house/household/service.py">src/haso_house/household/service.py</code>, <code data-path="src/haso_mcp/household_server.py">src/haso_mcp/household_server.py</code>.</p></div>
+        <div><p><b>The node's own calls</b>: <code data-tool="node_hello">node_hello</code> every 30 seconds, the outbox resource and <code data-tool="outbox_ack">outbox_ack</code>. They carry no turn claim. A successful hello writes no audit record; a refused one always does. Code: <code data-path="src/haso_house/usecases/announcements.py">src/haso_house/usecases/announcements.py</code>. Log: <code data-event="node.hello">node.hello</code>.</p></div>
+      </div>
+
+      <h3 id="announce">No request at all: the house speaks by pull</h3>
+      <div class="prose">
+        <p>Nothing calls this server, so Home Assistant cannot push a sentence to it. It does not have to. An automation writes the sentence into a text helper, an <code>input_text</code> entity. The server already mirrors every state change over its one outbound connection, so it sees the new value, and queues it for every voice client that lists the helper under <code data-key="clients:clients.announce_from">announce_from</code>. It only ever reads: <code>input_text</code> is in no row of the service table. The old <code>/hooks/announce</code> route is gone and answers 404 like any unknown path.</p>
+      </div>
+      <figure class="diagram">
+        <div class="scroll">
+          <svg viewBox="0 0 960 340" role="img" aria-label="An automation in Home Assistant writes a sentence into a text helper. The state change arrives at the server over the connection the server already has. The announcement pull drops a value held at start, reconnect or reload, a value restored after unavailable, an empty value and a repeated value. Otherwise it queues one item per listing client in the outbox, tainted unless clients.yaml says otherwise. The voice node reads the outbox when cued or every thirty seconds, speaks the text and acknowledges it.">
+            <defs>
+              <marker id="f5-ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="head" d="M0 0 L10 5 L0 10 z"/></marker>
+              <marker id="f5-ah-accent" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="head--accent" d="M0 0 L10 5 L0 10 z"/></marker>
+              <marker id="f5-ah-quiet" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="head--quiet" d="M0 0 L10 5 L0 10 z"/></marker>
+            </defs>
+            <rect class="zone" x="20" y="20" width="340" height="160" rx="4"/>
+            <text class="t-quiet" x="32" y="38">Home Assistant, on the home network</text>
+            <rect class="box" x="40" y="80" width="120" height="40" rx="3"/><text class="t-title" x="100" y="98" text-anchor="middle">Automation</text><text class="t-quiet" x="100" y="113" text-anchor="middle">washing is done</text>
+            <rect class="box" x="220" y="80" width="120" height="40" rx="3"/><text class="t-title" x="280" y="98" text-anchor="middle">Text helper</text><text class="t-quiet" x="280" y="113" text-anchor="middle">input_text</text>
+            <path class="wire" d="M160 100 H218" marker-end="url(#f5-ah)"/><text class="t-quiet" x="189" y="92" text-anchor="middle">writes</text>
+            <text class="t-quiet" x="32" y="150">then clears it after a few seconds,</text><text class="t-quiet" x="32" y="164">so the same sentence can be said again</text>
+
+            <rect class="zone" x="440" y="20" width="260" height="300" rx="4"/>
+            <text class="t-quiet" x="452" y="38">haso-mcp</text>
+            <rect class="box" x="460" y="80" width="200" height="40" rx="3"/><text class="t-title" x="560" y="98" text-anchor="middle">AnnouncementPull</text><text class="t-quiet" x="560" y="113" text-anchor="middle" data-path="src/haso_house/usecases/announcements.py">usecases/announcements.py</text>
+            <path class="wire--accent" d="M340 100 H458" marker-end="url(#f5-ah-accent)"/><text class="t-accent" x="399" y="92" text-anchor="middle">state_changed</text><text class="t-quiet" x="400" y="116" text-anchor="middle">on the link</text><text class="t-quiet" x="400" y="130" text-anchor="middle">it has</text>
+
+            <rect class="box" x="460" y="240" width="200" height="40" rx="3"/><text class="t-title" x="560" y="258" text-anchor="middle">Outbox</text><text class="t-quiet" x="560" y="273" text-anchor="middle">32 items a node, 300 s each</text>
+            <path class="wire" d="M560 120 V238" marker-end="url(#f5-ah)"/><text class="t-quiet" x="568" y="160">queues, per lister:</text><text class="t-quiet" x="568" y="174">priority, tainted</text><text class="t-quiet" x="568" y="188">(true by default)</text>
+
+            <rect class="box--sunk" x="20" y="220" width="400" height="80" rx="3"/>
+            <text class="t-title" x="32" y="240">Never spoken</text>
+            <text class="t-quiet" x="32" y="256">the value held at start, reconnect or reload (baseline)</text>
+            <text class="t-quiet" x="32" y="271">a value restored after unavailable; a brand-new helper</text>
+            <text class="t-quiet" x="32" y="286">an empty value; the same text again; a change mid-load</text>
+            <path class="wire--quiet" d="M500 120 V180 H430 V260 H422" marker-end="url(#f5-ah-quiet)"/><text class="t-quiet" x="466" y="172" text-anchor="middle">drops</text>
+
+            <rect class="box" x="800" y="240" width="140" height="40" rx="3"/><text class="t-title" x="870" y="258" text-anchor="middle">Voice node</text><text class="t-quiet" x="870" y="273" text-anchor="middle">speaks it verbatim</text>
+            <path class="wire" d="M800 252 H662" marker-end="url(#f5-ah)"/><text class="t-quiet" x="750" y="244" text-anchor="middle">reads</text>
+            <path class="wire" d="M800 270 H662" marker-end="url(#f5-ah)"/><text class="t-quiet" x="750" y="286" text-anchor="middle">outbox_ack</text>
+            <text class="t-quiet" x="870" y="300" text-anchor="middle">a cue, or every 30 s;</text><text class="t-quiet" x="870" y="314" text-anchor="middle">a tainted item</text><text class="t-quiet" x="870" y="328" text-anchor="middle">taints its sessions</text>
+          </svg>
+        </div>
+        <figcaption>Only an edge the server sees as an event is spoken, so a restart never replays an old sentence. An item is tainted unless clients.yaml says <code data-key="clients:clients.announce_from.tainted">tainted: false</code> for that helper, because whoever can write the helper decides what the node says. The words are spoken verbatim and never given to a language model.</figcaption>
+      </figure>
+      <div class="prose">
+        <p>Follow one in the log: <code data-event="announce.pulled">announce.pulled</code> (<code>clients</code>: how many nodes got it) or <code data-event="announce.dropped">announce.dropped</code> with its <code>reason</code>, then <code data-event="outbox.queued">outbox.queued</code>, <code data-event="outbox.delivered">outbox.delivered</code> and <code data-event="outbox.acked">outbox.acked</code>. The audit trail gets an <code>announcement</code> / <code>queued</code> record per node that names the helper. The words are in none of them. A ready automation is in <code data-path="examples/home-assistant/automation_washing_done.yaml">examples/home-assistant/automation_washing_done.yaml</code>; the steps are in <code data-path="docs/RUNBOOK.md">docs/RUNBOOK.md</code> section 9.</p>
+      </div>
+    </section>
+
+    <section id="map">
+      <span class="eyebrow">Where things live</span>
+      <h2>The map</h2>
+      <div class="prose">
+        <p>Two import packages under <code data-path="src">src</code>. Every package is imported from its root (<code>from haso_house.domain import X</code>), so the inside of one can be reorganised without touching its users. Each module does one job; a file over 500 lines fails a test. The test directories are groupings, so the last column tells you where to run first.</p>
+      </div>
+      <div class="table-scroll"><table>
+        <thead><tr><th>Package</th><th>Owns</th><th>Open first</th><th>Tests</th></tr></thead>
+        <tbody>
+          <tr><td><code data-path="src/haso_house/domain">src/haso_house/domain</code></td><td>Frozen values, enums, the NEVER list, the service table. No I/O, no clock.</td><td><code data-path="src/haso_house/domain/calls.py">calls.py</code></td><td><code data-path="tests/domain">tests/domain</code></td></tr>
+          <tr><td><code data-path="src/haso_house/ports">src/haso_house/ports</code></td><td>The ports (<code>typing.Protocol</code>) and the telemetry catalogue.</td><td><code data-path="src/haso_house/ports/application.py">application.py</code></td><td><code data-path="tests/ports">tests/ports</code>, <code data-path="tests/clock">tests/clock</code></td></tr>
+          <tr><td><code data-path="src/haso_house/usecases">src/haso_house/usecases</code></td><td>Admission, the one actuation path, reads, announcements, operator diagnostics. They see ports only.</td><td><code data-path="src/haso_house/usecases/actuation.py">actuation.py</code>, <code data-path="src/haso_house/usecases/reads.py">reads.py</code></td><td><code data-path="tests/usecases_actuation">tests/usecases_actuation</code>, <code data-path="tests/usecases_reads_node">tests/usecases_reads_node</code>, <code data-path="tests/usecases_operator">tests/usecases_operator</code></td></tr>
+          <tr><td><code data-path="src/haso_house/policy">src/haso_house/policy</code></td><td>The engine (the only minter of approvals), the pure rules, the policy.yaml parser, the reach generator.</td><td><code data-path="src/haso_house/policy/engine.py">engine.py</code></td><td><code data-path="tests/policy_engine">tests/policy_engine</code>, <code data-path="tests/policy_rules">tests/policy_rules</code>, <code data-path="tests/policy_document_reach">tests/policy_document_reach</code></td></tr>
+          <tr><td><code data-path="src/haso_house/ha">src/haso_house/ha</code></td><td>The one Home Assistant connection and its four facades: <code>VoiceHa</code>, <code>OperatorHa</code>, <code>WitnessHa</code>, <code>HouseholdHa</code>.</td><td><code data-path="src/haso_house/ha/facades.py">facades.py</code></td><td><code data-path="tests/ha_facades">tests/ha_facades</code>, <code data-path="tests/ha_link">tests/ha_link</code></td></tr>
+          <tr><td><code data-path="src/haso_house/ha/commands">src/haso_house/ha/commands</code></td><td>The only Home Assistant command strings: frames, requests, replies.</td><td><code data-path="src/haso_house/ha/commands/requests.py">requests.py</code></td><td><code data-path="tests/ha_link">tests/ha_link</code></td></tr>
+          <tr><td><code data-path="src/haso_house/fast_path">src/haso_house/fast_path</code></td><td>From a sentence to a plan, executing nothing.</td><td><code data-path="src/haso_house/fast_path/planner.py">planner.py</code></td><td><code data-path="tests/fast_path">tests/fast_path</code></td></tr>
+          <tr><td><code data-path="src/haso_house/keys">src/haso_house/keys</code></td><td>The clients.yaml parser, the key registry and its reload, keygen.</td><td><code data-path="src/haso_house/keys/registry.py">registry.py</code></td><td><code data-path="tests/keys">tests/keys</code></td></tr>
+          <tr><td><code data-path="src/haso_house/household">src/haso_house/household</code></td><td>The optional calendar, notes and mail mount: one port and one adapter per source.</td><td><code data-path="src/haso_house/household/service.py">service.py</code></td><td><code data-path="tests/household">tests/household</code></td></tr>
+          <tr><td><code data-path="src/haso_house/telemetry">src/haso_house/telemetry</code></td><td>The production <code>Telemetry</code>: structured logs, traces, Prometheus metrics. Nothing else imports a logging library.</td><td><code data-path="src/haso_house/telemetry/facade.py">facade.py</code></td><td><code data-path="tests/telemetry">tests/telemetry</code></td></tr>
+          <tr><td><code data-path="src/haso_house/testing">src/haso_house/testing</code></td><td>A double for every port, and the fictional house Elm Cottage. For tests only.</td><td><code data-path="src/haso_house/testing/elm.py">elm.py</code></td><td><code data-path="tests/testing">tests/testing</code></td></tr>
+          <tr><td><code data-path="src/haso_house">src/haso_house</code>, single modules</td><td><code data-path="src/haso_house/executor.py">executor.py</code>, <code data-path="src/haso_house/house_model.py">house_model.py</code>, <code data-path="src/haso_house/resolver.py">resolver.py</code>, <code data-path="src/haso_house/challenges.py">challenges.py</code>, <code data-path="src/haso_house/witness.py">witness.py</code>, <code data-path="src/haso_house/taint.py">taint.py</code>, <code data-path="src/haso_house/ratelimit.py">ratelimit.py</code>, <code data-path="src/haso_house/audit.py">audit.py</code>, <code data-path="src/haso_house/insights.py">insights.py</code>, <code data-path="src/haso_house/outbox.py">outbox.py</code>, <code data-path="src/haso_house/service_table.py">service_table.py</code></td><td><code data-path="src/haso_house/executor.py">executor.py</code></td><td><code data-path="tests/executor">tests/executor</code>, <code data-path="tests/house_model_resolver">tests/house_model_resolver</code>, <code data-path="tests/challenges_witness">tests/challenges_witness</code>, <code data-path="tests/admission_limits">tests/admission_limits</code>, <code data-path="tests/audit_log">tests/audit_log</code>, <code data-path="tests/outbox">tests/outbox</code></td></tr>
+          <tr><td><code data-path="src/haso_mcp">src/haso_mcp</code></td><td>The adapter: the gate, authentication, argument parsing, one server object per mount.</td><td><code data-path="src/haso_mcp/voice_server.py">voice_server.py</code></td><td><code data-path="tests/mcp_plumbing">tests/mcp_plumbing</code>, <code data-path="tests/mcp_servers">tests/mcp_servers</code>, <code data-path="tests/http_gate">tests/http_gate</code></td></tr>
+          <tr><td><code data-path="src/haso_mcp/app">src/haso_mcp/app</code></td><td>The one composition root, and the <code>haso-mcp</code> command.</td><td><code data-path="src/haso_mcp/app/container.py">container.py</code></td><td><code data-path="tests/app">tests/app</code>, <code data-path="tests/cli">tests/cli</code></td></tr>
+          <tr><td><code data-path="src/haso_mcp/config">src/haso_mcp/config</code></td><td>The settings model and its loader (<code>HASO_MCP_*</code>).</td><td><code data-path="src/haso_mcp/config/models.py">models.py</code></td><td><code data-path="tests/routes_config">tests/routes_config</code></td></tr>
+        </tbody>
+      </table></div>
+
+      <figure class="diagram">
+        <div class="scroll">
+          <svg viewBox="0 0 940 660" role="img" aria-label="Twelve layers, top to bottom. In the adapter haso_mcp: app, asgi, the three servers and routes, then confirmation, auth, gate and auth_journal, then envelope, schemas, arguments and config. In the core haso_house: usecases and household, then fifteen core modules, then service_table, testing, clock, ports and domain. Imports point down only. The core imports no MCP SDK, no starlette and no uvicorn. Use cases import only ports and domain. Outside app, the adapter imports only ports and domain.">
+            <defs>
+              <marker id="f4-ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="head" d="M0 0 L10 5 L0 10 z"/></marker>
+            </defs>
+            <path class="wire" d="M100 40 V618" marker-end="url(#f4-ah)"/>
+            <text class="t-quiet" x="90" y="320" text-anchor="end">imports</text><text class="t-quiet" x="90" y="334" text-anchor="end">point down</text><text class="t-quiet" x="90" y="348" text-anchor="end">only</text>
+
+            <rect class="zone" x="180" y="20" width="480" height="240" rx="4"/>
+            <text class="t-title" x="192" y="35">haso_mcp: the adapter and the composition root</text>
+            <rect class="box" x="200" y="40" width="440" height="40"/><text x="420" y="57" text-anchor="middle">app</text><text class="t-quiet" x="420" y="72" text-anchor="middle">composition root and CLI: the one place that knows every class</text>
+            <rect class="box" x="200" y="80" width="440" height="40"/><text x="420" y="97" text-anchor="middle">asgi</text><text class="t-quiet" x="420" y="112" text-anchor="middle">gate, mounts, plain routes, one loopback worker</text>
+            <rect class="box" x="200" y="120" width="440" height="40"/><text x="420" y="144" text-anchor="middle">voice_server | operator_server | household_server | routes</text>
+            <rect class="box" x="200" y="160" width="440" height="40"/><text x="420" y="184" text-anchor="middle">confirmation | auth | gate | auth_journal</text>
+            <rect class="box" x="200" y="200" width="440" height="40"/><text x="420" y="224" text-anchor="middle">envelope | schemas | arguments | config</text>
+
+            <rect class="box--accent" x="180" y="280" width="480" height="360" rx="4"/>
+            <text class="t-title" x="192" y="295">haso_house: the core</text>
+            <rect class="box" x="200" y="300" width="440" height="40"/><text x="420" y="317" text-anchor="middle">usecases | household</text><text class="t-quiet" x="420" y="332" text-anchor="middle">application services</text>
+            <rect class="box" x="200" y="340" width="440" height="80"/><text x="420" y="362" text-anchor="middle">ha | policy | fast_path | telemetry | house_model</text><text x="420" y="384" text-anchor="middle">resolver | executor | challenges | witness | taint</text><text x="420" y="406" text-anchor="middle">outbox | ratelimit | audit | insights | keys</text>
+            <rect class="box" x="200" y="420" width="440" height="40"/><text x="420" y="437" text-anchor="middle">service_table</text><text class="t-quiet" x="420" y="452" text-anchor="middle">an action kind and a domain to one frozen pair</text>
+            <rect class="box--sunk" x="200" y="460" width="440" height="40"/><text x="420" y="477" text-anchor="middle">testing</text><text class="t-quiet" x="420" y="492" text-anchor="middle">doubles and Elm Cottage; production may not import it</text>
+            <rect class="box" x="200" y="500" width="440" height="40"/><text x="420" y="517" text-anchor="middle">clock</text><text class="t-quiet" x="420" y="532" text-anchor="middle">the real clock and id source</text>
+            <rect class="box" x="200" y="540" width="440" height="40"/><text x="420" y="557" text-anchor="middle">ports</text><text class="t-quiet" x="420" y="572" text-anchor="middle">typing.Protocol, the telemetry catalogue</text>
+            <rect class="box" x="200" y="580" width="440" height="40"/><text x="420" y="597" text-anchor="middle">domain</text><text class="t-quiet" x="420" y="612" text-anchor="middle">frozen values, the NEVER list, the service table; no I/O</text>
+
+            <path class="wire" d="M660 140 H920 V590 H662" marker-end="url(#f4-ah)"/>
+            <text x="712" y="162">adapter-sees-ports-only</text><text class="t-quiet" x="712" y="178">outside app, the adapter</text><text class="t-quiet" x="712" y="192">imports ports and domain only</text>
+            <path class="wire" d="M660 320 H700 V570 H662" marker-end="url(#f4-ah)"/>
+            <text class="t-accent" x="712" y="300">core-is-transport-agnostic</text><text class="t-quiet" x="712" y="316">the core imports no mcp,</text><text class="t-quiet" x="712" y="330">no starlette, no uvicorn</text>
+            <text x="712" y="420">usecases-see-ports-only</text><text class="t-quiet" x="712" y="436">use cases import ports and</text><text class="t-quiet" x="712" y="450">domain, never ha, policy</text><text class="t-quiet" x="712" y="464">or the executor</text>
+          </svg>
+        </div>
+        <figcaption>The core package imports no MCP, so a break in the fast-moving SDK costs work in <code data-path="src/haso_mcp">src/haso_mcp</code> and nothing in the code that decides. Modules on one line are siblings and may not import each other. <code>lint-imports</code> enforces all of it from <code data-path="pyproject.toml">pyproject.toml</code>.</figcaption>
+      </figure>
+
+      <div class="prose">
+        <p>The seven import contracts: <code>layers</code>, <code>core-is-transport-agnostic</code>, <code>usecases-see-ports-only</code>, <code>adapter-sees-ports-only</code>, <code>vendor-libraries-stay-in-their-adapter</code> (<code>websockets</code> only in <code>haso_house.ha</code>; structlog, OpenTelemetry and Prometheus only in <code>haso_house.telemetry</code>), <code>test-doubles-stay-out-of-production</code> and <code>packages-are-imported-whole</code>. When <code>lint-imports</code> prints BROKEN, depend on a port and wire the concrete class in <code data-path="src/haso_mcp/app/container.py">src/haso_mcp/app/container.py</code>.</p>
+        <p>Rules that imports cannot express are AST tests in <code data-path="tests/meta/test_architecture_rules.py">tests/meta/test_architecture_rules.py</code>: Home Assistant command strings only in <code>haso_house.ha.commands</code>; <code>.call_service(</code> called only from the executor and <code>haso_house.ha</code>; <code>.mint(</code> reachable only from the policy engine and the container; witnessed <code>Evidence</code> constructed only in <code>haso_house.witness</code>.</p>
+        <p>Ports are structural. An implementation does not import its port; a test in the implementing package assigns the object to a variable of the port's type and pyright checks the fit. Every port has one shared double in <code data-path="src/haso_house/testing">src/haso_house/testing</code>. Extend the shared one; do not write a private fake.</p>
+      </div>
+    </section>
+
+    <section id="change">
+      <span class="eyebrow">Find your way</span>
+      <h2>I want to change…</h2>
+      <div class="prose">
+        <p>The first rows need no code: an owner edits a file. A name that a client, an operator or a dashboard can see is a contract: write it into <code data-path="docs/CONTRACTS.md">docs/CONTRACTS.md</code> or <code data-path="docs/TELEMETRY.md">docs/TELEMETRY.md</code> first and give it a <code data-path="CHANGELOG.md">CHANGELOG.md</code> line marked <b>contract</b>. The full recipes are in <code data-path="docs/MAINTAINING.md">docs/MAINTAINING.md</code> section 2 and <code data-path="AGENTS.md">AGENTS.md</code> section 5.</p>
+      </div>
+      <div class="filter"><label for="route-filter">Filter</label><input id="route-filter" type="search" placeholder="clamp, key, tool, announce…" autocomplete="off"></div>
+      <div class="table-scroll"><table id="route-table">
+        <thead><tr><th>I want to…</th><th>Open</th><th>Then prove it with</th></tr></thead>
+        <tbody>
+          <tr><td>Let a speaker reach another room with its key alone</td><td>clients.yaml: add the area id to <code data-key="clients:clients.key_alone.areas">key_alone.areas</code>, or pin one entity under <code data-key="clients:clients.key_alone.shared">key_alone.shared</code>. Raise <code data-key="clients:serial">serial</code>. No restart: the file is re-read within 5 seconds.</td><td><code data-cli="lint">haso-mcp lint</code>, then <code data-cli="reach">haso-mcp reach</code>: read every new line</td></tr>
+          <tr><td>Let a speaker reach another room only after a button press</td><td>clients.yaml: <code data-key="clients:clients.witness_scope.areas">witness_scope.areas</code>, or a label under <code data-key="clients:clients.witness_scope.labels">witness_scope.labels</code>. The client needs a <code data-key="clients:clients.witness">witness</code> pin.</td><td><code data-cli="policy-explain">haso-mcp policy-explain</code> shows tier <code>witness</code> for a light there</td></tr>
+          <tr><td>Give a key all lights of the house</td><td>clients.yaml: <code>key_alone: {areas: all, domains: [light]}</code>, the keys <code data-key="clients:clients.key_alone.areas">areas</code> and <code data-key="clients:clients.key_alone.domains">domains</code>. One rule decides what a scope covers: <code>covers</code> in <code data-path="src/haso_house/domain/clients.py">src/haso_house/domain/clients.py</code>.</td><td><code data-cli="reach">haso-mcp reach</code>; the rule's table is <code data-path="tests/domain/test_policy_rules_and_clients.py">tests/domain/test_policy_rules_and_clients.py</code></td></tr>
+          <tr><td>Give a key everything but the critical devices</td><td>clients.yaml: <code>areas: all</code> with no <code>domains</code>, the widest reach a key alone can have. In Home Assistant, label what must never move <code>critical_power</code> and what needs the button <code>haso_witness</code>. NEVER, the service table, the clamps and the 6 and 12 entity limits still apply. An entity with no area is never covered by <code>all</code>.</td><td><code data-cli="lint">haso-mcp lint</code> warns of it by name; <code data-cli="reach">haso-mcp reach</code> prints the result; the labels are explained in <code data-path="examples/home-assistant/labels.md">examples/home-assistant/labels.md</code></td></tr>
+          <tr><td>Put a device on the NEVER list</td><td>One house: an entry under <code data-key="policy:never">never</code> in policy.yaml, pinned by <code data-key="policy:never.domain">domain</code>, <code data-key="policy:never.platform">platform</code> and <code data-key="policy:never.unique_id">unique_id</code>, then a restart; or the label <code>critical_power</code> in Home Assistant. Every house: <code>BUILT_IN_NEVER</code> in <code data-path="src/haso_house/domain/policy.py">src/haso_house/domain/policy.py</code>; both enforcement layers share the object, so no further code.</td><td><code data-cli="policy-explain">haso-mcp policy-explain</code> shows tier <code>never</code>; <code data-path="tests/domain/test_never.py">tests/domain/test_never.py</code>, <code data-path="tests/policy_engine/test_order_and_never.py">tests/policy_engine/test_order_and_never.py</code>, <code data-path="tests/ha_facades/test_voice_refusals.py">tests/ha_facades/test_voice_refusals.py</code></td></tr>
+          <tr><td>Change a clamp (volume, heating, brightness, position)</td><td>policy.yaml: <code data-key="policy:clamps">clamps</code> with <code data-key="policy:clamps.min">min</code>, <code data-key="policy:clamps.max">max</code>, <code data-key="policy:clamps.stated_max">stated_max</code>; restart. The arithmetic is <code>clamp_for</code> and <code>apply_clamp</code> in <code data-path="src/haso_house/policy/rules.py">src/haso_house/policy/rules.py</code>.</td><td><code data-cli="reach">haso-mcp reach</code> prints the bound beside the service: <code>[0..40, 60 when stated]</code>; <code data-path="tests/policy_rules">tests/policy_rules</code></td></tr>
+          <tr><td>Add a routine</td><td>policy.yaml: <code data-key="policy:routines">routines</code> with <code data-key="policy:routines.script">script</code> and <code data-key="policy:routines.say">say</code>. Mark <code data-key="policy:routines.key_alone">key_alone: true</code> only after reading the script: every voice key with <code>house:act</code> then reaches it. Restart.</td><td><code data-cli="lint">haso-mcp lint</code> resolves the script; <code data-cli="reach">haso-mcp reach</code> shows <code>key_alone_routine via goodnight</code></td></tr>
+          <tr><td>Turn soft confirmations on or off</td><td>policy.yaml: <code data-key="policy:soft_confirm.when_no_wake_word">soft_confirm.when_no_wake_word</code>, <code data-key="policy:soft_confirm.when_media_playing">soft_confirm.when_media_playing</code>. The rule is <code>_owed</code> in <code data-path="src/haso_house/policy/engine.py">src/haso_house/policy/engine.py</code>; a soft yes is only ever accepted for the key-alone tier.</td><td><code data-path="tests/policy_engine">tests/policy_engine</code>, <code data-path="tests/e2e/test_tiers.py">tests/e2e/test_tiers.py</code></td></tr>
+          <tr><td>Change the witness button, or add another kind of witness</td><td>The pin: <code data-key="clients:clients.witness">witness</code> in clients.yaml, always a <code>binary_sensor</code>, never shared. The evidence rules: <code>EntityEdgeWitness</code> and <code>MIN_SETTLE_S</code> in <code data-path="src/haso_house/witness.py">src/haso_house/witness.py</code>. A new source implements <code>WitnessSource</code> in <code data-path="src/haso_house/ports/actuation_path.py">src/haso_house/ports/actuation_path.py</code> and is handed to the watcher in <code data-path="src/haso_mcp/app/container.py">src/haso_mcp/app/container.py</code>.</td><td><code data-path="tests/challenges_witness">tests/challenges_witness</code>; the deadline is <code data-key="policy:challenge_ttl_s">challenge_ttl_s</code></td></tr>
+          <tr><td>Add a client, or rotate a key</td><td><code data-cli="keygen">haso-mcp keygen</code> prints a key once and its hash. Paste the hash under <code data-key="clients:clients.keys.sha256">keys[].sha256</code>; a client may hold two keys during a rotation, and <code data-key="clients:clients.keys.not_after">not_after</code> retires one. Raise <code data-key="clients:serial">serial</code>. To revoke, delete the entry or set <code data-key="clients:clients.suspended">suspended: true</code>.</td><td><code data-event="keys.loaded">keys.loaded</code> with the new serial in the log; <code data-event="keys.load.failed">keys.load.failed</code> means the previous file is still in force. <code data-path="docs/RUNBOOK.md">docs/RUNBOOK.md</code> sections 2 and 4</td></tr>
+          <tr><td>Give a laptop an operator key, and decide whether it may read what people said</td><td>clients.yaml: <code data-key="clients:clients.kind">kind: operator</code>, <code data-key="clients:clients.scopes">scopes: [operator:read]</code>. Add <code>operator:transcripts</code> beside it only for an investigation that needs the words, and take it away again. What may leave the server is decided in <code data-path="src/haso_house/usecases/redaction.py">src/haso_house/usecases/redaction.py</code>.</td><td><code data-path="tests/e2e/test_operator_transcripts.py">tests/e2e/test_operator_transcripts.py</code>; <code data-path="examples/home-assistant/operator-client.md">examples/home-assistant/operator-client.md</code></td></tr>
+          <tr><td>Add a service to the frozen table, or a domain such as <code>switch</code></td><td>A member of <code>HouseService</code> with its data keys in <code>_WITH_DATA</code>: <code data-path="src/haso_house/domain/services.py">src/haso_house/domain/services.py</code>. Its row in <code>_ROWS</code>: <code data-path="src/haso_house/service_table.py">src/haso_house/service_table.py</code>. The tier is WITNESS unless you argue the pair into <code>KEY_ALONE_SERVICES</code>: <code data-path="src/haso_house/domain/policy.py">src/haso_house/domain/policy.py</code>.</td><td><code data-path="tests/domain/test_services.py">tests/domain/test_services.py</code>, <code data-path="tests/policy_rules/test_service_table.py">tests/policy_rules/test_service_table.py</code>, then the golden list: <code data-path="tests/integration_core/test_key_alone_reach_golden.py">tests/integration_core/test_key_alone_reach_golden.py</code></td></tr>
+          <tr><td>Add a tool</td><td>Copy <code data-tool="find">find</code>. <code>EntryPoint</code> and <code>_SPECS</code> in <code data-path="src/haso_house/domain/calls.py">src/haso_house/domain/calls.py</code>; a frozen request type in <code data-path="src/haso_house/domain">src/haso_house/domain</code>; a method in <code data-path="src/haso_house/ports/application.py">src/haso_house/ports/application.py</code>; the use case (admit first, conclude last); then <code data-path="src/haso_mcp/schemas.py">src/haso_mcp/schemas.py</code>, <code data-path="src/haso_mcp/arguments.py">src/haso_mcp/arguments.py</code> and <code>_routes</code> of the mount's server. A tool that changes the house goes through <code data-path="src/haso_house/usecases/actuation.py">src/haso_house/usecases/actuation.py</code>, never a path of its own.</td><td><code data-path="tests/mcp_plumbing/documented_calls.py">tests/mcp_plumbing/documented_calls.py</code>; the sweep in <code data-path="tests/mcp_plumbing/test_arguments_sweep.py">tests/mcp_plumbing/test_arguments_sweep.py</code> then breaks your parser in every way it knows</td></tr>
+          <tr><td>Teach the fast path a sentence</td><td>First in Home Assistant: an alias on the entity. The server asks Home Assistant what a sentence would do and never handles one itself. A new intent the fast path can plan is a row in <code>_ROWS</code> of <code data-path="src/haso_house/fast_path/intent_table.py">src/haso_house/fast_path/intent_table.py</code>. Area-less sentences need the client's <code data-key="clients:clients.anchor">anchor</code>.</td><td><code data-cli="policy-explain">haso-mcp policy-explain --utterance</code>; <code data-event="fast_path.planned">fast_path.planned</code> in the log; <code data-path="tests/fast_path">tests/fast_path</code>; <code data-cli="insights">haso-mcp insights</code> counts the week's misses</td></tr>
+          <tr><td>Turn on the household mount, or add a source to it</td><td>Set <code data-key="settings:household_file">household_file</code>, write household.yaml, give a voice key <code>household:read</code> and <code>household:write</code>, restart. A new source is one module with one port and one adapter in <code data-path="src/haso_house/household">src/haso_house/household</code>, registered in <code>_wired</code> of <code data-path="src/haso_mcp/app/household.py">src/haso_mcp/app/household.py</code>, with its section in <code data-path="src/haso_house/household/config.py">src/haso_house/household/config.py</code>.</td><td><code data-path="tests/household">tests/household</code>, <code data-path="tests/e2e/test_household.py">tests/e2e/test_household.py</code>. Keep the three rules: untrusted, a read taints, a write is refused once tainted</td></tr>
+          <tr><td>Make the house say something</td><td>A text helper in Home Assistant, listed under <code data-key="clients:clients.announce_from">announce_from</code> of each node that should speak it, with <code data-key="clients:clients.announce_from.priority">priority</code> and <code data-key="clients:clients.announce_from.tainted">tainted</code>. The automation writes the sentence and clears it again. The pull is <code>AnnouncementPull</code> in <code data-path="src/haso_house/usecases/announcements.py">src/haso_house/usecases/announcements.py</code>.</td><td><code data-cli="lint">haso-mcp lint</code> resolves the helper; <code data-event="announce.pulled">announce.pulled</code> or <code data-event="announce.dropped">announce.dropped</code> with a reason; <code data-path="tests/e2e/test_announce_and_outage.py">tests/e2e/test_announce_and_outage.py</code></td></tr>
+          <tr><td>Add a log event, a span or a metric</td><td>First its row in <code data-path="docs/TELEMETRY.md">docs/TELEMETRY.md</code>. Then the <code>LogEvent</code> member and its <code>LOG_EVENTS</code> entry in <code data-path="src/haso_house/ports/telemetry.py">src/haso_house/ports/telemetry.py</code>; a metric in <code data-path="src/haso_house/ports/telemetry_metrics.py">src/haso_house/ports/telemetry_metrics.py</code>; a new field name in <code data-path="src/haso_house/ports/telemetry_fields.py">src/haso_house/ports/telemetry_fields.py</code>. No field may hold an entity id or what somebody said.</td><td><code data-path="tests/meta/test_telemetry_doc.py">tests/meta/test_telemetry_doc.py</code> and <code data-path="tests/ports/test_telemetry_catalogue.py">tests/ports/test_telemetry_catalogue.py</code>; assert the emission with <code>RecordingTelemetry</code>, which raises on an undeclared name</td></tr>
+          <tr><td>Add a field to the audit record</td><td><code>AuditRecord</code> in <code data-path="src/haso_house/domain/audit.py">src/haso_house/domain/audit.py</code>, <code data-path="docs/CONTRACTS.md">docs/CONTRACTS.md</code> section 9 and a contract line. The writer and the offline reader are <code data-path="src/haso_house/audit.py">src/haso_house/audit.py</code>; the weekly report is <code data-path="src/haso_house/insights.py">src/haso_house/insights.py</code>.</td><td><code data-path="tests/audit_log">tests/audit_log</code>, <code data-path="tests/domain/test_audit_and_diagnostics.py">tests/domain/test_audit_and_diagnostics.py</code></td></tr>
+          <tr><td>Change a rate limit</td><td>Per client in clients.yaml: <code data-key="clients:clients.limits.act_per_minute">limits.act_per_minute</code> (30), <code data-key="clients:clients.limits.read_per_minute">read_per_minute</code> (60), <code data-key="clients:clients.limits.self_per_minute">self_per_minute</code> (12), <code data-key="clients:clients.limits.operator_per_minute">operator_per_minute</code> (60), <code data-key="clients:clients.limits.announce_per_minute">announce_per_minute</code> (12), <code data-key="clients:clients.limits.household_write_per_minute">household_write_per_minute</code> (6), <code data-key="clients:clients.limits.challenge_mints_per_10_min">challenge_mints_per_10_min</code> (6). The buckets are <code data-path="src/haso_house/ratelimit.py">src/haso_house/ratelimit.py</code>.</td><td><code data-path="tests/admission_limits">tests/admission_limits</code>, <code data-path="tests/e2e/test_revocation_and_limits.py">tests/e2e/test_revocation_and_limits.py</code>; <code data-event="ratelimit.limited">ratelimit.limited</code> in the log</td></tr>
+          <tr><td>Add a CLI command</td><td><code>described</code> in <code>parse</code> of <code data-path="src/haso_mcp/app/cli.py">src/haso_mcp/app/cli.py</code>, and a coroutine beside <code>_lint</code>. Exit 0, 1 or 2; standard output holds the answer and nothing else.</td><td><code data-path="tests/cli">tests/cli</code>; the command table of <code data-path="README.md">README.md</code></td></tr>
+          <tr><td>Add a server setting</td><td>A field of <code>Settings</code> in <code data-path="src/haso_mcp/config/models.py">src/haso_mcp/config/models.py</code>, read only under <code data-path="src/haso_mcp/app">src/haso_mcp/app</code>; <code data-path="docs/CONTRACTS.md">docs/CONTRACTS.md</code> section 10.</td><td><code data-path="tests/routes_config">tests/routes_config</code></td></tr>
+          <tr><td>Add a key to clients.yaml or policy.yaml</td><td>The parser: <code data-path="src/haso_house/keys/document.py">src/haso_house/keys/document.py</code> or <code data-path="src/haso_house/policy/document.py">src/haso_house/policy/document.py</code>. <code>policy_hash</code> in <code data-path="src/haso_house/policy/rules.py">src/haso_house/policy/rules.py</code> must cover it, or a pending confirmation would survive a change of it. Then <code data-path="examples">examples</code> and <code data-path="tests/fixtures">tests/fixtures</code>.</td><td><code data-path="tests/keys/test_parse_clients.py">tests/keys/test_parse_clients.py</code>, <code data-path="tests/policy_document_reach">tests/policy_document_reach</code>, <code data-path="tests/meta/test_fixture_files.py">tests/meta/test_fixture_files.py</code></td></tr>
+          <tr><td>Make another action undoable</td><td>One table: <code>_READERS</code> in <code data-path="src/haso_house/usecases/undo.py">src/haso_house/usecases/undo.py</code>. The inverse goes through policy like any <code data-tool="act">act</code>; do not give undo a path of its own.</td><td><code data-path="tests/e2e/test_dry_run_and_undo.py">tests/e2e/test_dry_run_and_undo.py</code>; <code data-event="undo.remembered">undo.remembered</code> says what a later undo will answer</td></tr>
+          <tr><td>Ask Home Assistant something new</td><td>A typed request in <code data-path="src/haso_house/domain/ha_messages.py">src/haso_house/domain/ha_messages.py</code>; its frames in <code data-path="src/haso_house/ha/commands">src/haso_house/ha/commands</code>; a role port in <code data-path="src/haso_house/ports/ha.py">src/haso_house/ports/ha.py</code>; the facade in <code data-path="src/haso_house/ha/facades.py">src/haso_house/ha/facades.py</code>; the same answer from <code data-path="src/haso_house/testing/fake_house.py">src/haso_house/testing/fake_house.py</code>.</td><td><code data-path="tests/ha_link">tests/ha_link</code>, <code data-path="tests/ha_facades">tests/ha_facades</code></td></tr>
+        </tbody>
+      </table></div>
+    </section>
+
+    <section id="files">
+      <span class="eyebrow">Three files, and an optional fourth</span>
+      <h2>The files an owner edits</h2>
+      <div class="prose">
+        <p>The settings name the other files. clients.yaml says who may call and how far each key reaches. policy.yaml says what the house allows for everyone. household.yaml, when present, switches the third mount on. Entities are always named by <code>{domain, platform, unique_id}</code> and never by entity id, so a rename in Home Assistant changes nothing. A reference that does not resolve to exactly one entity fails closed. Commented originals for Elm Cottage are in <code data-path="examples">examples</code>.</p>
+      </div>
+      <div class="table-scroll"><table>
+        <thead><tr><th>File</th><th>Says</th><th>Read</th><th>After an edit</th></tr></thead>
+        <tbody>
+          <tr><td>Settings: <code>HASO_MCP_*</code> variables, or a YAML file named with <code>--config</code></td><td>Where Home Assistant is, where the token file, the other files and the data directory are</td><td>Once, at start-up</td><td>Restart</td></tr>
+          <tr><td><code data-path="examples/clients.yaml">clients.yaml</code></td><td>Who: key hashes, scopes, the room, both reaches, the witness pin, the helpers a node speaks</td><td>Every 5 seconds and on SIGHUP, so that revoking a key takes seconds. A reload that fails keeps the previous file in force.</td><td>Raise <code>serial</code>, run <code data-cli="lint">lint</code> and <code data-cli="reach">reach</code></td></tr>
+          <tr><td><code data-path="examples/policy.yaml">policy.yaml</code></td><td>What, for every client: additions to NEVER, clamps, routines, audited scenes, soft confirmation, the deadline</td><td>Once, at start-up. A change moves every pending confirmation's policy hash, so v0.1 restarts.</td><td>Raise <code>serial</code>, <code data-cli="lint">lint</code>, <code data-cli="reach">reach</code>, restart</td></tr>
+          <tr><td><code data-path="examples/household.yaml">household.yaml</code></td><td>Which calendars, which notes folder, which mailbox the household mount serves</td><td>Once, at start-up, and only when <code data-key="settings:household_file">household_file</code> names it</td><td><code data-cli="lint">lint</code>, restart</td></tr>
+        </tbody>
+      </table></div>
+
+      <h3>Settings</h3>
+      <div class="annot">
+        <pre data-example="settings"><code># settings.yaml: haso-mcp --config settings.yaml serve
+mode: standalone
+ha_url: wss://homeassistant.local/api/websocket
+ha_token_file: /etc/haso-mcp/ha_token
+policy_file: /etc/haso-mcp/policy.yaml
+clients_file: /etc/haso-mcp/clients.yaml
+data_dir: /var/lib/haso-mcp
+household_file: /etc/haso-mcp/household.yaml</code></pre>
+        <div class="notes">
+          <p><b data-key="settings:mode">mode</b> <code>standalone</code> (a service with its own Unix user) or <code>supervisor</code> (a Home Assistant app; the URL and the credential then come from the Supervisor).</p>
+          <p><b data-key="settings:ha_url">ha_url</b> The Home Assistant WebSocket address. <code>ws://</code> to another machine is refused at start-up unless <b data-key="settings:ha_allow_cleartext">ha_allow_cleartext</b> is true: the token would cross the network unencrypted on every connect. <code>localhost</code> and a literal loopback address count as this machine.</p>
+          <p><b data-key="settings:ha_token_file">ha_token_file</b> A file that holds the long-lived token of a dedicated non-admin Home Assistant user. The token is never a setting or an environment variable. A file that others can read is refused.</p>
+          <p><b data-key="settings:policy_file">policy_file</b>, <b data-key="settings:clients_file">clients_file</b> Paths of the two files below. Keep them root-owned: the server reads them and can change neither.</p>
+          <p><b data-key="settings:data_dir">data_dir</b> Where <code>audit.jsonl</code> and <code>outbox.jsonl</code> live. The log rotates at <b data-key="settings:audit_max_mb">audit_max_mb</b> (50) and keeps <b data-key="settings:audit_keep_files">audit_keep_files</b> (5) old files.</p>
+          <p><b data-key="settings:household_file">household_file</b> Optional. Unset, there is no <code>/household/mcp</code> at all.</p>
+          <p>Rarely touched: <b data-key="settings:bind_host">bind_host</b> (127.0.0.1; anything that is no literal loopback address is refused), <b data-key="settings:bind_port">bind_port</b> (8765), <b data-key="settings:clients_reload_s">clients_reload_s</b> (5), <b data-key="settings:log_format">log_format</b> (<code>json</code> or <code>console</code>), <b data-key="settings:log_level">log_level</b>, <b data-key="settings:persona_file">persona_file</b> and <b data-key="settings:quirks_file">quirks_file</b> (the two owner-written resources), <b data-key="settings:otlp_endpoint">otlp_endpoint</b> (export traces). A variable <code>HASO_MCP_&lt;KEY&gt;</code> overrides the file; an unknown key in the file is an error.</p>
+        </div>
+      </div>
+
+      <h3>clients.yaml</h3>
+      <div class="annot">
+        <pre data-example="clients"><code>serial: 3
+clients:
+  - id: kitchen-node
+    kind: voice
+    scopes: [house:act, house:read, node:self]
+    area: kitchen
+    keys:
+      - sha256: "1111111111111111111111111111111111111111111111111111111111111111"
+      - sha256: "2222222222222222222222222222222222222222222222222222222222222222"
+        not_after: "2027-01-01T00:00:00+00:00"
+    key_alone:
+      areas: [kitchen]
+      shared:
+        - {domain: light, platform: hue, unique_id: elm-hallway-ceiling}
+    witness_scope:
+      areas: [hallway, lounge]
+      labels: [haso_witness]
+    witness: {domain: binary_sensor, platform: esphome, unique_id: elm-kitchen-confirm}
+    anchor: {domain: media_player, platform: demo, unique_id: elm-kitchen-speaker}
+    announce_from:
+      - entity: {domain: input_text, platform: input_text, unique_id: elm-house-notice}
+    limits:
+      act_per_minute: 30
+
+  - id: wall-panel
+    kind: voice
+    scopes: [house:act, house:read, node:self]
+    area: hallway
+    keys:
+      - sha256: "7777777777777777777777777777777777777777777777777777777777777777"
+    key_alone: {areas: all, domains: [light]}
+
+  - id: laptop
+    kind: operator
+    scopes: [operator:read]
+    keys:
+      - sha256: "4444444444444444444444444444444444444444444444444444444444444444"</code></pre>
+        <div class="notes">
+          <p><b data-key="clients:serial">serial</b> Raise it with every edit. It shows in <code data-event="keys.loaded">keys.loaded</code> and in the audit record of a reload.</p>
+          <p><b data-key="clients:clients.id">id</b> The principal. It appears in every audit record and as a metric label. <b data-key="clients:clients.kind">kind</b> is <code>voice</code> or <code>operator</code> and decides which mount the key works on. <b data-key="clients:clients.scopes">scopes</b> open tools; a tool a key's scopes do not open is hidden from it.</p>
+          <p><b data-key="clients:clients.area">area</b> The caller's room. It always comes from here, never from an argument or a claim.</p>
+          <p><b data-key="clients:clients.keys.sha256">keys[].sha256</b> The hash of a key; the key itself is stored nowhere. Two entries at once are how a key is rotated, and <b data-key="clients:clients.keys.not_after">not_after</b> retires one. The hashes here are placeholders that authenticate nobody.</p>
+          <p><b data-key="clients:clients.key_alone">key_alone</b> What the key reaches with no witness: <b data-key="clients:clients.key_alone.areas">areas</b> (a list, or the word <code>all</code>), narrowed by <b data-key="clients:clients.key_alone.domains">domains</b>, plus entities pinned one by one under <b data-key="clients:clients.key_alone.shared">shared</b>. Keep it small: it is exactly what a stolen key can do.</p>
+          <p><b data-key="clients:clients.witness_scope">witness_scope</b> What it reaches once the button confirms: <b data-key="clients:clients.witness_scope.areas">areas</b>, <b data-key="clients:clients.witness_scope.domains">domains</b>, and <b data-key="clients:clients.witness_scope.labels">labels</b>.</p>
+          <p><b data-key="clients:clients.witness">witness</b> The one entity whose off-to-on edge confirms for this client: a physical button near the node. Always a <code>binary_sensor</code>, never shared, and platforms that software or the clock drives (<code>mqtt</code>, <code>template</code>, <code>group</code> and others) are refused. With no pin, the client can never do more than its key alone allows.</p>
+          <p><b data-key="clients:clients.anchor">anchor</b> Optional: any entity of a device that stands in the room. It gives a sentence that names no area its area on the fast path.</p>
+          <p><b data-key="clients:clients.announce_from">announce_from</b> Up to 4 text helpers whose new value this node speaks: <b data-key="clients:clients.announce_from.entity">entity</b>, <b data-key="clients:clients.announce_from.priority">priority</b> (<code>normal</code> or <code>high</code>), <b data-key="clients:clients.announce_from.tainted">tainted</b> (true unless you write <code>false</code>).</p>
+          <p><b data-key="clients:clients.limits">limits</b> Per-client rate limits; the defaults are in the routing table above. <b data-key="clients:clients.suspended">suspended: true</b> refuses everything while keeping the entry and its audit trail.</p>
+        </div>
+      </div>
+
+      <h3>policy.yaml</h3>
+      <div class="annot">
+        <pre data-example="policy"><code>serial: 7
+never:
+  - {id: elm.door_release, domain: light, platform: intercom, unique_id: elm-door-release}
+clamps:
+  - {id: elm.heating, action: set_temperature, min: 16, max: 21, stated_max: 23}
+  - {id: elm.volume, action: set_volume, min: 0, max: 40, stated_max: 60}
+routines:
+  - id: goodnight
+    script: {domain: script, platform: script, unique_id: elm-goodnight}
+    say: "Good night."
+    key_alone: true
+  - id: welcome_home
+    script: {domain: script, platform: script, unique_id: elm-welcome-home}
+    say: "Welcome home."
+audited_scenes:
+  - {domain: scene, platform: homeassistant, unique_id: elm-kitchen-cooking}
+  - {domain: scene, platform: homeassistant, unique_id: elm-lounge-movie}
+soft_confirm: {when_no_wake_word: true, when_media_playing: true}
+challenge_ttl_s: 45</code></pre>
+        <div class="notes">
+          <p><b data-key="policy:serial">serial</b> Raise it with every edit. It is part of every policy hash and <code data-tool="node_hello">node_hello</code> reports it.</p>
+          <p><b data-key="policy:never">never</b> Additions to the built-in NEVER list, which no file can shorten. Every given criterion must hold: <b data-key="policy:never.id">id</b>, <b data-key="policy:never.domain">domain</b>, <b data-key="policy:never.device_classes">device_classes</b>, <b data-key="policy:never.label">label</b>, <b data-key="policy:never.platform">platform</b>, <b data-key="policy:never.unique_id">unique_id</b>. Pin here what no built-in rule can know, such as a door release that an integration exposes as a light.</p>
+          <p><b data-key="policy:clamps">clamps</b> Numeric bounds in the unit of the action's value: <b data-key="policy:clamps.id">id</b>, <b data-key="policy:clamps.action">action</b>, <b data-key="policy:clamps.min">min</b>, <b data-key="policy:clamps.max">max</b>. <b data-key="policy:clamps.stated_max">stated_max</b> applies when the server itself finds the number in the turn's transcript. <b data-key="policy:clamps.entity">entity</b> limits a clamp to one device. Without a clamp, <code>set_volume</code> and <code>set_temperature</code> need a witness.</p>
+          <p><b data-key="policy:routines">routines</b> What <code data-tool="run_routine">run_routine</code> offers, and the only scripts that can ever run: <b data-key="policy:routines.id">id</b>, <b data-key="policy:routines.script">script</b>, <b data-key="policy:routines.say">say</b>. A routine needs a witness unless <b data-key="policy:routines.key_alone">key_alone</b> is true.</p>
+          <p><b data-key="policy:audited_scenes">audited_scenes</b> Scenes the owner has read. Any other scene is out of scope, because a scene can set anything.</p>
+          <p><b data-key="policy:soft_confirm">soft_confirm</b> When a key-alone action still asks for a yes: <b data-key="policy:soft_confirm.when_no_wake_word">when_no_wake_word</b>, <b data-key="policy:soft_confirm.when_media_playing">when_media_playing</b>. This defeats a television talking to the node. It does not defeat a stolen node.</p>
+          <p><b data-key="policy:challenge_ttl_s">challenge_ttl_s</b> Seconds a person has to confirm. At most 60.</p>
+        </div>
+      </div>
+
+      <h3>household.yaml, optional</h3>
+      <div class="annot">
+        <pre data-example="household"><code>calendar:
+  timezone: Europe/London
+  calendars:
+    - {domain: calendar, platform: caldav, unique_id: elm-family}
+notes:
+  directory: /var/lib/haso-mcp/notes
+mail:
+  host: imap.mailhost.example
+  credentials_file: /etc/haso-mcp/mailbox-login
+  authserv_id: mx.mailhost.example
+  allowed_senders: [alice@elm-cottage.example, ben@elm-cottage.example]</code></pre>
+        <div class="notes">
+          <p>Each of the three sections is optional and switches its source on; <code>mail</code> needs <code>notes</code>. Everything read through this mount is untrusted text and taints the session that reads it.</p>
+          <p><b data-key="household:calendar.calendars">calendar.calendars</b> The only calendars <code data-tool="agenda">agenda</code> reads, 1 to 8 of them. <b data-key="household:calendar.timezone">calendar.timezone</b> decides what today means.</p>
+          <p><b data-key="household:notes.directory">notes.directory</b> The Markdown folder. It must exist and be writable by the server's user. Every <code>.md</code> file in it is served, so keep out of it what a thief must not read.</p>
+          <p><b data-key="household:mail.host">mail.host</b>, <b data-key="household:mail.port">mail.port</b> (993) One dedicated mailbox over IMAPS; TLS verification cannot be switched off. <b data-key="household:mail.credentials_file">mail.credentials_file</b> is a mode-600 file: username on line one, password on line two.</p>
+          <p><b data-key="household:mail.authserv_id">mail.authserv_id</b> What your receiving provider stamps into <code>Authentication-Results</code>. With <b data-key="household:mail.allowed_senders">mail.allowed_senders</b> it decides which mail becomes a note: a listed sender, and <code>dmarc=pass</code> for that sender's own domain in the topmost header. Rejected mail moves to <b data-key="household:mail.rejected_folder">mail.rejected_folder</b>; <b data-key="household:mail.poll_s">mail.poll_s</b> (300) is the poll interval.</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="safety">
+      <span class="eyebrow">What keeps it safe</span>
+      <h2>The safety model</h2>
+      <div class="prose">
+        <p>The design follows from one assumption: a client can be wrong (a language model that read a poisoned web page) or hostile (a stolen node), and the server bounds the harm either can do. It denies by default. A scope, a tier and a frozen table each have to say yes, and the lowest layer checks again on its own.</p>
+      </div>
+      <div class="cols">
+        <div><span class="pill pill--ok">key alone</span><p>The client's own area plus a small named shared set, at most 6 entities, reversible services only: lights, scenes the owner has read, media transport, and a volume or a heating set-point inside a configured clamp. Also the routines the owner marked key-alone. It takes the key, and a soft yes when the turn had no wake word or media is playing.</p></div>
+        <div><span class="pill pill--warn">witness</span><p>Everything wider: another area inside the witness scope, 7 to 12 entities, covers, the vacuum, climate mode, every other routine, anything labelled <code>haso_witness</code>, a number no clamp bounds. It takes a single-use challenge bound to that exact request, and a press of the physical button pinned to that client, which the server observes through Home Assistant. Nothing a client sends counts.</p></div>
+        <div><span class="pill pill--stop">never</span><p>Locks, alarm panels, garage doors, doors and gates, covers with no device class, cameras, people and trackers, sirens, valves, buttons, automations, updates, anything labelled <code>critical_power</code>, and every administrative service. Refused for every client, operators included, by the engine and again by the lowest layer.</p></div>
+      </div>
+
+      <figure class="diagram" id="tiers">
+        <div class="scroll">
+          <svg viewBox="0 0 950 640" role="img" aria-label="The eight ordered checks of the policy engine on resolved entities. One: more than twelve entities is refused as too_many_targets. Two: an entity outside key_alone and witness_scope is answered as a plain miss. Three: an entity on the NEVER list is refused as never_tier for every client. Four: no row in the frozen service table is refused as unsupported_action. Five: the tier is key alone unless a rule raises it to witness: reached through the witness scope only, seven to twelve entities, a service that is not key-alone, the label haso_witness, or a volume or set-point with no clamp. Six: a tainted session is refused. Seven: clamps bound the number. Eight: key alone runs now or after a soft yes, witness runs after the button. Every run then passes VoiceHa, which checks NEVER and the audited targets again and can build only the nineteen pairs of HouseService.">
+            <defs>
+              <marker id="f3-ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="head" d="M0 0 L10 5 L0 10 z"/></marker>
+              <marker id="f3-ah-accent" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="head--accent" d="M0 0 L10 5 L0 10 z"/></marker>
+            </defs>
+            <rect class="box" x="20" y="20" width="320" height="40" rx="3"/><text class="t-title" x="180" y="38" text-anchor="middle">1 Size</text><text class="t-quiet" x="180" y="53" text-anchor="middle">more than 12 resolved entities?</text>
+            <path class="wire" d="M340 40 H418" marker-end="url(#f3-ah)"/><text class="t-quiet" x="379" y="32" text-anchor="middle">yes</text>
+            <rect class="box--sunk" x="420" y="20" width="260" height="40" rx="3"/><text x="550" y="38" text-anchor="middle">refused / too_many_targets</text><text class="t-quiet" x="550" y="53" text-anchor="middle">never trimmed to fit</text>
+            <path class="wire" d="M180 60 V78" marker-end="url(#f3-ah)"/><text class="t-quiet" x="190" y="74">no</text>
+
+            <rect class="box" x="20" y="80" width="320" height="40" rx="3"/><text class="t-title" x="180" y="98" text-anchor="middle">2 Scope</text><text class="t-quiet" x="180" y="113" text-anchor="middle">inside key_alone or witness_scope?</text>
+            <path class="wire" d="M340 100 H418" marker-end="url(#f3-ah)"/><text class="t-quiet" x="379" y="92" text-anchor="middle">no</text>
+            <rect class="box--sunk" x="420" y="80" width="260" height="40" rx="3"/><text x="550" y="98" text-anchor="middle">miss / no_match</text><text class="t-quiet" x="550" y="113" text-anchor="middle">only the trail says out_of_scope</text>
+            <path class="wire" d="M180 120 V138" marker-end="url(#f3-ah)"/><text class="t-quiet" x="190" y="134">yes</text>
+
+            <rect class="box" x="20" y="140" width="320" height="40" rx="3"/><text class="t-title" x="180" y="158" text-anchor="middle">3 NEVER</text><text class="t-quiet" x="180" y="173" text-anchor="middle">built-in list, or never[] of policy.yaml?</text>
+            <path class="wire" d="M340 160 H418" marker-end="url(#f3-ah)"/><text class="t-quiet" x="379" y="152" text-anchor="middle">yes</text>
+            <rect class="box--stop" x="420" y="140" width="260" height="40" rx="3"/><text x="550" y="158" text-anchor="middle">NEVER: refused / never_tier</text><text class="t-quiet" x="550" y="173" text-anchor="middle">for every client, operators too</text>
+            <path class="wire" d="M180 180 V198" marker-end="url(#f3-ah)"/><text class="t-quiet" x="190" y="194">no</text>
+
+            <rect class="box" x="20" y="200" width="320" height="40" rx="3"/><text class="t-title" x="180" y="218" text-anchor="middle">4 Service table</text><text class="t-quiet" x="180" y="233" text-anchor="middle">a frozen pair for this action and domain?</text>
+            <path class="wire" d="M340 220 H418" marker-end="url(#f3-ah)"/><text class="t-quiet" x="379" y="212" text-anchor="middle">no</text>
+            <rect class="box--sunk" x="420" y="200" width="260" height="40" rx="3"/><text x="550" y="218" text-anchor="middle">refused / unsupported_action</text><text class="t-quiet" x="550" y="233" text-anchor="middle">a scene nobody audited: out of scope</text>
+            <path class="wire" d="M180 240 V258" marker-end="url(#f3-ah)"/><text class="t-quiet" x="190" y="254">yes</text>
+
+            <rect class="box--accent" x="20" y="260" width="320" height="40" rx="3"/><text class="t-title" x="180" y="278" text-anchor="middle">5 Tier</text><text class="t-quiet" x="180" y="293" text-anchor="middle">key alone, unless a rule raises it</text>
+            <path class="wire--accent" d="M340 280 H698" marker-end="url(#f3-ah-accent)"/><text class="t-accent" x="519" y="272" text-anchor="middle">raised to witness by any of</text>
+            <rect class="box--sunk" x="700" y="220" width="230" height="120" rx="3"/>
+            <text class="t-title" x="712" y="240">WITNESS when</text>
+            <text class="t-quiet" x="712" y="258">reached by witness_scope only</text>
+            <text class="t-quiet" x="712" y="274">7 to 12 entities</text>
+            <text class="t-quiet" x="712" y="290">the service is not key-alone</text>
+            <text class="t-quiet" x="712" y="306">the label haso_witness</text>
+            <text class="t-quiet" x="712" y="322">volume or set-point, no clamp</text>
+            <path class="wire" d="M180 300 V318" marker-end="url(#f3-ah)"/><text class="t-quiet" x="190" y="314">tier set</text>
+
+            <rect class="box" x="20" y="320" width="320" height="40" rx="3"/><text class="t-title" x="180" y="338" text-anchor="middle">6 Taint</text><text class="t-quiet" x="180" y="353" text-anchor="middle">does the server hold the session as tainted?</text>
+            <path class="wire" d="M340 340 H418" marker-end="url(#f3-ah)"/><text class="t-quiet" x="379" y="332" text-anchor="middle">yes</text>
+            <rect class="box--sunk" x="420" y="320" width="260" height="40" rx="3"/><text x="550" y="338" text-anchor="middle">refused / tainted_session</text><text class="t-quiet" x="550" y="353" text-anchor="middle">exempt: fast path after a wake word</text>
+            <path class="wire" d="M180 360 V378" marker-end="url(#f3-ah)"/><text class="t-quiet" x="190" y="374">no</text>
+
+            <rect class="box" x="20" y="380" width="320" height="40" rx="3"/><text class="t-title" x="180" y="398" text-anchor="middle">7 Clamps</text><text class="t-quiet" x="180" y="413" text-anchor="middle">bring the number inside min..max</text>
+            <path class="wire" d="M180 420 V438" marker-end="url(#f3-ah)"/><text class="t-quiet" x="190" y="434">value bounded</text>
+
+            <rect class="box" x="20" y="440" width="320" height="40" rx="3"/><text class="t-title" x="180" y="458" text-anchor="middle">8 Confirmation</text><text class="t-quiet" x="180" y="473" text-anchor="middle">what is still owed?</text>
+            <path class="wire" d="M340 460 H418" marker-end="url(#f3-ah)"/><text class="t-quiet" x="379" y="452" text-anchor="middle">key alone</text>
+            <rect class="box" x="420" y="440" width="260" height="40" rx="3"/><text class="t-title" x="550" y="458" text-anchor="middle">KEY ALONE: runs now</text><text class="t-quiet" x="550" y="473" text-anchor="middle">a soft yes first: no wake word, media</text>
+            <path class="wire" d="M180 480 V520 H418" marker-end="url(#f3-ah)"/><text class="t-quiet" x="300" y="512" text-anchor="middle">witness</text>
+            <rect class="box" x="420" y="500" width="260" height="40" rx="3"/><text class="t-title" x="550" y="518" text-anchor="middle">WITNESS: runs after the button</text><text class="t-quiet" x="550" y="533" text-anchor="middle">no usable pin: witness_unavailable</text>
+
+            <path class="wire" d="M680 460 H800 V578" marker-end="url(#f3-ah)"/><text class="t-quiet" x="808" y="520">runs through</text>
+            <path class="wire" d="M550 540 V578" marker-end="url(#f3-ah)"/><text class="t-quiet" x="558" y="564">runs through</text>
+            <rect class="box" x="20" y="580" width="910" height="40" rx="3"/><text class="t-title" x="475" y="598" text-anchor="middle">Lowest layer, every run: VoiceHa checks NEVER and the audited scenes and scripts again</text><text class="t-quiet" x="475" y="613" text-anchor="middle">and can build only the 19 (domain, service) pairs of HouseService; a block there logs ha.voice.blocked</text>
+          </svg>
+        </div>
+        <figcaption>To predict the answer for a device, walk down: is it inside a scope, is it on the NEVER list, does the action have a frozen pair for its domain, does any rule raise the tier. Nothing lowers a tier, and what a client claims can only raise one. The order is the docstring of <code data-path="src/haso_house/policy/engine.py">src/haso_house/policy/engine.py</code>; keep it.</figcaption>
+      </figure>
+
+      <div class="cols">
+        <div><h3>Scopes cover, or they do not</h3><p>One function decides what a scope reaches, for acting and for reading: <code>covers</code> in <code data-path="src/haso_house/domain/clients.py">src/haso_house/domain/clients.py</code>. <code>areas: all</code> means the areas the house has; an entity with no area is never covered by it. What is out of scope looks byte for byte like what is absent, so a key cannot probe what exists.</p></div>
+        <div><h3>NEVER, enforced twice</h3><p>The engine and <code>VoiceHa</code> call the same <code>NeverRules</code> object. policy.yaml can add rules and nothing can remove the built-in ones. It fails closed: a cover with no device class counts as a way into the house until the owner gives it one; <code data-cli="lint">lint</code> lists those.</p></div>
+        <div><h3>A frozen service table</h3><p>The one request that changes the house can only carry a member of <code>HouseService</code>. No lock, alarm, <code>homeassistant.*</code>, <code>hassio.*</code>, <code>shell_command.*</code>, update or automation service is a member, so most of the NEVER list cannot even be written down. Target keys such as <code>area_id</code> are never accepted as data.</p></div>
+        <div><h3>Clamps, with stated limits</h3><p>A requested volume or set-point is brought inside <code>min..max</code>. The higher <code>stated_max</code> applies only when the server itself finds the number in the transcript of the turn. With no clamp at all, those two services need a witness, so an empty policy file is safe.</p></div>
+        <div><h3>Challenges and the witness</h3><p>A challenge is single use, bound to one request, with a deadline. Evidence is what the server observed: only <code data-path="src/haso_house/witness.py">src/haso_house/witness.py</code> may construct it and only the ledger hands it on. The pin is a <code>binary_sensor</code>, which no service of the table targets, so a key cannot press its own button through this server.</p></div>
+        <div><h3>Dry run and undo</h3><p><code>dry_run: true</code> decides in full and then stops, so recorded conversations can be replayed against a new model and compared by what each would have done. <code data-tool="undo">undo</code> is an ordinary action under the same policy: it is never a way round scope, NEVER, clamps, the witness tier or the taint rule.</p></div>
+        <div><h3>Taint crosses mounts</h3><p>A session that read a calendar, a note or a tainted announcement is tainted in the server's own mirror. House actions in it are refused whatever the node claims afterwards. Speech that followed a wake word went straight to the fast path with no model in between, so it is exempt there.</p></div>
+        <div><h3>Household content is untrusted</h3><p>Everything the household mount returns says <code>"untrusted": true</code>. The mount cannot send, fetch or write a calendar. <code data-tool="notes_append">notes_append</code> writes one fixed file, in an untainted session. Mail becomes a note only from a listed sender the receiving provider vouches for, as fenced data.</p></div>
+        <div><h3>The token stays put</h3><p>Only the server holds the Home Assistant token, read from a file. It never reaches a client and is never a setting. A <code>ws://</code> address to another machine is refused at start-up. The token should belong to a non-admin Home Assistant user; in <code>standalone</code> mode the server asks once whose token it holds and warns with <code data-event="ha.credential.admin">ha.credential.admin</code> when it is an administrator's.</p></div>
+        <div><h3>Revocation takes seconds</h3><p>Delete one entry of clients.yaml, or set <code>suspended: true</code>. The file is re-read every 5 seconds and on SIGHUP. A confirmation the client was waiting for can no longer complete.</p></div>
+      </div>
+
+      <div class="callout"><span class="label">The server will never</span><p>Listen beyond loopback, accept a request that came through a proxy, or offer remote access. Emit a service outside the frozen table, or a raw Home Assistant command. Ask Home Assistant to handle a sentence itself. Offer a tool that edits keys, policy or the registry: the server cannot widen its own reach. Log an entity id or what somebody said: those live in the audit trail only.</p></div>
+      <div class="callout"><span class="label">Must always hold</span><p>If a test of these files goes red, the code is wrong. NEVER refused twice, and more than twelve refused, never trimmed: <code data-path="tests/policy_engine/test_order_and_never.py">tests/policy_engine/test_order_and_never.py</code>, <code data-path="tests/ha_facades/test_voice_refusals.py">tests/ha_facades/test_voice_refusals.py</code>. The frozen table: <code data-path="tests/domain/test_services.py">tests/domain/test_services.py</code>. What a key can do alone is a reviewed list: <code data-path="tests/integration_core/test_key_alone_reach_golden.py">tests/integration_core/test_key_alone_reach_golden.py</code>. Only the engine mints an approval: <code data-path="tests/domain/test_approved.py">tests/domain/test_approved.py</code>. A confirmation is single use, and out of scope looks like absent: <code data-path="tests/e2e/test_red_team.py">tests/e2e/test_red_team.py</code>. The decision is audited before anything runs: <code data-path="tests/usecases_actuation/test_first_round_order.py">tests/usecases_actuation/test_first_round_order.py</code>. Loopback only, and the token is never a setting: <code data-path="tests/routes_config/test_settings_model.py">tests/routes_config/test_settings_model.py</code>. No log field holds an entity id or speech: <code data-path="tests/e2e/test_telemetry.py">tests/e2e/test_telemetry.py</code>.</p></div>
+      <div class="callout callout--gap"><span class="label">Residual risks</span><p>A person who does not listen to the prompt can be talked into pressing the button for the wrong request. Occupancy can be inferred from the states a key may read. The <code>text_digest</code> that <code data-tool="audit_tail">audit_tail</code> serves in place of the words is an unsalted SHA-256, so a short sentence can be confirmed by guessing. A Home Assistant administrator can replace this server's inputs. The full table is <code data-path="docs/ARCHITECTURE.md">docs/ARCHITECTURE.md</code> section 12.</p></div>
+    </section>
+
+    <section id="trail">
+      <span class="eyebrow">Logs, audit records, four commands</span>
+      <h2>Reading the trail</h2>
+      <div class="prose">
+        <p>There are two trails, joined by <code>request_id</code>. The log is telemetry: JSON lines on standard error, with names and counts and never an entity id or a word somebody said. The audit trail is attribution: <code>audit.jsonl</code> in <code data-key="settings:data_dir">data_dir</code>, with the entities and the words, readable by the service's user and root only. Home Assistant sees every action of this server as one user, so who asked lives here.</p>
+        <p>Code never imports a logging, tracing or metrics library. It receives the <code>Telemetry</code> port and names an event, a span or a metric from the catalogue in <code data-path="src/haso_house/ports/telemetry.py">src/haso_house/ports/telemetry.py</code>. The test double is strict: an undeclared field or a value of the wrong type raises inside your test. <code data-path="docs/TELEMETRY.md">docs/TELEMETRY.md</code> lists every name and which events deserve an alert.</p>
+      </div>
+
+      <h3>A log line</h3>
+      <div class="annot">
+        <pre><code>{"timestamp": "2026-03-02T08:00:30.412318Z",
+ "level": "info",
+ "event": "tool.call.finished",
+ "request_id": "r-41",
+ "client_id": "kitchen-node",
+ "client_kind": "voice",
+ "tool": "act",
+ "status": "ok", "reason": null,
+ "duration_ms": 212.4,
+ "contract": 1, "dry_run": false}</code></pre>
+        <div class="notes">
+          <p><b>level</b> comes from the catalogue, never from the caller. <code>error</code> means something failed and needs a person; every error line also adds one to <code data-metric="haso_error_events_total">haso_error_events_total</code>, so it can page from <code>/metrics</code> without a log pipeline.</p>
+          <p><b>request_id, client_id, client_kind, tool</b> are context, bound once where they become known and inherited by every line and span below. <code>decision_id</code>, <code>challenge_id</code> and <code>ha_connection_id</code> join the same way.</p>
+          <p><b>status, reason, duration_ms, contract, dry_run</b> are this event's declared fields. A field name has one type everywhere: <code>reason</code> can only hold a member of a closed enum, never a sentence.</p>
+          <p>For a readable local run set <code>HASO_MCP_LOG_FORMAT=console</code> and <code>HASO_MCP_LOG_LEVEL=debug</code> (<code data-key="settings:log_format">log_format</code>, <code data-key="settings:log_level">log_level</code>).</p>
+        </div>
+      </div>
+
+      <h3>An audit record</h3>
+      <div class="annot">
+        <pre><code>{"at": "2026-03-02T08:00:30+00:00",
+ "kind": "decision",
+ "request_id": "r-41",
+ "client_id": "kitchen-node", "client_kind": "voice",
+ "session_id": "kitchen-s1", "tool": "act",
+ "decision_id": "d-17",
+ "outcome": "approved", "tier": "key_alone",
+ "entity_ids": ["light.kitchen_ceiling",
+                "light.kitchen_counter",
+                "light.kitchen_table"],
+ "services": ["light.turn_on"],
+ "policy_hash": "7ed7f21b…", "serial": 7,
+ "tainted": false, "wake_word": true}</code></pre>
+        <div class="notes">
+          <p><b>kind</b> One of <code>tool_call</code>, <code>decision</code>, <code>execution</code>, <code>challenge</code>, <code>announcement</code>, <code>auth</code>, <code>config</code>. One approved call leaves three: the decision before anything ran, the execution the executor wrote, the tool call at the end.</p>
+          <p><b>outcome, tier, reason</b> What policy answered. A refused decision keeps the true reason: <code>out_of_scope</code> here, although the client heard a plain miss.</p>
+          <p><b>entity_ids, services</b> On a decision: the targets and what was to be called. On an execution: what changed, with <code>failed_ids</code> beside it. An execution in the witness tier names the button that confirmed it in <code>evidence_entity</code>.</p>
+          <p><b>tainted, wake_word</b> The server's view of the session, and the node's wake-word claim.</p>
+          <p><b>text, text_digest</b> On the <code>tool_call</code> record only: what the person said, kept when the call was handled or refused. A miss keeps only the SHA-256 digest, because those words went on to a language model.</p>
+          <p>A decision and an execution with no tool call is a client that hung up; the action ran anyway. Unset fields are omitted. The shape is fixed in <code data-path="docs/CONTRACTS.md">docs/CONTRACTS.md</code> section 9 and <code data-path="src/haso_house/domain/audit.py">src/haso_house/domain/audit.py</code>.</p>
+        </div>
+      </div>
+
+      <h3>Why was this refused, in four steps</h3>
+      <ol class="stages">
+        <li class="stage"><div>
+          <h3>Find the call in the log</h3>
+          <p>Every answered call ends in one <code data-event="tool.call.finished">tool.call.finished</code> line with <code>status</code> and <code>reason</code>. Take its <code>request_id</code>. Under systemd:</p>
+          <div class="cmd"><pre><code>journalctl -u haso-mcp -o cat | jq -cR 'fromjson? | select(.event == "tool.call.finished" and .status != "ok") | {timestamp, request_id, client_id, tool, status, reason}'</code></pre><button type="button" data-copy>Copy</button></div>
+        </div></li>
+        <li class="stage"><div>
+          <h3>Read that request stage by stage</h3>
+          <p>Select the <code>request_id</code>. <code data-event="policy.decision">policy.decision</code> gives <code>tier</code>, <code>outcome</code> and <code>reason</code>. No <code>executor.*</code> line means nothing ran.</p>
+          <div class="cmd"><pre><code>journalctl -u haso-mcp -o cat | jq -cR 'fromjson? | select(.request_id == "r-41")'</code></pre><button type="button" data-copy>Copy</button></div>
+        </div></li>
+        <li class="stage"><div>
+          <h3>Read the same request in the audit trail</h3>
+          <p>The DECISION record names the entities and keeps the true reason. The TOOL_CALL record has the words.</p>
+          <div class="cmd"><pre><code>sudo jq -c 'select(.request_id == "r-41")' /var/lib/haso-mcp/audit.jsonl</code></pre><button type="button" data-copy>Copy</button></div>
+        </div></li>
+        <li class="stage"><div>
+          <h3>Ask policy why</h3>
+          <p><code data-cli="policy-explain">policy-explain</code> evaluates only and cannot act. It shows the rule per entity, and exits 1 when the answer is a refusal. Then either the file is wrong (a scope, a label, a clamp, a missing device class) or the refusal is right.</p>
+          <div class="cmd"><pre><code>haso-mcp policy-explain --client kitchen-node --action '{"action": "turn_on", "targets": {"area": "study", "domain": "light"}}'</code></pre><button type="button" data-copy>Copy</button></div>
+          <p>From its answer, shortened:</p>
+          <pre><code>"outcome": "refused", "reason": "out_of_scope", "tier": null,
+"verdicts": [{"entity_id": "light.study_ceiling", "rule": "out_of_scope", "tier": null},
+             {"entity_id": "light.study_desk", "rule": "out_of_scope", "tier": null}]</code></pre>
+        </div></li>
+      </ol>
+
+      <h3>The commands that read for you</h3>
+      <div class="cols">
+        <div><p><b><code data-cli="reach">haso-mcp reach</code></b> prints everything each key can do with no witness, one line per client, entity and service, with the clamp that bounds a number and the routine that reaches a script. Reading it is the acceptance test of your configuration, and the first page of the stolen-node runbook.</p>
+          <pre><code>kitchen-node light.hallway_ceiling light.turn_on key_alone_shared
+kitchen-node light.kitchen_ceiling light.turn_on key_alone_area
+kitchen-node media_player.kitchen_speaker media_player.volume_set key_alone_area [0..40, 60 when stated]
+kitchen-node script.goodnight script.turn_on key_alone_routine via goodnight</code></pre></div>
+        <div><p><b><code data-cli="insights">haso-mcp insights</code></b> sums up the audit log, offline and read-only: requests per client and tool with one column per way a call ends, refusals by reason, fast-path misses by digest, how the witness button is used, real actions against dry runs and undos, p50 and p95 per tool. It takes no key: it reads the files, so only the service's user and root can run it.</p>
+          <pre><code>Refusals by reason
+  out_of_scope  1
+  never_tier    1
+
+Witness: 1 asked for, 1 given; from the prompt to the press p50 1 s, p95 1 s (1 measured)
+  act cover  1</code></pre></div>
+        <div><p><b><code data-cli="lint">haso-mcp lint</code></b> reports every reference of the three files that does not resolve in your house (exit 1), and warns of covers with no device class, of <code>areas: all</code> with no <code>domains</code>, of an anchor the fast path ignores and of a notes directory others can write. Its last line always sums up.</p>
+          <pre><code>warning: cover.study_hatch: a cover with no device class is treated as NEVER until you give it one (in Home Assistant: Show as blind, shade, curtain, ...)
+no problems found: 4 clients, 18 references checked, 1 cover without a device class</code></pre></div>
+        <div><p><b>The operator mount</b> gives an MCP client the same view over the wire: <code data-tool="audit_tail">audit_tail</code>, <code data-tool="policy_explain">policy_explain</code>, <code data-tool="registry_list">registry_list</code> and <code data-tool="entity_get">entity_get</code>, which shows the <code>platform</code> and <code>unique_id</code> the two files name entities by. <code>lint</code>, <code>reach</code> and <code>policy-explain</code> write nothing into the audit log, so every <code>clients_loaded</code> record there is a real reload.</p></div>
+      </div>
+      <div class="prose">
+        <p>More symptoms, each with the event to read first: <code data-path="docs/MAINTAINING.md">docs/MAINTAINING.md</code> section 3. What to do when a node was stolen, when <code data-event="audit.write.failed">audit.write.failed</code> fires, when a key is about to expire: <code data-path="docs/RUNBOOK.md">docs/RUNBOOK.md</code>.</p>
+      </div>
+    </section>
+
+    <section id="checks">
+      <span class="eyebrow">Before a commit</span>
+      <h2>The checks</h2>
+      <div class="prose">
+        <p>Five checks, and <code>make check</code> runs them in this order exactly as CI does, stopping at the first that fails. Run your module's test directory first, then <code data-path="tests/meta">tests/meta</code>, and <code>make check</code> once at the end.</p>
+      </div>
+      <div class="table-scroll"><table>
+        <thead><tr><th>Check</th><th>What it holds you to</th><th>Time</th></tr></thead>
+        <tbody>
+          <tr><td><code>ruff check .</code></td><td>Lint: docstrings on everything public, complexity at most 10, no print, no relative import, and the banned time APIs (<code>time.time</code>, <code>asyncio.sleep</code>, <code>datetime.now</code>): take a <code>Clock</code></td><td>-</td></tr>
+          <tr><td><code>ruff format --check .</code></td><td>Formatting, line length 100; <code>ruff format .</code> fixes it</td><td>-</td></tr>
+          <tr><td><code>pyright</code></td><td>Strict types over <code data-path="src">src</code> and <code data-path="tests">tests</code></td><td>about 5 s</td></tr>
+          <tr><td><code>lint-imports</code></td><td>The 7 import contracts of <code data-path="pyproject.toml">pyproject.toml</code></td><td>-</td></tr>
+          <tr><td><code>pytest --cov --cov-report=term-missing</code></td><td>All of <code data-path="tests">tests</code>, about 5,100 tests, with the 90 % branch-coverage floor</td><td>about a minute</td></tr>
+          <tr><td><code>.venv/bin/pytest tests/policy_engine -q</code></td><td>One directory; <code>path::name</code> runs one test. <code>--cov</code> is no default, so a partial run never trips the coverage floor.</td><td>1 to 3 s</td></tr>
+        </tbody>
+      </table></div>
+      <div class="cmd"><pre><code>uv sync --all-groups && make check</code></pre><button type="button" data-copy>Copy</button></div>
+
+      <div class="cols">
+        <div><h3>Hermetic and socket-free</h3><p>No network, no real clock, no real house. Time is <code>FakeClock</code>: a test that waits calls <code>clock.advance(...)</code> and never sleeps. A test that hangs is waiting on real time. Warnings are errors. Tests marked <code>live</code> need a socket and are skipped unless you pass <code>--run-live</code>.</p></div>
+        <div><h3>Elm Cottage</h3><p>The fictional house of every test and document: hallway, kitchen, lounge, study, bedroom, with lights, scenes, scripts, players, thermostats, covers, a vacuum and most NEVER domains. It lives in <code data-path="src/haso_house/testing/elm.py">src/haso_house/testing/elm.py</code>, behind the in-memory Home Assistant of <code data-path="src/haso_house/testing/fake_house.py">src/haso_house/testing/fake_house.py</code> and <code data-path="src/haso_house/testing/fake_ha_link.py">src/haso_house/testing/fake_ha_link.py</code>. Its clients and policy are frozen in <code data-path="tests/fixtures">tests/fixtures</code>.</p></div>
+        <div><h3>The end-to-end harness</h3><p><code data-path="tests/e2e/harness.py">tests/e2e/harness.py</code> runs the real server (gate, keys, SDK, policy, executor) in memory with no socket; only the outside world is a double. A scenario reads <code>async with open_cottage() as cottage</code>, then <code>cottage.call(key, tool, arguments)</code>, <code>cottage.press(button)</code>, <code>cottage.state_of(entity_id)</code>, <code>cottage.records(kind)</code>. Attacks are in <code data-path="tests/e2e/test_red_team.py">tests/e2e/test_red_team.py</code>.</p></div>
+        <div><h3>Where a test goes</h3><p>Unit tests sit in the directory the map names for the module. The core wired without any protocol: <code data-path="tests/integration_core">tests/integration_core</code>. The examples and deployment files: <code data-path="tests/release_docs">tests/release_docs</code>. Repository rules (secrets, developer paths, layering, the telemetry document, <code data-path="AGENTS.md">AGENTS.md</code>, this page): <code data-path="tests/meta">tests/meta</code>.</p></div>
+        <div><h3>The golden reach list</h3><p>After any change to policy, scopes, services or Elm Cottage, run <code data-path="tests/integration_core/test_key_alone_reach_golden.py">tests/integration_core/test_key_alone_reach_golden.py</code>. When <code data-path="tests/integration_core/golden/key_alone_reach.txt">tests/integration_core/golden/key_alone_reach.txt</code> moves, read the diff line by line and edit the file by hand. Nothing regenerates it, on purpose: that reading is the review of the tier model.</p></div>
+        <div><h3>Strict expected failures</h3><p>A known bug is kept as a test marked <code>xfail(strict=True)</code> that states the promised behaviour. It fails today, which the suite expects. The day somebody fixes the bug the test passes, and a strict expected failure that passes turns the suite red until the mark is removed. So the list below cannot go stale in silence; the four that exist today are under <a href="#gaps">Known gaps</a>.</p></div>
+      </div>
+    </section>
+
+    <section id="run">
+      <span class="eyebrow">From a checkout to a served house</span>
+      <h2>Running it</h2>
+      <div class="prose">
+        <p>You need Python 3.12 or newer, a Home Assistant you can reach, and a long-lived access token of a dedicated non-admin Home Assistant user. No Home Assistant at hand: <code>.venv/bin/pytest tests/e2e -q</code> drives the real server against the in-memory Elm Cottage, and <code data-cli="keygen">haso-mcp keygen</code> needs no settings at all.</p>
+      </div>
+      <ol class="stages">
+        <li class="stage"><div>
+          <h3>Install, and put the token in a file only you can read</h3>
+          <div class="cmd"><pre><code>python3 -m venv .venv && .venv/bin/pip install .
+mkdir -p secrets data
+install -m 600 /dev/null secrets/ha_token && ${EDITOR:-vi} secrets/ha_token</code></pre><button type="button" data-copy>Copy</button></div>
+        </div></li>
+        <li class="stage"><div>
+          <h3><span data-cli="keygen">keygen</span>: one key per client</h3>
+          <p>Start from the examples. <code>keygen</code> prints a key once, with the <code>sha256</code> line to paste over a placeholder in clients.yaml. Nothing is written anywhere. A hash that appears twice refuses the whole file.</p>
+          <div class="cmd"><pre><code>cp examples/policy.yaml policy.local.yaml
+cp examples/clients.yaml clients.local.yaml
+.venv/bin/haso-mcp keygen</code></pre><button type="button" data-copy>Copy</button></div>
+        </div></li>
+        <li class="stage"><div>
+          <h3>Settings, as variables</h3>
+          <div class="cmd"><pre><code>export HASO_MCP_MODE=standalone
+export HASO_MCP_HA_URL=wss://homeassistant.local/api/websocket
+export HASO_MCP_HA_TOKEN_FILE=$PWD/secrets/ha_token
+export HASO_MCP_POLICY_FILE=$PWD/policy.local.yaml
+export HASO_MCP_CLIENTS_FILE=$PWD/clients.local.yaml
+export HASO_MCP_DATA_DIR=$PWD/data</code></pre><button type="button" data-copy>Copy</button></div>
+        </div></li>
+        <li class="stage"><div>
+          <h3><span data-cli="lint">lint</span>, then <span data-cli="reach">reach</span></h3>
+          <p>The examples describe Elm Cottage, so the first <code>lint</code> lists every reference your house does not have. Edit until it is clean, then read every line of <code>reach</code>: that list is what a stolen key can do on its own. Both need a real Home Assistant. A token it refuses ends them at once; a Home Assistant they cannot reach ends them after 30 seconds with the link's last cause.</p>
+          <div class="cmd"><pre><code>.venv/bin/haso-mcp lint && .venv/bin/haso-mcp reach</code></pre><button type="button" data-copy>Copy</button></div>
+        </div></li>
+        <li class="stage"><div>
+          <h3><span data-cli="serve">serve</span></h3>
+          <p>One process, one worker, on 127.0.0.1:8765, in the foreground. SIGHUP re-reads clients.yaml. There is deliberately no <code>workers</code> setting: challenges, session taint and rate limits are in-process state.</p>
+          <div class="cmd"><pre><code>.venv/bin/haso-mcp serve</code></pre><button type="button" data-copy>Copy</button></div>
+          <div class="cmd"><pre><code>curl -s http://127.0.0.1:8765/healthz</code></pre><button type="button" data-copy>Copy</button></div>
+          <p>The answer is <code>{"status":"ok"}</code>: liveness only, also with Home Assistant down. Whether the house is reachable is the gauge <code data-metric="haso_ha_link_up">haso_ha_link_up</code> on <code>/metrics</code>.</p>
+        </div></li>
+      </ol>
+
+      <div class="cols">
+        <div><h3>Beside a voice node on one machine</h3><p>The node and the server run as separate Unix users on the same machine. The node connects to <code>http://127.0.0.1:8765/voice/mcp</code> with the header <code>Authorization: Bearer &lt;its key&gt;</code>, exactly as any client would; no Home Assistant credential ever reaches it. It says <code data-tool="node_hello">node_hello</code> after every connect and then every 30 seconds, reads its outbox when cued, and sends its turn claims with every call inside a turn. Give it a per-request timeout above 40 seconds (45 is the agreed value): one retry of a witness round can hold for 10 seconds and then run for up to 30.</p></div>
+        <div><h3>As a service</h3><p><code data-path="deploy/systemd/haso-mcp.service">deploy/systemd/haso-mcp.service</code> runs the server as its own user, hands it the token as a systemd credential, pins the loopback bind, and maps <code>systemctl reload</code> to SIGHUP. The non-secret settings are <code data-path="deploy/systemd/haso-mcp.env">deploy/systemd/haso-mcp.env</code>. Never run <code>lint</code> or <code>reach</code> as root against the data directory: one root-owned file there and the server can no longer write its audit log, which switches actuation off. <code data-path="docs/RUNBOOK.md">docs/RUNBOOK.md</code> section 1 has the steps and a shell function for it.</p></div>
+        <div><h3>Home Assistant over TLS on the home network</h3><p>The server sends its token on every connect, so over <code>ws://</code> to another machine it refuses to start. Three ways to a <code>wss://</code> address, the least disruptive first: a TLS proxy in front of Home Assistant on a second port, which leaves port 8123 and everything that uses it alone; a certificate from a private authority added to the machine's trust store; or Home Assistant's own <code>ssl_certificate</code>, which moves the whole instance to https. They are in <code data-path="docs/RUNBOOK.md">docs/RUNBOOK.md</code> section 8, and none has been run against this server yet.</p></div>
+        <div><h3>Until then</h3><p>With both on one machine, <code>ws://localhost:8123/api/websocket</code> needs nothing more. On a wired or otherwise trusted home network, <code data-key="settings:ha_allow_cleartext">ha_allow_cleartext: true</code> is an honest setting: the server starts, and logs <code data-event="ha.link.cleartext">ha.link.cleartext</code> at every start so that it is not forgotten.</p></div>
+      </div>
+    </section>
+
+    <section id="gaps">
+      <span class="eyebrow">Alpha</span>
+      <h2>Known gaps</h2>
+      <div class="prose">
+        <p>v0.1 has been exercised by its own test-suite, which runs the whole server in memory, and by one manual run against a real Home Assistant. That run covered <code>lint</code>, <code>reach</code>, <code>policy-explain</code>, <code>serve</code> and the fast path with a scoped key: one light switched on and off. The word UNVERIFIED in a document of this repository means exercised only against the in-memory doubles. The full list is in <code data-path="README.md">README.md</code> under Status.</p>
+      </div>
+      <div class="callout callout--gap"><span class="label">Never met the real thing</span>
+        <p><b>A real Home Assistant, beyond that one run.</b> <code data-tool="act">act</code> and both confirmation rounds, <code>dry_run</code>, <code data-tool="undo">undo</code>, a reconnect after Home Assistant restarts, the credential question, and the intent names of cover sentences.</p>
+        <p><b>The witness button.</b> Nobody has pressed a real one; every press in the tests is scripted.</p>
+        <p><b>A voice node.</b> None has connected yet. Turn claims, confirmation rounds, <code data-tool="node_hello">node_hello</code> and the outbox have only been driven by the test-suite's own MCP client.</p>
+        <p><b>Real sockets.</b> The listener of <code>serve</code> and the WebSocket transport are covered only by tests marked <code>live</code>, which have not been run.</p>
+        <p><b>Announcements by pull.</b> A text helper's real <code>state_changed</code> events, what an empty <code>input_text</code> reports, and the example automation, which no Home Assistant has loaded.</p>
+        <p><b>The household mount.</b> A real CalDAV calendar and a real mailbox.</p>
+        <p><b>Deployment.</b> The systemd unit and the add-on manifest in <code data-path="deploy">deploy</code> are checked as text and have never been installed. <code>supervisor</code> mode has no container image. The three routes to TLS are untried.</p>
+        <p><b>The <code>otlp</code> extra, CI, Linux, Python 3.12.</b> The five checks pass locally on macOS with Python 3.13; <code data-path=".github/workflows/ci.yml">.github/workflows/ci.yml</code> has not run yet.</p>
+        <p><b>Review.</b> Only a person reading <code data-path="tests/integration_core/golden/key_alone_reach.txt">tests/integration_core/golden/key_alone_reach.txt</code> line by line can say it is right. Nobody outside the project has reviewed the code for security.</p>
+      </div>
+      <div class="callout callout--gap"><span class="label">Known bugs, kept as strict expected failures</span>
+        <p data-xfail="tests/usecases_actuation/test_flows_a_person_meets.py"><b>A lost answer asks for the button again.</b> A call sent again with the same idempotency key, after an action that needed a confirmation has run, is asked to confirm once more. The replay memory sits in the executor, behind planning and policy. Nothing runs twice inside the 60 seconds. <code data-path="tests/usecases_actuation/test_flows_a_person_meets.py">tests/usecases_actuation/test_flows_a_person_meets.py</code></p>
+        <p data-xfail="tests/usecases_actuation/test_flows_a_person_meets.py"><b>A second press right after the first is dropped in silence.</b> A witness press within 10 seconds of the button's last release is <code>not_settled</code>, and the person is not told. Shrinking the settle floor or saying so in the held round is a security decision for the owner. Same file.</p>
+        <p data-xfail="tests/fast_path/test_sentences_reach_the_house.py"><b>On the fast path, a repeated <q>pause</q> reads as a miss.</b> The repeat is planned again on the state its own first run left, and a paused speaker no longer matches. <code data-path="tests/fast_path/test_sentences_reach_the_house.py">tests/fast_path/test_sentences_reach_the_house.py</code></p>
+        <p data-xfail="tests/fast_path/test_sentences_reach_the_house.py"><b>On the fast path, a repeated blind sentence asks for the button again.</b> The same cause, for a sentence in the witness tier. Same file.</p>
+      </div>
+      <div class="callout callout--gap"><span class="label">Open, with no test</span>
+        <p>A refused <code>decision</code> record has no <code>services</code>: the engine refuses NEVER and out-of-scope targets before it reads the service table. The fast path misses a sentence for which the recogniser lists a light and its same-named <code>switch</code> twin; it falls through to the model, whose <code>act</code> by name works. A service call answered later than 10 seconds is <code>execution_failed</code> and is not remembered for <code data-tool="undo">undo</code>, although it may still happen. Source: <code data-path="CHANGELOG.md">CHANGELOG.md</code>, Known and open.</p>
+      </div>
+    </section>
+
+    <footer>
+      <p>This page loads nothing from the network. Every path, command, configuration key, log event, metric, reason code and tool it names, each count in its opening and each example file it prints is checked against the code by <code data-path="tests/meta/test_walkthrough.py">tests/meta/test_walkthrough.py</code>. A name that goes stale fails the build.</p>
+    </footer>
+  </main>
+</div>
+
+<script>
+(function () {
+  // Navigation: mark the section in view. The page is complete without this.
+  var links = Array.prototype.slice.call(document.querySelectorAll('.rail a[href^="#"]'));
+  var byId = {}; links.forEach(function (a) { byId[a.getAttribute('href').slice(1)] = a; });
+  if ('IntersectionObserver' in window) {
+    var seen = new IntersectionObserver(function (entries) {
+      entries.forEach(function (e) {
+        if (!e.isIntersecting) return;
+        links.forEach(function (a) { a.removeAttribute('aria-current'); });
+        var a = byId[e.target.id]; if (a) a.setAttribute('aria-current', 'true');
+      });
+    }, { rootMargin: '-10% 0px -75% 0px' });
+    document.querySelectorAll('main section[id]').forEach(function (s) { seen.observe(s); });
+  }
+  // A block in a diagram jumps to its stage and lights it for a moment.
+  document.querySelectorAll('svg a[href^="#"]').forEach(function (a) {
+    a.addEventListener('click', function () {
+      var el = document.getElementById(a.getAttribute('href').slice(1)); if (!el) return;
+      el.classList.add('is-flash'); setTimeout(function () { el.classList.remove('is-flash'); }, 1300);
+    });
+  });
+  // The routing table filters as you type.
+  var input = document.getElementById('route-filter'), table = document.getElementById('route-table');
+  if (input && table) input.addEventListener('input', function () {
+    var q = input.value.trim().toLowerCase();
+    table.querySelectorAll('tbody tr').forEach(function (tr) { tr.hidden = q !== '' && tr.textContent.toLowerCase().indexOf(q) === -1; });
+  });
+  // Copy buttons; where the clipboard is refused, select the text instead.
+  document.querySelectorAll('[data-copy]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var code = b.parentNode.querySelector('code'); if (!code) return;
+      var done = function () { b.textContent = 'Copied'; setTimeout(function () { b.textContent = 'Copy'; }, 1200); };
+      var select = function () { var r = document.createRange(); r.selectNodeContents(code); var s = getSelection(); s.removeAllRanges(); s.addRange(r); b.textContent = 'Selected'; };
+      try { navigator.clipboard.writeText(code.textContent).then(done, select); } catch (e) { select(); }
+    });
+  });
+})();
+</script>
+<!-- FRAGMENT-END -->
+</body>
+</html>

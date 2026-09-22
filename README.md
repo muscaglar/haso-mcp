@@ -193,6 +193,7 @@ Please report a security problem privately, through the repository's Security ta
 | [`docs/CONTRACTS.md`](docs/CONTRACTS.md) | Everything a client, an operator or an automation can depend on: tools, envelopes, confirmation rounds, `clients.yaml`, `policy.yaml`, the audit record, settings |
 | [`docs/TELEMETRY.md`](docs/TELEMETRY.md) | Every log event, span and metric, and which deserve an alert |
 | [`docs/RUNBOOK.md`](docs/RUNBOOK.md) | Installing as a service; a node was stolen; the audit log cannot be written; key rotation; covers; the household mount |
+| [`docs/walkthrough.html`](docs/walkthrough.html) | The repository in one page, with diagrams: what a request passes before the house moves, where to open the code for a change, the files an owner edits, the audit trail, the checks, the known gaps. Open it in a browser; it loads nothing from the network, and a test holds every name on it to the code |
 | [`AGENTS.md`](AGENTS.md) | Read first by whoever changes the code, person or coding agent: the commands, the map, what to touch for each change, the gates CI enforces |
 | [`docs/MAINTAINING.md`](docs/MAINTAINING.md) | For whoever changes the code: the flow with file names, how to add things, where to look, the tests |
 | [`docs/ENGINEERING.md`](docs/ENGINEERING.md) | The coding standard CI enforces |

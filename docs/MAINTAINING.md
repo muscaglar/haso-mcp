@@ -5,6 +5,7 @@ one-page version: commands, map, gates. This tells you where to look; it does no
 
 | Question | Document |
 |---|---|
+| I have twenty minutes and want the picture first | `docs/walkthrough.html`, which `tests/meta/test_walkthrough.py` holds to the code |
 | Why is it shaped like this? What is the threat model? | `docs/ARCHITECTURE.md` |
 | What may a client, an operator or a file rely on? | `docs/CONTRACTS.md` |
 | What does every log event, span and metric mean? | `docs/TELEMETRY.md` |

@@ -11,8 +11,8 @@ tool) has its own revocable key with scopes; the server alone holds the Home Ass
 RESOLVED entities (tiers KEY_ALONE, WITNESS, NEVER), verifies confirmations itself and audits every call.
 
 It is NOT a voice assistant (no language model, no audio), NOT a general Home Assistant API (a frozen table of
-19 services) and NOT a network service (loopback only, no TLS, one worker).
-Status: alpha. What has never met the real world: `README.md` "Status: alpha, and what is not verified yet".
+19 services) and NOT a network service (loopback only, no TLS, one worker). Status: alpha; what has never met the
+real world: `README.md` "Status: alpha, and what is not verified yet". This guide, drawn: `docs/walkthrough.html`.
 
 ## 2. Set-up and commands
 
