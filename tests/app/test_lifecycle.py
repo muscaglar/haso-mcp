@@ -34,7 +34,14 @@ from haso_mcp import __version__
 from haso_mcp.asgi import BackgroundServiceError
 from haso_mcp.config import ConfigError
 from haso_mcp.voice_server import BusOutboxCue
-from tests.app.harness import KITCHEN_LIGHT_ON, Elm, Running, act_request, send_hangup
+from tests.app.harness import (
+    KITCHEN_LIGHT_ON,
+    Elm,
+    Running,
+    act_request,
+    calls_of,
+    send_hangup,
+)
 
 RELOAD_S = 5.0
 """The default `clients_reload_s`: how long a revocation may take."""
@@ -55,19 +62,6 @@ async def key_status(running: Running, key: str = KITCHEN_NODE_KEY) -> int:
     """The HTTP status a voice node's key gets on the voice mount right now."""
     async with running.http(key) as http:
         return (await http.post("/voice/mcp", **act_request(KITCHEN_LIGHT_ON))).status_code
-
-
-def calls_of(monkeypatch: pytest.MonkeyPatch, owner: type, method: str) -> list[str]:
-    """Let `owner.method` run as it is, and note each call of it."""
-    calls: list[str] = []
-    real: Callable[..., Any] = getattr(owner, method)
-
-    def noted(*args: Any, **kwargs: Any) -> Any:
-        calls.append(method)
-        return real(*args, **kwargs)
-
-    monkeypatch.setattr(owner, method, noted)
-    return calls
 
 
 async def test_a_start_up_puts_the_configuration_on_record_and_says_it_is_serving(
@@ -126,16 +120,30 @@ async def test_the_poll_runs_as_often_as_the_settings_say(elm: Elm, tmp_path: Pa
     await running.stop()
 
 
-async def test_a_hangup_signal_reloads_the_clients_at_once_changed_or_not(
-    running: Running,
+async def test_one_hangup_signal_is_exactly_one_reload_changed_or_not(
+    running: Running, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    # `systemctl reload`. A hangup the watcher never forgets would re-read clients.yaml, write an
+    # audit record and cut every node's listen stream on each turn of the loop, for ever.
     elm = running.elm
+    streams_ended = calls_of(monkeypatch, BusOutboxCue, "end_streams")
+
+    def reloads() -> tuple[int, int, int]:
+        on_record = config_records(elm).count((AuditEvent.CLIENTS_LOADED, 3))
+        return elm.key_source.loads, on_record, len(streams_ended)
+
+    assert reloads() == (1, 1, 0), "the start-up's own load"
 
     send_hangup()
-    await elm.clock.settle()  # no virtual time passes: this is not the poll
+    for _ in range(5):  # no virtual time passes: this is not the poll
+        await elm.clock.settle()
+    await elm.clock.advance(RELOAD_S - 1.0)  # nor is the next poll due yet
+    assert reloads() == (2, 2, 1)
 
-    assert elm.key_source.loads == 2
-    assert config_records(elm).count((AuditEvent.CLIENTS_LOADED, 3)) == 2
+    send_hangup()
+    for _ in range(5):
+        await elm.clock.settle()
+    assert reloads() == (3, 3, 2), "the watcher went back to waiting, and hears the next one"
 
 
 async def test_a_reload_that_fails_keeps_the_document_and_the_watcher(running: Running) -> None:

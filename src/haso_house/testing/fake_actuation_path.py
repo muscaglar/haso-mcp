@@ -14,6 +14,7 @@ from datetime import timedelta
 from haso_house.domain import (
     DEFAULT_CHALLENGE_TTL_S,
     MAX_CHALLENGE_ROUNDS,
+    ActionKind,
     ActuationRef,
     ApprovedAction,
     AreaId,
@@ -93,9 +94,19 @@ class SimpleLookup:
     """
 
     def resolve(
-        self, selector: TargetSelector, client: Client, snapshot: HouseSnapshot
+        self,
+        selector: TargetSelector,
+        client: Client,
+        snapshot: HouseSnapshot,
+        *,
+        kind: ActionKind | None = None,
     ) -> Resolution:
-        """Resolve explicit ids, or every entity of an area that fits domain and name."""
+        """Resolve explicit ids, or every entity of an area that fits domain and name.
+
+        `kind` is accepted and ignored: what a description MEANS for an action is language, and
+        this double has none. Give a `domain` where a room holds more than the test is about.
+        """
+        del kind
         if selector.is_empty:
             return Resolution(ResolutionStatus.EMPTY_SELECTOR)
         if selector.entity_ids:

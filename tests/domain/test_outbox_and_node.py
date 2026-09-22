@@ -5,21 +5,14 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from haso_house.domain import (
-    HEARTBEAT_INTERVAL_S,
-    MAX_ANNOUNCEMENT_TTL_S,
-    MAX_OUTBOX_DEPTH,
-    AckResult,
     AnnouncementDraft,
     ClientId,
     HelloReply,
     InvalidValueError,
     NodeManifest,
-    OutboxAck,
     OutboxItem,
     OutboxItemId,
     OutboxPriority,
-    ReasonCode,
-    ToolEnvelope,
 )
 
 NOW = datetime(2026, 3, 2, 8, 0, tzinfo=UTC)
@@ -46,15 +39,9 @@ def test_an_announcement_is_one_to_300_characters(text: str) -> None:
 
 @pytest.mark.parametrize("ttl_s", [0, -5, 3600.5, 86400])
 def test_an_announcement_lives_for_a_positive_time_of_at_most_an_hour(ttl_s: float) -> None:
-    assert (MAX_ANNOUNCEMENT_TTL_S, MAX_OUTBOX_DEPTH) == (3600.0, 32)
     with pytest.raises(InvalidValueError):
         AnnouncementDraft(KITCHEN, "Dinner is ready.", ttl_s=ttl_s)
-
-
-def test_an_announcement_defaults_to_normal_priority_and_five_minutes() -> None:
     assert AnnouncementDraft(KITCHEN, "Dinner is ready.", ttl_s=3600).ttl_s == 3600
-    draft = AnnouncementDraft(KITCHEN, "Dinner is ready.")
-    assert (draft.priority, draft.ttl_s) == (OutboxPriority.NORMAL, 300.0)
 
 
 def test_an_item_expires_exactly_at_its_expiry() -> None:
@@ -75,13 +62,6 @@ def test_a_node_sees_an_item_without_who_posted_it_or_whom_it_is_for() -> None:
     }
 
 
-def test_an_acknowledgement_names_the_item_and_what_happened() -> None:
-    ack = OutboxAck(OutboxItemId("item-1"), AckResult.SPOKEN)
-
-    assert ack.answer is None
-    assert {result.value for result in AckResult} == {"spoken", "skipped", "failed"}
-
-
 @pytest.mark.parametrize(
     ("name", "version", "low", "high"),
     [("", "0.1.0", 1, 1), ("n" * 65, "0.1.0", 1, 1), ("voice-node", "", 1, 1),
@@ -99,18 +79,6 @@ def test_a_node_is_compatible_when_its_contract_range_overlaps_ours() -> None:
     assert NodeManifest("voice-node", "0.1.0", 1, 1).is_compatible
     assert NodeManifest("voice-node", "0.9.0", 1, 3).is_compatible
     assert not NodeManifest("voice-node", "2.0.0", 2, 3).is_compatible
-    assert HEARTBEAT_INTERVAL_S == 30.0
-
-
-def test_a_refused_hello_says_so_with_no_detail() -> None:
-    refusal = ToolEnvelope.because(ReasonCode.CONTRACT_UNSUPPORTED)
-
-    assert refusal.to_wire() == {
-        "contract": 1,
-        "status": "refused",
-        "say": "This speaker needs an update to use the house.",
-        "reason": "contract_unsupported",
-    }
 
 
 def test_the_hello_reply_has_the_four_documented_fields() -> None:

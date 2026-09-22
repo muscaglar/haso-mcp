@@ -14,6 +14,7 @@ from haso_house.domain import (
     DecisionOutcome,
     Entity,
     EntityRef,
+    EntryPoint,
     HouseService,
     KeyAloneScope,
     LabelId,
@@ -213,20 +214,20 @@ def test_a_volume_or_set_point_with_no_clamp_needs_a_witness(
     assert (verdict.rule, verdict.clamp) == (VerdictRule.NO_CLAMP, None)
 
 
-def test_a_key_with_no_witness_cannot_set_35_degrees_under_an_empty_policy() -> None:
-    bench = Bench.build(NO_CLAMPS)
-    work = bench.act(K.SET_TEMPERATURE, Elm.lounge_thermostat, value=35.0)
+@pytest.mark.parametrize(
+    ("document", "kind", "value"),
+    [
+        pytest.param(None, K.OPEN, None, id="the blind of its own room"),
+        pytest.param(NO_CLAMPS, K.SET_TEMPERATURE, 35.0, id="35 degrees under an empty policy"),
+    ],
+)
+def test_a_client_without_a_witness_pin_cannot_reach_the_witness_tier(
+    document: PolicyDocument | None, kind: ActionKind, value: float | None
+) -> None:
+    bench = Bench.build(document)
+    target = Elm.lounge_blind if kind is K.OPEN else Elm.lounge_thermostat
 
-    decision = refused(bench.evaluate(propose(lounge_node(), work)))
-
-    assert (decision.reason, decision.tier) == (ReasonCode.WITNESS_UNAVAILABLE, Tier.WITNESS)
-
-
-def test_a_client_without_a_witness_pin_cannot_reach_the_witness_tier() -> None:
-    bench = Bench.build()
-    work = bench.act(K.OPEN, Elm.lounge_blind)
-
-    decision = refused(bench.evaluate(propose(lounge_node(), work)))
+    decision = refused(bench.evaluate(propose(lounge_node(), bench.act(kind, target, value=value))))
 
     assert (decision.reason, decision.tier) == (ReasonCode.WITNESS_UNAVAILABLE, Tier.WITNESS)
     assert decision.blocked == ()
@@ -296,12 +297,19 @@ def test_28_degrees_is_approved_as_21_and_the_change_is_reported() -> None:
     assert clamped.fields == {"clamp_id": "elm.heating"}
 
 
-def test_23_degrees_is_approved_only_when_the_server_finds_it_in_the_transcript() -> None:
+@pytest.mark.parametrize("tool", [EntryPoint.ACT, EntryPoint.HANDLE_UTTERANCE])
+def test_23_degrees_is_approved_only_when_the_server_finds_it_in_the_transcript(
+    tool: EntryPoint,
+) -> None:
+    # Through the fast path the transcript IS the request, and it is read in the same way.
     bench = Bench.build()
+    stated = replace(heating(bench, 23.0, "set the heating to twenty three"), tool=tool)
+    unstated = replace(heating(bench, 23.0, "set the heating to cosy"), tool=tool)
 
-    said = approved(bench.evaluate(heating(bench, 23.0, "set the heating to twenty three")))
-    not_said = approved(bench.evaluate(heating(bench, 23.0, "set the heating to cosy")))
+    said = approved(bench.evaluate(stated))
+    not_said = approved(bench.evaluate(unstated))
 
+    assert said.action.tool is tool
     assert dict(said.action.calls[0].data) == {"temperature": 23.0}
     assert said.adjustment is None
     assert dict(not_said.action.calls[0].data) == {"temperature": 21.0}

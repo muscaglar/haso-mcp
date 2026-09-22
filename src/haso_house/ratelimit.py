@@ -1,4 +1,4 @@
-"""Per-client rate limits: token buckets, and the cap on new confirmation challenges.
+"""Per-client rate limits: token buckets, and the cap on confirmation challenges left unconfirmed.
 
 Call buckets start full and refill continuously; the mint cap is an exact sliding window. The
 figures come from the `Client` handed in, so a reloaded clients.yaml counts from the next call.
@@ -73,6 +73,16 @@ class TokenBucketLimiter:
             return False
         minted.append(now)
         return True
+
+    def refund_mint(self, client: Client) -> None:
+        """Give the newest mint back: its challenge was confirmed, so it does not count.
+
+        The cap is on questions nobody said yes to. One challenge is pending per client, so the
+        one that was confirmed is that client's newest mint.
+        """
+        minted = self._mints.get(client.client_id)
+        if minted:
+            minted.pop()
 
 
 def _full(capacity: int, now: float) -> _Bucket:

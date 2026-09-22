@@ -37,7 +37,7 @@ from haso_house.usecases.actuation import (
     Proposed,
     nothing_there,
 )
-from haso_house.usecases.undo import UNDONE
+from haso_house.usecases.undo import UNDONE, UNDONE_WITHIN_BOUNDS
 
 
 class ControlService:
@@ -62,7 +62,9 @@ class ControlService:
 
         async def propose(snapshot: HouseSnapshot) -> Proposed | ToolEnvelope:
             # The caller's area comes from its key (`ctx.client`), never from an argument.
-            resolution = self._lookup.resolve(request.targets, ctx.client, snapshot)
+            resolution = self._lookup.resolve(
+                request.targets, ctx.client, snapshot, kind=request.kind
+            )
             if resolution.status is ResolutionStatus.EMPTY_SELECTOR:
                 return ToolEnvelope.because(ReasonCode.INVALID_ARGUMENTS)
             if resolution.status is not ResolutionStatus.MATCHED:
@@ -116,7 +118,7 @@ class ControlService:
                 return ToolEnvelope.because(ReasonCode.NOT_UNDOABLE)  # a target is gone
             # No `named_ids`: the caller named nothing, so a refusal names nothing back.
             work = EntityAction(last.restore.kind, resolution.entities, last.restore.value)
-            return Proposed(work, say=UNDONE)
+            return Proposed(work, say=UNDONE, say_if_clamped=UNDONE_WITHIN_BOUNDS)
 
         return await self._pipeline.decide_and_act(ctx, ref, propose, confirmation)
 

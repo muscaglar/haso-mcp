@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+import shutil
 import threading
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -35,6 +37,7 @@ from haso_house.household import (
     HaCalendarSource,
     HouseholdConfigError,
     HouseholdDesk,
+    MarkdownNotes,
     NotesService,
     parse_household,
     read_mail_credentials,
@@ -43,7 +46,7 @@ from haso_house.household import (
 from haso_house.household.notes import NoteSearch
 from haso_house.household.service import NOTES_TIMEOUT_S, agenda_window
 from haso_house.household.testing import FakeCalendarSource, InMemoryNotes
-from haso_house.ports import HouseUnavailableError, LogEvent
+from haso_house.ports import HaRequestFailedError, HouseUnavailableError, LogEvent
 from haso_house.testing import (
     FakeClock,
     FakeHaLink,
@@ -62,12 +65,13 @@ SESSION = (ClientId("kitchen-node"), SessionId("session-1"))
 WAIT_S = 5.0  # a real-time bound on a wait that needs none: a stuck one fails instead of hanging
 FAMILY = EntityRef("calendar", "caldav", "elm-family")
 DENTIST = CalendarEvent("2026-03-02T10:00:00+00:00", "2026-03-02T10:30:00+00:00", False, "Dentist")
+PAST_THE_READ_LIMIT_S = 7.0  # the household facade gives one calendar read six seconds
 
 
 class Rig:
-    def __init__(self) -> None:
+    def __init__(self, clock: FakeClock | None = None) -> None:
         self.guard, self.taint = RecordingCallGuard(), RecordingTaintLedger()
-        self.telemetry, self.clock = RecordingTelemetry(), FakeClock()
+        self.telemetry, self.clock = RecordingTelemetry(), clock or FakeClock()
         self.calendar, self.notes = FakeCalendarSource((DENTIST,)), InMemoryNotes()
         self.desk = HouseholdDesk(self.guard, self.taint, self.clock, self.telemetry)
         self.agenda = AgendaService(self.desk, self.calendar, "Europe/London")
@@ -145,6 +149,12 @@ async def test_every_notes_read_taints_but_a_miss_does_not(rig: Rig) -> None:
     assert (read.detail["source"], read.detail["body"]) == ("file", "Boiler service is due in May.")
     assert SESSION in rig.taint.tainted
     assert "Service" not in repr(rig.telemetry.events), "no body in a log line"
+    assert [concluded.text for concluded in rig.guard.concluded] == [
+        "nothing like it",
+        "../outside.md",
+        "BOILER",
+        "house/boiler.md",
+    ], "the audit trail says what was searched for and which note was read, found or not"
 
 
 @pytest.mark.parametrize(
@@ -172,6 +182,7 @@ async def test_an_append_is_refused_once_the_session_is_tainted(rig: Rig) -> Non
     assert refused.reason is no_claim.reason is ReasonCode.TAINTED_SESSION
     assert rig.notes.appended == ["buy oat milk", "and bread"]
     assert rig.guard.concluded[-1].tainted is True
+    assert rig.guard.concluded[0].text == "buy oat milk", "what was dictated is in the audit trail"
 
 
 async def test_a_refusal_at_the_door_reaches_no_source(rig: Rig) -> None:
@@ -191,6 +202,23 @@ async def test_a_broken_notes_store_is_answered_unavailable(rig: Rig) -> None:
 
     assert read.reason is append.reason is ReasonCode.HISTORY_UNAVAILABLE
     assert append.say == "I couldn't save that right now." and not rig.taint.tainted
+
+
+async def test_a_notes_folder_that_vanished_is_unavailable_and_never_a_confident_miss(
+    rig: Rig, tmp_path: Path
+) -> None:
+    folder = tmp_path / "notes"
+    folder.mkdir()
+    (folder / "boiler.md").write_text("# Boiler\nService is due in May.\n")
+    tools = NotesService(rig.desk, MarkdownNotes(folder))
+    shutil.rmtree(folder)  # the stick was pulled, the share unmounted, the folder renamed
+
+    searched = await tools.notes_search(rig.ctx(), NotesSearchRequest("boiler"))
+    read = await tools.notes_read(rig.ctx(), "boiler.md")
+
+    # "There is no note about that" is believed; "I can't reach the notes" gets the folder fixed.
+    assert searched.reason is read.reason is ReasonCode.HISTORY_UNAVAILABLE
+    assert not rig.taint.tainted
 
 
 async def test_a_notes_folder_that_hangs_is_unavailable_in_seconds_and_a_cut_search_says_so(
@@ -259,7 +287,50 @@ async def test_the_listed_calendars_are_read_together_under_one_time_limit() -> 
     link.release(GetCalendarEvents)
 
     assert len(asked) == 2, "a slow calendar must not make the others wait their turn"
-    assert DENTIST in (await asyncio.wait_for(reading, WAIT_S)).events
+    events = (await asyncio.wait_for(reading, WAIT_S)).events
+    assert DENTIST in events and len(events) == MAX_AGENDA_EVENTS
+    assert [event.start for event in events] == sorted(event.start for event in events)
+    assert events[-1].start.startswith("2026-03-02T18:"), (
+        "cut AFTER the merge: the family calendar's own first twenty would end at 19:00"
+    )
+
+
+def _one_calendar_refuses(link: FakeHaLink, _: StaticHouseView) -> None:
+    link.fail_next(GetCalendarEvents, HaRequestFailedError("unknown_error"))
+
+
+def _home_assistant_answers_too_late(link: FakeHaLink, _: StaticHouseView) -> None:
+    link.answer_late(GetCalendarEvents, PAST_THE_READ_LIMIT_S)
+
+
+def _the_mirror_is_not_synced(_: FakeHaLink, view: StaticHouseView) -> None:
+    view.replace(None)
+
+
+@pytest.mark.parametrize(
+    ("breaks", "reason"),
+    [
+        pytest.param(_one_calendar_refuses, ReasonCode.HOUSE_UNAVAILABLE, id="one refuses"),
+        pytest.param(_home_assistant_answers_too_late, ReasonCode.HOUSE_UNAVAILABLE, id="too late"),
+        pytest.param(_the_mirror_is_not_synced, ReasonCode.HOUSE_NOT_SYNCED, id="not synced"),
+    ],
+)
+async def test_a_calendar_that_cannot_be_read_is_never_answered_with_half_a_day(
+    breaks: Callable[[FakeHaLink, StaticHouseView], None], reason: ReasonCode
+) -> None:
+    link, view, clock = _two_calendars()
+    rig = Rig(clock)
+    both = [FAMILY, EntityRef("calendar", "caldav", "elm-work")]
+    agenda = AgendaService(rig.desk, HaCalendarSource(HouseholdHa(link), view, both), "UTC")
+    breaks(link, view)
+
+    asking = asyncio.ensure_future(agenda.agenda(rig.ctx(), AgendaRange.TODAY))
+    await clock.advance(PAST_THE_READ_LIMIT_S)
+    answer = await asyncio.wait_for(asking, WAIT_S)
+
+    assert answer.reason is reason
+    assert answer.detail is None, "a day read out without the dentist is how the dentist is missed"
+    assert not rig.taint.tainted
 
 
 async def test_only_listed_calendars_that_resolve_are_read_and_none_is_not_an_empty_day() -> None:

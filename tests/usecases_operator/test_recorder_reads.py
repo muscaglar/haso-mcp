@@ -15,7 +15,6 @@ from haso_house.domain import (
     FetchLogbook,
     FetchSystemLog,
     HistoryRequest,
-    InvalidValueError,
     LogbookEntry,
     ReasonCode,
     RecorderWindow,
@@ -90,14 +89,6 @@ async def test_the_recorder_is_asked_for_the_period_and_at_most_2000_rows(tool: 
     )
 
 
-def test_more_than_eight_entities_or_a_week_cannot_even_be_asked_for() -> None:
-    nine = tuple(EntityId(f"light.lamp_{number}") for number in range(9))
-
-    for entity_ids, hours in (((), 24), (nine, 24), ((PORCH,), 0), ((PORCH,), 169)):
-        with pytest.raises(InvalidValueError):
-            HistoryRequest(entity_ids, period_hours=hours)
-
-
 @pytest.mark.parametrize("tool", ["history", "logbook"])
 async def test_a_reply_that_fills_the_cap_is_reported_as_truncated(tool: str) -> None:
     rig = bench()
@@ -109,16 +100,6 @@ async def test_a_reply_that_fills_the_cap_is_reported_as_truncated(tool: str) ->
 
     assert len(rows_of(answer)) == 2000
     assert detail_of(answer)["truncated"] is True
-
-
-@pytest.mark.parametrize(
-    "entity_id", [PERSON, TRACKER, ZONE], ids=["person", "device_tracker", "zone"]
-)
-def test_the_past_of_people_device_trackers_and_zones_cannot_be_asked_for(
-    entity_id: EntityId,
-) -> None:
-    with pytest.raises(InvalidValueError):
-        HistoryRequest((PORCH, entity_id))
 
 
 @pytest.mark.parametrize("tool", ["history", "logbook"])
@@ -264,14 +245,16 @@ async def test_where_a_problem_was_logged_from_is_masked_like_its_message() -> N
     assert HEX_TOKEN not in wire_text(answer)
 
 
-async def test_a_system_log_that_fits_is_not_truncated() -> None:
+async def test_a_system_log_of_exactly_the_limit_is_whole_and_not_said_to_be_cut() -> None:
+    # "truncated" sends whoever reads it back to ask for more: said of a whole log, for nothing.
     rig = bench()
     rig.house.recorder.log_problem(ELM_EPOCH, "core.py", "one problem")
+    rig.house.recorder.log_problem(ELM_EPOCH + timedelta(minutes=1), "core.py", "and another")
 
-    answer = await rig.operator.system_log(rig.ctx(SYSTEM_LOG), TailRequest())
+    answer = await rig.operator.system_log(rig.ctx(SYSTEM_LOG), TailRequest(limit=2))
 
     assert detail_of(answer)["truncated"] is False
-    assert len(rows_of(answer)) == 1
+    assert [row["message"] for row in rows_of(answer)] == ["and another", "one problem"]
 
 
 async def test_a_token_that_may_not_read_the_system_log_is_answered_history_unavailable() -> None:

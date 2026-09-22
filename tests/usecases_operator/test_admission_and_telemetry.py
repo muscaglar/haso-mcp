@@ -1,15 +1,18 @@
 """Every operator read is admitted, concluded exactly once, and reported as counts only.
 
-At the end, fairness: a long reply is shaped a batch at a time, because the event loop belongs
-to every client. Masking two thousand logbook lines is work no time limit can interrupt, so the
-shaping gives way between batches, and that is also where it can be stopped.
+Then what the services cannot do at all: nothing that acts, approves or writes is within their
+reach. At the end, fairness: a long reply is shaped a batch at a time, because the event loop
+belongs to every client. Masking two thousand logbook lines is work no time limit can interrupt,
+so the shaping gives way between batches, and that is also where it can be stopped.
 """
 
 from __future__ import annotations
 
 import asyncio
+import sys
 from collections.abc import Awaitable, Callable
 from datetime import timedelta
+from pathlib import Path
 
 import pytest
 
@@ -25,7 +28,9 @@ from haso_house.domain import (
 )
 from haso_house.ports import LogEvent, LogLevel
 from haso_house.testing import ELM_EPOCH, Elm, make_state
+from haso_house.usecases import ExplainService, OperatorService, redaction
 from haso_house.usecases.operator import SHAPING_BATCH
+from tests.meta.source_scan import called_attributes, referenced_names
 from tests.usecases_operator.rig import CAMERA, HEX_TOKEN, PORCH, Bench, bench, rows_of, wire_text
 
 type Call = Callable[[Bench, EntryPoint], Awaitable[ToolEnvelope]]
@@ -108,6 +113,27 @@ async def test_nothing_is_written_by_a_read(tool: EntryPoint) -> None:
 
     assert rig.audit.records == []
     assert rig.link.service_calls == ()
+
+
+def test_nothing_that_could_act_approve_or_write_is_named_or_called_where_the_services_live() -> (
+    None
+):
+    # "Unable to act" is a property of the object graph: both services are built from ports that
+    # read or describe. A collaborator of another kind has to be NAMED in the module that holds
+    # the service before it can be a constructor's type, so the source is where it shows first.
+    able_to_act = {
+        "ActionRunner", "ChallengeLedger", "ServiceCaller", "PolicyDecider", "ApprovedAction",
+        "ApprovalMinter", "ApprovalSeal", "ActuationRef", "ServiceCall", "RateLimiter",
+        "TaintLedger", "OutboxStore", "AnnouncementQueue",
+    }  # fmt: skip
+    writing = {"record", "call_service", "execute", "evaluate", "issue", "consume", "put",
+               "discard", "enqueue", "taint_sessions_of", "try_mint"}  # fmt: skip
+    homes = {OperatorService.__module__, ExplainService.__module__, redaction.__name__}
+
+    for home in sorted(homes):
+        source = Path(sys.modules[home].__file__ or "").read_text(encoding="utf-8")
+        assert not able_to_act & set(referenced_names(source)), home
+        assert not writing & set(called_attributes(source)), home
 
 
 async def test_a_served_read_is_logged_as_rows_and_redactions_and_nothing_else() -> None:

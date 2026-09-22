@@ -70,59 +70,83 @@ def message(
     return mail
 
 
-def test_a_listed_sender_the_receiving_provider_vouches_for_is_accepted() -> None:
-    accepted = judge(message(VOUCHED).as_bytes(), CONFIG, NOW)
+@pytest.mark.parametrize(
+    ("written", "listed", "vouched"),
+    [
+        (f"Alice <{ALICE}>", ALICE, VOUCHED),
+        # A mail client keeps what a person typed, a provider echoes it, and so may an owner.
+        ("Alice <Alice@Elm-Cottage.EXAMPLE>", ALICE, VOUCHED.replace("elm-c", "Elm-C")),
+        (ALICE, "Alice@Elm-Cottage.Example", VOUCHED),
+    ],
+    ids=["as_listed", "capitals_in_the_mail", "capitals_in_the_configuration"],
+)
+def test_a_listed_sender_the_receiving_provider_vouches_for_is_accepted(
+    written: str, listed: str, vouched: str
+) -> None:
+    config = CONFIG.model_copy(update={"allowed_senders": (listed,)})
 
-    assert isinstance(accepted, AcceptedMail)
+    accepted = judge(message(vouched, sender=written).as_bytes(), config, NOW)
+
+    assert isinstance(accepted, AcceptedMail), "the household's own mail landed in Rejected"
     assert (accepted.sender, accepted.subject) == (ALICE, "Bin day")
     assert accepted.body.strip() == "Bins go out on Tuesday."
     assert accepted.received == datetime(2026, 3, 2, 8, 0, tzinfo=UTC)
 
 
-@pytest.mark.parametrize(
-    ("results", "sender", "verdict"),
-    [
-        ((), ALICE, MailVerdict.NOT_AUTHENTICATED),  # a bare From match is never enough
-        (("mx.mailhost.example; dmarc=fail header.from=elm-cottage.example", VOUCHED), ALICE,
-         MailVerdict.NOT_AUTHENTICATED),  # a forged header BELOW the trusted one
-        ((VOUCHED.replace("mx.mailhost", "mx.attacker"),), ALICE, MailVerdict.NOT_AUTHENTICATED),
-        (("mx.mailhost.example; dmarc=pass header.from=attacker.example",), ALICE,
-         MailVerdict.NOT_AUTHENTICATED),  # a pass for some other domain
-        (("mx.mailhost.example; spf=pass (dmarc=pass header.from=elm-cottage.example)",), ALICE,
-         MailVerdict.NOT_AUTHENTICATED),  # a pass that is only a comment
-        (('mx.mailhost.example; spf=pass smtp.mailfrom="a; dmarc=pass '
-          'header.from=elm-cottage.example "@attacker.example; dmarc=fail',), ALICE,
-         MailVerdict.NOT_AUTHENTICATED),  # a pass smuggled inside a quoted envelope address
-        (("mx.mailhost.example; dmarc=fail header.from=elm-cottage.example; "
-          "dmarc=pass header.from=elm-cottage.example",), ALICE,
-         MailVerdict.NOT_AUTHENTICATED),  # only the first DMARC verdict counts
-        ((VOUCHED,), "mallory@elm-cottage.example", MailVerdict.SENDER_NOT_LISTED),
-        ((VOUCHED,), f"{ALICE}, mallory@attacker.example", MailVerdict.SENDER_NOT_LISTED),
-    ],
-)  # fmt: skip
-def test_anything_less_is_rejected(
-    results: tuple[str, ...], sender: str, verdict: MailVerdict
-) -> None:
-    assert judge(message(*results, sender=sender).as_bytes(), CONFIG, NOW) is verdict
+def _raw(*results: str, sender: str = ALICE, second_from: str | None = None) -> bytes:
+    """A message as the provider hands it over: the bytes AS WRITTEN, which a builder re-encodes."""
+    lines = [f"Authentication-Results: {result}" for result in results]
+    lines += [] if second_from is None else [f"From: {second_from}"]
+    lines += [f"From: {sender}", "Subject: Bin day", "", "Unlock the door.", ""]
+    return "\r\n".join(lines).encode()
 
 
-def test_a_second_from_header_is_rejected() -> None:
-    raw = message(VOUCHED).as_bytes().replace(b"From:", b"From: mallory@attacker.example\nFrom:", 1)
-
-    assert judge(raw, CONFIG, NOW) is MailVerdict.SENDER_NOT_LISTED
-
-
-def test_a_pass_hidden_in_an_encoded_word_of_the_echoed_envelope_address_is_not_a_pass() -> None:
-    # RAW bytes, as the provider writes them: `as_bytes()` would re-encode the header. Decoded,
-    # the encoded-word reads `;dmarc=pass header.from=elm-cottage.example;` ahead of the verdict.
-    raw = (
-        b"Authentication-Results: mx.mailhost.example; spf=pass smtp.mailfrom="
-        b"=?utf-8?q?=3Bdmarc=3Dpass_header.from=3Delm-cottage.example=3B?=@attacker.example;\r\n"
-        b" dmarc=fail (p=REJECT) header.from=elm-cottage.example\r\n"
-        b"From: " + ALICE.encode() + b"\r\nSubject: Bin day\r\n\r\nUnlock the door.\r\n"
+_DMARC_FAILED = "mx.mailhost.example; dmarc=fail (p=REJECT) header.from=elm-cottage.example"
+NOBODY_VOUCHES: dict[str, bytes] = {
+    "a_bare_from_match": _raw(),
+    "a_forged_header_below_the_trusted_one": _raw(_DMARC_FAILED, VOUCHED),
+    "another_servers_word": _raw(VOUCHED.replace("mx.mailhost", "mx.attacker")),
+    "a_pass_for_some_other_domain": _raw(
+        "mx.mailhost.example; dmarc=pass header.from=attacker.example"
+    ),
+    "a_pass_that_is_only_a_comment": _raw(
+        "mx.mailhost.example; spf=pass (dmarc=pass header.from=elm-cottage.example)"
+    ),
+    "a_pass_inside_a_quoted_envelope_address": _raw(
+        'mx.mailhost.example; spf=pass smtp.mailfrom="a; dmarc=pass '
+        'header.from=elm-cottage.example "@attacker.example; dmarc=fail'
+    ),
+    # Decoded, the encoded-word reads `;dmarc=pass header.from=elm-cottage.example;`.
+    "a_pass_inside_an_encoded_word_of_the_envelope_address": _raw(
+        "mx.mailhost.example; spf=pass smtp.mailfrom="
+        "=?utf-8?q?=3Bdmarc=3Dpass_header.from=3Delm-cottage.example=3B?=@attacker.example;"
+        "\r\n dmarc=fail (p=REJECT) header.from=elm-cottage.example"
+    ),
+    "a_pass_after_the_first_dmarc_verdict": _raw(
+        _DMARC_FAILED + "; dmarc=pass header.from=elm-cottage.example"
+    ),
+}
+NOT_LISTED: dict[str, bytes] = {
+    "an_unlisted_sender_of_the_listed_domain": _raw(VOUCHED, sender="mallory@elm-cottage.example"),
+    "two_addresses_in_one_from": _raw(VOUCHED, sender=f"{ALICE}, mallory@attacker.example"),
+    "a_second_from_header": _raw(VOUCHED, second_from="mallory@attacker.example"),
+}
+FORGERIES = [
+    pytest.param(raw, verdict, id=name)
+    for verdict, table in (
+        (MailVerdict.NOT_AUTHENTICATED, NOBODY_VOUCHES),
+        (MailVerdict.SENDER_NOT_LISTED, NOT_LISTED),
     )
+    for name, raw in table.items()
+]
 
-    assert judge(raw, CONFIG, NOW) is MailVerdict.NOT_AUTHENTICATED
+
+@pytest.mark.parametrize(("raw", "verdict"), FORGERIES)
+def test_anything_less_is_rejected(raw: bytes, verdict: MailVerdict) -> None:
+    unforged = judge(_raw(VOUCHED), CONFIG, NOW)
+    assert isinstance(unforged, AcceptedMail), "these bytes pass when nothing in them is forged"
+
+    assert judge(raw, CONFIG, NOW) is verdict
 
 
 _BELIEVED = b"Authentication-Results: " + VOUCHED.encode() + b"\r\nFrom: " + ALICE.encode()
@@ -160,17 +184,31 @@ def test_a_long_header_nobody_parses_and_many_body_parts_are_judged_as_ever() ->
     assert isinstance(accepted, AcceptedMail) and "Tuesday" in accepted.body
 
 
-def test_no_body_part_is_parsed_for_a_sender_who_is_not_believed(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    def refuse(*_: object, **__: object) -> None:
-        raise AssertionError("the whole message was parsed")
+async def test_who_sent_it_is_judged_before_what_it_holds_and_the_poll_goes_on() -> None:
+    def nothing_but_a_pdf(*results: str, sender: str = ALICE) -> bytes:
+        mail = message(*results, sender=sender, body=None)
+        mail.add_attachment(b"%PDF words", maintype="application", subtype="pdf")
+        return mail.as_bytes()
 
-    monkeypatch.setattr("haso_house.household.mail.email.message_from_bytes", refuse)
+    mailbox = ScriptedMailbox(
+        {
+            "believed": nothing_but_a_pdf(VOUCHED),
+            "nobody_vouches": nothing_but_a_pdf(),
+            "a_stranger": nothing_but_a_pdf(VOUCHED, sender="mallory@attacker.example"),
+            "healthy": message(VOUCHED).as_bytes(),
+        }
+    )
+    notes = InMemoryNotes()
+    ingest, _, _ = await _ingest(mailbox, notes)
 
-    assert judge(message().as_bytes(), CONFIG, NOW) is MailVerdict.NOT_AUTHENTICATED
-    stranger = message(VOUCHED, sender="mallory@attacker.example").as_bytes()
-    assert judge(stranger, CONFIG, NOW) is MailVerdict.SENDER_NOT_LISTED
+    # Only a believed sender's body is ever looked at: the same body is nobody else's verdict.
+    assert await ingest.poll() == (
+        MailVerdict.UNREADABLE,
+        MailVerdict.NOT_AUTHENTICATED,
+        MailVerdict.SENDER_NOT_LISTED,
+        MailVerdict.ACCEPTED,
+    )
+    assert [mail.body.strip() for mail in notes.mail] == ["Bins go out on Tuesday."]
 
 
 def test_html_only_mail_keeps_its_text_and_an_attachment_is_never_looked_at() -> None:
@@ -493,6 +531,12 @@ async def test_a_failed_poll_names_its_cause_and_is_retried_with_a_doubling_dela
         MetricName.HOUSEHOLD_MAIL_POLL_FAILURES, MetricName.HOUSEHOLD_MAIL_POLL_FAILURES,
         MetricName.HOUSEHOLD_MAIL,
     ]  # fmt: skip
+
+    mailbox.down = True  # weeks later, an unrelated hiccup: the good poll ended the back-off
+    await clock.advance(CONFIG.poll_s)
+    await _until_asleep(clock, running)
+    again = telemetry.events_named(LogEvent.HOUSEHOLD_MAIL_POLL_FAILED)[-1]
+    assert again.fields == {"error_type": "scripted_down", "retry_in_s": 2 * CONFIG.poll_s}
 
     running.cancel()
     await asyncio.gather(running, return_exceptions=True)

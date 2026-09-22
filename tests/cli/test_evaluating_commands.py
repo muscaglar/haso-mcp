@@ -29,13 +29,15 @@ from haso_house.domain import (
     WitnessScope,
 )
 from haso_house.ports import HouseEventListener, HouseUnavailableError, Unsubscribe
-from haso_house.testing import FakeHaLink, make_entity
+from haso_house.testing import KITCHEN_SPEAKER, FakeHaLink, make_entity
 from haso_mcp.app import cli
 from tests.cli.conftest import CommandLine
 
 GOLDEN_REACH = Path(__file__).parents[1] / "integration_core" / "golden" / "key_alone_reach.txt"
 ELM_CLIENTS_FILE = Path(__file__).parents[1] / "fixtures" / "elm_clients.yaml"
 NOWHERE = "elm-not-in-the-house"
+KITCHEN_SPEAKER_DEVICE = "device-kitchen-speaker"
+"""The device of Elm Cottage's kitchen speaker, which is the kitchen node's anchor."""
 
 
 def _action(entity_id: str, action: str = "turn_on") -> str:
@@ -193,27 +195,25 @@ def _findings(out: str) -> tuple[list[str], str]:
     return [line for line in lines if not line.startswith("warning: ")], summary
 
 
-async def test_elm_cottage_is_clean_but_for_a_warning_about_its_unclassified_cover(
-    haso: CommandLine,
+@pytest.mark.parametrize(
+    ("device_class", "warnings", "covers"),
+    [(None, ["cover.study_hatch"], "1 cover"), ("shutter", [], "0 covers")],
+    ids=["elm-cottage-as-it-is", "once-its-hatch-has-a-device-class"],
+)
+async def test_a_clean_house_still_gets_an_answer_and_a_warning_for_a_cover_of_no_class(
+    haso: CommandLine, device_class: str | None, warnings: list[str], covers: str
 ) -> None:
-    ended = await haso("lint")
-
-    warning, summary = ended.out.splitlines()
-    assert ended.code == cli.EXIT_OK
-    assert warning.startswith("warning: cover.study_hatch: ")
-    assert "treated as NEVER until you give it one" in warning
-    expected = "no problems found: 4 clients, 18 references checked, 1 cover without a device class"
-    assert summary == expected
-
-
-async def test_a_house_where_everything_resolves_still_gets_an_answer(haso: CommandLine) -> None:
-    haso.house.add_entity(make_entity("cover.study_hatch", device_class="shutter"))
+    if device_class is not None:  # the first row is Elm Cottage untouched
+        haso.house.add_entity(make_entity("cover.study_hatch", device_class=device_class))
 
     ended = await haso("lint")
 
+    *warned, summary = ended.out.splitlines()
     assert ended.code == cli.EXIT_OK
-    assert ended.out == (
-        "no problems found: 4 clients, 18 references checked, 0 covers without a device class\n"
+    assert [line.split(": ")[:2] for line in warned] == [["warning", name] for name in warnings]
+    assert all("treated as NEVER until you give it one" in line for line in warned)
+    assert summary == (
+        f"no problems found: 4 clients, 18 references checked, {covers} without a device class"
     )
 
 
@@ -290,6 +290,44 @@ async def test_lint_warns_of_a_key_that_reaches_all_areas_of_every_domain_and_ne
     )
 
 
+@pytest.mark.parametrize(
+    ("area", "device_id", "why"),
+    [
+        ("lounge", KITCHEN_SPEAKER_DEVICE, "it stands in lounge, not in kitchen"),
+        (None, KITCHEN_SPEAKER_DEVICE, "it stands in no area, not in kitchen"),
+        ("kitchen", None, "it has no device"),
+        ("kitchen", KITCHEN_SPEAKER_DEVICE, None),
+    ],
+    ids=["another-room", "no-area", "no-device", "where-the-client-is"],
+)
+async def test_lint_warns_of_an_anchor_the_fast_path_ignores_and_never_fails(
+    haso: CommandLine, area: str | None, device_id: str | None, why: str | None
+) -> None:
+    # It resolves, so nothing else in `lint` speaks up; yet a sentence that names no room then
+    # never gets the kitchen (`FastPathPlanner` sends no device for such an anchor).
+    speaker = make_entity(
+        "media_player.kitchen_speaker",
+        unique_id=KITCHEN_SPEAKER.unique_id,
+        area=area,
+        device_id=device_id,
+    )
+    haso.house.add_entity(speaker)
+
+    ended = await haso("lint")
+
+    about = [line for line in ended.out.splitlines() if " anchor " in line]
+    assert ended.code == cli.EXIT_OK
+    assert ended.out.splitlines()[-1].startswith("no problems found: 4 clients, 18 references ")
+    assert about == (
+        []
+        if why is None
+        else [
+            "warning: client kitchen-node: anchor media_player.kitchen_speaker is ignored: "
+            f"{why}; a sentence that names no area will miss on the fast path"
+        ]
+    )
+
+
 async def test_a_witness_that_is_not_a_binary_sensor_is_refused_with_the_file_and_the_client(
     haso: CommandLine,
 ) -> None:
@@ -306,6 +344,21 @@ async def test_a_witness_that_is_not_a_binary_sensor_is_refused_with_the_file_an
     assert ended.err.count("\n") == 1
     assert str(clients_file) in ended.err
     assert "kitchen-node" in ended.err
+
+
+# ------------------------------------------------------- what none of them leaves behind
+
+
+async def test_no_evaluating_command_leaves_a_record_in_the_servers_audit_trail(
+    haso: CommandLine,
+) -> None:
+    # The server runs beside them on the same data_dir. A `clients_loaded` record there is how an
+    # owner proves a revocation took effect: a `lint` by hand must not be able to forge one.
+    explain = ("policy-explain", "--client", "kitchen-node", "--action")
+    for argv in (("lint",), ("reach",), (*explain, _action("light.kitchen_ceiling"))):
+        assert (await haso(*argv)).code == cli.EXIT_OK
+
+    assert haso.audit.records == []
 
 
 # ------------------------------------------------------------ what none of them works without
@@ -325,10 +378,18 @@ async def test_a_home_assistant_that_cannot_be_reached_is_one_line_and_exit_2(
 
 
 class _DeafLink(FakeHaLink):
-    """A link that cannot be listened to: the house mirror ends on its own at once."""
+    """A link that turns the house mirror away: it ends on its own at once.
+
+    The command itself listens first (for why the link goes down), and is let in.
+    """
+
+    listeners = 0
 
     def listen(self, listener: HouseEventListener) -> Unsubscribe:
-        raise RuntimeError("not a message anybody may see")
+        self.listeners += 1
+        if self.listeners > 1:
+            raise RuntimeError("not a message anybody may see")
+        return super().listen(listener)
 
 
 async def test_a_mirror_that_ends_on_its_own_is_said_at_once_and_not_blamed_on_the_house(

@@ -16,14 +16,12 @@ from haso_house.domain import (
     EntityId,
     EntityRef,
     FastPathPlan,
-    InvalidValueError,
     ReasonCode,
     RecogniseSentence,
     Recognition,
     RecognitionSource,
 )
 from haso_house.fast_path import MAX_FAST_PATH_WORDS
-from haso_house.ports import UtterancePlanner
 from haso_house.testing import (
     KITCHEN_SPEAKER,
     KITCHEN_SPEAKER_DEVICE,
@@ -53,12 +51,6 @@ BEDROOM_LAMP = EntityId("light.bedroom_lamp")
 HALLWAY_PORCH = EntityId("light.hallway_porch")
 LIGHTS_ON = "turn on the lights"
 ROAMING = Client(ClientId("roaming-node"), ClientKind.VOICE, VOICE_SCOPES, anchor=KITCHEN_SPEAKER)
-
-
-def test_the_planner_fits_the_utterance_planner_port() -> None:
-    planner: UtterancePlanner = build_rig().planner
-
-    assert planner is not None
 
 
 # ---------------------------------------------------------------- narrowing
@@ -161,19 +153,10 @@ async def test_a_match_whose_candidates_are_all_filtered_out_is_no_match() -> No
     assert missed(await rig.plan("turn on nothing")).reason is ReasonCode.NO_MATCH
 
 
-def test_a_plan_with_no_entity_cannot_even_be_constructed() -> None:
-    with pytest.raises(InvalidValueError):
-        FastPathPlan("HassTurnOn", ActionKind.TURN_ON, ())
-
-
-def test_the_word_limit_is_twelve() -> None:
-    assert MAX_FAST_PATH_WORDS == 12
-    assert (len(TWELVE_WORDS.split()), len(THIRTEEN_WORDS.split())) == (12, 13)
-
-
-async def test_a_sentence_over_twelve_words_skips_recognition_and_is_not_recognised() -> None:
+async def test_a_sentence_one_word_over_the_limit_skips_recognition_and_is_not_recognised() -> None:
     rig = build_rig()
     rig.teach(THIRTEEN_WORDS, heard("HassTurnOn", Elm.kitchen_ceiling))
+    assert len(THIRTEEN_WORDS.split()) == MAX_FAST_PATH_WORDS + 1, "or this is not the boundary"
 
     assert missed(await rig.plan(THIRTEEN_WORDS)).reason is ReasonCode.NOT_RECOGNISED
     assert rig.link.asked == []
@@ -189,6 +172,7 @@ async def test_a_sentence_over_twelve_words_skips_recognition_and_is_not_recogni
 async def test_up_to_twelve_words_are_still_recognised(text: str) -> None:
     rig = build_rig()
     rig.teach(text, heard("HassTurnOn", Elm.kitchen_ceiling))
+    assert len(TWELVE_WORDS.split()) == MAX_FAST_PATH_WORDS, "or this is not the boundary"
 
     assert entity_ids(planned(await rig.plan(text))) == [Elm.kitchen_ceiling]
     assert len(rig.link.asked) == 1

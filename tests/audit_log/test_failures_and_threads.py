@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import errno
 import gc
 import os
 import threading
-from collections.abc import Sequence
+from collections.abc import Callable, Coroutine, Sequence
 from pathlib import Path
-from typing import IO, Any, cast
+from typing import Any
 
 import pytest
 
@@ -44,50 +45,29 @@ async def test_a_written_record_is_counted_by_kind_and_timed(
     assert telemetry.events == [], "a write that worked is not worth a log line"
 
 
+@pytest.mark.parametrize(
+    "then_fail",
+    [None, OSError(errno.ENOSPC, "No space left on device")],
+    ids=["a-write-that-worked", "a-write-that-failed"],
+)
 async def test_how_long_a_write_took_is_read_from_the_clock_the_log_was_given(
     log: JsonlAuditLog,
     clock: FakeClock,
     telemetry: RecordingTelemetry,
     hold: Hold,
     monkeypatch: pytest.MonkeyPatch,
+    then_fail: OSError | None,
 ) -> None:
-    at_fsync(monkeypatch, hold.here)
+    at_fsync(monkeypatch, hold.here, then_fail=then_fail)
     writing = asyncio.ensure_future(log.record(numbered(1)))
     assert await hold.reached()
 
     await clock.advance(0.25)
     hold.let_go()
-    await writing
-
-    assert _durations(telemetry) == [0.25]
-
-
-async def test_how_long_a_failure_took_is_read_from_that_clock_too(
-    log: JsonlAuditLog,
-    clock: FakeClock,
-    telemetry: RecordingTelemetry,
-    hold: Hold,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    at_fsync(monkeypatch, hold.here, then_fail=OSError(errno.ENOSPC, "No space left on device"))
-    writing = asyncio.ensure_future(log.record(numbered(1)))
-    assert await hold.reached()
-
-    await clock.advance(0.5)
-    hold.let_go()
-    with pytest.raises(AuditWriteError):
+    with pytest.raises(AuditWriteError) if then_fail else contextlib.nullcontext():
         await writing
 
-    assert _durations(telemetry) == [0.5]
-
-
-async def test_a_log_that_was_given_no_clock_times_its_writes_on_the_hosts(
-    log_path: Path, telemetry: RecordingTelemetry
-) -> None:
-    await JsonlAuditLog(log_path, telemetry, clock=FakeClock()).record(numbered(1))
-
-    [seconds] = _durations(telemetry)
-    assert 0 <= seconds < 60
+    assert _durations(telemetry) == [0.25]
 
 
 async def test_a_directory_that_does_not_exist_is_a_write_error(
@@ -318,43 +298,39 @@ async def test_when_no_thread_can_be_had_the_answer_is_an_error_and_the_turn_is_
 # ------------------------------------------------------------------------------------------------
 
 
-async def test_the_event_loop_keeps_running_while_the_disk_is_slow(
-    log: JsonlAuditLog, hold: Hold, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    at_fsync(monkeypatch, hold.here)
-    writing = asyncio.ensure_future(log.record(numbered(1)))
+def _a_write(log: JsonlAuditLog) -> Coroutine[Any, Any, object]:
+    return log.record(numbered(2))
 
-    # Had the write run on the loop, the loop would have been stuck until the write was over.
+
+def _a_read(log: JsonlAuditLog) -> Coroutine[Any, Any, object]:
+    return log.tail(1)
+
+
+@pytest.mark.parametrize(
+    ("stop_at", "work", "in_the_log"),
+    [(at_fsync, _a_write, [1, 2]), (at_open_for_reading, _a_read, [1])],
+    ids=["a-write", "a-read"],
+)
+async def test_the_event_loop_keeps_running_while_the_disk_is_slow(
+    log: JsonlAuditLog,
+    hold: Hold,
+    monkeypatch: pytest.MonkeyPatch,
+    stop_at: Callable[[pytest.MonkeyPatch, Callable[[], None]], None],
+    work: Callable[[JsonlAuditLog], Coroutine[Any, Any, object]],
+    in_the_log: list[int],
+) -> None:
+    await log.record(numbered(1))
+    stop_at(monkeypatch, hold.here)
+    working = asyncio.ensure_future(work(log))
+
+    # Had the file work run on the loop, the loop would have been stuck until it was over (and
+    # a read on the loop never arrives at the hold, which counts worker threads only).
     assert await hold.reached()
-    assert not writing.done(), "the loop got here while the write was still waiting for the disk"
+    assert not working.done(), "the loop got here while the work was still waiting for the disk"
 
     hold.let_go()
-    await writing
-    assert numbers(await log.tail(1)) == [1]
-
-
-async def test_every_touch_of_the_file_happens_in_a_worker_thread(
-    log: JsonlAuditLog, log_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    opened_in: set[int] = set()
-    real_open = Path.open
-
-    def spying_open(self: Path, *args: Any, **kwargs: Any) -> IO[Any]:
-        if self == log_path:
-            opened_in.add(threading.get_ident())
-        return cast("IO[Any]", real_open(self, *args, **kwargs))
-
-    monkeypatch.setattr(Path, "open", spying_open)
-    loop_thread = threading.get_ident()
-
-    await log.record(numbered(1))
-    assert opened_in, "the write opened the file"
-    assert loop_thread not in opened_in
-
-    opened_in.clear()
-    await log.tail(1)
-    assert opened_in, "the read opened the file"
-    assert loop_thread not in opened_in
+    await working
+    assert numbers(await log.tail(5)) == in_the_log
 
 
 async def test_a_caller_cancelled_in_the_middle_of_its_line_leaves_a_whole_line(

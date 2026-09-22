@@ -40,8 +40,14 @@ house, and by one manual run against a real Home Assistant. Not verified:
   off, and a sentence about another room answered as a silent miss with `out_of_scope` in the audit trail
   only. Still unverified there: `act` and the confirmation rounds; the household mount; `dry_run`;
   `undo`, which reads the state real lights, players, thermostats and covers were in; a reconnect after
-  Home Assistant restarts; and the credential question `auth/current_user`, whose reply shape is tested
-  only against the scripted Home Assistant. The Home Assistant side of every test is an in-memory double.
+  Home Assistant restarts (the mirror now loads names and feature masks again when they arrive with the
+  first real states, against the scripted one only); the credential question `auth/current_user`, whose
+  reply shape is tested only against the scripted Home Assistant; and the intent names of cover sentences:
+  that a real one answers "open the lounge blind" with `HassTurnOn` and a `cover` domain is UNVERIFIED (the
+  fast path plans both those and the older `HassOpenCover` / `HassCloseCover`; save one real
+  `conversation/agent/homeassistant/debug` reply as the fixture of `tests/fast_path/test_cover_sentences.py`).
+  How `lint`, `reach` and `policy-explain` report a refused token and an unreachable Home Assistant has
+  met only the scripted transport. The Home Assistant side of every test is an in-memory double.
 - **The witness button (hardware).** The witness tier needs a physical button that Home Assistant shows as
   a `binary_sensor` of LOCAL origin. Nobody has pressed a real one: every press in the tests is scripted.
 - **A voice node.** None has connected yet. The turn claims in `_meta`, both confirmation rounds,
@@ -118,7 +124,8 @@ ${EDITOR:-vi} clients.local.yaml   # paste each hash over a placeholder
 export HASO_MCP_MODE=standalone
 export HASO_MCP_HA_URL=wss://homeassistant.local/api/websocket   # TLS: docs/RUNBOOK.md section 8
 # No TLS on your Home Assistant yet? ws://homeassistant.local:8123/api/websocket works only with
-# HASO_MCP_HA_ALLOW_CLEARTEXT=true: the token then crosses your network unencrypted.
+# HASO_MCP_HA_ALLOW_CLEARTEXT=true: the token then crosses your network unencrypted. On the SAME
+# machine, ws://localhost:8123/api/websocket needs neither.
 export HASO_MCP_HA_TOKEN_FILE=$PWD/secrets/ha_token
 export HASO_MCP_POLICY_FILE=$PWD/policy.local.yaml
 export HASO_MCP_CLIENTS_FILE=$PWD/clients.local.yaml
@@ -146,11 +153,16 @@ and read every line. A voice client connects to `http://127.0.0.1:8765/voice/mcp
 |---|---|
 | `haso-mcp serve` | Runs the server: one process, one worker, loopback only. SIGHUP re-reads `clients.yaml`. |
 | `haso-mcp keygen` | Prints a new key once, with the hash to store. Nothing is written anywhere. |
-| `haso-mcp lint` | Reports references that do not resolve, and warns of covers that lack a device class, of a client whose `key_alone` says `areas: all` with no `domains`, and of a notes directory its group or others can write. Its last line always sums up: `no problems found: 5 clients, 16 references checked, 1 cover without a device class`. Exit 1 when a reference does not resolve; a warning never changes the exit code; 2 when the files or Home Assistant cannot be read. |
+| `haso-mcp lint` | Reports references that do not resolve, and warns of covers that lack a device class, of a client whose `key_alone` says `areas: all` with no `domains`, of a client whose anchor the fast path ignores (another room, no area, no device), and of a notes directory its group or others can write. Its last line always sums up: `no problems found: 5 clients, 16 references checked, 1 cover without a device class`. Exit 1 when a reference does not resolve; a warning never changes the exit code; 2 when the files or Home Assistant cannot be read. |
 | `haso-mcp reach` | Prints everything each key can do with no witness, one line each, on standard output; then, on standard error, one line per client that counts the entities and services it reaches alone. |
-| `haso-mcp insights [--since 7d] [--json]` | Sums up the audit log, offline and read-only: requests per client and tool, refusals by reason, how often each sentence the house did not recognise came up (by digest: the log does not keep the words of a miss), how the witness button is used, dry runs and undos, p50 and p95 of each tool's duration. `docs/RUNBOOK.md` section 7 says how to read it once a week. It takes no key: it reads the audit files directly, so only the service's user and root can run it. |
+| `haso-mcp insights [--since 7d] [--json]` | Sums up the audit log, offline and read-only: requests per client and tool (one column per way a call ended, and a row adds up), refusals by reason (`out_of_scope` included, although the client heard a plain miss), how often each sentence the house did not recognise came up (by digest: the log does not keep the words of a miss), how the witness button is used, dry runs and undos, p50 and p95 of each tool's duration. `docs/RUNBOOK.md` section 7 says how to read it once a week. It takes no key: it reads the audit files directly, so only the service's user and root can run it. |
 | `haso-mcp policy-explain --client ID (--utterance TEXT \| --action JSON)` | Says what policy would answer, and why. Evaluates only; it cannot act. Exit 1 when the answer is a refusal, also for a client that is suspended or lacks the scope. |
 | `haso-mcp --config FILE COMMAND` | Names the optional YAML settings file; `HASO_MCP_*` variables override it. |
+
+`lint`, `reach` and `policy-explain` only evaluate: they write nothing into the audit log of `data_dir`. A
+token Home Assistant refuses ends them at once with a line that names `ha_token_file`; a Home Assistant
+they cannot reach ends them after 30 seconds with the link's last cause and `ha_url`. A `policy_file`,
+`clients_file` or `household_file` path that does not exist is said to not exist.
 
 To run it as its own Unix user with the token as a systemd credential, use
 `deploy/systemd/haso-mcp.service` and follow `docs/RUNBOOK.md` section 1. `deploy/addon/config.yaml` is the

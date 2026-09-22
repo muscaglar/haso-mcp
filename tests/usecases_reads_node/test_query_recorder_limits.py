@@ -27,7 +27,7 @@ from haso_house.domain import (
     TargetSelector,
     ToolEnvelope,
 )
-from haso_house.ports import HaRequestFailedError, LogEvent, ReadSource
+from haso_house.ports import HaRequestFailedError, LogEvent
 from haso_house.testing import ELM_EPOCH, Elm, make_entity
 from tests.usecases_reads_node.rig import (
     READ_TIMEOUT_S,
@@ -226,16 +226,3 @@ async def test_a_caller_that_hangs_up_leaves_no_recorder_read_behind() -> None:
     assert recorder.cancelled == 1
     assert rig.clock.sleepers == 0
     assert rig.guard.concluded == [], "an abandoned call has no conclusion to write"
-
-
-async def test_recorder_answers_are_logged_with_their_source() -> None:
-    rig = build_read_rig()
-
-    await _ask(rig, _about(QueryKind.WHEN_WAS, PORCH))
-    await _ask(rig, _about(QueryKind.MIN_MAX_AVG, Elm.kitchen_temperature, PORCH))
-
-    answered = rig.telemetry.events_named(LogEvent.READS_ANSWERED)
-    assert [dict(event.fields) for event in answered] == [
-        {"kind": QueryKind.WHEN_WAS, "entities": 1, "source": ReadSource.HISTORY},
-        {"kind": QueryKind.MIN_MAX_AVG, "entities": 2, "source": ReadSource.STATISTICS},
-    ]

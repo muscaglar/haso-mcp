@@ -2,6 +2,7 @@
 
 Untrusted words taint before they are handed over, and what a person answered is written
 nowhere. Each test of a refusal or of the taint guards a security rule and goes red without it.
+Admission and its refusal are in `test_admission_and_telemetry.py`, for every entry point.
 """
 
 from __future__ import annotations
@@ -15,7 +16,6 @@ import pytest
 from haso_house.domain import (
     AckResult,
     AnnouncementDraft,
-    AuditEvent,
     CallContext,
     ClientId,
     EntryPoint,
@@ -32,10 +32,8 @@ from haso_house.domain import (
 from haso_house.ports import LogEvent, LogLevel, ResourceRefusedError, StoreOperation
 from haso_house.testing import (
     FakeClock,
-    InMemoryAnnouncementQueue,
     RecordingCallGuard,
     RecordingTaintLedger,
-    SequentialIdSource,
     clean_claims,
 )
 from tests.usecases_reads_node.rig import (
@@ -50,13 +48,6 @@ from tests.usecases_reads_node.rig import (
 )
 
 READ = as_kitchen(EntryPoint.RESOURCE_OUTBOX)
-
-
-class OwnWordsQueue(InMemoryAnnouncementQueue):
-    """A queue whose items were written by the SERVER's own code, so they are not tainted."""
-
-    async def read(self, uri: str, reader: ClientId) -> tuple[OutboxItem, ...]:
-        return tuple(replace(item, tainted=False) for item in await super().read(uri, reader))
 
 
 class ConclusionOrderGuard(RecordingCallGuard):
@@ -156,46 +147,30 @@ async def test_every_read_of_a_waiting_tainted_item_taints_again() -> None:
     assert rig.taint.swept == [(KITCHEN, TaintCause.OUTBOX_DELIVERY)] * 2
 
 
-async def test_an_empty_outbox_and_the_servers_own_words_taint_nothing() -> None:
-    clock = FakeClock()
-    own_words = OwnWordsQueue(clock, SequentialIdSource("item"))
-    rig = build_node_rig(queue=own_words, clock=clock)
-    uri = rig.queue.uri_for(KITCHEN)
-
-    assert await rig.announcements.read_outbox(READ, uri) == ()
-    await _announce(rig)
-    (item,) = await rig.announcements.read_outbox(READ, uri)
-
-    assert item.tainted is False
-    assert rig.taint.swept == []
-
-
 @pytest.mark.parametrize(
-    "reason", [ReasonCode.SCOPE_MISSING, ReasonCode.CLIENT_SUSPENDED, ReasonCode.RATE_LIMITED]
+    ("vouched_for", "tainted"),
+    [
+        ([], False),
+        ([True], False),
+        ([True, False], True),
+        ([False, True], True),
+    ],
+    ids=["an-empty-outbox", "vouched-for", "one-untrusted-last", "one-untrusted-first"],
 )
-async def test_a_refused_admission_raises_its_reason_is_concluded_and_delivers_nothing(
-    reason: ReasonCode,
+async def test_one_untrusted_item_among_those_delivered_is_enough_to_taint(
+    vouched_for: list[bool], tainted: bool
 ) -> None:
+    # The owner can vouch for one helper (`announce_from[].tainted: false`) and not for another,
+    # so ONE read can hand over both kinds: the vouched-for sentence must not launder the other.
     rig = build_node_rig()
-    await _announce(rig)
-    rig.guard.refusal = ToolEnvelope.because(reason)
+    for number, vouched in enumerate(vouched_for):
+        draft = AnnouncementDraft(KITCHEN, f"Sentence {number}.", tainted=not vouched)
+        await rig.queue.enqueue(draft)
 
-    with pytest.raises(ResourceRefusedError) as refused:
-        await rig.announcements.read_outbox(READ, rig.queue.uri_for(KITCHEN))
+    items = await rig.announcements.read_outbox(READ, rig.queue.uri_for(KITCHEN))
 
-    assert refused.value.reason is reason
-    assert [done.envelope for done in rig.guard.concluded] == [rig.guard.refusal]
-    assert rig.taint.swept == [], "a refused read delivered nothing"
-
-
-async def test_a_refusal_without_a_reason_still_refuses() -> None:
-    rig = build_node_rig()
-    rig.guard.refusal = ToolEnvelope.ok()  # a guard gone wrong: it refuses, and cannot say why
-
-    with pytest.raises(ResourceRefusedError) as refused:
-        await rig.announcements.read_outbox(READ, rig.queue.uri_for(KITCHEN))
-
-    assert refused.value.reason is ReasonCode.SCOPE_MISSING
+    assert [item.tainted for item in items] == [not vouched for vouched in vouched_for]
+    assert rig.taint.swept == ([(KITCHEN, TaintCause.OUTBOX_DELIVERY)] if tainted else [])
 
 
 async def test_a_queue_that_never_answers_is_a_failed_read_and_not_an_empty_outbox() -> None:
@@ -236,17 +211,6 @@ async def test_housekeeping_outside_a_turn_consults_no_taint_ledger_and_warns_of
     assert [done.tainted for done in rig.guard.concluded] == [None, None, None]
     levels = {event.level for event in rig.telemetry.events}
     assert levels == {LogLevel.INFO}, "only the heartbeat: no claim is no event worth a warning"
-
-
-async def test_an_outbox_read_is_admitted_as_one_whatever_the_adapter_wrote() -> None:
-    rig = build_node_rig()
-
-    await rig.announcements.read_outbox(as_kitchen(EntryPoint.FIND), rig.queue.uri_for(KITCHEN))
-
-    assert [ctx.tool for ctx, _ in rig.guard.admitted] == [EntryPoint.RESOURCE_OUTBOX], (
-        "admitted under house:read, the scope of another tool, instead of node:self"
-    )
-    assert [done.ctx.tool for done in rig.guard.concluded] == [EntryPoint.RESOURCE_OUTBOX]
 
 
 ACK = as_kitchen(EntryPoint.OUTBOX_ACK)
@@ -355,31 +319,3 @@ async def test_a_queue_that_never_answers_is_given_up_on() -> None:
         "operation": StoreOperation.DISCARD,
         "error_type": "TimeoutError",
     }
-
-
-async def test_a_refused_admission_is_concluded_and_acknowledges_nothing() -> None:
-    rig = build_node_rig()
-    item = await _queued_for(rig)
-    rig.guard.refusal = ToolEnvelope.because(ReasonCode.CLIENT_SUSPENDED)
-
-    envelope = await rig.announcements.acknowledge(ACK, OutboxAck(item.item_id, AckResult.SPOKEN))
-
-    assert envelope == rig.guard.refusal
-    assert [done.envelope for done in rig.guard.concluded] == [envelope]
-    assert await _waiting(rig, KITCHEN) == [item.item_id]
-    assert rig.audit.records == []
-
-
-async def test_an_acknowledgement_is_admitted_as_one_whatever_the_adapter_wrote() -> None:
-    rig = build_node_rig()
-    item = await _queued_for(rig)
-
-    await rig.announcements.acknowledge(
-        as_kitchen(EntryPoint.QUERY), OutboxAck(item.item_id, AckResult.SPOKEN)
-    )
-
-    assert [(ctx.tool, charge) for ctx, charge in rig.guard.admitted] == [
-        (EntryPoint.OUTBOX_ACK, True)
-    ]
-    assert [done.ctx.tool for done in rig.guard.concluded] == [EntryPoint.OUTBOX_ACK]
-    assert [record.event for record in rig.audit.records] == [AuditEvent.ACKED]

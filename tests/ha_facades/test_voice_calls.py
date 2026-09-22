@@ -11,7 +11,6 @@ from haso_house.domain import CallService, EntityId, HouseService, InvalidValueE
 from haso_house.ports import (
     HaRequestFailedError,
     HaRequestTimeoutError,
-    HouseUnavailableError,
     LogEvent,
     LogLevel,
     MetricName,
@@ -23,6 +22,8 @@ from haso_house.testing import Elm, make_entity
 from tests.ha_facades.voice_rig import Impostor, forged_call, voice_rig
 
 VACUUM = EntityId("vacuum.downstairs")
+TABLE = EntityId("light.kitchen_table")
+COOKING = EntityId("scene.kitchen_cooking")
 _KITCHEN = (Elm.kitchen_ceiling,)
 
 
@@ -216,57 +217,84 @@ async def test_no_entity_id_reaches_telemetry_when_a_call_is_blocked() -> None:
 KITCHEN_ON = ServiceCall(HouseService.LIGHT_TURN_ON, (Elm.kitchen_ceiling,))
 
 
-async def test_a_lost_connection_is_reported_as_such_and_nothing_is_carried_out() -> None:
-    rig = voice_rig()
-    rig.link.disconnect()
-
-    with pytest.raises(HouseUnavailableError):
-        await rig.voice.call_service(KITCHEN_ON)
-
-    assert rig.link.service_calls == ()
-
-
-async def test_a_call_home_assistant_refuses_is_an_error_and_not_a_facade_block() -> None:
-    rig = voice_rig()
-    rig.link.fail_next(CallService, HaRequestFailedError("not_found"))
-
-    with pytest.raises(HaRequestFailedError) as failed:
-        await rig.voice.call_service(KITCHEN_ON)
-
-    assert failed.value.code == "not_found"
-    assert rig.sent == [KITCHEN_ON], "the facade had no objection: the frame did leave"
-    assert rig.state(Elm.kitchen_ceiling) == "off"
-    assert rig.telemetry.events == [], "the two layers agreed, so this is nobody's alert"
-    assert rig.telemetry.metrics == []
-
-
-async def test_a_held_call_runs_out_of_time_after_four_and_a_half_virtual_seconds() -> None:
+async def test_a_held_call_runs_out_of_time_after_ten_virtual_seconds() -> None:
     rig = voice_rig()
     rig.link.hold(CallService)
     call = asyncio.ensure_future(rig.voice.call_service(KITCHEN_ON))
 
-    await rig.clock.advance(4.4)
+    await rig.clock.advance(9.9)
     assert not call.done()
     await rig.clock.advance(0.1)
 
-    assert call.done(), "4.5 virtual seconds are the whole call budget"
+    assert call.done(), "ten virtual seconds are the whole call budget"
     with pytest.raises(HaRequestTimeoutError):
         await call
     assert rig.state(Elm.kitchen_ceiling) == "off"
     assert rig.telemetry.events == []
 
 
-async def test_a_connection_that_drops_mid_call_leaves_the_outcome_unknown() -> None:
+async def test_a_call_a_slow_hub_answers_after_six_seconds_is_a_success() -> None:
+    # Home Assistant answers a service call only when the integration returns: a cloud hub
+    # takes longer than the five seconds this server used to give it, and the light IS on.
     rig = voice_rig()
-    rig.link.hold(CallService)
+    rig.link.answer_late(CallService, 6.0)
     call = asyncio.ensure_future(rig.voice.call_service(KITCHEN_ON))
-    await rig.clock.settle()
 
-    rig.link.disconnect()
+    await rig.clock.advance(6.0)
 
-    with pytest.raises(HouseUnavailableError):
+    assert call.done()
+    await call  # no error: it was carried out, and it is reported as carried out
+    assert rig.state(Elm.kitchen_ceiling) == "on"
+    assert rig.link.timeouts == [10.0], "ONE bound for a call, long enough for a slow hub"
+
+
+async def test_an_answer_later_than_the_bound_is_a_timeout_although_the_house_changed() -> None:
+    rig = voice_rig()
+    rig.link.answer_late(CallService, 11.0)
+    call = asyncio.ensure_future(rig.voice.call_service(KITCHEN_ON))
+
+    await rig.clock.advance(10.0)
+
+    with pytest.raises(HaRequestTimeoutError):
         await call
-    assert rig.telemetry.events == []
+    assert rig.state(Elm.kitchen_ceiling) == "on", "a timeout never means nothing happened"
+
+
+async def test_a_light_that_is_unavailable_is_a_failed_call_and_nothing_is_sent() -> None:
+    # Home Assistant would accept the call, skip the dead light and answer success.
+    rig = voice_rig()
+    rig.house.set_state(TABLE, "unavailable")
+    rig.resync()
+
+    with pytest.raises(HaRequestFailedError) as failed:
+        await rig.voice.call_service(ServiceCall(HouseService.LIGHT_TURN_ON, (TABLE,)))
+
+    assert failed.value.code == "entity_unavailable"
+    assert rig.sent == []
+    assert rig.state(TABLE) == "unavailable"
+    assert rig.telemetry.events == [], "a dead device is no security block"
+    assert rig.telemetry.metrics == []
+
+
+async def test_a_scene_that_never_ran_is_unknown_not_dead_and_still_runs() -> None:
+    rig = voice_rig()
+    scene = ServiceCall(HouseService.SCENE_TURN_ON, (COOKING,))
+    assert rig.state(COOKING) == "unknown"
+
+    await rig.voice.call_service(scene)
+
+    assert rig.sent == [scene]
+
+
+async def test_a_never_target_that_is_unavailable_is_still_reported_as_never() -> None:
+    rig = voice_rig()
+    rig.house.set_state(Elm.door_release, "unavailable")
+    rig.resync()
+
+    with pytest.raises(NeverTierError):
+        await rig.voice.call_service(ServiceCall(HouseService.LIGHT_TURN_ON, (Elm.door_release,)))
+
+    assert len(rig.telemetry.events_named(LogEvent.HA_VOICE_BLOCKED)) == 1
 
 
 async def test_the_call_after_a_failed_one_is_made_afresh() -> None:

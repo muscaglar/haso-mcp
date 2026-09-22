@@ -1,6 +1,7 @@
 """NO AUDIT FLOOD: polls that succeed write nothing, and free refusals become one record a minute.
 
-The second half runs the guard over the REAL token buckets, to show a looping client end to end.
+The second half runs the guard over the REAL token buckets, to show a looping client end to end,
+and the last test runs the real server, to show what a restart leaves of a flood.
 """
 
 from __future__ import annotations
@@ -10,8 +11,12 @@ from dataclasses import replace
 import pytest
 
 from haso_house.domain import (
+    ENTRY_POINTS,
+    AuditKind,
     AuditRecord,
     CallContext,
+    Client,
+    ClientLimits,
     EntryPoint,
     EnvelopeStatus,
     ReasonCode,
@@ -21,15 +26,18 @@ from haso_house.domain import (
 from haso_house.ports import MetricName
 from haso_house.ratelimit import TokenBucketLimiter
 from haso_house.testing import (
+    KITCHEN_NODE_KEY,
     FakeClock,
     InMemoryAuditSink,
     RecordingTelemetry,
     call_context,
+    client_entry,
     kitchen_node,
     lounge_node,
     voice_client,
 )
 from haso_house.usecases import Admission
+from tests.e2e.harness import edited_clients, open_cottage
 
 ACT = call_context(kitchen_node(), EntryPoint.ACT, request_id="act")
 LIMITED = ToolEnvelope.because(ReasonCode.RATE_LIMITED, detail={"retry_after_s": 2.0})
@@ -211,8 +219,18 @@ async def test_a_minute_that_closes_with_nothing_tallied_writes_nothing(
 
 
 @pytest.fixture
-def metered(clock: FakeClock, telemetry: RecordingTelemetry, sink: InMemoryAuditSink) -> Admission:
-    return Admission(TokenBucketLimiter(clock, telemetry), sink, clock, telemetry)
+def buckets(clock: FakeClock, telemetry: RecordingTelemetry) -> TokenBucketLimiter:
+    return TokenBucketLimiter(clock, telemetry)
+
+
+@pytest.fixture
+def metered(
+    buckets: TokenBucketLimiter,
+    clock: FakeClock,
+    telemetry: RecordingTelemetry,
+    sink: InMemoryAuditSink,
+) -> Admission:
+    return Admission(buckets, sink, clock, telemetry)
 
 
 async def test_forty_calls_in_a_minute_leave_one_rate_limited_record_with_a_count(
@@ -237,49 +255,64 @@ async def test_forty_calls_in_a_minute_leave_one_rate_limited_record_with_a_coun
     assert telemetry.total(MetricName.TOOL_CALLS) == 41
 
 
-async def test_a_key_without_the_scope_cannot_flood_the_trail_by_reading_what_it_may_not(
+FREE_REFUSALS: dict[str, tuple[Client, EntryPoint, ReasonCode, int]] = {
+    # who loops, over what, how each call is refused, and the per-minute figure of that bucket
+    "a key without the scope reads house://persona": (
+        replace(kitchen_node(), scopes=frozenset({Scope.HOUSE_ACT, Scope.NODE_SELF})),
+        EntryPoint.RESOURCE_CONTEXT,
+        ReasonCode.SCOPE_MISSING,
+        60,
+    ),
+    "a suspended node says hello": (
+        voice_client("retired-node", area="study", suspended=True),
+        EntryPoint.NODE_HELLO,
+        ReasonCode.CLIENT_SUSPENDED,
+        12,
+    ),
+}
+
+
+@pytest.mark.parametrize("case", FREE_REFUSALS)
+async def test_a_client_refused_at_the_door_cannot_flood_the_trail_and_pays_nothing(
+    case: str,
     metered: Admission,
+    buckets: TokenBucketLimiter,
     sink: InMemoryAuditSink,
     clock: FakeClock,
     telemetry: RecordingTelemetry,
 ) -> None:
-    unscoped = replace(kitchen_node(), scopes=frozenset({Scope.HOUSE_ACT, Scope.NODE_SELF}))
-    read = call_context(unscoped, EntryPoint.RESOURCE_CONTEXT, request_id="persona")
+    client, tool, reason, per_minute = FREE_REFUSALS[case]
+    looping = call_context(client, tool, request_id="loop")
 
-    for _ in range(1000):  # `resources/read house://persona` in a loop: refused, and free
-        refusal = metered.admit(read)
+    for _ in range(1000):  # refused, and free
+        refusal = metered.admit(looping)
         assert refusal is not None
-        assert refusal.reason is ReasonCode.SCOPE_MISSING
-        await metered.conclude(read, refusal, clock.monotonic())
+        assert refusal.reason is reason
+        await metered.conclude(looping, refusal, clock.monotonic())
 
-    assert [(r.reason, r.count) for r in sink.records] == [(ReasonCode.SCOPE_MISSING, 1)]
-    refused = {"tool": EntryPoint.RESOURCE_CONTEXT, "reason": ReasonCode.SCOPE_MISSING}
-    assert telemetry.total(MetricName.TOOL_REFUSALS, **refused) == 1000, "metrics see each one"
+    assert [(r.reason, r.count) for r in sink.records] == [(reason, 1)]
+    assert telemetry.total(MetricName.TOOL_REFUSALS, tool=tool, reason=reason) == 1000
     assert telemetry.total(MetricName.RATE_LIMITED) == 0
-    for _ in range(60):  # not one of the thousand cost a token: the read bucket is still full
-        assert metered.admit(call_context(kitchen_node(), EntryPoint.FIND)) is None
+    for _ in range(per_minute):  # not one of the thousand cost a token: the bucket is still full
+        assert buckets.try_acquire(client, ENTRY_POINTS[tool].bucket) == 0.0
 
     await clock.advance(60)
     await metered.conclude(call_context(lounge_node(), EntryPoint.FIND), ToolEnvelope.ok(), 0.0)
 
-    flood = [r for r in sink.records if r.reason is ReasonCode.SCOPE_MISSING]
+    flood = [r for r in sink.records if r.reason is reason]
     assert [r.count for r in flood] == [1, 999], "every refusal is in exactly one record's count"
-    assert flood[1].request_id == "persona"
+    assert flood[1].request_id == "loop"
 
 
-async def test_a_suspended_client_cannot_flood_the_trail_either(
-    metered: Admission,
-    sink: InMemoryAuditSink,
-    clock: FakeClock,
-    telemetry: RecordingTelemetry,
-) -> None:
-    retired = voice_client("retired-node", area="study", suspended=True)
-    hello = call_context(retired, EntryPoint.NODE_HELLO)
+async def test_a_restart_in_the_middle_of_a_flood_leaves_its_size_on_the_trail() -> None:
+    # The owner's answer to a key that hammers the server is an edit and a restart. The trail
+    # "may count twice but never loses a count": the restart must not be the exception.
+    hammering = replace(kitchen_node(), limits=ClientLimits(read_per_minute=3))
+    clients = edited_clients("kitchen-node", client_entry(hammering, KITCHEN_NODE_KEY))
 
-    for _ in range(1000):
-        refusal = metered.admit(hello)
-        assert refusal is not None
-        await metered.conclude(hello, refusal, clock.monotonic())
+    async with open_cottage(clients=clients) as cottage:
+        answers = [await cottage.call(KITCHEN_NODE_KEY, "find", {}) for _ in range(12)]
+        assert [answer.outcome for answer in answers[3:]] == [("refused", "rate_limited")] * 9
 
-    assert [(r.reason, r.count) for r in sink.records] == [(ReasonCode.CLIENT_SUSPENDED, 1)]
-    assert telemetry.total(MetricName.TOOL_CALLS, status=EnvelopeStatus.REFUSED) == 1000
+    on_record = cottage.records(AuditKind.TOOL_CALL, ReasonCode.RATE_LIMITED)
+    assert sum(record.count or 1 for record in on_record) == 9

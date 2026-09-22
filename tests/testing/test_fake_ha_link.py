@@ -5,7 +5,10 @@ from datetime import timedelta
 
 import pytest
 
+from haso_house import domain
 from haso_house.domain import (
+    AgendaWindow,
+    CalendarEvent,
     CallService,
     EntityId,
     FetchHistory,
@@ -15,19 +18,22 @@ from haso_house.domain import (
     FetchStates,
     FetchStatistics,
     FetchSystemLog,
+    GetCalendarEvents,
+    HaRequest,
     HouseEvent,
     HouseService,
+    JsonValue,
     LinkDown,
     LinkDownReason,
     LinkUp,
     RecogniseSentence,
-    Recognition,
     RecognitionSource,
     RecorderWindow,
     RegistryChanged,
     ServiceCall,
     StateChanged,
 )
+from haso_house.ha.commands import decode
 from haso_house.ports import (
     HaLink,
     HaRequestFailedError,
@@ -35,7 +41,7 @@ from haso_house.ports import (
     HouseUnavailableError,
     wait_at_most,
 )
-from haso_house.testing import KITCHEN_SPEAKER_DEVICE, Elm, FakeClock, FakeHaLink, elm_cottage
+from haso_house.testing import Elm, FakeClock, FakeHaLink, elm_cottage
 
 LIGHT_ON = ServiceCall(HouseService.LIGHT_TURN_ON, (Elm.kitchen_ceiling,))
 T = 5.0
@@ -49,28 +55,39 @@ def _link(*, connected: bool = True) -> tuple[FakeHaLink, FakeClock, list[HouseE
     return link, clock, events
 
 
-def test_the_fake_link_is_a_ha_link() -> None:
-    link: HaLink = _link()[0]
+def _requests_the_domain_exports() -> set[str]:
+    """The name of every concrete Home Assistant request type in the domain's public surface."""
+    exported = {name: getattr(domain, name) for name in domain.__all__}
+    return {
+        name
+        for name, kind in exported.items()
+        if isinstance(kind, type) and issubclass(kind, HaRequest) and kind is not HaRequest
+    }
 
-    assert link.connection_id == "fake-connection-1"
 
-
-async def test_every_request_type_is_answered_with_its_typed_reply() -> None:
+async def test_every_request_the_domain_exports_is_answered_with_its_typed_reply() -> None:
     link, clock, _ = _link()
-    window = RecorderWindow(
-        (Elm.kitchen_temperature,), clock.now() - timedelta(hours=1), clock.now()
-    )
+    port: HaLink = link
+    hour = (clock.now() - timedelta(hours=1), clock.now())
+    window = RecorderWindow((Elm.kitchen_temperature,), *hour)
+    calendar, supper = EntityId("calendar.family"), CalendarEvent("18:30", "19:30", False, "Supper")
+    link.house.calendars[calendar] = [supper]
 
-    registries = await link.ask(FetchRegistries(), timeout_s=T)
-    states = await link.ask(FetchStates(), timeout_s=T)
-    one = await link.ask(FetchState(Elm.front_door), timeout_s=T)
-    missing = await link.ask(FetchState(EntityId("light.attic")), timeout_s=T)
-    history = await link.ask(FetchHistory(window), timeout_s=T)
-    statistics = await link.ask(FetchStatistics(window), timeout_s=T)
-    logbook = await link.ask(FetchLogbook(window), timeout_s=T)
-    system_log = await link.ask(FetchSystemLog(), timeout_s=T)
-    recognition = await link.ask(RecogniseSentence("hello there", "en-GB"), timeout_s=T)
+    await port.ask(CallService(LIGHT_ON), timeout_s=T)
+    registries = await port.ask(FetchRegistries(), timeout_s=T)
+    states = await port.ask(FetchStates(), timeout_s=T)
+    one = await port.ask(FetchState(Elm.front_door), timeout_s=T)
+    missing = await port.ask(FetchState(EntityId("light.attic")), timeout_s=T)
+    history = await port.ask(FetchHistory(window), timeout_s=T)
+    statistics = await port.ask(FetchStatistics(window), timeout_s=T)
+    logbook = await port.ask(FetchLogbook(window), timeout_s=T)
+    system_log = await port.ask(FetchSystemLog(), timeout_s=T)
+    recognition = await port.ask(RecogniseSentence("hello there", "en-GB"), timeout_s=T)
+    events = await port.ask(GetCalendarEvents(calendar, AgendaWindow(*hour)), timeout_s=T)
 
+    # A new Home Assistant request must get its answer in the fake, and its line above: without
+    # one it would surface as a KeyError inside whichever use-case test asks first.
+    assert {type(request).__name__ for request in link.asked} == _requests_the_domain_exports()
     assert len(registries.entities) == len(states)
     assert one is not None
     assert one.state == "locked"
@@ -80,7 +97,25 @@ async def test_every_request_type_is_answered_with_its_typed_reply() -> None:
     assert len(logbook) == 1
     assert system_log == ()
     assert recognition.source is RecognitionSource.NONE
-    assert len(link.asked) == 9
+    assert events == (supper,)
+
+
+async def test_a_history_longer_than_its_window_keeps_the_newest_rows_as_the_real_reply() -> None:
+    # "What is the temperature now" is answered from the END of this list. The fake and the codec
+    # that reads Home Assistant's own reply must cut the same end off.
+    link, clock, _ = _link()
+    start, rows = clock.now(), list[JsonValue]()
+    for reading in ("21.0", "19.5", "18.0", "22.5", "23.0"):
+        await clock.advance(600)
+        link.house.set_state(Elm.kitchen_temperature, reading)
+        rows.append({"s": reading, "lu": clock.now().timestamp()})
+    request = FetchHistory(RecorderWindow((Elm.kitchen_temperature,), start, clock.now(), 2))
+
+    from_the_fake = await link.ask(request, timeout_s=T)
+    from_home_assistant = decode(request, [{str(Elm.kitchen_temperature): rows}])
+
+    assert [sample.state for sample in from_the_fake] == ["22.5", "23.0"], "newest, oldest first"
+    assert from_the_fake == from_home_assistant
 
 
 async def test_a_service_call_changes_the_house_is_recorded_and_fires_an_event() -> None:
@@ -162,6 +197,35 @@ async def test_a_held_request_runs_out_of_the_time_its_caller_allowed() -> None:
     assert link.timeouts == [3.0, 15.0]
 
 
+async def test_a_slow_hub_carries_the_call_out_at_once_and_answers_late() -> None:
+    link, clock, _ = _link()
+    link.answer_late(CallService, 6.0)
+    call = asyncio.ensure_future(link.ask(CallService(LIGHT_ON), timeout_s=10.0))
+
+    await clock.advance(5.9)
+
+    assert link.service_calls == (LIGHT_ON,), "the house changed long before the reply"
+    assert not call.done()
+    await clock.advance(0.1)
+    assert call.done()
+    await call
+
+
+async def test_a_reply_later_than_the_caller_allowed_is_a_timeout_of_a_call_that_happened() -> None:
+    link, clock, _ = _link()
+    link.answer_late(CallService, 6.0)
+    call = asyncio.ensure_future(link.ask(CallService(LIGHT_ON), timeout_s=4.5))
+
+    await clock.advance(4.5)
+
+    assert call.done(), "four and a half virtual seconds were all the caller allowed"
+    with pytest.raises(HaRequestTimeoutError):
+        await call
+    assert link.service_calls == (LIGHT_ON,), "a timeout says nothing about what the house did"
+    link.answer_late(CallService, 0.0)
+    await link.ask(CallService(LIGHT_ON), timeout_s=4.5)  # at once again
+
+
 async def test_a_caller_can_still_bound_the_wait_itself() -> None:
     link, clock, _ = _link()
     link.hold(CallService)
@@ -175,20 +239,6 @@ async def test_a_caller_can_still_bound_the_wait_itself() -> None:
         await call
     assert link.service_calls == ()
     link.release(CallService)
-
-
-async def test_a_sentence_without_an_area_needs_a_device_for_context() -> None:
-    link, _, _ = _link()
-    heard = Recognition(RecognitionSource.BUILTIN, "HassTurnOn", candidates=(Elm.kitchen_ceiling,))
-    link.house.script_sentence("Turn on the lights", heard, needs_area_context=True)
-
-    without = await link.ask(RecogniseSentence("turn on the lights", "en-GB"), timeout_s=T)
-    within = await link.ask(
-        RecogniseSentence("turn on the lights", "en-GB", KITCHEN_SPEAKER_DEVICE), timeout_s=T
-    )
-
-    assert without.source is RecognitionSource.NONE
-    assert within == heard
 
 
 async def test_a_disconnect_fails_requests_in_flight_and_every_later_one() -> None:

@@ -176,18 +176,12 @@ async def test_when_admission_refuses_a_probe_that_refusal_is_what_is_accounted(
     assert span.attributes["reason"] is ReasonCode.RATE_LIMITED
 
 
-async def test_a_key_without_house_read_is_listed_no_document() -> None:
-    mounts = Mounts(document=narrow_house(Scope.HOUSE_ACT, Scope.NODE_SELF))
-
-    async with mounts.connect(Mount.VOICE, NARROW_KEY) as client:
-        listed = (await client.list_resources()).resources
-
-    assert listed == []
-
-
-@pytest.mark.parametrize("identity", ["laptop", "retired-node"])
-async def test_a_client_this_mount_does_not_serve_is_listed_no_document(identity: str) -> None:
+@pytest.mark.parametrize("identity", ["kitchen-node", "laptop", "retired-node"])
+async def test_whoever_may_not_read_the_documents_is_listed_none(identity: str) -> None:
+    # A node whose key lacks `house:read`, a client of another kind, a suspended client.
     mounts = Mounts()
+    if identity == "kitchen-node":
+        mounts = Mounts(document=narrow_house(Scope.HOUSE_ACT, Scope.NODE_SELF))
 
     with as_client(identity):
         listing = await handle(mounts.voice, "resources/list", types.PaginatedRequestParams())

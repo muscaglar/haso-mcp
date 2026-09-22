@@ -196,6 +196,18 @@ def test_a_field_the_list_leaves_out_is_found_in_the_extended_entry() -> None:
     assert entity.labels == {"haso_witness"}
 
 
+def test_where_the_two_reads_disagree_the_later_one_is_believed() -> None:
+    # The extended entries are read a moment after the list. A label the owner set in between is
+    # only in them, and a label is how the owner says "never".
+    listed = entity_row("switch.server_rack", area_id="lounge")
+    later = extended_entry("switch.server_rack", area_id="study", labels=["critical_power"])
+
+    entity = only_entity([listed], extended=[later])
+
+    assert entity.labels == {"critical_power"}
+    assert entity.area_id == "study"
+
+
 def test_an_extended_entry_that_went_away_between_the_two_reads_is_tolerated() -> None:
     registries = decode(FetchRegistries(), [[entity_row(BLIND)], [], [], [], {BLIND: None}])
 

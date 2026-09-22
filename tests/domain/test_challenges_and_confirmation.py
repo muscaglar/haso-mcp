@@ -1,15 +1,14 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from haso_house.challenges import ChallengeBook
 from haso_house.domain import (
-    DEFAULT_CHALLENGE_TTL_S,
-    LONG_POLL_S,
-    MAX_CHALLENGE_ROUNDS,
-    MAX_CHALLENGE_TTL_S,
-    STATE_SEAL_TTL_S,
+    ActionKind,
+    ActRequest,
     ArgsDigest,
     Challenge,
     ChallengeBinding,
@@ -17,18 +16,19 @@ from haso_house.domain import (
     ClientId,
     ConfirmationKind,
     ConfirmationRound,
-    ConfirmedChallenge,
     EntryPoint,
     EnvelopeStatus,
+    IdempotencyKey,
     InvalidValueError,
     PendingConfirmation,
     PolicyHash,
     ReasonCode,
     SoftAnswer,
-    SoftConfirmation,
+    TargetSelector,
     ToolEnvelope,
 )
-from haso_house.testing import Elm
+from haso_house.ports import ChallengeMismatchError
+from haso_house.testing import Elm, FakeClock, RecordingTelemetry, SequentialIdSource
 
 NOW = datetime(2026, 3, 2, 8, 0, tzinfo=UTC)
 
@@ -45,21 +45,6 @@ def _challenge(kind: ConfirmationKind) -> Challenge:
     return Challenge(
         ChallengeId("challenge-1"), binding, NOW, NOW + timedelta(seconds=45), "Press the button."
     )
-
-
-def test_the_time_limits_are_the_documented_ones() -> None:
-    assert (DEFAULT_CHALLENGE_TTL_S, MAX_CHALLENGE_TTL_S, LONG_POLL_S) == (45.0, 60.0, 10.0)
-    assert MAX_CHALLENGE_ROUNDS == 8
-    assert STATE_SEAL_TTL_S == 70.0, "one deadline plus one long-poll, not the SDK's ten minutes"
-
-
-def test_a_confirmed_challenge_carries_the_proof_the_ledger_vouches_for() -> None:
-    challenge = _challenge(ConfirmationKind.SOFT)
-    yes = SoftConfirmation(challenge.challenge_id, NOW)
-
-    confirmed = ConfirmedChallenge(challenge, yes)
-
-    assert (confirmed.challenge, confirmed.proof, confirmed.rounds) == (challenge, yes, 1)
 
 
 def test_a_challenge_expires_exactly_at_its_deadline() -> None:
@@ -104,13 +89,58 @@ def test_the_time_left_is_never_negative() -> None:
     assert late.envelope.detail == {"kind": "witness", "expires_in_s": 0}
 
 
-def test_a_pending_confirmation_cannot_carry_a_final_envelope() -> None:
+@pytest.mark.parametrize(
+    "envelope",
+    [ToolEnvelope.ok(), ToolEnvelope.because(ReasonCode.SOFT_CONFIRMATION_REQUIRED)],
+    ids=["a final answer", "the question of the other kind"],
+)
+def test_a_pending_witness_confirmation_carries_only_its_own_question(
+    envelope: ToolEnvelope,
+) -> None:
     with pytest.raises(InvalidValueError):
-        PendingConfirmation(_challenge(ConfirmationKind.WITNESS), ToolEnvelope.ok())
+        PendingConfirmation(_challenge(ConfirmationKind.WITNESS), envelope)
 
 
-def test_a_pending_confirmation_cannot_name_the_wrong_kind() -> None:
-    soft = ToolEnvelope.because(ReasonCode.SOFT_CONFIRMATION_REQUIRED)
+# ------------------------------------------------------------------------------------------------
+# The hand-over to the ledger: a challenge is bound to the DIGEST of the request, and the ids of
+# "blind to 10 %" and "blind to 100 %" are the same, so only the digest can tell them apart.
+# ------------------------------------------------------------------------------------------------
 
-    with pytest.raises(InvalidValueError):
-        PendingConfirmation(_challenge(ConfirmationKind.WITNESS), soft)
+_BLIND = TargetSelector(entity_ids=(Elm.lounge_blind,))
+_KEY = IdempotencyKey("turn-1")
+_TO_TEN = ActRequest(ActionKind.SET_POSITION, _BLIND, _KEY, value=10)
+_CLOSE = ActRequest(ActionKind.CLOSE, _BLIND, _KEY)
+
+
+@pytest.mark.parametrize(
+    ("asked", "swapped"),
+    [
+        (_TO_TEN, replace(_TO_TEN, value=100)),
+        (_CLOSE, replace(_CLOSE, kind=ActionKind.OPEN)),
+        (_CLOSE, replace(_CLOSE, targets=TargetSelector(area="lounge", domain="cover"))),
+    ],
+    ids=["another number", "another verb", "the same blind, named another way"],
+)
+def test_a_press_given_for_one_request_cannot_be_spent_on_another(
+    asked: ActRequest, swapped: ActRequest
+) -> None:
+    clock = FakeClock(NOW)
+    book = ChallengeBook(clock, SequentialIdSource("challenge"), RecordingTelemetry())
+    kitchen = ClientId("kitchen-node")
+    binding = ChallengeBinding(
+        kitchen,
+        EntryPoint.ACT,
+        asked.digest,
+        ConfirmationKind.WITNESS,
+        (Elm.lounge_blind,),
+        PolicyHash("hash-1"),
+    )
+    challenge = book.issue(binding, "Press the confirm button.")
+
+    with pytest.raises(ChallengeMismatchError):
+        book.retry(challenge.challenge_id, kitchen, EntryPoint.ACT, swapped.digest)
+
+    # The refusal cost the owner nothing: the request that WAS asked for still goes through,
+    # whatever key its retry carries.
+    honest = replace(asked, idempotency_key=IdempotencyKey("turn-1-retry"))
+    assert book.retry(challenge.challenge_id, kitchen, EntryPoint.ACT, honest.digest) == challenge

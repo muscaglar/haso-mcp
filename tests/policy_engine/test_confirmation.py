@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import replace
 from datetime import datetime, timedelta
 
@@ -14,11 +15,13 @@ from haso_house.domain import (
     ActionKind,
     Approved,
     ConfirmationKind,
+    ConfirmationProof,
     EntryPoint,
     EventOrigin,
     Evidence,
     LabelId,
     NeedsConfirmation,
+    ProposedAction,
     ProposedWork,
     ReasonCode,
     SoftConfirmation,
@@ -61,7 +64,11 @@ def kitchen_light(bench: Bench) -> ProposedWork:
 
 
 @pytest.mark.parametrize("tool", [EntryPoint.ACT, EntryPoint.RUN_ROUTINE])
-def test_a_session_the_server_holds_as_tainted_is_refused(tool: EntryPoint) -> None:
+def test_a_session_the_server_holds_as_tainted_is_refused_whatever_its_clean_claim_says(
+    tool: EntryPoint,
+) -> None:
+    # `propose` sends the claims of a CLEAN turn: a claim can raise what the server holds, never
+    # lower it.
     bench = Bench.build()
     work = routine("goodnight") if tool is EntryPoint.RUN_ROUTINE else kitchen_light(bench)
 
@@ -79,15 +86,6 @@ def test_a_tainted_claim_raises_even_when_the_server_holds_the_session_as_clean(
     assert refused(bench.evaluate(proposal)).reason is ReasonCode.TAINTED_SESSION
 
 
-def test_a_clean_claim_never_cleans_a_session_the_server_holds_as_tainted() -> None:
-    bench = Bench.build()
-    proposal = propose(
-        kitchen_node(), kitchen_light(bench), claims=clean_claims(), session_tainted=True
-    )
-
-    assert refused(bench.evaluate(proposal)).reason is ReasonCode.TAINTED_SESSION
-
-
 def test_the_fast_path_is_refused_for_taint_only_when_the_turn_had_no_wake_word() -> None:
     bench = Bench.build()
     fast = EntryPoint.HANDLE_UTTERANCE
@@ -99,34 +97,23 @@ def test_the_fast_path_is_refused_for_taint_only_when_the_turn_had_no_wake_word(
     assert refused(bench.evaluate(follow_up)).reason is ReasonCode.TAINTED_SESSION
 
 
-@pytest.mark.parametrize(
-    "tool", [EntryPoint.ACT, EntryPoint.RUN_ROUTINE, EntryPoint.HANDLE_UTTERANCE]
-)
-def test_a_missing_or_malformed_claim_counts_as_tainted_with_no_wake_word(
-    tool: EntryPoint,
-) -> None:
-    bench = Bench.build()
-    work = routine("goodnight") if tool is EntryPoint.RUN_ROUTINE else kitchen_light(bench)
-    proposal = propose(kitchen_node(), work, tool=tool, claims=TurnClaims.untrusted())
-
-    assert refused(bench.evaluate(proposal)).reason is ReasonCode.TAINTED_SESSION
+CONTRADICTORY = replace(clean_claims(), well_formed=False)
+"""It says "clean, after a wake word", and the server could not use it: neither flag counts."""
 
 
 @pytest.mark.parametrize(
     "tool", [EntryPoint.ACT, EntryPoint.RUN_ROUTINE, EntryPoint.HANDLE_UTTERANCE]
 )
-def test_an_unusable_claim_is_tainted_with_no_wake_word_whatever_its_own_flags_say(
-    tool: EntryPoint,
+@pytest.mark.parametrize("claims", [TurnClaims.untrusted(), CONTRADICTORY], ids=["missing", "own"])
+def test_a_missing_or_unusable_claim_is_tainted_with_no_wake_word_whatever_its_flags_say(
+    claims: TurnClaims, tool: EntryPoint
 ) -> None:
-    # "Clean, after a wake word" from a claim the server could not use: neither flag counts, so
-    # not even the fast path, which a wake word would otherwise let through, goes ahead.
+    # Not even the fast path, which a wake word would otherwise let through, goes ahead.
     bench = Bench.build()
-    contradictory = replace(clean_claims(), well_formed=False)
     work = routine("goodnight") if tool is EntryPoint.RUN_ROUTINE else kitchen_light(bench)
-    proposal = propose(kitchen_node(), work, tool=tool, claims=contradictory)
+    proposal = propose(kitchen_node(), work, tool=tool, claims=claims)
 
-    assert contradictory.wake_word
-    assert not contradictory.tainted
+    assert (CONTRADICTORY.wake_word, CONTRADICTORY.tainted) == (True, False)
     assert refused(bench.evaluate(proposal)).reason is ReasonCode.TAINTED_SESSION
 
 
@@ -141,26 +128,34 @@ def test_taint_is_checked_after_scope_and_the_never_list() -> None:
     assert refused(bench.evaluate(stranger)).reason is ReasonCode.OUT_OF_SCOPE
 
 
-@pytest.mark.parametrize("claims", [unattended(), unattended(media_playing=True, wake_word=True)])
+FAST = EntryPoint.HANDLE_UTTERANCE
+OVER_MEDIA = unattended(media_playing=True, wake_word=True)
+
+
+@pytest.mark.parametrize(
+    ("tool", "claims", "asks"),
+    [
+        pytest.param(EntryPoint.ACT, unattended(), True, id="no wake word"),
+        pytest.param(EntryPoint.ACT, OVER_MEDIA, True, id="over media"),
+        pytest.param(FAST, OVER_MEDIA, True, id="the fast path, over media"),
+        pytest.param(EntryPoint.ACT, clean_claims(), False, id="attended, in a quiet room"),
+    ],
+)
 def test_a_key_alone_action_asks_a_soft_yes_without_a_wake_word_or_over_media(
-    claims: TurnClaims,
+    tool: EntryPoint, claims: TurnClaims, asks: bool
 ) -> None:
     bench = Bench.build()
-    proposal = propose(kitchen_node(), kitchen_light(bench), claims=claims)
+    proposal = propose(kitchen_node(), kitchen_light(bench), tool=tool, claims=claims)
 
-    decision = asked(bench.evaluate(proposal))
+    decision = bench.evaluate(proposal)
 
-    assert (decision.kind, decision.tier) == (ConfirmationKind.SOFT, Tier.KEY_ALONE)
-    assert decision.entity_ids == (Elm.kitchen_ceiling,)
-    assert decision.prompt == "Shall I go ahead?"
-
-
-def test_an_attended_turn_in_a_quiet_room_is_asked_nothing() -> None:
-    bench = Bench.build()
-
-    decision = approved(bench.evaluate(propose(kitchen_node(), kitchen_light(bench))))
-
-    assert decision.action.proof is None
+    if not asks:
+        assert approved(decision).action.proof is None
+        return
+    question = asked(decision)
+    assert (question.kind, question.tier) == (ConfirmationKind.SOFT, Tier.KEY_ALONE)
+    assert question.entity_ids == (Elm.kitchen_ceiling,)
+    assert question.prompt == "Shall I go ahead?"
 
 
 def test_the_owner_can_switch_each_soft_trigger_off() -> None:
@@ -341,6 +336,98 @@ def test_the_policy_hash_is_the_same_with_and_without_the_proof() -> None:
         second = approved(bench.evaluate(proposal, proof))
         assert first.policy_hash == second.action.policy_hash
         assert first.entity_ids == second.action.entity_ids
+
+
+# ------------------------------------------------------------------------------------------------
+# TWO ROUNDS, as a node really plays them: the question, the press or the yes, then the retry.
+#
+# The engine remembers nothing between the rounds: it judges the retry on the claims the RETRY
+# carries. docs/CONTRACTS.md has the client send "its turn claims again". These pin what a person
+# gets when it does, and that a retry which says anything else never runs what nobody confirmed:
+# before it runs anything the use case compares `entity_ids` and `policy_hash` of the two rounds,
+# and answers `policy_changed` when they differ.
+# ------------------------------------------------------------------------------------------------
+
+SAID_23 = "set the lounge to twenty three"
+SAID_55 = "volume to fifty five"
+
+
+def warmer(bench: Bench, transcript: str) -> ProposedAction:
+    """The kitchen node asks for 23 degrees in the lounge: another room, so a WITNESS."""
+    work = bench.act(K.SET_TEMPERATURE, Elm.lounge_thermostat, value=23.0)
+    return propose(kitchen_node(), work, claims=clean_claims(transcript=transcript))
+
+
+def louder(bench: Bench, transcript: str) -> ProposedAction:
+    """A follow-up turn with no wake word asks for volume 55 in the kitchen: a SOFT yes."""
+    work = bench.act(K.SET_VOLUME, Elm.kitchen_speaker, value=55.0)
+    return propose(kitchen_node(), work, claims=replace(unattended(), transcript=transcript))
+
+
+@pytest.mark.parametrize(
+    ("ask", "said", "proof", "retry_says", "sent"),
+    [
+        pytest.param(warmer, SAID_23, button_press(), SAID_23, {"temperature": 23.0}, id="press"),
+        pytest.param(warmer, SAID_23, button_press(), "", {"temperature": 21.0}, id="press-empty"),
+        pytest.param(warmer, SAID_23, button_press(), "yes", {"temperature": 21.0}, id="press-yes"),
+        pytest.param(louder, SAID_55, soft_yes(), SAID_55, {"volume_level": 0.55}, id="yes"),
+        pytest.param(louder, SAID_55, soft_yes(), "yes", {"volume_level": 0.4}, id="yes-yes"),
+    ],
+)
+def test_a_stated_number_is_confirmed_as_asked_only_by_a_retry_that_repeats_the_turn(
+    ask: Callable[[Bench, str], ProposedAction],
+    said: str,
+    proof: ConfirmationProof,
+    retry_says: str,
+    sent: dict[str, float],
+) -> None:
+    bench = Bench.build()
+
+    first = asked(bench.evaluate(ask(bench, said)))
+    second = approved(bench.evaluate(ask(bench, retry_says), proof))
+
+    repeated = retry_says == said
+    assert dict(second.action.calls[0].data) == sent
+    assert (second.adjustment is None) is repeated
+    # A press or a yes never approves another number than the one the question was about.
+    bound = (first.entity_ids, first.policy_hash)
+    assert ((second.action.entity_ids, second.action.policy_hash) == bound) is repeated
+
+
+@pytest.mark.parametrize(
+    ("retry_claims", "answer"),
+    [
+        pytest.param(clean_claims(), None, id="the turn's claims again"),
+        pytest.param(clean_claims(media_playing=True), None, id="media started meanwhile"),
+        pytest.param(unattended(), ReasonCode.TAINTED_SESSION, id="no wake word on the retry"),
+        pytest.param(TAINTED_CLAIM, None, id="the retry says tainted, as the server knew"),
+        pytest.param(TurnClaims.untrusted(), ReasonCode.TAINTED_SESSION, id="no claims at all"),
+    ],
+)
+def test_a_witnessed_fast_path_request_in_a_tainted_session_depends_on_the_retrys_wake_word(
+    retry_claims: TurnClaims, answer: ReasonCode | None
+) -> None:
+    # "Open the lounge blind", after a wake word, in a session that has read untrusted text. The
+    # wake word that exempts the fast path from taint is read from EACH round's claims.
+    bench = Bench.build()
+    work = bench.act(K.OPEN, Elm.lounge_blind)
+
+    def round_with(claims: TurnClaims) -> ProposedAction:
+        return propose(kitchen_node(), work, tool=FAST, claims=claims, session_tainted=True)
+
+    first = asked(bench.evaluate(round_with(clean_claims())))
+    second = bench.evaluate(round_with(retry_claims), button_press())
+
+    assert (first.kind, first.prompt) == (
+        ConfirmationKind.WITNESS,
+        "Press the confirm button to open 1 thing in the Lounge.",
+    )
+    if answer is None:
+        action = approved(second).action
+        assert (action.tool, action.tier, action.proof) == (FAST, Tier.WITNESS, button_press())
+        assert (action.entity_ids, action.policy_hash) == (first.entity_ids, first.policy_hash)
+    else:
+        assert (refused(second).reason, refused(second).tier) == (answer, Tier.WITNESS)
 
 
 def test_the_policy_hash_changes_when_the_registry_changes_under_a_pending_confirmation() -> None:

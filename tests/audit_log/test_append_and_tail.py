@@ -3,87 +3,63 @@
 from __future__ import annotations
 
 import random
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
-from haso_house.audit import JsonlAuditLog
-from haso_house.domain import (
-    AuditEvent,
-    AuditKind,
-    AuditRecord,
-    ChallengeId,
-    ClientId,
-    ClientKind,
-    DecisionId,
-    DecisionOutcome,
-    EntityId,
-    EntryPoint,
-    EnvelopeStatus,
-    EvidenceKind,
-    PolicyHash,
-    ReasonCode,
-    RequestId,
-    SessionId,
-    Tier,
-)
+from haso_house.audit import JsonlAuditLog, NoAuditLog
+from haso_house.domain import AuditEvent, AuditKind, AuditRecord, ChallengeId, ReasonCode
 from haso_house.ports import AuditSink
 from haso_house.testing import ELM_EPOCH, FakeClock, RecordingTelemetry
 from tests.audit_log import disk
-from tests.audit_log.disk import as_line, filling, numbered, numbers
+from tests.audit_log.disk import as_line, complete_record, filling, numbered, numbers
 from tests.audit_log.rig import sizes_decoded
 
 # ------------------------------------------------------------------------------------------------
 # Appending records as JSON lines and reading the newest ones back.
 # ------------------------------------------------------------------------------------------------
 
-EXECUTION = AuditRecord(
-    at=ELM_EPOCH,
-    kind=AuditKind.EXECUTION,
-    count=1,
-    request_id=RequestId("request-41"),
-    client_id=ClientId("kitchen-node"),
-    client_kind=ClientKind.VOICE,
-    session_id=SessionId("session-1"),
-    tool=EntryPoint.ACT,
-    status=EnvelopeStatus.PARTIAL,
-    reason=ReasonCode.SOME_CALLS_FAILED,
-    decision_id=DecisionId("decision-17"),
-    outcome=DecisionOutcome.APPROVED,
-    tier=Tier.WITNESS,
-    entity_ids=(EntityId("cover.lounge_blind"),),
-    failed_ids=(EntityId("cover.study_blind"),),
-    services=("cover.open_cover",),
-    policy_hash=PolicyHash("policy-hash-1"),
-    serial=7,
-    challenge_id=ChallengeId("challenge-1"),
-    evidence_kind=EvidenceKind.ENTITY_EDGE,
-    evidence_entity=EntityId("binary_sensor.kitchen_confirm_button"),
-    tainted=False,
-    wake_word=True,
-    text="open the blinds",
-    text_digest="0" * 64,
-)
-
 LINE_SEPARATOR = chr(0x2028)
 HALF_A_SURROGATE = chr(0xD83D)
 
 
-async def test_the_log_is_an_audit_sink_and_a_record_survives_the_disk(
-    log_path: Path, telemetry: RecordingTelemetry
+def _a_refused_challenge() -> AuditRecord:
+    """As sparse as a real record gets: a late retry, with its event and the reason it was given."""
+    return AuditRecord(
+        at=ELM_EPOCH,
+        kind=AuditKind.CHALLENGE,
+        event=AuditEvent.REFUSED,
+        reason=ReasonCode.CHALLENGE_EXPIRED,
+        challenge_id=ChallengeId("challenge-9"),
+    )
+
+
+@pytest.mark.parametrize("written", [complete_record, _a_refused_challenge])
+async def test_the_log_is_an_audit_sink_and_every_field_of_a_record_survives_the_disk(
+    log_path: Path, telemetry: RecordingTelemetry, written: Callable[[], AuditRecord]
 ) -> None:
     sink: AuditSink = JsonlAuditLog(log_path, telemetry, clock=FakeClock())
+    record = written()
 
-    await sink.record(EXECUTION)
+    await sink.record(record)
 
-    assert await sink.tail(1) == (EXECUTION,)
+    assert await sink.tail(1) == (record,)
+
+
+async def test_the_sink_of_a_command_that_only_evaluates_keeps_nothing() -> None:
+    sink: AuditSink = NoAuditLog()
+
+    await sink.record(complete_record())
+
+    assert await sink.tail(10) == ()
 
 
 async def test_every_record_is_one_json_line_in_its_wire_form(
     log: JsonlAuditLog, log_path: Path
 ) -> None:
-    written = [numbered(1), EXECUTION, numbered(3, AuditKind.AUTH)]
+    written = [numbered(1), complete_record(), numbered(3, AuditKind.AUTH)]
 
     for record in written:
         await log.record(record)
@@ -197,20 +173,6 @@ async def test_a_line_written_by_a_newer_build_is_read_without_the_keys_it_added
     disk.write(log_path, as_line(numbered(1)).replace(b"{", b'{"added_in_contract_2": "x", ', 1))
 
     assert await log.tail(1) == (numbered(1),)
-
-
-async def test_a_refused_challenge_keeps_its_event_and_reason(log: JsonlAuditLog) -> None:
-    refused = AuditRecord(
-        at=ELM_EPOCH,
-        kind=AuditKind.CHALLENGE,
-        event=AuditEvent.REFUSED,
-        reason=ReasonCode.CHALLENGE_EXPIRED,
-        challenge_id=ChallengeId("challenge-9"),
-    )
-
-    await log.record(refused)
-
-    assert await log.tail(1) == (refused,)
 
 
 # ------------------------------------------------------------------------------------------------

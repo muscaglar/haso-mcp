@@ -79,31 +79,29 @@ async def test_an_accepted_call_is_executed() -> None:
     assert report.is_complete
 
 
-async def test_a_call_with_no_answer_after_five_seconds_is_timed_out_and_is_cancelled() -> None:
+@pytest.mark.parametrize(
+    ("limit_s", "held_at_the_link"),
+    [(5.0, False), (5.0, True), (2.0, False)],
+    ids=["a caller that never returns", "a link that would wait 30 s", "the limit it was given"],
+)
+async def test_a_call_with_no_answer_is_timed_out_and_cancelled_at_the_executors_own_limit(
+    limit_s: float, held_at_the_link: bool
+) -> None:
     clock = FakeClock()
-    caller = StubCaller(clock, every_call_takes=3600.0)
-    rig = build_rig(caller, clock=clock)
+    caller = None if held_at_the_link else StubCaller(clock, every_call_takes=3600.0)
+    rig = build_rig(caller, clock=clock, link_timeout_s=30.0, call_timeout_s=limit_s)
+    rig.link.hold(CallService)
     running = await rig.running(approved_action(rig.minter, lights_on(Elm.kitchen_ceiling)))
 
-    await clock.advance(4.9)
+    await clock.advance(limit_s - 0.1)
     still_waiting = not running.done()
     await clock.advance(0.1)
 
     assert still_waiting
     assert report_of(running).outcomes == (_outcome(CallStatus.TIMED_OUT, "timeout"),)
-    assert caller.cancelled == [Elm.kitchen_ceiling]
-    assert clock.sleepers == 0
-
-
-async def test_the_executors_limit_holds_even_when_the_link_would_wait_longer() -> None:
-    rig = build_rig(link_timeout_s=30.0)
-    rig.link.hold(CallService)
-    running = await rig.running(approved_action(rig.minter, lights_on(Elm.kitchen_ceiling)))
-
-    await rig.clock.advance(5)
-
-    assert report_of(running).outcomes == (_outcome(CallStatus.TIMED_OUT, "timeout"),)
     assert rig.link.service_calls == ()
+    assert clock.sleepers == 0, "the call it gave up on was cancelled, not left waiting"
+    assert caller is None or caller.cancelled == [Elm.kitchen_ceiling]
 
 
 async def test_the_link_reports_a_dead_service_call_before_the_executors_backstop_falls_due() -> (
@@ -353,47 +351,22 @@ async def test_twelve_held_entities_finish_in_fifteen_seconds_not_sixty() -> Non
     assert (report.finished_at - report.started_at).total_seconds() == 15.0
 
 
-async def test_at_most_four_calls_are_in_flight_at_once_and_they_start_in_order() -> None:
+@pytest.mark.parametrize("bound", [4, 2], ids=["the default of four", "the bound it was given"])
+async def test_no_more_calls_than_the_bound_are_in_flight_at_once_and_they_start_in_order(
+    bound: int,
+) -> None:
     clock = FakeClock()
     caller = StubCaller(clock, every_call_takes=1.0)
-    rig = build_rig(caller, clock=clock)
+    rig = build_rig(caller, clock=clock, max_concurrent=bound)
     running = await rig.running(witnessed(rig.minter, *TWELVE_LIGHTS))
 
     started_at_once = list(caller.started)
-    await clock.advance(3)
+    await clock.advance(len(TWELVE_LIGHTS) / bound)
 
-    assert started_at_once == list(TWELVE_LIGHTS[:4])
+    assert started_at_once == list(TWELVE_LIGHTS[:bound])
     assert caller.started == list(TWELVE_LIGHTS)
-    assert caller.peak == 4
+    assert caller.peak == bound
     assert report_of(running).is_complete
-
-
-async def test_the_concurrency_bound_is_the_one_the_executor_was_given() -> None:
-    clock = FakeClock()
-    caller = StubCaller(clock, every_call_takes=1.0)
-    rig = build_rig(caller, clock=clock, max_concurrent=2)
-    running = await rig.running(witnessed(rig.minter, *TWELVE_LIGHTS))
-
-    started_at_once = list(caller.started)
-    await clock.advance(6)
-
-    assert started_at_once == list(TWELVE_LIGHTS[:2])
-    assert caller.peak == 2
-    assert report_of(running).is_complete
-
-
-async def test_the_call_limit_is_the_one_the_executor_was_given() -> None:
-    clock = FakeClock()
-    caller = StubCaller(clock, every_call_takes=3600.0)
-    rig = build_rig(caller, clock=clock, call_timeout_s=2.0)
-    running = await rig.running(approved_action(rig.minter, lights_on(CEILING)))
-
-    await clock.advance(1.9)
-    still_waiting = not running.done()
-    await clock.advance(0.1)
-
-    assert still_waiting
-    assert [outcome.status for outcome in report_of(running).outcomes] == [CallStatus.TIMED_OUT]
 
 
 async def test_a_slow_entity_holds_one_place_not_the_queue() -> None:
@@ -420,3 +393,30 @@ async def test_a_failure_in_the_first_batch_does_not_stop_the_later_batches() ->
     assert report.failed_ids == TWELVE_LIGHTS[:4]
     assert report.executed_ids == TWELVE_LIGHTS[4:]
     assert rig.state_of(Elm.lounge_lamp) == "on"
+
+
+# ------------------------------------------------------------------------------------------------
+# Two runs at once. Each has its own queue, and a call takes its turn on its entity in run order.
+# ------------------------------------------------------------------------------------------------
+
+STUDY = TWELVE_LIGHTS[8]
+"""The ninth of twelve: it waits for the third batch of four."""
+
+
+async def test_a_correction_in_the_next_breath_is_what_the_light_ends_as() -> None:
+    """ "All the lights on ... no, not the study." On a hub that takes a second per call the
+    first run needs three seconds; the correction comes after half a second, under its own key.
+    """
+    rig = build_rig(link_timeout_s=10.0, call_timeout_s=11.0)
+    rig.link.answer_late(CallService, 1.0)  # carried out at once, acknowledged a second later
+    everything = await rig.running(witnessed(rig.minter, *TWELVE_LIGHTS))
+    await rig.clock.advance(0.5)
+    study_off = (ServiceCall(HouseService.LIGHT_TURN_OFF, (STUDY,)),)
+    correction = await rig.running(
+        approved_action(rig.minter, study_off, idempotency_key="turn-2-call-1")
+    )
+    await rig.clock.advance(5)
+
+    assert report_of(everything).is_complete
+    assert report_of(correction).is_complete
+    assert rig.state_of(STUDY) == "off", "the last thing the person asked for"

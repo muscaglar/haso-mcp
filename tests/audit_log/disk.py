@@ -7,12 +7,34 @@ import json
 import os
 import stat
 from collections.abc import Iterable
-from dataclasses import replace
+from dataclasses import fields, replace
 from datetime import timedelta
 from pathlib import Path
 from typing import cast
 
-from haso_house.domain import AuditKind, AuditRecord, ClientId, JsonValue, RequestId
+from haso_house.domain import (
+    AuditEvent,
+    AuditKind,
+    AuditRecord,
+    ChallengeId,
+    ClientId,
+    ClientKind,
+    DecisionId,
+    DecisionOutcome,
+    EntityId,
+    EntryPoint,
+    EnvelopeStatus,
+    EvidenceKind,
+    JsonValue,
+    Mount,
+    OutboxItemId,
+    OutboxPriority,
+    PolicyHash,
+    ReasonCode,
+    RequestId,
+    SessionId,
+    Tier,
+)
 from haso_house.testing import ELM_EPOCH
 
 # ------------------------------------------------------------------------------------------------
@@ -115,6 +137,52 @@ def numbered(number: int, kind: AuditKind = AuditKind.DECISION) -> AuditRecord:
         request_id=RequestId(f"request-{number:04d}"),
         client_id=ClientId("kitchen-node"),
     )
+
+
+def complete_record() -> AuditRecord:
+    """A record with EVERY field of `AuditRecord` set: what a field must survive to be of use.
+
+    No real record looks like this. It fails when a field was added and given no value here, so
+    that a field `haso-mcp insights` comes to depend on cannot be forgotten on the way to the disk.
+    """
+    record = AuditRecord(
+        at=ELM_EPOCH,
+        kind=AuditKind.TOOL_CALL,
+        event=AuditEvent.CONSUMED,
+        count=2,
+        request_id=RequestId("request-41"),
+        client_id=ClientId("kitchen-node"),
+        target_client_id=ClientId("lounge-node"),
+        client_kind=ClientKind.VOICE,
+        session_id=SessionId("session-1"),
+        tool=EntryPoint.ACT,
+        mount=Mount.VOICE,
+        status=EnvelopeStatus.PARTIAL,
+        reason=ReasonCode.SOME_CALLS_FAILED,
+        duration_ms=412,
+        decision_id=DecisionId("decision-17"),
+        undo_of=DecisionId("decision-16"),
+        dry_run=True,
+        outcome=DecisionOutcome.APPROVED,
+        tier=Tier.WITNESS,
+        entity_ids=(EntityId("cover.lounge_blind"),),
+        failed_ids=(EntityId("cover.study_blind"),),
+        services=("cover.open_cover",),
+        policy_hash=PolicyHash("policy-hash-1"),
+        serial=7,
+        challenge_id=ChallengeId("challenge-1"),
+        evidence_kind=EvidenceKind.ENTITY_EDGE,
+        evidence_entity=EntityId("binary_sensor.kitchen_confirm_button"),
+        item_id=OutboxItemId("item-1"),
+        priority=OutboxPriority.HIGH,
+        tainted=False,
+        wake_word=True,
+        text="open the blinds",
+        text_digest="0" * 64,
+    )
+    unset = [spec.name for spec in fields(record) if getattr(record, spec.name) in (None, ())]
+    assert not unset, f"give `complete_record` a value for {unset}"
+    return record
 
 
 def numbers(records: Iterable[AuditRecord]) -> list[int]:

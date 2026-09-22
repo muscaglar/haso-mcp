@@ -12,10 +12,12 @@ from typing import Any
 
 from haso_house.domain import AuditEvent, AuditKind, ReasonCode
 from haso_house.testing import KITCHEN_NODE_KEY, Elm, client_entry, kitchen_node
-from tests.e2e.harness import LONG_POLL_S, Cottage, act, edited_clients, turn
+from tests.e2e.harness import LONG_POLL_S, Answer, Cottage, act, edited_clients, turn
 
 OPEN_BLIND = act("open", ids=[Elm.lounge_blind])
-CALLS_IN_A_MINUTE = 40
+PER_MINUTE = 30
+"""`act_per_minute` of every Elm Cottage client: the documented default."""
+CALLS_IN_A_MINUTE = PER_MINUTE + 10
 """Ten more than `act_per_minute` allows. No virtual time passes between them."""
 
 # -------------------------------------------------------------------------------- revocation
@@ -64,6 +66,56 @@ async def test_a_client_suspended_mid_confirmation_confirms_nothing(cottage: Cot
 
 
 # -------------------------------------------------------------------------------- rate limit
+
+
+async def _switch(cottage: Cottage, number: int) -> Answer:
+    action = "turn_on" if number % 2 else "turn_off"
+    return await cottage.call(
+        KITCHEN_NODE_KEY, "act", act(action, key=f"call-{number}", ids=[Elm.kitchen_ceiling])
+    )
+
+
+async def test_the_call_after_the_thirtieth_of_a_minute_is_told_how_long_to_wait_and_it_is_true(
+    cottage: Cottage,
+) -> None:
+    answers = [await _switch(cottage, number) for number in range(PER_MINUTE + 1)]
+
+    assert [answer.outcome for answer in answers[:PER_MINUTE]] == [("ok", None)] * PER_MINUTE
+    assert answers[PER_MINUTE].outcome == ("refused", "rate_limited")
+    assert answers[PER_MINUTE].envelope["say"]  # a person hears why nothing happened
+    wait_s = answers[PER_MINUTE].detail["retry_after_s"]
+    assert 0 < wait_s <= 60 / PER_MINUTE  # one call's worth of a bucket that refills all the time
+
+    await cottage.clock.advance(wait_s)
+    after_the_wait = await _switch(cottage, PER_MINUTE + 1)
+    at_once_again = await _switch(cottage, PER_MINUTE + 2)
+
+    assert after_the_wait.outcome == ("ok", None)
+    assert at_once_again.outcome == ("refused", "rate_limited")
+    assert len(cottage.link.service_calls) == PER_MINUTE + 1
+
+
+async def test_a_busy_node_can_still_hold_a_witness_round_while_somebody_walks_to_the_button(
+    cottage: Cottage,
+) -> None:
+    for number in range(PER_MINUTE - 1):
+        assert (await _switch(cottage, number)).outcome == ("ok", None)
+    first = await cottage.call(KITCHEN_NODE_KEY, "act", OPEN_BLIND)  # the last call of the minute
+    assert first.outcome == ("needs_confirmation", "witness_required")
+
+    state, polls = first.state, list[tuple[str | None, str | None]]()
+    for _ in range(3):  # a slow walk: three polls are held for their ten seconds and run out
+        poll = cottage.begin(cottage.call(KITCHEN_NODE_KEY, "act", OPEN_BLIND, state=state))
+        held = await cottage.finish(poll, after_s=LONG_POLL_S)
+        polls.append(held.outcome)
+        state = held.state
+    final = await cottage.retry_while_pressing(
+        KITCHEN_NODE_KEY, OPEN_BLIND, state, Elm.kitchen_button
+    )
+
+    assert polls == [("needs_confirmation", "witness_required")] * 3  # never `rate_limited`
+    assert final.outcome == ("ok", None)
+    assert cottage.state_of(Elm.lounge_blind) == "open"
 
 
 async def test_replaying_a_stale_state_ends_in_rate_limited_with_one_record_a_minute(

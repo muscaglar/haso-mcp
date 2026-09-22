@@ -25,18 +25,24 @@ from haso_house.domain import (
     ValueAdjustment,
     VerdictRule,
 )
+from haso_house.policy import KeyAloneReach
 from haso_house.testing import (
     Elm,
+    SequentialIdSource,
     clean_claims,
+    elm_clients,
     elm_policy,
     kitchen_node,
     lounge_node,
+    make_entity,
     operator_client,
     voice_client,
 )
 from tests.policy_engine.bench import (
     KITCHEN_LIGHTS,
     Bench,
+    approved,
+    light_group,
     more_kitchen_lights,
     propose,
     routine,
@@ -244,6 +250,7 @@ def test_everything_else_is_denied_by_default() -> None:
         "light.lounge_shelf",
         "media_player.lounge_tv",
         "scene.lounge_movie",
+        "sensor.lounge_lamp_power",  # the lamp's firmware `update` beside it is NEVER: not here
     ]
 
 
@@ -315,8 +322,9 @@ def reach_of(client: Client, bench: Bench) -> dict[str, set[str]]:
             work = EntityAction(kind, (entity,), PROBE_VALUES.get(kind))
             decision = bench.evaluate(propose(client, work))
             if isinstance(decision, Approved):
-                services = {call.service.dotted for call in decision.action.calls}
-                reach.setdefault(entity.entity_id, set()).update(services)
+                for call in decision.action.calls:  # a group is called as its members
+                    for called in call.entity_ids:
+                        reach.setdefault(called, set()).add(call.service.dotted)
     for routine_id in ("goodnight", "welcome_home"):
         decision = bench.evaluate(propose(client, routine(routine_id)))
         if isinstance(decision, Approved):
@@ -347,3 +355,43 @@ def test_the_reach_of_the_lounge_nodes_key_stops_at_the_blind_and_at_the_heating
         "climate.lounge_thermostat": {"climate.set_temperature"},
         "script.goodnight": {"script.turn_on"},
     }
+
+
+def test_the_generated_reach_list_is_line_for_line_what_evaluate_approves_alone() -> None:
+    # `haso-mcp reach` is the owner's review of what a stolen key can do. It is generated from
+    # `explain`; what runs is decided by `evaluate`. On a house with a group and a lamp the owner
+    # labelled for a witness, the two must tell the same story, for every client of Elm Cottage.
+    safe = make_entity(
+        "light.kitchen_safe", area="kitchen", platform="hue", labels=["haso_witness"]
+    )
+    pair = light_group("kitchen_pair", Elm.kitchen_ceiling, "light.kitchen_counter")
+    bench = Bench.build(extra=[safe], groups=[pair])
+    clients = {entry.client.client_id: entry.client for entry in elm_clients().entries}
+
+    entries = KeyAloneReach(bench.engine, SequentialIdSource()).generate(
+        tuple(clients.values()), elm_policy(), bench.snapshot
+    )
+
+    listed: dict[str, dict[str, set[str]]] = {}
+    for entry in entries:
+        services = listed.setdefault(entry.client_id, {}).setdefault(entry.entity_id, set())
+        services.add(entry.service.dotted)
+    assert listed == {
+        "kitchen-node": reach_of(kitchen_node(), bench),
+        "lounge-node": reach_of(lounge_node(), bench),
+    }
+    # The group has no line of its own (its members have theirs), and the labelled lamp has none.
+    assert not {"light.kitchen_pair", safe.entity_id} & set(listed["kitchen-node"])
+    for entry in entries:
+        if entry.bounds is not None:  # the bounds printed are the ones `evaluate` applies
+            kind = (
+                K.SET_VOLUME
+                if entry.service is HouseService.MEDIA_VOLUME_SET
+                else K.SET_TEMPERATURE
+            )
+            work = bench.act(kind, entry.entity_id, value=99.0)
+            adjustment = approved(
+                bench.evaluate(propose(clients[entry.client_id], work))
+            ).adjustment
+            assert adjustment is not None
+            assert f"..{adjustment.applied:g}," in entry.bounds

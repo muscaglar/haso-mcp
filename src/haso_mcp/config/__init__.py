@@ -9,6 +9,7 @@ from haso_mcp.config.loader import (
     load_yaml,
     read_ha_token,
     report_config_error,
+    unreadable,
 )
 from haso_mcp.config.models import Settings
 
@@ -19,4 +20,5 @@ __all__ = [
     "load_yaml",
     "read_ha_token",
     "report_config_error",
+    "unreadable",
 ]

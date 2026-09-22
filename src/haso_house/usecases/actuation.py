@@ -76,11 +76,14 @@ class Proposed:
     """A request resolved on one snapshot: the work, and what only its proposer can say of it.
 
     `detail` is merged into the `detail` of a run; `say` is spoken after a COMPLETE success only.
+    `say_if_clamped` replaces it, as a `partial` answer, when a clamp changed the value: `undo`
+    promises the OLD value, so a bounded one is not "Undone.".
     """
 
     work: ProposedWork
     detail: JsonObject = field(default=EMPTY_OBJECT)
     say: str | None = None
+    say_if_clamped: str | None = None
 
 
 type Propose = Callable[[HouseSnapshot], Awaitable[Proposed | ToolEnvelope]]
@@ -305,6 +308,7 @@ class _Call:
             # authenticated as a client that no longer exists in that form: it decides nothing.
             return await self._drop(challenge_id, ReasonCode.POLICY_CHANGED)
         closed = deps.challenges.consume(challenge_id)
+        deps.limiter.refund_mint(ctx.client)  # the cap counts questions nobody said yes to
         await self._record_challenge(challenge_id, AuditEvent.CONSUMED, proof=closed.proof)
         return await self._decide(closed)
 
@@ -453,9 +457,11 @@ def _run_answer(report: ExecutionReport, proposed: Proposed, decision: Approved)
     if isinstance(proposed.work, EntityAction):  # a routine's script is not the caller's to know
         detail |= {"changed": list(report.executed_ids), "failed": list(report.failed_ids)}
     detail |= _clamped(decision)
-    if report.is_complete:
+    bounded = proposed.say_if_clamped if decision.adjustment is not None else None
+    if report.is_complete and bounded is None:
         return ToolEnvelope.ok(say=proposed.say, detail=detail)
-    return ToolEnvelope.because(ReasonCode.SOME_CALLS_FAILED, detail=detail)
+    say = bounded if report.is_complete else None  # None: the words of `some_calls_failed`
+    return ToolEnvelope.because(ReasonCode.SOME_CALLS_FAILED, say=say, detail=detail)
 
 
 def _decision_record(base: AuditRecord, work: ProposedWork, decision: Decision) -> AuditRecord:
@@ -464,13 +470,16 @@ def _decision_record(base: AuditRecord, work: ProposedWork, decision: Decision) 
     record = replace(base, outcome=outcome_of(decision), entity_ids=tuple(proposed))
     if isinstance(decision, Refused):
         return replace(record, reason=decision.reason, tier=decision.tier)
-    # An approval and a request for confirmation both name a tier, the targets and the policy.
-    decided = decision.action if isinstance(decision, Approved) else decision
-    calls = decision.action.calls if isinstance(decision, Approved) else ()
+    # An approval and a request for confirmation both name a tier, the targets, the policy and
+    # the services: a challenge nobody confirms leaves no other record of what was asked.
+    if isinstance(decision, Approved):
+        decided, services = decision.action, {call.service for call in decision.action.calls}
+    else:
+        decided, services = decision, set(decision.services)
     return replace(
         record,
         tier=decided.tier,
         entity_ids=record.entity_ids or tuple(sorted(decided.entity_ids)),
-        services=tuple(sorted({call.service.dotted for call in calls})),
+        services=tuple(sorted(service.dotted for service in services)),
         policy_hash=decided.policy_hash,
     )

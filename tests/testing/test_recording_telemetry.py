@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable
+from typing import Any
 
 import pytest
 
@@ -21,16 +23,9 @@ from haso_house.ports import (
     LogLevel,
     MetricName,
     SpanName,
-    Telemetry,
     TelemetryContractError,
 )
 from haso_house.testing import FakeClock, RecordingTelemetry
-
-
-def test_the_recording_telemetry_is_a_telemetry() -> None:
-    telemetry: Telemetry = RecordingTelemetry()
-
-    telemetry.event(LogEvent.SERVER_STOPPING)
 
 
 def test_an_event_is_recorded_with_its_catalogue_level_and_the_bound_context() -> None:
@@ -55,43 +50,88 @@ def test_an_event_is_recorded_with_its_catalogue_level_and_the_bound_context() -
     assert stopping.context == {}
 
 
-def test_an_undeclared_log_field_is_a_contract_error() -> None:
-    with pytest.raises(TelemetryContractError, match="entity_id"):
-        RecordingTelemetry().event(LogEvent.POLICY_DECISION, entity_id="light.kitchen_ceiling")
+type _Slip = Callable[[RecordingTelemetry], object]
+_ENTITY: Any = "light.kitchen_ceiling"
+_SENTENCE: Any = "open the garage"
 
 
-def test_a_field_cannot_be_handed_an_entity_id_a_sentence_or_the_wrong_enum() -> None:
+def _opening(name: SpanName, **attributes: Any) -> _Slip:
+    return lambda telemetry: telemetry.span(name, **attributes).__enter__()
+
+
+def _setting(name: SpanName, **attributes: Any) -> _Slip:
+    def slip(telemetry: RecordingTelemetry) -> None:
+        with telemetry.span(name) as span:
+            span.set(**attributes)
+
+    return slip
+
+
+_SLIPS: dict[str, tuple[_Slip, str]] = {
+    "event: an undeclared field": (
+        lambda t: t.event(LogEvent.POLICY_DECISION, entity_id=_ENTITY),
+        "entity_id",
+    ),
+    "event: a service spelled as text, where any entity id would fit": (
+        lambda t: t.event(LogEvent.HA_VOICE_BLOCKED, rule_id="builtin.lock", service=_ENTITY),
+        "service",
+    ),
+    "event: a sentence as the reason": (
+        lambda t: t.event(LogEvent.CHALLENGE_REFUSED, reason=_SENTENCE),
+        "reason",
+    ),
+    "event: free text as the error type": (
+        lambda t: t.event(LogEvent.HOUSE_SYNC_FAILED, error_type="could not reach the house"),
+        "error_type",
+    ),
+    "span: the wrong enum at the opening": (
+        _opening(SpanName.EXECUTOR_CALL, status=Tier.WITNESS),
+        "status",
+    ),
+    "span: an undeclared attribute at the opening": (
+        _opening(SpanName.HA_REQUEST, entity_id=_ENTITY),
+        "entity_id",
+    ),
+    "span: a wrong type set later": (
+        _setting(SpanName.EXECUTOR_CALL, service="light.turn_on"),
+        "service",
+    ),
+    "span: an undeclared attribute set later": (
+        _setting(SpanName.HA_REQUEST, transcript=_SENTENCE),
+        "transcript",
+    ),
+    "context: an unknown key": (
+        lambda t: t.bound(transcript=_SENTENCE).__enter__(),
+        "transcript",
+    ),
+    "metric: an undeclared label": (
+        lambda t: t.count(MetricName.IDEMPOTENT_REPLAYS, entity_id=_ENTITY),
+        "labels",
+    ),
+    "metric: an entity id where the label is an enum": (
+        lambda t: t.observe(MetricName.TOOL_CALL_DURATION, 0.1, tool=_ENTITY),
+        "must be EntryPoint",
+    ),
+    "metric: a missing label": (
+        lambda t: t.count(MetricName.TOOL_CALLS, tool=EntryPoint.ACT),
+        "labels",
+    ),
+    "metric: a gauge used as a counter": (
+        lambda t: t.count(MetricName.HA_LINK_UP),
+        "is a gauge",
+    ),
+}
+
+
+@pytest.mark.parametrize("slip", _SLIPS)
+def test_every_slip_against_the_catalogue_fails_the_test_that_made_it(slip: str) -> None:
     telemetry = RecordingTelemetry()
+    make, names = _SLIPS[slip]
 
-    with pytest.raises(TelemetryContractError, match="service"):
-        telemetry.event(LogEvent.HA_VOICE_BLOCKED, rule_id="builtin.lock", service="lock.unlock")
-    with pytest.raises(TelemetryContractError, match="reason"):
-        telemetry.event(LogEvent.CHALLENGE_REFUSED, reason="the person walked away")
-    with pytest.raises(TelemetryContractError, match="error_type"):
-        telemetry.event(LogEvent.HOUSE_SYNC_FAILED, error_type="could not reach the house today")
-    with (
-        pytest.raises(TelemetryContractError, match="status"),
-        telemetry.span(SpanName.EXECUTOR_CALL, status=Tier.WITNESS),
-    ):
-        pass
-    assert telemetry.events == []
+    with pytest.raises(TelemetryContractError, match=names):
+        make(telemetry)
 
-
-def test_a_span_attribute_set_later_is_type_checked_too() -> None:
-    telemetry = RecordingTelemetry()
-
-    with telemetry.span(SpanName.EXECUTOR_CALL) as span:
-        span.set(service=HouseService.LIGHT_TURN_ON, status=CallStatus.EXECUTED)
-        with pytest.raises(TelemetryContractError, match="service"):
-            span.set(service="light.turn_on")
-
-
-def test_an_unknown_context_key_is_a_contract_error() -> None:
-    with (
-        pytest.raises(TelemetryContractError, match="transcript"),
-        RecordingTelemetry().bound(transcript="open the garage"),
-    ):
-        pass
+    assert (telemetry.events, telemetry.metrics) == ([], []), "and nothing of it was recorded"
 
 
 async def test_context_is_kept_apart_between_concurrent_tasks() -> None:
@@ -137,15 +177,6 @@ def test_an_exception_marks_the_span_failed_and_is_not_swallowed() -> None:
     span = telemetry.spans[0]
     assert span.error_type == "LookupError"
     assert span.finished
-
-
-def test_an_undeclared_span_attribute_is_a_contract_error() -> None:
-    telemetry = RecordingTelemetry()
-
-    with pytest.raises(TelemetryContractError):
-        telemetry.span(SpanName.HA_REQUEST, entity_id="light.kitchen_ceiling").__enter__()
-    with telemetry.span(SpanName.HA_REQUEST) as span, pytest.raises(TelemetryContractError):
-        span.set(transcript="open the garage")
 
 
 def test_counters_add_up_and_can_be_filtered_by_label() -> None:
@@ -194,24 +225,6 @@ def test_histograms_and_gauges_are_recorded_and_the_last_gauge_value_is_found() 
     assert telemetry.last(MetricName.HA_LINK_UP) == 0
     assert telemetry.last(MetricName.TOOL_CALL_DURATION, tool=EntryPoint.ACT) == 0.25
     assert telemetry.last(MetricName.HOUSE_ENTITIES) is None
-
-
-def test_an_entity_id_can_never_become_a_metric_label() -> None:
-    telemetry = RecordingTelemetry()
-
-    with pytest.raises(TelemetryContractError, match="labels"):
-        telemetry.count(MetricName.IDEMPOTENT_REPLAYS, entity_id="light.kitchen_ceiling")
-    with pytest.raises(TelemetryContractError, match="must be EntryPoint"):
-        telemetry.observe(MetricName.TOOL_CALL_DURATION, 0.1, tool="light.kitchen_ceiling")
-
-
-def test_a_missing_label_and_a_wrong_instrument_are_contract_errors() -> None:
-    telemetry = RecordingTelemetry()
-
-    with pytest.raises(TelemetryContractError, match="labels"):
-        telemetry.count(MetricName.TOOL_CALLS, tool=EntryPoint.ACT)
-    with pytest.raises(TelemetryContractError, match="is a gauge"):
-        telemetry.count(MetricName.HA_LINK_UP)
 
 
 def test_warnings_and_errors_are_easy_to_assert_on() -> None:

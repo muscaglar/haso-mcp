@@ -29,6 +29,9 @@ from haso_house.telemetry import PrometheusMetrics, TelemetryFacade, configure_l
 
 type LogLine = MutableMapping[str, Any]
 
+OTLP_MODULE = "opentelemetry.exporter.otlp.proto.http.trace_exporter"
+COLLECTOR = "http://collector.example:4318"
+
 
 @dataclass(frozen=True, slots=True)
 class Wired:
@@ -138,10 +141,14 @@ def wire(
     return Wired(facade, logger, capture.entries, exporter, registry)
 
 
+def samples_of(page: str) -> list[Sample]:
+    """Every sample of a `/metrics` page, read the way an operator's Prometheus reads it."""
+    return [sample for family in text_string_to_metric_families(page) for sample in family.samples]
+
+
 def scrape(metrics: PrometheusMetrics) -> list[Sample]:
     """Every sample of the scrape text."""
-    text = metrics.render().decode()
-    return [sample for family in text_string_to_metric_families(text) for sample in family.samples]
+    return samples_of(metrics.render().decode())
 
 
 def value_of(metrics: PrometheusMetrics, name: str, **labels: str) -> float:

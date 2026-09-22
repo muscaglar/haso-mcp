@@ -20,7 +20,7 @@ from haso_house.domain import (
     RecognitionSource,
     entity_domain,
 )
-from haso_house.fast_path.intent_table import INTENT_TABLE, IntentRow, narrow
+from haso_house.fast_path.intent_table import IntentRow, narrow, row_for
 from haso_house.ports import (
     FastPathOutcome,
     LogEvent,
@@ -114,7 +114,7 @@ def _plan_from(
     intent = recognition.intent
     if not recognition.matched or intent is None:
         return FastPathMiss(ReasonCode.NOT_RECOGNISED)
-    row = INTENT_TABLE.get(intent)
+    row = row_for(intent, recognition.candidates)
     if row is None:
         return FastPathMiss(ReasonCode.NOT_ACTIONABLE)
     value = None if row.value_slot is None else _number(recognition.slots.get(row.value_slot))

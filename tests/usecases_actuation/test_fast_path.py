@@ -6,22 +6,21 @@ Every miss is silent and looks the same on the wire; taint is policy's rule, app
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 
 import pytest
 
 from haso_house.domain import (
     ActionKind,
     AuditKind,
+    CallContext,
     ConfirmationKind,
     EntityAction,
-    EntityId,
     EntryPoint,
     EnvelopeStatus,
     FastPathMiss,
-    FastPathPlan,
     ReasonCode,
     SoftAnswer,
-    TaintCause,
     ToolEnvelope,
     ToolOutcome,
     TurnClaims,
@@ -32,13 +31,14 @@ from haso_house.ports import (
     HouseError,
     HouseUnavailableError,
 )
-from haso_house.testing import Elm, elm_snapshot, kitchen_node
+from haso_house.testing import Elm
 from tests.usecases_actuation.rig import (
     FIRST,
     Rig,
     ctx,
     final,
     pending,
+    plan_of,
     retry_of,
     tainted_claims,
     utterance,
@@ -52,20 +52,13 @@ MISSES = [ReasonCode.NOT_RECOGNISED, ReasonCode.NOT_ACTIONABLE, ReasonCode.NO_MA
 """Every reason a planner can miss with. Only ONE of them is ever put on the wire."""
 
 
-def _plan(rig: Rig, *entity_ids: EntityId) -> FastPathPlan:
-    snapshot = elm_snapshot(rig.clock)
-    wanted = entity_ids or (Elm.kitchen_ceiling,)
-    entities = tuple(snapshot.entities[entity_id] for entity_id in wanted)
-    return FastPathPlan("HassTurnOn", ActionKind.TURN_ON, entities)
-
-
 def _wire(outcome: ToolOutcome) -> str:
     return json.dumps(final(outcome).to_wire(), sort_keys=True)
 
 
 async def test_a_plan_is_handled_like_act_and_detail_gains_the_intent() -> None:
     rig = Rig()
-    rig.planner.outcomes.append(_plan(rig))
+    rig.planner.outcomes.append(plan_of(rig))
     rig.approves(Elm.kitchen_ceiling, tool=EntryPoint.HANDLE_UTTERANCE)
 
     envelope = final(await rig.fast_path.handle_utterance(HEARD, utterance(), FIRST))
@@ -92,7 +85,7 @@ async def test_a_plan_is_handled_like_act_and_detail_gains_the_intent() -> None:
 
 async def test_a_run_that_only_partly_worked_still_names_the_intent() -> None:
     rig = Rig()
-    rig.planner.outcomes.append(_plan(rig, Elm.kitchen_ceiling, Elm.hallway_ceiling))
+    rig.planner.outcomes.append(plan_of(rig, Elm.kitchen_ceiling, Elm.hallway_ceiling))
     rig.approves(Elm.kitchen_ceiling, Elm.hallway_ceiling, tool=EntryPoint.HANDLE_UTTERANCE)
     rig.runner.failing = {Elm.hallway_ceiling}
 
@@ -109,7 +102,7 @@ async def test_a_run_that_only_partly_worked_still_names_the_intent() -> None:
 
 async def test_a_plan_names_no_ids_so_that_a_refusal_cannot_name_them_back() -> None:
     rig = Rig()
-    rig.planner.outcomes.append(_plan(rig))
+    rig.planner.outcomes.append(plan_of(rig))
     rig.approves(Elm.kitchen_ceiling, tool=EntryPoint.HANDLE_UTTERANCE)
 
     await rig.fast_path.handle_utterance(HEARD, utterance(), FIRST)
@@ -141,23 +134,30 @@ async def test_every_miss_is_silent_so_that_the_words_can_go_on_to_a_model(
 
 
 @pytest.mark.parametrize("reason", MISSES)
+@pytest.mark.parametrize("heard", [HEARD, UNATTENDED], ids=["clean turn", "claims taint"])
 async def test_red_team_no_miss_tells_a_name_that_exists_from_one_that_does_not(
-    reason: ReasonCode,
+    heard: CallContext, reason: ReasonCode
 ) -> None:
     # The planner knows no scopes. For a name Home Assistant has never heard of it answers
     # not_recognised; for the server rack in the study it hands over a plan, which policy then
     # refuses as out of scope. If those two answers differed in ANY byte (the reason code is
     # enough), a stolen kitchen key could map the whole house one sentence at a time.
+    # Claiming "tainted, no wake word" on purpose is no way round it: were taint answered
+    # between the plan and policy, the rack (planned, then refused as tainted: SPOKEN) would read
+    # differently from a name nobody knows (a silent miss). Policy checks scope before taint.
     rig = Rig()
-    rig.planner.outcomes += [_plan(rig, Elm.server_rack), FastPathMiss(reason)]
+    rig.planner.outcomes += [plan_of(rig, Elm.server_rack), FastPathMiss(reason)]
     rig.refuses(ReasonCode.OUT_OF_SCOPE)
 
-    not_yours = await rig.fast_path.handle_utterance(HEARD, utterance(), FIRST)
-    not_there = await rig.fast_path.handle_utterance(HEARD, utterance(), FIRST)
+    not_yours = await rig.fast_path.handle_utterance(heard, utterance(), FIRST)
+    not_there = await rig.fast_path.handle_utterance(heard, utterance(), FIRST)
 
     assert _wire(not_yours) == _wire(not_there)
     assert final(not_yours) == ToolEnvelope.silent(ReasonCode.NOT_RECOGNISED)
     assert [done.envelope for done in rig.guard.concluded] == [final(not_yours)] * 2
+    # The operator still reads the TRUE reason, and which entity it was about.
+    (record,) = rig.records(AuditKind.DECISION)
+    assert (record.reason, record.entity_ids) == (ReasonCode.OUT_OF_SCOPE, (Elm.server_rack,))
 
 
 async def test_red_team_a_failing_trail_does_not_turn_a_sentence_into_a_map_of_the_house() -> None:
@@ -165,7 +165,7 @@ async def test_red_team_a_failing_trail_does_not_turn_a_sentence_into_a_map_of_t
     # Were "not yours" still answered audit_unavailable with the disk full, that answer (spoken,
     # even) would say which names exist for as long as the fault lasts.
     rig = Rig()
-    rig.planner.outcomes += [_plan(rig, Elm.server_rack), FastPathMiss(ReasonCode.NOT_RECOGNISED)]
+    rig.planner.outcomes += [plan_of(rig, Elm.server_rack), FastPathMiss(ReasonCode.NOT_RECOGNISED)]
     rig.refuses(ReasonCode.OUT_OF_SCOPE)
     rig.audit.failing = True
 
@@ -179,7 +179,7 @@ async def test_red_team_a_failing_trail_does_not_turn_a_sentence_into_a_map_of_t
 
 async def test_a_sentence_that_would_run_still_fails_closed_on_a_failing_trail() -> None:
     rig = Rig()
-    rig.planner.outcomes.append(_plan(rig))
+    rig.planner.outcomes.append(plan_of(rig))
     rig.approves(Elm.kitchen_ceiling, tool=EntryPoint.HANDLE_UTTERANCE)
     rig.audit.failing = True
 
@@ -187,17 +187,6 @@ async def test_a_sentence_that_would_run_still_fails_closed_on_a_failing_trail()
 
     assert envelope.reason is ReasonCode.AUDIT_UNAVAILABLE
     assert rig.runner.executed == []
-
-
-async def test_the_decision_record_still_says_out_of_scope_for_a_sentence() -> None:
-    rig = Rig()
-    rig.planner.outcomes.append(_plan(rig, Elm.server_rack))
-    rig.refuses(ReasonCode.OUT_OF_SCOPE)
-
-    await rig.fast_path.handle_utterance(HEARD, utterance(), FIRST)
-
-    (record,) = rig.records(AuditKind.DECISION)
-    assert (record.reason, record.entity_ids) == (ReasonCode.OUT_OF_SCOPE, (Elm.server_rack,))
 
 
 async def test_the_words_are_handed_to_the_call_guard_and_to_nobody_else() -> None:
@@ -247,7 +236,7 @@ async def test_taint_is_policys_rule_and_is_applied_to_the_plan(
     # and passes on what policy answers: it refuses nothing for taint by itself, and it does not
     # overrule a policy that lets speech after a wake word through.
     rig = Rig()
-    rig.planner.outcomes.append(_plan(rig))
+    rig.planner.outcomes.append(plan_of(rig))
     if allowed:
         rig.approves(Elm.kitchen_ceiling, tool=EntryPoint.HANDLE_UTTERANCE)
     else:
@@ -264,39 +253,6 @@ async def test_taint_is_policys_rule_and_is_applied_to_the_plan(
         assert envelope.reason is ReasonCode.TAINTED_SESSION
         assert envelope.say == "Ask me again after the wake word and I'll do it."
         assert rig.records(AuditKind.DECISION)[0].reason is ReasonCode.TAINTED_SESSION
-
-
-async def test_red_team_a_claim_of_taint_is_no_way_to_ask_what_exists() -> None:
-    # A stolen key claims "tainted, no wake word" on purpose. Were taint answered between the
-    # plan and policy, the server rack (planned, then refused as tainted: SPOKEN) would read
-    # differently from a name nobody knows (a silent miss). Policy checks scope before taint.
-    rig = Rig()
-    rig.planner.outcomes += [_plan(rig, Elm.server_rack), FastPathMiss(ReasonCode.NOT_RECOGNISED)]
-    rig.refuses(ReasonCode.OUT_OF_SCOPE)
-
-    not_yours = await rig.fast_path.handle_utterance(UNATTENDED, utterance(), FIRST)
-    not_there = await rig.fast_path.handle_utterance(UNATTENDED, utterance(), FIRST)
-
-    assert _wire(not_yours) == _wire(not_there)
-    assert final(not_yours).say is None
-
-
-async def test_red_team_a_node_that_lies_about_its_taint_is_not_believed() -> None:
-    # The server delivered an announcement into this session, so ITS ledger holds the session as
-    # tainted. The node keeps claiming a clean one. Policy, the conclusion and the DECISION record
-    # must all see what the LEDGER answered; the claim travels along as a claim and nothing more.
-    rig = Rig()
-    rig.planner.outcomes += [FastPathMiss(ReasonCode.NOT_RECOGNISED), _plan(rig)]
-    rig.refuses(ReasonCode.TAINTED_SESSION)
-    await rig.fast_path.handle_utterance(HEARD, utterance("hello"), FIRST)
-    rig.taint.taint_sessions_of(kitchen_node().client_id, TaintCause.OUTBOX_DELIVERY)
-
-    await rig.fast_path.handle_utterance(HEARD, utterance(), FIRST)
-
-    asked = rig.policy.evaluations[-1].proposal
-    assert (asked.claims.tainted, asked.session_tainted) == (False, True)
-    assert rig.guard.concluded[-1].tainted is True
-    assert rig.records(AuditKind.DECISION)[-1].tainted is True
 
 
 @pytest.mark.parametrize(
@@ -323,7 +279,7 @@ async def test_house_errors_from_the_planner_are_unavailable(error: HouseError) 
 
 async def test_a_confirmed_sentence_is_planned_again_on_the_new_snapshot() -> None:
     rig = Rig()
-    rig.planner.outcomes += [_plan(rig), _plan(rig)]
+    rig.planner.outcomes += [plan_of(rig), plan_of(rig)]
     rig.asks(ConfirmationKind.SOFT, Elm.kitchen_ceiling)
     challenge = pending(await rig.fast_path.handle_utterance(HEARD, utterance(), FIRST)).challenge
     rig.approves(Elm.kitchen_ceiling, tool=EntryPoint.HANDLE_UTTERANCE)
@@ -335,10 +291,11 @@ async def test_a_confirmed_sentence_is_planned_again_on_the_new_snapshot() -> No
         )
     )
 
-    assert rig.journal[2:8] == [
+    assert rig.journal[2:9] == [
         "retry",
         "client",
         "consume",
+        "refund_mint",
         "audit:challenge/consumed",
         "snapshot",
         "plan",
@@ -356,7 +313,7 @@ async def test_a_sentence_that_no_longer_plans_after_the_wait_is_a_change(
 ) -> None:
     # Spoken, not silent: the person confirmed something, and has to hear that it did not happen.
     rig = Rig()
-    rig.planner.outcomes += [_plan(rig), FastPathMiss(reason)]
+    rig.planner.outcomes += [plan_of(rig), FastPathMiss(reason)]
     rig.asks(ConfirmationKind.SOFT, Elm.kitchen_ceiling)
     challenge = pending(await rig.fast_path.handle_utterance(HEARD, utterance(), FIRST)).challenge
 
@@ -376,7 +333,7 @@ async def test_a_target_that_left_the_scope_while_waiting_is_told_aloud() -> Non
     # second challenge and ask for the button again. The person confirmed; they hear what became
     # of it.
     rig = Rig()
-    rig.planner.outcomes += [_plan(rig), _plan(rig)]
+    rig.planner.outcomes += [plan_of(rig), plan_of(rig)]
     rig.asks(ConfirmationKind.SOFT, Elm.kitchen_ceiling)
     challenge = pending(await rig.fast_path.handle_utterance(HEARD, utterance(), FIRST)).challenge
     rig.refuses(ReasonCode.OUT_OF_SCOPE)
@@ -391,10 +348,46 @@ async def test_a_target_that_left_the_scope_while_waiting_is_told_aloud() -> Non
     assert envelope.say is not None
 
 
-async def test_the_fast_path_is_admitted_as_handle_utterance_whatever_the_adapter_named() -> None:
+async def test_a_dry_run_sentence_is_planned_and_decided_and_nothing_runs() -> None:
+    # "What would this sentence do?" is asked of a real house. Drop the flag on its way to the
+    # path and the answer to the question is a light that went on.
     rig = Rig()
-    rig.planner.outcomes.append(FastPathMiss(ReasonCode.NOT_RECOGNISED))
+    rig.planner.outcomes.append(plan_of(rig))
+    rig.approves(Elm.kitchen_ceiling, tool=EntryPoint.HANDLE_UTTERANCE)
 
-    await rig.fast_path.handle_utterance(ctx(EntryPoint.FIND), utterance(), FIRST)
+    asked = replace(utterance(), dry_run=True)
+    envelope = final(await rig.fast_path.handle_utterance(HEARD, asked, FIRST))
 
-    assert [admitted.tool for admitted, _ in rig.guard.admitted] == ["handle_utterance"]
+    assert rig.runner.executed == []
+    assert (envelope.status, envelope.say) == (EnvelopeStatus.OK, None)
+    assert envelope.detail == {
+        "dry_run": True,
+        "intent": "HassTurnOn",
+        "services": ["light.turn_on"],
+        "would_change": [Elm.kitchen_ceiling],
+    }
+    assert rig.records(AuditKind.DECISION)[0].dry_run is True
+    assert "observe" not in rig.journal
+
+
+async def test_once_confirmed_a_lost_decision_record_fails_closed_even_for_not_yours() -> None:
+    # A FIRST-round "not yours" passes over a lost record, to stay silent like "not there". Once
+    # somebody confirmed there is nothing left to hide, so the rule of the path holds again: no
+    # record, no decision. "Something changed" would send the person to ask again, into a trail
+    # that is still failing.
+    rig = Rig()
+    rig.planner.outcomes += [plan_of(rig), plan_of(rig)]
+    rig.asks(ConfirmationKind.SOFT, Elm.kitchen_ceiling)
+    challenge = pending(await rig.fast_path.handle_utterance(HEARD, utterance(), FIRST)).challenge
+    rig.refuses(ReasonCode.OUT_OF_SCOPE)
+    rig.audit.failing_kinds = {AuditKind.DECISION}
+
+    yes = retry_of(challenge, SoftAnswer.ACCEPTED)
+    envelope = final(await rig.fast_path.handle_utterance(HEARD, utterance(), yes))
+
+    assert (envelope.status, envelope.reason) == (
+        EnvelopeStatus.UNAVAILABLE,
+        ReasonCode.AUDIT_UNAVAILABLE,
+    )
+    assert envelope.say is not None
+    assert rig.runner.executed == []

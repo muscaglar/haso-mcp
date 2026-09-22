@@ -1,9 +1,10 @@
 """The policy engine on a bench: Elm Cottage, a fake clock, recording telemetry, and builders.
 
 Everything is arranged from the shared doubles in `haso_house.testing`. A test furnishes the house
-with the few extra entities it needs (`Bench.build(extra=...)`), proposes on the bench's snapshot
-and reads the decision through `approved`, `asked` or `refused`, which fail with the decision
-itself in the message when the engine answered something else.
+with the few extra entities it needs (`Bench.build(extra=...)`, a Home Assistant group with
+`light_group`), proposes on the bench's snapshot and reads the decision through `approved`, `asked`
+or `refused`, which fail with the decision itself in the message when the engine answered
+something else.
 """
 
 from __future__ import annotations
@@ -27,6 +28,7 @@ from haso_house.domain import (
     EntityAction,
     EntityId,
     EntityRef,
+    EntityState,
     EntryPoint,
     EventOrigin,
     Evidence,
@@ -67,6 +69,13 @@ KITCHEN_LIGHTS = (
 )
 
 
+def light_group(object_id: str, *members: str, area: str = "kitchen") -> tuple[Entity, EntityState]:
+    """A Home Assistant light group and the state that lists its members, as the mirror holds it."""
+    entity = make_entity(f"light.{object_id}", area=area, platform="group")
+    listed = {"entity_id": list(members)}  # where Home Assistant lists a group's members
+    return entity, EntityState(entity.entity_id, "on", ELM_EPOCH, ELM_EPOCH, listed)
+
+
 def more_kitchen_lights(count: int) -> tuple[Entity, ...]:
     """Lights Elm Cottage does not have, so that the kitchen can cross the 6 and 12 limits."""
     return tuple(
@@ -91,12 +100,15 @@ class Bench:
         document: PolicyDocument | None = None,
         *,
         extra: Iterable[Entity] = (),
+        groups: Iterable[tuple[Entity, EntityState]] = (),
         without: Iterable[EntityId] = (),
         audited: AuditedTargets | None = None,
         clock: FakeClock | None = None,
+        telemetry: RecordingTelemetry | None = None,
     ) -> Bench:
-        """Furnish Elm Cottage with `extra`, take `without` away, and wire an engine to it."""
-        clock, telemetry = clock or FakeClock(), RecordingTelemetry()
+        """Furnish Elm Cottage with `extra` and `groups`, take `without` away, wire an engine."""
+        clock, telemetry = clock or FakeClock(), telemetry or RecordingTelemetry()
+        grouped = list(groups)
         policy = elm_policy() if document is None else document
         seal, minter = approval_authority()
         engine = PolicyEngine(
@@ -111,9 +123,9 @@ class Bench:
         gone = set(without)
         kept = [entity for entity in house.entities.values() if entity.entity_id not in gone]
         snapshot = HouseSnapshot.build(
-            entities=[*kept, *extra],
+            entities=[*kept, *extra, *(entity for entity, _ in grouped)],
             areas=house.areas.values(),
-            states=house.states.values(),
+            states=[*house.states.values(), *(state for _, state in grouped)],
             synced_at=house.synced_at,
             connection_id=house.connection_id,
         )

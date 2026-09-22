@@ -13,6 +13,7 @@ import pytest
 from haso_house.challenges import ChallengeBook
 from haso_house.domain import (
     ArgsDigest,
+    Challenge,
     ChallengeBinding,
     ChallengeId,
     Client,
@@ -72,6 +73,20 @@ def binding(
     return ChallengeBinding(
         client_id, tool, digest, kind, (Elm.lounge_blind,), PolicyHash("hash-1")
     )
+
+
+def retried(book: ChallengeBook, challenge_id: ChallengeId) -> Challenge:
+    """The kitchen node's retry of its own request to open the lounge blind."""
+    return book.retry(challenge_id, KITCHEN, EntryPoint.ACT, DIGEST)
+
+
+def consumed(book: ChallengeBook, challenge_id: ChallengeId) -> Challenge:
+    """The challenge the book closed for good."""
+    return book.consume(challenge_id).challenge
+
+
+RETRY_OR_CONSUME = [pytest.param(retried, id="a-retry"), pytest.param(consumed, id="consuming")]
+"""The two calls a client's late answer arrives through: a deadline binds both alike."""
 
 
 def press_seen(at: datetime, client_id: ClientId = KITCHEN) -> Evidence:

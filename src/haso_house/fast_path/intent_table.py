@@ -9,7 +9,14 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from types import MappingProxyType
 
-from haso_house.domain import UNAVAILABLE_STATES, ActionKind, Entity, EntityId, HouseSnapshot
+from haso_house.domain import (
+    UNAVAILABLE_STATES,
+    ActionKind,
+    Entity,
+    EntityId,
+    HouseSnapshot,
+    entity_domain,
+)
 
 _PERCENT = "%"
 """The unit of every slot that holds a percentage (brightness, volume, position)."""
@@ -143,6 +150,26 @@ INTENT_TABLE: Mapping[str, IntentRow] = MappingProxyType({row.intent: row for ro
 
 No row names the `script` domain: a script runs only as a declared routine, never from a sentence.
 """
+
+
+_COVER_ROWS: Mapping[str, IntentRow] = MappingProxyType(
+    {
+        "HassTurnOn": IntentRow("HassTurnOn", ActionKind.OPEN, _COVER),
+        "HassTurnOff": IntentRow("HassTurnOff", ActionKind.CLOSE, _COVER),
+    }
+)
+"""What the on/off intents mean when EVERY candidate is a cover: "open the lounge blind".
+
+Home Assistant's sentences answer a cover with these two; `HassOpenCover` and `HassCloseCover`
+are its older names, kept in the table above for an owner's own sentences.
+"""
+
+
+def row_for(intent: str, candidates: Sequence[EntityId]) -> IntentRow | None:
+    """Return the row that plans `intent` for these candidates; None when the intent has none."""
+    if candidates and all(entity_domain(candidate) == "cover" for candidate in candidates):
+        return _COVER_ROWS.get(intent) or INTENT_TABLE.get(intent)
+    return INTENT_TABLE.get(intent)
 
 
 def narrow(

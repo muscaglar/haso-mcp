@@ -67,13 +67,6 @@ def test_any_mapping_will_do_not_only_a_dict() -> None:
     assert parse_policy(MappingProxyType(elm_policy_file())) == elm_policy()
 
 
-def test_whole_numbers_in_the_file_become_the_floats_the_model_holds() -> None:
-    document = parse_policy(elm_policy_file())
-
-    numbers = [document.challenge_ttl_s, *(clamp.minimum for clamp in document.clamps)]
-    assert [type(number) for number in numbers] == [float, float, float]
-
-
 def test_every_criterion_of_a_never_rule_is_carried_over() -> None:
     rule = {
         "id": "elm.shutters",
@@ -289,45 +282,50 @@ def test_an_action_that_takes_no_number_cannot_be_clamped(kind: ActionKind) -> N
     )
 
 
-def test_a_second_clamp_for_the_same_target_is_refused_because_the_first_would_win() -> None:
-    # The owner appends a tighter night-time cap and believes it applies. It would not.
-    night = {"id": "elm.volume_night", "action": "set_volume", "min": 0, "max": 20}
-
-    error = refusal_of(clamp_file(VOLUME, night))
-
-    assert (error.path, error.problem) == ("clamps[1]", "repeats the target of clamps[0]")
+NIGHT = {"id": "elm.volume_night", "action": "set_volume", "min": 0, "max": 20}
+HEATING = {"id": "elm.heating", "action": "set_temperature", "min": 16, "max": 21}
+BEDROOM_NIGHT = {"id": "elm.bedroom", "action": "set_temperature", "min": 15, "max": 19}
+BEDROOM_DAY = {"id": "elm.bedroom_day", "action": "set_temperature", "min": 15, "max": 21}
+BOGUS = {"id": "elm.one", "action": "set_loudness", "min": 0, "max": 20}
 
 
-def test_a_second_clamp_pinned_to_the_same_entity_is_refused_too() -> None:
-    first = {"id": "elm.bedroom", "action": "set_temperature", "min": 15, "max": 19}
-    second = {"id": "elm.bedroom_day", "action": "set_temperature", "min": 15, "max": 21}
-    general = {"id": "elm.heating", "action": "set_temperature", "min": 16, "max": 21}
+@pytest.mark.parametrize(
+    ("clamps", "path", "problem"),
+    [
+        # The owner appends a tighter night-time cap and believes it applies. It would not.
+        pytest.param(
+            (VOLUME, NIGHT), "clamps[1]", "repeats the target of clamps[0]", id="a general clamp"
+        ),
+        pytest.param(
+            (HEATING, {**BEDROOM_NIGHT, "entity": BEDROOM}, {**BEDROOM_DAY, "entity": {**BEDROOM}}),
+            "clamps[2]",
+            "repeats the target of clamps[1]",
+            id="a clamp pinned to the same entity",
+        ),
+        pytest.param(
+            (BOGUS, {**BOGUS, "id": "elm.two"}),
+            "clamps[0].action",
+            "is not an action of the `act` tool",
+            id="what is wrong with a clamp comes before the repeat it would also be",
+        ),
+    ],
+)
+def test_a_second_clamp_for_the_same_target_is_refused_because_the_first_would_win(
+    clamps: tuple[dict[str, Any], ...], path: str, problem: str
+) -> None:
+    error = refusal_of(clamp_file(*clamps))
 
-    error = refusal_of(
-        clamp_file(general, {**first, "entity": BEDROOM}, {**second, "entity": dict(BEDROOM)})
-    )
-
-    assert (error.path, error.problem) == ("clamps[2]", "repeats the target of clamps[1]")
-
-
-def test_what_is_wrong_with_a_clamp_is_reported_before_the_repeat_it_would_also_be() -> None:
-    bogus = {"id": "elm.one", "action": "set_loudness", "min": 0, "max": 20}
-
-    error = refusal_of(clamp_file(bogus, {**bogus, "id": "elm.two"}))
-
-    assert error.path == "clamps[0].action"
+    assert (error.path, error.problem) == (path, problem)
 
 
 def test_a_general_clamp_a_pinned_one_and_another_action_are_three_targets() -> None:
-    general = {"id": "elm.heating", "action": "set_temperature", "min": 16, "max": 21}
-    bedroom = {"id": "elm.bedroom", "action": "set_temperature", "min": 15, "max": 19}
     study = {**BEDROOM, "unique_id": "elm-study-thermostat"}
 
     document = parse_policy(
         clamp_file(
-            general,
-            {**bedroom, "entity": BEDROOM},
-            {**bedroom, "id": "elm.study", "entity": study},
+            HEATING,
+            {**BEDROOM_NIGHT, "entity": BEDROOM},
+            {**BEDROOM_NIGHT, "id": "elm.study", "entity": study},
             VOLUME,
         )
     )
@@ -391,26 +389,27 @@ def test_the_widest_clamp_is_exactly_the_range_of_the_frozen_service_data(
 # ------------------------------------------------------------------------------------------------
 
 
-def test_a_parsed_document_is_returned_and_reported_once_with_counts_only() -> None:
+@pytest.mark.parametrize(
+    ("file", "counts"),
+    [
+        pytest.param(None, {"never_rules": 1, "clamps": 2, "routines": 2}, id="the example file"),
+        # The counts are the document's own ADDITIONS, not the built-in NEVER list.
+        pytest.param({"serial": 1}, {"never_rules": 0, "clamps": 0, "routines": 0}, id="empty"),
+    ],
+)
+def test_a_parsed_document_is_returned_and_reported_once_with_counts_only(
+    file: dict[str, object] | None, counts: dict[str, int]
+) -> None:
     telemetry = RecordingTelemetry()
+    raw = elm_policy_file() if file is None else file
 
-    document = PolicyDocumentParser(telemetry).parse(elm_policy_file())
+    document = PolicyDocumentParser(telemetry).parse(raw)
 
-    assert document == elm_policy()
+    assert document == parse_policy(raw)
     (loaded,) = telemetry.events
     assert (loaded.event, loaded.level) == (LogEvent.POLICY_LOADED, LogLevel.INFO)
-    assert loaded.fields == {"serial": 7, "never_rules": 1, "clamps": 2, "routines": 2}
-    assert telemetry.spans == []
-    assert telemetry.metrics == []
-
-
-def test_the_counts_are_the_documents_own_additions_not_the_built_in_never_list() -> None:
-    telemetry = RecordingTelemetry()
-
-    PolicyDocumentParser(telemetry).parse({"serial": 1})
-
-    (loaded,) = telemetry.events_named(LogEvent.POLICY_LOADED)
-    assert loaded.fields == {"serial": 1, "never_rules": 0, "clamps": 0, "routines": 0}
+    assert loaded.fields == {"serial": document.serial, **counts}
+    assert (telemetry.spans, telemetry.metrics) == ([], [])
 
 
 def test_a_refused_document_is_raised_to_the_caller_and_nothing_is_logged_here() -> None:

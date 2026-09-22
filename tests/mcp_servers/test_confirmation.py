@@ -34,10 +34,15 @@ from haso_house.ports import LogEvent, LogLevel, MetricName, SpanName, StateReje
 from haso_house.testing import (
     KITCHEN_NODE_KEY,
     LOUNGE_NODE_KEY,
+    FakeClock,
+    RecordingCallGuard,
     RecordingTelemetry,
+    SequentialIdSource,
+    StaticClientDirectory,
+    elm_clients,
 )
 from haso_mcp.confirmation import ReportingStateBoundary, state_boundary
-from haso_mcp.voice_server import SERVER_NAME
+from haso_mcp.voice_server import SERVER_NAME, BusOutboxCue, VoiceServices, build_voice_server
 from tests.mcp_servers.harness import (
     LIGHT_ON,
     STATE_KEY,
@@ -48,7 +53,15 @@ from tests.mcp_servers.harness import (
     request_context,
     turn_meta,
 )
-from tests.mcp_servers.stubs import PROMPT, pending
+from tests.mcp_servers.stubs import (
+    PROMPT,
+    Script,
+    StubControl,
+    StubFastPath,
+    StubNode,
+    StubReads,
+    pending,
+)
 
 YES = types.ElicitResult(action="accept", content={"confirm": True})
 NO = types.ElicitResult(action="decline")
@@ -100,23 +113,17 @@ async def test_the_state_a_client_holds_is_sealed_and_shows_no_challenge_id() ->
     assert "challenge-1" not in state
 
 
-async def test_a_soft_round_asks_the_question_the_envelope_speaks() -> None:
-    mounts = Mounts()
-    mounts.script.replies["act"] = pending(ConfirmationKind.SOFT)
-
-    async with mounts.connect(Mount.VOICE, KITCHEN_NODE_KEY) as client:
-        round_ = await client.session.call_tool("act", LIGHT_ON, allow_input_required=True)
-
-    assert isinstance(round_, types.InputRequiredResult) and round_.input_requests is not None
-    question = round_.input_requests["confirm"]
-    assert isinstance(question, types.ElicitRequest)
-    assert question.params.message == PROMPT
-
-
 @pytest.mark.parametrize(
     ("answer", "expected"),
-    [(YES, SoftAnswer.ACCEPTED), (NO, SoftAnswer.DECLINED), (None, None)],
-    ids=["yes", "no", "no-answer-yet"],
+    [
+        (YES, SoftAnswer.ACCEPTED),
+        (NO, SoftAnswer.DECLINED),
+        (None, None),
+        # A confirmation is never inferred: what a sloppy client sends for "yes" declines.
+        (types.ElicitResult(action="accept", content={"confirm": "true"}), SoftAnswer.DECLINED),
+        (types.ElicitResult(action="accept", content={"confirm": 1}), SoftAnswer.DECLINED),
+    ],
+    ids=["yes", "no", "no-answer-yet", "a-yes-as-text", "a-yes-as-a-number"],
 )
 async def test_a_retry_reaches_the_use_case_as_the_round_it_continues(
     answer: types.ElicitResult | None, expected: SoftAnswer | None
@@ -141,6 +148,44 @@ async def test_a_retry_reaches_the_use_case_as_the_round_it_continues(
     )
     assert retry.request == first.request
     assert final.structured_content == ToolEnvelope.ok().to_wire()
+
+
+async def test_every_poll_of_a_witness_round_reaches_the_use_case_until_it_is_confirmed() -> None:
+    # What runs on EVERY witness action: the node polls with the newest state while somebody
+    # walks to the button, and a slow node may poll once more with a state it was sent earlier.
+    mounts = Mounts()
+
+    async def poll(client: Client, state: str) -> types.InputRequiredResult:
+        polled = await client.session.call_tool(
+            "act", LIGHT_ON, meta=turn_meta(), request_state=state, allow_input_required=True
+        )
+        assert isinstance(polled, types.InputRequiredResult) and polled.request_state is not None
+        return polled
+
+    async with mounts.connect(Mount.VOICE, KITCHEN_NODE_KEY) as client:
+        states = [await _first_round(client, mounts)]
+        for _ in range(2):
+            states.append((await poll(client, states[-1])).request_state or "")
+        late = await poll(client, states[0])
+        mounts.script.replies["act"] = ToolEnvelope.ok(say="Opening the lounge blind.")
+        final = await client.session.call_tool(
+            "act", LIGHT_ON, meta=turn_meta(), request_state=states[-1]
+        )
+
+    assert final.structured_content == ToolEnvelope.ok(say="Opening the lounge blind.").to_wire()
+    assert len({*states, late.request_state}) == 4, "every round is sealed afresh"
+    assert late.meta is not None
+    assert late.meta[ENVELOPE_META_KEY] == pending(ConfirmationKind.WITNESS).envelope.to_wire()
+    first, *polls = mounts.script.asked
+    waiting = ConfirmationRound(challenge_id=ChallengeId("challenge-1"), answer=None)
+    assert first.confirmation == ConfirmationRound()
+    assert [asked.confirmation for asked in polls] == [waiting] * 4
+    assert all(asked.request == first.request for asked in polls)
+    assert all(asked.ctx.claims == first.ctx.claims for asked in polls), "each poll is in the turn"
+    assert mounts.telemetry.events_named(LogEvent.CONFIRMATION_STATE_REJECTED) == []
+    assert mounts.guard.admitted == [], "this module charges no poll: admission is the use case's"
+    requested = mounts.telemetry.events_named(LogEvent.CONFIRMATION_REQUESTED)
+    assert len(requested) == 4, "one line per round SENT (at most one per ten-second long-poll)"
 
 
 @pytest.mark.parametrize(
@@ -376,6 +421,38 @@ async def test_a_state_replayed_after_success_reaches_the_use_case_and_the_ledge
         retry,
     ]
     assert mounts.telemetry.events_named(LogEvent.CONFIRMATION_STATE_REJECTED) == []
+
+
+async def test_without_a_key_ring_states_are_sealed_with_a_key_made_for_this_process() -> None:
+    # What a server started without `state_keys` does: a round still works, within the process.
+    script = Script()
+    services = VoiceServices(
+        control=StubControl(script),
+        fast_path=StubFastPath(script),
+        reads=StubReads(script),
+        node=StubNode(script),
+        guard=RecordingCallGuard(),
+        clients=StaticClientDirectory(elm_clients(), FakeClock()),
+    )
+    server = build_voice_server(
+        services, FakeClock(), SequentialIdSource(), RecordingTelemetry(), cue=BusOutboxCue()
+    )
+    script.replies["act"] = pending(ConfirmationKind.SOFT)
+
+    async with Client(server) as client:
+        with as_client("kitchen-node"):
+            first = await client.session.call_tool("act", LIGHT_ON, allow_input_required=True)
+            assert isinstance(first, types.InputRequiredResult)
+            script.replies["act"] = ToolEnvelope.ok()
+            final = await client.session.call_tool(
+                "act", LIGHT_ON, request_state=first.request_state
+            )
+
+    assert final.structured_content == ToolEnvelope.ok().to_wire()
+    assert [asked.confirmation for asked in script.asked] == [
+        ConfirmationRound(),
+        ConfirmationRound(challenge_id=ChallengeId("challenge-1")),
+    ]
 
 
 async def _sealed_by(boundary: ReportingStateBoundary, plaintext: str) -> str:

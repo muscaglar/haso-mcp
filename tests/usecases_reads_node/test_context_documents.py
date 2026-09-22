@@ -1,11 +1,15 @@
-"""The three context resources: accounted for like a tool call, whether served or not."""
+"""The three context resources: what each says, to whom, and what the map never mentions.
+
+That a read is accounted for like a tool call, served or refused, is in
+`test_admission_and_telemetry.py`.
+"""
 
 from __future__ import annotations
 
 import pytest
 
 from haso_house.domain import ContextDocument, EntryPoint, ReasonCode, ToolEnvelope
-from haso_house.ports import LogEvent, ReadSource, ResourceRefusedError
+from haso_house.ports import LogEvent, ResourceRefusedError
 from haso_house.testing import Elm, call_context, voice_client
 from tests.usecases_reads_node.rig import PERSONA, QUIRKS, as_kitchen, build_read_rig
 
@@ -60,47 +64,6 @@ async def test_the_callers_area_comes_from_its_key_even_when_the_mirror_does_not
     assert served.splitlines()[0] == "Your area: shed"
 
 
-async def test_a_served_read_is_concluded_with_ok_under_the_resources_own_name() -> None:
-    rig = build_read_rig()
-
-    for document in ContextDocument:
-        await rig.service.context_document(READ, document)
-
-    assert [(ctx.tool, charge) for ctx, charge in rig.guard.admitted] == [
-        (EntryPoint.RESOURCE_CONTEXT, True)
-    ] * 3
-    assert [done.envelope for done in rig.guard.concluded] == [ToolEnvelope.ok()] * 3
-    assert [done.ctx.tool for done in rig.guard.concluded] == [EntryPoint.RESOURCE_CONTEXT] * 3
-
-
-@pytest.mark.parametrize(
-    "reason", [ReasonCode.SCOPE_MISSING, ReasonCode.CLIENT_SUSPENDED, ReasonCode.RATE_LIMITED]
-)
-@pytest.mark.parametrize("document", list(ContextDocument))
-async def test_a_refused_read_is_concluded_with_the_refusal_and_raises_its_reason(
-    document: ContextDocument, reason: ReasonCode
-) -> None:
-    rig = build_read_rig()
-    rig.guard.refusal = ToolEnvelope.because(reason)
-
-    with pytest.raises(ResourceRefusedError) as refused:
-        await rig.service.context_document(READ, document)
-
-    assert refused.value.reason is reason
-    assert [done.envelope for done in rig.guard.concluded] == [rig.guard.refusal]
-    assert rig.view.taken == 0, "a refused read looked at the house"
-
-
-async def test_a_refusal_without_a_reason_still_refuses() -> None:
-    rig = build_read_rig()
-    rig.guard.refusal = ToolEnvelope.ok()  # a guard gone wrong: it refuses, and cannot say why
-
-    with pytest.raises(ResourceRefusedError) as refused:
-        await rig.service.context_document(READ, ContextDocument.PERSONA)
-
-    assert refused.value.reason is ReasonCode.SCOPE_MISSING
-
-
 async def test_the_map_of_an_unsynced_house_is_a_failed_read_and_never_a_placeholder() -> None:
     rig = build_read_rig()
     rig.view.replace(None)
@@ -130,27 +93,3 @@ async def test_the_map_is_served_again_once_the_house_has_synced() -> None:
     served = await rig.service.context_document(READ, ContextDocument.HOUSE_MAP)
 
     assert served.splitlines()[0] == "Your area: Kitchen"
-
-
-async def test_a_resource_read_is_admitted_as_one_whatever_the_adapter_wrote() -> None:
-    rig = build_read_rig()
-
-    await rig.service.context_document(as_kitchen(EntryPoint.ACT), ContextDocument.QUIRKS)
-
-    assert [ctx.tool for ctx, _ in rig.guard.admitted] == [EntryPoint.RESOURCE_CONTEXT]
-    assert [done.ctx.tool for done in rig.guard.concluded] == [EntryPoint.RESOURCE_CONTEXT]
-
-
-async def test_only_the_map_is_a_read_of_the_house_and_it_is_logged_as_one() -> None:
-    rig = build_read_rig()
-    readable = len(rig.view.snapshot().entities) - len(rig.policy.unreadable)
-
-    for document in ContextDocument:
-        await rig.service.context_document(READ, document)
-
-    (answered,) = rig.telemetry.events_named(LogEvent.READS_ANSWERED)
-    assert dict(answered.fields) == {
-        "kind": None,
-        "entities": readable,
-        "source": ReadSource.MIRROR,
-    }

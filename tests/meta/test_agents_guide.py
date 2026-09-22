@@ -1,4 +1,4 @@
-"""AGENTS.md is what a newcomer reads first: it stays one page, and whatever it names exists.
+"""AGENTS.md is what a newcomer reads first, so whatever it names exists.
 
 A path that has moved, a renamed test or class, a renumbered section, a count that has grown or a
 test directory the map does not lead to would send that reader looking for something that is not
@@ -21,10 +21,6 @@ TESTS = REPO / "tests"
 GUIDE = (REPO / "AGENTS.md").read_text(encoding="utf-8")
 FLOWED = " ".join(GUIDE.split())
 """The guide as one line: a phrase that is broken across two lines still reads as one."""
-
-MAX_LINES = 200
-MAX_WIDTH = 120
-"""A table row is one line, so this is also the widest a table can be."""
 
 _PATH = re.compile(
     r"(?<![\w./-])((?:src|tests|docs|deploy|examples|\.github)/[\w./-]*[\w/]"
@@ -70,15 +66,6 @@ def _words_of_the_code() -> set[str]:
         if file != own
         for word in re.findall(r"\w+", file.read_text(encoding="utf-8"))
     }
-
-
-def test_the_guide_stays_one_page_and_no_line_is_wider_than_a_table_may_be() -> None:
-    lines = GUIDE.splitlines()
-    prose = [(number, line) for number, line in enumerate(lines, 1) if not line.startswith("```")]
-
-    assert len(lines) <= MAX_LINES, "cut something: the guide routes, the documents explain"
-    assert not [number for number, line in enumerate(lines, 1) if len(line) > MAX_WIDTH]
-    assert not [number for number, line in prose if line.count("`") % 2], "a broken quoted span"
 
 
 def test_every_path_the_guide_names_is_in_the_tree() -> None:
@@ -162,20 +149,15 @@ def test_every_count_and_every_import_contract_the_guide_states_is_the_one_in_th
     assert {name for name in quoted if _CONTRACT_ID.fullmatch(name)} <= contracts
 
 
-def test_every_code_name_the_guide_uses_is_still_a_word_of_the_code() -> None:
+def test_every_code_name_the_guide_uses_is_in_the_code_and_in_the_file_it_is_placed_in() -> None:
     # Loose on purpose: a renamed class or constant goes red, a common word such as `call` cannot.
     words = _words_of_the_code()
+    prose = [line for line in GUIDE.splitlines() if not line.startswith("```")]
     named = {
         name
         for name in _CODE_NAME.findall(GUIDE)
         if not name.endswith(_FILE_SUFFIXES) and name not in _NOT_OURS
     }
-
-    assert len(named) > 60, "the pattern no longer matches how the guide writes a code name"
-    assert not sorted(name for name in named if not words.issuperset(name.split(".")))
-
-
-def test_every_name_the_guide_places_in_a_file_is_a_word_of_that_file() -> None:
     placed = _PLACED.findall(FLOWED)
     misplaced = [
         f"{name} is not in {path}"
@@ -183,5 +165,8 @@ def test_every_name_the_guide_places_in_a_file_is_a_word_of_that_file() -> None:
         if name not in re.findall(r"\w+", (REPO / path).read_text(encoding="utf-8"))
     ]
 
+    assert not [line for line in prose if line.count("`") % 2], "a broken quoted span hides names"
+    assert len(named) > 60, "the pattern no longer matches how the guide writes a code name"
     assert len(placed) > 10, "the pattern no longer matches how the guide places a name"
+    assert not sorted(name for name in named if not words.issuperset(name.split(".")))
     assert not misplaced

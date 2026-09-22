@@ -8,11 +8,13 @@ does with it, coalescing and a sink in trouble included, is test_auth_journal*.p
 
 from __future__ import annotations
 
+import traceback
 from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import cast
 
 import pytest
+from starlette.types import Message
 
 from haso_house.domain import AuditEvent, AuditKind, ClientKind, Mount
 from haso_house.ports import AuthFailure, LogEvent, MetricName
@@ -24,14 +26,15 @@ from haso_house.testing import (
     InMemoryAuditSink,
     RecordingTelemetry,
 )
-from haso_mcp import gate as gate_module
 from haso_mcp.auth_journal import AuthJournal
 from haso_mcp.gate import PreAuthGate
+from tests.http_gate.conftest import GateFactory
 from tests.http_gate.harness import (
     HOST_HEADER,
     KEY_HEADER,
     LOCAL_PEER,
     UNKNOWN_KEY,
+    ScriptedApp,
     bearer,
     browser,
     http_scope,
@@ -171,12 +174,34 @@ async def test_the_presented_key_is_never_logged_audited_or_kept(
         assert not [text for text in kept if key in text]
 
 
-def test_what_the_gate_reads_from_a_request_never_shows_the_key_when_printed() -> None:
-    # Private on purpose, and reached into on purpose: a traceback that prints local variables
-    # would print this object, and nothing on the public surface can show that it is safe.
-    request_facts = getattr(gate_module, "_RequestFacts")  # noqa: B009
+class _Unprinted(list[tuple[bytes, bytes]]):
+    """Request headers whose repr shows nothing, so that the ASGI scope (which holds the key in
+    every server there is) stays out of the picture: what is left is what the GATE made of it."""
 
-    facts = request_facts.of(http_scope("/voice/mcp", [HOST_HEADER, KEY_HEADER], LOCAL_PEER))
+    def __repr__(self) -> str:
+        return "<headers>"
 
-    assert facts.bearer_key == KITCHEN_NODE_KEY, "the key was read"
-    assert KITCHEN_NODE_KEY not in repr(facts)
+
+async def test_a_traceback_with_local_variables_through_the_gate_never_shows_the_key(
+    gate_over: GateFactory,
+) -> None:
+    # An error reporter that prints locals (`capture_locals`, a debugger's post-mortem, a crash
+    # collector) prints every frame of the gate a crashing app is called through, and with them
+    # whatever the gate read from the request and kept in a variable.
+    gate = gate_over(ScriptedApp(error=RuntimeError("a bug behind the gate")))
+    scope = http_scope("/voice/mcp", (), LOCAL_PEER)
+    scope["headers"] = _Unprinted([HOST_HEADER, KEY_HEADER])
+
+    async def receive() -> Message:
+        return {"type": "http.request", "body": b"", "more_body": False}
+
+    async def send(_: Message) -> None:
+        raise AssertionError("the app crashed before any answer")
+
+    with pytest.raises(RuntimeError) as crash:
+        await gate(scope, receive, send)
+
+    frames = traceback.TracebackException.from_exception(crash.value, capture_locals=True)
+    printed = "".join(frames.format())
+    assert "Mount.VOICE" in printed, "the gate's own reading of the request was printed"
+    assert KITCHEN_NODE_KEY not in printed

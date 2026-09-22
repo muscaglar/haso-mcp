@@ -12,7 +12,6 @@ from haso_house.ports import (
     HaRequestFailedError,
     HaRequestTimeoutError,
     HouseNotSyncedError,
-    HouseView,
     LogEvent,
     LogLevel,
     MetricName,
@@ -40,12 +39,6 @@ def _assert_nothing_is_served(model: HouseModel) -> None:
 
 def _unsync_causes(telemetry: RecordingTelemetry) -> list[object]:
     return [event.fields["cause"] for event in telemetry.events_named(LogEvent.HOUSE_UNSYNCED)]
-
-
-def test_the_mirror_is_a_house_view(model: HouseModel) -> None:
-    view: HouseView = model
-
-    assert not view.is_synced
 
 
 def test_a_load_must_be_given_some_time(

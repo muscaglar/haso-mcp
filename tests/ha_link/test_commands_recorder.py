@@ -1,11 +1,13 @@
-"""History, statistics, logbook and system log: the frames asked, and what the replies become."""
+"""History, statistics, logbook and system log: the frames asked, and what the replies become.
+
+Replies of the wrong shape are one table for every request, in
+`test_commands_calls_states_recognition.py`.
+"""
 
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 from typing import Any
-
-import pytest
 
 from haso_house.domain import (
     EntityId,
@@ -16,7 +18,7 @@ from haso_house.domain import (
     RecorderWindow,
     SystemLogLevel,
 )
-from haso_house.ha.commands import HaDecodeError, decode, encode
+from haso_house.ha.commands import decode, encode
 
 START = datetime(2026, 3, 2, 8, 0, tzinfo=UTC)
 LAMP = EntityId("light.lounge_lamp")
@@ -101,22 +103,6 @@ def test_an_entity_without_history_is_simply_absent() -> None:
     assert decode(FetchHistory(window(LAMP, THERMOMETER)), [{}]) == ()
 
 
-@pytest.mark.parametrize(
-    "reply",
-    [
-        "not an object",
-        {LAMP: "not a list"},
-        {LAMP: ["not a row"]},
-        {LAMP: [{"lu": 1.0}]},
-        {LAMP: [{"s": "on"}]},
-        {LAMP: [{"s": "on", "lu": 1e30}]},
-    ],
-)
-def test_a_history_row_of_the_wrong_shape_is_loud_not_an_empty_answer(reply: Any) -> None:
-    with pytest.raises(HaDecodeError):
-        decode(FetchHistory(window()), [reply])
-
-
 def test_short_windows_ask_for_five_minute_statistics_and_long_ones_for_hourly() -> None:
     (day,) = encode(FetchStatistics(window(THERMOMETER, hours=24)))
     (week,) = encode(FetchStatistics(window(THERMOMETER, hours=168)))
@@ -147,11 +133,6 @@ def test_statistics_rows_are_folded_into_one_summary_per_entity() -> None:
     assert summary.entity_id == THERMOMETER
     assert (summary.minimum, summary.maximum, summary.mean) == (18.5, 22.5, 20.5)
     assert summary.unit is None
-
-
-def test_a_statistics_reply_of_the_wrong_shape_is_refused() -> None:
-    with pytest.raises(HaDecodeError):
-        decode(FetchStatistics(window(THERMOMETER)), [[1, 2, 3]])
 
 
 def test_the_logbook_is_asked_for_the_window_and_its_entities() -> None:
@@ -206,12 +187,6 @@ def test_the_logbook_honours_max_rows_and_leaves_other_entities_out() -> None:
     ]
 
 
-@pytest.mark.parametrize("reply", ["not a list", ["not a row"], [{"name": "no time"}]])
-def test_a_logbook_reply_of_the_wrong_shape_is_refused(reply: Any) -> None:
-    with pytest.raises(HaDecodeError):
-        decode(FetchLogbook(window()), [reply])
-
-
 def test_the_system_log_is_one_frame_and_comes_back_newest_first() -> None:
     reply = [
         {
@@ -244,17 +219,3 @@ def test_the_system_log_is_one_frame_and_comes_back_newest_first() -> None:
         "Bridge unreachable\nRetrying",
         3,
     )
-
-
-@pytest.mark.parametrize(
-    "reply",
-    [
-        "not a list",
-        [{"level": "LOUD", "timestamp": 1.0}],
-        [{"level": "ERROR"}],
-        [{"timestamp": 1.0}],
-    ],
-)
-def test_a_system_log_of_the_wrong_shape_is_refused(reply: Any) -> None:
-    with pytest.raises(HaDecodeError):
-        decode(FetchSystemLog(), [reply])

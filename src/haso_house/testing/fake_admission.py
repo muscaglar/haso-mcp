@@ -153,6 +153,12 @@ class OpenLimiter:
         self.mints_left -= 1
         return True
 
+    def refund_mint(self, client: Client) -> None:
+        """Give one mint back, as the real limiter does when a challenge is confirmed."""
+        del client
+        if self.mints_left is not None:
+            self.mints_left += 1
+
 
 class RecordingTaintLedger:
     """A `TaintLedger` with the port's monotone rule and nothing else (no expiry, no bound).
@@ -169,7 +175,7 @@ class RecordingTaintLedger:
 
     def observe(self, client_id: ClientId, claims: TurnClaims) -> bool:
         """Fold the claims in; a claim can only raise, and an unusable claim counts as tainted."""
-        if claims.session_id is None:
+        if claims.session_id is None or not claims.well_formed:
             return True
         key = (client_id, claims.session_id)
         self._seen.add(key)
@@ -179,8 +185,8 @@ class RecordingTaintLedger:
 
     def peek(self, client_id: ClientId, claims: TurnClaims) -> bool:
         """What `observe` would answer; nothing is folded in and nothing counts as seen."""
-        held = (client_id, claims.session_id) in self.tainted
-        return claims.session_id is None or claims.tainted or held
+        unusable = claims.session_id is None or not claims.well_formed
+        return unusable or claims.tainted or (client_id, claims.session_id) in self.tainted
 
     def taint_sessions_of(self, client_id: ClientId, cause: TaintCause) -> None:
         """Taint every session of the client seen so far."""

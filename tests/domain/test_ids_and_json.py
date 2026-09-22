@@ -5,34 +5,33 @@ import pytest
 from haso_house.domain import (
     EMPTY_OBJECT,
     EntityId,
-    HasoError,
     InvalidValueError,
-    entity_domain,
     frozen_object,
     parse_entity_id,
 )
 
 
-def test_a_well_formed_entity_id_is_accepted() -> None:
-    assert parse_entity_id("light.kitchen_ceiling") == EntityId("light.kitchen_ceiling")
-
-
 @pytest.mark.parametrize(
-    "text",
-    ["all", "light.*", "light.", ".kitchen", "Light.Kitchen", "light.kitchen ceiling", "a.b.c", ""],
+    ("text", "ok"),
+    [
+        ("light.kitchen_ceiling", True),
+        ("binary_sensor.kitchen_confirm_button", True),
+        ("all", False),
+        ("light.*", False),
+        ("light.", False),
+        (".kitchen", False),
+        ("Light.Kitchen", False),
+        ("light.kitchen ceiling", False),
+        ("a.b.c", False),
+        ("", False),
+    ],
 )
-def test_anything_that_is_not_one_concrete_entity_is_refused(text: str) -> None:
-    with pytest.raises(InvalidValueError):
-        parse_entity_id(text)
-
-
-def test_an_invalid_value_is_both_a_project_error_and_a_value_error() -> None:
-    assert issubclass(InvalidValueError, HasoError)
-    assert issubclass(InvalidValueError, ValueError)
-
-
-def test_the_domain_is_the_part_before_the_dot() -> None:
-    assert entity_domain(EntityId("cover.garage_door")) == "cover"
+def test_only_one_concrete_entity_id_is_accepted(text: str, ok: bool) -> None:
+    if ok:
+        assert parse_entity_id(text) == EntityId(text)
+    else:
+        with pytest.raises(InvalidValueError):
+            parse_entity_id(text)
 
 
 def test_a_frozen_object_cannot_be_changed_and_does_not_alias_its_source() -> None:

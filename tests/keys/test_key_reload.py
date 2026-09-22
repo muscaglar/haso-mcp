@@ -4,18 +4,20 @@ from __future__ import annotations
 
 import math
 from dataclasses import replace
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
+
+import pytest
 
 from haso_house.domain import (
     ClientEntry,
     ClientsDocument,
     KeyAloneScope,
+    KeyCheck,
     KeyStatus,
     WitnessScope,
 )
-from haso_house.keys import KeyRegistry, YamlKeySource
-from haso_house.keys.registry import EXPIRY_WARNING_DAYS, WARNING_REPEAT_S
+from haso_house.keys import KeyRegistry, YamlKeySource, generate_key
 from haso_house.ports import LogEvent, LogLevel, MetricName
 from haso_house.testing import (
     ELM_EPOCH,
@@ -185,14 +187,59 @@ async def test_a_rotation_end_to_end_adds_the_next_key_then_retires_the_old_one(
 
     source.replace(clients_document(client_entry(kitchen_node(), "old-key", "next-key"), serial=2))
     await registry.reload_if_changed()
-    during = [registry.authenticate(key).status for key in ("old-key", "next-key")]
+    during = [registry.authenticate(key) for key in ("old-key", "next-key")]
 
     source.replace(clients_document(client_entry(kitchen_node(), "next-key"), serial=3))
     await registry.reload_if_changed()
-    after = [registry.authenticate(key).status for key in ("old-key", "next-key")]
+    after = [registry.authenticate(key) for key in ("old-key", "next-key")]
 
-    assert during == [KeyStatus.VALID, KeyStatus.VALID]
-    assert after == [KeyStatus.UNKNOWN, KeyStatus.VALID]
+    # Mid-rotation both keys are the kitchen node's; afterwards the old one is nobody's.
+    assert during == [KeyCheck(KeyStatus.VALID, kitchen_node())] * 2
+    assert after == [KeyCheck(KeyStatus.UNKNOWN), KeyCheck(KeyStatus.VALID, kitchen_node())]
+
+
+def as_an_owner_writes_it(*keys: tuple[str, str | None]) -> str:
+    """clients.yaml as TEXT: each hash as keygen prints it, each expiry without quotes."""
+    text = (
+        "serial: 1\nclients:\n  - id: kitchen-node\n    kind: voice\n"
+        "    scopes: [house:act, house:read, node:self]\n    area: kitchen\n    keys:\n"
+    )
+    for stored, not_after in keys:
+        text += f"      - sha256: {stored}\n"
+        text += "" if not_after is None else f"        not_after: {not_after}\n"
+    return text
+
+
+@pytest.mark.parametrize(
+    "not_after", ["2026-06-01T12:00:00Z", "2026-06-01 13:00:00 +01:00"], ids=["zulu", "offset"]
+)
+async def test_a_file_written_by_hand_carries_a_key_from_keygen_to_its_expiry_and_its_rotation(
+    not_after: str, tmp_path: Path, telemetry: RecordingTelemetry
+) -> None:
+    # An UNQUOTED timestamp is built by the YAML library, not by the parser. A file that stops
+    # loading is silent: the old document stays in force, and with it every key it revoked.
+    clock = FakeClock(datetime(2026, 6, 1, 11, 59, 50, tzinfo=UTC))
+    (first, first_hash), (second, second_hash) = generate_key(), generate_key()
+    path = tmp_path / "clients.yaml"
+    path.write_text(as_an_owner_writes_it((first_hash, not_after)))
+    registry = KeyRegistry(YamlKeySource(path), clock, telemetry)
+    await registry.reload()
+    kitchen = registry.get(KITCHEN)
+    assert kitchen is not None
+
+    assert registry.authenticate(first) == KeyCheck(KeyStatus.VALID, kitchen)
+    await clock.advance(10)  # noon passes; nobody reloads anything
+    assert registry.authenticate(first) == KeyCheck(KeyStatus.EXPIRED, kitchen)
+
+    path.write_text(as_an_owner_writes_it((first_hash, not_after), (second_hash, None)))
+    assert await registry.reload_if_changed() is True
+    assert registry.authenticate(second) == KeyCheck(KeyStatus.VALID, kitchen)
+    assert registry.authenticate(first).status is KeyStatus.EXPIRED
+
+    path.write_text(as_an_owner_writes_it((second_hash, None)))
+    assert await registry.reload_if_changed() is True
+    assert registry.authenticate(first) == KeyCheck(KeyStatus.UNKNOWN)
+    assert registry.authenticate(second).status is KeyStatus.VALID
 
 
 # ------------------------------------------------------------------------------------------------
@@ -234,57 +281,30 @@ def warnings_of(telemetry: RecordingTelemetry) -> list[tuple[object, object]]:
     return [(event.fields["key_owner"], event.fields["days_left"]) for event in events]
 
 
-async def test_a_key_that_expires_within_a_fortnight_is_warned_about_at_load() -> None:
-    _, _, _, telemetry = await loaded(clients_document(kitchen_expiring_in(10)))
-
-    assert warnings_of(telemetry) == [("kitchen-node", 10.0)]
-    assert telemetry.last(DAYS_LEFT, client_id="kitchen-node") == 10.0
-
-
-async def test_the_warning_starts_at_exactly_fourteen_days() -> None:
-    just_outside = clients_document(kitchen_expiring_in(EXPIRY_WARNING_DAYS + 0.01))
-    on_the_line = clients_document(kitchen_expiring_in(EXPIRY_WARNING_DAYS))
-
-    _, _, _, quiet = await loaded(just_outside)
-    _, _, _, warned = await loaded(on_the_line)
-
-    assert warnings_of(quiet) == []
-    assert quiet.last(DAYS_LEFT, client_id="kitchen-node") == 14.01
-    assert warnings_of(warned) == [("kitchen-node", 14.0)]
+EXPIRY_AT_LOAD: dict[str, tuple[tuple[float | None, ...], float, list[float]]] = {
+    # the days each key has left (None: it never expires) -> the gauge, and what is warned about
+    "inside the fortnight": ((10,), 10.0, [10.0]),
+    "exactly fourteen days": ((14,), 14.0, [14.0]),
+    "just outside": ((14.01,), 14.01, []),
+    "already expired": ((-2.5,), -2.5, [-2.5]),
+    "a key that never expires": ((None,), math.inf, []),
+    "a rotation whose next key never expires": ((3, None), math.inf, []),
+    "a rotation whose next key lasts": ((3, 200), 200.0, []),
+    "a rotation whose keys both end soon": ((9, 3), 9.0, [9.0]),
+    "no key at all": ((), math.inf, []),
+}
 
 
-async def test_a_rotation_under_way_does_not_warn_because_the_longest_lived_key_counts() -> None:
-    _, _, _, open_ended = await loaded(clients_document(kitchen_expiring_in(3, None)))
-    _, _, _, both_end = await loaded(clients_document(kitchen_expiring_in(3, 200)))
-    _, _, _, both_soon = await loaded(clients_document(kitchen_expiring_in(9, 3)))
+@pytest.mark.parametrize("case", EXPIRY_AT_LOAD)
+async def test_a_load_reports_the_days_the_longest_lived_key_has_left_and_warns_in_the_fortnight(
+    case: str,
+) -> None:
+    days, gauge, warned = EXPIRY_AT_LOAD[case]
 
-    assert warnings_of(open_ended) == []
-    assert open_ended.last(DAYS_LEFT, client_id="kitchen-node") == math.inf
-    assert warnings_of(both_end) == []
-    assert both_end.last(DAYS_LEFT, client_id="kitchen-node") == 200.0
-    assert warnings_of(both_soon) == [("kitchen-node", 9.0)]
+    _, _, _, telemetry = await loaded(clients_document(kitchen_expiring_in(*days)))
 
-
-async def test_a_client_whose_keys_never_expire_reports_infinity_and_no_warning() -> None:
-    _, _, _, telemetry = await loaded(elm_clients())
-
-    assert warnings_of(telemetry) == []
-    for entry in elm_clients().entries:
-        assert telemetry.last(DAYS_LEFT, client_id=entry.client.client_id) == math.inf
-
-
-async def test_a_client_without_any_key_has_nothing_that_can_expire() -> None:
-    _, _, _, telemetry = await loaded(clients_document(kitchen_expiring_in()))
-
-    assert warnings_of(telemetry) == []
-    assert telemetry.last(DAYS_LEFT, client_id="kitchen-node") == math.inf
-
-
-async def test_a_last_key_that_already_expired_is_warned_about_with_negative_days() -> None:
-    _, _, _, telemetry = await loaded(clients_document(kitchen_expiring_in(-2.5)))
-
-    assert warnings_of(telemetry) == [("kitchen-node", -2.5)]
-    assert telemetry.last(DAYS_LEFT, client_id="kitchen-node") == -2.5
+    assert telemetry.last(DAYS_LEFT, client_id="kitchen-node") == gauge
+    assert warnings_of(telemetry) == [("kitchen-node", left) for left in warned]
 
 
 async def test_the_poll_keeps_the_gauge_current_and_repeats_the_warning_once_a_day() -> None:
@@ -295,12 +315,12 @@ async def test_the_poll_keeps_the_gauge_current_and_repeats_the_warning_once_a_d
         assert await registry.reload_if_changed() is False
     assert warnings_of(telemetry) == [("kitchen-node", 10.0)]
 
-    await clock.advance(WARNING_REPEAT_S / 2 - 15)
+    await clock.advance(43_200 - 15)  # half a day after the load
     await registry.reload_if_changed()
     assert telemetry.last(DAYS_LEFT, client_id="kitchen-node") == 9.5
     assert warnings_of(telemetry) == [("kitchen-node", 10.0)]
 
-    await clock.advance(WARNING_REPEAT_S / 2)
+    await clock.advance(43_200)
     await registry.reload_if_changed()
     assert telemetry.last(DAYS_LEFT, client_id="kitchen-node") == 9.0
     assert warnings_of(telemetry) == [("kitchen-node", 10.0), ("kitchen-node", 9.0)]
@@ -311,7 +331,7 @@ async def test_a_key_that_comes_into_the_fortnight_while_the_server_runs_is_warn
     assert warnings_of(telemetry) == []
 
     for _ in range(2):
-        await clock.advance(WARNING_REPEAT_S)
+        await clock.advance(86_400)
         await registry.reload_if_changed()
 
     assert warnings_of(telemetry) == [("kitchen-node", 13.5)]

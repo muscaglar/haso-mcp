@@ -69,6 +69,7 @@ class FakeHaLink:
         self._listeners: list[HouseEventListener] = []
         self._failures: dict[_RequestType, list[Exception]] = {}
         self._held: set[_RequestType] = set()
+        self._late: dict[_RequestType, float] = {}
         self._waiting: list[tuple[_RequestType, asyncio.Future[None]]] = []
         self._answers: dict[_RequestType, Callable[[Any], object]] = {
             CallService: self._call_service,
@@ -100,7 +101,7 @@ class FakeHaLink:
         """Answer from the house, after applying whatever failure the test has injected.
 
         Raises `HouseUnavailableError` while disconnected, and `HaRequestTimeoutError` when a held
-        request is still held after `timeout_s` virtual seconds.
+        request is still held, or a late answer is still due, after `timeout_s` virtual seconds.
         """
         self.asked.append(request)
         self.timeouts.append(timeout_s)
@@ -114,7 +115,13 @@ class FakeHaLink:
                 await wait_at_most(self._clock, self._wait_for_release(kind), timeout_s)
             except TimeoutError as error:
                 raise HaRequestTimeoutError("the held request ran out of time") from error
-        return cast("ReplyT", self._answers[kind](request))
+        reply = cast("ReplyT", self._answers[kind](request))
+        late_s = self._late.get(kind, 0.0)
+        if late_s > 0:  # a slow hub: the house has ALREADY changed, only the reply is late
+            await self._clock.sleep(min(late_s, timeout_s))
+            if late_s > timeout_s:
+                raise HaRequestTimeoutError("the reply came later than the caller allowed")
+        return reply
 
     def listen(self, listener: HouseEventListener) -> Unsubscribe:
         """Register a listener for house events and for `LinkUp` / `LinkDown`."""
@@ -133,6 +140,14 @@ class FakeHaLink:
     def hold(self, kind: _RequestType) -> None:
         """Make requests of this type hang until `release`, a disconnect, or their time limit."""
         self._held.add(kind)
+
+    def answer_late(self, kind: _RequestType, seconds: float) -> None:
+        """Carry requests of this type out AT ONCE and reply `seconds` later: a slow cloud hub.
+
+        A caller that allowed less time gets `HaRequestTimeoutError` for something that happened,
+        which `hold` cannot show: a held request never reaches the house. 0 answers at once again.
+        """
+        self._late[kind] = seconds
 
     def release(self, kind: _RequestType) -> None:
         """Stop holding this type and let the requests that were hanging be answered."""

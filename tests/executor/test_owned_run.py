@@ -107,27 +107,17 @@ async def test_aclose_returns_only_when_the_run_is_done_and_leaves_no_task_behin
     assert rig.clock.sleepers == 0
 
 
-async def test_aclose_with_nothing_in_flight_returns_at_once() -> None:
+async def test_aclose_with_nothing_in_flight_returns_at_once_and_may_be_called_again() -> None:
     rig = build_rig()
     await rig.executor.execute(approved_action(rig.minter, lights_on(Elm.kitchen_ceiling)))
 
-    closing = asyncio.ensure_future(rig.executor.aclose())
+    closings = [asyncio.ensure_future(rig.executor.aclose())]
+    await rig.clock.settle()
+    closings.append(asyncio.ensure_future(rig.executor.aclose()))
     await rig.clock.settle()
 
-    assert closing.done()
+    assert [(closing.done(), closing.exception()) for closing in closings] == [(True, None)] * 2
     assert other_tasks() == set()
-
-
-async def test_aclose_may_be_called_again() -> None:
-    rig = build_rig()
-    await rig.executor.execute(approved_action(rig.minter, lights_on(Elm.kitchen_ceiling)))
-    await rig.executor.aclose()
-
-    again = asyncio.ensure_future(rig.executor.aclose())
-    await rig.clock.settle()
-
-    assert again.done()
-    assert again.exception() is None
     assert len(rig.audit.of_kind(AuditKind.EXECUTION)) == 1
 
 

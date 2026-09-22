@@ -74,111 +74,64 @@ def _revoked(*, suspended: bool) -> ClientsDocument:
     return clients_document(client_entry(gone, KITCHEN_NODE_KEY), serial=4)
 
 
-@pytest.mark.parametrize("suspended", [True, False], ids=["suspended", "removed"])
-async def test_red_team_a_key_revoked_during_the_wait_confirms_nothing(suspended: bool) -> None:
-    # The owner revokes a stolen node while the thief walks to the button. Drop the second look
-    # at the client and this test goes red: the blind would open for a key that no longer exists.
-    rig = Rig()
-    challenge = await open_challenge(rig, ConfirmationKind.WITNESS)
-
-    call = asyncio.ensure_future(rig.control.act(ctx(), BLIND, retry_of(challenge)))
-    await rig.clock.advance(4)
-    evidence = rig.press_the_button()
-    rig.approves(
-        Elm.lounge_blind, service=HouseService.COVER_OPEN, tier=Tier.WITNESS, proof=evidence
-    )
-    rig.clients.replace(_revoked(suspended=suspended))
-    await rig.clock.advance(LONG_POLL_S - 4)
-
-    envelope = final(answered(call))
-    assert (envelope.status, envelope.reason) == (
-        EnvelopeStatus.REFUSED,
-        ReasonCode.CLIENT_SUSPENDED,
-    )
-    assert rig.journal == [
-        "admit:free",
-        "observe",
-        "retry",
-        "wait",
-        "client",
-        "cancel",
-        "audit:challenge/refused",
-        "conclude",
-    ]
-    assert rig.challenges.pending == {}
-    assert rig.runner.executed == []
-    assert len(rig.policy.evaluations) == 1
-    (refused,) = rig.records(AuditKind.CHALLENGE, AuditEvent.REFUSED)
-    assert (refused.reason, refused.challenge_id) == (envelope.reason, challenge.challenge_id)
-
-
-async def test_a_soft_yes_from_a_suspended_client_confirms_nothing_either() -> None:
-    rig = Rig()
-    challenge = await open_challenge(rig, ConfirmationKind.SOFT)
-    rig.approves(Elm.kitchen_ceiling)
-    rig.clients.replace(_revoked(suspended=True))
-
-    envelope = final(await rig.control.act(ctx(), LIGHT, retry_of(challenge, YES)))
-
-    assert envelope.reason is ReasonCode.CLIENT_SUSPENDED
-    assert "consume" not in rig.journal
-    assert rig.runner.executed == []
-
-
 def _edited(client: Client) -> ClientsDocument:
     """clients.yaml after its owner edited the kitchen node's entry and the server reloaded it."""
     return clients_document(client_entry(client, KITCHEN_NODE_KEY), serial=4)
 
 
-async def test_red_team_a_reach_narrowed_during_the_wait_confirms_nothing() -> None:
+CHANGES = {
+    "suspended": (_revoked(suspended=True), ReasonCode.CLIENT_SUSPENDED),
+    "removed": (_revoked(suspended=False), ReasonCode.CLIENT_SUSPENDED),
     # The owner cannot find the stolen node's entry fast enough to delete it, so they take the
-    # lounge out of what it may reach. The thief presses the button during the long-poll. The
-    # entry is not suspended, so that check passes; but this call was authenticated as the OLD
-    # client, and deciding again as that client would open the blind with a reach nobody grants
+    # lounge out of what it may reach. The entry is not suspended; but the call was authenticated
+    # as the OLD client, and deciding again as that client would act with a reach nobody grants
     # any more (the policy hash of both evaluations would be the old client's, and equal).
+    "reach narrowed": (
+        _edited(replace(kitchen_node(), witness_scope=WitnessScope())),
+        ReasonCode.POLICY_CHANGED,
+    ),
+    "any other edit": (
+        _edited(replace(kitchen_node(), limits=ClientLimits(act_per_minute=5))),
+        ReasonCode.POLICY_CHANGED,
+    ),
+}
+
+
+@pytest.mark.parametrize("kind", [ConfirmationKind.WITNESS, ConfirmationKind.SOFT])
+@pytest.mark.parametrize("change", CHANGES)
+async def test_red_team_a_client_that_changed_during_the_wait_confirms_nothing(
+    change: str, kind: ConfirmationKind
+) -> None:
+    # The owner deals with a stolen node while the thief walks to the button (or says yes). Drop
+    # the second look at the client and this goes red: the blind would open for a key that no
+    # longer exists in that form.
     rig = Rig()
-    challenge = await open_challenge(rig, ConfirmationKind.WITNESS)
+    document, reason = CHANGES[change]
+    challenge = await open_challenge(rig, kind)
+    if kind is ConfirmationKind.SOFT:
+        rig.approves(Elm.kitchen_ceiling)
+        rig.clients.replace(document)
+        outcome = await rig.control.act(ctx(), LIGHT, retry_of(challenge, YES))
+    else:
+        call = asyncio.ensure_future(rig.control.act(ctx(), BLIND, retry_of(challenge)))
+        await rig.clock.advance(4)
+        evidence = rig.press_the_button()
+        rig.approves(
+            Elm.lounge_blind, service=HouseService.COVER_OPEN, tier=Tier.WITNESS, proof=evidence
+        )
+        rig.clients.replace(document)
+        await rig.clock.advance(LONG_POLL_S - 4)
+        outcome = answered(call)
 
-    call = asyncio.ensure_future(rig.control.act(ctx(), BLIND, retry_of(challenge)))
-    await rig.clock.advance(4)
-    evidence = rig.press_the_button()
-    rig.approves(
-        Elm.lounge_blind, service=HouseService.COVER_OPEN, tier=Tier.WITNESS, proof=evidence
-    )
-    rig.clients.replace(_edited(replace(kitchen_node(), witness_scope=WitnessScope())))
-    await rig.clock.advance(LONG_POLL_S - 4)
-
-    envelope = final(answered(call))
-    assert (envelope.status, envelope.reason) == (EnvelopeStatus.REFUSED, ReasonCode.POLICY_CHANGED)
-    assert rig.journal == [
-        "admit:free",
-        "observe",
-        "retry",
-        "wait",
-        "client",
-        "cancel",
-        "audit:challenge/refused",
-        "conclude",
-    ]
+    envelope = final(outcome)
+    assert (envelope.status, envelope.reason) == (EnvelopeStatus.REFUSED, reason)
+    assert "consume" not in rig.journal
+    assert rig.journal[-4:] == ["client", "cancel", "audit:challenge/refused", "conclude"]
     assert rig.challenges.pending == {}
     assert rig.runner.executed == []
     assert len(rig.policy.evaluations) == 1
     (refused,) = rig.records(AuditKind.CHALLENGE, AuditEvent.REFUSED)
-    assert (refused.reason, refused.challenge_id) == (envelope.reason, challenge.challenge_id)
-
-
-async def test_any_edit_of_the_entry_cancels_a_soft_yes_too() -> None:
-    rig = Rig()
-    challenge = await open_challenge(rig, ConfirmationKind.SOFT)
-    rig.approves(Elm.kitchen_ceiling)
-    slower = replace(kitchen_node(), limits=ClientLimits(act_per_minute=5))
-    rig.clients.replace(_edited(slower))
-
-    envelope = final(await rig.control.act(ctx(), LIGHT, retry_of(challenge, YES)))
-
-    assert envelope.reason is ReasonCode.POLICY_CHANGED
-    assert "consume" not in rig.journal
-    assert rig.runner.executed == []
+    assert (refused.reason, refused.challenge_id) == (reason, challenge.challenge_id)
 
 
 async def test_an_entry_that_was_reloaded_unchanged_confirms_as_usual() -> None:

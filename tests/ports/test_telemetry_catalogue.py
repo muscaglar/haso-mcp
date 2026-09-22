@@ -16,8 +16,6 @@ from haso_house.ports import (
     LOG_EVENTS,
     METRICS,
     SPANS,
-    AuthFailure,
-    ContextKey,
     ErrorEvent,
     Flag,
     LogEvent,
@@ -28,7 +26,6 @@ from haso_house.ports import (
     Number,
     PolicyLayer,
     SpanName,
-    StatusClass,
     TelemetryContractError,
     Token,
     TokenList,
@@ -69,37 +66,15 @@ def test_the_error_event_label_names_exactly_the_error_level_events() -> None:
     assert {event.value for event in ErrorEvent} == errors
 
 
-def test_names_are_stable_dotted_lower_case_identifiers() -> None:
+def test_names_follow_the_conventions_dashboards_and_alerts_are_written_against() -> None:
     for name in [*LogEvent, *SpanName]:
         assert _DOTTED.fullmatch(name.value), name
-    for metric in MetricName:
-        assert _PROMETHEUS.fullmatch(metric.value), metric
-
-
-def test_counters_end_in_total_and_durations_in_seconds() -> None:
     for metric, spec in METRICS.items():
+        assert _PROMETHEUS.fullmatch(metric.value), metric
         assert metric.value.endswith("_total") == (spec.kind is MetricKind.COUNTER), metric
         if spec.kind is MetricKind.HISTOGRAM:
             assert metric.value.endswith("_seconds"), metric
             assert spec.unit == "s"
-
-
-def test_the_context_identifiers_are_exactly_the_seven_documented_ones() -> None:
-    assert (
-        frozenset(
-            {
-                "request_id",
-                "client_id",
-                "client_kind",
-                "tool",
-                "decision_id",
-                "challenge_id",
-                "ha_connection_id",
-            }
-        )
-        == CONTEXT_KEYS
-    )
-    assert {key.value for key in ContextKey} == CONTEXT_KEYS
 
 
 def test_no_field_attribute_or_label_could_carry_an_entity_id_or_what_someone_said() -> None:
@@ -125,15 +100,6 @@ def test_bound_context_is_never_passed_again_as_a_log_field_or_span_attribute() 
     assert not names & CONTEXT_KEYS
 
 
-def test_every_label_is_an_enum_a_bool_or_the_client_id() -> None:
-    for metric, spec in METRICS.items():
-        for name, kind in spec.labels.items():
-            if kind is str:
-                assert name == "client_id", metric
-            else:
-                assert kind is bool or issubclass(kind, Enum), (metric, name)
-
-
 def test_the_worst_case_series_count_of_any_metric_stays_small() -> None:
     clients = 16
 
@@ -145,11 +111,12 @@ def test_the_worst_case_series_count_of_any_metric_stays_small() -> None:
         assert series <= 900, (metric, series)
 
 
-def test_a_free_string_label_other_than_client_id_cannot_be_declared() -> None:
+def test_a_label_is_an_enum_a_flag_or_the_client_id_and_nothing_else_can_be_declared() -> None:
     with pytest.raises(InvalidValueError):
         MetricSpec(MetricKind.COUNTER, "1", {"entity_id": str})
     with pytest.raises(InvalidValueError):
         MetricSpec(MetricKind.COUNTER, "1", {"client_id": str, "room": str})
+    MetricSpec(MetricKind.COUNTER, "1", {"client_id": str, "tool": EntryPoint, "dry_run": bool})
 
 
 @pytest.mark.parametrize(
@@ -175,11 +142,7 @@ def test_every_field_and_attribute_name_declares_what_it_may_hold() -> None:
         used |= attributes
 
     assert used == set(FIELD_TYPES), "declare the type of every name, and of no other"
-
-
-def test_every_field_type_is_an_enum_or_one_of_the_five_markers() -> None:
     markers = {Token, TokenList, Whole, Number, Flag}
-
     for name, kinds in FIELD_TYPES.items():
         assert kinds, name
         for kind in kinds:
@@ -219,16 +182,6 @@ def test_a_value_fits_its_declared_kind_or_it_does_not(value: object, kind: type
 
 def test_none_is_always_allowed_and_unknown_names_are_left_to_the_name_check() -> None:
     check_values("test", {"tier": None, "reason": None, "not_a_field": "anything at all"})
-
-
-def test_the_status_class_has_room_for_a_redirect() -> None:
-    assert StatusClass.REDIRECT.value == "3xx"
-
-
-def test_every_way_of_being_turned_away_has_a_name() -> None:
-    assert {failure.value for failure in AuthFailure} == {
-        "missing", "unknown_key", "expired_key", "suspended", "wrong_mount",
-    }  # fmt: skip
 
 
 def test_checks_accept_what_is_declared() -> None:

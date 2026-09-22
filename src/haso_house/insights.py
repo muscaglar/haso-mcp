@@ -11,7 +11,7 @@ import json
 import math
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, astuple, dataclass
 from datetime import datetime
 
 from haso_house.domain import (
@@ -21,11 +21,16 @@ from haso_house.domain import (
     DecisionOutcome,
     EntryPoint,
     EnvelopeStatus,
+    ReasonCode,
     Tier,
 )
 
 _SENTENCES_SHOWN = 20
 _DIGEST_SHOWN = 12
+_CALLS_HEADING = (
+    "client", "tool", "calls", "ok", "partial", "refused", "asked to confirm", "unavailable", "miss"
+)  # fmt: skip
+"""The fields of `CallTally`, in its order, as the owner reads them."""
 _HINT = (
     "To teach the house a sentence it keeps missing, add an alias to the entity in Home "
     "Assistant, or a routine to policy.yaml."
@@ -34,13 +39,19 @@ _HINT = (
 
 @dataclass(frozen=True, slots=True)
 class CallTally:
-    """How the calls of one client through one tool ended; `calls` counts every status."""
+    """How the calls of one client through one tool ended ON THE WIRE, a field per status.
+
+    The fields are the values of `EnvelopeStatus`, so a row always adds up to `calls`.
+    """
 
     client: str
     tool: str
     calls: int
     ok: int
+    partial: int
     refused: int
+    needs_confirmation: int
+    unavailable: int
     miss: int
 
 
@@ -106,6 +117,7 @@ def summarise(records: Iterable[AuditRecord], *, since: datetime, until: datetim
     for record in every:
         of_kind[record.kind].append(record)
     calls, executions = of_kind[AuditKind.TOOL_CALL], of_kind[AuditKind.EXECUTION]
+    hidden = _hidden_refusals(calls, of_kind[AuditKind.DECISION])
     return Insights(
         since=since,
         until=until,
@@ -113,11 +125,11 @@ def summarise(records: Iterable[AuditRecord], *, since: datetime, until: datetim
         first=min((record.at for record in every), default=None),
         calls=_tallies(calls),
         refusals=_most_common(
-            (_name(call.reason), _weight(call))
+            (_name(hidden.get(id(call), call.reason)), _weight(call))
             for call in calls
-            if call.status is EnvelopeStatus.REFUSED
+            if call.status is EnvelopeStatus.REFUSED or id(call) in hidden
         ),
-        missed=_missed(calls),
+        missed=_missed([call for call in calls if id(call) not in hidden]),
         witness=_witness(of_kind[AuditKind.DECISION], of_kind[AuditKind.CHALLENGE]),
         actions=len(executions),
         undos=sum(1 for execution in executions if execution.undo_of is not None),
@@ -142,13 +154,36 @@ def _most_common(weighted: Iterable[tuple[str, int]]) -> dict[str, int]:
     return dict(totals.most_common())
 
 
+def _hidden_refusals(
+    calls: Sequence[AuditRecord], decisions: Sequence[AuditRecord]
+) -> dict[int, ReasonCode | None]:
+    """The TRUE reason of each call that was answered a miss although policy REFUSED it.
+
+    `out_of_scope` is never told to a client (no oracle); only the DECISION record of the same
+    request says it. Keyed by `id(call)`.
+    """
+    refused = {
+        decision.request_id: decision.reason
+        for decision in decisions
+        if decision.outcome is DecisionOutcome.REFUSED and decision.request_id is not None
+    }
+    return {
+        id(call): refused[call.request_id]
+        for call in calls
+        if call.status is EnvelopeStatus.MISS
+        and call.request_id is not None
+        and call.request_id in refused
+    }
+
+
 def _tallies(calls: Sequence[AuditRecord]) -> tuple[CallTally, ...]:
     ended: defaultdict[tuple[str, str], Counter[EnvelopeStatus | None]] = defaultdict(Counter)
     for call in calls:
         ended[(_name(call.client_id), _name(call.tool))][call.status] += _weight(call)
-    status = EnvelopeStatus
-    return tuple(
-        CallTally(client, tool, how.total(), how[status.OK], how[status.REFUSED], how[status.MISS])
+    return tuple(  # a status with no field of `CallTally` is a TypeError, never a silent gap
+        CallTally(
+            client, tool, how.total(), **{status.value: how[status] for status in EnvelopeStatus}
+        )
         for (client, tool), how in sorted(ended.items())
     )
 
@@ -226,10 +261,7 @@ def render_text(report: Insights) -> str:
         ],
         [
             "Requests per client and tool",
-            *_table(
-                [(c.client, c.tool, c.calls, c.ok, c.refused, c.miss) for c in report.calls],
-                heading=("client", "tool", "calls", "ok", "refused", "miss"),
-            ),
+            *_table([astuple(tally) for tally in report.calls], heading=_CALLS_HEADING),
         ],
         ["Refusals by reason", *_table(list(report.refusals.items()))],
         [

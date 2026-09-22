@@ -1,15 +1,14 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import cast
 
 import pytest
 
 from haso_house.domain import (
-    OUTBOX_URI_PREFIX,
     ActionKind,
     CallService,
-    ContextDocument,
     EntityId,
     FastPathMiss,
     FastPathPlan,
@@ -19,7 +18,10 @@ from haso_house.domain import (
     FindResult,
     HaRequest,
     HaRequestKind,
+    HistoryRequest,
     InvalidValueError,
+    ListingKind,
+    ListingRequest,
     QueryKind,
     ReadQuery,
     ReasonCode,
@@ -27,8 +29,7 @@ from haso_house.domain import (
     Recognition,
     RecognitionSource,
     RecorderWindow,
-    Resolution,
-    ResolutionStatus,
+    TailRequest,
     TargetSelector,
 )
 from haso_house.testing import make_entity
@@ -38,54 +39,59 @@ CEILING = make_entity("light.kitchen_ceiling", area="kitchen")
 COUNTER = make_entity("light.kitchen_counter", area="kitchen")
 
 
-def test_a_resolution_lists_the_ids_of_everything_it_matched() -> None:
-    resolution = Resolution(ResolutionStatus.MATCHED, (CEILING, COUNTER))
-
-    assert resolution.entity_ids == ("light.kitchen_ceiling", "light.kitchen_counter")
-    assert Resolution(ResolutionStatus.NO_MATCH).entity_ids == ()
-
-
-@pytest.mark.parametrize("limit", [0, 9, -1])
-def test_find_returns_one_to_eight_hits(limit: int) -> None:
-    with pytest.raises(InvalidValueError):
-        FindRequest(query="lamp", limit=limit)
-
-
 def test_a_find_result_makes_truncation_explicit() -> None:
     assert FindResult((CEILING,), total=5).truncated
     assert not FindResult((CEILING, COUNTER), total=2).truncated
     assert FindRequest().limit == 8
 
 
-def test_a_query_takes_at_most_eight_ids_and_a_week_of_history() -> None:
-    nine = TargetSelector(entity_ids=tuple(EntityId(f"sensor.s_{n}") for n in range(9)))
+_HOUR_AGO = NOW - timedelta(hours=1)
+_SENSOR = (EntityId("sensor.kitchen_temperature"),)
+_NINE = tuple(EntityId(f"sensor.s_{number}") for number in range(9))
+_KITCHEN = TargetSelector(area="kitchen")
 
+OUT_OF_BOUNDS: dict[str, Callable[[], object]] = {
+    "find: no hit": lambda: FindRequest(query="lamp", limit=0),
+    "find: nine hits": lambda: FindRequest(query="lamp", limit=9),
+    "find: a negative limit": lambda: FindRequest(query="lamp", limit=-1),
+    "query: nine ids": lambda: ReadQuery(QueryKind.STATE, TargetSelector(entity_ids=_NINE)),
+    "query: over a week": lambda: ReadQuery(QueryKind.MIN_MAX_AVG, _KITCHEN, period_hours=169),
+    "query: no time at all": lambda: ReadQuery(QueryKind.MIN_MAX_AVG, _KITCHEN, period_hours=0),
+    "recorder: no entity": lambda: RecorderWindow((), _HOUR_AGO, NOW),
+    "recorder: an empty span": lambda: RecorderWindow(_SENSOR, NOW, NOW),
+    "recorder: a backward span": lambda: RecorderWindow(_SENSOR, NOW, _HOUR_AGO),
+    "recorder: no row": lambda: RecorderWindow(_SENSOR, _HOUR_AGO, NOW, max_rows=0),
+    "recorder: 2001 rows": lambda: RecorderWindow(_SENSOR, _HOUR_AGO, NOW, max_rows=2001),
+    "listing: no row": lambda: ListingRequest(ListingKind.ENTITIES, limit=0),
+    "listing: 201 rows": lambda: ListingRequest(ListingKind.ENTITIES, limit=201),
+    "tail: no row": lambda: TailRequest(0),
+    "tail: 201 rows": lambda: TailRequest(201),
+    "history: no entity": lambda: HistoryRequest(()),
+    "history: nine entities": lambda: HistoryRequest(_NINE),
+    "history: over a week": lambda: HistoryRequest(_NINE[:1], period_hours=169),
+}
+AT_THE_BOUND: dict[str, Callable[[], object]] = {
+    "find: eight hits": lambda: FindRequest(query="lamp", limit=8),
+    "query: eight ids, a week": lambda: ReadQuery(
+        QueryKind.STATE, TargetSelector(entity_ids=_NINE[:8]), period_hours=168
+    ),
+    "recorder: 2000 rows": lambda: RecorderWindow(_SENSOR, _HOUR_AGO, NOW, max_rows=2000),
+    "listing: 200 rows": lambda: ListingRequest(ListingKind.ENTITIES, limit=200),
+    "tail: 200 rows": lambda: TailRequest(200),
+    "history: eight entities, a week": lambda: HistoryRequest(_NINE[:8], period_hours=168),
+}
+
+
+@pytest.mark.parametrize("case", OUT_OF_BOUNDS)
+def test_a_read_that_asks_for_more_than_its_bound_cannot_even_be_built(case: str) -> None:
+    # The bounds are what keeps one call from reading a recorder, or a registry, dry.
     with pytest.raises(InvalidValueError):
-        ReadQuery(QueryKind.STATE, nine)
-    with pytest.raises(InvalidValueError):
-        ReadQuery(QueryKind.MIN_MAX_AVG, TargetSelector(area="kitchen"), period_hours=169)
-    with pytest.raises(InvalidValueError):
-        ReadQuery(QueryKind.MIN_MAX_AVG, TargetSelector(area="kitchen"), period_hours=0)
-    assert ReadQuery(QueryKind.SUMMARY, TargetSelector(area="kitchen")).period_hours == 24
+        OUT_OF_BOUNDS[case]()
 
 
-def test_a_recorder_window_needs_entities_and_a_forward_span() -> None:
-    ids = (EntityId("sensor.kitchen_temperature"),)
-
-    with pytest.raises(InvalidValueError):
-        RecorderWindow((), NOW - timedelta(hours=1), NOW)
-    with pytest.raises(InvalidValueError):
-        RecorderWindow(ids, NOW, NOW)
-    assert RecorderWindow(ids, NOW - timedelta(hours=1), NOW).entity_ids == ids
-
-
-@pytest.mark.parametrize("rows", [0, 2001])
-def test_a_recorder_read_is_capped_whoever_asks(rows: int) -> None:
-    ids = (EntityId("sensor.kitchen_temperature"),)
-
-    with pytest.raises(InvalidValueError):
-        RecorderWindow(ids, NOW - timedelta(hours=1), NOW, max_rows=rows)
-    assert RecorderWindow(ids, NOW - timedelta(hours=1), NOW).max_rows == 500
+@pytest.mark.parametrize("case", AT_THE_BOUND)
+def test_a_read_at_its_bound_is_served(case: str) -> None:
+    AT_THE_BOUND[case]()
 
 
 def test_only_a_built_in_intent_counts_as_a_match() -> None:
@@ -127,10 +133,3 @@ def test_a_sentence_to_recognise_is_real_text_of_bounded_length(text: str) -> No
     assert RecogniseSentence("turn on the kitchen lights", "en-GB").kind is HaRequestKind.RECOGNISE
     assert RecogniseSentence("turn on the lights", "en-GB").device_id is None
     assert RecogniseSentence("turn on the lights", "en-GB", "device-1").device_id == "device-1"
-
-
-def test_the_resource_uris_are_the_documented_ones() -> None:
-    assert {document.value for document in ContextDocument} == {
-        "house://persona", "house://map/self", "house://quirks",
-    }  # fmt: skip
-    assert OUTBOX_URI_PREFIX == "house://outbox/"

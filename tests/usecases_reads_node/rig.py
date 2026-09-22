@@ -11,11 +11,10 @@ import asyncio
 import contextlib
 from collections.abc import AsyncGenerator, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime
 
 from haso_house.domain import (
+    ActionKind,
     AnnouncementDraft,
-    AuditRecord,
     CallContext,
     Client,
     ClientId,
@@ -106,10 +105,15 @@ class SpyLookup(SimpleLookup):
         self.resolved: list[TargetSelector] = []
 
     def resolve(
-        self, selector: TargetSelector, client: Client, snapshot: HouseSnapshot
+        self,
+        selector: TargetSelector,
+        client: Client,
+        snapshot: HouseSnapshot,
+        *,
+        kind: ActionKind | None = None,
     ) -> Resolution:
         self.resolved.append(selector)
-        return super().resolve(selector, client, snapshot)
+        return super().resolve(selector, client, snapshot, kind=kind)
 
     def find(
         self,
@@ -201,18 +205,6 @@ class HeldQueue(InMemoryAnnouncementQueue):
     async def acknowledge(self, reader: ClientId, ack: OutboxAck) -> OutboxItem | None:
         await self.gate.pass_through()
         return await super().acknowledge(reader, ack)
-
-
-class HeldAuditSink(InMemoryAuditSink):
-    """An in-memory audit trail whose writes hang while `gate.shut`."""
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.gate = _Gate()
-
-    async def record(self, record: AuditRecord) -> None:
-        await self.gate.pass_through()
-        await super().record(record)
 
 
 class HeldCue(RecordingOutboxCue):
@@ -315,9 +307,6 @@ async def finish(clock: FakeClock, work: asyncio.Task[object], seconds: float) -
     """Let `seconds` of virtual time pass while `work` runs; it must be done afterwards."""
     await clock.advance(seconds)
     assert work.done(), "the call is still waiting: a wait is missing its time limit"
-
-
-_LONG_AGO = datetime(2000, 1, 1, tzinfo=UTC)
 
 
 class CannedRecorder:

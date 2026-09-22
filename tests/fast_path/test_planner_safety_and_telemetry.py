@@ -4,7 +4,7 @@ and the one log line, span and count it must write for every sentence."""
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 
 import pytest
 
@@ -111,42 +111,44 @@ async def test_an_empty_sentence_is_refused_by_the_request_itself() -> None:
     assert rig.telemetry.events == []
 
 
-async def test_a_refusal_from_the_house_rises_unchanged_and_is_not_an_outcome() -> None:
-    rig = build_rig()
-    refusal = HaRequestFailedError("unknown_error")
-    rig.link.fail_next(RecogniseSentence, refusal)
-
-    with pytest.raises(HaRequestFailedError) as raised:
-        await rig.plan("kitchen ceiling on")
-
-    assert raised.value is refusal
-    (span,) = rig.telemetry.spans_named(SpanName.FAST_PATH_PLAN)
-    assert (span.finished, span.error_type, span.attributes) == (True, "HaRequestFailedError", {})
-    assert rig.telemetry.events == []
-    assert rig.telemetry.metrics == []
+def _refuses(rig: Rig) -> None:
+    rig.link.fail_next(RecogniseSentence, HaRequestFailedError("unknown_error"))
 
 
-async def test_a_disconnected_house_rises_as_unavailable() -> None:
-    rig = build_rig()
+def _is_disconnected(rig: Rig) -> None:
     rig.link.disconnect()
 
-    with pytest.raises(HouseUnavailableError):
-        await rig.plan("kitchen ceiling on")
 
-    assert rig.telemetry.total(MetricName.FAST_PATH) == 0
-
-
-async def test_a_house_that_never_answers_rises_as_a_timeout_on_virtual_time() -> None:
-    rig = build_rig()
+def _never_answers(rig: Rig) -> None:
     rig.link.hold(RecogniseSentence)
+
+
+@pytest.mark.parametrize(
+    ("breaks", "error"),
+    [
+        pytest.param(_refuses, HaRequestFailedError, id="the house refuses"),
+        pytest.param(_is_disconnected, HouseUnavailableError, id="the house is disconnected"),
+        pytest.param(_never_answers, HaRequestTimeoutError, id="the house never answers"),
+    ],
+)
+async def test_a_house_error_rises_as_it_is_and_is_neither_an_outcome_nor_a_count(
+    breaks: Callable[[Rig], None], error: type[Exception]
+) -> None:
+    # The use case answers `unavailable` from the error's class: a miss here would send the
+    # sentence on to the client's model as if the house had simply not understood it.
+    rig = build_rig()
+    breaks(rig)
     waiting = asyncio.ensure_future(rig.plan("kitchen ceiling on"))
 
-    await rig.clock.advance(5)
+    await rig.clock.advance(5)  # virtual time: only the house that never answers needs any
 
-    with pytest.raises(HaRequestTimeoutError):
+    with pytest.raises(error) as raised:
         await waiting
+    assert type(raised.value) is error, "not wrapped on its way up"
     (span,) = rig.telemetry.spans_named(SpanName.FAST_PATH_PLAN)
-    assert span.error_type == "HaRequestTimeoutError"
+    assert (span.finished, span.error_type, span.attributes) == (True, error.__name__, {})
+    assert rig.telemetry.events == [], "no `fast_path.planned`: nothing was planned or missed"
+    assert rig.telemetry.metrics == []
     rig.link.release(RecogniseSentence)
 
 

@@ -10,6 +10,7 @@ from collections.abc import Sequence
 from typing import ClassVar, Protocol
 
 from haso_house.domain import (
+    ActionKind,
     ActuationRef,
     ApprovedAction,
     ArgsDigest,
@@ -70,12 +71,19 @@ class TargetLookup(Protocol):
     """From what a person said to concrete entities (`haso_house.resolver.TargetResolver`)."""
 
     def resolve(
-        self, selector: TargetSelector, client: Client, snapshot: HouseSnapshot
+        self,
+        selector: TargetSelector,
+        client: Client,
+        snapshot: HouseSnapshot,
+        *,
+        kind: ActionKind | None = None,
     ) -> Resolution:
         """Resolve `selector` to EVERY entity it names. Pure; never raises; NEVER truncates.
 
         A selector without an area means `client.area`. No permission is applied: that is
-        policy's job.
+        policy's job. With the `kind` of the action asked for, a selector that only DESCRIBES (no
+        ids, no domain) means the entities that action can act on, a scene only by its name; when
+        nothing is left the matches are handed on unchanged, for policy to refuse.
         """
         ...
 

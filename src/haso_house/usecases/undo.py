@@ -33,8 +33,13 @@ UNDO_WINDOW_S = 300.0
 
 UNDONE = "Undone."
 
+UNDONE_WITHIN_BOUNDS = "I put it back as far as I'm allowed to."
+"""What `undo` says when a clamp kept the old value away: "Undone." would not be true."""
+
 _FULL_BRIGHTNESS = 255
 _PERCENT = 100
+_DEAD = "unavailable"
+"""Exactly this state: the device does not answer, so the call to it fails and changes nothing."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -113,7 +118,8 @@ def prior_of(
     """What would put each target back, read from the mirror; None when the work is not undoable.
 
     `entity_ids` are the APPROVED targets: a group's members, not the group. A target the work
-    leaves as it was (a light that is on already) needs no restoring and is left out.
+    leaves as it was (a light that is on already, a device that does not answer) needs no
+    restoring and is left out.
     """
     if not isinstance(work, EntityAction) or work.kind not in _READERS:
         return None
@@ -122,6 +128,8 @@ def prior_of(
     found: dict[EntityId, Restore] = {}
     for entity_id in entity_ids:
         state = snapshot.state(entity_id)
+        if state is not None and state.state == _DEAD:
+            continue  # it will be a failed target, and must not make the others `not_undoable`
         restore = None if state is None else reader(state)
         if restore is None:
             return None

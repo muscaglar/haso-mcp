@@ -47,6 +47,10 @@ _NAMES = (
     # Short names are whole words only, or "spin: 3" and "bypass: on" would lose their values.
     "|(?<![A-Za-z0-9])(?:pass|pin|auth|session)(?![A-Za-z0-9])"
 )
+# How Home Assistant spells an object id (`kitchen_strip_2_segment_1`): lower-case words of at
+# most 16 characters joined by `_`. A system log names the entity at fault nowhere else, so such a
+# name is kept; a token has a capital, a `-`, or one long unbroken run.
+_SNAKE_NAME = rf"[a-z0-9]{{1,16}}+(?:_[a-z0-9]{{1,16}}+)++(?![{_OPAQUE}])"
 # A value in quotes runs to the quote that closes it, spaces and all; a bare one to the next gap.
 _QUOTED = r'"[^"\r\n]*+"?' + "|" + r"'[^'\r\n]*+'?"
 _VALUE = _QUOTED + r"""|[^\s&,;"']++"""
@@ -104,9 +108,12 @@ MASKING_RULES: tuple[tuple[re.Pattern[str], _Replacement], ...] = (
     # Long hexadecimal strings: webhook ids, camera access tokens, key hashes.
     (re.compile(r"(?<![0-9A-Za-z])[0-9a-fA-F]{32,}+(?![0-9A-Za-z])"), MASK),
     # Anything else long and opaque: 32 or more URL-safe characters mixing letters and digits.
-    # The two look-aheads ask for a digit and for a letter somewhere in the run.
+    # The last two look-aheads ask for a digit and for a letter somewhere in the run.
     (
-        re.compile(rf"(?<![{_OPAQUE}])(?=[A-Za-z_-]*+\d)(?=[0-9_-]*+[A-Za-z])[{_OPAQUE}]{{32,}}+"),
+        re.compile(
+            rf"(?<![{_OPAQUE}])(?!{_SNAKE_NAME})"
+            rf"(?=[A-Za-z_-]*+\d)(?=[0-9_-]*+[A-Za-z])[{_OPAQUE}]{{32,}}+"
+        ),
         MASK,
     ),
 )

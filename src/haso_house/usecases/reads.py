@@ -323,17 +323,23 @@ def _history_rows(
     return rows
 
 
+_DROPPED_OUT = "unavailable"
+
+
 def _last_became(
     wanted: str, samples: Sequence[StateSample], window: RecorderWindow, held: EntityState | None
 ) -> str | None:
     """When the entity most recently ENTERED `wanted`; None when it did not in the period.
 
     A row at the start of the period is the state CARRIED INTO it, never an entry. An entity
-    still in the state from before the period is answered by the mirror's `last_changed`.
+    still in the state from before the period is answered by the mirror's `last_changed`. A
+    dropout is skipped: back from `unavailable` in the state it left, a lamp did not come on.
     """
     entered = None
     previous = None
     for sample in samples:
+        if sample.state == _DROPPED_OUT != wanted:
+            continue
         if sample.at > window.start and sample.state == wanted and previous != wanted:
             entered = sample.at
         previous = sample.state

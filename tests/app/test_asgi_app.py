@@ -12,6 +12,7 @@ import contextlib
 import logging
 import signal
 import sys
+from pathlib import Path
 from typing import Any
 
 import httpx2
@@ -21,6 +22,7 @@ from mcp.server import Server
 from starlette.applications import Starlette
 
 from haso_house.domain import AuditKind, Mount
+from haso_house.ports import LogEvent
 from haso_house.testing import (
     KITCHEN_NODE_KEY,
     LAPTOP_KEY,
@@ -43,11 +45,15 @@ from tests.app.harness import (
     BASE_URL,
     KITCHEN_LIGHT_ON,
     WAIT_S,
+    Elm,
     InMemoryServer,
     Running,
     act_request,
     mcp_request,
 )
+
+NOTES_TOOLS = ["notes_append", "notes_read", "notes_search"]
+"""What docs/CONTRACTS.md section 12 gives a household of notes alone: no agenda, no mail."""
 
 
 async def test_a_key_alone_act_goes_all_the_way_to_the_house_and_back(running: Running) -> None:
@@ -85,9 +91,11 @@ async def test_the_process_is_alive_while_home_assistant_is_gone(running: Runnin
         ("/operator/mcp", LAPTOP_KEY, 200),
         ("/operator/mcp", KITCHEN_NODE_KEY, 403),
         ("/operator/mcp", None, 401),
+        # No `household_file`: no such mount at all, even for the key with the household scopes.
+        ("/household/mcp", KITCHEN_NODE_KEY, 404),
     ],
 )
-async def test_each_mount_is_served_behind_its_own_verifier(
+async def test_each_configured_mount_is_served_behind_its_own_verifier(
     running: Running, path: str, key: str | None, status: int
 ) -> None:
     async with running.http(key) as http:
@@ -137,6 +145,47 @@ async def test_the_announce_hook_is_gone_for_a_valid_key_too(running: Running) -
 
     assert answer.status_code == 404
     assert running.elm.audit.of_kind(AuditKind.ANNOUNCEMENT) == []
+
+
+async def test_a_household_file_with_only_notes_serves_the_notes_tools_and_fetches_no_mail(
+    elm: Elm, tmp_path: Path
+) -> None:
+    household = tmp_path / "household.yaml"
+    household.write_text(f"notes: {{directory: {tmp_path}}}")
+    served = await Running.start(elm, elm.container(tmp_path, household_file=household))
+
+    async with served.http(KITCHEN_NODE_KEY) as http:
+        listed = await http.post("/household/mcp", **mcp_request("tools/list"))
+    running_now = {task.get_name() for task in asyncio.all_tasks()}
+    await served.stop()
+
+    (started,) = elm.telemetry.events_named(LogEvent.SERVER_STARTED)
+    assert started.fields["mounts"] == ["voice", "operator", "household"]
+    assert sorted(tool["name"] for tool in listed.json()["result"]["tools"]) == NOTES_TOOLS
+    assert "haso-house-model" in running_now, "the services are named so"
+    assert "haso-mail-ingest" not in running_now, "no mailbox was configured: none is polled"
+
+
+async def test_a_host_name_the_owner_allows_is_served_by_the_gate_and_by_the_sdk_behind_it(
+    elm: Elm, tmp_path: Path
+) -> None:
+    # Behind a local proxy, or under a name of its own. The gate and the MCP SDK each pin the
+    # Host on their own, so the setting has to reach BOTH: a default left in either one answers
+    # 421, which nothing in the owner's configuration would explain.
+    container = elm.container(tmp_path, allowed_hosts=("elm-cottage.example:*",))
+    served = await Running.start(elm, container)
+    named = {"Host": "elm-cottage.example:8765"}
+    listing = mcp_request("tools/list")
+    listing["headers"] |= named
+
+    async with served.http(KITCHEN_NODE_KEY) as http:
+        by_the_gate = await http.get("/healthz", headers=named)
+        by_the_sdk_too = await http.post("/voice/mcp", **listing)
+        by_address = await http.get("/healthz")  # 127.0.0.1:8765, which is no longer on the list
+    await served.stop()
+
+    statuses = (by_the_gate.status_code, by_the_sdk_too.status_code, by_address.status_code)
+    assert statuses == (200, 200, 421)
 
 
 async def test_the_gate_stands_in_front_of_everything(running: Running) -> None:
@@ -232,10 +281,11 @@ async def test_uvicorn_giving_up_is_an_error_to_handle_not_the_end_of_the_proces
     assert told == ["exit"]
 
 
-async def test_a_captured_signal_is_not_raised_again_after_the_shutdown(
+async def test_a_signal_announces_the_exit_at_once_and_is_not_raised_again_after_the_shutdown(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     seen: list[int] = []
+    exit_announced = asyncio.Event()  # what ends the open listen streams uvicorn would wait for
 
     def raised_again(signum: int, _frame: object) -> None:
         seen.append(signum)
@@ -250,9 +300,10 @@ async def test_a_captured_signal_is_not_raised_again_after_the_shutdown(
     previous = signal.signal(signal.SIGTERM, raised_again)
     try:
         config = uvicorn_config(Starlette(), host="127.0.0.1", port=8765)
-        server = _Uvicorn(config, lambda: None)
+        server = _Uvicorn(config, exit_announced.set)
         with server.capture_signals():
             signal.raise_signal(signal.SIGTERM)
+            await asyncio.wait_for(exit_announced.wait(), WAIT_S)  # asked of the loop, not called
     finally:
         signal.signal(signal.SIGTERM, previous)
 

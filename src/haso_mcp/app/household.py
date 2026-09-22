@@ -28,7 +28,7 @@ from haso_house.ports import (
     TaintLedger,
     Telemetry,
 )
-from haso_mcp.config import ConfigError, load_yaml
+from haso_mcp.config import ConfigError, load_yaml, unreadable
 from haso_mcp.household_server import HouseholdServices, build_household_server
 
 
@@ -73,7 +73,10 @@ def wire_household(
         return _wired(config, deps, mailbox)
     except household.HouseholdConfigError as error:
         failure = ConfigError(ConfigSource.HOUSEHOLD_FILE, str(error))
-    except (OSError, ValueError, RecursionError, yaml.YAMLError) as error:
+    except OSError as error:  # a typo in the path, a directory, another user's: no YAML fault
+        told = f"household file {path}: {unreadable(error)}"
+        failure = ConfigError(ConfigSource.HOUSEHOLD_FILE, told, error_type=type(error).__name__)
+    except (ValueError, RecursionError, yaml.YAMLError) as error:
         mark = getattr(error, "problem_mark", None)  # a line number is said, the line never
         where = f" (near line {mark.line + 1})" if mark else ""
         told = f"household file {path} cannot be read as YAML, or a key is written twice{where}"

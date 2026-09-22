@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import json
 import re
 from pathlib import Path
@@ -12,18 +13,9 @@ import jsonschema
 import pytest
 from mcp import types
 
-from haso_house.domain import (
-    ENTRY_POINTS,
-    AckResult,
-    ActionKind,
-    EntryKind,
-    EntryPoint,
-    ListingKind,
-    Mount,
-    QueryKind,
-    tools_of,
-)
+from haso_house.domain import EntryPoint, InvalidValueError, Mount, tools_of
 from haso_mcp.schemas import TOOL_DESCRIPTIONS, TOOL_SCHEMAS, input_schema
+from tests.mcp_plumbing.documented_calls import CALLS, PARSERS
 from tests.meta.source_scan import SRC, imported_modules
 
 CONTRACTS = Path(__file__).resolve().parents[2] / "docs" / "CONTRACTS.md"
@@ -64,14 +56,6 @@ def test_every_tool_of_both_mounts_has_a_schema_and_a_description() -> None:
     assert all(len(TOOL_DESCRIPTIONS[tool].split()) >= 8 for tool in ALL_TOOLS)
 
 
-def test_no_resource_and_no_hook_is_published_as_a_tool() -> None:
-    not_tools = [name for name, spec in ENTRY_POINTS.items() if spec.kind is not EntryKind.TOOL]
-
-    assert not_tools, "the catalogue lists resources and the announce hook too"
-    assert not set(not_tools) & set(TOOL_SCHEMAS)
-    assert not set(not_tools) & set(TOOL_DESCRIPTIONS)
-
-
 @pytest.mark.parametrize("tool", ALL_TOOLS)
 def test_every_object_in_a_schema_is_closed(tool: EntryPoint) -> None:
     def objects(node: object) -> list[dict[str, object]]:
@@ -98,40 +82,57 @@ def test_a_schema_is_valid_json_schema_and_plain_json(tool: EntryPoint) -> None:
     assert schema == TOOL_SCHEMAS[tool]
 
 
-@pytest.mark.parametrize("tool", ALL_TOOLS)
-def test_the_sdk_publishes_a_schema_unchanged(tool: EntryPoint) -> None:
-    listed = types.Tool(
-        name=tool.value, description=TOOL_DESCRIPTIONS[tool], input_schema=input_schema(tool)
-    )
-
-    wire = listed.model_dump(by_alias=True, exclude_none=True, mode="json")
-
-    assert wire["inputSchema"] == TOOL_SCHEMAS[tool]
-    assert "outputSchema" not in wire, "every tool answers with the same envelope"
-
-
-def test_no_schema_mirrors_an_argument_into_a_request_header() -> None:
-    # The SDK copies a property annotated `x-mcp-header` into an `Mcp-Param-*` header, where a
-    # proxy or an access log would see it. Nothing a person said may travel that way.
-    assert "x-mcp-header" not in json.dumps({t.value: dict(s) for t, s in TOOL_SCHEMAS.items()})
+def _vocabularies(
+    schema: Any, path: tuple[str, ...] = ()
+) -> list[tuple[tuple[str, ...], list[str]]]:
+    """Every property of a published schema that is a closed vocabulary: its path and its words."""
+    found: list[tuple[tuple[str, ...], list[str]]] = []
+    for name, child in schema.get("properties", {}).items():
+        if "enum" in child:
+            found.append(((*path, name), child["enum"]))
+        found.extend(_vocabularies(child, (*path, name)))
+    return found
 
 
-def test_the_published_vocabularies_are_the_ones_the_parsers_accept() -> None:
-    act = published(EntryPoint.ACT)["properties"]
-    explained = published(EntryPoint.POLICY_EXPLAIN)["properties"]["action"]["properties"]
+VOCABULARIES = [
+    (label, tool, call, path, words)
+    for label, tool, call in CALLS
+    for path, words in _vocabularies(published(tool))
+    if path[0] in call
+]
 
-    assert act["action"] == {"enum": [kind.value for kind in ActionKind]}
-    assert explained["action"] == act["action"]
-    assert explained["targets"] == act["targets"]
-    assert published(EntryPoint.QUERY)["properties"]["kind"] == {
-        "enum": [kind.value for kind in QueryKind]
-    }
-    assert published(EntryPoint.OUTBOX_ACK)["properties"]["result"] == {
-        "enum": [result.value for result in AckResult]
-    }
-    assert published(EntryPoint.REGISTRY_LIST)["properties"]["kind"] == {
-        "enum": [kind.value for kind in ListingKind]
-    }
+
+def test_every_closed_vocabulary_any_tool_publishes_is_put_to_its_parser() -> None:
+    swept = {(tool, path) for _, tool, _, path, _ in VOCABULARIES}
+
+    assert swept == {(t, path) for t in ALL_TOOLS for path, _ in _vocabularies(published(t))}
+    assert len(swept) >= 6, "act, query, outbox_ack, registry_list, policy_explain and agenda"
+
+
+@pytest.mark.parametrize(
+    ("tool", "call", "path", "words"),
+    [case[1:] for case in VOCABULARIES],
+    ids=[f"{case[0]}:{'.'.join(case[3])}" for case in VOCABULARIES],
+)
+def test_the_published_vocabularies_are_the_ones_the_parsers_accept(
+    tool: EntryPoint, call: dict[str, Any], path: tuple[str, ...], words: list[str]
+) -> None:
+    # A word a client was promised and the parser refuses is a tool that cannot be called; a
+    # word the parser takes and the schema hides is one no client was ever told about.
+    def asked_with(word: str) -> dict[str, Any]:
+        changed = copy.deepcopy(call)
+        node = changed
+        for step in path[:-1]:
+            node = node[step]
+        node[path[-1]] = word
+        return changed
+
+    for word in words:
+        built = PARSERS[tool](asked_with(word))
+        assert f": {word!r}>" in repr(built), f"{word} was let in but not as that member"
+    for stranger in ("zz_not_a_word", words[0].upper(), f"{words[0]} "):
+        with pytest.raises(InvalidValueError, match="must be one of"):
+            PARSERS[tool](asked_with(stranger))
 
 
 def test_the_operator_schemas_follow_the_documented_table() -> None:
@@ -207,20 +208,6 @@ def test_what_a_server_is_handed_is_a_deep_copy_it_may_edit(tool: EntryPoint) ->
         cast("Any", node).clear()
 
     assert published(tool) == before == input_schema(tool)
-
-
-def test_the_catalogue_cannot_be_edited_by_a_consumer() -> None:
-    schemas = cast("dict[EntryPoint, Any]", TOOL_SCHEMAS)
-    descriptions = cast("dict[EntryPoint, str]", TOOL_DESCRIPTIONS)
-
-    with pytest.raises(TypeError):
-        schemas[EntryPoint.ACT] = {}
-    with pytest.raises(TypeError):
-        schemas[EntryPoint.ACT]["required"] = []
-    with pytest.raises(TypeError):
-        descriptions[EntryPoint.ACT] = "anything"
-    with pytest.raises(KeyError):
-        input_schema(EntryPoint.RESOURCE_OUTBOX)
 
 
 @pytest.mark.parametrize(

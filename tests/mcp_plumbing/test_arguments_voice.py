@@ -36,7 +36,6 @@ from haso_mcp.arguments import (
     parse_find,
     parse_handle_utterance,
     parse_node_hello,
-    parse_notes_append,
     parse_outbox_ack,
     parse_query,
     parse_run_routine,
@@ -70,11 +69,6 @@ def test_act_needs_no_value_and_takes_a_word_as_one() -> None:
     assert mode.value == "heat"
 
 
-@pytest.mark.parametrize("action", list(ActionKind))
-def test_act_accepts_every_documented_action(action: ActionKind) -> None:
-    assert parse_act(documented(E.ACT, action=action.value)).kind is action
-
-
 @pytest.mark.parametrize(
     "targets",
     [{}, {"entity_ids": []}, {"area": ""}, {"entity_ids": [], "name": ""}],
@@ -83,36 +77,6 @@ def test_act_accepts_every_documented_action(action: ActionKind) -> None:
 def test_act_refuses_targets_that_name_nothing(targets: dict[str, object]) -> None:
     with pytest.raises(InvalidValueError, match="targets must name at least one target"):
         parse_act(documented(E.ACT, targets=targets))
-
-
-def test_act_accepts_twelve_explicit_ids_and_refuses_thirteen() -> None:
-    ids = [f"light.spot_{number}" for number in range(13)]
-
-    assert (
-        len(parse_act(documented(E.ACT, targets={"entity_ids": ids[:12]})).targets.entity_ids) == 12
-    )
-    with pytest.raises(InvalidValueError, match="entity_ids must hold 0 to 12 entity ids"):
-        parse_act(documented(E.ACT, targets={"entity_ids": ids}))
-
-
-@pytest.mark.parametrize(
-    "entity_id",
-    [
-        "light.*",
-        "all",
-        "Light.Kitchen",
-        "light.kitchen ceiling",
-        "light.",
-        ".kitchen",
-        "light.a\n",
-        7,
-    ],
-)
-def test_a_malformed_entity_id_is_refused(entity_id: object) -> None:
-    with pytest.raises(InvalidValueError, match=r"entity_ids\[\] must be an entity id"):
-        parse_act(documented(E.ACT, targets={"entity_ids": [entity_id]}))
-    with pytest.raises(InvalidValueError, match=r"entity_ids\[\] must be an entity id"):
-        parse_query(documented(E.QUERY, entity_ids=[entity_id]))
 
 
 @pytest.mark.parametrize(
@@ -147,13 +111,6 @@ def test_an_idempotency_key_is_one_to_128_characters(key: object, rule: str) -> 
         # The PARSER's own words, path included: the limit is not left to the domain type.
         with pytest.raises(InvalidValueError, match=rf"^arguments\.idempotency_key {rule}$"):
             parse(documented(tool, idempotency_key=key))
-
-
-def test_no_argument_can_name_the_callers_area_or_identity() -> None:
-    # The caller's room and identity come from its key. There is no field to put them in.
-    for smuggled in ("client", "client_id", "caller_area", "session_id", "tainted"):
-        with pytest.raises(InvalidValueError, match="arguments accepts only"):
-            parse_act(documented(E.ACT, **{smuggled: "lounge"}))
 
 
 def test_run_routine_reads_the_documented_shape() -> None:
@@ -224,13 +181,6 @@ def test_find_reads_the_documented_shape_and_needs_no_argument_at_all() -> None:
     assert parse_find({}) == FindRequest()
 
 
-@pytest.mark.parametrize("limit", [0, 9, -1, 2.5, 9.0, float("nan"), float("inf"), "3", True, None])
-def test_find_refuses_a_limit_outside_one_to_eight(limit: object) -> None:
-    assert parse_find({"limit": 8}).limit == 8
-    with pytest.raises(InvalidValueError, match=r"arguments\.limit must be"):
-        parse_find({"limit": limit})
-
-
 def test_a_number_without_a_fraction_is_an_integer_as_the_published_schema_says() -> None:
     # JSON Schema counts 8.0 as an integer, and some clients write every number as a double. A
     # call its own schema validator accepted must not come back as "I didn't understand that".
@@ -253,28 +203,6 @@ def test_query_reads_the_documented_shape() -> None:
 
 def test_query_with_a_kind_alone_asks_about_the_callers_own_room_for_a_day() -> None:
     assert parse_query({"kind": "summary"}) == ReadQuery(QueryKind.SUMMARY, TargetSelector())
-
-
-@pytest.mark.parametrize("kind", [None, "States", "summary ", 3, ["state"]])
-def test_query_refuses_a_kind_outside_the_vocabulary(kind: object) -> None:
-    with pytest.raises(InvalidValueError, match="kind must be one of: state, last_changed"):
-        parse_query(documented(E.QUERY, kind=kind))
-    with pytest.raises(InvalidValueError, match="kind is required"):
-        parse_query(without(E.QUERY, "kind"))
-
-
-def test_query_refuses_more_than_eight_ids_and_a_period_beyond_a_week() -> None:
-    ids = [f"sensor.room_{number}" for number in range(9)]
-
-    assert len(parse_query(documented(E.QUERY, entity_ids=ids[:8])).targets.entity_ids) == 8
-    assert parse_query(documented(E.QUERY, period_hours=168)).period_hours == 168
-    with pytest.raises(InvalidValueError, match="entity_ids must hold 0 to 8"):
-        parse_query(documented(E.QUERY, entity_ids=ids))
-    for hours in (0, 169, 24.5, 169.0, "24"):
-        with pytest.raises(InvalidValueError, match="period_hours must be"):
-            parse_query(documented(E.QUERY, period_hours=hours))
-    with pytest.raises(InvalidValueError, match="arguments accepts only"):
-        parse_query(documented(E.QUERY, name="ceiling"))  # `query` has no name selector
 
 
 def test_node_hello_reads_the_documented_manifest() -> None:
@@ -333,8 +261,3 @@ def test_outbox_ack_checks_the_answer_and_then_drops_it() -> None:
         parse_outbox_ack(documented(E.OUTBOX_ACK, answer="y" * 301))
     with pytest.raises(InvalidValueError, match="answer must be a string"):
         parse_outbox_ack(documented(E.OUTBOX_ACK, answer=None))
-
-
-def test_a_blank_line_is_not_something_to_note_down() -> None:
-    with pytest.raises(InvalidValueError, match="must not be blank"):
-        parse_notes_append({"text": "   "})

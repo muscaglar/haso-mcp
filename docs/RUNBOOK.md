@@ -100,7 +100,8 @@ journalctl -u haso-mcp -o cat --since -2min | jq -cR 'fromjson? | select(.event 
 ```
 
 You must see `keys.loaded` with the new `serial`, and the audit trail gains a `config` / `clients_loaded`
-record. **`keys.load.failed` means the edit did not parse: the PREVIOUS file stays in force and the key still
+record. Only the running server writes that record: `lint`, `reach` and `policy-explain` leave nothing in
+`audit.jsonl`, so every `clients_loaded` there is a real reload. **`keys.load.failed` means the edit did not parse: the PREVIOUS file stays in force and the key still
 works.** Fix the file and reload again. From the moment of the reload the key is answered 401, and a
 confirmation that node was waiting for can no longer complete. Its later attempts are `auth` /
 `unknown_key` audit records with no client id. If you would rather see them attributed, set
@@ -135,7 +136,7 @@ key running flat out wraps the default 300 MB in about three and a half days, an
 | `kind` | What it tells you |
 |---|---|
 | `tool_call` | How each call ended: `tool`, `status`, `reason`. It alone carries the WORDS of the turn (`text`), kept when the call was handled or refused; a miss keeps only `text_digest`. The `request_id` joins it to the records below. |
-| `decision` | What was asked for and what policy answered: `outcome`, `tier`, `reason`, `entity_ids`. Written BEFORE anything ran. |
+| `decision` | What was asked for and what policy answered: `outcome`, `tier`, `reason`, `entity_ids`, and `services` unless it was refused (so a confirmation nobody gave still says whether the blind was to open or to close). Written BEFORE anything ran. |
 | `execution` | What actually changed (`entity_ids`), what failed (`failed_ids`), which `services`. An execution with `tier: "witness"` names the button that confirmed it (`evidence_entity`): somebody in the house pressed it. |
 | `challenge` | Confirmations that were `minted`, `consumed`, `declined` or `refused`. Many `minted` with no `consumed` is a key asking for things it could not confirm. |
 | `auth` | Refused requests, coalesced to one record a minute with a `count`: `expired_key`, `suspended`, `wrong_mount` (the key was tried on the operator mount). |
@@ -322,9 +323,9 @@ not reach back that far. With no record at all it says on standard error which f
 
 | Paragraph | What it tells you | What to do |
 |---|---|---|
-| Requests per client and tool | who uses the house, and how their calls ended | a client you do not recognise, or one that is busy at night: section 2 |
-| Refusals by reason | `rate_limited` in the hundreds is a node in a loop or a key in the wrong hands; `tainted_session` is people asking for actions after a calendar, notes or web question (by design); `never_tier` is somebody asking for a door | `haso-mcp policy-explain` says why one request is refused |
-| Fast-path misses | sentences the house did not recognise, the most frequent first; each went on to the node's language model, which is slower. EVERY turn the fast path did not take is counted, questions and small talk included, so only some rows are house commands | teach the house the ones that are: add an alias to the entity in Home Assistant, or a routine to policy.yaml |
+| Requests per client and tool | who uses the house, and how their calls ended: one column per way a call ends (ok, partial, refused, asked to confirm, unavailable, miss), and a row adds up to `calls` | a client you do not recognise, or one that is busy at night: section 2. A high `unavailable` count means Home Assistant (or, for the notes tools, the notes directory) was down for those calls |
+| Refusals by reason | `rate_limited` in the hundreds is a node in a loop or a key in the wrong hands; `tainted_session` is people asking for actions after a calendar, notes or web question (by design); `never_tier` is somebody asking for a door; `out_of_scope` is a client asking for something outside its key's reach (the client itself was answered a plain miss, by design) | `haso-mcp policy-explain` says why one request is refused; `haso-mcp reach` shows a key's reach, and `key_alone` or `witness_scope` of clients.yaml widens it if it should reach |
+| Fast-path misses | sentences the house did not recognise, the most frequent first; each went on to the node's language model, which is slower. EVERY turn the fast path did not take is counted, questions and small talk included, so only some rows are house commands. A sentence the house understood and policy refused is not here but under Refusals | teach the house the ones that are: add an alias to the entity in Home Assistant, or a routine to policy.yaml |
 | Witness | what asked for a button press, how often one came, and how long people took (p50, p95) | asked for often and seldom given: the button is in the wrong place, or the thing belongs in a routine; a p95 near `challenge_ttl_s` of policy.yaml (45 s unless you set it) means people only just make the deadline |
 | Actions, dry runs | what really ran, how many of those were an `undo`, and how many calls only asked "what would happen" | many undos after one kind of request: the fast path or the model misunderstands it |
 | Request duration per tool | p50 and p95 in milliseconds; a call that waited for a witness includes the wait | a p95 of `find` or `query` in seconds: Home Assistant's recorder is slow (`ha.request.timed_out`) |
@@ -362,7 +363,9 @@ been run against this server yet: UNVERIFIED.
    that used `http://` stops working until it is changed: companion apps' internal URL, dashboards, tunnels,
    scripts. Only when all of those are ready.
 
-Or run both on one machine: a loopback link is never called cleartext. Until one of these is in place,
+Or run both on one machine and write `ws://localhost:8123/api/websocket` or
+`ws://127.0.0.1:8123/api/websocket`: a link to `localhost` or to a literal loopback address is never
+called cleartext; any other name is. Until one of these is in place,
 `ha_allow_cleartext: true` is an honest setting on a wired or otherwise trusted home network: the server
 starts, and says `ha.link.cleartext` at every start so that it is not forgotten.
 

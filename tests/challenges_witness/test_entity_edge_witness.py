@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Awaitable, Callable
 from dataclasses import replace
 
 import pytest
@@ -21,7 +22,6 @@ from haso_house.ports import (
     LogEvent,
     LogLevel,
     MetricName,
-    WitnessSource,
 )
 from haso_house.testing import KITCHEN_BUTTON, Elm, make_entity, voice_client
 from tests.challenges_witness.rig import KITCHEN, Kitchen, finished, kitchen
@@ -52,12 +52,6 @@ async def _press_again_after(room: Kitchen, seconds: float) -> StateChanged:
     room.house.release(BUTTON)
     await room.clock.advance(seconds)
     return room.house.press(BUTTON)
-
-
-def test_it_fits_the_witness_source_port() -> None:
-    source: WitnessSource = kitchen().witness
-
-    assert source.kind is EvidenceKind.ENTITY_EDGE
 
 
 async def test_a_settled_local_press_of_the_pinned_button_is_evidence_for_its_client() -> None:
@@ -105,55 +99,59 @@ async def test_a_remote_press_is_reported_as_not_local_whatever_else_is_wrong_wi
     _assert_rejected_as(room, EvidenceVerdict.NOT_LOCAL)  # the verdict operators alert on
 
 
-async def test_on_to_on_is_rejected_as_not_an_edge() -> None:
-    room = kitchen()
+async def _on_again(room: Kitchen) -> StateChanged:
+    """The button is held, and reports `on` once more (a battery level came with it)."""
     await room.let_the_button_settle()
     room.house.press(BUTTON)
     await room.let_the_button_settle()
-
-    evidence = await _examine(room, room.house.set_state(BUTTON, "on", battery=80))
-
-    assert evidence is None
-    _assert_rejected_as(room, EvidenceVerdict.NOT_AN_EDGE)
+    return room.house.set_state(BUTTON, "on", battery=80)
 
 
-async def test_unavailable_to_on_is_rejected_as_not_an_edge() -> None:
-    room = kitchen()
+async def _back_from_unavailable(room: Kitchen) -> StateChanged:
+    """The button dropped off the network and comes back reporting `on`."""
     room.house.set_state(BUTTON, "unavailable")
     await room.let_the_button_settle()
+    return room.house.press(BUTTON)
 
-    evidence = await _examine(room, room.house.press(BUTTON))
+
+async def _just_appeared(room: Kitchen) -> StateChanged:
+    """The first state Home Assistant ever had for the button is `on`: there is no state before."""
+    await room.let_the_button_settle()
+    return replace(room.house.press(BUTTON), old_state=None)
+
+
+@pytest.mark.parametrize("turned_on", [_on_again, _back_from_unavailable, _just_appeared])
+async def test_a_change_to_on_that_does_not_start_from_off_is_rejected_as_not_an_edge(
+    turned_on: Callable[[Kitchen], Awaitable[StateChanged]],
+) -> None:
+    room = kitchen()
+
+    evidence = await _examine(room, await turned_on(room))
 
     assert evidence is None
     _assert_rejected_as(room, EvidenceVerdict.NOT_AN_EDGE)
 
 
-async def test_a_button_that_has_just_appeared_is_rejected_as_not_an_edge() -> None:
-    room = kitchen()
-    await room.let_the_button_settle()
-    pressed = room.house.press(BUTTON)
-
-    evidence = await _examine(room, replace(pressed, old_state=None))
-
-    assert evidence is None
-    _assert_rejected_as(room, EvidenceVerdict.NOT_AN_EDGE)
-
-
-async def test_off_for_less_than_ten_seconds_is_rejected_as_not_settled() -> None:
-    room = kitchen()
-    await room.let_the_button_settle()
-
-    evidence = await _examine(room, await _press_again_after(room, 9))
-
-    assert evidence is None
-    _assert_rejected_as(room, EvidenceVerdict.NOT_SETTLED)
-
-
-async def test_off_for_exactly_ten_seconds_is_settled() -> None:
+@pytest.mark.parametrize(
+    ("rested_s", "verdict"),
+    [
+        pytest.param(9, EvidenceVerdict.NOT_SETTLED, id="nine-seconds-is-not-settled"),
+        pytest.param(10, None, id="exactly-ten-seconds-is-settled"),
+    ],
+)
+async def test_a_button_must_have_rested_in_off_for_ten_seconds_before_its_press_counts(
+    rested_s: float, verdict: EvidenceVerdict | None
+) -> None:
     room = kitchen()
     await room.let_the_button_settle()
 
-    assert await _examine(room, await _press_again_after(room, 10)) is not None
+    evidence = await _examine(room, await _press_again_after(room, rested_s))
+
+    if verdict is None:
+        assert evidence is not None
+    else:
+        assert evidence is None
+        _assert_rejected_as(room, verdict)
 
 
 async def test_an_attribute_update_while_resting_does_not_restart_the_settle_time() -> None:
@@ -195,11 +193,22 @@ async def test_a_button_home_assistant_no_longer_knows_is_rejected_as_unconfirme
     _assert_rejected_as(room, EvidenceVerdict.UNCONFIRMED)
 
 
-async def test_home_assistant_being_unreachable_is_rejected_as_unconfirmed() -> None:
+def _unreachable(room: Kitchen) -> None:
+    room.link.disconnect()
+
+
+def _refusing_the_request(room: Kitchen) -> None:
+    room.link.fail_next(FetchState, HaRequestFailedError("unknown_error"))
+
+
+@pytest.mark.parametrize("home_assistant_is", [_unreachable, _refusing_the_request])
+async def test_a_live_state_home_assistant_cannot_give_is_rejected_as_unconfirmed(
+    home_assistant_is: Callable[[Kitchen], None],
+) -> None:
     room = kitchen()
     await room.let_the_button_settle()
     pressed = room.house.press(BUTTON)
-    room.link.disconnect()
+    home_assistant_is(room)
 
     evidence = await _examine(room, pressed)
 
@@ -216,17 +225,6 @@ async def test_home_assistant_not_answering_in_time_is_rejected_as_unconfirmed()
     await room.clock.advance(5)
 
     assert await finished(examining) is None, "the feed's own time limit bounds the wait"
-    _assert_rejected_as(room, EvidenceVerdict.UNCONFIRMED)
-
-
-async def test_home_assistant_refusing_the_state_request_is_rejected_as_unconfirmed() -> None:
-    room = kitchen()
-    await room.let_the_button_settle()
-    room.link.fail_next(FetchState, HaRequestFailedError("unknown_error"))
-
-    evidence = await _examine(room, room.house.press(BUTTON))
-
-    assert evidence is None
     _assert_rejected_as(room, EvidenceVerdict.UNCONFIRMED)
 
 

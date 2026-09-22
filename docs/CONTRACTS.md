@@ -218,12 +218,22 @@ language model calls `act` instead, where an absent area means the caller's own 
    "targets": {"type": "object", "additionalProperties": false, "minProperties": 1, "properties": {
      "entity_ids": {"type": "array", "maxItems": 12, "items": {"type": "string", "pattern": "^[a-z0-9_]+\\.[a-z0-9_]+$"}},
      "area": {"type": "string", "description": "an area name, alias or id; \"*\" means the whole house; absent means the caller's own room"},
-     "domain": {"type": "string"}, "name": {"type": "string"}}},
+     "domain": {"type": "string", "description": "the kind of thing: light, scene, climate, media_player, cover or vacuum; give it whenever you can"},
+     "name": {"type": "string", "description": "an entity's exact name or alias"}}},
    "value": {"type": ["number", "string"]},
    "unit": {"type": "string"},
    "idempotency_key": {"type": "string", "minLength": 1, "maxLength": 128},
    "dry_run": {"type": "boolean", "default": false, "description": "answer what WOULD happen and run nothing; set by the harness, never by a model"}}}
 ```
+
+What `targets` means. Written-out `entity_ids` are taken as written, and so is a written-out `domain`:
+policy sees, and refuses, exactly what was asked for. A selector that only DESCRIBES (a `name`, an `area`
+or both, with no ids and no `domain`) means the entities the `action` can act on: "the kitchen" switched
+off is the kitchen's lights, never the sensors, the firmware `update`, the restart `button` or the
+same-named `switch` twin that a real room also holds, and none of those counts toward the entity caps. A
+scene is meant only by its `name` or by `domain: scene`, never by its room alone. When a description
+matches nothing the action can act on ("open the kitchen counter"), what it matched is judged as it is
+and refused (`unsupported_action`, or `never_tier`), so it never reads as absent.
 
 Tier behaviour, decided on RESOLVED entity ids:
 
@@ -247,6 +257,12 @@ Tier behaviour, decided on RESOLVED entity ids:
 | `refused / too_many_targets` | `{"limit": 12}` (not how many matched: that would count what the caller may not see) |
 | `refused / rate_limited` | `{"retry_after_s": number}` |
 | others | absent |
+
+`failed` also holds a target whose state is `unavailable`: Home Assistant would accept the call and do
+nothing, so the server sends nothing for it and never reports it as changed (the EXECUTION audit record
+lists it under `failed_ids`, the log as `error_code: entity_unavailable`); a state of `unknown` still
+runs. When it was the only target the answer is `unavailable / execution_failed`. One Home Assistant
+call may take 10 seconds: a slow hub's late answer is a success, and is remembered for `undo`.
 
 `unit` is optional, and is checked, never converted: a spelling of percent goes with `set_brightness`,
 `set_volume` and `set_position`; a temperature unit goes with `set_temperature`, whose value is always in
@@ -307,7 +323,12 @@ restart forgets it), so one client can never undo another's action.
   has no EXECUTION record, like a call refused for an idempotency conflict). An undo that was refused, or
   whose run changed nothing, has claimed nothing: another key may still undo.
 
-`say` on `ok` is "Undone."; `detail` as `act`. There is no `dry_run`. Reasons: as `act` (a `no_match` here
+`say` on `ok` is "Undone."; `detail` as `act`. When a clamp bounded the value that was put back (the
+old volume or set-point lies outside what policy.yaml allows today), the answer is
+`partial / some_calls_failed` with the `say` "I put it back as far as I'm allowed to.", an empty
+`detail.failed`, and the numbers in `detail.clamped`: never "Undone.". A target that was `unavailable`
+when the action ran did not change, so it is left out of what is put back and the rest stays undoable.
+There is no `dry_run`. Reasons: as `act` (a `no_match` here
 means a target has left the caller's scope), plus `nothing_to_undo`, `not_undoable`.
 
 #### `find` — scope `house:read`
@@ -349,9 +370,10 @@ Reasons: `scope_missing`, `client_suspended`, `rate_limited`, `invalid_arguments
 One answer lists at most 8 entities: for every kind but `summary` the first 8 by entity id are kept, however
 many a description matches; `summary` counts everything the key may read and is never cut. A recorder read
 returns at most 500 rows (the newest). `detail.truncated: true` says when either cut something; a client
-narrows by domain or names ids. No target at all (no `entity_ids`, `area` or `domain`) means the caller's
-own room, taken from its key; a caller without an area gets `miss / no_match`. Reasons: as `find`, plus
-`history_unavailable`.
+narrows by domain or names ids. `when_was` answers when the entity most recently ENTERED the state: coming
+back from `unavailable` in the state it left (a radio dropout) is not an entry. No target at all (no
+`entity_ids`, `area` or `domain`) means the caller's own room, taken from its key; a caller without an area
+gets `miss / no_match`. Reasons: as `find`, plus `history_unavailable`.
 
 #### `node_hello` — scope `node:self`, harness-only. Also the 30-second liveness heartbeat.
 
@@ -598,12 +620,14 @@ JSON-RPC error is final too. Only a transport failure (the request timed out, th
 means "not yet". If the final answer of a confirmed action is lost in transit, the next retry is answered
 `challenge_unknown` although the action ran; the run is shielded and audited either way.
 
-**Request timeout.** One retry can take about 10 seconds of holding plus up to 15 seconds of execution
-(twelve entities, four at a time, 5 seconds each), so a client needs a per-request timeout GREATER THAN 25
-seconds (30 is a good value), and a bound on the whole call of at least `challenge_ttl_s + 15`, so that the
-server's own `challenge_expired` answer, with its `say`, normally arrives first. Each of the four audit
+**Request timeout.** One retry can take about 10 seconds of holding plus up to 30 seconds of execution
+(twelve entities, four at a time, 10 seconds each: the one bound of a Home Assistant call, long enough for
+a slow hub whose late answer is still a success), so a client needs a per-request timeout GREATER THAN 40
+seconds (45 is a good value), and a bound on the whole call of at least `challenge_ttl_s + 30`, so that the
+server's own `challenge_expired` answer, with its `say`, normally arrives first. A healthy house answers
+in well under a second; the long figures are for entities that never answer. Each of the four audit
 records of a confirmed retry (consumed, decision, execution, tool call) waits at most 2 seconds for a slow
-disk, so the very worst case is 33 seconds: twelve dead entities AND a disk that hangs four times. 30 stays
+disk, so the very worst case is 48 seconds: twelve dead entities AND a disk that hangs four times. 45 is
 the agreed value; what a client then sees is a lost final answer, the residual risk described above.
 
 A retry is not charged to the rate limit WHILE it is the retry of a pending challenge; a call whose
@@ -615,7 +639,9 @@ excluded), the resolved entity ids, the policy hash, and an absolute deadline (4
 than 60). **Single use:** it is consumed atomically the moment it is confirmed. **One pending per client:**
 a new mint cancels the old one. **Expiry:** the server's challenge ledger is the only authority; the seal's
 own lifetime, the client's clock and a re-sealed state cannot extend it, and an id the ledger does not hold
-is refused. **Rounds:** at most 8 retries. **Mints:** 6 per 10 minutes per client by default.
+is refused. **Rounds:** at most 8 retries. **Mints:** 6 UNCONFIRMED mints per 10 minutes per client by default (a
+confirmed challenge gives its place back, so a person who says yes, or presses, each time is never
+refused for it; a challenge that was declined, expired, superseded or abandoned counts).
 
 **Evidence for WITNESS** is observed by the server through Home Assistant and never comes from the client:
 an off-to-on edge of the entity pinned to the client by domain, platform and unique id, from exactly `off`,
@@ -703,7 +729,7 @@ Holds key HASHES only. `haso-mcp keygen` prints a new key once and its hash; the
 | `clients[].witness` | `{domain, platform, unique_id}` | the ONE entity whose off-to-on edge confirms for this client. Always `domain: binary_sensor`; no two clients may share one. Refused platforms (`REFUSED_WITNESS_PLATFORMS` in `src/haso_house/domain/clients.py`): `mqtt`, `tasmota` (state arrives from a broker); `template`, `group`, `threshold`, `trend`, `bayesian` (follow other entities); `tod`, `workday` (follow the clock); `command_line`, `rest`, `ping` (polled by software). A guard-rail against likely mistakes, not a proof: the owner must still pin a physical button. A refused pin is a load error of the whole file, so on a reload the previous file stays in force |
 | `clients[].anchor` | `{domain, platform, unique_id}`, optional | any entity of a device that stands in the client's room; its device gives area-less sentences their area on the fast path. An anchor whose effective area is not the client's `area` is ignored |
 | `clients[].announce_from` | list of `{entity: {domain, platform, unique_id}, priority?, tainted?}`, at most 4 | the text helpers whose new value this node speaks (section 6; voice only). `entity` is always `domain: input_text`; `priority` is `normal` (default) or `high`, as the outbox item carries it; `tainted` defaults to `true`, and only the word `false` clears it. Several clients may list one helper; one client lists a helper once. `haso-mcp lint` reports a reference that does not resolve to exactly one entity, and until it does the helper is simply never heard |
-| `clients[].limits` | object | `act_per_minute` 30, `read_per_minute` 60, `self_per_minute` 12, `operator_per_minute` 60, `announce_per_minute` 12 (what the client's `announce_from` helpers may queue for it), `household_write_per_minute` 6 (buckets that refill continuously), `challenge_mints_per_10_min` 6 (an exact sliding window of 600 s). Never negative |
+| `clients[].limits` | object | `act_per_minute` 30, `read_per_minute` 60, `self_per_minute` 12, `operator_per_minute` 60, `announce_per_minute` 12 (what the client's `announce_from` helpers may queue for it), `household_write_per_minute` 6 (buckets that refill continuously), `challenge_mints_per_10_min` 6 (an exact sliding window of 600 s that counts the challenges nobody confirmed: section 5). Never negative |
 | `clients[].suspended` | boolean | refuses everything while keeping the entry and its audit trail |
 
 Entities are always referenced by `{domain, platform, unique_id}`, never by entity id, so a rename changes
@@ -902,7 +928,7 @@ keys it does not know.
 | `dry_run` | boolean | `true` on the `decision` and the `tool_call` of a dry run, which no `execution` ever follows; absent otherwise |
 | `entity_ids` | string[] | targets (`decision`), entities that changed (`execution`), or the text helper an announcement was read from (`announcement / queued`) |
 | `failed_ids` | string[] | `execution` |
-| `services` | string[] | dotted names from the frozen table |
+| `services` | string[] | dotted names from the frozen table: on an `execution`, and on a `decision` that was approved or that asked for a confirmation (a challenge nobody confirms leaves no other record of whether a cover was to open or to close). A refused `decision` has none |
 | `serial` | integer | `config`, `decision` |
 | `challenge_id`, `evidence_kind`, `evidence_entity` | string | `challenge`, and the `execution` it unlocked |
 | `item_id` | string | `announcement` |
@@ -918,7 +944,7 @@ keys it does not know.
 | `challenge` | `minted`, `consumed`, `declined` (reason `confirmation_declined`), `refused` (with `reason`: a ledger refusal, `client_suspended` or `policy_changed`) | the actuation use case. A challenge that silently expires or is superseded leaves no audit record (it is a log event); its later retry is `refused`. |
 | `announcement` | `queued`, `acked` | `queued`: the announcement pull, once per listing node, with `target_client_id`, `entity_ids` (the helper), `item_id`, `priority` and `tainted`, and NO `client_id`, `request_id` or `tool`, because no client asked. `acked`: the node's `outbox_ack` |
 | `auth` | `missing_key`, `unknown_key`, `expired_key`, `suspended`, `wrong_mount` | the gate, for every 401 and 403; at most one record per mount, event and recognised client a minute, with `count` and `mount`; `client_id` is set whenever the key was recognised |
-| `config` | `clients_loaded`, `policy_loaded` | the composition root, at start-up and on every reload, with `serial` |
+| `config` | `clients_loaded`, `policy_loaded` | the composition root of `serve` only, at start-up and on every reload, with `serial`. The evaluating commands (`lint`, `reach`, `policy-explain`) write no audit record of any kind |
 
 Never recorded: a key, a key hash, a token, state attributes, announcement text, the `answer` of an
 `outbox_ack`, or anything else a client sent; the log itself drops `text` and `text_digest` from
@@ -958,7 +984,7 @@ which is optional and named on the command line: `haso-mcp --config FILE COMMAND
 | Key | Default | Meaning |
 |---|---|---|
 | `mode` | required | `standalone` or `supervisor` |
-| `ha_url` | required in `standalone` | the Home Assistant WebSocket URL; `ws://` to another machine is refused unless `ha_allow_cleartext` is set |
+| `ha_url` | required in `standalone` | the Home Assistant WebSocket URL; `ws://` to another machine (any host but the name `localhost` or a literal loopback address) is refused unless `ha_allow_cleartext` is set |
 | `ha_allow_cleartext` | `false` | accept a `ws://` link to another machine, on a network you trust: the token then crosses it unencrypted, and the server still warns at every start |
 | `ha_token_file` | required in `standalone` | a FILE holding the long-lived token (a systemd credential); the token is never a setting. A non-admin Home Assistant user is enough for everything except the operator tool `system_log` |
 | `bind_host`, `bind_port` | `127.0.0.1`, `8765` | any host that is not loopback is refused, by design |
@@ -983,7 +1009,9 @@ written twice. The credential (the file's content, or `SUPERVISOR_TOKEN`) is exa
 characters, at most 4096 bytes. A credential file that others can read, write or execute is refused at
 start-up; group access is allowed, because a systemd credential is granted through an ACL. With
 `ws://` to a host other than this machine the long-lived token would be sent unencrypted on every connect, so
-the settings are REFUSED at start-up. Use `wss://` (`docs/RUNBOOK.md` section 8 says how to give a Home
+the settings are REFUSED at start-up. This machine is the name `localhost` exactly (in any case of
+letters; a longer name such as `localhost.elm-cottage.example` is another machine) or a literal loopback
+address. Use `wss://` (`docs/RUNBOOK.md` section 8 says how to give a Home
 Assistant on the home network a certificate without touching what else talks to it), run both on one
 machine, or set `ha_allow_cleartext: true` on a network you trust: the server then starts and logs the
 warning `ha.link.cleartext` every time.

@@ -1,18 +1,36 @@
 from __future__ import annotations
 
+from dataclasses import replace
+
+import pytest
+
 from haso_house.domain import (
     ENTRY_POINTS,
     KIND_SCOPES,
     MOUNT_CLIENT_KINDS,
+    Client,
     ClientKind,
     EntryKind,
     EntryPoint,
     Mount,
     RateBucket,
+    ReasonCode,
     Scope,
+    door_refusal,
     serves,
     tools_of,
 )
+from haso_house.testing import (
+    VOICE_SCOPES,
+    kitchen_node,
+    lounge_node,
+    operator_client,
+    voice_client,
+)
+
+_READ_ONLY = Scope.HOUSEHOLD_READ
+_NO_SCOPE = ReasonCode.SCOPE_MISSING
+_SUSPENDED = ReasonCode.CLIENT_SUSPENDED
 
 
 def test_every_tool_name_has_access_rules() -> None:
@@ -79,13 +97,6 @@ def test_the_harness_only_tools_are_never_meant_for_a_language_model() -> None:
     }
 
 
-def test_scopes_have_their_documented_wire_values() -> None:
-    assert {scope.value for scope in Scope} == {
-        "house:act", "house:read", "node:self", "operator:read", "operator:transcripts",
-        "household:read", "household:write",
-    }  # fmt: skip
-
-
 def test_each_mount_serves_exactly_one_kind_of_client() -> None:
     assert set(MOUNT_CLIENT_KINDS) == set(Mount)
     assert serves(Mount.VOICE, ClientKind.VOICE)
@@ -106,3 +117,46 @@ def test_only_the_two_thirty_second_polls_skip_the_audit_trail_when_they_succeed
 
     assert unaudited == {EntryPoint.NODE_HELLO, EntryPoint.RESOURCE_OUTBOX}
     assert not {name for name in unaudited if ENTRY_POINTS[name].actuates}
+
+
+def test_the_household_mount_reads_with_one_scope_and_writes_with_another() -> None:
+    # Notes are read back to a language model as third-party text: a key that may only READ the
+    # household and could still append would be a stored prompt injection.
+    specs = {spec.name: spec for spec in tools_of(Mount.HOUSEHOLD)}
+
+    assert {name: (spec.scope, spec.bucket) for name, spec in specs.items()} == {
+        EntryPoint.AGENDA: (Scope.HOUSEHOLD_READ, RateBucket.HOUSE_READ),
+        EntryPoint.NOTES_SEARCH: (Scope.HOUSEHOLD_READ, RateBucket.HOUSE_READ),
+        EntryPoint.NOTES_READ: (Scope.HOUSEHOLD_READ, RateBucket.HOUSE_READ),
+        EntryPoint.NOTES_APPEND: (Scope.HOUSEHOLD_WRITE, RateBucket.HOUSEHOLD_WRITE),
+    }
+    assert not {name for name, spec in specs.items() if spec.actuates}
+
+
+_READER = replace(voice_client("study-node", area="study"), scopes=VOICE_SCOPES | {_READ_ONLY})
+_RETIRED = voice_client("retired-node", area="study", suspended=True, household=True)
+
+AT_THE_DOOR: dict[str, tuple[Client, EntryPoint, ReasonCode | None]] = {
+    "a node acts in the house": (lounge_node(), EntryPoint.ACT, None),
+    "a node without the household scopes": (lounge_node(), EntryPoint.AGENDA, _NO_SCOPE),
+    "a node with both household scopes": (kitchen_node(), EntryPoint.NOTES_APPEND, None),
+    "a read-only household key reads": (_READER, EntryPoint.NOTES_READ, None),
+    "a read-only household key writes": (_READER, EntryPoint.NOTES_APPEND, _NO_SCOPE),
+    "a node at an operator tool": (kitchen_node(), EntryPoint.AUDIT_TAIL, _NO_SCOPE),
+    "an operator reads": (operator_client(), EntryPoint.AUDIT_TAIL, None),
+    "an operator acts": (operator_client(), EntryPoint.ACT, _NO_SCOPE),
+    "an operator at a node's own outbox": (
+        operator_client(),
+        EntryPoint.RESOURCE_OUTBOX,
+        _NO_SCOPE,
+    ),
+    "a suspended node, told the true reason": (_RETIRED, EntryPoint.ACT, _SUSPENDED),
+    "a suspended node at a tool it never had": (_RETIRED, EntryPoint.AUDIT_TAIL, _SUSPENDED),
+}
+
+
+@pytest.mark.parametrize("case", AT_THE_DOOR)
+def test_who_is_turned_away_at_the_door_of_a_tool_and_why(case: str) -> None:
+    client, tool, refusal = AT_THE_DOOR[case]
+
+    assert door_refusal(client, tool) is refusal

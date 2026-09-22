@@ -12,6 +12,7 @@ from datetime import timedelta
 
 from haso_house.domain import (
     ActRequest,
+    AgendaRange,
     ArgsDigest,
     CallContext,
     Challenge,
@@ -28,6 +29,7 @@ from haso_house.domain import (
     HistoryRequest,
     ListingRequest,
     NodeManifest,
+    NotesSearchRequest,
     OutboxAck,
     OutboxItem,
     PendingConfirmation,
@@ -39,14 +41,6 @@ from haso_house.domain import (
     ToolOutcome,
     UndoRequest,
     UtteranceRequest,
-)
-from haso_house.ports import (
-    ControlUseCase,
-    ExplainUseCase,
-    FastPathUseCase,
-    NodeUseCase,
-    OperatorUseCase,
-    ReadUseCase,
 )
 from haso_house.testing import ELM_EPOCH, Elm
 
@@ -192,6 +186,28 @@ class StubExplain:
         return self.script.envelope(Asked("policy_explain", ctx, request))
 
 
+@dataclass(frozen=True, slots=True)
+class StubAgenda:
+    script: Script
+
+    async def agenda(self, ctx: CallContext, span: AgendaRange) -> ToolEnvelope:
+        return self.script.envelope(Asked("agenda", ctx, span))
+
+
+@dataclass(frozen=True, slots=True)
+class StubNotes:
+    script: Script
+
+    async def notes_search(self, ctx: CallContext, request: NotesSearchRequest) -> ToolEnvelope:
+        return self.script.envelope(Asked("notes_search", ctx, request))
+
+    async def notes_read(self, ctx: CallContext, note_id: str) -> ToolEnvelope:
+        return self.script.envelope(Asked("notes_read", ctx, note_id))
+
+    async def notes_append(self, ctx: CallContext, text: str) -> ToolEnvelope:
+        return self.script.envelope(Asked("notes_append", ctx, text))
+
+
 PROMPT = "Shall I open the lounge blind?"
 """The server-authored prompt of the scripted challenge."""
 
@@ -209,14 +225,3 @@ def pending(kind: ConfirmationKind, challenge_id: str = "challenge-1") -> Pendin
     deadline = ELM_EPOCH + timedelta(seconds=45)
     challenge = Challenge(ChallengeId(challenge_id), binding, ELM_EPOCH, deadline, PROMPT)
     return PendingConfirmation.of(challenge, ELM_EPOCH)
-
-
-def fits_the_ports(script: Script) -> None:
-    """Pyright checks here that every stub is what its driving port asks for."""
-    control: ControlUseCase = StubControl(script)
-    fast_path: FastPathUseCase = StubFastPath(script)
-    reads: ReadUseCase = StubReads(script)
-    node: NodeUseCase = StubNode(script)
-    operator: OperatorUseCase = StubOperator(script)
-    explain: ExplainUseCase = StubExplain(script)
-    assert all((control, fast_path, reads, node, operator, explain))

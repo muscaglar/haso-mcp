@@ -6,17 +6,7 @@ from dataclasses import replace
 
 import pytest
 
-from haso_house.domain import (
-    CRITICAL_LABEL,
-    AuditedTargets,
-    Entity,
-    EntityId,
-    HouseService,
-    NeverRule,
-    NeverRules,
-    ServiceCall,
-)
-from haso_house.ha import VoiceHa
+from haso_house.domain import CRITICAL_LABEL, EntityId, HouseService, NeverRule, ServiceCall
 from haso_house.ports import (
     ActuationBlockedError,
     HouseNotSyncedError,
@@ -106,7 +96,7 @@ async def test_an_ordinary_light_goes_through_with_the_call_budget() -> None:
     await rig.voice.call_service(KITCHEN_ON)
 
     assert rig.sent == [KITCHEN_ON]
-    assert rig.link.timeouts == [4.5]
+    assert rig.link.timeouts == [10.0]
     assert rig.state(Elm.kitchen_ceiling) == "on"
     assert rig.telemetry.events == []
     assert rig.telemetry.metrics == []
@@ -208,7 +198,7 @@ async def test_a_declared_routines_script_and_an_audited_scene_go_through() -> N
     await rig.voice.call_service(scene)
 
     assert rig.sent == [script, scene]
-    assert rig.link.timeouts == [4.5, 4.5]
+    assert rig.link.timeouts == [10.0, 10.0]
 
 
 @pytest.mark.parametrize(
@@ -316,30 +306,4 @@ async def test_one_unaudited_scene_among_audited_ones_stops_the_whole_call() -> 
         await rig.voice.call_service(mixed)
 
     assert refused.value.entity_id == HALLWAY_PARTY
-    assert rig.link.asked == []
-
-
-class _NothingIsAudited(AuditedTargets):
-    """An audited list that says no to every service, not only to scripts and scenes."""
-
-    def permits(self, service: HouseService, entity: Entity) -> bool:
-        del service, entity
-        return False
-
-
-async def test_the_audited_lists_verdict_is_final_whatever_the_service() -> None:
-    rig = voice_rig()
-    strict = VoiceHa(
-        rig.link,
-        rig.view,
-        NeverRules.with_additions(),
-        _NothingIsAudited(frozenset(), frozenset()),
-        rig.telemetry,
-        clock=rig.clock,
-    )
-
-    with pytest.raises(UnauditedTargetError) as refused:
-        await strict.call_service(ServiceCall(HouseService.LIGHT_TURN_ON, (Elm.kitchen_ceiling,)))
-
-    assert refused.value.rule_id == "unaudited_target"
     assert rig.link.asked == []

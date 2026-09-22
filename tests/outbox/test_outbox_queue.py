@@ -348,20 +348,23 @@ async def test_queueing_is_logged_counted_and_moves_the_targets_depth() -> None:
     assert _depth(rig, LOUNGE) is None, "the depth is the TARGET's alone"
 
 
-async def test_an_item_counts_as_delivered_once_however_often_the_node_polls() -> None:
+async def test_a_node_is_given_its_items_again_until_it_acknowledges_and_each_counts_once() -> None:
+    # A node that crashed before it spoke, or polls while it is still talking, asks again: what
+    # it has not acknowledged must come again, or "Smoke in the kitchen!" is lost with its reboot.
     rig = build_rig()
-    await rig.outbox.enqueue(draft("first"))
+    first = await rig.outbox.enqueue(draft("first"))
     await rig.outbox.enqueue(draft("second"))
 
-    await waiting(rig)
-    await waiting(rig)
+    polls = [await waiting(rig), await waiting(rig)]
+    await rig.outbox.acknowledge(KITCHEN, OutboxAck(first.item_id, AckResult.SPOKEN))
     await rig.outbox.enqueue(draft("third"))
-    await waiting(rig)
+    polls += [await waiting(rig), await waiting(rig)]
 
+    assert polls == [["first", "second"]] * 2 + [["second", "third"]] * 2
     assert _fields(rig, LogEvent.OUTBOX_DELIVERED) == [
         {"items": 2, "tainted": True},
         {"items": 1, "tainted": True},
-    ]
+    ], "delivered is counted when an item is FIRST handed over, however often the node polls"
     assert _items(rig, OutboxEvent.DELIVERED) == 3
 
 

@@ -7,7 +7,7 @@ from datetime import timedelta
 from typing import cast
 
 import pytest
-from mcp.server.auth.provider import AccessToken, TokenVerifier
+from mcp.server.auth.provider import AccessToken
 
 from haso_house.domain import Client, ClientKind, EntryPoint, Mount, Scope, tools_of
 from haso_house.testing import (
@@ -39,12 +39,6 @@ async def _token(mount: Mount, key: str) -> AccessToken:
     token = await _verifier(mount).verify_token(key)
     assert token is not None
     return token
-
-
-def test_the_verifier_is_what_the_sdk_asks_for() -> None:
-    verifier: TokenVerifier = _verifier(Mount.VOICE)
-
-    assert verifier is not None
 
 
 def test_every_mount_has_its_own_scope_and_none_is_a_scope_a_key_can_hold() -> None:
@@ -96,25 +90,22 @@ async def test_the_token_never_carries_the_presented_key(key: str) -> None:
     assert key not in repr(token) and key not in token.model_dump_json()
 
 
-async def test_a_key_of_the_wrong_kind_lacks_the_mount_scope() -> None:
-    # The SDK is told to require the mount's scope, so this is what makes it answer 403.
-    voice_key_on_operator = await _token(Mount.OPERATOR, KITCHEN_NODE_KEY)
-    operator_key_on_voice = await _token(Mount.VOICE, LAPTOP_KEY)
+@pytest.mark.parametrize("mount", list(Mount))
+@pytest.mark.parametrize(
+    ("key", "own_scopes", "doors"),
+    [
+        (KITCHEN_NODE_KEY, KITCHEN_SCOPES, {Mount.VOICE, Mount.HOUSEHOLD}),
+        (LAPTOP_KEY, ["operator:read"], {Mount.OPERATOR}),
+    ],
+    ids=["a-voice-key", "an-operator-key"],
+)
+async def test_each_kind_of_key_is_let_onto_its_own_mounts_only(
+    mount: Mount, key: str, own_scopes: list[str], doors: set[Mount]
+) -> None:
+    # The SDK is told to require the mount's scope, so its absence is what makes it answer 403.
+    token = await _token(mount, key)
 
-    assert voice_key_on_operator.scopes == KITCHEN_SCOPES
-    assert operator_key_on_voice.scopes == ["operator:read"]
-    for token in (voice_key_on_operator, operator_key_on_voice):
-        assert not set(token.scopes) & set(MOUNT_SCOPE.values())
-
-
-async def test_each_kind_of_key_is_let_onto_its_own_mount_only() -> None:
-    keys = {Mount.VOICE: KITCHEN_NODE_KEY, Mount.OPERATOR: LAPTOP_KEY}
-
-    own = {**{mount: {mount} for mount in keys}, Mount.VOICE: {Mount.VOICE, Mount.HOUSEHOLD}}
-    for mount in Mount:
-        for key_mount, key in keys.items():
-            token = await _token(mount, key)
-            assert (MOUNT_SCOPE[mount] in token.scopes) == (mount in own[key_mount])
+    assert token.scopes == [*own_scopes, *([MOUNT_SCOPE[mount]] if mount in doors else [])]
 
 
 async def test_a_suspended_client_lacks_the_mount_scope_and_every_other() -> None:
@@ -137,22 +128,22 @@ async def test_a_suspension_takes_effect_on_the_next_request() -> None:
     assert after is not None and after.scopes == []
 
 
-def test_a_voice_client_sees_the_voice_tools_in_catalogue_order() -> None:
-    assert visible_tools(kitchen_node(), Mount.VOICE) == tools_of(Mount.VOICE)
-    assert [spec.name.value for spec in visible_tools(kitchen_node(), Mount.VOICE)] == [
-        "handle_utterance",
-        "act",
-        "run_routine",
-        "undo",
-        "find",
-        "query",
-        "node_hello",
-        "outbox_ack",
-    ]
+@pytest.mark.parametrize(
+    ("client", "mount", "first"),
+    [
+        (kitchen_node(), Mount.VOICE, ["handle_utterance", "act", "run_routine", "undo", "find"]),
+        (kitchen_node(), Mount.HOUSEHOLD, ["agenda", "notes_search", "notes_read", "notes_append"]),
+        (operator_client(), Mount.OPERATOR, ["registry_list", "entity_get", "history"]),
+    ],
+    ids=["voice", "household", "operator"],
+)
+def test_a_client_sees_every_tool_of_a_mount_that_serves_it_in_catalogue_order(
+    client: Client, mount: Mount, first: list[str]
+) -> None:
+    visible = visible_tools(client, mount)
 
-
-def test_an_operator_sees_the_operator_tools_in_catalogue_order() -> None:
-    assert visible_tools(operator_client(), Mount.OPERATOR) == tools_of(Mount.OPERATOR)
+    assert visible == tools_of(mount)
+    assert [spec.name.value for spec in visible][: len(first)] == first
 
 
 def test_a_tool_is_visible_only_with_its_scope() -> None:

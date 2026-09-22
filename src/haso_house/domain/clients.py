@@ -151,7 +151,8 @@ class ClientLimits:
     """Per-client rate limits; a bucket refills continuously up to its per-minute figure.
 
     `announce_per_minute` bounds what a client's `announce_from` helpers may queue for it.
-    `challenge_mints_per_10_min` is an exact sliding window of 600 s; retries are free.
+    `challenge_mints_per_10_min` is an exact sliding window of 600 s over the challenges nobody
+    confirmed (a confirmed one gives its place back); retries are free.
     """
 
     act_per_minute: int = 30

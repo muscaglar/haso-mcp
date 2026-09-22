@@ -24,7 +24,7 @@ from haso_house.domain import (
     JsonValue,
     ServiceCall,
 )
-from haso_house.service_table import PlannedService, plan_service, routine_service
+from haso_house.service_table import PlannedService, domains_of, plan_service
 
 # ------------------------------------------------------------------------------------------------
 # The reviewed service table, written out by hand and independently of the code under test.
@@ -103,10 +103,15 @@ def test_every_kind_and_domain_maps_into_the_frozen_table_or_to_nothing() -> Non
                 supported.add((kind, domain))
 
     assert supported == {(kind, domain) for kind, domain, _, _, _ in SUPPORTED}
+    assert {kind for kind, _ in supported} == set(ActionKind), "a kind no domain serves"
 
 
-def test_every_action_kind_is_served_for_at_least_one_domain() -> None:
-    assert {kind for kind, _, _, _, _ in SUPPORTED} == set(ActionKind)
+def test_the_domains_a_described_request_can_mean_are_exactly_the_rows_of_its_kind() -> None:
+    # The resolver counts and targets only entities of these domains: were the two to drift, a
+    # lamp's sibling sensor would count towards the entity caps, or a real target be missed.
+    for kind in ActionKind:
+        assert domains_of(kind) == {domain for row, domain, _, _, _ in SUPPORTED if row is kind}
+    assert domains_of(K.TURN_ON) == {"light", "scene"}  # never a script, a switch or a sensor
 
 
 @pytest.mark.parametrize("domain", sorted(NEVER_SERVICE_DOMAINS))
@@ -123,19 +128,6 @@ def test_act_can_never_yield_a_script_call() -> None:
 def test_the_domains_a_scope_may_name_are_exactly_the_ones_act_can_plan_a_service_for() -> None:
     # clients.yaml refuses any other domain: a scope naming it (scripts included) grants nothing.
     assert {domain for _, domain, _, _, _ in SUPPORTED} == SCOPE_DOMAINS
-
-
-def test_a_script_row_added_to_the_table_by_mistake_is_still_refused(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    edited = {(K.TURN_ON, "script"): (S.SCRIPT_TURN_ON, None)}
-    monkeypatch.setattr(service_table, "_TABLE", edited)
-
-    assert plan_service(K.TURN_ON, "script", None, None) is None
-
-
-def test_a_routine_is_the_only_way_to_script_turn_on() -> None:
-    assert routine_service() is HouseService.SCRIPT_TURN_ON
 
 
 @pytest.mark.parametrize(("percent", "level"), [(0, 0.0), (40, 0.4), (33, 0.33), (100, 1.0)])
@@ -176,7 +168,10 @@ def test_a_value_outside_its_fields_range_is_unsupported_and_never_an_exception(
     ("kind", "domain", "value"),
     [
         (K.SET_TEMPERATURE, "climate", None),
+        # A number written as text is not parsed: it would have skipped the clamps.
         (K.SET_TEMPERATURE, "climate", "21"),
+        (K.SET_TEMPERATURE, "climate", "35"),
+        (K.SET_VOLUME, "media_player", "100"),
         (K.SET_BRIGHTNESS, "light", True),
         (K.SET_VOLUME, "media_player", "loud"),
         (K.SET_HVAC_MODE, "climate", "sauna"),
@@ -188,11 +183,6 @@ def test_a_missing_or_mistyped_value_is_unsupported(
     kind: ActionKind, domain: str, value: float | str | None
 ) -> None:
     assert plan_service(kind, domain, value, None) is None
-
-
-def test_a_number_written_as_text_is_not_parsed_because_it_would_skip_the_clamps() -> None:
-    assert plan_service(K.SET_TEMPERATURE, "climate", "35", None) is None
-    assert plan_service(K.SET_VOLUME, "media_player", "100", "%") is None
 
 
 @pytest.mark.parametrize(

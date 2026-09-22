@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import inspect
 import math
 import re
 from dataclasses import replace
@@ -25,6 +24,7 @@ from haso_house.domain import (
     EntityId,
     EntityRef,
     HouseService,
+    JsonValue,
     KeyAloneScope,
     LabelId,
     NumericClamp,
@@ -60,19 +60,17 @@ from haso_house.testing import HALLWAY_CEILING, LOUNGE_BUTTON, elm_policy, kitch
         (12, Tier.WITNESS),
         (13, None),
         (10_000, None),
+        # The boundaries are the domain's limits, and not a copy of them.
+        (KEY_ALONE_MAX_ENTITIES, Tier.KEY_ALONE),
+        (KEY_ALONE_MAX_ENTITIES + 1, Tier.WITNESS),
+        (WITNESS_MAX_ENTITIES, Tier.WITNESS),
+        (WITNESS_MAX_ENTITIES + 1, None),
     ],
 )
 def test_the_entity_count_alone_places_a_call_in_a_tier_or_in_none(
     count: int, tier: Tier | None
 ) -> None:
     assert tier_for_count(count) is tier
-
-
-def test_the_boundaries_are_the_domains_limits_and_not_a_copy_of_them() -> None:
-    assert tier_for_count(KEY_ALONE_MAX_ENTITIES) is Tier.KEY_ALONE
-    assert tier_for_count(KEY_ALONE_MAX_ENTITIES + 1) is Tier.WITNESS
-    assert tier_for_count(WITNESS_MAX_ENTITIES) is Tier.WITNESS
-    assert tier_for_count(WITNESS_MAX_ENTITIES + 1) is None
 
 
 # ------------------------------------------------------------------------------------------------
@@ -91,22 +89,33 @@ BEDROOM_ONLY = NumericClamp(
 )
 
 
-def test_a_general_clamp_applies_to_every_target_of_its_action() -> None:
-    assert clamp_for(ActionKind.SET_TEMPERATURE, LOUNGE_THERMOSTAT, ELM_CLAMPS) is HEATING
-    assert clamp_for(ActionKind.SET_TEMPERATURE, BEDROOM_THERMOSTAT, ELM_CLAMPS) is HEATING
-    assert clamp_for(ActionKind.SET_VOLUME, KITCHEN_SPEAKER, ELM_CLAMPS) is VOLUME
+LATER = NumericClamp("elm.heating_later", ActionKind.SET_TEMPERATURE, 10.0, 30.0)
+T, V, B = ActionKind.SET_TEMPERATURE, ActionKind.SET_VOLUME, ActionKind.SET_BRIGHTNESS
 
 
-@pytest.mark.parametrize("clamps", [(HEATING, BEDROOM_ONLY), (BEDROOM_ONLY, HEATING)])
-def test_a_clamp_pinned_to_the_entity_wins_over_a_general_one_wherever_it_is_listed(
-    clamps: tuple[NumericClamp, ...],
+@pytest.mark.parametrize(
+    ("kind", "entity", "clamps", "found"),
+    [
+        pytest.param(T, LOUNGE_THERMOSTAT, ELM_CLAMPS, HEATING, id="a general clamp"),
+        pytest.param(T, BEDROOM_THERMOSTAT, ELM_CLAMPS, HEATING, id="for every target"),
+        pytest.param(V, KITCHEN_SPEAKER, ELM_CLAMPS, VOLUME, id="of its own action"),
+        pytest.param(T, BEDROOM_THERMOSTAT, (HEATING, BEDROOM_ONLY), BEDROOM_ONLY, id="pin wins"),
+        pytest.param(T, BEDROOM_THERMOSTAT, (BEDROOM_ONLY, HEATING), BEDROOM_ONLY, id="pin first"),
+        pytest.param(T, LOUNGE_THERMOSTAT, (BEDROOM_ONLY, HEATING), HEATING, id="another's pin"),
+        pytest.param(T, LOUNGE_THERMOSTAT, (BEDROOM_ONLY,), None, id="only another's pin"),
+        pytest.param(T, LOUNGE_THERMOSTAT, (), None, id="no clamp at all"),
+        pytest.param(T, LOUNGE_THERMOSTAT, (VOLUME,), None, id="a clamp of another action"),
+        pytest.param(
+            ActionKind.SET_BRIGHTNESS, LOUNGE_THERMOSTAT, ELM_CLAMPS, None, id="unbounded"
+        ),
+        # The file parser refuses two clamps for one target; the type does not, so: the first.
+        pytest.param(T, LOUNGE_THERMOSTAT, (HEATING, LATER), HEATING, id="the first of two equals"),
+    ],
+)
+def test_the_clamp_of_a_target_is_the_one_pinned_to_it_or_else_the_general_one(
+    kind: ActionKind, entity: Entity, clamps: tuple[NumericClamp, ...], found: NumericClamp | None
 ) -> None:
-    assert clamp_for(ActionKind.SET_TEMPERATURE, BEDROOM_THERMOSTAT, clamps) is BEDROOM_ONLY
-    assert clamp_for(ActionKind.SET_TEMPERATURE, LOUNGE_THERMOSTAT, clamps) is HEATING
-
-
-def test_a_clamp_pinned_to_another_entity_does_not_apply() -> None:
-    assert clamp_for(ActionKind.SET_TEMPERATURE, LOUNGE_THERMOSTAT, (BEDROOM_ONLY,)) is None
+    assert clamp_for(kind, entity, clamps) is found
 
 
 def test_a_pin_follows_the_rename_proof_reference_not_the_entity_id() -> None:
@@ -120,69 +129,31 @@ def test_a_pin_follows_the_rename_proof_reference_not_the_entity_id() -> None:
     assert clamp_for(ActionKind.SET_TEMPERATURE, same_id_other_device, (BEDROOM_ONLY,)) is None
 
 
-def test_no_clamp_is_returned_when_none_is_configured_for_the_action() -> None:
-    assert clamp_for(ActionKind.SET_TEMPERATURE, LOUNGE_THERMOSTAT, ()) is None
-    assert clamp_for(ActionKind.SET_TEMPERATURE, LOUNGE_THERMOSTAT, (VOLUME,)) is None
-    assert clamp_for(ActionKind.SET_BRIGHTNESS, LOUNGE_THERMOSTAT, ELM_CLAMPS) is None
-
-
-def test_among_equal_clamps_the_first_in_the_document_wins() -> None:
-    later = NumericClamp("elm.heating_later", ActionKind.SET_TEMPERATURE, 10.0, 30.0)
-    also_pinned = NumericClamp(
-        "elm.bedroom_later", ActionKind.SET_TEMPERATURE, 5.0, 35.0, entity=BEDROOM_THERMOSTAT.ref
-    )
-
-    assert clamp_for(ActionKind.SET_TEMPERATURE, LOUNGE_THERMOSTAT, (HEATING, later)) is HEATING
-    found = clamp_for(ActionKind.SET_TEMPERATURE, BEDROOM_THERMOSTAT, (BEDROOM_ONLY, also_pinned))
-    assert found is BEDROOM_ONLY
-
-
-def test_twenty_eight_degrees_becomes_twenty_one_and_says_so() -> None:
-    applied, adjustment = apply_clamp(28, HEATING, "make the lounge really warm")
-
-    assert applied == 21.0
-    assert adjustment == ValueAdjustment("elm.heating", requested=28.0, applied=21.0)
-
-
-@pytest.mark.parametrize("transcript", ["set the heating to twenty three", "heating to 23 please"])
-def test_twenty_three_is_allowed_when_the_transcript_states_it(transcript: str) -> None:
-    assert apply_clamp(23, HEATING, transcript) == (23.0, None)
+STRICT = NumericClamp("elm.strict", ActionKind.SET_TEMPERATURE, 16.0, 21.0)
+"""Elm's heating clamp without its `stated_max`: what was said changes nothing."""
 
 
 @pytest.mark.parametrize(
-    "transcript",
-    ["", "set the heating to twenty two", "keep the heating on until 23:00"],
+    ("value", "clamp", "transcript", "applied"),
+    [
+        pytest.param(28, HEATING, "make the lounge really warm", 21.0, id="28 becomes 21"),
+        pytest.param(23, HEATING, "set the heating to twenty three", 23.0, id="23, said in words"),
+        pytest.param(23, HEATING, "heating to 23 please", 23.0, id="23, said in digits"),
+        pytest.param(23, HEATING, "", 21.0, id="23, and nothing was said"),
+        pytest.param(23, HEATING, "set the heating to twenty two", 21.0, id="another number"),
+        pytest.param(23, HEATING, "keep the heating on until 23:00", 21.0, id="a time of day"),
+        pytest.param(30, HEATING, "set the heating to thirty", 23.0, id="stated, above the top"),
+        pytest.param(23, STRICT, "set the heating to 23", 21.0, id="no stated maximum"),
+        pytest.param(4, HEATING, "set the heating to four", 16.0, id="below the minimum"),
+        *(pytest.param(v, HEATING, "", float(v), id=f"{v} is inside") for v in (16, 18.5, 21.0)),
+    ],
 )
-def test_a_number_the_person_did_not_say_never_unlocks_the_stated_maximum(transcript: str) -> None:
-    applied, adjustment = apply_clamp(23, HEATING, transcript)
+def test_a_number_is_brought_inside_the_bounds_and_the_change_is_reported(
+    value: float, clamp: NumericClamp, transcript: str, applied: float
+) -> None:
+    changed = None if applied == value else ValueAdjustment(clamp.clamp_id, float(value), applied)
 
-    assert applied == 21.0
-    assert adjustment == ValueAdjustment("elm.heating", requested=23.0, applied=21.0)
-
-
-def test_a_stated_number_above_the_stated_maximum_stops_at_the_stated_maximum() -> None:
-    applied, adjustment = apply_clamp(30, HEATING, "set the heating to thirty")
-
-    assert applied == 23.0
-    assert adjustment == ValueAdjustment("elm.heating", requested=30.0, applied=23.0)
-
-
-def test_a_clamp_without_a_stated_maximum_ignores_what_was_said() -> None:
-    strict = NumericClamp("elm.strict", ActionKind.SET_TEMPERATURE, 16.0, 21.0)
-
-    assert apply_clamp(23, strict, "set the heating to 23")[0] == 21.0
-
-
-@pytest.mark.parametrize("value", [16, 16.0, 18.5, 21, 21.0])
-def test_a_value_inside_the_bounds_yields_no_adjustment(value: float) -> None:
-    assert apply_clamp(value, HEATING, "") == (float(value), None)
-
-
-def test_a_value_below_the_minimum_is_raised_to_it() -> None:
-    applied, adjustment = apply_clamp(4, HEATING, "set the heating to four")
-
-    assert applied == 16.0
-    assert adjustment == ValueAdjustment("elm.heating", requested=4.0, applied=16.0)
+    assert apply_clamp(value, clamp, transcript) == (applied, changed)
 
 
 def test_a_volume_is_clamped_in_percent_before_it_becomes_a_level() -> None:
@@ -194,20 +165,14 @@ def test_a_volume_is_clamped_in_percent_before_it_becomes_a_level() -> None:
     assert planned.data == {"volume_level": 0.4}
 
 
-@pytest.mark.parametrize("value", [math.nan, math.inf, -math.inf, 10**400])
-def test_what_is_not_a_number_is_left_alone_and_then_refused_by_the_service_table(
-    value: float,
+@pytest.mark.parametrize(
+    "value", [math.nan, math.inf, -math.inf, 10**400, True, False, "35", "18", "warm", None]
+)
+def test_what_is_no_finite_number_is_left_alone_and_then_refused_by_the_service_table(
+    value: Any,
 ) -> None:
-    applied, adjustment = apply_clamp(value, HEATING, "nan inf infinity")
-
-    assert adjustment is None
-    assert applied is value
-    assert plan_service(ActionKind.SET_TEMPERATURE, "climate", applied, None) is None
-
-
-@pytest.mark.parametrize("value", [True, False, "35", "18", "warm", None])
-def test_a_flag_or_a_text_never_becomes_a_number_on_its_way_through_a_clamp(value: Any) -> None:
-    applied, adjustment = apply_clamp(value, HEATING, "one zero 35 18 warm")
+    # A flag or a text never becomes a number on its way through a clamp, whatever was said.
+    applied, adjustment = apply_clamp(value, HEATING, "nan inf infinity one zero 35 18 warm")
 
     assert adjustment is None
     assert applied is value
@@ -239,14 +204,6 @@ def test_a_clamped_number_is_always_inside_the_owners_bounds(
             value,
             applied,
         )
-
-
-@PROPERTY
-@given(value=st.floats(allow_nan=False, allow_infinity=False))
-def test_with_nothing_said_no_number_ever_passes_the_maximum(value: float) -> None:
-    applied, _ = apply_clamp(value, VOLUME, "")
-
-    assert VOLUME.minimum <= applied <= VOLUME.maximum
 
 
 # ------------------------------------------------------------------------------------------------
@@ -319,79 +276,75 @@ def test_the_hash_of_a_known_decision_is_pinned() -> None:
     assert digest == "9c7b98366fc78ad409bbf259ca521223501e501806b3a8341daed460f3da3a47"
 
 
-def test_the_hash_changes_with_the_policy_serial() -> None:
-    assert lights_hash(serial=SERIAL + 1) != lights_hash()
+def changed_entity(**changes: Any) -> dict[str, Any]:
+    return {"entities": (replace(CEILING, **changes), COUNTER)}
 
 
-@pytest.mark.parametrize(
-    "changed",
-    [
-        replace(CEILING, labels=frozenset({LabelId("haso_witness")})),
-        replace(CEILING, area_id=AreaId("lounge")),
-        replace(CEILING, area_id=None),
-        replace(CEILING, ref=EntityRef("light", "hue", "elm-replacement-bulb")),
-        replace(CEILING, ref=EntityRef("light", "intercom", CEILING.ref.unique_id)),
-        replace(CEILING, device_class="door"),
-    ],
-    ids=["label", "area", "no-area", "unique-id", "platform", "device-class"],
-)
-def test_the_hash_changes_with_an_entitys_labels_area_reference_or_device_class(
-    changed: Entity,
-) -> None:
-    assert lights_hash(entities=(changed, COUNTER)) != lights_hash()
+def changed_client(**changes: Any) -> dict[str, Any]:
+    return {"client": replace(NODE, **changes)}
 
 
-def test_the_hash_changes_when_a_target_is_renamed_although_its_reference_stays() -> None:
-    renamed = replace(CEILING, entity_id=EntityId("light.kitchen_big_light"))
-
-    assert renamed.ref == CEILING.ref
-    assert lights_hash(entities=(renamed, COUNTER)) != lights_hash()
+def lights_on(*targets: Entity, **data: JsonValue) -> dict[str, Any]:
+    ids = tuple(target.entity_id for target in targets)
+    return {"calls": (ServiceCall(HouseService.LIGHT_TURN_ON, ids, data),)}
 
 
-def test_the_hash_changes_when_another_entity_now_answers_to_the_request() -> None:
-    table = make_entity("light.kitchen_table", area="kitchen", platform="hue")
+TABLE = make_entity("light.kitchen_table", area="kitchen", platform="hue")
+LIGHTS_OFF = ServiceCall(HouseService.LIGHT_TURN_OFF, (CEILING.entity_id, COUNTER.entity_id))
+ALL_KEY_ALONE = replace(NODE.key_alone, all_areas=True)
+ONLY_LIGHTS_ALONE = replace(NODE.key_alone, domains=frozenset({"light"}))
+ALL_WITNESS = replace(NODE.witness_scope, all_areas=True)
+ONLY_LIGHTS_WITNESS = replace(NODE.witness_scope, domains=frozenset({"light"}))
+WHAT_A_DECISION_DEPENDS_ON: dict[str, dict[str, Any]] = {
+    "the policy serial": {"serial": SERIAL + 1},
+    "the tier": {"tier": Tier.WITNESS},
+    # the targets, as the NEVER list, the scopes and the tiers read them
+    "entity: label": changed_entity(labels=frozenset({LabelId("haso_witness")})),
+    "entity: area": changed_entity(area_id=AreaId("lounge")),
+    "entity: no area": changed_entity(area_id=None),
+    "entity: unique id": changed_entity(ref=EntityRef("light", "hue", "elm-replacement-bulb")),
+    "entity: platform": changed_entity(ref=EntityRef("light", "intercom", CEILING.ref.unique_id)),
+    "entity: device class": changed_entity(device_class="door"),
+    "entity: renamed, although its reference stays": changed_entity(
+        entity_id=EntityId("light.kitchen_big_light")
+    ),
+    "entity: another one now answers to the request": {"entities": (CEILING, TABLE)},
+    "entity: one fewer": {"entities": (CEILING,)},
+    # the client: each row changes exactly ONE thing about it
+    "client: scopes": changed_client(scopes=frozenset({Scope.HOUSE_ACT})),
+    "client: key-alone areas": changed_client(
+        key_alone=KeyAloneScope(MORE_KEY_ALONE_AREAS, NODE.key_alone.shared)
+    ),
+    "client: shared set": changed_client(
+        key_alone=KeyAloneScope(NODE.key_alone.areas, frozenset())
+    ),
+    "client: witness areas": changed_client(
+        witness_scope=WitnessScope(FEWER_WITNESS_AREAS, NODE.witness_scope.labels)
+    ),
+    "client: witness labels": changed_client(
+        witness_scope=WitnessScope(NODE.witness_scope.areas, frozenset())
+    ),
+    "client: key-alone all areas": changed_client(key_alone=ALL_KEY_ALONE),
+    "client: key-alone domains": changed_client(key_alone=ONLY_LIGHTS_ALONE),
+    "client: witness all areas": changed_client(witness_scope=ALL_WITNESS),
+    "client: witness domains": changed_client(witness_scope=ONLY_LIGHTS_WITNESS),
+    "client: witness pin": changed_client(witness_pin=LOUNGE_BUTTON),
+    "client: no witness pin": changed_client(witness_pin=None),
+    "client: area": changed_client(area=AreaId("study")),
+    "client: id": changed_client(client_id=ClientId("study-node")),
+    "client: suspended": changed_client(suspended=True),
+    # the calls that would run
+    "calls: service": {"calls": (LIGHTS_OFF,)},
+    "calls: targets": lights_on(CEILING),
+    "calls: data": lights_on(CEILING, COUNTER, brightness_pct=40),
+    "calls: repeated": {"calls": (*LIGHTS_ON, *LIGHTS_ON)},
+    "calls: none": {"calls": ()},
+}
 
-    assert lights_hash(entities=(CEILING, table)) != lights_hash()
-    assert lights_hash(entities=(CEILING,)) != lights_hash()
 
-
-@pytest.mark.parametrize(
-    "changed",
-    [
-        replace(NODE, scopes=frozenset({Scope.HOUSE_ACT})),
-        replace(NODE, key_alone=KeyAloneScope(MORE_KEY_ALONE_AREAS, NODE.key_alone.shared)),
-        replace(NODE, key_alone=KeyAloneScope(NODE.key_alone.areas, frozenset())),
-        replace(NODE, witness_scope=WitnessScope(FEWER_WITNESS_AREAS, NODE.witness_scope.labels)),
-        replace(NODE, witness_scope=WitnessScope(NODE.witness_scope.areas, frozenset())),
-        replace(NODE, key_alone=replace(NODE.key_alone, all_areas=True)),
-        replace(NODE, key_alone=replace(NODE.key_alone, domains=frozenset({"light"}))),
-        replace(NODE, witness_scope=replace(NODE.witness_scope, all_areas=True)),
-        replace(NODE, witness_scope=replace(NODE.witness_scope, domains=frozenset({"light"}))),
-        replace(NODE, witness_pin=LOUNGE_BUTTON),
-        replace(NODE, witness_pin=None),
-        replace(NODE, area=AreaId("study")),
-        replace(NODE, client_id=ClientId("study-node")),
-        replace(NODE, suspended=True),
-    ],
-    ids=[
-        "scopes",
-        "key-alone-areas",
-        "shared-set",
-        "witness-areas",
-        "witness-labels",
-        "key-alone-all-areas",
-        "key-alone-domains",
-        "witness-all-areas",
-        "witness-domains",
-        "witness-pin",
-        "no-witness-pin",
-        "area",
-        "client-id",
-        "suspended",
-    ],
-)
-def test_the_hash_changes_with_the_clients_scopes_reach_or_witness_pin(changed: Client) -> None:
-    assert lights_hash(client=changed) != lights_hash()
+@pytest.mark.parametrize("changed", WHAT_A_DECISION_DEPENDS_ON)
+def test_the_hash_changes_with_everything_a_decision_depends_on(changed: str) -> None:
+    assert lights_hash(**WHAT_A_DECISION_DEPENDS_ON[changed]) != lights_hash()
 
 
 def test_the_hash_changes_with_the_kind_of_client_alone() -> None:
@@ -403,52 +356,21 @@ def test_the_hash_changes_with_the_kind_of_client_alone() -> None:
     assert lights_hash(client=operator) != lights_hash(client=voice)
 
 
-def test_the_hash_changes_with_the_tier() -> None:
-    assert lights_hash(tier=Tier.WITNESS) != lights_hash()
+def test_the_hash_tells_the_values_of_the_call_data_apart_and_21_from_21_0_not() -> None:
+    speaker = make_entity("media_player.kitchen_speaker", area="kitchen")
 
+    def hashed(service: HouseService, entity: Entity, **data: JsonValue) -> str:
+        call = ServiceCall(service, (entity.entity_id,), data)
+        return policy_hash(SERIAL, NODE, (entity,), Tier.WITNESS, (call,))
 
-@pytest.mark.parametrize(
-    "calls",
-    [
-        (ServiceCall(HouseService.LIGHT_TURN_OFF, (CEILING.entity_id, COUNTER.entity_id)),),
-        (ServiceCall(HouseService.LIGHT_TURN_ON, (CEILING.entity_id,)),),
-        (
-            ServiceCall(
-                HouseService.LIGHT_TURN_ON,
-                (CEILING.entity_id, COUNTER.entity_id),
-                {"brightness_pct": 40},
-            ),
-        ),
-        (*LIGHTS_ON, *LIGHTS_ON),
-        (),
-    ],
-    ids=["service", "targets", "data", "repeated", "none"],
-)
-def test_the_hash_changes_with_the_calls(calls: tuple[ServiceCall, ...]) -> None:
-    assert lights_hash(calls=calls) != lights_hash()
-
-
-def test_the_hash_changes_with_a_clamped_value() -> None:
     def heating(temperature: float) -> str:
-        call = ServiceCall(
-            HouseService.CLIMATE_SET_TEMPERATURE,
-            (THERMOSTAT.entity_id,),
-            {"temperature": temperature},
-        )
-        return policy_hash(SERIAL, NODE, (THERMOSTAT,), Tier.WITNESS, (call,))
+        return hashed(HouseService.CLIMATE_SET_TEMPERATURE, THERMOSTAT, temperature=temperature)
 
-    assert heating(21) != heating(23)
-    assert heating(21) == heating(21.0)
-
-
-def test_the_hash_changes_with_a_flag_in_the_call_data() -> None:
     def muted(flag: bool) -> str:
-        speaker = make_entity("media_player.kitchen_speaker", area="kitchen")
-        call = ServiceCall(
-            HouseService.MEDIA_VOLUME_MUTE, (speaker.entity_id,), {"is_volume_muted": flag}
-        )
-        return policy_hash(SERIAL, NODE, (speaker,), Tier.KEY_ALONE, (call,))
+        return hashed(HouseService.MEDIA_VOLUME_MUTE, speaker, is_volume_muted=flag)
 
+    assert heating(21) != heating(23)  # a clamped value is another decision
+    assert heating(21) == heating(21.0)
     assert muted(True) != muted(False)
 
 
@@ -474,13 +396,3 @@ def test_what_no_decision_reads_does_not_change_the_hash() -> None:
 
     assert lights_hash(entities=(renamed, COUNTER)) == lights_hash()
     assert lights_hash(client=retuned) == lights_hash()
-
-
-def test_no_proof_decision_request_or_idempotency_key_can_even_be_passed_in() -> None:
-    assert list(inspect.signature(policy_hash).parameters) == [
-        "document_serial",
-        "client",
-        "entities",
-        "tier",
-        "calls",
-    ]

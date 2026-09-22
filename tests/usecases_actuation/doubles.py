@@ -10,8 +10,10 @@ from __future__ import annotations
 
 from collections.abc import Generator, Iterable
 from contextlib import contextmanager
+from dataclasses import replace
 
 from haso_house.domain import (
+    ActionKind,
     ActuationRef,
     ApprovedAction,
     ArgsDigest,
@@ -137,11 +139,16 @@ class JournalingLookup(SimpleLookup):
         self.asked_for: list[Client] = []
 
     def resolve(
-        self, selector: TargetSelector, client: Client, snapshot: HouseSnapshot
+        self,
+        selector: TargetSelector,
+        client: Client,
+        snapshot: HouseSnapshot,
+        *,
+        kind: ActionKind | None = None,
     ) -> Resolution:
         self._journal.append("resolve")
         self.asked_for.append(client)
-        return super().resolve(selector, client, snapshot)
+        return super().resolve(selector, client, snapshot, kind=kind)
 
 
 class JournalingPlanner(ScriptedPlanner):
@@ -179,7 +186,11 @@ class JournalingPolicy(ScriptedPolicy):
 
 
 class JournalingRunner(RecordingRunner):
-    """Notes `execute`, inside the `executor.execute` span the real executor opens."""
+    """Notes `execute`, inside the `executor.execute` span the real executor opens.
+
+    Attributes:
+        replaying: Answer like an executor that found the request in its idempotency memory.
+    """
 
     def __init__(
         self, clock: Clock, journal: Journal, telemetry: Telemetry, failing: Iterable[EntityId] = ()
@@ -187,15 +198,16 @@ class JournalingRunner(RecordingRunner):
         super().__init__(clock, failing)
         self._journal = journal
         self._telemetry = telemetry
+        self.replaying = False
 
     async def execute(self, action: ApprovedAction) -> ExecutionReport:
         self._journal.append("execute")
         with self._telemetry.span(SpanName.EXECUTOR_EXECUTE):
-            return await super().execute(action)
+            return replace(await super().execute(action), replayed=self.replaying)
 
 
 class JournalingLimiter(OpenLimiter):
-    """Notes `try_mint`."""
+    """Notes `try_mint` and `refund_mint`."""
 
     def __init__(self, journal: Journal) -> None:
         super().__init__()
@@ -204,6 +216,10 @@ class JournalingLimiter(OpenLimiter):
     def try_mint(self, client: Client) -> bool:
         self._journal.append("try_mint")
         return super().try_mint(client)
+
+    def refund_mint(self, client: Client) -> None:
+        self._journal.append("refund_mint")
+        super().refund_mint(client)
 
 
 class JournalingLedger(FakeChallengeLedger):

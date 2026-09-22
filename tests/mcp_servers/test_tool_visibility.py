@@ -17,7 +17,6 @@ from haso_house.domain import (
     ENTRY_POINTS,
     Client,
     ClientId,
-    EntryKind,
     EntryPoint,
     Mount,
     Scope,
@@ -86,19 +85,6 @@ async def test_the_two_servers_are_separate_objects_with_disjoint_tool_sets() ->
     assert mounts.voice is not mounts.operator
     assert voice_tools and operator_tools
     assert not voice_tools & operator_tools
-
-
-async def test_no_resource_and_no_hook_entry_point_is_a_tool() -> None:
-    not_tools = {
-        spec.name.value for spec in ENTRY_POINTS.values() if spec.kind is not EntryKind.TOOL
-    }
-    mounts = Mounts()
-
-    async with mounts.connect(Mount.VOICE, KITCHEN_NODE_KEY) as client:
-        listed = {tool.name for tool in (await client.list_tools()).tools}
-
-    assert not_tools == {"resource_context", "resource_outbox"}
-    assert not listed & not_tools
 
 
 async def test_a_listing_is_a_copy_that_nobody_can_use_to_edit_the_catalogue() -> None:
@@ -232,20 +218,29 @@ async def test_a_client_removed_after_authentication_sees_and_reaches_nothing(
     assert event.context == {"request_id": "request-1", "tool": tool}
 
 
-@pytest.mark.parametrize("identity", [None, "retired-node", "laptop", "nobody"])
-async def test_without_an_identity_this_mount_serves_there_are_no_tools(
-    identity: str | None,
+STRANGERS = [
+    *((Mount.VOICE, who) for who in (None, "retired-node", "laptop", "nobody")),
+    *((Mount.OPERATOR, who) for who in (None, "kitchen-node", "house-automations", "nobody")),
+    *((Mount.HOUSEHOLD, who) for who in (None, "retired-node", "laptop", "lounge-node")),
+]
+"""No token at all (another transport), a suspended client, a client of another kind or without
+the scopes, a client that does not exist: per mount, everybody it has no tool for."""
+
+
+@pytest.mark.parametrize(("mount", "identity"), STRANGERS)
+async def test_without_an_identity_the_mount_serves_there_are_no_tools(
+    mount: Mount, identity: str | None
 ) -> None:
-    # The handlers check again what the HTTP door already checked: no token at all (another
-    # transport), a suspended client, a client of another kind, a client that does not exist.
+    # The handlers check again what the HTTP door already checked.
     mounts = Mounts()
-    call = types.CallToolRequestParams(name="act", arguments=LIGHT_ON)
+    tool = tools_of(mount)[0].name
+    call = types.CallToolRequestParams(name=tool.value, arguments=VALID[tool])
 
     with as_client(identity) if identity else contextlib.nullcontext():
-        listing = await handle(mounts.voice, "tools/list", types.PaginatedRequestParams())
+        listing = await handle(mounts.server(mount), "tools/list", types.PaginatedRequestParams())
         with pytest.raises(MCPError) as refusal:
-            await handle(mounts.voice, "tools/call", call)
+            await handle(mounts.server(mount), "tools/call", call)
 
     assert listing.tools == []
     assert (refusal.value.code, refusal.value.message) == (-32602, "Unknown tool")
-    _assert_denied_once(mounts, Mount.VOICE)
+    _assert_denied_once(mounts, mount)

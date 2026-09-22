@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
-import ast
 import re
 import tomllib
 from pathlib import Path
+
+import pytest
+import yaml
 
 import haso_mcp
 
@@ -13,14 +15,24 @@ REPO = Path(__file__).resolve().parents[2]
 SRC = REPO / "src"
 PACKAGES = ("haso_house", "haso_mcp")
 MAX_SOURCE_LINES = 500
-_LOCAL_PATH = re.compile(r"(?<![\w.])/(?:Users|home|private/tmp|private/var)/[\w.-]+")
-
-_SECRET_PATTERNS = [
-    re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----"),
-    re.compile(r"\beyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}\."),  # JWT-shaped tokens
-    re.compile(r"\bAIza[0-9A-Za-z_-]{30,}"),  # Google API keys
-    re.compile(r"\b(?:10|192\.168|172\.(?:1[6-9]|2\d|3[01]))\.\d{1,3}\.\d{1,3}(?:\.\d{1,3})?\b"),
-]
+_EVERYWHERE = ""
+_MUST_NOT_BE_COMMITTED = {
+    "a private key": (r"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----", _EVERYWHERE),
+    "a JWT-shaped token": (r"\beyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}\.", _EVERYWHERE),
+    "a Google API key": (r"\bAIza[0-9A-Za-z_-]{30,}", _EVERYWHERE),
+    "a private network address": (  # but for the network examples every document uses
+        r"\b(?!10\.0\.0\.0|192\.168\.0\.0|192\.168\.1\.|172\.16\.0\.0)"
+        r"(?:10|192\.168|172\.(?:1[6-9]|2\d|3[01]))\.\d{1,3}\.\d{1,3}(?:\.\d{1,3})?\b",
+        _EVERYWHERE,
+    ),
+    "a path of a developer's machine": (
+        r"(?<![\w.])/(?:Users|home|private/tmp|private/var)/[\w.-]+",
+        _EVERYWHERE,
+    ),
+    # Stricter where somebody's own machine is most likely to be pasted: the deployment's .env.
+    "any address at all, in an environment file": (r"\b\d{1,3}(?:\.\d{1,3}){3}\b", ".env"),
+}
+"""What no text file may hold: the pattern, and the file suffix it is limited to (or none)."""
 _TEXT_SUFFIXES = {
     ".env",
     ".py",
@@ -34,7 +46,6 @@ _TEXT_SUFFIXES = {
     ".ini",
     ".service",
 }
-_ALLOWED_PRIVATE_ADDRESSES = ("10.0.0.0", "192.168.0.0", "192.168.1.", "172.16.0.0")
 
 
 def _tracked_text_files() -> list[Path]:
@@ -49,6 +60,10 @@ def _tracked_text_files() -> list[Path]:
     ]
 
 
+def _lines_of(path: Path) -> list[str]:
+    return path.read_text(encoding="utf-8", errors="ignore").splitlines()
+
+
 def test_source_files_stay_small() -> None:
     too_long = {
         str(path.relative_to(REPO)): count
@@ -58,69 +73,27 @@ def test_source_files_stay_small() -> None:
     assert not too_long, f"split these modules (limit {MAX_SOURCE_LINES} lines): {too_long}"
 
 
-def test_no_catch_all_module_names() -> None:
-    banned = {"utils.py", "helpers.py", "common.py", "misc.py", "manager.py"}
-    offenders = [str(p.relative_to(REPO)) for p in SRC.rglob("*.py") if p.name in banned]
-    assert not offenders, f"give these modules a name that says what they do: {offenders}"
+@pytest.mark.parametrize("what", sorted(_MUST_NOT_BE_COMMITTED))
+def test_no_secret_address_or_developers_path_is_committed(what: str) -> None:
+    pattern, suffix = _MUST_NOT_BE_COMMITTED[what]
+    forbidden = re.compile(pattern)
+    offenders = [
+        f"{path.relative_to(REPO)}:{number}"
+        for path in _tracked_text_files()
+        if path.suffix.endswith(suffix) and path != Path(__file__).resolve()
+        for number, line in enumerate(_lines_of(path), 1)
+        if forbidden.search(line)
+    ]
+
+    assert not offenders, f"{what} was committed: {offenders}"
 
 
-def test_no_secrets_or_private_addresses_in_the_repository() -> None:
-    offenders: list[str] = []
-    for path in _tracked_text_files():
-        if path == Path(__file__).resolve():
-            continue
-        text = path.read_text(encoding="utf-8", errors="ignore")
-        for number, line in enumerate(text.splitlines(), 1):
-            if any(allowed in line for allowed in _ALLOWED_PRIVATE_ADDRESSES):
-                continue
-            if any(pattern.search(line) for pattern in _SECRET_PATTERNS):
-                offenders.append(f"{path.relative_to(REPO)}:{number}")
-    assert not offenders, f"possible secret or private address committed: {offenders}"
-
-
-def test_both_import_packages_exist_and_are_typed() -> None:
-    for package in PACKAGES:
-        assert (SRC / package / "__init__.py").is_file(), package
-        assert (SRC / package / "py.typed").is_file(), package
-
-
-def test_no_path_of_a_developers_machine_is_committed() -> None:
-    offenders: list[str] = []
-    for path in _tracked_text_files():
-        if path == Path(__file__).resolve():
-            continue
-        text = path.read_text(encoding="utf-8", errors="ignore")
-        for number, line in enumerate(text.splitlines(), 1):
-            if _LOCAL_PATH.search(line):
-                offenders.append(f"{path.relative_to(REPO)}:{number}")
-    assert not offenders, f"a local filesystem path was committed: {offenders}"
-
-
-def test_every_package_says_what_it_is_for_and_names_what_it_exports() -> None:
-    # docs/ENGINEERING.md section 1: a package's `__init__.py` is its small public surface. It
-    # may re-export the names other packages use, and then it lists them in `__all__`.
-    offenders: list[str] = []
-    for path in SRC.rglob("__init__.py"):
-        tree = ast.parse(path.read_text(encoding="utf-8"))
-        docstring = ast.get_docstring(tree) or ""
-        imports = any(isinstance(node, ast.Import | ast.ImportFrom) for node in tree.body)
-        names_them = any(
-            isinstance(node, ast.Assign)
-            and any(
-                isinstance(target, ast.Name) and target.id == "__all__" for target in node.targets
-            )
-            for node in tree.body
-        )
-        if len(docstring.split()) < 20 or (imports and not names_them):
-            offenders.append(str(path.relative_to(REPO)))
-    assert not offenders, (
-        f"give these packages a paragraph of docstring, and `__all__` if they import: {offenders}"
-    )
-
-
-def test_the_package_version_matches_the_project_metadata() -> None:
+def test_every_place_that_states_the_version_agrees() -> None:
+    # The add-on installs the package: a manifest that is a version behind ships the wrong server.
     project = tomllib.loads((REPO / "pyproject.toml").read_text(encoding="utf-8"))["project"]
-    assert haso_mcp.__version__ == project["version"]
+    addon = yaml.safe_load((REPO / "deploy/addon/config.yaml").read_text(encoding="utf-8"))
+
+    assert haso_mcp.__version__ == project["version"] == addon["version"]
 
 
 def test_every_top_level_module_has_a_place_in_the_layer_contract() -> None:

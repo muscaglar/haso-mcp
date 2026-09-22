@@ -1,4 +1,8 @@
-"""The frames of a connection: authentication, the command envelope, subscriptions, events."""
+"""The frames of a connection as the codec reads them: authentication, replies and events.
+
+The frames the link SENDS (credential, numbering, subscriptions) are asserted where they leave:
+`test_link_lifecycle.py` and `test_conversation.py`.
+"""
 
 from __future__ import annotations
 
@@ -9,26 +13,18 @@ import pytest
 
 from haso_house.domain import EventOrigin, RegistryChanged, RegistryKind, StateChanged
 from haso_house.ha.commands import (
-    SUPERVISOR_CORE_WEBSOCKET,
     UNKNOWN_ERROR,
     ErrorFrame,
     HaDecodeError,
     ResultFrame,
-    auth_frame,
     decode_event,
     ha_version,
     is_auth_invalid,
     is_auth_ok,
     is_auth_required,
-    numbered,
     read_reply,
-    subscription_frames,
 )
 from tests.ha_link.harness import ELM_TIME, state_changed_data
-
-
-def test_the_credential_is_presented_as_an_access_token() -> None:
-    assert auth_frame("elm-token") == {"type": "auth", "access_token": "elm-token"}
 
 
 def test_the_three_authentication_frames_are_told_apart() -> None:
@@ -56,70 +52,48 @@ def test_anything_else_in_the_version_field_is_dropped_before_it_reaches_a_log(
     assert ha_version({"type": "auth_ok", "ha_version": version}) is None
 
 
-def test_the_supervisor_address_is_the_core_proxy() -> None:
-    assert SUPERVISOR_CORE_WEBSOCKET == "ws://supervisor/core/websocket"
+def _reply(message_id: object = 3, **fields: Any) -> dict[str, Any]:
+    return {"id": message_id, "type": "result", **fields}
 
 
-def test_a_frame_is_numbered_without_changing_the_frame_it_was_given() -> None:
-    frame = {"type": "get_states"}
-
-    assert numbered(frame, 7) == {"type": "get_states", "id": 7}
-    assert frame == {"type": "get_states"}
-
-
-def test_a_successful_reply_carries_its_number_and_its_result() -> None:
-    reply = read_reply({"id": 7, "type": "result", "success": True, "result": [1, 2]})
-
-    assert reply == ResultFrame(7, [1, 2])
+_NOT_A_SHORT_CODE: list[Any] = [
+    None,
+    "not an object",
+    {"message": "no code at all"},
+    {"code": 500},
+    {"code": "a sentence smuggled into the code field"},
+    {"code": "x" * 65},
+]
 
 
-def test_an_error_reply_keeps_the_short_code_and_drops_the_message() -> None:
-    frame = {
-        "id": 9,
-        "type": "result",
-        "success": False,
-        "error": {"code": "unauthorized", "message": "Unauthorized: ask the owner of Elm Cottage"},
-    }
-
+@pytest.mark.parametrize(
+    ("frame", "expected"),
+    [
+        pytest.param(_reply(7, success=True, result=[1, 2]), ResultFrame(7, [1, 2]), id="a-result"),
+        pytest.param(
+            _reply(9, success=False, error={"code": "unauthorized", "message": "ask Elm Cottage"}),
+            ErrorFrame(9, "unauthorized"),
+            id="an-error-keeps-the-short-code-and-drops-the-message",
+        ),
+        *[
+            pytest.param(_reply(success=False, error=error), ErrorFrame(3, UNKNOWN_ERROR))
+            for error in _NOT_A_SHORT_CODE
+        ],
+        pytest.param(_reply(4), ErrorFrame(4, UNKNOWN_ERROR), id="no-explicit-success-is-an-error"),
+        pytest.param({"id": 3, "type": "event", "event": {}}, None, id="an-event"),
+        pytest.param({"id": 3, "type": "pong"}, None, id="a-pong"),
+        pytest.param({"type": "result", "success": True, "result": None}, None, id="no-number"),
+        pytest.param(_reply("3", success=True, result=None), None, id="a-number-as-text"),
+        pytest.param(_reply(True, success=True, result=None), None, id="a-boolean-for-a-number"),
+    ],
+)
+def test_a_frame_is_read_as_a_result_an_error_with_a_short_code_or_no_reply_at_all(
+    frame: dict[str, Any], expected: ResultFrame | ErrorFrame | None
+) -> None:
     reply = read_reply(frame)
 
-    assert reply == ErrorFrame(9, "unauthorized")
-    assert "Elm Cottage" not in repr(reply)
-
-
-@pytest.mark.parametrize(
-    "error",
-    [
-        None,
-        "not an object",
-        {"message": "no code at all"},
-        {"code": 500},
-        {"code": "a sentence smuggled into the code field"},
-        {"code": "x" * 65},
-    ],
-)
-def test_a_code_that_is_not_a_short_code_is_reported_as_unknown(error: Any) -> None:
-    frame = {"id": 3, "type": "result", "success": False, "error": error}
-
-    assert read_reply(frame) == ErrorFrame(3, UNKNOWN_ERROR)
-
-
-@pytest.mark.parametrize(
-    "frame",
-    [
-        {"id": 3, "type": "event", "event": {}},
-        {"id": 3, "type": "pong"},
-        {"type": "result", "success": True, "result": None},
-        {"id": "3", "type": "result", "success": True, "result": None},
-        {"id": True, "type": "result", "success": True, "result": None},
-    ],
-)
-def test_a_frame_that_is_not_a_numbered_result_is_not_a_reply(frame: dict[str, Any]) -> None:
-    assert read_reply(frame) is None
-
-
-def test_a_reply_without_an_explicit_success_is_an_error() -> None:
-    assert read_reply({"id": 4, "type": "result"}) == ErrorFrame(4, UNKNOWN_ERROR)
+    assert reply == expected
+    assert "Elm Cottage" not in repr(reply)  # free text is third-party content: it stops here
 
 
 BUTTON = "binary_sensor.kitchen_confirm_button"
@@ -128,16 +102,6 @@ BUTTON = "binary_sensor.kitchen_confirm_button"
 def event_frame(event_type: str, data: Any, **fields: Any) -> dict[str, Any]:
     event = {"event_type": event_type, "data": data, "origin": "LOCAL", "time_fired": ELM_TIME}
     return {"id": 1, "type": "event", "event": {**event, **fields}}
-
-
-def test_the_link_subscribes_to_state_changes_and_the_four_registries() -> None:
-    assert subscription_frames() == (
-        {"type": "subscribe_events", "event_type": "state_changed"},
-        {"type": "subscribe_events", "event_type": "entity_registry_updated"},
-        {"type": "subscribe_events", "event_type": "device_registry_updated"},
-        {"type": "subscribe_events", "event_type": "area_registry_updated"},
-        {"type": "subscribe_events", "event_type": "label_registry_updated"},
-    )
 
 
 def test_a_state_change_carries_both_states_and_the_time_it_fired() -> None:

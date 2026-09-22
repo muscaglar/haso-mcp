@@ -22,6 +22,7 @@ from haso_house.domain import (
 )
 from haso_house.testing import (
     KITCHEN_BUTTON,
+    KITCHEN_SPEAKER_DEVICE,
     Elm,
     FakeClock,
     FakeHouse,
@@ -86,9 +87,9 @@ async def test_setting_a_state_fires_an_event_with_old_and_new() -> None:
     assert event.new_state.attributes["brightness"] == 128
 
 
-async def test_an_attribute_only_update_keeps_last_changed() -> None:
+async def test_an_attribute_only_update_keeps_last_changed_and_what_it_was_not_given() -> None:
     house, clock, _ = _house()
-    house.set_state(Elm.kitchen_ceiling, "on")
+    house.set_state(Elm.kitchen_ceiling, "on", brightness=128, color_temp_kelvin=2700)
     turned_on = clock.now()
     await clock.advance(30)
 
@@ -98,6 +99,7 @@ async def test_an_attribute_only_update_keeps_last_changed() -> None:
     assert state is not None
     assert state.last_changed == turned_on
     assert state.last_updated == clock.now()
+    assert state.attributes == {"brightness": 64, "color_temp_kelvin": 2700}
 
 
 def test_a_button_press_is_an_off_to_on_edge_and_can_be_forged_as_remote() -> None:
@@ -137,13 +139,16 @@ def test_moving_an_entity_to_another_room_fires_a_registry_event() -> None:
     assert isinstance(events[-1], RegistryChanged)
 
 
-def test_the_recogniser_knows_only_what_it_was_taught() -> None:
+def test_the_recogniser_knows_only_what_it_was_taught_and_an_area_only_through_a_device() -> None:
     house, _, _ = _house()
     taught = Recognition(RecognitionSource.BUILTIN, "HassTurnOn", candidates=(Elm.kitchen_ceiling,))
     house.script_sentence("Turn on the kitchen  lights", taught)
+    house.script_sentence("Turn on the lights", taught, needs_area_context=True)
 
     assert house.recognise("  turn on the KITCHEN lights ") is taught
     assert house.recognise("open the pod bay doors").source is RecognitionSource.NONE
+    assert house.recognise("turn on the lights").source is RecognitionSource.NONE, "which room?"
+    assert house.recognise("turn on the lights", KITCHEN_SPEAKER_DEVICE) is taught
 
 
 _S = HouseService
@@ -197,6 +202,29 @@ def test_activating_a_scene_stamps_the_time_and_running_a_script_changes_nothing
     assert script is not None
     assert scene.state == clock.now().isoformat()
     assert script.state == "off"
+
+
+def test_a_device_that_is_unavailable_never_obeys_and_the_call_still_succeeds() -> None:
+    # Home Assistant accepts the call, quietly skips the dead target, and answers success.
+    house, _, events = _house()
+    table = EntityId("light.kitchen_table")
+    house.set_state(table, "unavailable")
+    events.clear()
+    call = ServiceCall(HouseService.LIGHT_TURN_ON, (Elm.kitchen_ceiling, table))
+
+    house.carry_out(call)
+
+    changed = [event.entity_id for event in events if isinstance(event, StateChanged)]
+    assert changed == [Elm.kitchen_ceiling]
+    assert _state(house, table) == "unavailable"
+    assert _state(house, Elm.kitchen_ceiling) == "on"
+    assert house.service_calls == [call], "the call was accepted, as it is by the real thing"
+
+
+def _state(house: FakeHouse, entity_id: EntityId) -> str:
+    state = house.state_of(entity_id)
+    assert state is not None
+    return state.state
 
 
 def test_a_call_on_an_unknown_entity_changes_nothing_at_all() -> None:

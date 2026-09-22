@@ -289,26 +289,21 @@ async def test_the_journal_is_not_told_of_the_gates_own_refusals(
     assert heard.seen == [], "a 403 of the gate is not an authentication failure"
 
 
-async def test_a_key_is_checked_at_most_once_per_request(
+async def test_a_key_is_checked_once_when_one_is_presented_and_never_for_a_refused_request(
     watched_gate: PreAuthGate, keys: CountingDirectory
 ) -> None:
+    # Checking a key costs a hash: a request the rules refuse must not buy one.
+    proxied = [HOST_HEADER, KEY_HEADER, (b"cf-connecting-ip", b"::1")]
+
+    await drive(watched_gate, headers=proxied)
+    await drive(watched_gate, headers=[(b"host", b"elm-cottage.example"), KEY_HEADER])
+    await drive(watched_gate)  # no key, nothing to check
+    assert keys.checks == 0
+
     async with browser(watched_gate) as http:
         await http.post("/voice/mcp", headers=bearer(KITCHEN_NODE_KEY))
-        assert keys.checks == 1
         await http.post("/voice/mcp", headers=bearer(RETIRED_NODE_KEY))
-        assert keys.checks == 2
-        await http.post("/voice/mcp")
-        assert keys.checks == 2, "no key, nothing to check"
-
-
-async def test_a_request_the_rules_refuse_has_no_key_checked_at_all(
-    watched_gate: PreAuthGate, keys: CountingDirectory
-) -> None:
-    key = (b"authorization", f"Bearer {KITCHEN_NODE_KEY}".encode())
-
-    await drive(watched_gate, headers=[HOST_HEADER, key, (b"cf-connecting-ip", b"::1")])
-
-    assert keys.checks == 0
+    assert keys.checks == 2
 
 
 async def test_the_key_is_read_as_the_sdk_reads_it_first_header_any_case_of_the_scheme(

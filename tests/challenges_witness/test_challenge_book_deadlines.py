@@ -7,6 +7,7 @@ from collections.abc import Callable
 
 import pytest
 
+from haso_house.challenges import ChallengeBook
 from haso_house.domain import ChallengeId, ConfirmationKind, EntryPoint
 from haso_house.ports import (
     ChallengeEvent,
@@ -23,6 +24,7 @@ from tests.challenges_witness.rig import (
     KITCHEN,
     LOUNGE,
     PROMPT,
+    RETRY_OR_CONSUME,
     Desk,
     SteppedClock,
     answer_at_once,
@@ -30,6 +32,7 @@ from tests.challenges_witness.rig import (
     finished,
     open_book,
     press_seen,
+    retried,
 )
 
 # ------------------------------------------------------------------------------------------------
@@ -43,6 +46,19 @@ from tests.challenges_witness.rig import (
 SOFT = ConfirmationKind.SOFT
 WITNESS = ConfirmationKind.WITNESS
 NEVER_ISSUED = ChallengeId("challenge-never-issued")
+AN_HOUR = 3600.0
+WALL_CLOCKS = [
+    pytest.param(0.0, id="a-steady-clock"),
+    pytest.param(-AN_HOUR, id="a-wall-clock-stepped-back-an-hour"),
+]
+"""A host with no real-time clock has its time corrected by NTP in one step: no step may stretch
+"never more than 60 seconds", so every time limit is told on a steady clock and on a stepped one."""
+
+
+def _stepped_desk() -> tuple[Desk, SteppedClock]:
+    """A challenge book (45 s to confirm) and its clock, whose wall time can be stepped."""
+    clock = SteppedClock()
+    return open_book(ttl_s=45, clock=clock), clock
 
 
 def _expiries(desk: Desk) -> list[dict[str, object]]:
@@ -73,13 +89,23 @@ def _a_stray_retry(desk: Desk) -> None:
         desk.book.retry(NEVER_ISSUED, LOUNGE, EntryPoint.ACT, DIGEST)
 
 
-@pytest.mark.parametrize("the_next_call", [_another_mint, _a_press, _a_cancel, _a_stray_retry])
+@pytest.mark.parametrize(
+    ("the_next_call", "abandoned_for_s", "stepped_s"),
+    [
+        (_another_mint, 5 * AN_HOUR, 0.0),
+        (_a_press, 5 * AN_HOUR, 0.0),
+        (_a_cancel, 5 * AN_HOUR, 0.0),
+        (_a_stray_retry, 5 * AN_HOUR, 0.0),
+        pytest.param(_another_mint, 45.0, -AN_HOUR, id="noticed-on-the-monotonic-clock-too"),
+    ],
+)
 async def test_an_abandoned_challenge_is_logged_as_expired_by_whatever_the_book_does_next(
-    the_next_call: Callable[[Desk], object],
+    the_next_call: Callable[[Desk], object], abandoned_for_s: float, stepped_s: float
 ) -> None:
-    desk = open_book()
+    desk, clock = _stepped_desk()
     desk.book.issue(binding(WITNESS), PROMPT)
-    await desk.clock.advance(5 * 3600)
+    clock.step_wall_clock(stepped_s)
+    await clock.advance(abandoned_for_s)
     assert not _expiries(desk), "nothing has called the book since, so it has not looked"
 
     the_next_call(desk)
@@ -119,19 +145,25 @@ async def test_an_expiry_is_logged_once_however_often_the_book_looks() -> None:
     assert _counted(desk, ChallengeEvent.REFUSED) == 2, "and each late retry is a refusal"
 
 
-async def test_a_late_retry_is_told_expired_even_after_the_book_has_noticed_the_expiry() -> None:
+@pytest.mark.parametrize(
+    "the_book_had_noticed", [False, True], ids=["the-first-to-look", "after-the-book-had-noticed"]
+)
+async def test_a_late_retry_is_told_expired_once_and_unknown_from_then_on(
+    the_book_had_noticed: bool,
+) -> None:
     desk = open_book()
     challenge_id = desk.book.issue(binding(WITNESS), PROMPT).challenge_id
     await desk.clock.advance(46)
-    desk.book.offer(press_seen(desk.clock.now()))
-    desk.book.issue(binding(SOFT, LOUNGE), PROMPT)
-    assert len(_expiries(desk)) == 1, "a press that came too late and another mint: both looked"
+    if the_book_had_noticed:
+        desk.book.offer(press_seen(desk.clock.now()))
+        desk.book.issue(binding(SOFT, LOUNGE), PROMPT)
+        assert len(_expiries(desk)) == 1, "a press that came too late, another mint: both looked"
 
     with pytest.raises(ChallengeExpiredError):
-        desk.book.retry(challenge_id, KITCHEN, EntryPoint.ACT, DIGEST)
+        retried(desk.book, challenge_id)
 
-    with pytest.raises(ChallengeUnknownError):
-        desk.book.retry(challenge_id, KITCHEN, EntryPoint.ACT, DIGEST)
+    with pytest.raises(ChallengeUnknownError):  # it was dropped: the next retry finds nothing
+        retried(desk.book, challenge_id)
 
 
 async def test_a_challenge_its_clients_next_request_finds_expired_is_not_superseded() -> None:
@@ -190,37 +222,22 @@ async def test_an_expired_challenge_that_lingers_can_do_nothing_any_more() -> No
 # the book therefore also counts the time on the monotonic clock, which no step touches.
 # ------------------------------------------------------------------------------------------------
 
-AN_HOUR = 3600.0
 
-
-def _stepped_desk() -> tuple[Desk, SteppedClock]:
-    """A challenge book (45 s to confirm) and its clock, whose wall time can be stepped."""
-    clock = SteppedClock()
-    return open_book(ttl_s=45, clock=clock), clock
-
-
-async def test_a_wall_clock_stepped_back_does_not_keep_a_challenge_alive() -> None:
+@pytest.mark.parametrize("the_late_call", RETRY_OR_CONSUME)
+async def test_a_wall_clock_stepped_back_does_not_keep_a_challenge_alive(
+    the_late_call: Callable[[ChallengeBook, ChallengeId], object],
+) -> None:
     desk, clock = _stepped_desk()
     challenge = desk.book.issue(binding(SOFT), PROMPT)
     clock.step_wall_clock(-AN_HOUR)
 
     await clock.advance(44)
-    assert desk.book.retry(challenge.challenge_id, KITCHEN, EntryPoint.ACT, DIGEST) is challenge
+    assert retried(desk.book, challenge.challenge_id) is challenge
     await clock.advance(1)
 
     assert clock.now() < challenge.deadline, "the wall clock says there is an hour left"
     with pytest.raises(ChallengeExpiredError):
-        desk.book.retry(challenge.challenge_id, KITCHEN, EntryPoint.ACT, DIGEST)
-
-
-async def test_a_wall_clock_stepped_back_does_not_let_a_stale_challenge_be_consumed() -> None:
-    desk, clock = _stepped_desk()
-    challenge = desk.book.issue(binding(SOFT), PROMPT)
-    clock.step_wall_clock(-AN_HOUR)
-    await clock.advance(45)
-
-    with pytest.raises(ChallengeExpiredError):
-        desk.book.consume(challenge.challenge_id)
+        the_late_call(desk.book, challenge.challenge_id)
 
 
 async def test_a_wall_clock_stepped_forwards_ends_a_challenge_early() -> None:
@@ -235,60 +252,25 @@ async def test_a_wall_clock_stepped_forwards_ends_a_challenge_early() -> None:
         desk.book.retry(challenge.challenge_id, KITCHEN, EntryPoint.ACT, DIGEST)
 
 
-async def test_a_long_poll_never_outlasts_the_time_limit_whatever_the_wall_clock_says() -> None:
-    desk, clock = _stepped_desk()
-    challenge = desk.book.issue(binding(WITNESS), PROMPT)
-    clock.step_wall_clock(-AN_HOUR)
-    await clock.advance(40)
-    waiting = asyncio.ensure_future(desk.book.wait_for_evidence(challenge.challenge_id, 10.0))
-
-    await clock.advance(4)
-    assert not waiting.done()
-    await clock.advance(1)
-
-    assert await finished(waiting) is False, "five of its 45 seconds were left, so it waited five"
-    assert desk.telemetry.last(MetricName.CHALLENGE_WAIT, outcome=WaitOutcome.TIMEOUT) == 5.0
-
-
-async def test_evidence_does_not_outlast_the_time_limit_whatever_the_wall_clock_says() -> None:
-    desk, clock = _stepped_desk()
-    challenge = desk.book.issue(binding(WITNESS), PROMPT)
-    await clock.advance(2)
-    assert desk.book.offer(press_seen(clock.now()))
-    clock.step_wall_clock(-AN_HOUR)
-    await clock.advance(43)
-
-    assert await answer_at_once(desk.book, clock, challenge.challenge_id) is False
-    assert clock.sleepers == 0
-
-
-async def test_a_press_after_the_time_limit_proves_nothing_whatever_the_wall_clock_says() -> None:
+@pytest.mark.parametrize("stepped_s", [0.0, -30.0], ids=["a-steady-clock", "stepped-back-30-s"])
+async def test_a_press_made_in_time_but_handed_in_after_the_time_limit_proves_nothing(
+    stepped_s: float,
+) -> None:
     desk, clock = _stepped_desk()
     challenge = desk.book.issue(binding(WITNESS), PROMPT)
     await clock.advance(20)
-    clock.step_wall_clock(-30)
-    await clock.advance(30)
-    press = press_seen(clock.now())
-    assert challenge.minted_at < press.observed_at < challenge.deadline, "inside, by the wall"
+    clock.step_wall_clock(stepped_s)  # half a minute, not an hour: the press must LOOK in time
+    await clock.advance(24)
+    in_time = press_seen(clock.now())
+    await clock.advance(1)
+    assert challenge.minted_at < in_time.observed_at < challenge.deadline, "inside, by the wall"
 
-    assert not desk.book.offer(press), "but the request is fifty seconds old"
+    assert not desk.book.offer(in_time), "the request is 45 seconds old: its time is up"
 
     outside = desk.telemetry.total(
         MetricName.WITNESS_EVIDENCE, verdict=EvidenceVerdict.OUTSIDE_WINDOW
     )
     assert outside == 1
-
-
-async def test_an_expiry_is_noticed_on_the_monotonic_clock_too() -> None:
-    desk, clock = _stepped_desk()
-    desk.book.issue(binding(WITNESS), PROMPT)
-    clock.step_wall_clock(-AN_HOUR)
-    await clock.advance(45)
-
-    desk.book.issue(binding(SOFT, LOUNGE), PROMPT)
-
-    (line,) = desk.telemetry.events_named(LogEvent.CHALLENGE_EXPIRED)
-    assert line.fields == {"kind": WITNESS, "rounds": 0}
 
 
 # ------------------------------------------------------------------------------------------------
@@ -341,30 +323,34 @@ async def test_waiting_gives_up_after_its_time_limit() -> None:
     assert desk.telemetry.last(MetricName.CHALLENGE_WAIT, outcome=WaitOutcome.TIMEOUT) == 10.0
 
 
-async def test_waiting_never_runs_past_the_deadline() -> None:
-    desk = open_book(ttl_s=45)
+@pytest.mark.parametrize("stepped_s", WALL_CLOCKS)
+async def test_waiting_never_runs_past_the_time_limit(stepped_s: float) -> None:
+    desk, clock = _stepped_desk()
     challenge = desk.book.issue(binding(WITNESS), PROMPT)
-    await desk.clock.advance(40)
+    clock.step_wall_clock(stepped_s)
+    await clock.advance(40)
     waiting = asyncio.ensure_future(desk.book.wait_for_evidence(challenge.challenge_id, 10.0))
 
-    await desk.clock.advance(4)
+    await clock.advance(4)
     assert not waiting.done()
-    await desk.clock.advance(1)
+    await clock.advance(1)
 
-    assert await finished(waiting) is False, "five seconds were left, so it waited five, not ten"
-    assert desk.clock.now() == challenge.deadline
+    assert await finished(waiting) is False, "five of its 45 seconds were left, so it waited five"
+    assert desk.telemetry.last(MetricName.CHALLENGE_WAIT, outcome=WaitOutcome.TIMEOUT) == 5.0
 
 
-async def test_evidence_does_not_outlast_the_deadline() -> None:
-    desk = open_book(ttl_s=45)
+@pytest.mark.parametrize("stepped_s", WALL_CLOCKS)
+async def test_evidence_does_not_outlast_the_time_limit(stepped_s: float) -> None:
+    desk, clock = _stepped_desk()
     challenge = desk.book.issue(binding(WITNESS), PROMPT)
-    await desk.clock.advance(2)
-    desk.book.offer(press_seen(desk.clock.now()))
-    await desk.clock.advance(43)
+    await clock.advance(2)
+    assert desk.book.offer(press_seen(clock.now()))
+    clock.step_wall_clock(stepped_s)
+    await clock.advance(43)
 
-    assert await answer_at_once(desk.book, desk.clock, challenge.challenge_id) is False
+    assert await answer_at_once(desk.book, clock, challenge.challenge_id) is False
 
-    assert desk.clock.sleepers == 0
+    assert clock.sleepers == 0
     assert _waits(desk, WaitOutcome.TIMEOUT) == 1
 
 

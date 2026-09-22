@@ -251,14 +251,22 @@ async def test_a_record_that_timed_out_is_counted_under_the_refusal_that_came_me
     first = call_context(kitchen_node(), EntryPoint.ACT, request_id="first")
     second = call_context(kitchen_node(), EntryPoint.ACT, request_id="second")
 
-    concluding = asyncio.ensure_future(guard.conclude(first, LIMITED, 0.0))
+    writing = asyncio.ensure_future(guard.conclude(first, LIMITED, 0.0))
+    tallied = None
     try:
         await clock.advance(1)
-        await guard.conclude(second, LIMITED, 0.0)  # tallied while the first is still writing
+        # Tallied while the first is still writing. A task as well: were this refusal ever
+        # written instead of tallied, it would wait on the hung sink, and the test must then
+        # fail, not hang.
+        tallied = asyncio.ensure_future(guard.conclude(second, LIMITED, 0.0))
+        await clock.settle()
+        assert tallied.done(), "a tallied refusal writes nothing, so it waits for nothing"
         await clock.advance(1)
-        assert concluding.done()
+        assert writing.done()
     finally:
-        await finish(concluding)
+        await finish(writing)
+        if tallied is not None:
+            await finish(tallied)
 
     sink.trouble = Trouble.NONE
     await clock.advance(60)

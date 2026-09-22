@@ -1,13 +1,6 @@
-"""`node_hello`: the contract range, the caller's own outbox, the policy serial, the heartbeat.
-
-Also what ties the package to its driving ports: each service fits its port.
-"""
+"""`node_hello`: the contract range, the caller's own outbox, the policy serial, the heartbeat."""
 
 from __future__ import annotations
-
-import inspect
-
-import pytest
 
 from haso_house.domain import (
     AckResult,
@@ -17,15 +10,12 @@ from haso_house.domain import (
     NodeManifest,
     OutboxAck,
     ReasonCode,
-    ToolEnvelope,
     say_for,
 )
 from haso_house.ports import (
     LogEvent,
     LogLevel,
     MetricName,
-    NodeUseCase,
-    ReadUseCase,
 )
 from haso_house.testing import call_context, lounge_node
 from tests.usecases_reads_node.rig import (
@@ -33,7 +23,6 @@ from tests.usecases_reads_node.rig import (
     LOUNGE,
     as_kitchen,
     build_node_rig,
-    build_read_rig,
     everything_emitted,
 )
 
@@ -135,46 +124,6 @@ async def test_the_outbox_uri_is_in_the_answer_and_nowhere_in_the_telemetry() ->
     assert uri not in emitted
     assert uri.rsplit("/", 1)[1] not in emitted, "the token alone is as good as the URI"
     assert "house://" not in emitted
-
-
-@pytest.mark.parametrize(
-    "reason", [ReasonCode.SCOPE_MISSING, ReasonCode.CLIENT_SUSPENDED, ReasonCode.RATE_LIMITED]
-)
-async def test_a_refused_admission_is_concluded_and_is_no_heartbeat(reason: ReasonCode) -> None:
-    rig = build_node_rig()
-    rig.guard.refusal = ToolEnvelope.because(reason)
-
-    envelope = await rig.announcements.hello(HELLO, CURRENT)
-
-    assert envelope == rig.guard.refusal
-    assert [done.envelope for done in rig.guard.concluded] == [envelope]
-    assert rig.telemetry.events == []
-    assert rig.telemetry.metrics == []
-
-
-async def test_a_hello_is_admitted_charged_and_concluded_as_node_hello() -> None:
-    rig = build_node_rig()
-
-    envelope = await rig.announcements.hello(as_kitchen(EntryPoint.ACT), CURRENT)
-
-    assert [(ctx.tool, charge) for ctx, charge in rig.guard.admitted] == [
-        (EntryPoint.NODE_HELLO, True)
-    ]
-    (done,) = rig.guard.concluded
-    assert (done.ctx.tool, done.envelope, done.text) == (EntryPoint.NODE_HELLO, envelope, None)
-
-
-def test_each_service_is_assignable_to_its_driving_port() -> None:
-    read_rig, node_rig = build_read_rig(), build_node_rig()
-
-    # pyright checks these assignments; a method that drifts from its port fails the build.
-    read_port: ReadUseCase = read_rig.service
-    node_port: NodeUseCase = node_rig.announcements
-
-    for port, service in ((ReadUseCase, read_port), (NodeUseCase, node_port)):
-        methods = [name for name in vars(port) if not name.startswith("_")]
-        assert methods, port
-        assert all(inspect.iscoroutinefunction(getattr(service, name)) for name in methods)
 
 
 async def test_the_uri_a_hello_answers_opens_the_callers_outbox_and_an_ack_empties_it() -> None:

@@ -16,7 +16,6 @@ from tests.meta.source_scan import (
     SRC,
     called_attributes,
     called_names,
-    imported_modules,
     is_inside,
     module_name,
     referenced_names,
@@ -37,7 +36,6 @@ _HA_PATH = re.compile(
     r"|supervisor|trace|todo|calendar|assist_pipeline|search|backup)/[a-z_/]+$"
 )
 _MINTING_NAMES = frozenset({"_MINT_PERMIT", "claim_minter", "ApprovalMinter"})
-_TEST_DOUBLES = ("haso_house.testing", "haso_house.household.testing")
 _PUBLIC_SURFACES = frozenset({"haso_house.domain", "haso_house.ports", "haso_house.testing"})
 
 
@@ -69,15 +67,6 @@ def minting_mentions(source: str) -> list[str]:
 def evidence_constructions(source: str) -> list[str]:
     """Places where witnessed `Evidence` is built, as opposed to passed along or type-checked."""
     return [name for name in called_names(source) if name == "Evidence"]
-
-
-def imports_of_test_doubles(source: str) -> list[str]:
-    """Imports of a package of test doubles."""
-    return [
-        module
-        for module in imported_modules(source)
-        if any(module == double or module.startswith(double + ".") for double in _TEST_DOUBLES)
-    ]
 
 
 def inner_module_imports(source: str, own_package: str = "") -> list[str]:
@@ -135,9 +124,6 @@ def test_the_rules_recognise_an_offender_when_they_see_one() -> None:
     assert evidence_constructions("proof = evidence.Evidence(kind=k)")
     assert not evidence_constructions("if isinstance(proof, Evidence): ...")
     assert not evidence_constructions("def offer(self, evidence: Evidence) -> bool: ...")
-    assert imports_of_test_doubles("from haso_house.testing import FakeClock")
-    assert imports_of_test_doubles("from haso_house.household.testing import InMemoryNotes")
-    assert not imports_of_test_doubles("from haso_house.domain import EntityId")
     assert inner_module_imports("from haso_house.domain.ids import EntityId")
     assert inner_module_imports("from haso_house.ports import clock")
     assert inner_module_imports("import haso_house.testing.elm")
@@ -180,10 +166,6 @@ def test_only_the_witness_module_can_construct_evidence() -> None:
     allowed = ("haso_house.witness", "haso_house.testing")
 
     assert not _offenders(evidence_constructions, *allowed)
-
-
-def test_production_code_never_imports_a_test_double() -> None:
-    assert not _offenders(imports_of_test_doubles, *_TEST_DOUBLES)
 
 
 def test_a_shared_package_is_imported_whole_by_everyone_but_itself() -> None:

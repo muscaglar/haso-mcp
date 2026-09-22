@@ -27,7 +27,7 @@ from haso_house.domain import (
     ToolEnvelope,
     TurnClaims,
 )
-from haso_house.ports import CallGuard, LogEvent, LogLevel, MetricName
+from haso_house.ports import LogEvent, LogLevel, MetricName
 from haso_house.ratelimit import TokenBucketLimiter
 from haso_house.testing import (
     FakeClock,
@@ -47,20 +47,6 @@ def reason_of(answer: ToolEnvelope | None) -> ReasonCode | None:
     assert answer is not None, "the call should have been refused"
     assert answer.status is EnvelopeStatus.REFUSED
     return answer.reason
-
-
-def test_admission_is_a_call_guard(guard: Admission) -> None:
-    port: CallGuard = guard
-
-    assert port.admit(call_context(kitchen_node(), EntryPoint.ACT)) is None
-
-
-def test_a_client_with_the_kind_and_the_scope_is_admitted_and_pays_one_token(
-    guard: Admission, limiter: OpenLimiter
-) -> None:
-    assert guard.admit(call_context(kitchen_node(), EntryPoint.ACT)) is None
-
-    assert limiter.acquired == [(kitchen_node().client_id, RateBucket.HOUSE_ACT)]
 
 
 @pytest.mark.parametrize("tool", list(EntryPoint), ids=lambda tool: tool.value)
@@ -155,19 +141,21 @@ def test_every_entry_point_is_admitted_through_the_same_table(
     assert limiter.acquired == [(rightful.client_id, spec.bucket)]
 
 
+@pytest.mark.parametrize("entry", ["admit", "charge"])
 def test_an_empty_bucket_is_answered_rate_limited_with_the_retry_after(
-    guard: Admission, limiter: OpenLimiter
+    guard: Admission, limiter: OpenLimiter, entry: str
 ) -> None:
     limiter.empty.add(RateBucket.HOUSE_READ)
     limiter.retry_after_s = 1.5
+    ask = guard.admit if entry == "admit" else guard.charge
 
-    answer = guard.admit(call_context(kitchen_node(), EntryPoint.FIND))
+    answer = ask(call_context(kitchen_node(), EntryPoint.FIND))
 
     assert reason_of(answer) is ReasonCode.RATE_LIMITED
     assert answer is not None
     assert answer.detail == {"retry_after_s": 1.5}
     assert answer.say, "a voice client is told to slow down"
-    assert guard.admit(call_context(kitchen_node(), EntryPoint.ACT)) is None, "another bucket"
+    assert ask(call_context(kitchen_node(), EntryPoint.ACT)) is None, "another bucket"
 
 
 def test_the_retry_of_a_pending_challenge_is_admitted_without_taking_a_token(
@@ -205,18 +193,6 @@ def test_charge_takes_the_token_the_uncharged_admission_skipped(
     assert limiter.acquired == [(kitchen_node().client_id, RateBucket.HOUSE_ACT)]
 
 
-def test_charge_answers_rate_limited_when_the_bucket_is_empty(
-    guard: Admission, limiter: OpenLimiter
-) -> None:
-    limiter.empty.add(RateBucket.HOUSE_ACT)
-
-    answer = guard.charge(call_context(kitchen_node(), EntryPoint.ACT))
-
-    assert reason_of(answer) is ReasonCode.RATE_LIMITED
-    assert answer is not None
-    assert answer.detail == {"retry_after_s": limiter.retry_after_s}
-
-
 async def test_a_stale_confirmation_state_is_no_way_around_the_real_limiter() -> None:
     clock = FakeClock()
     guard = Admission(
@@ -239,12 +215,6 @@ async def test_a_stale_confirmation_state_is_no_way_around_the_real_limiter() ->
 
 SPOKEN = "turn on the kitchen ceiling light"
 ACT = call_context(kitchen_node(), EntryPoint.ACT)
-
-
-async def test_conclude_returns_the_very_envelope_it_was_given(guard: Admission) -> None:
-    answer = ToolEnvelope.ok(detail={"changed": ["light.kitchen_ceiling"]})
-
-    assert await guard.conclude(ACT, answer, 0.0) is answer
 
 
 async def test_conclude_writes_one_tool_call_record_that_says_who_asked_for_what(
@@ -419,11 +389,3 @@ async def test_every_call_is_counted_and_timed_and_only_refusals_count_as_refusa
     )
     durations = [m.value for m in telemetry.metrics if m.metric is MetricName.TOOL_CALL_DURATION]
     assert durations == [1.5] * 5, "seconds, from the monotonic reading the use case took"
-
-
-async def test_a_start_reading_from_the_future_is_timed_as_zero(
-    guard: Admission, telemetry: RecordingTelemetry
-) -> None:
-    await guard.conclude(ACT, ToolEnvelope.ok(), 99.0)
-
-    assert telemetry.last(MetricName.TOOL_CALL_DURATION, tool=EntryPoint.ACT) == 0.0

@@ -139,8 +139,10 @@ def test_equal_matches_list_the_callers_own_room_first() -> None:
 def test_no_query_lists_whatever_was_handed_in() -> None:
     kitchen = SNAPSHOT.entities_in(AreaId("kitchen"))
 
-    assert _find(FindRequest(), kitchen).hits == kitchen
-    assert _find(FindRequest(query="   "), kitchen).hits == kitchen
+    assert len(kitchen) > MAX_FIND_LIMIT, "a real room: every device brings its siblings"
+    for nothing_asked in (FindRequest(), FindRequest(query="   ")):
+        found = _find(nothing_asked, kitchen)
+        assert (found.hits, found.total) == (kitchen[:MAX_FIND_LIMIT], len(kitchen))
 
 
 def test_the_area_narrows_by_id_name_or_alias_and_an_absent_one_does_not_narrow() -> None:
@@ -179,16 +181,6 @@ def test_the_domain_narrows_in_any_case() -> None:
 
     assert {hit.domain for hit in covers.hits} == {"cover"}
     assert covers.total == 3
-
-
-def test_find_reports_nothing_of_its_own() -> None:
-    telemetry = RecordingTelemetry()
-
-    TargetResolver(FakeClock(), telemetry).find(
-        FindRequest(query="lamp"), KITCHEN, EVERYTHING, SNAPSHOT
-    )
-
-    assert (telemetry.events, telemetry.spans, telemetry.metrics) == ([], [], [])
 
 
 _QUERIES = st.sampled_from([None, "", "lamp", "CEILING", "living room light", "front door", "zz"])

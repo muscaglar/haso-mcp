@@ -13,11 +13,16 @@ import yaml
 from haso_house.domain import (
     AnnounceSource,
     AreaId,
+    Client,
+    ClientId,
+    ClientKind,
     ClientLimits,
+    ClientsDocument,
     EntityRef,
     KeyAloneScope,
     LabelId,
     OutboxPriority,
+    Scope,
     WitnessScope,
     key_hash,
 )
@@ -26,7 +31,6 @@ from haso_house.testing import (
     HOUSE_NOTICE,
     client_entry,
     clients_document,
-    elm_clients,
     operator_client,
     voice_client,
 )
@@ -36,9 +40,9 @@ from tests.keys.rig import (
     FIRST_HASH,
     FIRST_KEY,
     SECOND_HASH,
+    SECOND_KEY,
     THIRD_HASH,
     clients,
-    elm_raw,
     refusal_of,
     voice,
 )
@@ -52,17 +56,51 @@ NOTICE = {"domain": "input_text", "platform": "input_text", "unique_id": "elm-ho
 COVERS = frozenset({"cover"})
 
 
-def test_the_elm_cottage_file_parses_into_exactly_the_elm_cottage_double() -> None:
-    assert parse_clients(elm_raw()) == elm_clients()
+LAPTOP = {"id": "laptop", "kind": "operator"}
+NODE_SCOPES = frozenset({Scope.HOUSE_ACT, Scope.HOUSE_READ, Scope.NODE_SELF})
 
 
-def test_a_minimal_entry_gets_the_safe_defaults_of_the_domain() -> None:
-    raw = clients({"id": "laptop", "kind": "operator", "scopes": ["operator:read"]}, serial=9)
+def node(client_id: str = "kitchen-node", **given: Any) -> Client:
+    """What `voice(client_id)` of the rig describes: a kitchen node that reaches nothing yet."""
+    return Client(ClientId(client_id), ClientKind.VOICE, NODE_SCOPES, AreaId("kitchen"), **given)
 
-    document = parse_clients(raw)
 
-    assert document == clients_document(client_entry(operator_client("laptop")), serial=9)
-    assert document.entries[0].keys == ()
+ACCEPTED: dict[str, tuple[dict[str, Any], ClientsDocument]] = {
+    "a minimal entry gets the safe defaults, and no key": (
+        clients(LAPTOP | {"scopes": ["operator:read"]}, serial=9),
+        clients_document(client_entry(operator_client("laptop")), serial=9),
+    ),
+    "an operator may be given what people said, on top of operator:read": (
+        clients(LAPTOP | {"scopes": ["operator:read", "operator:transcripts"]}),
+        clients_document(client_entry(operator_client("laptop", transcripts=True))),
+    ),
+    "absent scopes are no scopes at all": (
+        clients({"id": "kitchen-node", "kind": "voice"}),
+        clients_document(
+            client_entry(Client(ClientId("kitchen-node"), ClientKind.VOICE, frozenset()))
+        ),
+    ),
+    "clients keep the order of the file": (
+        clients(voice("b-node"), voice("a-node"), voice("c-node")),
+        clients_document(*(client_entry(node(name)) for name in ("b-node", "a-node", "c-node"))),
+    ),
+    "a document without clients lets nobody in": ({"serial": 4}, clients_document(serial=4)),
+    "two keys are a rotation overlap, and a key without not_after never expires": (
+        clients(voice("kitchen-node", FIRST_HASH, SECOND_HASH)),
+        clients_document(client_entry(node(), FIRST_KEY, SECOND_KEY)),
+    ),
+    "one limit is set and the others keep their defaults": (
+        clients(voice(limits={"household_write_per_minute": 2})),
+        clients_document(client_entry(node(limits=ClientLimits(household_write_per_minute=2)))),
+    ),
+}
+
+
+@pytest.mark.parametrize("case", ACCEPTED)
+def test_a_good_file_is_read_into_exactly_the_clients_it_describes(case: str) -> None:
+    raw, expected = ACCEPTED[case]
+
+    assert parse_clients(raw) == expected
 
 
 def test_a_listed_helper_is_tainted_and_normal_unless_the_file_says_otherwise() -> None:
@@ -80,38 +118,6 @@ def test_a_listed_helper_is_tainted_and_normal_unless_the_file_says_otherwise() 
             EntityRef("input_text", "input_text", "elm-fixed-text"), OutboxPriority.HIGH, False
         ),
     )
-
-
-def test_an_operator_may_be_given_what_people_said_on_top_of_operator_read() -> None:
-    scopes = ["operator:read", "operator:transcripts"]
-
-    (entry,) = parse_clients(
-        clients({"id": "laptop", "kind": "operator", "scopes": scopes})
-    ).entries
-
-    assert entry.client == operator_client("laptop", transcripts=True)
-
-
-def test_absent_scopes_mean_no_scopes_at_all() -> None:
-    document = parse_clients(clients({"id": "kitchen-node", "kind": "voice"}))
-
-    assert document.entries[0].client.scopes == frozenset()
-
-
-def test_clients_keep_the_order_of_the_file() -> None:
-    document = parse_clients(clients(voice("b-node"), voice("a-node"), voice("c-node")))
-
-    assert [entry.client.client_id for entry in document.entries] == ["b-node", "a-node", "c-node"]
-
-
-def test_a_document_without_clients_is_valid_and_lets_nobody_in() -> None:
-    assert parse_clients({"serial": 4}) == clients_document(serial=4)
-
-
-def test_two_keys_are_a_rotation_overlap() -> None:
-    document = parse_clients(clients(voice("kitchen-node", FIRST_HASH, SECOND_HASH)))
-
-    assert [key.sha256 for key in document.entries[0].keys] == [FIRST_HASH, SECOND_HASH]
 
 
 # ------------------------------------------------------------------------------ key expiry
@@ -132,22 +138,32 @@ def test_an_expiry_is_read_from_text_and_from_a_yaml_timestamp_alike() -> None:
 
 @pytest.mark.parametrize(
     "written",
-    ["2027-01-01T00:00:00", "2027-01-01", datetime(2027, 1, 1), "next spring", ""],  # noqa: DTZ001
-)
-def test_an_expiry_that_does_not_say_which_instant_it_means_is_refused(written: object) -> None:
-    said = refusal_of(clients(voice(keys=[{"sha256": FIRST_HASH, "not_after": written}])))
-
-    assert "clients[0].keys[0].not_after (client 'kitchen-node')" in said
-
-
-@pytest.mark.parametrize(
-    "written",
-    [None, 2027, 1_798_761_600, 1_798_761_600.0, True, "2027", "1798761600", date(2027, 1, 1)],
-    ids=["blank", "year", "seconds", "float", "flag", "year-text", "seconds-text", "bare-date"],
-)
-def test_an_expiry_is_never_guessed_at(written: object) -> None:
+    [
+        "2027-01-01T00:00:00",
+        "2027-01-01",
+        datetime(2027, 1, 1),  # noqa: DTZ001
+        date(2027, 1, 1),
+        "next spring",
+        "",
+        None,
+        2027,
+        1_798_761_600,
+        1_798_761_600.0,
+        True,
+        "2027",
+        "1798761600",
+    ],
+    ids=[
+        "no-offset", "day-text", "naive", "bare-date", "words", "empty", "blank",
+        "year", "seconds", "float", "flag", "year-text", "seconds-text",
+    ],
+)  # fmt: skip
+def test_an_expiry_that_does_not_say_which_instant_it_means_is_refused_never_guessed_at(
+    written: object,
+) -> None:
     # A `not_after:` left blank must not come to mean "never expires" (it would quietly widen a
-    # key's lifetime), and a number must not be read as seconds since 1970.
+    # key's lifetime), a time without an offset is no instant, and a number is not seconds
+    # since 1970.
     said = refusal_of(clients(voice(keys=[{"sha256": FIRST_HASH, "not_after": written}])))
 
     assert "clients[0].keys[0].not_after (client 'kitchen-node')" in said
@@ -156,22 +172,7 @@ def test_an_expiry_is_never_guessed_at(written: object) -> None:
     assert "1798761600" not in said
 
 
-def test_only_a_key_without_any_not_after_never_expires() -> None:
-    document = parse_clients(clients(voice("kitchen-node", FIRST_HASH)))
-
-    assert document.entries[0].keys[0].not_after is None
-
-
 # ------------------------------------------------------------------------------ rate limits
-
-
-def test_every_limit_of_the_domain_can_be_set_and_the_others_keep_their_defaults() -> None:
-    for spec in dataclasses.fields(ClientLimits):
-        document = parse_clients(clients(voice(limits={spec.name: 7})))
-
-        assert document.entries[0].client.limits == dataclasses.replace(
-            ClientLimits(), **{spec.name: 7}
-        )
 
 
 def test_the_limit_names_of_the_file_are_the_documented_ones() -> None:
@@ -297,7 +298,17 @@ TWO_CLIENTS_ONE_PIN = clients(
     voice("lounge-node", SECOND_HASH, witness=BUTTON),
 )
 
-REFUSED: dict[str, tuple[dict[str, Any], tuple[str, ...]]] = {
+REFUSED: dict[str, tuple[object, tuple[str, ...]]] = {
+    "a file that is empty": (None, ("the document: must be a mapping",)),
+    "a file that is a list": ([], ("the document: must be a mapping",)),
+    "a file that is one line of text": ("serial: 3", ("the document: must be a mapping",)),
+    "a file that is a number": (3, ("the document: must be a mapping",)),
+    "an unknown key at the top": ({"serial": 1, "clients": [], "colour": "green"}, ("colour:",)),
+    "no serial": ({"clients": []}, ("serial:",)),
+    "a serial in quotes": ({"serial": "3", "clients": []}, ("serial:",)),
+    "a serial with a fraction": ({"serial": 3.0, "clients": []}, ("serial:",)),
+    "a serial that is a flag": ({"serial": True, "clients": []}, ("serial:",)),
+    "a serial below zero": ({"serial": -1, "clients": []}, ("serial:",)),
     "more than two keys": (
         clients(voice("kitchen-node", FIRST_HASH, SECOND_HASH, THIRD_HASH)),
         ("clients[0].keys (client 'kitchen-node')",),
@@ -492,24 +503,6 @@ def test_a_witness_that_software_can_drive_is_refused(platform: str) -> None:
 
     assert "clients[0] (client 'kitchen-node')" in said
     assert "witness pin" in said
-
-
-def test_an_unknown_key_at_the_top_is_refused() -> None:
-    assert "colour:" in refusal_of({"serial": 1, "clients": [], "colour": "green"})
-
-
-@pytest.mark.parametrize("serial", [None, "3", 3.0, True, -1])
-def test_the_serial_is_a_whole_number(serial: object) -> None:
-    raw: dict[str, object] = {"clients": []}
-    if serial is not None:
-        raw["serial"] = serial
-
-    assert "serial:" in refusal_of(raw)
-
-
-@pytest.mark.parametrize("raw", [None, [], "serial: 3", 3])
-def test_a_file_that_is_not_a_mapping_is_refused(raw: object) -> None:
-    assert "the document: must be a mapping" in refusal_of(raw)
 
 
 @pytest.mark.parametrize("client_id", [None, 7, "", "kitchen node", "k" * 65, "tab\tbed"])

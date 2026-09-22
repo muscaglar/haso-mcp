@@ -9,6 +9,7 @@ from haso_house.domain import (
     ActionKind,
     Client,
     EntityAction,
+    EntityId,
     EntryPoint,
     Evidence,
     HouseService,
@@ -125,43 +126,51 @@ def test_no_target_at_all_is_out_of_scope() -> None:
     assert decision.reason is ReasonCode.OUT_OF_SCOPE
 
 
-def test_never_tier_names_only_the_ids_the_caller_wrote_out_itself() -> None:
+HALLWAY_NODE = voice_client("hallway-node", area="hallway")
+THREE_IN_THE_HALLWAY = (Elm.front_door, Elm.door_release, Elm.hallway_ceiling)
+type _Ids = tuple[str, ...]
+NAMED_BACK: dict[str, tuple[Client, EntryPoint, _Ids, _Ids, _Ids]] = {
+    # client, tool, targets, the ids the caller wrote out itself -> `blocked`
+    "every id written out": (
+        kitchen_node(),
+        EntryPoint.ACT,
+        THREE_IN_THE_HALLWAY,
+        THREE_IN_THE_HALLWAY,
+        (Elm.door_release, Elm.front_door),  # never the hallway ceiling: it is no NEVER target
+    ),
+    "one id written out": (
+        kitchen_node(),
+        EntryPoint.ACT,
+        THREE_IN_THE_HALLWAY,
+        (Elm.front_door,),
+        (Elm.front_door,),
+    ),
+    "targets that were described": (kitchen_node(), EntryPoint.ACT, THREE_IN_THE_HALLWAY, (), ()),
+    # The planner of the fast path never names an id; this is what the engine makes of that.
+    "the fast path": (kitchen_node(), EntryPoint.HANDLE_UTTERANCE, (Elm.front_door,), (), ()),
+    "one NEVER target among the lights of the caller's own room": (
+        HALLWAY_NODE,
+        EntryPoint.ACT,
+        (Elm.hallway_ceiling, Elm.door_release, "light.hallway_porch"),
+        (),
+        (),
+    ),
+}
+
+
+@pytest.mark.parametrize("case", NAMED_BACK)
+def test_one_never_target_refuses_the_whole_request_and_names_only_ids_the_caller_wrote(
+    case: str,
+) -> None:
+    client, tool, targets, written_out, blocked = NAMED_BACK[case]
     bench = Bench.build()
-    client = kitchen_node()
-    targets = (Elm.front_door, Elm.door_release, Elm.hallway_ceiling)
-    named = bench.act(K.TURN_ON, *targets, named=True)
-    described = bench.act(K.TURN_ON, *targets)
-    partly = EntityAction(K.TURN_ON, named.entities, named_ids=frozenset({Elm.front_door}))
+    named = frozenset(EntityId(entity_id) for entity_id in written_out)
+    work = EntityAction(K.TURN_ON, bench.entities(*targets), named_ids=named)
 
-    by_name = refused(bench.evaluate(propose(client, named)))
-    by_description = refused(bench.evaluate(propose(client, described)))
-    mixed = refused(bench.evaluate(propose(client, partly)))
+    decision = refused(bench.evaluate(propose(client, work, tool=tool)))
 
-    assert by_name.reason is by_description.reason is mixed.reason is ReasonCode.NEVER_TIER
-    assert by_name.tier is by_description.tier is Tier.NEVER
-    assert by_name.blocked == (Elm.door_release, Elm.front_door)
-    assert by_description.blocked == ()
-    assert mixed.blocked == (Elm.front_door,)
-
-
-def test_the_fast_path_never_has_a_never_target_named_back_to_it() -> None:
-    bench = Bench.build()
-    work = bench.act(K.TURN_ON, Elm.front_door)
-
-    decision = refused(
-        bench.evaluate(propose(kitchen_node(), work, tool=EntryPoint.HANDLE_UTTERANCE))
-    )
-
-    assert (decision.reason, decision.blocked) == (ReasonCode.NEVER_TIER, ())
-
-
-def test_an_id_the_caller_named_is_not_named_back_unless_it_is_a_never_target() -> None:
-    bench = Bench.build()
-    work = bench.act(K.TURN_ON, Elm.front_door, Elm.hallway_ceiling, named=True)
-
-    decision = refused(bench.evaluate(propose(kitchen_node(), work)))
-
-    assert decision.blocked == (Elm.front_door,)
+    assert (decision.reason, decision.tier) == (ReasonCode.NEVER_TIER, Tier.NEVER)
+    assert decision.blocked == blocked
 
 
 def test_every_never_rule_a_request_touches_is_logged_once_with_a_count_and_no_entity_id() -> None:
@@ -283,12 +292,11 @@ def test_never_tier_is_refused_even_when_client_scope_allows_it(rule_id: str) ->
 
 def test_the_policy_pin_is_all_that_keeps_the_door_release_shut() -> None:
     # The intercom exposes its door release as a LIGHT, in the hallway node's own room.
-    hallway_node = voice_client("hallway-node", area="hallway")
     pinned, unpinned = Bench.build(), Bench.build(PolicyDocument(serial=1))
     work = pinned.act(K.TURN_ON, Elm.door_release, named=True)
 
-    decision = refused(pinned.evaluate(propose(hallway_node, work)))
-    without_the_pin = approved(unpinned.evaluate(propose(hallway_node, work)))
+    decision = refused(pinned.evaluate(propose(HALLWAY_NODE, work)))
+    without_the_pin = approved(unpinned.evaluate(propose(HALLWAY_NODE, work)))
 
     assert (decision.reason, decision.blocked) == (ReasonCode.NEVER_TIER, (Elm.door_release,))
     assert pinned.telemetry.events_named(LogEvent.POLICY_NEVER_BLOCKED)[0].fields == {
@@ -317,15 +325,5 @@ def test_naming_a_never_entity_in_the_shared_set_does_not_open_it() -> None:
     bench = Bench.build(extra=[lock])
 
     decision = refused(bench.evaluate(propose(trusting, bench.act(K.TURN_ON, lock.entity_id))))
-
-    assert decision.reason is ReasonCode.NEVER_TIER
-
-
-def test_one_never_target_refuses_the_whole_request_and_nothing_is_trimmed() -> None:
-    bench = Bench.build()
-    hallway_node = voice_client("hallway-node", area="hallway")
-    work = bench.act(K.TURN_ON, Elm.hallway_ceiling, Elm.door_release, "light.hallway_porch")
-
-    decision = refused(bench.evaluate(propose(hallway_node, work)))
 
     assert decision.reason is ReasonCode.NEVER_TIER

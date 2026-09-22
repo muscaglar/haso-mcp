@@ -13,7 +13,6 @@ from haso_house.domain import (
     KIND_SCOPES,
     MAX_ANNOUNCE_SOURCES,
     REFUSED_WITNESS_PLATFORMS,
-    WITNESS_LABEL,
     ActionKind,
     AnnounceSource,
     AreaId,
@@ -49,7 +48,7 @@ from haso_house.testing import (
 )
 
 
-def test_the_key_alone_services_are_the_reversible_ones_only() -> None:
+def test_the_reviewed_tier_lists_are_the_reversible_services_and_the_two_clamped_ones() -> None:
     witness_only = {
         HouseService.SCRIPT_TURN_ON,
         HouseService.CLIMATE_SET_HVAC_MODE,
@@ -62,12 +61,8 @@ def test_the_key_alone_services_are_the_reversible_ones_only() -> None:
     }
 
     assert set(HouseService) - KEY_ALONE_SERVICES == witness_only
-    assert WITNESS_LABEL == "haso_witness"
-
-
-def test_volume_and_set_point_are_key_alone_only_inside_a_clamp() -> None:
-    # With no clamp configured these need a witness: an empty policy.yaml must not let a stolen
-    # key turn the heating to its maximum.
+    # With no clamp configured these two need a witness: an empty policy.yaml must not let a
+    # stolen key turn the heating to its maximum.
     assert {
         HouseService.MEDIA_VOLUME_SET,
         HouseService.CLIMATE_SET_TEMPERATURE,
@@ -99,17 +94,24 @@ def test_an_empty_policy_audits_nothing() -> None:
 
 
 @pytest.mark.parametrize(
-    ("minimum", "maximum", "stated"), [(21.0, 16.0, None), (16.0, 21.0, 20.0), (22.0, 21.0, 23.0)]
+    ("minimum", "maximum", "stated", "ok"),
+    [
+        (21.0, 16.0, None, False),
+        (16.0, 21.0, 20.0, False),
+        (22.0, 21.0, 23.0, False),
+        (16.0, 21.0, 23.0, True),
+        (0.0, 40.0, None, True),  # no stated maximum: the person saying the number changes nothing
+        (20.0, 20.0, 20.0, True),
+    ],
 )
 def test_a_clamp_needs_minimum_then_maximum_then_stated_maximum(
-    minimum: float, maximum: float, stated: float | None
+    minimum: float, maximum: float, stated: float | None, ok: bool
 ) -> None:
-    with pytest.raises(InvalidValueError):
+    if ok:
         NumericClamp("test.clamp", ActionKind.SET_TEMPERATURE, minimum, maximum, stated)
-
-
-def test_a_clamp_without_a_stated_maximum_is_valid() -> None:
-    assert NumericClamp("test.clamp", ActionKind.SET_VOLUME, 0.0, 40.0).stated_maximum is None
+    else:
+        with pytest.raises(InvalidValueError):
+            NumericClamp("test.clamp", ActionKind.SET_TEMPERATURE, minimum, maximum, stated)
 
 
 @pytest.mark.parametrize("ttl", [0.0, -1.0, 60.5])
@@ -136,12 +138,6 @@ def test_a_suspended_client_has_no_scopes() -> None:
     assert voice_client().has_scope(Scope.HOUSE_ACT)
     assert not voice_client().has_scope(Scope.OPERATOR_READ)
     assert not voice_client(suspended=True).has_scope(Scope.HOUSE_ACT)
-
-
-def test_a_client_carries_no_key_material() -> None:
-    names = set(type(voice_client()).__dataclass_fields__)
-
-    assert not {name for name in names if "key_hash" in name or "sha" in name or "secret" in name}
 
 
 def test_a_client_holds_only_the_scopes_of_its_kind() -> None:

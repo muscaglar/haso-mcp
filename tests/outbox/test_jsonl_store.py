@@ -186,13 +186,23 @@ async def test_the_file_stays_bounded_whatever_a_looping_automation_writes(
     store = JsonlOutboxStore(path)
     await store.put(stored_item("long-lived"))
     longest = 0
+    rewrites: list[Path] = []
+    real_replace = Path.replace
 
+    def counting_replace(self: Path, target: Path) -> Path:
+        rewrites.append(target)
+        return real_replace(self, target)
+
+    monkeypatch.setattr(Path, "replace", counting_replace)
     for number in range(200):
         await store.put(stored_item(f"item-{number}"))
         await store.discard(OutboxItemId(f"item-{number}"))
         longest = max(longest, len(records_in(path)))
 
     assert longest <= 16 + 2, "live items plus the appends since the last rewrite"
+    # A whole-file rewrite is two syncs and a rename on an SD card: one for every SIXTEEN
+    # appends, never one for every announcement once the first rewrite has happened.
+    assert 400 // 16 - 1 <= len(rewrites) <= 400 // 16 + 1
     assert await store.load() == (stored_item("long-lived"),)
 
 

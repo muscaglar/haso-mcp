@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 
 from haso_house.domain import ClientsDocument, PolicyDocument
+from haso_house.ha import WsTransport
 from haso_house.testing import (
     FakeClock,
     FakeHaLink,
@@ -51,7 +52,13 @@ class CommandLine:
     serve: Serve | None = None
     clients_from_file: bool = False
     """True leaves the key source to production: `root / "clients.yaml"` is read for real."""
+    policy_from_file: bool = False
+    """The same for `root / "policy.yaml"`."""
+    transport: WsTransport | None = None
+    """Given, the REAL link runs over it, built and started as production does, not `link`."""
     telemetry: RecordingTelemetry = field(default_factory=RecordingTelemetry)
+    audit: InMemoryAuditSink = field(default_factory=InMemoryAuditSink)
+    """The SERVER's audit trail, kept so that a test can see what a command left in it."""
     house: FakeHouse = field(init=False)
     link: FakeHaLink = field(init=False)
     key_source: InMemoryKeySource = field(init=False)
@@ -75,15 +82,20 @@ class CommandLine:
 
     def overrides(self) -> Overrides:
         self.key_source.replace(self.clients)
+        if self.transport is not None:  # the real link reads its credential, as it does at home
+            token_file = self.root / "ha-token"
+            token_file.write_text("elm-cottage-test-token\n", encoding="utf-8")
+            token_file.chmod(0o600)
         return Overrides(
-            ha_link=self.link,
+            ha_link=None if self.transport is not None else self.link,
+            transport=self.transport,
             clock=self.clock,
             ids=SequentialIdSource(),
             telemetry=self.telemetry,
-            audit=InMemoryAuditSink(),
+            audit=self.audit,
             outbox_store=InMemoryOutboxStore(),
             key_source=None if self.clients_from_file else self.key_source,
-            policy=self.policy,
+            policy=None if self.policy_from_file else self.policy,
             serve=self.serve,
         )
 

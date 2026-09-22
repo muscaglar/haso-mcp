@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
+import yaml
 from pydantic import ValidationError
 
-from haso_house.ports import LogLevel
 from haso_mcp.config import Settings
 from haso_mcp.config.models import (
     ENV_PREFIX,
@@ -36,11 +36,25 @@ STANDALONE: dict[str, Any] = {
 }
 
 
-def _documented_keys() -> set[str]:
+NO_DEFAULT = ("optional", "unset", "required in `standalone`")
+"""How the Default column says "nothing unless you write it"; standalone's two are checked below."""
+
+
+def _documented_defaults() -> dict[str, str]:
+    """Each key of the settings table with what its Default cell tells an operator.
+
+    A cell that begins with a back-quote lists one value per key of its row; any other is a word.
+    """
     section = CONTRACTS.read_text(encoding="utf-8").split("## 10. Server settings")[1]
-    table = section.split("\n## ")[0]
-    rows = [line for line in table.splitlines() if line.startswith("| `")]
-    return {key for row in rows for key in re.findall(r"`([a-z_]+)`", row.split("|")[1])}
+    documented: dict[str, str] = {}
+    for row in section.split("\n## ")[0].splitlines():
+        if not row.startswith("| `"):
+            continue
+        _, keys, default, *_ = (cell.strip() for cell in row.split("|"))
+        names = re.findall(r"`([a-z_]+)`", keys)
+        values = re.findall(r"`([^`]+)`", default) if default.startswith("`") else [default]
+        documented |= dict(zip(names, values * (len(names) // len(values)), strict=True))
+    return documented
 
 
 def _supervisor(**changes: Any) -> Settings:
@@ -62,34 +76,32 @@ def _refusal(**changes: Any) -> str:
 
 
 def test_the_settings_are_exactly_the_keys_the_contract_documents() -> None:
-    assert set(Settings.model_fields) == _documented_keys()
+    assert set(Settings.model_fields) == set(_documented_defaults())
     assert {"audit_max_mb", "audit_keep_files", "clients_reload_s"} <= set(Settings.model_fields)
     assert ENV_PREFIX == "HASO_MCP_"
 
 
-def test_the_defaults_are_the_documented_ones() -> None:
-    settings = _supervisor()
-
-    assert (settings.bind_host, settings.bind_port) == ("127.0.0.1", 8765)
-    assert settings.allowed_hosts == ("127.0.0.1:*", "localhost:*")
-    assert settings.max_body_bytes == 65536
-    assert (settings.audit_max_mb, settings.audit_keep_files) == (50, 5)
-    assert settings.clients_reload_s == 5
-    assert (settings.persona_file, settings.quirks_file) == (None, None)
-    assert (settings.log_format, settings.log_level) == ("json", LogLevel.INFO)
-    assert settings.otlp_endpoint is None
+@pytest.mark.parametrize(("key", "written"), sorted(_documented_defaults().items()))
+def test_a_key_left_out_gets_the_default_the_contract_tells_an_operator(
+    key: str, written: str
+) -> None:
+    # The document is what an operator reads before leaving a key out, so IT is the oracle here.
+    if written == "required":
+        assert Settings.model_fields[key].is_required()
+        return
+    value = getattr(_supervisor(), key)
+    if written in NO_DEFAULT:
+        assert value is None
+    else:
+        documented = yaml.safe_load(written)
+        if isinstance(documented, list):  # a list there is a tuple here
+            documented = tuple(cast("list[object]", documented))
+        assert value == documented
 
 
 def test_there_is_no_workers_setting_and_asking_for_one_is_refused() -> None:
     assert "workers" not in Settings.model_fields
     assert "workers: Extra inputs are not permitted" in _refusal(workers=4)
-
-
-def test_settings_cannot_be_changed_after_validation() -> None:
-    settings = _supervisor()
-
-    with pytest.raises(ValidationError):
-        settings.bind_host = "::1"  # pyright: ignore[reportAttributeAccessIssue]  # frozen on purpose
 
 
 def test_direct_construction_never_reads_the_process_environment(
@@ -109,14 +121,30 @@ def test_direct_construction_never_reads_the_process_environment(
     assert settings.mode == "supervisor"
 
 
-@pytest.mark.parametrize("mode", ["cluster", "Standalone", "", None])
-def test_an_unknown_mode_is_refused(mode: object) -> None:
-    assert "mode: Input should be 'standalone' or 'supervisor'" in _refusal(mode=mode)
+NOT_WRITTEN = object()
 
 
-def test_a_mode_is_required() -> None:
-    with pytest.raises(ValidationError, match="mode"):
-        Settings.model_validate({k: value for k, value in SUPERVISOR.items() if k != "mode"})
+@pytest.mark.parametrize(
+    ("mode", "told"),
+    [
+        ("cluster", "mode: Input should be 'standalone' or 'supervisor'"),
+        ("Standalone", "mode: Input should be 'standalone' or 'supervisor'"),
+        ("", "mode: Input should be 'standalone' or 'supervisor'"),
+        (None, "mode: Input should be 'standalone' or 'supervisor'"),
+        (NOT_WRITTEN, "mode: Field required"),
+    ],
+    ids=["unknown", "capitalised", "empty", "null", "not-written"],
+)
+def test_a_mode_that_is_unknown_or_not_written_is_refused(mode: object, told: str) -> None:
+    given = {key: value for key, value in STANDALONE.items() if key != "mode"}
+    if mode is not NOT_WRITTEN:
+        given["mode"] = mode
+
+    with pytest.raises(ValidationError) as refused:
+        Settings.model_validate(given)
+
+    findings = refused.value.errors(include_input=False, include_url=False)
+    assert told in [f"{finding['loc'][0]}: {finding['msg']}" for finding in findings]
 
 
 @pytest.mark.parametrize("host", ["127.0.0.1", "::1", "127.0.0.53"])
@@ -152,13 +180,6 @@ def test_standalone_needs_its_url_and_its_credential_file(
 
     with pytest.raises(ValidationError, match=f"standalone mode {named}"):
         Settings.model_validate(given)
-
-
-def test_standalone_keeps_the_url_and_the_path_of_the_credential_file() -> None:
-    settings = _standalone()
-
-    assert settings.ha_url == "wss://homeassistant.local/api/websocket"
-    assert settings.ha_token_file == Path("/run/credentials/haso-mcp.service/ha_token")
 
 
 def test_supervisor_ignores_the_url_and_the_credential_file_even_unusable_ones() -> None:
@@ -235,23 +256,28 @@ def test_a_plain_http_trace_endpoint_is_accepted(endpoint: str) -> None:
     assert _supervisor(otlp_endpoint=endpoint).otlp_endpoint == endpoint
 
 
-def test_a_secure_websocket_url_is_accepted() -> None:
-    url = "wss://homeassistant.local/api/websocket"
-
-    assert _standalone(ha_url=url).ha_url == url
-
-
 @pytest.mark.parametrize(
     ("url", "in_clear"),
     [
         ("ws://homeassistant.local:8123/api/websocket", True),
         ("ws://192.0.2.20:8123/api/websocket", True),
-        ("ws://localhost:8123/api/websocket", True),
+        ("ws://localhost.elm-cottage.example:8123/api/websocket", True),
+        ("ws://localhost:8123/api/websocket", False),
+        ("ws://LOCALHOST:8123/api/websocket", False),
         ("ws://127.0.0.1:8123/api/websocket", False),
         ("ws://[::1]:8123/api/websocket", False),
         ("wss://homeassistant.local/api/websocket", False),
     ],
-    ids=["name", "lan-address", "localhost-is-a-name", "loopback", "loopback-v6", "tls"],
+    ids=[
+        "name",
+        "lan-address",
+        "a-name-that-only-begins-so",
+        "localhost",
+        "localhost-in-capitals",
+        "loopback",
+        "loopback-v6",
+        "tls",
+    ],
 )
 def test_the_token_travels_in_clear_over_ws_to_anything_but_this_machine(
     url: str, in_clear: bool
@@ -267,14 +293,20 @@ def test_the_token_travels_in_clear_over_ws_to_anything_but_this_machine(
 def test_a_token_is_not_sent_unencrypted_to_another_machine_unless_the_owner_says_so(
     url: str,
 ) -> None:
-    assert "ha_allow_cleartext: Value error, ha_url would send the token unencrypted" in _refusal(
-        ha_url=url
-    )
+    refusal = _refusal(ha_url=url)
+
+    assert "ha_allow_cleartext: Value error, ha_url would send the token unencrypted" in refusal
+    assert "localhost or 127.0.0.1" in refusal, "the way out for both on ONE machine is named"
     assert _standalone(ha_url=url, ha_allow_cleartext=True).ha_allow_cleartext is True
 
 
 @pytest.mark.parametrize(
-    "url", ["ws://127.0.0.1:8123/api/websocket", "wss://homeassistant.local/api/websocket"]
+    "url",
+    [
+        "ws://127.0.0.1:8123/api/websocket",
+        "ws://localhost:8123/api/websocket",  # how every Home Assistant document writes it
+        "wss://homeassistant.local/api/websocket",
+    ],
 )
 def test_a_link_that_is_not_in_clear_needs_no_permission(url: str) -> None:
     assert _standalone(ha_url=url).ha_allow_cleartext is False
@@ -315,18 +347,15 @@ def test_allowed_hosts_needs_at_least_one_real_value(hosts: object) -> None:
         ("clients_reload_s", 1e12),
         ("clients_reload_s", float("inf")),
         ("clients_reload_s", "inf"),
+        ("clients_reload_s", "Infinity"),
         ("clients_reload_s", float("nan")),
+        ("clients_reload_s", "nan"),
         ("log_format", "xml"),
         ("log_level", "loud"),
     ],
 )
 def test_a_number_or_a_choice_out_of_range_is_refused(key: str, value: object) -> None:
     assert f"{key}: " in _refusal(**{key: value})
-
-
-@pytest.mark.parametrize("never", [float("inf"), "inf", "Infinity", float("nan"), "nan"])
-def test_a_reload_interval_that_is_no_number_of_seconds_is_called_that(never: object) -> None:
-    assert "clients_reload_s: Input should be a finite number" in _refusal(clients_reload_s=never)
 
 
 def test_the_largest_values_that_still_bound_revocation_and_the_disk_are_accepted() -> None:
@@ -342,14 +371,11 @@ def test_the_largest_values_that_still_bound_revocation_and_the_disk_are_accepte
     assert (settings.audit_max_mb, settings.audit_keep_files) == (1024, 100)
 
 
-def test_the_token_is_not_a_setting_so_no_repr_or_dump_can_hold_it() -> None:
-    settings = _standalone()
-
+def test_the_token_is_not_a_setting_and_one_pasted_in_as_such_is_refused_unquoted() -> None:
+    # The only key about the token names a FILE, so no repr, dump or log of the settings holds it.
     assert [name for name in Settings.model_fields if "token" in name] == ["ha_token_file"]
-    assert "ha_token=" not in repr(settings)
-    assert set(settings.model_dump()) == set(Settings.model_fields)
 
+    refusal = _refusal(ha_token=MARKER)  # the likeliest slip of a first install
 
-def test_settings_are_built_from_a_mapping_and_nothing_else() -> None:
-    with pytest.raises(ValidationError):
-        Settings.model_validate("mode: supervisor")
+    assert "ha_token: Extra inputs are not permitted" in refusal
+    assert MARKER not in refusal

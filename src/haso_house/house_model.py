@@ -1,7 +1,8 @@
 """The registry mirror: Home Assistant's registries and states as immutable snapshots.
 
 It fails closed: nothing is served from a link drop, a new connection or a registry change until
-registries and states were loaded in full over the current connection.
+registries and states were loaded in full over the current connection. A name or a feature mask
+that arrives with a STATE (Home Assistant has only just started) is loaded again while serving.
 """
 
 from __future__ import annotations
@@ -56,6 +57,9 @@ RETRY_MAX_S = 60.0
 
 STARVED_AFTER = 3
 """This many loads superseded in a row is said once: registries change faster than a load takes."""
+
+_READ_INTO_ENTITIES = ("friendly_name", "supported_features", "device_class")
+"""The state attributes the registry merge reads into an `Entity`: a change to one needs a load."""
 
 _MS_PER_SECOND = 1000.0
 _NEVER = float("-inf")
@@ -153,10 +157,19 @@ class HouseModel:
                 self._stop_serving(UnsyncCause.LINK_DOWN)
 
     def _on_state_changed(self, event: StateChanged) -> None:
+        # Both, not either: a load can run while a snapshot is served (see below), and a change
+        # that only went into the load would be lost from what is served if that load failed.
         if self._during_load is not None:
             self._during_load.append(event)
-        elif self._snapshot is not None:
+        if self._snapshot is not None:
             self._snapshot = _with_change(self._snapshot, event)
+        loading_or_serving = self._during_load is not None or self._snapshot is not None
+        if loading_or_serving and _describes_anew(event):
+            # After a restart of Home Assistant a name or a feature mask arrives with the first
+            # real state, and no registry event follows. The mirror loads again as for a burst
+            # of registry changes, but KEEPS SERVING: integrations trickle in for a minute.
+            self._registry_changed_at = self._clock.monotonic()
+            self._load_wanted.set()
 
     def _stop_serving(self, cause: UnsyncCause) -> None:
         """Fail closed, and make any load that is in flight worthless."""
@@ -285,6 +298,16 @@ class HouseModel:
         self._telemetry.count(MetricName.HOUSE_SYNCS, result=SyncResult.OK)
         self._telemetry.gauge(MetricName.HOUSE_ENTITIES, entities)
         self._report_age()
+
+
+def _describes_anew(event: StateChanged) -> bool:
+    """Whether a state change brings something the registry merge reads into an `Entity`."""
+    new, old = event.new_state, event.old_state
+    if new is None:
+        return False
+    return old is None or any(
+        old.attributes.get(key) != new.attributes.get(key) for key in _READ_INTO_ENTITIES
+    )
 
 
 def _with_change(snapshot: HouseSnapshot, event: StateChanged) -> HouseSnapshot:

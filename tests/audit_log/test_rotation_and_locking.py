@@ -67,17 +67,24 @@ async def test_a_write_that_would_pass_the_budget_goes_to_a_new_file(
     assert disk.numbers_in(log_path) == [4]
 
 
-async def test_no_record_is_lost_or_split_across_rotations(log_path: Path, line_size: int) -> None:
-    log = _two_per_file(log_path, line_size, keep_files=10)
+async def test_no_record_is_lost_split_or_out_of_order_across_many_rotations(
+    log_path: Path, line_size: int
+) -> None:
+    # More than nine old files on purpose: `audit_keep_files` goes up to 100, and as TEXT
+    # "audit.10" sorts before "audit.2", which would hand an operator the trail out of order and
+    # end the week `insights` reads at the first file that seems to hold only older records.
+    log = _two_per_file(log_path, line_size, keep_files=30)
 
-    for number in range(1, 10):
+    for number in range(1, 50):
         await log.record(numbered(number))
 
-    oldest_first = [f"audit.{number}.jsonl" for number in (4, 3, 2, 1)] + ["audit.jsonl"]
+    oldest_first = [f"audit.{number}.jsonl" for number in range(24, 0, -1)] + ["audit.jsonl"]
     assert disk.audit_files(log_path) == sorted(oldest_first)
     in_files = [disk.numbers_in(log_path.with_name(name)) for name in oldest_first]
-    assert in_files == [[1, 2], [3, 4], [5, 6], [7, 8], [9]], "every line is a whole record"
-    assert numbers(await log.tail(50)) == list(range(1, 10))
+    assert in_files == [[n, n + 1] for n in range(1, 48, 2)] + [[49]], "each line a whole record"
+    assert numbers(await log.tail(100)) == list(range(1, 50))
+    assert numbers(await log.tail(30)) == list(range(20, 50))
+    assert numbers(read_audit_since(log_path, numbered(5).at)) == list(range(5, 50))
 
 
 async def test_at_most_keep_files_old_files_remain(log_path: Path, line_size: int) -> None:

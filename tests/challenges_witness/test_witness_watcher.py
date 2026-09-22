@@ -3,12 +3,11 @@
 from __future__ import annotations
 
 import asyncio
-import typing
 
 from haso_house.domain import ClientsDocument, EntityId, EvidenceKind, FetchState
-from haso_house.ports import EvidenceInbox, EvidenceVerdict, LogEvent, LogLevel, MetricName
+from haso_house.ports import EvidenceVerdict, LogEvent, LogLevel, MetricName
 from haso_house.testing import Elm, ScriptedWitnessSource
-from haso_house.witness import EVENT_BACKLOG_LIMIT, WitnessWatcher
+from haso_house.witness import EVENT_BACKLOG_LIMIT
 from tests.challenges_witness.rig import (
     BrokenSource,
     CountingFeed,
@@ -25,12 +24,6 @@ from tests.challenges_witness.rig import (
 # ------------------------------------------------------------------------------------------------
 
 BUTTON = Elm.kitchen_button
-
-
-def test_its_constructor_takes_an_evidence_inbox_and_not_a_ledger() -> None:
-    hints = typing.get_type_hints(WitnessWatcher.__init__)
-
-    assert hints["inbox"] is EvidenceInbox
 
 
 async def test_every_state_change_is_shown_to_every_source_and_what_comes_back_is_offered() -> None:

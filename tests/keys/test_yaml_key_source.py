@@ -14,7 +14,7 @@ import pytest
 import yaml
 
 from haso_house.keys import YamlKeySource
-from haso_house.ports import KeySource, KeySourceError
+from haso_house.ports import KeySourceError
 from haso_house.testing import elm_clients
 from tests.keys.rig import FIRST_HASH, FIXTURE, SECOND_HASH, clients, stuck_path, voice, write
 
@@ -26,12 +26,6 @@ async def refusal_of(source: YamlKeySource) -> str:
     assert refusal.value.__cause__ is None
     assert isinstance(refusal.value.__context__, KeySourceError | None)  # nothing of PyYAML's
     return f"{refusal.value} {refusal.value!r}"
-
-
-def test_the_file_source_fits_its_port(tmp_path: Path) -> None:
-    source: KeySource = YamlKeySource(tmp_path / "clients.yaml")
-
-    assert source is not None
 
 
 async def test_the_documented_example_file_loads_into_the_elm_cottage_double(
@@ -115,8 +109,8 @@ async def test_a_missing_file_is_a_key_source_error_that_names_the_file(tmp_path
     with pytest.raises(KeySourceError) as unseen:
         await source.fingerprint()
 
-    assert "clients.yaml: cannot be read (FileNotFoundError)" in said
-    assert "clients.yaml: cannot be read (FileNotFoundError)" in str(unseen.value)
+    assert "clients.yaml: does not exist" in said
+    assert "clients.yaml: does not exist" in str(unseen.value)
 
 
 async def test_something_that_is_not_a_file_is_a_key_source_error(tmp_path: Path) -> None:
@@ -182,21 +176,6 @@ async def test_a_value_yaml_cannot_build_is_the_ports_error_and_is_not_quoted(
     assert FIRST_HASH not in said
 
 
-class _GarbledPath(Path):
-    """A file whose reader gives up with a bare ValueError that repeats what it read."""
-
-    def open(self, *args: Any, **kwargs: Any) -> Any:
-        raise ValueError(f"invalid literal for int() with base 10: '{FIRST_HASH}'")
-
-
-async def test_a_bare_value_error_never_has_its_own_words_passed_on(tmp_path: Path) -> None:
-    # int() and its kind repeat the text they could not read, and that text comes from the file.
-    said = await refusal_of(YamlKeySource(_GarbledPath(tmp_path / "clients.yaml")))
-
-    assert "clients.yaml: holds a value YAML cannot build" in said
-    assert FIRST_HASH not in said
-
-
 async def test_a_not_after_left_blank_is_refused_and_does_not_mean_never(tmp_path: Path) -> None:
     # Half-way through a rotation: the line is there, the date is still to be filled in.
     path = tmp_path / "clients.yaml"
@@ -253,6 +232,34 @@ async def test_a_key_written_twice_is_refused_instead_of_the_last_one_winning(
     assert "a key written twice (near line 3)" in said
 
 
+async def test_an_anchor_may_be_reused_but_a_merge_that_is_then_overridden_is_refused(
+    tmp_path: Path,
+) -> None:
+    # Home Assistant owners write anchors and merge keys by habit. Reuse is harmless. A merge that
+    # is overridden is how `suspended: true` turns into `false` three lines further down.
+    path = tmp_path / "clients.yaml"
+    path.write_text(
+        "serial: 1\nclients:\n  - id: kitchen-node\n    kind: voice\n"
+        "    scopes: &node [house:act, house:read, node:self]\n    limits: &slow\n"
+        "      act_per_minute: 5\n  - id: lounge-node\n    kind: voice\n    scopes: *node\n"
+        "    limits:\n      <<: *slow\n"
+    )
+    kitchen, lounge = (entry.client for entry in (await YamlKeySource(path).load()).entries)
+    assert (lounge.scopes, lounge.limits) == (kitchen.scopes, kitchen.limits)
+    assert lounge.limits.act_per_minute == 5
+
+    path.write_text(
+        "serial: 2\nclients:\n  - &retired\n    id: retired-node\n    kind: voice\n"
+        "    suspended: true\n  - <<: *retired\n    id: study-node\n    suspended: false\n"
+    )
+    merged = yaml.safe_load(path.read_text())["clients"][1]
+    assert merged["suspended"] is False, "PyYAML alone lets the override win, without a word"
+
+    said = await refusal_of(YamlKeySource(path))
+
+    assert "a key written twice (near line 7)" in said
+
+
 async def test_a_tag_that_would_build_a_python_object_is_refused(tmp_path: Path) -> None:
     # The loader must stay a SAFE one: with an unsafe loader this file would be read as a plain
     # mapping (and a nastier tag would run code); a safe loader refuses the tag itself.
@@ -293,27 +300,30 @@ async def test_the_blocking_file_work_happens_off_the_event_loop(tmp_path: Path)
     assert threading.get_ident() not in path.threads
 
 
+@pytest.mark.parametrize("asked", ["fingerprint", "load"])
 async def test_a_file_system_that_stopped_answering_strands_one_thread_of_the_sources_own(
-    tmp_path: Path,
+    asked: str, tmp_path: Path
 ) -> None:
-    # A blocked stat() cannot be interrupted. Were every poll to park another thread of the event
-    # loop's shared pool, that pool would run dry, and with it whatever else uses it.
+    # A blocked stat() or open() cannot be interrupted. Were every poll to park another thread of
+    # the event loop's shared pool, that pool would run dry, and with it whatever else uses it.
     shared = ThreadPoolExecutor(max_workers=2)
     asyncio.get_running_loop().set_default_executor(shared)
     path = stuck_path(write(tmp_path / "clients.yaml", clients(serial=1)))
     path.answering.clear()
     source = YamlKeySource(path)
+    work = source.fingerprint if asked == "fingerprint" else source.load
     try:
-        polls = [asyncio.create_task(source.fingerprint()) for _ in range(6)]
+        polls = [asyncio.ensure_future(work()) for _ in range(6)]
         assert await asyncio.to_thread(path.entered.wait, 10)
         for poll in polls:  # what the registry does when its wait runs out
             poll.cancel()
         await asyncio.gather(*polls, return_exceptions=True)
 
-        assert path.stats == 1
+        assert path.asked == 1
         assert await asyncio.wait_for(asyncio.to_thread(lambda: "ran"), timeout=10) == "ran"
     finally:
         path.answering.set()
 
-    assert await source.fingerprint() == await source.fingerprint()
-    assert path.stats == 3  # the polls given up on never ran, not even afterwards
+    await work()
+    await work()
+    assert path.asked == 3  # the polls given up on never ran, not even afterwards

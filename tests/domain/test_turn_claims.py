@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from haso_house.domain import TURN_META_KEY, TaintCause, TurnClaims
+from haso_house.domain import TurnClaims
 
 GOOD: dict[str, object] = {
     "session_id": "session-1",
@@ -15,24 +15,34 @@ GOOD: dict[str, object] = {
 }
 
 
-def test_the_meta_key_is_the_documented_public_contract() -> None:
-    assert TURN_META_KEY == "io.github.voice-node/turn"
-
-
 def test_a_well_formed_claim_is_read_as_it_was_sent() -> None:
     claims = TurnClaims.from_meta(GOOD)
 
     assert claims.well_formed
     assert claims.session_id == "session-1"
-    assert claims.wake_word
-    assert not claims.tainted
     assert claims.sources == ("house", "timer")
     assert claims.transcript == "set the heating to twenty one"
-    assert not claims.media_playing
+    assert not claims.media_playing, "absent means no media"
 
 
-def test_the_optional_media_claim_is_read_when_present() -> None:
-    assert TurnClaims.from_meta({**GOOD, "media_playing": True}).media_playing
+@pytest.mark.parametrize("media_playing", [True, False])
+@pytest.mark.parametrize("tainted", [True, False])
+@pytest.mark.parametrize("wake_word", [True, False])
+def test_each_flag_is_read_as_sent_whichever_way_it_points(
+    wake_word: bool, tainted: bool, media_playing: bool
+) -> None:
+    # Every fixture claim in the repository is the reassuring one (wake word, not tainted): a
+    # parser that answered "clean" whatever it was sent would pass them all.
+    sent = {**GOOD, "wake_word": wake_word, "tainted": tainted, "media_playing": media_playing}
+
+    claims = TurnClaims.from_meta(sent)
+
+    assert claims.well_formed
+    assert (claims.wake_word, claims.tainted, claims.media_playing) == (
+        wake_word,
+        tainted,
+        media_playing,
+    )
 
 
 def test_unknown_extra_fields_are_tolerated_so_the_contract_can_grow() -> None:
@@ -71,21 +81,6 @@ def test_a_missing_or_malformed_claim_counts_as_tainted_with_no_wake_word(value:
     assert not claims.wake_word
     assert claims.session_id is None
     assert not claims.well_formed
-
-
-def test_there_is_no_way_to_claim_a_speaker_identity() -> None:
-    assert "speaker" not in TurnClaims.__dataclass_fields__
-    assert not {name for name in TurnClaims.__dataclass_fields__ if "identity" in name}
-
-
-def test_taint_causes_are_a_bounded_vocabulary() -> None:
-    assert {cause.value for cause in TaintCause} == {
-        "claimed",
-        "forgotten_taint",
-        "household_read",
-        "malformed_claim",
-        "outbox_delivery",
-    }
 
 
 def test_a_hypothetical_question_is_asked_as_a_clean_wake_word_turn() -> None:

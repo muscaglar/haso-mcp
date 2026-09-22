@@ -356,7 +356,7 @@ class ExplainService:
                 missed: Row = {"fast_path": plan.reason.value, "admission": refused}
                 return ToolEnvelope.because(plan.reason, detail=missed)
             return EntityAction(plan.kind, plan.entities, plan.value, plan.unit), plan.intent
-        resolution = self._lookup.resolve(action.targets, client, snapshot)
+        resolution = self._lookup.resolve(action.targets, client, snapshot, kind=action.kind)
         if resolution.status is ResolutionStatus.EMPTY_SELECTOR:
             return ToolEnvelope.because(ReasonCode.INVALID_ARGUMENTS)
         if resolution.status is not ResolutionStatus.MATCHED:

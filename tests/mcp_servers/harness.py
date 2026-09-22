@@ -1,4 +1,4 @@
-"""The two servers over stub use cases, reached the way a real client reaches them.
+"""The three servers over stub use cases, reached the way a real client reaches them.
 
 Nothing here binds a socket. `httpx2.ASGITransport` hands each request to the SDK's own Starlette
 app, so the bearer backend, the scope check, the state boundary and the handlers all run as they
@@ -52,14 +52,17 @@ from haso_house.testing import (
     kitchen_node,
 )
 from haso_mcp.auth import MOUNT_SCOPE, StaticKeyVerifier
+from haso_mcp.household_server import HouseholdServices, build_household_server
 from haso_mcp.operator_server import OperatorServices, build_operator_server
 from haso_mcp.voice_server import BusOutboxCue, VoiceServices, build_voice_server
 from tests.mcp_servers.stubs import (
     Script,
+    StubAgenda,
     StubControl,
     StubExplain,
     StubFastPath,
     StubNode,
+    StubNotes,
     StubOperator,
     StubReads,
 )
@@ -70,8 +73,12 @@ MODERN = "2026-07-28"
 STATE_KEY = "elm-cottage-state-sealing-test-key-0001"
 OUTBOX_URI = "house://outbox/elm-kitchen-outbox-token"
 NARROW_KEY = "elm-narrow-node-test-key"
-KEY_OF: Mapping[Mount, str] = {Mount.VOICE: KITCHEN_NODE_KEY, Mount.OPERATOR: LAPTOP_KEY}
-"""A key that opens each mount."""
+KEY_OF: Mapping[Mount, str] = {
+    Mount.VOICE: KITCHEN_NODE_KEY,
+    Mount.OPERATOR: LAPTOP_KEY,
+    Mount.HOUSEHOLD: KITCHEN_NODE_KEY,
+}
+"""A key that opens each mount. What holds on every mount is parametrised over this."""
 
 WAIT_S = 5.0
 """A bound on every wait for a stream, so that a lost frame fails a test instead of hanging it."""
@@ -110,8 +117,12 @@ VALID: Mapping[EntryPoint, dict[str, Any]] = {
     EntryPoint.SYSTEM_LOG: {"limit": 5},
     EntryPoint.AUDIT_TAIL: {},
     EntryPoint.POLICY_EXPLAIN: {"client": "kitchen-node", "utterance": "open the blind"},
+    EntryPoint.AGENDA: {"range": "tomorrow"},
+    EntryPoint.NOTES_SEARCH: {"query": "boiler"},
+    EntryPoint.NOTES_READ: {"note_id": "house/boiler.md"},
+    EntryPoint.NOTES_APPEND: {"text": "buy oat milk"},
 }
-"""One valid call of every tool of both mounts."""
+"""One valid call of every tool of every mount."""
 
 
 def narrow_house(*scopes: Scope) -> ClientsDocument:
@@ -163,19 +174,25 @@ class Stream:
 
 
 class Mounts:
-    """Both servers, fresh, over one script of stub use cases and the shared test doubles.
+    """All three servers, fresh, over one script of stub use cases and the shared test doubles.
 
     Attributes:
         script: What the stub use cases answer, and everything they were asked.
-        guard: The recording call guard both servers were given.
-        telemetry: The strict recording telemetry both servers were given.
+        guard: The recording call guard every server was given.
+        telemetry: The strict recording telemetry every server was given.
         directory: Who the clients are; Elm Cottage unless a test brings its own.
         cue: The outbox cue whose listen streams the voice server serves.
     """
 
     def __init__(
-        self, *, document: ClientsDocument | None = None, directory: ClientDirectory | None = None
+        self,
+        *,
+        document: ClientsDocument | None = None,
+        directory: ClientDirectory | None = None,
+        calendar: bool = True,
+        notes: bool = True,
     ) -> None:
+        """`calendar` and `notes` say which sources household.yaml configures."""
         self.clock = FakeClock()
         self.telemetry = RecordingTelemetry()
         self.guard = RecordingCallGuard()
@@ -201,9 +218,17 @@ class Mounts:
             voice, self.clock, self.ids, self.telemetry, state_keys=[STATE_KEY], cue=self.cue
         )
         self.operator = build_operator_server(operator, self.clock, self.ids, self.telemetry)
+        household = HouseholdServices(
+            agenda=StubAgenda(script) if calendar else None,
+            notes=StubNotes(script) if notes else None,
+            guard=guard,
+            clients=self.directory,
+        )
+        self.household = build_household_server(household, self.clock, self.ids, self.telemetry)
 
     def server(self, mount: Mount) -> Server[Any]:
-        return self.voice if mount is Mount.VOICE else self.operator
+        servers = {Mount.VOICE: self.voice, Mount.OPERATOR: self.operator}
+        return servers.get(mount, self.household)
 
     def app(self, mount: Mount) -> Starlette:
         """The mount's ASGI app, wired as the composition root wires it: one required scope."""

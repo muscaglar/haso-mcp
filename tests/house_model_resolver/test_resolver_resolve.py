@@ -17,7 +17,7 @@ from haso_house.domain import (
     ResolutionStatus,
     TargetSelector,
 )
-from haso_house.ports import LogEvent, LogLevel, MetricName, SpanName, TargetLookup
+from haso_house.ports import LogEvent, LogLevel, MetricName, SpanName
 from haso_house.resolver import TargetResolver
 from haso_house.testing import (
     ELM_EPOCH,
@@ -61,14 +61,6 @@ def _house(
         states=(),
         synced_at=ELM_EPOCH,
         connection_id=HaConnectionId("fake-connection-1"),
-    )
-
-
-def test_the_resolver_is_a_target_lookup() -> None:
-    lookup: TargetLookup = TargetResolver(FakeClock(), RecordingTelemetry())
-
-    assert lookup.resolve(TargetSelector(), KITCHEN, SNAPSHOT).status is (
-        ResolutionStatus.EMPTY_SELECTOR
     )
 
 

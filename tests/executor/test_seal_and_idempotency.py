@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import gc
 import weakref
+from collections.abc import Awaitable, Callable
 from dataclasses import replace
 
 import pytest
@@ -11,7 +12,6 @@ import pytest
 from haso_house.domain import AuditKind, CallService, ForgedApprovalError, InvalidValueError
 from haso_house.executor import Executor
 from haso_house.ports import (
-    ActionRunner,
     IdempotencyConflictError,
     LogEvent,
     LogLevel,
@@ -26,17 +26,11 @@ from haso_house.testing import (
     approval_authority,
     approved_action,
 )
-from tests.executor.rig import StubCaller, build_rig, lights_on, other_tasks, report_of
+from tests.executor.rig import Rig, StubCaller, build_rig, lights_on, other_tasks, report_of
 
 # ------------------------------------------------------------------------------------------------
 # The executor runs nothing its seal does not cover. Goes red if the seal check is removed.
 # ------------------------------------------------------------------------------------------------
-
-
-def test_the_executor_is_an_action_runner() -> None:
-    runner: ActionRunner = build_rig().executor
-
-    assert isinstance(runner, Executor)
 
 
 async def test_an_action_minted_under_another_seal_is_refused_and_nothing_happens() -> None:
@@ -79,11 +73,26 @@ async def test_a_forged_approval_does_not_use_up_the_idempotency_key_it_carried(
     assert len(rig.audit.of_kind(AuditKind.EXECUTION)) == 1
 
 
-@pytest.mark.parametrize("digest", ["digest-1", "another-digest"])
-async def test_a_forged_action_is_refused_before_its_key_is_even_looked_up(digest: str) -> None:
-    """With a key the book knows, a forgery must be neither replayed nor called a conflict."""
-    rig = build_rig()
+async def _knows_the_key(rig: Rig) -> None:
     await rig.executor.execute(approved_action(rig.minter, lights_on(Elm.kitchen_ceiling)))
+
+
+async def _is_closed(rig: Rig) -> None:
+    await rig.executor.aclose()
+
+
+@pytest.mark.parametrize(
+    ("bring_about", "digest"),
+    [(_knows_the_key, "digest-1"), (_knows_the_key, "another-digest"), (_is_closed, "digest-1")],
+    ids=["its key is known", "its key is known with other arguments", "the executor is closed"],
+)
+async def test_a_forged_action_is_reported_as_forged_whatever_else_could_be_said_of_it(
+    bring_about: Callable[[Rig], Awaitable[None]], digest: str
+) -> None:
+    """A forgery must be neither replayed, nor called a conflict, nor told "we are closed"."""
+    rig = build_rig()
+    await bring_about(rig)
+    runs, calls = len(rig.telemetry.spans_named(SpanName.EXECUTOR_EXECUTE)), rig.link.service_calls
     _, foreign_minter = approval_authority()
     forged = approved_action(foreign_minter, lights_on(Elm.kitchen_ceiling), args_digest=digest)
 
@@ -93,19 +102,8 @@ async def test_a_forged_action_is_refused_before_its_key_is_even_looked_up(diges
     assert len(rig.telemetry.events_named(LogEvent.EXECUTOR_FORGED_APPROVAL)) == 1
     assert rig.telemetry.events_named(LogEvent.EXECUTOR_IDEMPOTENCY_CONFLICT) == []
     assert rig.telemetry.total(MetricName.IDEMPOTENT_REPLAYS) == 0
-    assert len(rig.telemetry.spans_named(SpanName.EXECUTOR_EXECUTE)) == 1
-    assert len(rig.link.service_calls) == 1
-
-
-async def test_a_forged_action_is_reported_as_forged_even_after_aclose() -> None:
-    rig = build_rig()
-    await rig.executor.aclose()
-    _, foreign_minter = approval_authority()
-
-    with pytest.raises(ForgedApprovalError):
-        await rig.executor.execute(approved_action(foreign_minter, lights_on(Elm.kitchen_ceiling)))
-
-    assert len(rig.telemetry.events_named(LogEvent.EXECUTOR_FORGED_APPROVAL)) == 1
+    assert len(rig.telemetry.spans_named(SpanName.EXECUTOR_EXECUTE)) == runs
+    assert rig.link.service_calls == calls
 
 
 @pytest.mark.parametrize(
@@ -153,31 +151,21 @@ async def test_the_same_client_key_and_digest_returns_the_stored_report_and_call
     assert rig.telemetry.total(MetricName.IDEMPOTENT_REPLAYS) == 1
 
 
-async def test_after_sixty_seconds_the_same_request_runs_again() -> None:
-    rig = build_rig()
-    await rig.executor.execute(approved_action(rig.minter, CEILING_ON))
-    await rig.clock.advance(60)
-
-    again = await rig.executor.execute(approved_action(rig.minter, CEILING_ON))
-
-    assert not again.replayed
-    assert len(rig.link.service_calls) == 2
-    assert len(rig.audit.of_kind(AuditKind.EXECUTION)) == 2
-    assert rig.telemetry.total(MetricName.IDEMPOTENT_REPLAYS) == 0
-
-
-async def test_the_replay_window_is_the_one_the_executor_was_given() -> None:
-    rig = build_rig(replay_window_s=10.0)
+@pytest.mark.parametrize("window_s", [60.0, 10.0], ids=["the default", "the one it was given"])
+async def test_once_its_window_is_over_the_same_request_runs_again(window_s: float) -> None:
+    # The replay one second before the end does not start a new window either.
+    rig = build_rig(replay_window_s=window_s)
     await rig.executor.execute(approved_action(rig.minter, CEILING_ON))
 
-    await rig.clock.advance(9)
+    await rig.clock.advance(window_s - 1)
     inside = await rig.executor.execute(approved_action(rig.minter, CEILING_ON))
     await rig.clock.advance(1)
     outside = await rig.executor.execute(approved_action(rig.minter, CEILING_ON))
 
-    assert inside.replayed
-    assert not outside.replayed
+    assert (inside.replayed, outside.replayed) == (True, False)
     assert len(rig.link.service_calls) == 2
+    assert len(rig.audit.of_kind(AuditKind.EXECUTION)) == 2
+    assert rig.telemetry.total(MetricName.IDEMPOTENT_REPLAYS) == 1
 
 
 async def test_the_window_is_measured_from_dispatch_not_from_the_end_of_the_run() -> None:
@@ -287,19 +275,24 @@ async def test_a_run_still_going_is_not_forgotten_when_its_window_is_over() -> N
 
 
 async def test_a_finished_run_is_let_go_of_once_its_window_is_over() -> None:
-    """Every call has a key of its own, so a run that were kept would be kept for ever."""
+    """Every call has a key of its own, so a run that were kept would be kept for ever.
+
+    On a server that runs for months that is a leak. Nothing a caller can see tells a run that
+    is kept from one that is gone, so this looks at the memory: every task that was alive while
+    the run was going must be collectable once the window is over and the book was next opened.
+    """
     rig = build_rig()
     rig.link.hold(CallService)
     await rig.running(approved_action(rig.minter, CEILING_ON))
-    runs = [weakref.ref(task) for task in other_tasks() if "executor-run" in task.get_name()]
+    going = [weakref.ref(task) for task in other_tasks()]
     rig.link.release(CallService)
     await rig.clock.advance(60)
 
     await rig.executor.execute(approved_action(rig.minter, CEILING_ON, idempotency_key="key-2"))
     gc.collect()
 
-    assert len(runs) == 1
-    assert runs[0]() is None
+    assert going, "the run was going when its tasks were noted"
+    assert [task() for task in going] == [None] * len(going)
 
 
 async def test_a_stored_failure_is_replayed_too() -> None:

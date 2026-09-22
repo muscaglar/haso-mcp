@@ -161,12 +161,15 @@ class Cottage:
     audit: InMemoryAuditSink = field(default_factory=InMemoryAuditSink)
     household_file: Path | None = None
     mailbox: Mailbox | None = None
+    outbox_store: InMemoryOutboxStore = field(default_factory=InMemoryOutboxStore)
+    outlived: FakeHouse | None = None
+    """The house a server that is started AGAIN finds: `restarted` hands it over."""
     house: FakeHouse = field(init=False)
     link: FakeHaLink = field(init=False)
     app: ASGIApp = field(init=False)
 
     def __post_init__(self) -> None:
-        self.house = elm_cottage(self.clock)
+        self.house = self.outlived or elm_cottage(self.clock)
         self.link = FakeHaLink(self.house, self.clock)
         overrides = Overrides(
             ha_link=self.link,
@@ -174,7 +177,7 @@ class Cottage:
             ids=SequentialIdSource(),
             telemetry=self.telemetry,
             audit=self.audit,
-            outbox_store=InMemoryOutboxStore(),
+            outbox_store=self.outbox_store,
             key_source=self.keys,
             policy=elm_policy(),
             mailbox=self.mailbox,
@@ -333,13 +336,38 @@ async def open_cottage(
     """A fresh cottage whose app has started: clients loaded, the mirror synced, watchers up.
 
     `furnish` adds to the house before the server first looks at it, and `clients` replaces Elm
-    Cottage's clients.yaml. The ASGI lifespan is driven as a server would, inside ONE task, so
-    the task groups the app opens at start-up are closed by the task that opened them.
+    Cottage's clients.yaml. The ASGI lifespan is driven inside ONE task (`_running`), so the
+    task groups the app opens at start-up are closed by the task that opened them.
     """
     keys = InMemoryKeySource(clients or elm_clients())
     cottage = Cottage(keys, household_file=household_file, mailbox=mailbox)
     if furnish is not None:
         furnish(cottage.house)
+    async with _running(cottage):
+        yield cottage
+
+
+@contextlib.asynccontextmanager
+async def restarted(stopped: Cottage) -> AsyncGenerator[Cottage]:
+    """The server started again, as systemd does it, over everything that outlives a process.
+
+    That is the house, the time, clients.yaml, the audit trail and the outbox file. Challenges,
+    taint, the replay book and what `undo` remembers lived in the process that is gone.
+    """
+    cottage = Cottage(
+        stopped.keys,
+        stopped.clock,
+        audit=stopped.audit,
+        outbox_store=stopped.outbox_store,
+        outlived=stopped.house,
+    )
+    async with _running(cottage):
+        yield cottage
+
+
+@contextlib.asynccontextmanager
+async def _running(cottage: Cottage) -> AsyncGenerator[None]:
+    """Drive the ASGI lifespan as a server would, inside ONE task, around a scenario."""
     inbox: asyncio.Queue[Message] = asyncio.Queue()
     answers: asyncio.Queue[Message] = asyncio.Queue()
     inbox.put_nowait({"type": "lifespan.startup"})
@@ -349,7 +377,7 @@ async def open_cottage(
         started = await asyncio.wait_for(answers.get(), WAIT_S)
         assert started["type"] == "lifespan.startup.complete", started
         await cottage.clock.advance(SETTLED_S)
-        yield cottage
+        yield
     finally:
         inbox.put_nowait({"type": "lifespan.shutdown"})
         await asyncio.wait_for(lifespan, WAIT_S)

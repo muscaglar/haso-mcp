@@ -16,9 +16,13 @@ from haso_house.domain import (
     CallService,
     CallStatus,
     ChallengeId,
+    ClientId,
+    ConfirmationProof,
+    DecisionId,
     EntryPoint,
     EvidenceKind,
     HouseService,
+    PolicyHash,
     ServiceCall,
     SoftConfirmation,
     Tier,
@@ -30,11 +34,13 @@ from haso_house.testing import (
     Elm,
     FakeClock,
     RecordingTelemetry,
+    actuation_ref,
     approval_authority,
     approved_action,
 )
 from tests.executor.rig import (
     ATTIC,
+    BUTTON_PRESS,
     KITCHEN_LIGHTS,
     TWELVE_LIGHTS,
     AnErrorWhoseClassNameIsFarTooLongToBeWrittenIntoALogFieldAsATokenError,
@@ -81,28 +87,61 @@ async def test_an_execution_record_says_who_changed_what_under_which_decision() 
     ]
 
 
-async def test_the_record_of_a_witnessed_action_names_the_evidence() -> None:
+@pytest.mark.parametrize(
+    ("proof", "tier", "names"),
+    [
+        (BUTTON_PRESS, Tier.WITNESS, (EvidenceKind.ENTITY_EDGE, Elm.kitchen_button, None)),
+        (
+            SoftConfirmation(ChallengeId("challenge-7"), ELM_EPOCH),
+            Tier.KEY_ALONE,
+            (None, None, "challenge-7"),
+        ),
+    ],
+    ids=["a witnessed action names the evidence", "a soft yes names the challenge"],
+)
+async def test_the_record_of_a_confirmed_action_names_what_confirmed_it(
+    proof: ConfirmationProof, tier: Tier, names: tuple[object, object, object]
+) -> None:
     rig = build_rig()
 
-    await rig.executor.execute(witnessed(rig.minter, CEILING))
+    await rig.executor.execute(
+        approved_action(rig.minter, lights_on(CEILING), tier=tier, proof=proof)
+    )
 
     (record,) = rig.audit.of_kind(AuditKind.EXECUTION)
-    assert record.tier is Tier.WITNESS
-    assert record.evidence_kind is EvidenceKind.ENTITY_EDGE
-    assert record.evidence_entity == Elm.kitchen_button
-    assert record.challenge_id is None
+    assert record.tier is tier
+    assert (record.evidence_kind, record.evidence_entity, record.challenge_id) == names
 
 
-async def test_the_record_of_a_softly_confirmed_action_names_the_challenge() -> None:
+async def test_the_record_of_an_undo_names_the_decision_it_reversed() -> None:
+    # "Who switched that off again, and what were they taking back?" is answered from the trail:
+    # the EXECUTION record of the undo is the only one that links the two runs.
     rig = build_rig()
-    yes = SoftConfirmation(ChallengeId("challenge-7"), ELM_EPOCH)
+    await rig.executor.execute(
+        approved_action(rig.minter, lights_on(CEILING), decision_id="decision-17")
+    )
+    undo = rig.minter.mint(
+        decision_id=DecisionId("decision-18"),
+        client_id=ClientId("kitchen-node"),
+        tool=EntryPoint.UNDO,
+        tier=Tier.KEY_ALONE,
+        calls=(ServiceCall(HouseService.LIGHT_TURN_OFF, (CEILING,)),),
+        ref=replace(actuation_ref("undo-1"), undo_of=DecisionId("decision-17")),
+        policy_hash=PolicyHash("policy-hash-1"),
+        approved_at=ELM_EPOCH,
+        proof=None,
+    )
 
-    await rig.executor.execute(approved_action(rig.minter, lights_on(CEILING), proof=yes))
+    await rig.executor.execute(undo)
 
-    (record,) = rig.audit.of_kind(AuditKind.EXECUTION)
-    assert record.challenge_id == "challenge-7"
-    assert record.evidence_kind is None
-    assert record.evidence_entity is None
+    acted, undone = rig.audit.of_kind(AuditKind.EXECUTION)
+    assert (acted.decision_id, acted.undo_of) == ("decision-17", None)
+    assert (undone.decision_id, undone.undo_of, undone.tool) == (
+        "decision-18",
+        "decision-17",
+        EntryPoint.UNDO,
+    )
+    assert rig.state_of(CEILING) == "off"
 
 
 async def test_the_record_is_stamped_when_the_last_call_ended() -> None:
@@ -250,23 +289,37 @@ async def test_a_sink_that_never_answers_holds_a_run_for_two_seconds_and_no_long
     assert desk.clock.sleepers == 0
 
 
-async def test_the_worst_run_is_over_in_twenty_seconds(stalled: _StalledSink) -> None:
-    """Twelve entities whose caller ignores its own limit, and a dead disk: 18 s, then 2 s."""
+async def test_the_worst_run_is_over_in_thirty_five_seconds(stalled: _StalledSink) -> None:
+    """Twelve entities whose caller ignores its own limit, and a dead disk: 33 s, then 2 s."""
     desk = _Desk.over(stalled, every_call_takes=3600.0)
     running = asyncio.ensure_future(desk.executor.execute(witnessed(desk.minter, *TWELVE_LIGHTS)))
 
-    await desk.clock.advance(19.9)
+    await desk.clock.advance(34.9)
     still_running = not running.done()
     await desk.clock.advance(0.1)
 
     assert still_running
     report = report_of(running)
     assert report.failed_ids == TWELVE_LIGHTS
-    assert (report.finished_at - report.started_at).total_seconds() == 18.0
+    assert (report.finished_at - report.started_at).total_seconds() == 33.0
 
 
-async def test_a_sink_error_the_port_does_not_declare_leaves_the_report_unchanged() -> None:
-    desk = _Desk.over(_BrokenSink(RuntimeError("the writer thread is gone")))
+@pytest.mark.parametrize(
+    ("error", "logged_as"),
+    [
+        (RuntimeError("the writer thread is gone"), "RuntimeError"),
+        # A class name is third-party data too: only a short token goes into a log field.
+        (
+            AnErrorWhoseClassNameIsFarTooLongToBeWrittenIntoALogFieldAsATokenError(),
+            "unknown_error",
+        ),
+    ],
+    ids=["a short class name", "a class name no log field may hold"],
+)
+async def test_a_sink_error_the_port_does_not_declare_leaves_the_report_unchanged(
+    error: Exception, logged_as: str
+) -> None:
+    desk = _Desk.over(_BrokenSink(error))
     twin = build_rig(StubCaller(desk.clock), clock=desk.clock)
 
     report = await desk.executor.execute(approved_action(desk.minter, lights_on(CEILING, COUNTER)))
@@ -280,7 +333,7 @@ async def test_a_sink_error_the_port_does_not_declare_leaves_the_report_unchange
     assert desk.caller.finished == [CEILING, COUNTER]
     (failed,) = desk.telemetry.events_named(LogEvent.AUDIT_WRITE_FAILED)
     assert failed.level is LogLevel.ERROR
-    assert failed.fields == {"kind": AuditKind.EXECUTION, "error_type": "RuntimeError"}
+    assert failed.fields == {"kind": AuditKind.EXECUTION, "error_type": logged_as}
     assert desk.telemetry.total(MetricName.AUDIT_WRITE_FAILURES) == 1
     assert desk.telemetry.last(MetricName.EXECUTOR_DURATION) == 0.0
     finished = desk.telemetry.events_named(LogEvent.EXECUTOR_FINISHED)
@@ -306,17 +359,6 @@ async def test_an_undeclared_sink_error_is_still_logged_when_the_caller_has_hung
     assert finished.fields["executed"] == 1
     (run,) = desk.telemetry.spans_named(SpanName.EXECUTOR_EXECUTE)
     assert run.error_type is None
-
-
-async def test_the_class_name_of_a_sink_error_is_logged_only_if_it_is_a_short_token() -> None:
-    error = AnErrorWhoseClassNameIsFarTooLongToBeWrittenIntoALogFieldAsATokenError()
-    desk = _Desk.over(_BrokenSink(error))
-
-    report = await desk.executor.execute(approved_action(desk.minter, lights_on(CEILING)))
-
-    assert report.executed_ids == (CEILING,)
-    (failed,) = desk.telemetry.events_named(LogEvent.AUDIT_WRITE_FAILED)
-    assert failed.fields["error_type"] == "unknown_error"
 
 
 # ------------------------------------------------------------------------------------------------

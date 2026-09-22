@@ -1,0 +1,186 @@
+"""What one evaluation reports: a span, a decision line, a counter and a duration.
+
+The recording double is strict, so an undeclared field, a wrongly typed value or an entity id in a
+field fails every test of this package, not only these.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+from dataclasses import dataclass, field
+from enum import Enum
+
+import pytest
+
+from haso_house.domain import (
+    ActionKind,
+    DecisionOutcome,
+    EntryPoint,
+    ReasonCode,
+    Tier,
+)
+from haso_house.ports import LogEvent, LogLevel, MetricName, SpanName, TelemetryValue
+from haso_house.testing import Elm, FakeClock, RecordingTelemetry, clean_claims, kitchen_node
+from tests.policy_engine.bench import Bench, button_press, propose, routine, unattended
+
+K = ActionKind
+
+
+REPORTED = {
+    "an approval": (
+        (Elm.kitchen_ceiling, Elm.hallway_ceiling),
+        None,
+        (DecisionOutcome.APPROVED, Tier.KEY_ALONE, None),
+        "key_alone",
+    ),
+    "a soft question, with its reason": (
+        (Elm.kitchen_ceiling,),
+        unattended(),
+        (DecisionOutcome.NEEDS_CONFIRMATION, Tier.KEY_ALONE, ReasonCode.SOFT_CONFIRMATION_REQUIRED),
+        "key_alone",
+    ),
+    "a refusal before any tier, counted under the tier `none`": (
+        ("light.bedroom_lamp",),
+        None,
+        (DecisionOutcome.REFUSED, None, ReasonCode.OUT_OF_SCOPE),
+        "none",
+    ),
+}
+"""targets, claims -> (outcome, tier, reason) as reported, and the tier LABEL of the counter."""
+
+
+@pytest.mark.parametrize("case", REPORTED)
+def test_every_evaluation_is_reported_as_one_span_one_decision_line_and_one_counter(
+    case: str,
+) -> None:
+    targets, claims, (outcome, tier, reason), tier_label = REPORTED[case]
+    bench = Bench.build()
+
+    bench.evaluate(propose(kitchen_node(), bench.act(K.TURN_ON, *targets), claims=claims))
+
+    facts = {"entity_count": len(targets), "outcome": outcome, "reason": reason, "tier": tier}
+    (span,) = bench.telemetry.spans_named(SpanName.POLICY_EVALUATE)
+    (line,) = bench.telemetry.events_named(LogEvent.POLICY_DECISION)
+    assert (span.attributes, span.finished, span.error_type) == (facts, True, None)
+    assert line.level is LogLevel.INFO
+    assert line.fields == {**facts, "confirmed": False, "dry_run": False, "policy_serial": 7}
+    (counted,) = [m for m in bench.telemetry.metrics if m.metric is MetricName.POLICY_DECISIONS]
+    assert counted.labels == {
+        "tool": "act",
+        "tier": tier_label,
+        "outcome": outcome.value,
+        "dry_run": "false",
+    }
+
+
+def test_a_question_and_its_confirmed_second_evaluation_are_told_apart() -> None:
+    bench = Bench.build()
+    proposal = propose(kitchen_node(), routine("welcome_home"))
+
+    bench.evaluate(proposal)
+    bench.evaluate(proposal, button_press())
+
+    first, second = bench.telemetry.events_named(LogEvent.POLICY_DECISION)
+    assert first.fields == {
+        "confirmed": False,
+        "dry_run": False,
+        "entity_count": 1,
+        "outcome": DecisionOutcome.NEEDS_CONFIRMATION,
+        "policy_serial": 7,
+        "reason": ReasonCode.WITNESS_REQUIRED,
+        "tier": Tier.WITNESS,
+    }
+    assert (second.fields["confirmed"], second.fields["outcome"], second.fields["reason"]) == (
+        True,
+        DecisionOutcome.APPROVED,
+        None,
+    )
+    for outcome in (DecisionOutcome.NEEDS_CONFIRMATION, DecisionOutcome.APPROVED):
+        assert (
+            bench.telemetry.total(
+                MetricName.POLICY_DECISIONS,
+                tool=EntryPoint.RUN_ROUTINE,
+                tier=Tier.WITNESS,
+                outcome=outcome,
+            )
+            == 1
+        )
+
+
+def test_a_dry_run_is_decided_exactly_as_a_real_call_and_only_reported_apart() -> None:
+    # No rule may read `dry_run`: a dry run that decided differently would be worthless as a
+    # preview, and one that decided MORE leniently would be an oracle.
+    bench = Bench.build()
+    asked = [
+        propose(kitchen_node(), bench.act(K.TURN_ON, Elm.kitchen_ceiling)),
+        propose(kitchen_node(), bench.act(K.OPEN, Elm.lounge_blind)),
+        propose(kitchen_node(), bench.act(K.TURN_ON, "lock.front_door")),
+        propose(kitchen_node(), routine("welcome_home"), session_tainted=True),
+    ]
+
+    for proposal in asked:
+        dry = dataclasses.replace(proposal, dry_run=True)
+        assert bench.evaluate(dry) == bench.evaluate(proposal)
+
+    lines = bench.telemetry.events_named(LogEvent.POLICY_DECISION)
+    assert [line.fields["dry_run"] for line in lines] == [True, False] * len(asked)
+    assert bench.telemetry.total(MetricName.POLICY_DECISIONS, dry_run=True) == len(asked)
+
+
+class WorkClock(FakeClock):
+    """A fake clock that a caller which never awaits can move on."""
+
+    def work(self, seconds: float) -> None:
+        self._elapsed += seconds
+
+
+@dataclass(slots=True)
+class SlowLog(RecordingTelemetry):
+    """Recording telemetry on which writing the decision line takes a quarter of a second."""
+
+    clock: WorkClock = field(default_factory=WorkClock)
+
+    def event(self, event: LogEvent, /, **fields: TelemetryValue) -> None:
+        if event is LogEvent.POLICY_DECISION:
+            self.clock.work(0.25)
+        RecordingTelemetry.event(self, event, **fields)
+
+
+def test_every_evaluation_reports_the_time_it_took_on_the_injected_clock() -> None:
+    # Whatever the outcome, and however often the engine reads the clock: one observation per
+    # evaluation, of exactly the virtual time that passed while it ran.
+    log = SlowLog()
+    bench = Bench.build(clock=log.clock, telemetry=log)
+
+    bench.evaluate(propose(kitchen_node(), bench.act(K.TURN_ON, Elm.kitchen_ceiling)))
+    bench.evaluate(propose(kitchen_node(), bench.act(K.TURN_ON, Elm.front_door)))
+
+    timings = [
+        recorded.value
+        for recorded in bench.telemetry.metrics
+        if recorded.metric is MetricName.POLICY_EVALUATE_DURATION
+    ]
+    assert timings == [0.25, 0.25]
+
+
+def test_no_entity_id_and_nothing_a_person_said_is_ever_reported() -> None:
+    bench = Bench.build()
+    client = kitchen_node()
+    said = clean_claims(transcript="xylophone volume to ninety")
+    louder = bench.act(K.SET_VOLUME, Elm.kitchen_speaker, value=90.0)
+
+    bench.evaluate(propose(client, bench.act(K.TURN_ON, Elm.kitchen_ceiling, Elm.front_door)))
+    bench.evaluate(propose(client, louder, claims=said))
+
+    reported: list[object] = []
+    for event in bench.telemetry.events:
+        reported += event.fields.values()
+    for span in bench.telemetry.spans:
+        reported += span.attributes.values()
+    for metric in bench.telemetry.metrics:
+        reported += metric.labels.values()
+    texts = [str(item.value if isinstance(item, Enum) else item) for item in reported]
+    ids = set(bench.snapshot.entities)
+    assert not [text for text in texts if text in ids or "xylophone" in text]
+    assert "builtin.lock" in texts, "rule ids and clamp ids ARE reported; entity ids never"
+    assert "elm.volume" in texts

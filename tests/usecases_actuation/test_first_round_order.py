@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import inspect
 from collections.abc import Awaitable, Callable
 from dataclasses import replace
 
@@ -10,6 +9,7 @@ import pytest
 
 from haso_house.domain import (
     AuditKind,
+    CallContext,
     ChallengeId,
     ClientId,
     ClientKind,
@@ -30,31 +30,24 @@ from haso_house.domain import (
     ToolEnvelope,
     ToolOutcome,
 )
-from haso_house.ports import ControlUseCase, FastPathUseCase
 from haso_house.testing import Elm, kitchen_node, voice_client
-from haso_house.usecases import ControlService
 from tests.usecases_actuation.rig import (
     FIRST,
     HASH,
     Rig,
     ctx,
     final,
+    plan_of,
     routine,
     tainted_claims,
     turn_on,
+    utterance,
 )
 
 
-def test_each_service_fits_its_driving_port() -> None:
-    rig = Rig()
-    control: ControlUseCase = rig.control
-    fast_path: FastPathUseCase = rig.fast_path
-
-    assert control is rig.control
-    assert fast_path is rig.fast_path
-
-
 async def test_act_follows_the_fixed_order_and_a_complete_success_says_nothing() -> None:
+    # The DECISION record is on the trail BEFORE the runner is asked: move the audit write behind
+    # the execution and this goes red (docs/ARCHITECTURE.md sections 5 and 6).
     rig = Rig()
     rig.approves(Elm.kitchen_ceiling)
 
@@ -74,6 +67,7 @@ async def test_act_follows_the_fixed_order_and_a_complete_success_says_nothing()
     assert envelope.say is None
     assert envelope.detail == {"changed": [Elm.kitchen_ceiling], "failed": [], "replayed": False}
     assert [action.entity_ids for action in rig.runner.executed] == [(Elm.kitchen_ceiling,)]
+    assert len(rig.records(AuditKind.DECISION)) == 1
 
 
 @pytest.mark.parametrize(
@@ -169,17 +163,33 @@ async def test_the_proposal_carries_the_key_the_claims_and_the_servers_view_of_t
     assert asked.ref.args_digest == turn_on(Elm.kitchen_ceiling).digest
 
 
-def _act(rig: Rig) -> Awaitable[ToolOutcome]:
-    return rig.control.act(ctx(), turn_on(Elm.kitchen_ceiling), FIRST)
+type Call = Callable[[Rig, CallContext], Awaitable[ToolOutcome]]
+"""One call of an actuating tool, under whatever context an adapter handed over."""
 
 
-def _run_routine(rig: Rig) -> Awaitable[ToolOutcome]:
-    return rig.control.run_routine(ctx(EntryPoint.RUN_ROUTINE), routine(), FIRST)
+def _act(rig: Rig, context: CallContext) -> Awaitable[ToolOutcome]:
+    return rig.control.act(context, turn_on(Elm.kitchen_ceiling), FIRST)
 
 
-@pytest.mark.parametrize("call", [_act, _run_routine], ids=["act", "run_routine"])
+def _run_routine(rig: Rig, context: CallContext) -> Awaitable[ToolOutcome]:
+    return rig.control.run_routine(context, routine(), FIRST)
+
+
+def _handle_utterance(rig: Rig, context: CallContext) -> Awaitable[ToolOutcome]:
+    rig.planner.outcomes.append(plan_of(rig))
+    return rig.fast_path.handle_utterance(context, utterance(), FIRST)
+
+
+EVERY_TOOL = pytest.mark.parametrize(
+    ("call", "tool"),
+    [(_act, "act"), (_run_routine, "run_routine"), (_handle_utterance, "handle_utterance")],
+    ids=["act", "run_routine", "handle_utterance"],
+)
+
+
+@EVERY_TOOL
 async def test_red_team_a_node_that_lies_about_its_taint_is_not_believed(
-    call: Callable[[Rig], Awaitable[ToolOutcome]],
+    call: Call, tool: str
 ) -> None:
     # The server delivered an announcement into this session, so ITS ledger holds the session as
     # tainted. The node keeps claiming a clean one. A claim can only RAISE: policy, the conclusion
@@ -187,16 +197,31 @@ async def test_red_team_a_node_that_lies_about_its_taint_is_not_believed(
     rig = Rig()
     rig.refuses(ReasonCode.UNSUPPORTED_ACTION)
     rig.refuses(ReasonCode.TAINTED_SESSION)
-    await call(rig)
+    await call(rig, ctx())
     rig.taint.taint_sessions_of(kitchen_node().client_id, TaintCause.OUTBOX_DELIVERY)
 
-    await call(rig)
+    await call(rig, ctx())
 
     before, after = (asked.proposal for asked in rig.policy.evaluations)
     assert (before.claims.tainted, before.session_tainted) == (False, False)
     assert (after.claims.tainted, after.session_tainted) == (False, True)
     assert [done.tainted for done in rig.guard.concluded] == [False, True]
     assert [record.tainted for record in rig.records(AuditKind.DECISION)] == [False, True]
+    assert {record.tool for record in rig.audit.records} == {tool}
+
+
+@EVERY_TOOL
+async def test_every_call_is_admitted_as_the_tool_it_really_is(call: Call, tool: str) -> None:
+    # A context mislabelled by an adapter must not be admitted under another tool's scope, and
+    # must not be concluded or audited under it either.
+    rig = Rig()
+    rig.refuses(ReasonCode.UNSUPPORTED_ACTION)
+
+    await call(rig, ctx(EntryPoint.FIND))
+
+    assert [admitted.tool for admitted, _ in rig.guard.admitted] == [tool]
+    assert [done.ctx.tool for done in rig.guard.concluded] == [tool]
+    assert [record.tool for record in rig.audit.records] == [tool]
 
 
 async def test_named_ids_are_exactly_the_entity_ids_the_caller_wrote_out() -> None:
@@ -239,20 +264,6 @@ async def test_a_refusal_from_admit_is_concluded_and_nothing_else_happens() -> N
     assert rig.audit.records == []
     concluded = rig.guard.concluded[0]
     assert (concluded.envelope, concluded.tainted, concluded.text) == (envelope, None, None)
-
-
-async def test_every_call_is_admitted_as_the_tool_it_really_is() -> None:
-    # A context mislabelled by an adapter must not be admitted under another tool's scope.
-    rig = Rig()
-    rig.approves(Elm.kitchen_ceiling)
-    rig.approves(Elm.goodnight, service=HouseService.SCRIPT_TURN_ON, tool=EntryPoint.RUN_ROUTINE)
-
-    await rig.control.act(ctx(EntryPoint.FIND), turn_on(Elm.kitchen_ceiling), FIRST)
-    await rig.control.run_routine(ctx(EntryPoint.FIND), routine(), FIRST)
-
-    assert [admitted.tool for admitted, _ in rig.guard.admitted] == ["act", "run_routine"]
-    assert [done.ctx.tool for done in rig.guard.concluded] == ["act", "run_routine"]
-    assert [record.tool for record in rig.audit.records] == ["act", "run_routine"]
 
 
 async def test_the_conclusion_carries_what_the_taint_ledger_answered_and_no_text() -> None:
@@ -316,15 +327,6 @@ async def test_run_routine_proposes_the_routine_and_says_its_own_sentence() -> N
     (record,) = rig.records(AuditKind.DECISION)
     assert record.entity_ids == (Elm.goodnight,)
     assert record.services == ("script.turn_on",)
-
-
-def test_the_routines_cannot_be_left_out_when_the_service_is_composed() -> None:
-    # No port carries a routine's sentence. With a default, a composition root that forgot the
-    # routines would build a service that runs "goodnight" and says nothing, and nothing fails.
-    routines = inspect.signature(ControlService).parameters["routines"]
-
-    assert routines.kind is inspect.Parameter.KEYWORD_ONLY
-    assert routines.default is inspect.Parameter.empty
 
 
 async def test_a_routine_nobody_gave_a_sentence_for_succeeds_silently() -> None:

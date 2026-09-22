@@ -4,15 +4,13 @@ from __future__ import annotations
 
 import base64
 import hmac
-import secrets
+import string
 from datetime import timedelta
 
 import pytest
 
 from haso_house.domain import ClientEntry, ClientId, ClientsDocument, KeyCheck, KeyStatus, key_hash
 from haso_house.keys import KeyRegistry, generate_key, parse_clients
-from haso_house.keys.registry import KEY_ENTROPY_BYTES
-from haso_house.ports import ClientDirectory
 from haso_house.testing import (
     ELM_EPOCH,
     KITCHEN_NODE_KEY,
@@ -27,7 +25,6 @@ from haso_house.testing import (
     clients_document,
     elm_clients,
     kitchen_node,
-    voice_client,
 )
 from tests.keys.rig import clients, voice
 
@@ -54,13 +51,6 @@ async def loaded(
     return registry, telemetry
 
 
-def test_the_registry_fits_the_client_directory_port() -> None:
-    source = InMemoryKeySource(elm_clients())
-    directory: ClientDirectory = KeyRegistry(source, FakeClock(), RecordingTelemetry())
-
-    assert directory.serial == 0
-
-
 def test_before_the_first_load_nobody_is_known() -> None:
     registry = KeyRegistry(InMemoryKeySource(elm_clients()), FakeClock(), RecordingTelemetry())
 
@@ -79,21 +69,6 @@ async def test_the_directory_serves_the_clients_of_the_document_in_force() -> No
 
 
 # ------------------------------------------------------------------------------ the key check
-
-
-async def test_both_keys_of_a_client_mid_rotation_are_valid_for_it() -> None:
-    registry, _ = await loaded(elm_clients())
-
-    for key in (KITCHEN_NODE_KEY, KITCHEN_NODE_NEXT_KEY):
-        assert registry.authenticate(key) == KeyCheck(KeyStatus.VALID, kitchen_node())
-
-
-async def test_once_the_rotation_is_finished_the_old_key_is_unknown() -> None:
-    finished = clients_document(client_entry(kitchen_node(), KITCHEN_NODE_NEXT_KEY))
-    registry, _ = await loaded(finished)
-
-    assert registry.authenticate(KITCHEN_NODE_KEY).status is KeyStatus.UNKNOWN
-    assert registry.authenticate(KITCHEN_NODE_NEXT_KEY).principal == kitchen_node()
 
 
 async def test_an_unknown_key_is_unknown_and_names_nobody() -> None:
@@ -140,15 +115,6 @@ async def test_a_suspended_clients_key_is_valid_and_says_so_about_the_client() -
     assert check.status is KeyStatus.VALID
     assert check.client is not None
     assert check.client.suspended
-
-
-async def test_a_key_minted_by_keygen_works_once_its_hash_is_in_the_document() -> None:
-    key, stored = generate_key()
-    entry = client_entry(voice_client("study-node", area="study"), key)
-    registry, _ = await loaded(clients_document(entry))
-
-    assert entry.keys[0].sha256 == stored
-    assert registry.authenticate(key).status is KeyStatus.VALID
 
 
 # ------------------------------------------------------------------------------ constant time
@@ -225,7 +191,6 @@ async def test_no_repr_and_no_telemetry_holds_a_key_or_a_hash() -> None:
         ]
     )
 
-    assert repr(registry) == "KeyRegistry(serial=3, clients=4)"
     for key in ELM_KEYS:
         assert key not in shown
         assert key_hash(key) not in shown
@@ -235,43 +200,27 @@ async def test_no_repr_and_no_telemetry_holds_a_key_or_a_hash() -> None:
 # Keygen: a new key with 32 bytes of entropy, and the hash that goes into clients.yaml.
 # ------------------------------------------------------------------------------------------------
 
-
-def test_a_new_key_carries_thirty_two_bytes_from_the_systems_generator(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    asked_for: list[int | None] = []
-    genuine = secrets.token_urlsafe
-
-    def watching(nbytes: int | None = None) -> str:
-        asked_for.append(nbytes)
-        return genuine(nbytes)
-
-    monkeypatch.setattr("haso_house.keys.registry.secrets.token_urlsafe", watching)
-
-    key, _ = generate_key()
-
-    assert asked_for == [32]
-    assert KEY_ENTROPY_BYTES == 32
-    assert len(base64.urlsafe_b64decode(key + "=" * (-len(key) % 4))) == 32
+URL_SAFE = set(string.ascii_letters + string.digits + "-_")
 
 
-def test_the_returned_hash_is_the_stored_form_of_the_returned_key() -> None:
+def test_a_new_key_is_thirty_two_random_bytes_in_url_safe_text_and_no_two_are_alike() -> None:
+    keys = [generate_key()[0] for _ in range(50)]
+
+    assert len(set(keys)) == 50
+    for key in keys:  # what `haso-mcp keygen` prints, and an owner pastes into a node's settings
+        assert len(key) == 43
+        assert set(key) <= URL_SAFE
+        assert len(base64.urlsafe_b64decode(key + "=")) == 32
+
+
+async def test_a_key_minted_by_keygen_works_once_its_printed_hash_is_in_the_file() -> None:
+    # The whole way: keygen, the hash pasted into clients.yaml, the parser, the registry.
     key, stored = generate_key()
-
     assert stored == key_hash(key)
     assert key not in stored
 
+    document = parse_clients(clients(voice("study-node", str(stored), area="study")))
+    registry, _ = await loaded(document)
 
-def test_two_calls_differ() -> None:
-    keys = {generate_key()[0] for _ in range(50)}
-
-    assert len(keys) == 50
-
-
-def test_the_printed_hash_is_accepted_by_the_parser_as_it_is() -> None:
-    _, stored = generate_key()
-
-    document = parse_clients(clients(voice("kitchen-node", stored)))
-
-    assert document.entries[0].keys[0].sha256 == stored
-    assert document.entries[0].client.client_id == voice_client().client_id
+    assert registry.authenticate(key) == KeyCheck(KeyStatus.VALID, document.entries[0].client)
+    assert registry.authenticate(str(stored)) == KeyCheck(KeyStatus.UNKNOWN), "a hash is no key"

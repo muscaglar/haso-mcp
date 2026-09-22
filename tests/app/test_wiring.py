@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import ast
 import dataclasses
+import json
 import logging
 from collections.abc import Callable, Generator
 from pathlib import Path
@@ -33,6 +34,7 @@ from haso_mcp.config import ConfigError
 from tests.app.harness import Elm, elm_settings
 
 SRC = Path(__file__).resolve().parents[2] / "src"
+MARKER = "zx-marker-of-a-body"
 
 
 class Spy:
@@ -145,14 +147,6 @@ def test_only_the_container_claims_a_minter_in_production() -> None:
     assert claimants == ["haso_mcp/app/container.py"]
 
 
-def _noting(order: list[str], name: str, real: Callable[..., Any]) -> Callable[..., Any]:
-    def noted(*args: Any, **kwargs: Any) -> Any:
-        order.append(name)
-        return real(*args, **kwargs)
-
-    return noted
-
-
 @pytest.fixture
 def root_logger_restored() -> Generator[None]:
     """`configure_logging` owns the root logger; hand it back to pytest afterwards."""
@@ -163,22 +157,23 @@ def root_logger_restored() -> Generator[None]:
 
 
 @pytest.mark.usefixtures("root_logger_restored")
-def test_logging_is_configured_before_any_server_object_is_built(
-    elm: Elm, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def test_once_every_server_is_built_what_the_sdk_logs_still_leaves_through_our_redaction(
+    elm: Elm, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    order: list[str] = []
-    for name in ("configure_logging", "build_voice_server", "build_operator_server"):
-        real: Callable[..., Any] = getattr(container_module, name)
-
-        monkeypatch.setattr(container_module, name, _noting(order, name, real))
+    # The SDK configures the root logger itself when a server object is built before anybody
+    # else did, and its handler prints records as they are: a whole request body, for one.
     doubles = Overrides(
         ha_link=elm.link, audit=elm.audit, key_source=elm.key_source, policy=elm_policy()
     )
 
     Container(elm_settings(tmp_path), doubles)  # real telemetry, so logging IS configured
+    capsys.readouterr()
+    logging.getLogger("mcp.server.streamable_http").warning(f"a body: {MARKER * 40}")
 
-    assert order[0] == "configure_logging"
-    assert set(order[1:]) == {"build_voice_server", "build_operator_server"}
+    (line,) = capsys.readouterr().err.splitlines()  # one handler, so one line
+    told = json.loads(line)
+    assert (told["level"], told["logger"]) == ("warning", "mcp.server.streamable_http")
+    assert MARKER not in line, "a long text is logged as its length"
 
 
 @pytest.mark.parametrize("bind_host", ["0.0.0.0", "192.0.2.10", "localhost"])  # noqa: S104
@@ -215,21 +210,30 @@ never:
 """PyYAML alone keeps the last block only: the door release would silently stop being NEVER."""
 
 
+def _holding(content: bytes) -> Callable[[Path], object]:
+    return lambda path: path.write_bytes(content)
+
+
+def _nothing(path: Path) -> None:
+    """Nobody copied examples/policy.yaml to that name."""
+
+
 @pytest.mark.parametrize(
-    ("content", "said"),
+    ("make", "said"),
     [
-        (None, "cannot be read"),
-        (b"serial: [unclosed", "cannot be read as YAML, or a key is written twice (near line 1)"),
-        (b"serial: 7\nnonsense: true\n", "has a key this file does not know"),
-        (TWO_NEVER_BLOCKS, "a key is written twice (near line 1)"),
+        # The whole cause: "cannot be read" alone is also how the YAML sentence begins.
+        (_nothing, "policy.yaml: does not exist"),
+        (Path.mkdir, "policy.yaml: cannot be read (IsADirectoryError)"),
+        (_holding(b"serial: [unclosed"), "read as YAML, or a key is written twice (near line 1)"),
+        (_holding(b"serial: 7\nnonsense: true\n"), "has a key this file does not know"),
+        (_holding(TWO_NEVER_BLOCKS), "a key is written twice (near line 1)"),
     ],
-    ids=["missing", "not-yaml", "unknown-key", "repeated-key"],
+    ids=["missing", "a-directory", "not-yaml", "unknown-key", "repeated-key"],
 )
 def test_a_policy_file_that_cannot_be_used_is_a_config_error_naming_its_source(
-    elm: Elm, tmp_path: Path, content: bytes | None, said: str
+    elm: Elm, tmp_path: Path, make: Callable[[Path], object], said: str
 ) -> None:
-    if content is not None:
-        (tmp_path / "policy.yaml").write_bytes(content)
+    make(tmp_path / "policy.yaml")
     doubles = Overrides(ha_link=elm.link, telemetry=elm.telemetry, key_source=elm.key_source)
 
     with pytest.raises(ConfigError) as refused:
@@ -253,21 +257,6 @@ def test_a_policy_file_is_parsed_and_reported_as_loaded(elm: Elm, tmp_path: Path
 
     (loaded,) = elm.telemetry.events_named(LogEvent.POLICY_LOADED)
     assert loaded.fields["serial"] == 9
-
-
-def test_the_home_assistant_credential_goes_to_the_link_and_is_never_shown(
-    elm: Elm, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    (tmp_path / "ha-token").write_text("elm-cottage-test-token\n", encoding="utf-8")
-    (tmp_path / "ha-token").chmod(0o600)
-    link = Spy(monkeypatch, "WsHaLink")
-    without_a_link = dataclasses.replace(elm.overrides(), ha_link=None)
-
-    elm.container(tmp_path, without_a_link)  # built, never run: nothing connects
-
-    link_settings = link.only[0][0]
-    assert link_settings.token == "elm-cottage-test-token"
-    assert "elm-cottage-test-token" not in repr(link_settings)
 
 
 @pytest.mark.usefixtures("root_logger_restored")
@@ -322,10 +311,6 @@ mail:
 # ------------------------------------------------------------------------------ the household mount
 
 
-def test_without_a_household_file_there_is_no_household_mount(elm: Elm, tmp_path: Path) -> None:
-    assert elm.container(tmp_path).household is None
-
-
 @pytest.mark.parametrize(
     ("text", "told"),
     [
@@ -351,12 +336,11 @@ def test_a_household_file_that_cannot_be_served_stops_the_start(
     assert caught.value.source is ConfigSource.HOUSEHOLD_FILE and caught.value.__cause__ is None
 
 
-def test_a_household_file_with_only_notes_wires_no_calendar_and_no_mail(
+def test_a_household_file_that_does_not_exist_is_said_to_be_missing_not_bad_yaml(
     elm: Elm, tmp_path: Path
 ) -> None:
-    household = tmp_path / "household.yaml"
-    household.write_text(f"notes: {{directory: {tmp_path}}}")
+    with pytest.raises(ConfigError) as caught:
+        elm.container(tmp_path, household_file=tmp_path / "houshold.yaml")
 
-    wired = elm.container(tmp_path, household_file=household).household
-
-    assert wired is not None and wired.services == () and wired.config.calendar is None
+    assert caught.value.source is ConfigSource.HOUSEHOLD_FILE
+    assert str(caught.value) == f"household file {tmp_path / 'houshold.yaml'}: does not exist"

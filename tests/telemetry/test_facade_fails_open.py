@@ -253,10 +253,12 @@ def test_an_unknown_name_is_a_reported_failure_not_an_exception() -> None:
         pass
     wired.telemetry.count(not_a_metric)
 
-    # An unknown event fails twice: its line cannot be written, and its level cannot be looked up.
-    assert [line["exporter"] for line in wired.lines_named(FAILED)] == [
-        "logs", "metrics", "traces", "metrics",
-    ]  # fmt: skip
+    # Nothing was raised. What an operator sees: each pipeline that was handed the unknown name
+    # counted its failure, and a line names each of them.
+    named = {line["exporter"] for line in wired.lines_named(FAILED)}
+    assert named == {"logs", "metrics", "traces"}
+    for exporter in named:
+        assert value_of(wired.metrics, FAILURES, exporter=exporter) >= 1.0, exporter
 
 
 def test_a_collector_that_stays_down_is_counted_every_time_and_logged_once_per_outage() -> None:

@@ -6,10 +6,7 @@ from pathlib import Path
 import pytest
 
 from haso_house.domain import (
-    CONTRACT_MIN,
-    CONTRACT_VERSION,
     DEFAULT_SAY,
-    ENVELOPE_META_KEY,
     REASON_STATUS,
     EnvelopeFormatError,
     EnvelopeStatus,
@@ -18,17 +15,6 @@ from haso_house.domain import (
     ToolEnvelope,
     say_for,
 )
-
-
-def test_the_contract_version_is_one_and_the_meta_key_is_the_documented_one() -> None:
-    assert (CONTRACT_MIN, CONTRACT_VERSION) == (1, 1)
-    assert ENVELOPE_META_KEY == "io.github.haso-mcp/envelope"
-
-
-def test_the_statuses_are_exactly_the_six_of_the_contract() -> None:
-    assert {status.value for status in EnvelopeStatus} == {
-        "ok", "partial", "refused", "needs_confirmation", "unavailable", "miss",
-    }  # fmt: skip
 
 
 def test_every_reason_has_wording_and_none_belongs_to_ok() -> None:
@@ -54,26 +40,14 @@ def test_the_documented_reason_codes_and_their_statuses_are_exactly_the_ones_in_
     assert documented == {code.value: REASON_STATUS[code].value for code in ReasonCode}
 
 
-@pytest.mark.parametrize(
-    ("reason", "status"),
-    [
-        (ReasonCode.NEVER_TIER, EnvelopeStatus.REFUSED),
-        (ReasonCode.OUT_OF_SCOPE, EnvelopeStatus.REFUSED),
-        (ReasonCode.UNKNOWN_CLIENT, EnvelopeStatus.REFUSED),
-        (ReasonCode.WITNESS_REQUIRED, EnvelopeStatus.NEEDS_CONFIRMATION),
-        (ReasonCode.SOFT_CONFIRMATION_REQUIRED, EnvelopeStatus.NEEDS_CONFIRMATION),
-        (ReasonCode.HOUSE_NOT_SYNCED, EnvelopeStatus.UNAVAILABLE),
-        (ReasonCode.AUDIT_UNAVAILABLE, EnvelopeStatus.UNAVAILABLE),
-        (ReasonCode.SOME_CALLS_FAILED, EnvelopeStatus.PARTIAL),
-        (ReasonCode.NOT_RECOGNISED, EnvelopeStatus.MISS),
-    ],
-)
-def test_the_status_follows_from_the_reason(reason: ReasonCode, status: EnvelopeStatus) -> None:
+@pytest.mark.parametrize("reason", list(ReasonCode))
+def test_the_status_and_the_default_wording_follow_from_the_reason(reason: ReasonCode) -> None:
     envelope = ToolEnvelope.because(reason)
 
-    assert envelope.status is status
+    assert envelope.status is REASON_STATUS[reason]
     assert envelope.reason is reason
     assert envelope.say == say_for(reason)
+    assert ToolEnvelope.from_wire(envelope.to_wire()) == envelope, "every reason crosses the wire"
 
 
 def test_a_fast_path_miss_says_nothing_so_the_client_falls_through() -> None:
@@ -95,17 +69,22 @@ def test_out_of_scope_and_missing_scope_sound_the_same_so_nothing_leaks() -> Non
     assert say_for(ReasonCode.OUT_OF_SCOPE) == say_for(ReasonCode.SCOPE_MISSING)
 
 
-def test_every_status_but_ok_needs_a_reason() -> None:
+@pytest.mark.parametrize(
+    ("status", "reason"),
+    [
+        (EnvelopeStatus.REFUSED, None),
+        (EnvelopeStatus.MISS, None),
+        (EnvelopeStatus.OK, ReasonCode.NEVER_TIER),
+        (EnvelopeStatus.MISS, ReasonCode.RATE_LIMITED),
+        (EnvelopeStatus.REFUSED, ReasonCode.WITNESS_REQUIRED),
+    ],
+)
+def test_every_status_but_ok_needs_a_reason_of_its_own(
+    status: EnvelopeStatus, reason: ReasonCode | None
+) -> None:
     with pytest.raises(InvalidValueError):
-        ToolEnvelope(EnvelopeStatus.REFUSED)
+        ToolEnvelope(status, reason=reason)
     assert ToolEnvelope.ok().reason is None
-
-
-def test_a_reason_cannot_explain_another_status() -> None:
-    with pytest.raises(InvalidValueError):
-        ToolEnvelope(EnvelopeStatus.OK, reason=ReasonCode.NEVER_TIER)
-    with pytest.raises(InvalidValueError):
-        ToolEnvelope(EnvelopeStatus.MISS, reason=ReasonCode.RATE_LIMITED)
 
 
 def test_specific_wording_overrides_the_default() -> None:

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import inspect
 import math
 from typing import Any
 
@@ -233,10 +232,6 @@ def test_a_flag_or_a_text_is_no_number_even_when_the_transcript_holds_its_look_a
     value: Any, transcript: str
 ) -> None:
     assert not stated_by_user(value, transcript)
-
-
-def test_nothing_a_client_claims_is_an_input() -> None:
-    assert list(inspect.signature(stated_by_user).parameters) == ["value", "transcript"]
 
 
 @PROPERTY

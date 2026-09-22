@@ -8,19 +8,11 @@ import pytest
 
 from haso_house.domain import (
     TURN_META_KEY,
-    ActRequest,
     CallContext,
     ConfirmationRound,
     EntryPoint,
-    FindRequest,
     Mount,
-    NodeManifest,
-    OutboxAck,
-    ReadQuery,
-    RoutineRequest,
     TurnClaims,
-    UndoRequest,
-    UtteranceRequest,
     tools_of,
 )
 from haso_house.ports import SpanName
@@ -31,26 +23,12 @@ from haso_house.testing import (
     kitchen_node,
     lounge_node,
 )
+from tests.mcp_plumbing.documented_calls import PARSERS
 from tests.mcp_servers.harness import CLEAN_TURN, LIGHT_ON, VALID, Mounts, as_meta, turn_meta
 
-VOICE_REQUESTS: dict[EntryPoint, type] = {
-    EntryPoint.HANDLE_UTTERANCE: UtteranceRequest,
-    EntryPoint.ACT: ActRequest,
-    EntryPoint.RUN_ROUTINE: RoutineRequest,
-    EntryPoint.UNDO: UndoRequest,
-    EntryPoint.FIND: FindRequest,
-    EntryPoint.QUERY: ReadQuery,
-    EntryPoint.NODE_HELLO: NodeManifest,
-    EntryPoint.OUTBOX_ACK: OutboxAck,
-}
 
-
-def test_every_voice_tool_has_a_case_in_this_file() -> None:
-    assert list(VOICE_REQUESTS) == [spec.name for spec in tools_of(Mount.VOICE)]
-
-
-@pytest.mark.parametrize("tool", list(VOICE_REQUESTS))
-async def test_every_voice_tool_reaches_its_use_case_with_a_parsed_domain_request(
+@pytest.mark.parametrize("tool", [spec.name for spec in tools_of(Mount.VOICE)])
+async def test_every_voice_tool_reaches_its_use_case_with_the_request_its_parser_builds(
     tool: EntryPoint,
 ) -> None:
     mounts = Mounts()
@@ -59,8 +37,7 @@ async def test_every_voice_tool_reaches_its_use_case_with_a_parsed_domain_reques
         await client.call_tool(tool.value, VALID[tool])
 
     asked = mounts.script.only
-    assert asked.method == tool.value
-    assert type(asked.request) is VOICE_REQUESTS[tool]
+    assert (asked.method, asked.request) == (tool.value, PARSERS[tool](VALID[tool]))
     assert asked.ctx.tool is tool
 
 

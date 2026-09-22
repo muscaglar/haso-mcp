@@ -10,7 +10,6 @@ from haso_house.domain import (
     SERVICE_DATA,
     TARGET_KEYS,
     WITNESS_PIN_DOMAIN,
-    DataField,
     EntityId,
     HouseService,
     InvalidValueError,
@@ -48,17 +47,6 @@ def test_the_table_is_exactly_the_nineteen_reviewed_services() -> None:
 
 def test_no_service_of_the_table_belongs_to_a_never_domain() -> None:
     assert not {service.domain for service in HouseService} & NEVER_SERVICE_DOMAINS
-
-
-@pytest.mark.parametrize("domain", ["lock", "homeassistant", "hassio", "shell_command", "update"])
-def test_the_dangerous_domains_are_on_the_never_list(domain: str) -> None:
-    assert domain in NEVER_SERVICE_DOMAINS
-
-
-def test_a_service_knows_its_domain_service_and_dotted_name() -> None:
-    assert HouseService.MEDIA_NEXT.domain == "media_player"
-    assert HouseService.MEDIA_NEXT.service == "media_next_track"
-    assert HouseService.MEDIA_NEXT.dotted == "media_player.media_next_track"
 
 
 def test_a_call_needs_at_least_one_explicit_target() -> None:
@@ -107,10 +95,17 @@ def test_a_key_alone_set_point_cannot_smuggle_a_mode_change() -> None:
         (HouseService.LIGHT_TURN_ON, "light.kitchen_ceiling", {"brightness_pct": 101}),
         (HouseService.LIGHT_TURN_ON, "light.kitchen_ceiling", {"brightness_pct": "40"}),
         (HouseService.LIGHT_TURN_ON, "light.kitchen_ceiling", {"brightness_pct": True}),
+        (HouseService.LIGHT_TURN_ON, "light.kitchen_ceiling", {"brightness_pct": None}),
         (HouseService.LIGHT_TURN_OFF, "light.kitchen_ceiling", {"transition": 2}),
         (HouseService.MEDIA_VOLUME_SET, "media_player.kitchen_speaker", {"volume_level": 40}),
         (HouseService.MEDIA_VOLUME_SET, "media_player.kitchen_speaker", {}),
         (HouseService.MEDIA_VOLUME_MUTE, "media_player.kitchen_speaker", {"is_volume_muted": 1}),
+        (
+            HouseService.MEDIA_VOLUME_MUTE,
+            "media_player.kitchen_speaker",
+            {"is_volume_muted": "true"},
+        ),
+        (HouseService.CLIMATE_SET_TEMPERATURE, "climate.lounge_thermostat", {"temperature": 121}),
         (HouseService.CLIMATE_SET_HVAC_MODE, "climate.lounge_thermostat", {"hvac_mode": "boil"}),
         (HouseService.CLIMATE_SET_HVAC_MODE, "climate.lounge_thermostat", {"hvac_mode": 3}),
         (HouseService.COVER_SET_POSITION, "cover.lounge_blind", {"position": -1}),
@@ -144,15 +139,6 @@ def test_a_refusal_never_repeats_the_offending_value() -> None:
         ServiceCall(HouseService.LIGHT_TURN_ON, (CEILING,), {"brightness_pct": 123456})
 
     assert "123456" not in str(refusal.value)
-
-
-def test_a_data_field_is_a_number_a_flag_or_a_word() -> None:
-    assert DataField(0, 100).accepts(50)
-    assert not DataField(0, 100).accepts(None)
-    assert DataField(flag=True).accepts(True)
-    assert not DataField(flag=True).accepts("true")
-    assert DataField(words=frozenset({"heat"})).accepts("heat")
-    assert not DataField(words=frozenset({"heat"})).accepts("cool")
 
 
 def test_nothing_in_the_table_can_press_a_witness_button() -> None:

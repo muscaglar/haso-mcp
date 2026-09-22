@@ -57,7 +57,7 @@ def _text(value: object) -> str:
 async def test_one_act_is_one_span_tree_from_the_http_request_to_each_service_call(
     cottage: Cottage,
 ) -> None:
-    await cottage.call(KITCHEN_NODE_KEY, "act", act("turn_on", ids=[Elm.kitchen_ceiling]))
+    await cottage.call(KITCHEN_NODE_KEY, "act", act("turn_on", domain="light"))  # three lights
 
     # `ha.request` would hang below `executor.call`: the real link emits it, the fake does not.
     assert _lineage(cottage.telemetry, SpanName.EXECUTOR_CALL) == [
@@ -66,11 +66,12 @@ async def test_one_act_is_one_span_tree_from_the_http_request_to_each_service_ca
         "executor.execute",
         "executor.call",
     ]
-    assert _lineage(cottage.telemetry, SpanName.POLICY_EVALUATE) == [
-        "http.request",
-        "tool.call",
-        "policy.evaluate",
-    ]
+    for stage in (SpanName.RESOLVER_RESOLVE, SpanName.POLICY_EVALUATE):
+        assert _lineage(cottage.telemetry, stage) == ["http.request", "tool.call", stage.value]
+    # The run is the executor's OWN task and still nests: one call span for each light, under it.
+    (execute,) = cottage.telemetry.spans_named(SpanName.EXECUTOR_EXECUTE)
+    calls = cottage.telemetry.spans_named(SpanName.EXECUTOR_CALL)
+    assert [call.parent for call in calls] == [execute] * 3
     assert all(span.finished and span.error_type is None for span in cottage.telemetry.spans)
 
 

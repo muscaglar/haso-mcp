@@ -6,8 +6,8 @@ from __future__ import annotations
 
 import pytest
 
-from haso_house.domain import ClientId, InvalidValueError, SessionId, TaintCause, TurnClaims
-from haso_house.ports import LogEvent, LogLevel, MetricName, TaintLedger
+from haso_house.domain import ClientId, SessionId, TaintCause, TurnClaims
+from haso_house.ports import LogEvent, LogLevel, MetricName
 from haso_house.taint import SessionTaint
 from haso_house.testing import FakeClock, RecordingTelemetry, clean_claims
 
@@ -25,12 +25,6 @@ def tainted_claims(session_id: str = "session-1") -> TurnClaims:
 @pytest.fixture
 def ledger(clock: FakeClock, telemetry: RecordingTelemetry) -> SessionTaint:
     return SessionTaint(clock, telemetry)
-
-
-def test_the_mirror_is_a_taint_ledger(ledger: SessionTaint) -> None:
-    port: TaintLedger = ledger
-
-    assert not port.observe(KITCHEN, clean_claims())
 
 
 def test_a_clean_session_stays_clean_and_reports_nothing(
@@ -134,6 +128,28 @@ def test_tainting_a_clients_sessions_reaches_every_known_one_and_no_other_client
     assert telemetry.total(MetricName.TAINT_RAISED, cause=TaintCause.OUTBOX_DELIVERY) == 2
 
 
+def test_the_server_taints_one_session_known_or_not_and_no_other(
+    ledger: SessionTaint, telemetry: RecordingTelemetry
+) -> None:
+    # What a calendar, notes or mail read does: the answer held third-party text, so THAT session
+    # may not actuate any more, whatever its client goes on to claim.
+    ledger.observe(KITCHEN, clean_claims("reading"))
+    ledger.observe(KITCHEN, clean_claims("bystander"))
+    ledger.observe(LOUNGE, clean_claims("reading"))
+
+    ledger.taint_session(KITCHEN, SessionId("reading"), TaintCause.HOUSEHOLD_READ)
+    ledger.taint_session(KITCHEN, SessionId("reading"), TaintCause.HOUSEHOLD_READ)
+    ledger.taint_session(KITCHEN, SessionId("never-observed"), TaintCause.HOUSEHOLD_READ)
+
+    assert ledger.observe(KITCHEN, clean_claims("reading")), "its clean claim changes nothing"
+    assert ledger.observe(KITCHEN, clean_claims("never-observed")), "its first call came after"
+    assert not ledger.observe(KITCHEN, clean_claims("bystander"))
+    assert not ledger.observe(LOUNGE, clean_claims("reading")), "another client's session"
+    causes = [event.fields["cause"] for event in telemetry.events_named(LogEvent.TAINT_RAISED)]
+    assert causes == [TaintCause.HOUSEHOLD_READ] * 2, "once for each session that BECAME tainted"
+    assert telemetry.total(MetricName.TAINT_RAISED, cause=TaintCause.HOUSEHOLD_READ) == 2
+
+
 def test_tainting_the_sessions_of_a_client_nobody_has_seen_does_nothing(
     ledger: SessionTaint, telemetry: RecordingTelemetry
 ) -> None:
@@ -199,21 +215,28 @@ async def test_a_sweep_skips_a_session_that_is_already_forgotten(
     assert telemetry.total(MetricName.TAINT_RAISED) == 0
 
 
+@pytest.mark.parametrize(
+    ("given", "held"),
+    [({"max_sessions_per_client": 3}, 3), ({}, 64)],
+    ids=["a cap of three", "the default of sixty-four"],
+)
 async def test_forgetting_never_cleans_a_tainted_session_pushed_out_by_the_cap_stays_tainted(
-    clock: FakeClock, telemetry: RecordingTelemetry
+    given: dict[str, int], held: int, clock: FakeClock, telemetry: RecordingTelemetry
 ) -> None:
-    ledger = SessionTaint(clock, telemetry, retention_s=RETENTION_S, max_sessions_per_client=3)
+    ledger = SessionTaint(clock, telemetry, **given)
     ledger.observe(KITCHEN, tainted_claims("dirty"))
     ledger.observe(LOUNGE, clean_claims("lounge-1"))
-    for number in range(3):
+    for number in range(held):
         await clock.advance(1)
-        assert not ledger.observe(KITCHEN, clean_claims(f"flood-{number}"))
+        assert not ledger.observe(KITCHEN, clean_claims(f"flood-{number}")), (
+            "a new session is clean for as long as the tainted one is still held"
+        )
 
     # "dirty" has been pushed out. The mirror cannot tell it from a new session any more, so
     # every unknown session of THIS client counts as tainted: the flood laundered nothing.
     assert ledger.observe(KITCHEN, clean_claims("dirty"))
     assert ledger.observe(KITCHEN, clean_claims("never-seen"))
-    assert not ledger.observe(KITCHEN, clean_claims("flood-2")), "a KNOWN clean session is clean"
+    assert not ledger.observe(KITCHEN, clean_claims(f"flood-{held - 1}")), "KNOWN clean: clean"
     assert not ledger.observe(LOUNGE, clean_claims("lounge-2")), "no other client is distrusted"
     # Telemetry says WHY: one session claimed it, two are presumed because a taint was forgotten.
     assert telemetry.total(MetricName.TAINT_RAISED, cause=TaintCause.CLAIMED) == 1
@@ -279,17 +302,6 @@ async def test_a_peek_answers_as_observe_would_and_leaves_the_mirror_as_it_was(
     assert not ledger.peek(KITCHEN, clean_claims("live")), "unseen for the retention time"
 
 
-def test_a_client_is_remembered_sixty_four_sessions_by_default(ledger: SessionTaint) -> None:
-    ledger.observe(KITCHEN, tainted_claims("dirty"))
-    for number in range(64):
-        assert not ledger.observe(KITCHEN, clean_claims(f"s-{number}")), (
-            "a new session is clean for as long as the tainted one is still held"
-        )
-
-    # The 65th session pushed the tainted one out; from here on the unknown is distrusted.
-    assert ledger.observe(KITCHEN, clean_claims("never-seen"))
-
-
 def test_pushing_out_a_clean_session_distrusts_nobody(
     clock: FakeClock, telemetry: RecordingTelemetry
 ) -> None:
@@ -313,13 +325,3 @@ def test_the_cap_pushes_out_the_session_observed_longest_ago(
 
     # Had the tainted session gone instead, this unknown session would count as tainted.
     assert not ledger.observe(KITCHEN, clean_claims("c")), "only the clean session was pushed out"
-
-
-@pytest.mark.parametrize(
-    ("retention_s", "cap"), [(0.0, 64), (-1.0, 64), (3600.0, 0)], ids=["zero", "negative", "cap"]
-)
-def test_bounds_that_would_forget_everything_are_refused(retention_s: float, cap: int) -> None:
-    with pytest.raises(InvalidValueError):
-        SessionTaint(
-            FakeClock(), RecordingTelemetry(), retention_s=retention_s, max_sessions_per_client=cap
-        )

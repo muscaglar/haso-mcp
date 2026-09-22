@@ -20,7 +20,7 @@ from haso_house.ports import KeySourceError
 from haso_house.testing import elm_clients
 
 # ------------------------------------------------------------------------------------------------
-# Raw clients.yaml content a test can bend: the Elm Cottage file, or small documents of its own.
+# Raw clients.yaml content a test can bend: small documents of its own, beside the Elm Cottage file.
 #
 # Everything here is plain data, as `yaml.safe_load` would hand it to the parser. The hashes are
 # those of throw-away test keys.
@@ -37,11 +37,6 @@ THIRD_HASH = str(key_hash(THIRD_KEY))
 ALL_HASHES = (FIRST_HASH, SECOND_HASH, THIRD_HASH)
 
 BUTTON = {"domain": "binary_sensor", "platform": "esphome", "unique_id": "elm-kitchen-confirm"}
-
-
-def elm_raw() -> dict[str, Any]:
-    """The content of tests/fixtures/elm_clients.yaml, freshly loaded so a test may change it."""
-    return cast("dict[str, Any]", yaml.safe_load(FIXTURE.read_text(encoding="utf-8")))
 
 
 def voice(client_id: str = "kitchen-node", *hashes: str, **changes: Any) -> dict[str, Any]:
@@ -102,11 +97,14 @@ class ScriptedSource:
         self.document = document
         self.edits = 0
         self.loads = 0
+        self.fingerprint_failures: list[Exception] = []
         self.load_failures: list[Exception] = []
         self.hang = False
         self.cancelled = 0
 
     async def fingerprint(self) -> str:
+        if self.fingerprint_failures:
+            raise self.fingerprint_failures.pop(0)
         return f"edit-{self.edits}"
 
     async def load(self) -> ClientsDocument:
@@ -140,22 +138,29 @@ async def outcome_of[ResultT](task: asyncio.Task[ResultT]) -> ResultT:
 
 
 class StuckPath(Path):
-    """A path whose `stat` blocks while `answering` is clear, and counts how often it was asked."""
+    """A path whose `stat` and `open` block while `answering` is clear; `asked` counts both."""
 
     answering: threading.Event
     entered: threading.Event
-    stats: int
+    asked: int
 
     def stat(self, *, follow_symlinks: bool = True) -> os.stat_result:
-        self.stats += 1
+        self._wait_for_the_file_system()
+        return super().stat(follow_symlinks=follow_symlinks)
+
+    def open(self, *args: Any, **kwargs: Any) -> Any:
+        self._wait_for_the_file_system()
+        return cast("Any", super().open(*args, **kwargs))
+
+    def _wait_for_the_file_system(self) -> None:
+        self.asked += 1
         self.entered.set()
         self.answering.wait(timeout=30)  # a failing test must still come to an end
-        return super().stat(follow_symlinks=follow_symlinks)
 
 
 def stuck_path(path: Path) -> StuckPath:
     """Wrap `path`; it answers until a test clears `answering`."""
     stuck = StuckPath(path)
-    stuck.answering, stuck.entered, stuck.stats = threading.Event(), threading.Event(), 0
+    stuck.answering, stuck.entered, stuck.asked = threading.Event(), threading.Event(), 0
     stuck.answering.set()
     return stuck

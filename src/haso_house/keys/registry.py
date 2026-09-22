@@ -90,7 +90,8 @@ class YamlKeySource:
         except KeySourceError as error:  # the parser's complaint: a path and a client, no value
             reason = str(error)
         except OSError as error:
-            reason = f"cannot be read ({type(error).__name__})"
+            missing = isinstance(error, FileNotFoundError)
+            reason = "does not exist" if missing else f"cannot be read ({type(error).__name__})"
         except yaml.YAMLError as error:
             # Never the parser's own text: it quotes the offending line, which may hold a hash.
             mark = getattr(error, "problem_mark", None)

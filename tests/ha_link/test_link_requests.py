@@ -22,12 +22,15 @@ from haso_house.domain import (
     HaRequestKind,
     HouseService,
     JsonObject,
+    LinkDown,
+    LinkUp,
     NeverRules,
     RecorderWindow,
     ServiceCall,
 )
 from haso_house.executor import Executor
 from haso_house.ha import VoiceHa
+from haso_house.ha.facades import CALL_TIMEOUT_S
 from haso_house.ports import (
     HaRequestFailedError,
     HaRequestTimeoutError,
@@ -216,10 +219,14 @@ async def test_a_held_service_call_is_the_links_timeout_under_the_default_execut
         )
         executor = Executor(voice, seal, InMemoryAuditSink(), harness.clock, harness.telemetry)
         run = asyncio.ensure_future(executor.execute(approved_action(minter, (call,))))
-        await harness.clock.advance(5)
+        await harness.clock.advance(CALL_TIMEOUT_S)  # the facade's bound, not the executor's
+        assert run.done(), "whichever timer it was, the call is over; nothing may hang here"
         report = await run
 
     assert [outcome.status for outcome in report.outcomes] == [CallStatus.TIMED_OUT]
+    told = [event.event for event in harness.telemetry.events]
+    # The order an operator reads: the link names the dead call, THEN the executor gives up.
+    assert told.index(LogEvent.HA_REQUEST_TIMED_OUT) < told.index(LogEvent.EXECUTOR_CALL_FAILED)
     assert len(harness.telemetry.events_named(LogEvent.HA_REQUEST_TIMED_OUT)) == 1
     assert (
         harness.telemetry.total(
@@ -247,6 +254,34 @@ async def test_a_reply_that_comes_after_its_asker_gave_up_disturbs_nobody(
         harness.transport.push_frame({"id": 9999, "type": "result", "success": True, "result": {}})
 
         assert await harness.link.ask(FetchStates(), timeout_s=3) == ()
+
+
+async def test_a_reply_that_crosses_its_callers_cancellation_leaves_the_link_up(
+    harness: Harness,
+) -> None:
+    # Home Assistant is slow and its reply arrives as the caller gives up: a voice budget that
+    # ran out, a client that went away. The reply finds its request abandoned a moment ago; if
+    # that ended the receive loop, `run` would end with it and the house would stay unreachable
+    # until somebody restarted the server.
+    harness.transport.hold(HISTORY)
+    harness.transport.answer("get_states", [])
+
+    async with harness.running() as running:
+        slow = asyncio.ensure_future(harness.link.ask(history_request(harness), timeout_s=3))
+        await harness.clock.settle()
+        late_id = harness.transport.sent_of(HISTORY)[0]["id"]
+
+        slow.cancel()
+        harness.transport.push_frame(
+            {"id": late_id, "type": "result", "success": True, "result": {}}
+        )
+        await harness.clock.settle()
+
+        assert slow.cancelled()
+        assert not running.done()
+        assert harness.link.connection_id == "connection-1"
+        assert await harness.link.ask(FetchStates(), timeout_s=3) == ()
+    assert [type(event) for event in harness.events] == [LinkUp, LinkDown]  # up until shutdown
 
 
 async def test_a_drop_fails_every_request_in_flight_as_unavailable(harness: Harness) -> None:

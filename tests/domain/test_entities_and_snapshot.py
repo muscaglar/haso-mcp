@@ -90,11 +90,32 @@ def test_an_entity_cannot_carry_a_reference_of_another_domain() -> None:
         Entity(EntityId("light.kitchen_ceiling"), EntityRef("sensor", "hue", "x"), "Ceiling")
 
 
-def test_an_entity_may_belong_to_a_device() -> None:
-    speaker = make_entity("media_player.kitchen_speaker", device_id="device-1")
+# The owner renamed the old "study" to Guest Room and called another room Study since: Home
+# Assistant keeps the first id for ever, so `study` is one room's id and another room's name.
+_RENAMED = [
+    Area(AreaId("study"), "Guest Room", aliases=("spare room",)),
+    Area(AreaId("office"), "Study"),
+    Area(AreaId("lounge"), "Lounge", aliases=("Living  Room",)),
+]
 
-    assert speaker.device_id == "device-1"
-    assert CEILING.device_id is None
+
+@pytest.mark.parametrize(
+    ("said", "areas"),
+    [
+        ("study", {"office"}),  # the room CALLED study; the old id must not drag the guest room in
+        ("Guest room", {"study"}),
+        ("spare room", {"study"}),
+        ("living room", {"lounge"}),  # an alias, in any case and spacing
+        ("office", {"office"}),  # nothing is called that, so the id counts
+        ("attic", set[str]()),
+    ],
+)
+def test_a_room_is_found_by_what_it_is_called_and_by_its_id_only_when_nothing_is(
+    said: str, areas: set[str]
+) -> None:
+    snapshot = replace(_snapshot(), areas={area.area_id: area for area in _RENAMED})
+
+    assert snapshot.areas_called(said) == areas
 
 
 def test_entities_of_an_area_come_back_sorted_by_id() -> None:

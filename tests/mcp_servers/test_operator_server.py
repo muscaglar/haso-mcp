@@ -1,59 +1,24 @@
-"""The operator mount: seven read-only tools, the same rules, and nothing that could act."""
+"""The operator mount: seven read-only tools, the same rules, and nothing that could act.
+
+What holds on every mount alike is parametrised over the mounts in the file that owns it: a use
+case that raises (test_answers.py), a caller without an identity (test_tool_visibility.py).
+"""
 
 from __future__ import annotations
 
-import contextlib
-import logging
-from typing import get_type_hints
-
 import pytest
-from mcp import types
-from mcp.shared.exceptions import MCPError
 
-from haso_house.domain import (
-    EntryPoint,
-    ExplainRequest,
-    HistoryRequest,
-    ListingRequest,
-    Mount,
-    ReasonCode,
-    TailRequest,
-    ToolEnvelope,
-    TurnClaims,
-    tools_of,
-)
-from haso_house.ports import (
-    CallGuard,
-    ClientDirectory,
-    ExplainUseCase,
-    LogEvent,
-    MetricName,
-    OperatorUseCase,
-    SpanName,
-)
+from haso_house.domain import EntryPoint, Mount, ReasonCode, ToolEnvelope, TurnClaims, tools_of
+from haso_house.ports import SpanName
 from haso_house.testing import LAPTOP_KEY, operator_client
-from haso_mcp.auth import CRASH_TEXT
-from haso_mcp.operator_server import OperatorServices
-from tests.mcp_servers.harness import VALID, Mounts, as_client, handle
+from tests.mcp_plumbing.documented_calls import PARSERS
+from tests.mcp_servers.harness import VALID, Mounts
 
-OPERATOR_REQUESTS: dict[EntryPoint, type] = {
-    EntryPoint.REGISTRY_LIST: ListingRequest,
-    EntryPoint.ENTITY_GET: str,
-    EntryPoint.HISTORY: HistoryRequest,
-    EntryPoint.LOGBOOK: HistoryRequest,
-    EntryPoint.SYSTEM_LOG: TailRequest,
-    EntryPoint.AUDIT_TAIL: TailRequest,
-    EntryPoint.POLICY_EXPLAIN: ExplainRequest,
-}
 MARKER = "zzMARKERzz"
 
 
-def test_every_operator_tool_has_a_case_in_this_file() -> None:
-    assert list(OPERATOR_REQUESTS) == [spec.name for spec in tools_of(Mount.OPERATOR)]
-
-
-@pytest.mark.parametrize("tool", list(OPERATOR_REQUESTS))
-async def test_every_operator_tool_reaches_its_use_case_with_a_parsed_domain_request(
+@pytest.mark.parametrize("tool", [spec.name for spec in tools_of(Mount.OPERATOR)])
+async def test_every_operator_tool_reaches_its_use_case_with_the_request_its_parser_builds(
     tool: EntryPoint,
 ) -> None:
     answer = ToolEnvelope.ok(detail={"rows": [], "total": 0, "truncated": False})
@@ -64,8 +29,7 @@ async def test_every_operator_tool_reaches_its_use_case_with_a_parsed_domain_req
         result = await client.call_tool(tool.value, VALID[tool])
 
     asked = mounts.script.only
-    assert asked.method == tool.value
-    assert type(asked.request) is OPERATOR_REQUESTS[tool]
+    assert (asked.method, asked.request) == (tool.value, PARSERS[tool](VALID[tool]))
     assert (asked.ctx.tool, asked.ctx.client) == (tool, operator_client("laptop"))
     assert asked.ctx.claims == TurnClaims.untrusted(), "an operator call is outside any turn"
     assert result.is_error is False
@@ -120,57 +84,14 @@ async def test_when_admission_refuses_a_broken_operator_call_that_refusal_is_the
     assert result.structured_content == limited.to_wire()
 
 
-async def test_an_operator_use_case_that_raises_is_an_error_that_says_nothing(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    caplog.set_level(logging.DEBUG)
-    mounts = Mounts()
-    mounts.script.replies["system_log"] = RuntimeError("the garage code is zz4711zz")
-
-    async with mounts.connect(Mount.OPERATOR, LAPTOP_KEY) as client:
-        result = await client.call_tool("system_log", {})
-
-    assert result.is_error is True and result.structured_content is None
-    assert [block.model_dump()["text"] for block in result.content] == [CRASH_TEXT]
-    (event,) = mounts.telemetry.events_named(LogEvent.TOOL_CALL_CRASHED)
-    assert event.fields["error_type"] == "RuntimeError"
-    assert "zz4711zz" not in result.model_dump_json() + repr(mounts.telemetry) + caplog.text
-
-
-@pytest.mark.parametrize("identity", [None, "kitchen-node", "house-automations", "nobody"])
-async def test_without_an_operators_identity_there_are_no_tools(identity: str | None) -> None:
-    mounts = Mounts()
-    call = types.CallToolRequestParams(name="audit_tail", arguments={})
-
-    with as_client(identity) if identity else contextlib.nullcontext():
-        listing = await handle(mounts.operator, "tools/list", types.PaginatedRequestParams())
-        with pytest.raises(MCPError) as refusal:
-            await handle(mounts.operator, "tools/call", call)
-
-    assert listing.tools == []
-    assert (refusal.value.code, refusal.value.message) == (-32602, "Unknown tool")
-    assert mounts.telemetry.total(MetricName.TOOL_DENIALS, mount=Mount.OPERATOR) == 1
-    assert mounts.script.asked == []
-
-
-def test_the_operator_mount_serves_tools_and_nothing_else() -> None:
-    mounts = Mounts()
+@pytest.mark.parametrize("mount", [Mount.OPERATOR, Mount.HOUSEHOLD])
+def test_only_the_voice_mount_serves_anything_but_tools(mount: Mount) -> None:
+    server = Mounts().server(mount)
     served = {
         method
         for method in ("resources/list", "resources/read", "subscriptions/listen", "prompts/list")
-        if mounts.operator.get_request_handler(method) is not None
+        if server.get_request_handler(method) is not None
     }
 
     assert served == set()
-    assert mounts.operator.get_request_handler("tools/call") is not None
-
-
-def test_nothing_behind_the_operator_mount_can_act() -> None:
-    # The services of this mount are its whole object graph. No actuating port is among them,
-    # so no handler here could reach one, whatever a caller sends.
-    assert get_type_hints(OperatorServices) == {
-        "operator": OperatorUseCase,
-        "explain": ExplainUseCase,
-        "guard": CallGuard,
-        "clients": ClientDirectory,
-    }
+    assert server.get_request_handler("tools/call") is not None

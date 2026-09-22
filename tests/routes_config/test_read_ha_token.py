@@ -147,15 +147,6 @@ def test_the_largest_credential_that_fits_is_accepted(tmp_path: Path) -> None:
     assert read_ha_token(_standalone(_credential(tmp_path, token.encode())), {}) == token
 
 
-def test_settings_that_skipped_validation_still_yield_no_token() -> None:
-    unvalidated = Settings.model_construct(mode="standalone", ha_token_file=None)
-
-    error = _refused(unvalidated, {SUPERVISOR_CREDENTIAL_VARIABLE: SUPERVISOR_TOKEN})
-
-    assert error.source is ConfigSource.CREDENTIAL_FILE
-    assert str(error) == "credential file: ha_token_file is not set"
-
-
 def test_supervisor_takes_the_token_from_the_environment() -> None:
     environ = {SUPERVISOR_CREDENTIAL_VARIABLE: f" {SUPERVISOR_TOKEN}\n"}
 

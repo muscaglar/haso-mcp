@@ -4,6 +4,11 @@ Five rooms, thirteen ordinary lights (enough to cross the 6 and 12 entity limits
 entity for every tier and every NEVER rule. The intercom's door release is a `light` on purpose:
 only the policy pin stops `light.turn_on` opening the door, which the fail-closed tests rely on.
 Both voice nodes speak what the text helper `input_text.house_notice` is set to.
+
+A real device is never one entity. The kitchen counter light is a plug shown as a light, so it
+has a `switch` twin of the SAME name, a power sensor, a status sensor, a firmware `update` and a
+restart `button`; the lounge lamp has a sensor and an `update` too. No action can touch any of
+them, so they widen no reach: they are there for "the kitchen" to mean what it means at home.
 """
 
 from __future__ import annotations
@@ -52,12 +57,16 @@ KITCHEN_COOKING_SCENE = EntityRef("scene", "homeassistant", "elm-kitchen-cooking
 LOUNGE_MOVIE_SCENE = EntityRef("scene", "homeassistant", "elm-lounge-movie")
 HOUSE_NOTICE = EntityRef("input_text", "input_text", "elm-house-notice")
 KITCHEN_SPEAKER_DEVICE = "device-kitchen-speaker"
+KITCHEN_COUNTER_PLUG_DEVICE = "device-kitchen-counter-plug"
 
 
 class Elm:
     """Entity ids tests reach for most, by short name: `Elm.kitchen_ceiling`, `Elm.front_door`."""
 
     kitchen_ceiling = EntityId("light.kitchen_ceiling")
+    kitchen_counter = EntityId("light.kitchen_counter")
+    kitchen_counter_plug = EntityId("switch.kitchen_counter")
+    kitchen_counter_firmware = EntityId("update.kitchen_counter_firmware")
     lounge_lamp = EntityId("light.lounge_lamp")
     hallway_ceiling = EntityId("light.hallway_ceiling")
     kitchen_speaker = EntityId("media_player.kitchen_speaker")
@@ -104,6 +113,7 @@ def elm_cottage(clock: Clock) -> FakeHouse:
             house.add_entity(make_entity(f"light.{room}_{name}", area=room, platform="hue"))
     _add_comfort(house)
     _add_never_and_witness(house)
+    _add_siblings(house)
     return house
 
 
@@ -189,6 +199,29 @@ def _add_never_and_witness(house: FakeHouse) -> None:
             ),
             "off",
         )
+
+
+def _add_siblings(house: FakeHouse) -> None:
+    """What comes with a device besides the entity a person names: nothing an action can touch."""
+
+    def of_the_plug(entity_id: str, state: str, device_class: str | None = None) -> None:
+        entity = make_entity(
+            entity_id,
+            area="kitchen",
+            platform="esphome",
+            device_class=device_class,
+            device_id=KITCHEN_COUNTER_PLUG_DEVICE,
+        )
+        house.add_entity(entity, state)
+
+    of_the_plug("switch.kitchen_counter", "off")  # the twin: "Kitchen Counter", as the light is
+    of_the_plug("sensor.kitchen_counter_power", "0.0", "power")
+    of_the_plug("binary_sensor.kitchen_counter_status", "on", "connectivity")
+    of_the_plug("update.kitchen_counter_firmware", "off")
+    of_the_plug("button.kitchen_counter_restart", "unknown")
+    add = house.add_entity
+    add(make_entity("sensor.lounge_lamp_power", area="lounge", device_class="power"), "0.0")
+    add(make_entity("update.lounge_lamp_firmware", area="lounge"), "off")
 
 
 def elm_snapshot(clock: Clock, generation: int = 1) -> HouseSnapshot:

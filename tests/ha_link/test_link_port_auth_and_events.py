@@ -1,4 +1,4 @@
-"""The link fits its port, keeps its credential to itself, and fans house events out."""
+"""The link keeps its credential to itself, says how privileged it is, and fans events out."""
 
 from __future__ import annotations
 
@@ -18,9 +18,9 @@ from haso_house.domain import (
     RegistryKind,
     StateChanged,
 )
-from haso_house.ha import LinkSettings, WebsocketsTransport, WsHaLink, WsTransport
+from haso_house.ha import LinkSettings
 from haso_house.ha import link as link_module
-from haso_house.ports import HaLink, LogEvent, LogLevel
+from haso_house.ports import LogEvent, LogLevel
 from tests.ha_link.harness import (
     ELM_TOKEN,
     ELM_URL,
@@ -29,20 +29,6 @@ from tests.ha_link.harness import (
     settings,
     state_changed_data,
 )
-from tests.ha_link.scripted_transport import ScriptedTransport
-
-
-def test_the_websocket_link_is_a_ha_link(harness: Harness) -> None:
-    link: HaLink = harness.link
-
-    assert isinstance(link, WsHaLink)
-    assert link.connection_id is None
-
-
-def test_both_transports_are_transports() -> None:
-    transports: list[WsTransport] = [ScriptedTransport(), WebsocketsTransport()]
-
-    assert len(transports) == 2
 
 
 def everything_recorded(harness: Harness) -> str:
@@ -350,13 +336,48 @@ async def test_a_listener_that_raises_breaks_neither_the_others_nor_the_connecti
     assert "a bug in a listener" not in repr(harness.telemetry.events)
 
 
-async def test_events_are_not_delivered_to_a_listener_that_unsubscribed(harness: Harness) -> None:
-    heard: list[HouseEvent] = []
-    unsubscribe = harness.link.listen(heard.append)
+@pytest.mark.parametrize("unsubscribe_times", [1, 2])
+async def test_a_listener_that_unsubscribed_hears_nothing_more_and_twice_is_harmless(
+    harness: Harness, unsubscribe_times: int
+) -> None:
+    before_run: list[HouseEvent] = []
+    while_up: list[HouseEvent] = []
+    gone_at_once = harness.link.listen(before_run.append)
+    for _ in range(unsubscribe_times):
+        gone_at_once()
 
     async with harness.running():
-        unsubscribe()
+        gone_later = harness.link.listen(while_up.append)
+        for _ in range(unsubscribe_times):
+            gone_later()
         harness.transport.push_event("state_changed", state_changed_data(BUTTON, "off", "on"))
         await harness.until(lambda: len(state_changes(harness.events)) == 1)
 
-    assert state_changes(heard) == []
+    assert before_run == []  # not even the link coming up
+    assert while_up == []
+
+
+async def test_a_listener_that_leaves_from_inside_its_callback_does_not_cost_the_next_one_the_event(
+    harness: Harness,
+) -> None:
+    # A one-shot wait ("tell me about the next press") unsubscribes on the event it waited for.
+    # The mirror, registered after it, must still hear THAT event, or it serves a stale house.
+    heard_once: list[HouseEvent] = []
+    mirror: list[HouseEvent] = []
+
+    def one_shot(event: HouseEvent) -> None:
+        heard_once.append(event)
+        leave()
+
+    async with harness.running():
+        leave = harness.link.listen(one_shot)
+        harness.link.listen(mirror.append)
+        harness.transport.push_event("state_changed", state_changed_data(BUTTON, "off", "on"))
+        harness.transport.push_event("state_changed", state_changed_data(BUTTON, "on", "off"))
+        await harness.until(lambda: len(state_changes(harness.events)) == 2)
+
+    assert len(heard_once) == 1
+    assert [change.new_state and change.new_state.state for change in state_changes(mirror)] == [
+        "on",
+        "off",
+    ]

@@ -107,6 +107,7 @@ class MarkdownNotes:
         The folder's own notes come first, in name order, then `mail/` newest first: stored mail
         only ever grows, so a cap drops the OLDEST mail and nothing else.
         """
+        self._require_folder()
         wanted = query.casefold()
         hits: list[NoteHit] = []
         scanned, cut = 0, False
@@ -134,6 +135,7 @@ class MarkdownNotes:
 
     def read(self, note_id: str) -> Note | None:
         """Serve a note only when its id resolves to a regular `.md` file INSIDE the folder."""
+        self._require_folder()
         path = self._path_of(note_id)
         if path is None:
             return None
@@ -180,6 +182,11 @@ class MarkdownNotes:
             raise NotesError("the mail folder is full")
         with contextlib.suppress(FileExistsError):  # this very message, from an earlier poll
             self._write(path, note, os.O_EXCL)
+
+    def _require_folder(self) -> None:
+        """A folder that is gone (unmounted, renamed) is a failure, never "no such note"."""
+        if not self._root.is_dir():
+            raise NotesError("the notes folder is not there")
 
     def _files(self) -> list[Path]:
         return [path for path in self._root.rglob("*.md") if path.is_file()]

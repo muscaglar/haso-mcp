@@ -25,14 +25,18 @@ from haso_house.testing import (
 )
 from tests.mcp_servers.harness import VALID, Mounts, post
 
-BOTH = [Mount.VOICE, Mount.OPERATOR]
+A_TOOL_OF = {
+    Mount.VOICE: EntryPoint.ACT,
+    Mount.OPERATOR: EntryPoint.AUDIT_TAIL,
+    Mount.HOUSEHOLD: EntryPoint.NOTES_SEARCH,
+}
 
 
 def _gives_nothing_away(text: str) -> bool:
     return not any(entry.value in text for entry in EntryPoint)
 
 
-@pytest.mark.parametrize("mount", BOTH)
+@pytest.mark.parametrize("mount", list(Mount))
 @pytest.mark.parametrize("key", [None, "", "no-such-key", KITCHEN_NODE_KEY + " "])
 async def test_a_missing_or_unknown_key_is_answered_401(mount: Mount, key: str | None) -> None:
     mounts = Mounts()
@@ -63,15 +67,23 @@ async def test_an_expired_key_is_answered_401() -> None:
     [
         (Mount.OPERATOR, KITCHEN_NODE_KEY),
         (Mount.VOICE, LAPTOP_KEY),
+        (Mount.HOUSEHOLD, LAPTOP_KEY),
         (Mount.VOICE, RETIRED_NODE_KEY),
+        (Mount.HOUSEHOLD, RETIRED_NODE_KEY),
     ],
-    ids=["voice-on-operator", "operator-on-voice", "suspended"],
+    ids=[
+        "voice-on-operator",
+        "operator-on-voice",
+        "operator-on-household",
+        "suspended",
+        "suspended-on-household",
+    ],
 )
 async def test_a_key_of_the_wrong_kind_and_a_suspended_client_are_answered_403(
     mount: Mount, key: str
 ) -> None:
     mounts = Mounts()
-    tool = EntryPoint.ACT if mount is Mount.VOICE else EntryPoint.AUDIT_TAIL
+    tool = A_TOOL_OF[mount]
 
     async with mounts.http(mount, key) as http:
         listing = await post(http, "tools/list", {})

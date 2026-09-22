@@ -77,7 +77,7 @@ from haso_mcp.app.household import Household, HouseholdDeps, wire_household
 from haso_mcp.asgi import BackgroundServices, build_asgi_app, refuse_public_listener, serve
 from haso_mcp.auth import StaticKeyVerifier
 from haso_mcp.auth_journal import AuthJournal
-from haso_mcp.config import ConfigError, Settings, load_yaml, read_ha_token
+from haso_mcp.config import ConfigError, Settings, load_yaml, read_ha_token, unreadable
 from haso_mcp.gate import GateSettings, PreAuthGate
 from haso_mcp.operator_server import OperatorServices, build_operator_server
 from haso_mcp.routes import build_routes
@@ -102,6 +102,8 @@ class Overrides:
     """
 
     ha_link: HaLink | None = None
+    transport: ha.WsTransport | None = None
+    """What the REAL link connects over: for a test of what that link finds out by itself."""
     clock: Clock | None = None
     ids: IdSource | None = None
     telemetry: Telemetry | None = None
@@ -161,7 +163,9 @@ class Container:
 
         link, services = overrides.ha_link, list[_Service]()
         if link is None:
-            link = real_link = _home_assistant_link(settings, clock, ids, telemetry)
+            link = real_link = _home_assistant_link(
+                settings, overrides.transport or ha.WebsocketsTransport(), clock, ids, telemetry
+            )
             services.append(("link", real_link.run))
         self._app = self._wire(link, services, metrics_page)
 
@@ -189,13 +193,13 @@ class Container:
             feed, [EntityEdgeWitness(feed, telemetry)], book, registry, model, telemetry
         )
         # What `cli` borrows to evaluate. They read and describe; the executor stays private.
-        self.policy, self.clients, self.house = policy, registry, model
+        self.policy, self.clients, self.house, self.link = policy, registry, model, link
         self.explainer: PolicyExplainer = engine
         self.mirror: tuple[_Service, ...] = (*services, ("house-model", model.run))
         # The use cases, each handed the narrowest role it needs.
         limiter = TokenBucketLimiter(clock, telemetry)
         taint = SessionTaint(clock, telemetry)
-        guard = usecases.Admission(limiter, audit, clock, telemetry)
+        self._guard = guard = usecases.Admission(limiter, audit, clock, telemetry)
         planner = FastPathPlanner(voice_ha, telemetry)
         deps = usecases.ActuationDeps(
             guard, taint, registry, model, engine, executor, book, limiter, audit, clock, ids,
@@ -361,6 +365,8 @@ class Container:
             await self._executor.aclose()
         finally:  # also when an impatient second cancellation cut the drain short
             await self._background.stop()
+            # The refusals and auth failures still tallied: a restart must not lose their count.
+            await self._guard.flush()
             await self._journal.flush()
 
     async def _watch_clients(self) -> None:
@@ -445,7 +451,10 @@ def _load_policy(path: Path, telemetry: Telemetry) -> PolicyDocument:
         return PolicyDocumentParser(telemetry).parse(load_yaml(path.read_bytes()))
     except PolicyDocumentError as error:
         failure = _config_error(ConfigSource.POLICY_FILE, f"policy file {path}: {error}", error)
-    except (OSError, ValueError, RecursionError, yaml.YAMLError) as error:
+    except OSError as error:  # a typo in the path, a directory, another user's: no YAML fault
+        told = f"policy file {path}: {unreadable(error)}"
+        failure = _config_error(ConfigSource.POLICY_FILE, told, error)
+    except (ValueError, RecursionError, yaml.YAMLError) as error:
         mark = getattr(error, "problem_mark", None)  # a line number is said, the line never
         where = f" (near line {mark.line + 1})" if mark else ""
         told = f"policy file {path}: cannot be read as YAML, or a key is written twice{where}"
@@ -465,7 +474,7 @@ def _owner_text(key: str, path: Path | None) -> str:
 
 
 def _home_assistant_link(
-    settings: Settings, clock: Clock, ids: IdSource, telemetry: Telemetry
+    settings: Settings, transport: ha.WsTransport, clock: Clock, ids: IdSource, telemetry: Telemetry
 ) -> ha.WsHaLink:
     """The one connection to Home Assistant. The credential goes to the link and nowhere else."""
     link_settings = ha.LinkSettings(
@@ -473,4 +482,4 @@ def _home_assistant_link(
         url=settings.ha_url or "",
         token=read_ha_token(settings, os.environ),
     )
-    return ha.WsHaLink(link_settings, ha.WebsocketsTransport(), clock, ids, telemetry)
+    return ha.WsHaLink(link_settings, transport, clock, ids, telemetry)

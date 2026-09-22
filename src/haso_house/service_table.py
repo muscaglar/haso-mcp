@@ -169,6 +169,11 @@ def plan_service(
     return PlannedService(service, data) if _fits(fields, data) else None
 
 
+def domains_of(kind: ActionKind) -> frozenset[str]:
+    """Return the domains `kind` has a row for, which is all a DESCRIBED request can mean."""
+    return frozenset(domain for (row_kind, domain) in _TABLE if row_kind is kind)
+
+
 def routine_service() -> HouseService:
     """Return the service `run_routine` calls on a routine's script.
 

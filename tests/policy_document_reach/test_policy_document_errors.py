@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import copy
+from typing import cast
 
 import pytest
+import yaml
 
 from haso_house.domain import BUILT_IN_NEVER, InvalidValueError
 from haso_house.policy import document, parse_policy
@@ -233,6 +235,62 @@ def test_a_rule_the_domain_model_gains_later_is_still_refused_without_quoting_th
 
 
 # ------------------------------------------------------------------------------------------------
+# The file as an owner really types it: what YAML makes of a line before the parser sees it.
+# ------------------------------------------------------------------------------------------------
+
+ROUTINE = "id: goodnight\n  say: Good night.\n  script: "
+SCRIPT = "{domain: script, platform: script, unique_id: elm-goodnight}"
+
+
+@pytest.mark.parametrize(
+    ("text", "path", "problem"),
+    [
+        pytest.param(
+            "never:\n- {id: elm.pin, platform: intercom, unique_id: 0123}",
+            "never[0].unique_id",
+            TEXT,
+            id="a unique id of digits is read as a number",
+        ),
+        pytest.param(
+            "never:\n- {id: elm.pin, platform: intercom, unique_id: 12:30:00}",
+            "never[0].unique_id",
+            TEXT,
+            id="a unique id with colons is read as sixty-based",
+        ),
+        pytest.param(
+            f"routines:\n- id: goodnight\n  say: Off\n  script: {SCRIPT}",
+            "routines[0].say",
+            TEXT,
+            id="a sentence that YAML reads as false",
+        ),
+        pytest.param(
+            "clamps:\n- {id: elm.heating, action: set_temperature, min: 16, max: '21,5'}",
+            "clamps[0].max",
+            "must be a number",
+            id="a decimal comma",
+        ),
+        pytest.param(
+            f"routines:\n- {ROUTINE}script.goodnight",
+            "routines[0].script",
+            "must be a mapping",
+            id="a script given by its entity id",
+        ),
+    ],
+)
+def test_what_yaml_makes_of_a_typed_line_is_refused_with_the_documented_phrase(
+    text: str, path: str, problem: str
+) -> None:
+    error = refusal_of(yaml.safe_load(f"serial: 1\n{text}\n"))
+
+    assert (error.path, error.problem) == (path, problem)
+
+
+def test_an_empty_file_and_one_of_comments_only_are_refused_at_the_root() -> None:
+    for text in ("", "# policy.yaml\n"):
+        assert str(refusal_of(yaml.safe_load(text))) == "policy: must be a mapping"
+
+
+# ------------------------------------------------------------------------------------------------
 # An unknown key is refused, and never repeated: a key is the file's own words too.
 #
 # A slip of indentation or a flow mapping without its colon turns a unique id into a key, so a key
@@ -275,8 +333,9 @@ def test_an_unknown_key_is_pointed_at_with_the_keys_its_section_knows(
 
 @pytest.mark.parametrize(
     "key",
-    [SECRET, f"{SECRET} with spaces", "x" * 41, 17, "maxx"],
-    ids=["dashes", "spaces", "long", "a number", "a misspelling"],
+    # `{domain: light, platform: hue, a4c138f2b7}` is valid YAML: the unique id becomes a key.
+    [SECRET, f"{SECRET} with spaces", "x" * 41, 17, "maxx", "a4c138f2b7"],
+    ids=["dashes", "spaces", "long", "a number", "a misspelling", "a slipped unique id"],
 )
 def test_an_unknown_key_is_never_repeated_whatever_it_looks_like(key: str | int) -> None:
     # The section decides the path and the hint (above); the key's shape decides only which
@@ -285,17 +344,6 @@ def test_an_unknown_key_is_never_repeated_whatever_it_looks_like(key: str | int)
 
     assert (error.path, error.problem.partition(" (")[0]) == ("clamps[0]", UNKNOWN)
     assert str(key) not in str(error)
-
-
-def test_a_unique_id_that_slipped_into_key_position_is_not_printed() -> None:
-    # `{domain: light, platform: hue, a4c138f2b7}` is valid YAML: the id becomes a key.
-    file = valid_file()
-    file["never"][0] = {"id": "elm.pin", "domain": "light", "platform": "hue", "a4c138f2b7": None}
-
-    error = refusal_of(file)
-
-    assert error.path == "never[0]"
-    assert "a4c138f2b7" not in str(error)
 
 
 def test_the_name_a_key_has_inside_this_module_is_not_a_key_of_the_file() -> None:
@@ -316,16 +364,26 @@ def test_a_misspelt_key_is_reported_before_the_key_it_left_missing() -> None:
     )
 
 
-def test_a_section_the_key_table_forgot_is_still_refused_only_without_its_keys(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    # The table of sections is kept by hand. Forgetting a line must cost the hint, never the
-    # refusal and never a crash.
-    monkeypatch.setattr(document, "_SECTIONS", {})
+def mappings_of(value: object, path: tuple[str | int, ...] = ()) -> list[tuple[str | int, ...]]:
+    """Where every mapping of a file sits, the file itself included."""
+    if isinstance(value, dict):
+        nested = cast("dict[str, object]", value).items()
+        return [path, *(found for key, held in nested for found in mappings_of(held, (*path, key)))]
+    if isinstance(value, list):
+        rows = enumerate(cast("list[object]", value))
+        return [found for index, held in rows for found in mappings_of(held, (*path, index))]
+    return []
 
-    error = refusal_of(broken(("clamps", 0, SECRET_KEY), 1))
 
-    assert str(error) == f"clamps[0]: {UNKNOWN}"
+def test_no_mapping_of_a_file_answers_an_unknown_key_without_saying_which_keys_it_knows() -> None:
+    # The hint is what gets an owner past a misspelt key. A section added to the file format and
+    # forgotten where the hints are kept would still refuse, and leave the owner guessing.
+    sections = mappings_of(valid_file())
+
+    assert len(sections) == len(SECTIONS), "the table above and the valid file cover the same"
+    for section in sections:
+        error = refusal_of(broken((*section, SECRET_KEY), 1))
+        assert error.problem.startswith(f"{UNKNOWN} (it knows: "), error.path
 
 
 # ------------------------------------------------------------------------------------------------
@@ -342,26 +400,27 @@ ID_RULE = "must be 1 to 64 of A-Z a-z 0-9 . _ + -"
 RESERVED = "must not start with `builtin.`, which names built-in rules"
 
 
-NAMES: list[tuple[tuple[str | int, ...], str]] = [
-    (("never", 0, "domain"), "never[0].domain"),
-    (("never", 0, "platform"), "never[0].platform"),
-    (("never", 0, "label"), "never[0].label"),
-    (("clamps", 0, "entity", "domain"), "clamps[0].entity.domain"),
-    (("clamps", 0, "entity", "platform"), "clamps[0].entity.platform"),
-    (("routines", 0, "script", "domain"), "routines[0].script.domain"),
-    (("routines", 0, "script", "platform"), "routines[0].script.platform"),
-    (("audited_scenes", 0, "domain"), "audited_scenes[0].domain"),
-    (("audited_scenes", 0, "platform"), "audited_scenes[0].platform"),
+NAMES: list[tuple[tuple[str | int, ...], object, str]] = [
+    (("never", 0, "domain"), "Light", "never[0].domain"),
+    (("never", 0, "platform"), "Light", "never[0].platform"),
+    (("never", 0, "label"), "Light", "never[0].label"),
+    (("never", 0, "device_classes"), ["garage", "Door"], "never[0].device_classes[1]"),
+    (("clamps", 0, "entity", "domain"), "Light", "clamps[0].entity.domain"),
+    (("clamps", 0, "entity", "platform"), "Light", "clamps[0].entity.platform"),
+    (("routines", 0, "script", "domain"), "Light", "routines[0].script.domain"),
+    (("routines", 0, "script", "platform"), "Light", "routines[0].script.platform"),
+    (("audited_scenes", 0, "domain"), "Light", "audited_scenes[0].domain"),
+    (("audited_scenes", 0, "platform"), "Light", "audited_scenes[0].platform"),
 ]
 
 
 @pytest.mark.parametrize(
-    ("where", "path"), [pytest.param(where, path, id=path) for where, path in NAMES]
+    ("where", "value", "path"), [pytest.param(*row, id=row[2]) for row in NAMES]
 )
 def test_every_name_in_the_file_is_held_to_the_alphabet(
-    where: tuple[str | int, ...], path: str
+    where: tuple[str | int, ...], value: object, path: str
 ) -> None:
-    error = refusal_of(broken(where, "Light"))
+    error = refusal_of(broken(where, value))
 
     assert (error.path, error.problem) == (path, NAME_RULE)
 
@@ -377,16 +436,15 @@ def test_a_name_no_entity_could_carry_is_refused(name: str) -> None:
     assert (error.path, error.problem) == ("never[0].domain", NAME_RULE)
 
 
-def test_each_device_class_is_held_to_the_same_alphabet() -> None:
-    error = refusal_of(broken(("never", 0, "device_classes"), ["garage", "Door"]))
+@pytest.mark.parametrize(
+    "where",
+    [("never", 0, "domain"), ("never", 0, "id"), ("clamps", 0, "id"), ("routines", 0, "id")],
+    ids=["a name", "a never id", "a clamp id", "a routine id"],
+)
+def test_an_empty_name_or_id_is_called_empty(where: tuple[str | int, ...]) -> None:
+    error = refusal_of(broken(where, ""))
 
-    assert (error.path, error.problem) == ("never[0].device_classes[1]", NAME_RULE)
-
-
-def test_an_empty_name_is_called_empty() -> None:
-    error = refusal_of(broken(("never", 0, "domain"), ""))
-
-    assert (error.path, error.problem) == ("never[0].domain", "must not be empty")
+    assert (error.path, error.problem) == (f"{where[0]}[0].{where[2]}", "must not be empty")
 
 
 def test_a_unique_id_is_free_text_because_integrations_write_anything_there() -> None:
@@ -419,13 +477,6 @@ def test_an_id_may_use_the_whole_token_alphabet_up_to_64_characters(section: str
     assert len(longest) == 64
 
     parse_policy(broken((section, 0, "id"), longest))
-
-
-@pytest.mark.parametrize("section", ["never", "clamps", "routines"])
-def test_an_empty_id_is_called_empty(section: str) -> None:
-    error = refusal_of(broken((section, 0, "id"), ""))
-
-    assert (error.path, error.problem) == (f"{section}[0].id", "must not be empty")
 
 
 @pytest.mark.parametrize(

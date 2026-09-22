@@ -1,17 +1,45 @@
-"""The announcement outbox, the heartbeat that leaves no trail, and Home Assistant going away."""
+"""The announcement outbox, the heartbeat that leaves no trail, and what the server does when
+Home Assistant, or its own audit trail, goes away."""
 
 from __future__ import annotations
 
 from dataclasses import replace
+from typing import Any
 
-from haso_house.domain import AuditEvent, AuditKind, FetchRegistries, LabelId, RateBucket
+import pytest
+
+from haso_house.domain import (
+    AnnounceSource,
+    AuditEvent,
+    AuditKind,
+    EntityId,
+    EntityRef,
+    FetchRegistries,
+    LabelId,
+    OutboxPriority,
+    RateBucket,
+    Recognition,
+    RecognitionSource,
+)
 from haso_house.ports import AnnounceOutcome, LogEvent, LogLevel, MetricName, UnsyncCause
-from haso_house.testing import KITCHEN_NODE_KEY, LOUNGE_NODE_KEY, Elm, FakeHouse
-from tests.e2e.harness import Cottage, act, open_cottage, turn
+from haso_house.testing import (
+    KITCHEN_NODE_KEY,
+    LOUNGE_NODE_KEY,
+    Elm,
+    FakeHouse,
+    client_entry,
+    kitchen_node,
+    make_entity,
+)
+from tests.e2e.harness import Cottage, act, edited_clients, open_cottage, restarted, turn
 
 WASHING = "The washing machine has finished."
 PER_MINUTE = 12
 HEARTBEAT_S = 30.0
+KEPT_FOR_S = 300
+"""How long an announcement waits for its node before it is no longer worth saying."""
+SMOKE_ALARM = EntityRef("input_text", "input_text", "elm-smoke-alarm")
+SMOKE_ALARM_ID = EntityId("input_text.smoke_alarm")
 
 # ---------------------------------------------------------------------------------- announce
 
@@ -77,6 +105,59 @@ async def test_the_thirteenth_sentence_of_a_minute_is_dropped_for_the_node_and_c
         MetricName.ANNOUNCEMENTS_PULLED, outcome=AnnounceOutcome.RATE_LIMITED
     )
     assert dropped == 2, "once for each of the two nodes that list the helper"
+
+
+@pytest.mark.parametrize(("after_s", "still_said"), [(KEPT_FOR_S - 1, True), (KEPT_FOR_S, False)])
+async def test_what_was_said_while_a_node_was_away_is_not_spoken_once_it_is_stale(
+    cottage: Cottage, after_s: int, still_said: bool
+) -> None:
+    known = act("turn_on", key="before", ids=[Elm.kitchen_counter])
+    await cottage.call(KITCHEN_NODE_KEY, "act", known)  # the session the server knows
+    await cottage.say("Dinner is ready.")  # ... while the kitchen node was rebooting
+    (queued,) = [
+        record
+        for record in cottage.records(AuditKind.ANNOUNCEMENT)
+        if record.target_client_id == "kitchen-node"
+    ]
+
+    await cottage.clock.advance(after_s)
+    items = await cottage.outbox_items(KITCHEN_NODE_KEY)
+    ack = {"id": queued.item_id, "result": "spoken"}
+    acked = await cottage.call(KITCHEN_NODE_KEY, "outbox_ack", ack)
+    in_that_session = await cottage.call(
+        KITCHEN_NODE_KEY, "act", act("turn_on", ids=[Elm.kitchen_ceiling])
+    )
+
+    assert [item["text"] for item in items] == (["Dinner is ready."] if still_said else [])
+    # Dinner hours late is worse than no dinner call; and words nobody received taint nothing.
+    assert acked.outcome == (("ok", None) if still_said else ("refused", "outbox_item_unknown"))
+    assert in_that_session.outcome == (
+        ("refused", "tainted_session") if still_said else ("ok", None)
+    )
+
+
+async def test_an_urgent_helper_is_read_out_before_what_was_queued_earlier() -> None:
+    def a_smoke_alarm_helper(house: FakeHouse) -> None:
+        helper = make_entity(
+            SMOKE_ALARM_ID, platform=SMOKE_ALARM.platform, unique_id=SMOKE_ALARM.unique_id
+        )
+        house.add_entity(helper, "")
+
+    async with open_cottage(a_smoke_alarm_helper) as cottage:
+        urgent = AnnounceSource(SMOKE_ALARM, priority=OutboxPriority.HIGH)
+        listens = replace(kitchen_node(), announce_from=(*kitchen_node().announce_from, urgent))
+        await cottage.edit_clients(
+            edited_clients("kitchen-node", client_entry(listens, KITCHEN_NODE_KEY))
+        )
+
+        await cottage.say(WASHING)
+        await cottage.say("The smoke alarm in the hallway is sounding.", SMOKE_ALARM_ID)
+        items = await cottage.outbox_items(KITCHEN_NODE_KEY)
+
+    assert [(item["priority"], item["text"]) for item in items] == [
+        ("high", "The smoke alarm in the hallway is sounding."),
+        ("normal", WASHING),
+    ]
 
 
 async def test_the_announce_hook_is_gone_and_so_is_its_mount(cottage: Cottage) -> None:
@@ -161,3 +242,93 @@ async def test_after_a_reconnect_the_mirror_resyncs_before_anything_actuates(
     assert stale_no_more.outcome == ("refused", "never_tier")  # decided on the NEW registries
     assert (await cottage.call(KITCHEN_NODE_KEY, "act", counter)).outcome == ("ok", None)
     assert [call.entity_ids for call in cottage.link.service_calls] == [("light.kitchen_counter",)]
+
+
+# ------------------------------------------------------------------- the audit trail is down
+
+SENTENCE = "switch the big kitchen light on would you"
+
+
+def _teach_the_sentence(house: FakeHouse) -> None:
+    heard = Recognition(RecognitionSource.BUILTIN, "HassTurnOn", candidates=(Elm.kitchen_ceiling,))
+    house.script_sentence(SENTENCE, heard)
+
+
+async def test_while_the_trail_cannot_be_written_nothing_runs_and_the_retry_runs_once() -> None:
+    # A full disk. "Audited before anything runs" means that nothing runs, and that the refusal
+    # leaves nothing behind which would make the node's retry a replay of something never done.
+    counter_on = act("turn_on", key="before", ids=[Elm.kitchen_counter])
+    asked: list[tuple[str, dict[str, Any]]] = [
+        ("act", act("turn_on", ids=[Elm.kitchen_ceiling])),
+        ("handle_utterance", {"text": SENTENCE, "idempotency_key": "turn-2"}),
+        ("undo", {"idempotency_key": "undo-1"}),
+    ]
+    async with open_cottage(_teach_the_sentence) as cottage:
+        assert (await cottage.call(KITCHEN_NODE_KEY, "act", counter_on)).outcome == ("ok", None)
+
+        cottage.audit.failing = True
+        refused = [await cottage.call(KITCHEN_NODE_KEY, tool, given) for tool, given in asked]
+        not_a_command = await cottage.call(
+            KITCHEN_NODE_KEY, "handle_utterance", {"text": "what a day", "idempotency_key": "t-3"}
+        )
+
+        assert [answer.outcome for answer in refused] == [("unavailable", "audit_unavailable")] * 3
+        assert all(answer.envelope["say"] for answer in refused)  # the person is told
+        # What is no house command still falls through to the model, in silence.
+        assert not_a_command.outcome == ("miss", "not_recognised")
+        assert "say" not in not_a_command.envelope
+        assert cottage.state_of(Elm.kitchen_ceiling) == "off"
+        assert len(cottage.link.service_calls) == 1  # the counter light, from before
+
+        cottage.audit.failing = False
+        again = (asked[2], asked[0], asked[0])  # the undo, the act, and the act once more
+        undone, switched, replayed = [
+            await cottage.call(KITCHEN_NODE_KEY, tool, given) for tool, given in again
+        ]
+
+        # The undo still means the counter light: the refused calls were never remembered.
+        assert (undone.outcome, undone.detail["changed"]) == (("ok", None), [Elm.kitchen_counter])
+        assert (switched.outcome, switched.detail["replayed"]) == (("ok", None), False)
+        assert replayed.detail["replayed"] is True
+        assert [call.entity_ids for call in cottage.link.service_calls] == [
+            (Elm.kitchen_counter,),
+            (Elm.kitchen_counter,),
+            (Elm.kitchen_ceiling,),
+        ]
+
+
+# ------------------------------------------------------------------- the server is restarted
+
+
+async def test_a_restart_keeps_what_waits_to_be_said_and_forgets_every_half_finished_promise() -> (
+    None
+):
+    open_blind = act("open", key="blind", ids=[Elm.lounge_blind])
+    ceiling_on = act("turn_on", ids=[Elm.kitchen_ceiling])
+    async with open_cottage() as before:
+        await before.say(WASHING)  # queued, and the node has not fetched it yet
+        asked = await before.call(KITCHEN_NODE_KEY, "act", open_blind)  # somebody is on the way
+        assert asked.outcome == ("needs_confirmation", "witness_required")
+        assert (await before.call(KITCHEN_NODE_KEY, "act", ceiling_on)).outcome == ("ok", None)
+        ran_before = len(before.house.service_calls)
+
+    async with restarted(before) as cottage:  # a deploy, a power cut, `Restart=always`
+        # The outbox is a file: the sentence is still said, once, and tainted whatever it was.
+        (item,) = await cottage.outbox_items(KITCHEN_NODE_KEY)
+        assert (item["text"], item["tainted"]) == (WASHING, True)
+        ack = {"id": item["id"], "result": "spoken"}
+        assert (await cottage.call(KITCHEN_NODE_KEY, "outbox_ack", ack)).outcome == ("ok", None)
+        assert await cottage.outbox_items(KITCHEN_NODE_KEY) == []
+
+        # The challenge died with the process: its state opens nothing, press or no press.
+        stale = await cottage.retry_while_pressing(
+            KITCHEN_NODE_KEY, open_blind, asked.state, Elm.kitchen_button
+        )
+        assert stale.outcome[0] not in ("ok", "needs_confirmation")
+        assert cottage.state_of(Elm.lounge_blind) == "closed"
+
+        # So did what `undo` remembered: better nothing to undo than a guess.
+        undo = await cottage.call(KITCHEN_NODE_KEY, "undo", {"idempotency_key": "undo-1"})
+        assert undo.outcome == ("refused", "nothing_to_undo")
+        assert cottage.state_of(Elm.kitchen_ceiling) == "on"
+        assert len(cottage.house.service_calls) == ran_before  # the new process touched nothing

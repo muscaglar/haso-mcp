@@ -96,9 +96,9 @@ src/haso_house/
                           privileged its credential is                            [tests/ha_link]
     facades.py            VoiceHa: actuation + voice reads, own re-checks; OperatorHa: read-only diagnostics;
                           WitnessHa: state changes with origin; HouseholdHa: one calendar read [tests/ha_facades]
-  executor.py             ApprovedAction -> per-entity calls, 6 s backstop, shielded, audited [tests/executor]
+  executor.py             ApprovedAction -> per-entity calls, 11 s backstop, shielded, audited [tests/executor]
   house_model.py          registry mirror, resync, no snapshot before first sync  [tests/house_model_resolver]
-  resolver.py             TargetResolver: never truncates silently                [tests/house_model_resolver]
+  resolver.py             TargetResolver: never truncates; a description means what the action acts on [tests/house_model_resolver]
   service_table.py        ActionKind x domain -> HouseService + data (pure); finite_number [tests/policy_rules]
   policy/                 the gate; `from haso_house.policy import X`
     rules.py              tier by count, clamps, stated_by_user, the policy hash (pure) [tests/policy_rules]
@@ -109,7 +109,7 @@ src/haso_house/
     planner.py            FastPathPlanner: recognise WITHOUT executing, narrow, settle where [tests/fast_path]
   challenges.py witness.py  ChallengeBook; WitnessWatcher, EntityEdgeWitness      [tests/challenges_witness]
   taint.py ratelimit.py   SessionTaint mirror; token buckets                      [tests/admission_limits]
-  audit.py                JSONL audit log with rotation; the offline read of it   [tests/audit_log]
+  audit.py                JSONL audit log with rotation; the offline read of it; NoAuditLog [tests/audit_log]
   insights.py             audit records -> the owner's weekly report, as text and JSON (pure) [tests/audit_log]
   outbox.py               Outbox + JSONL store                                    [tests/outbox]
   keys/                   who may call; `from haso_house.keys import X`           [tests/keys]
@@ -246,7 +246,12 @@ A kitchen node calls `act(action="turn_on", targets={"area": "lounge", "domain":
    recorded sessions must not push the live ones out of the bounded mirror.)
 6. **Resolve.** One `HouseView.snapshot()` is taken (or the answer is `unavailable / house_not_synced`).
    `TargetLookup.resolve` turns the selector into EVERY matching entity. It never truncates. An absent area
-   means the caller's own room, from its key and never from an argument; `"*"` means the whole house.
+   means the caller's own room, from its key and never from an argument; `"*"` means the whole house. A
+   selector that only DESCRIBES (a name, an area) means what the action can act on (`domains_of` of the
+   service table): a room's sensors, `update` and `button` entities and a lamp's `switch` twin are not
+   targets and count toward no cap. This only narrows; written-out ids and a written-out domain are
+   handed on as written, and so is a description that matched nothing the action acts on, for policy
+   to refuse.
 7. **Policy tier.** The use case builds a `ProposedAction` (what policy may look at) and an `ActuationRef`
    (request id, idempotency key, argument digest: what an approval carries and no decision reads), and
    calls `PolicyDecider.evaluate`. On resolved ids the engine applies, in order: the size limit (more than
@@ -264,17 +269,23 @@ A kitchen node calls `act(action="turn_on", targets={"area": "lounge", "domain":
      caller's last executed action as an ordinary `EntityAction` and enters at step 5 like `act`.
    - `NeedsConfirmation`: after `RateLimiter.try_mint`, `ChallengeLedger.issue` opens a single-use challenge
      bound to client, tool, argument digest, resolved ids, policy hash and an absolute deadline. The adapter
-     answers with a confirmation round (section 6). Nothing has run.
+     answers with a confirmation round (section 6). Nothing has run. A challenge that is confirmed gives
+     its mint back (`RateLimiter.refund_mint`): the cap counts the questions nobody said yes to.
    - `Refused`: a `refused` envelope, except that `out_of_scope` is answered `miss / no_match`, byte for
      byte what a target that does not exist gets. Only a NEVER refusal names targets, and only the ones
      the caller had named itself.
 9. **Executor.** `ActionRunner.execute` refuses an action its `ApprovalSeal` does not cover, answers a
    repeated (client, idempotency key, digest) from its cache, refuses a reused key with other arguments,
-   and otherwise calls `ServiceCaller.call_service` once per entity, at most four at a time. The caller's own
-   limit (`VoiceHa`, 4.5 s) reports a dead call; the executor's 6 s `wait_at_most` is a backstop above it, so
-   the worst run of 12 entities takes 20 s, its audit write included. The run is a task the executor OWNS (its `aclose` drains it at
-   shutdown), shielded from the client's cancellation, and it writes the EXECUTION audit record itself, so
-   the record exists even when the client has hung up.
+   and otherwise calls `ServiceCaller.call_service` once per entity, at most four at a time. A call takes
+   its turn on its entity when its run STARTS, so a later run's call on the same entity lands after the
+   earlier one, even while that one still waits for room ("all the lights on ... no, not the study" leaves
+   the study light off); only then does a run wait for another. The caller's own limit (`VoiceHa`, 10 s:
+   ONE bound, long enough for a slow hub whose late answer is still a success) reports a dead call, and a
+   target whose state is `unavailable` is a failed call (`entity_unavailable`) for which nothing is sent;
+   the executor's 11 s `wait_at_most` is a backstop above it, so the worst run of 12 entities takes 35 s,
+   its audit write included. The run is a task the executor OWNS (its `aclose` drains it at shutdown),
+   shielded from the client's cancellation, and it writes the EXECUTION audit record itself, so the record
+   exists even when the client has hung up.
 10. **VoiceHa, the frozen service table.** `VoiceHa.call_service` looks every target up in the current
     snapshot and re-checks, on its own, the NEVER list and (for a script or a scene) the owner's audited
     list. Only then does it build the one actuating request, `CallService`, whose `service` can only be a
@@ -418,14 +429,16 @@ up in `finally`. The container starts them in dependency order, as tasks it owns
 that the process supervisor restarts the server). They are:
 telemetry, `HaLink.run` (connect, authenticate, resubscribe, reconnect with bounded back-off),
 `HouseModel.run` (resync on every `LinkUp` and registry change, once the registries have been quiet for
-0.5 s, 5 s at most; a failed load is retried with a back-off of 2 s doubling to 60 s), `WitnessWatcher.run`,
+0.5 s, 5 s at most; a state change that brings a new name, feature mask or device class, as the first
+real states after a restart of Home Assistant do, asks for the same load while the mirror KEEPS serving;
+a failed load is retried with a back-off of 2 s doubling to 60 s), `WitnessWatcher.run`,
 `AnnouncementPull.run` (queues what a listed text helper says; it only ever reads),
 the clients-file watcher (`KeyRegistry.reload_if_changed` every `clients_reload_s`, and on SIGHUP: this is
 what makes revocation take seconds), `mail-ingest` (`MailIngest.run`, only when household.yaml has a `mail`
 section; neither a message nor a mailbox error can end it), then the HTTP server. Shutdown: close the outbox cue's listen streams
 and stop the HTTP server first, then `await Executor.aclose()` while the link, the mirror and the audit
 sink are STILL running (it refuses new work and drains the runs it shielded from their callers, at most
-20 s each; a run drained after they stopped would turn every remaining entity into `house_unavailable` and
+35 s each; a run drained after they stopped would turn every remaining entity into `house_unavailable` and
 lose its record), and only then cancel the background tasks in reverse order. Listeners registered with
 `HaLink.listen` are synchronous, quick and non-raising; a component with real work queues the event and
 handles it in its own `run`. Every wait goes through the injected `Clock` (`wait_at_most`, and the time
@@ -512,7 +525,7 @@ against the same semantics. A test asserts that each double fits its port.
 | Port | Double | What it is |
 |---|---|---|
 | `Clock`, `IdSource`, `Telemetry` | `FakeClock`, `SequentialIdSource`, `RecordingTelemetry` | virtual time; predictable ids; a STRICT recorder that enforces the catalogue, field types included |
-| `HaLink` | `FakeHaLink` over `FakeHouse` (`elm_cottage()`) | an in-memory house with injectable failures, held requests that time out on virtual time, disconnects, REMOTE-origin events, area-context sentences; `set_state` changes any entity (a text helper too), `appear` adds one with no state before it |
+| `HaLink` | `FakeHaLink` over `FakeHouse` (`elm_cottage()`) | an in-memory house with injectable failures, held requests that time out on virtual time, `answer_late` (the call is carried out at once and answered late: a slow hub), disconnects, REMOTE-origin events, area-context sentences; `set_state` changes any entity (a text helper too), `appear` adds one with no state before it. As Home Assistant does, the house accepts a call to an `unavailable` target and changes nothing. Elm Cottage furnishes two rooms as real ones are: the kitchen counter light has a same-named `switch` twin, sensors, a firmware `update` and a restart `button` |
 | the five role ports (and `StateFeed`, the part of `WitnessFeed` that only watches) | `UncheckedHa` | straight through to a link, NO re-check: never use it to show that something is blocked |
 | `HouseView`, `TargetLookup` | `StaticHouseView`, `SimpleLookup`, `elm_snapshot` | a fixed snapshot (or none: unsynced); explicit ids, exact areas, `*` |
 | `PolicyDecider`, `PolicyExplainer` | `ScriptedPolicy` | queued decisions and explanations; remembers what it was asked |
@@ -522,7 +535,7 @@ against the same semantics. A test asserts that each double fits its port.
 | `ClientDirectory` | `StaticClientDirectory` | VALID, EXPIRED, UNKNOWN; constant-time; `replace` imitates a reload |
 | `TaintLedger`, `RateLimiter`, `CallGuard` | `RecordingTaintLedger`, `OpenLimiter`, `RecordingCallGuard` | the monotone rule, and a `peek` that leaves no trace; buckets a test can empty; admit, charge, conclude recorded |
 | `AnnouncementQueue`, `OutboxCue` | `InMemoryAnnouncementQueue`, `RecordingOutboxCue` | ownership, order, expiry, depth; remembered cues |
-| `AuditSink`, `OutboxStore`, `KeySource` | `InMemoryAuditSink`, `InMemoryOutboxStore`, `InMemoryKeySource` | each can be told to fail |
+| `AuditSink`, `OutboxStore`, `KeySource` | `InMemoryAuditSink`, `InMemoryOutboxStore`, `InMemoryKeySource` | each can be told to fail. (`NoAuditLog` of `haso_house.audit` is no double: it is the sink `lint`, `reach` and `policy-explain` run with, so that evaluating leaves nothing in the server's trail) |
 | `CalendarSource`, `NotesStore`, `Mailbox` | `FakeCalendarSource`, `InMemoryNotes`, `ScriptedMailbox` | the household ports' doubles. They live in `haso_house.household.testing`, beside their ports, because `haso_house.testing` sits BELOW the household package in the layers; the same import contract and meta-test keep them out of production |
 
 The driving ports (`ports/application.py`) are stubbed by the adapter packages themselves: a stub there is three

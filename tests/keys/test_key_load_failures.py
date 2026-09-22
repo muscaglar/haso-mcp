@@ -1,4 +1,9 @@
-"""A load that fails, hangs or is cancelled: the document in force stays, and it is said once."""
+"""A load that fails, hangs or is cancelled: the document in force stays, and it is said once.
+
+The ten seconds a source is given and the hour between two lines about one lasting failure are
+written as literals, never taken from the module under test: a test that scales with a figure
+cannot notice it change.
+"""
 
 from __future__ import annotations
 
@@ -9,7 +14,6 @@ import pytest
 
 from haso_house.domain import ClientsDocument, KeyStatus
 from haso_house.keys import KeyRegistry, YamlKeySource
-from haso_house.keys.registry import FAILURE_REPEAT_S, SOURCE_TIMEOUT_S
 from haso_house.ports import KeySourceError, LogEvent, LogLevel
 from haso_house.testing import (
     KITCHEN_NODE_KEY,
@@ -105,17 +109,12 @@ async def test_whatever_a_source_raises_is_a_failed_load_and_its_words_go_nowher
 ) -> None:
     # A source that breaks its port must not be able to end the revocation poll, and what it
     # put into its error (a parser quoting the file, say) must not travel on.
-    class Foreign(ScriptedSource):
-        async def fingerprint(self) -> str:
-            if failing == "fingerprint" and self.loads:
-                raise raised(f"invalid literal: {FIRST_HASH}")
-            return await super().fingerprint()
-
-    source = Foreign(elm_clients())
+    source = ScriptedSource(elm_clients())
     registry = KeyRegistry(source, clock, telemetry)
     await registry.reload()
     source.edit(without_the_kitchen())
-    source.load_failures += [raised(f"invalid literal: {FIRST_HASH}")] * 2
+    broken = source.fingerprint_failures if failing == "fingerprint" else source.load_failures
+    broken += [raised(f"invalid literal: {FIRST_HASH}")] * 2
 
     assert await registry.reload_if_changed() is False
     with pytest.raises(KeySourceError) as refusal:
@@ -143,17 +142,6 @@ async def test_a_failed_first_load_raises_and_leaves_nobody_known(
 
     assert registry.serial == 0
     assert registry.authenticate(KITCHEN_NODE_KEY).status is KeyStatus.UNKNOWN
-
-
-async def test_the_poll_never_raises_a_key_source_error(
-    clock: FakeClock, telemetry: RecordingTelemetry
-) -> None:
-    source = InMemoryKeySource(elm_clients())
-    source.failing = True
-    registry = KeyRegistry(source, clock, telemetry)
-
-    assert await registry.reload_if_changed() is False
-    assert len(telemetry.events_named(LogEvent.KEYS_LOAD_FAILED)) == 1
 
 
 async def test_a_load_that_failed_is_tried_again_so_a_revocation_is_never_lost(
@@ -196,11 +184,29 @@ async def test_the_poll_logs_one_failure_once_but_a_new_failure_and_a_forced_rel
         await registry.reload()
     assert failures() == 3  # somebody asked: always answered
 
-    assert await registry.reload_if_changed() is True
-    source.edit(elm_clients())
-    source.load_failures.append(KeySourceError("broken"))
-    await registry.reload_if_changed()
-    assert failures() == 4  # a success in between forgets the old failure
+
+async def test_the_same_trouble_after_a_load_that_worked_is_a_new_incident_and_is_said_at_once(
+    clock: FakeClock, telemetry: RecordingTelemetry
+) -> None:
+    # The mount goes away, the owner looks (the file loads again), and minutes later it goes away
+    # once more. Nothing but the success in between tells the second failure from the first.
+    source = ScriptedSource(elm_clients())
+    registry = KeyRegistry(source, clock, telemetry)
+    await registry.reload()
+    failures = lambda: len(telemetry.events_named(LogEvent.KEYS_LOAD_FAILED))  # noqa: E731
+
+    source.fingerprint_failures += [KeySourceError("gone")] * 2
+    for _ in range(2):
+        await clock.advance(5)
+        assert await registry.reload_if_changed() is False
+    assert failures() == 1
+
+    await registry.reload()
+    await clock.advance(600)
+    source.fingerprint_failures.append(KeySourceError("gone"))
+    assert await registry.reload_if_changed() is False
+
+    assert failures() == 2, "held back for up to an hour, as if it had never stopped failing"
 
 
 async def test_a_failure_that_lasts_is_said_again_once_an_hour_and_not_never(
@@ -214,7 +220,7 @@ async def test_a_failure_that_lasts_is_said_again_once_an_hour_and_not_never(
     source.load_failures += [KeySourceError("broken")] * 4
 
     await registry.reload_if_changed()
-    await clock.advance(FAILURE_REPEAT_S - 5)
+    await clock.advance(3595)
     await registry.reload_if_changed()
     assert failures() == 1
 
@@ -262,7 +268,7 @@ async def test_a_source_that_does_not_answer_is_given_up_on_and_counts_as_a_fail
     source.hang = True
 
     poll = asyncio.create_task(registry.reload_if_changed())
-    await clock.advance(SOURCE_TIMEOUT_S - 0.001)
+    await clock.advance(9.999)
     assert not poll.done()
     await clock.advance(0.001)
 
@@ -280,17 +286,17 @@ async def test_polls_of_a_file_system_that_stopped_answering_park_one_thread_bet
     path = stuck_path(write(tmp_path / "clients.yaml", clients(voice("kitchen-node", FIRST_HASH))))
     registry = KeyRegistry(YamlKeySource(path), clock, telemetry)
     await registry.reload()
-    asked_before = path.stats
+    asked_before = path.asked
     path.entered.clear()
     path.answering.clear()
 
     for _ in range(4):
         poll = asyncio.create_task(registry.reload_if_changed())
         assert await asyncio.to_thread(path.entered.wait, 10)
-        await clock.advance(SOURCE_TIMEOUT_S)
+        await clock.advance(10)
         assert await outcome_of(poll) is False
 
-    assert path.stats == asked_before + 1
+    assert path.asked == asked_before + 1
     assert registry.authenticate(FIRST_KEY).status is KeyStatus.VALID
     failed = telemetry.events_named(LogEvent.KEYS_LOAD_FAILED)
     assert [event.fields for event in failed] == [{"error_type": "TimeoutError"}]
@@ -309,7 +315,7 @@ async def test_a_forced_reload_of_a_silent_source_raises_the_ports_error(
     registry = KeyRegistry(source, clock, telemetry)
 
     reload = asyncio.create_task(registry.reload())
-    await clock.advance(SOURCE_TIMEOUT_S)
+    await clock.advance(10)
 
     with pytest.raises(KeySourceError):
         await outcome_of(reload)

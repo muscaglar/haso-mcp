@@ -145,6 +145,13 @@ def _parse_yaml(label: str, raw: bytes) -> object:
     raise failure
 
 
+def unreadable(error: OSError) -> str:
+    """Why a configured file could not be opened: a typo in a path is said as what it is."""
+    if isinstance(error, FileNotFoundError):
+        return "does not exist"
+    return f"cannot be read ({type(error).__name__})"
+
+
 def _file_error(label: str, what: str, error: Exception) -> ConfigError:
     return ConfigError(
         ConfigSource.SETTINGS_FILE,

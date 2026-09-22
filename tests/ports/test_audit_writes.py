@@ -131,6 +131,42 @@ def test_a_count_that_was_put_back_rides_on_the_next_record_of_its_key() -> None
     ]
 
 
+def test_a_burst_that_outlasts_its_window_carries_its_count_onto_the_next_record() -> None:
+    # Nobody asked for what was due (the flusher was busy): the next record of the key opens a
+    # new window and takes the closed one's count along, itself included.
+    tallies = AuditCoalescer[str](WINDOW_S)
+    for second in range(4):
+        tallies.offer("k", RECORD, now=float(second))
+
+    late = tallies.offer("k", RECORD, now=WINDOW_S + 5)
+
+    assert late is not None
+    assert late.record.count == 4, "three that were only tallied, and this one"
+    assert tallies.due(now=10 * WINDOW_S) == [], "and none of them is counted a second time"
+
+
+async def test_the_summary_of_a_burst_whose_write_hangs_lands_later_with_its_whole_count() -> None:
+    # Ten failed log-ins in ten seconds, and a disk that struggles exactly then: whoever sizes
+    # the attack from the trail must read 1 + 9, not 1 + 1.
+    clock, telemetry = FakeClock(), RecordingTelemetry()
+    tallies = AuditCoalescer[str](WINDOW_S)
+    sink = _Sink(None, frozenset({2}))
+    first = [item for second in range(10) if (item := tallies.offer("k", RECORD, float(second)))]
+    await record_all_within(sink, first, tallies, clock, telemetry)
+    summary = tallies.due(now=WINDOW_S)
+    assert [item.record.count for item in summary] == [9]
+
+    hung = asyncio.ensure_future(record_all_within(sink, summary, tallies, clock, telemetry))
+    await clock.advance(AUDIT_WRITE_LIMIT_S)
+    assert hung.done()
+    assert [record.count for record in sink.records] == [1], "the summary is not on the trail"
+
+    await record_all_within(sink, tallies.due(now=10 * WINDOW_S), tallies, clock, telemetry)
+
+    assert [record.count for record in sink.records] == [1, 9]
+    assert _lost(telemetry) == [(AuditKind.AUTH, "TimeoutError")]
+
+
 async def test_a_batch_shares_one_wait_and_every_lost_count_goes_back() -> None:
     clock, telemetry = FakeClock(), RecordingTelemetry()
     tallies = AuditCoalescer[str](WINDOW_S)

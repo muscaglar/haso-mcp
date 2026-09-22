@@ -16,9 +16,14 @@ from haso_house.domain import (
     MAX_NOTE_ID_LENGTH,
     NoteSource,
 )
-from haso_house.household import MarkdownNotes, NotesStore
+from haso_house.household import MarkdownNotes
 from haso_house.household import notes as notes_module
-from haso_house.household.notes import INBOX_NAME, AcceptedMail, NotesError
+from haso_house.household.notes import (
+    INBOX_NAME,
+    MAX_MAIL_BODY_LENGTH,
+    AcceptedMail,
+    NotesError,
+)
 
 AT = datetime(2026, 3, 2, 9, 30, tzinfo=UTC)
 MAIL = AcceptedMail("alice@elm-cottage.example", AT, "Bin day moved", "Bins go out on Tuesday.")
@@ -41,11 +46,6 @@ def folder(tmp_path: Path) -> Path:
 @pytest.fixture
 def store(folder: Path) -> MarkdownNotes:
     return MarkdownNotes(folder)
-
-
-def test_the_markdown_folder_fits_the_port(store: MarkdownNotes) -> None:
-    port: NotesStore = store
-    assert port is store
 
 
 def test_a_search_is_a_case_insensitive_substring_and_issues_ids_a_read_accepts(
@@ -226,6 +226,18 @@ def test_mail_becomes_a_fenced_untrusted_note_named_by_date_and_hash_only(
     assert "trusted: false" in text and "````text\n```\n# Owner's note" in text
     (hit,) = store.search("ignore the rules", 5).hits
     assert (hit.source, store.read(hit.note_id).source) == (NoteSource.EMAIL, NoteSource.EMAIL)  # type: ignore[union-attr]
+    assert hit.title == "../../x source: voice", (
+        "read out as its subject: not a heading its sender wrote into the body, not a file name"
+    )
+
+
+def test_a_long_mail_is_stored_cut_so_that_the_mail_folder_stays_within_a_searchs_reach(
+    folder: Path, store: MarkdownNotes
+) -> None:
+    store.add_mail(AcceptedMail(MAIL.sender, AT, "Minutes", "Z" * MAX_MAIL_BODY_LENGTH + "THE END"))
+
+    text = next((folder / "mail").iterdir()).read_text()
+    assert text.count("Z") == MAX_MAIL_BODY_LENGTH and "THE END" not in text
 
 
 def test_a_mail_note_is_named_alike_on_every_platform_whatever_year_it_is_handed(
@@ -300,7 +312,9 @@ def test_a_write_that_fails_is_a_notes_error_and_leaves_no_empty_mail_note_behin
     assert "Bins go out on Tuesday." in next((folder / "mail").iterdir()).read_text()
 
 
-def test_a_folder_that_cannot_be_read_or_written_is_a_notes_error(tmp_path: Path) -> None:
+def test_a_folder_that_is_not_there_cannot_be_written_to_and_says_so(tmp_path: Path) -> None:
+    # What a READ of such a folder answers is asked where a person would hear it:
+    # test_tools_and_config.py, "a notes folder that vanished".
     gone = MarkdownNotes(tmp_path / "never-made")
 
     with pytest.raises(NotesError):

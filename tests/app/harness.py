@@ -15,11 +15,13 @@ from __future__ import annotations
 import asyncio
 import os
 import signal
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 import httpx2
+import pytest
 from starlette.types import ASGIApp, Message
 
 from haso_house.domain import TURN_META_KEY
@@ -185,6 +187,19 @@ class Running:
         """Cancel `run`, as the command line does, and wait for the shutdown to finish."""
         self.serving.cancel()
         await asyncio.gather(self.serving, return_exceptions=True)
+
+
+def calls_of(monkeypatch: pytest.MonkeyPatch, owner: type, method: str) -> list[str]:
+    """Let `owner.method` run as it is, and note each call of it."""
+    calls: list[str] = []
+    real: Callable[..., Any] = getattr(owner, method)
+
+    def noted(*args: Any, **kwargs: Any) -> Any:
+        calls.append(method)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(owner, method, noted)
+    return calls
 
 
 def send_hangup() -> None:

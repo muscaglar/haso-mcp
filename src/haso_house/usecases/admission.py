@@ -102,6 +102,11 @@ class Admission:
         await record_all_within(self._audit, outgoing, self._refusals, self._clock, self._telemetry)
         return envelope
 
+    async def flush(self) -> None:
+        """Write every refusal still tallied, whatever its window; for shutdown. Never raises."""
+        outgoing = self._refusals.due(self._clock.monotonic(), even_open=True)
+        await record_all_within(self._audit, outgoing, self._refusals, self._clock, self._telemetry)
+
     def _report(
         self, ctx: CallContext, envelope: ToolEnvelope, duration_s: float, *, dry_run: bool
     ) -> None:

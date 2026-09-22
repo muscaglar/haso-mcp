@@ -67,26 +67,6 @@ async def test_history_and_statistics_are_read_with_the_voice_budget() -> None:
     assert rig.link.timeouts == [3.0, 3.0]
 
 
-async def test_the_budgets_are_the_constructors_not_constants() -> None:
-    rig = voice_rig()
-    hurried = VoiceHa(
-        rig.link,
-        rig.view,
-        NeverRules.with_additions(),
-        AuditedTargets.of(elm_policy()),
-        rig.telemetry,
-        call_timeout_s=2.0,
-        read_timeout_s=1.0,
-        clock=rig.clock,
-    )
-
-    await hurried.recognise("hello", "en-GB")
-    await hurried.history(last_hour(rig.clock, Elm.kitchen_temperature))
-    await hurried.call_service(ServiceCall(HouseService.LIGHT_TURN_ON, (Elm.kitchen_ceiling,)))
-
-    assert rig.link.timeouts == [1.0, 1.0, 2.0]
-
-
 async def test_a_held_history_read_times_out_after_three_virtual_seconds() -> None:
     rig = voice_rig()
     rig.link.hold(FetchHistory)

@@ -1,8 +1,8 @@
 """The durable audit trail: append-only JSON lines in a file that rotates at a size budget.
 
 `JsonlAuditLog` is the async face, `_WorkerThread` takes blocking work off the event loop, and
-`_AuditFiles` is that work. `read_audit_since` is the offline read of a command that serves nothing.
-POSIX only: the files are guarded by `flock`.
+`_AuditFiles` is that work. `read_audit_since` is the offline read of a command that serves nothing,
+and `NoAuditLog` the sink of one that only evaluates. POSIX only: the files are guarded by `flock`.
 """
 
 from __future__ import annotations
@@ -115,6 +115,21 @@ class JsonlAuditLog:
 
     def _waited_since(self, started: float) -> float:
         return self._clock.monotonic() - started
+
+
+class NoAuditLog:
+    """The `AuditSink` of a command that only evaluates (`lint`, `reach`, `policy-explain`).
+
+    Such a command runs the server's own code beside the running server. What it does is not
+    something the house did, so none of it may stand in the server's trail: it keeps nothing.
+    """
+
+    async def record(self, record: AuditRecord) -> None:
+        """Keep nothing."""
+
+    async def tail(self, limit: int) -> tuple[AuditRecord, ...]:
+        """Nothing was kept."""
+        return ()
 
 
 def read_audit_since(path: Path, since: datetime) -> tuple[AuditRecord, ...]:

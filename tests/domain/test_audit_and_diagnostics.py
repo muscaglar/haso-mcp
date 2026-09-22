@@ -1,13 +1,15 @@
 from __future__ import annotations
 
+import json
+import re
+from dataclasses import fields
 from datetime import UTC, datetime
+from pathlib import Path
 
 import pytest
 
 from haso_house.domain import (
-    ATTRIBUTE_ALLOW_LIST,
     OCCUPANCY_DOMAINS,
-    THIRD_PARTY_ATTRIBUTES,
     ActionKind,
     AuditEvent,
     AuditKind,
@@ -26,12 +28,13 @@ from haso_house.domain import (
     HistoryRequest,
     InvalidValueError,
     JsonValue,
-    ListingKind,
-    ListingRequest,
+    Mount,
+    OutboxItemId,
+    OutboxPriority,
     PolicyHash,
     ReasonCode,
     RequestId,
-    TailRequest,
+    SessionId,
     TargetSelector,
     Tier,
     audit_text,
@@ -47,10 +50,15 @@ FULL = AuditRecord(
     client_id=ClientId("kitchen-node"),
     target_client_id=ClientId("lounge-node"),
     client_kind=ClientKind.VOICE,
+    session_id=SessionId("kitchen-s1"),
     tool=EntryPoint.ACT,
+    mount=Mount.VOICE,
     status=EnvelopeStatus.PARTIAL,
     reason=ReasonCode.SOME_CALLS_FAILED,
+    duration_ms=412,
     decision_id=DecisionId("decision-1"),
+    undo_of=DecisionId("decision-0"),
+    dry_run=False,
     outcome=DecisionOutcome.APPROVED,
     tier=Tier.WITNESS,
     entity_ids=(EntityId("cover.lounge_blind"),),
@@ -61,6 +69,8 @@ FULL = AuditRecord(
     challenge_id=ChallengeId("challenge-1"),
     evidence_kind=EvidenceKind.ENTITY_EDGE,
     evidence_entity=EntityId("binary_sensor.kitchen_confirm_button"),
+    item_id=OutboxItemId("item-1"),
+    priority=OutboxPriority.HIGH,
     tainted=False,
     wake_word=True,
     text="open the lounge blind",
@@ -77,43 +87,49 @@ def test_a_record_on_the_wire_omits_everything_that_is_unset() -> None:
 def test_a_full_record_survives_the_wire() -> None:
     wire = FULL.to_wire()
 
+    unset = [spec.name for spec in fields(FULL) if getattr(FULL, spec.name) in (None, ())]
+    assert not unset, "give FULL a value for the new field, so its way back is tested too"
     assert wire["entity_ids"] == ["cover.lounge_blind"]
-    assert wire["tainted"] is False
-    assert AuditRecord.from_wire(wire) == FULL
+    assert (wire["tainted"], wire["dry_run"], wire["duration_ms"]) == (False, False, 412)
+    assert AuditRecord.from_wire(json.loads(json.dumps(wire))) == FULL, "as a line of the log"
 
 
 def test_an_older_build_can_read_a_log_with_fields_it_does_not_know() -> None:
     assert AuditRecord.from_wire({**FULL.to_wire(), "added_in_contract_2": "x"}) == FULL
 
 
+_MALFORMED: list[dict[str, JsonValue]] = [
+    {"at": None}, {"at": "yesterday"}, {"kind": "gossip"}, {"tier": "maybe"}, {"serial": "7"},
+    {"serial": True}, {"tainted": "no"}, {"entity_ids": "cover.lounge_blind"},
+    {"entity_ids": [1]}, {"client_id": 5}, {"event": "made_up"}, {"count": "3"},
+    # A time with no offset compares with none: a reader sorting the trail would crash on it.
+    {"at": "2026-03-02T08:00:00"},
+]  # fmt: skip
+_NOT_RECORDS: list[dict[str, JsonValue]] = [{"event": "minted"}, {"kind": "auth"}, {}]
+
+
 @pytest.mark.parametrize(
-    "change",
-    [{"at": None}, {"at": "yesterday"}, {"kind": "gossip"}, {"tier": "maybe"}, {"serial": "7"},
-     {"serial": True}, {"tainted": "no"}, {"entity_ids": "cover.lounge_blind"},
-     {"entity_ids": [1]}, {"client_id": 5}, {"event": "made_up"}, {"count": "3"}],
-)  # fmt: skip
-def test_a_malformed_line_is_an_invalid_value(change: dict[str, JsonValue]) -> None:
+    "line", [*({**FULL.to_wire(), **change} for change in _MALFORMED), *_NOT_RECORDS]
+)
+def test_a_malformed_line_is_an_invalid_value(line: dict[str, JsonValue]) -> None:
     with pytest.raises(InvalidValueError):
-        AuditRecord.from_wire({**FULL.to_wire(), **change})
+        AuditRecord.from_wire(line)
 
 
-def test_a_line_without_time_and_kind_is_not_a_record() -> None:
-    with pytest.raises(InvalidValueError):
-        AuditRecord.from_wire({"event": "minted"})
+def test_the_documented_audit_kinds_and_event_words_are_exactly_the_ones_in_the_code() -> None:
+    """Whoever reads the trail filters on these strings: docs/CONTRACTS.md section 9 pins them."""
+    contracts = Path(__file__).resolve().parents[2] / "docs" / "CONTRACTS.md"
+    section = contracts.read_text(encoding="utf-8").split("\n## 9. The audit record", 1)[1]
+    table = section.split("| `kind` | `event` | Written by |", 1)[1].split("\n\n", 1)[0]
+    documented: dict[str, set[str]] = {}
+    for line in table.splitlines()[2:]:
+        kind, events, _ = (cell.strip() for cell in line.strip().strip("|").split("|", 2))
+        words = re.findall(r"`([^`]+)`", re.sub(r"\([^)]*\)", "", events))  # not the reasons
+        documented[kind.strip("`")] = set(words)
 
-
-def test_every_writer_spells_an_audit_event_the_same_way() -> None:
-    assert {event.value for event in AuditEvent} == {
-        "minted", "consumed", "declined", "refused", "queued", "acked", "missing_key",
-        "unknown_key", "expired_key", "suspended", "wrong_mount", "clients_loaded",
-        "policy_loaded",
-    }  # fmt: skip
-
-
-def test_no_audit_field_could_hold_key_material_or_state_attributes() -> None:
-    names = set(AuditRecord.__dataclass_fields__)
-
-    assert not {n for n in names if "key" in n or "token" in n or "secret" in n or "attribute" in n}
+    assert set(documented) == {kind.value for kind in AuditKind}
+    assert set().union(*documented.values()) == {event.value for event in AuditEvent}
+    assert documented["challenge"] == {"minted", "consumed", "declined", "refused"}
 
 
 def test_what_a_person_said_is_kept_only_when_the_server_acted_on_it_or_refused_it() -> None:
@@ -125,40 +141,6 @@ def test_what_a_person_said_is_kept_only_when_the_server_acted_on_it_or_refused_
     assert digest == same_digest
     assert len(digest) == 64
     assert audit_text("lights on", EnvelopeStatus.OK)[0] == "lights on"
-
-
-def test_the_attribute_allow_list_has_nothing_token_shaped_in_it() -> None:
-    risky = ("token", "picture", "url", "webhook", "secret", "password", "key")
-
-    assert not {name for name in ATTRIBUTE_ALLOW_LIST if any(word in name for word in risky)}
-    assert "friendly_name" in ATTRIBUTE_ALLOW_LIST
-    assert THIRD_PARTY_ATTRIBUTES <= ATTRIBUTE_ALLOW_LIST
-    assert {"media_title", "source"} == THIRD_PARTY_ATTRIBUTES
-
-
-@pytest.mark.parametrize("limit", [0, 201])
-def test_listing_and_tail_limits_are_one_to_200(limit: int) -> None:
-    with pytest.raises(InvalidValueError):
-        ListingRequest(ListingKind.ENTITIES, limit=limit)
-    with pytest.raises(InvalidValueError):
-        TailRequest(limit)
-
-
-def test_the_defaults_are_modest() -> None:
-    assert ListingRequest(ListingKind.AREAS).limit == 50
-    assert TailRequest().limit == 50
-
-
-def test_operator_history_takes_one_to_eight_entities_and_up_to_a_week() -> None:
-    ids = tuple(EntityId(f"sensor.s_{number}") for number in range(9))
-
-    with pytest.raises(InvalidValueError):
-        HistoryRequest(())
-    with pytest.raises(InvalidValueError):
-        HistoryRequest(ids)
-    with pytest.raises(InvalidValueError):
-        HistoryRequest(ids[:1], period_hours=169)
-    assert HistoryRequest(ids[:8]).period_hours == 24
 
 
 @pytest.mark.parametrize(

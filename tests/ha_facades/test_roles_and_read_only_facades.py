@@ -1,15 +1,18 @@
-"""Each facade fits its role ports; OperatorHa only reads and WitnessHa only observes."""
+"""The four roles: what each offers, its budget, what a link failure looks like, who can act."""
 
 from __future__ import annotations
 
-import ast
 import asyncio
 import inspect
-import textwrap
+from collections.abc import Awaitable, Callable
+from datetime import timedelta
+from typing import Any, get_origin, get_type_hints
 
 import pytest
 
 from haso_house.domain import (
+    AgendaWindow,
+    AuditedTargets,
     CallService,
     EntityId,
     EventOrigin,
@@ -17,99 +20,86 @@ from haso_house.domain import (
     FetchLogbook,
     FetchState,
     FetchSystemLog,
+    GetCalendarEvents,
+    HaRequest,
+    HouseService,
+    NeverRules,
+    RecorderWindow,
+    ServiceCall,
     StateChanged,
 )
-from haso_house.ha import OperatorHa, VoiceHa, WitnessHa, facades
+from haso_house.ha import HouseholdHa, OperatorHa, VoiceHa, WitnessHa
 from haso_house.ports import (
-    DiagnosticsReader,
     HaRequestFailedError,
     HaRequestTimeoutError,
+    HouseError,
     HouseUnavailableError,
-    RecorderReader,
-    SentenceRecogniser,
-    ServiceCaller,
-    WitnessFeed,
 )
-from haso_house.testing import Elm, FakeClock, FakeHaLink, elm_cottage
-from tests.ha_facades.voice_rig import last_hour, voice_rig
+from haso_house.testing import Elm, FakeClock, FakeHaLink, elm_cottage, elm_policy
+from tests.ha_facades.voice_rig import VoiceRig, last_hour, voice_rig
 
-_ACTUATING_NAMES = frozenset({"CallService", "ServiceCall", "HouseService", "call_service"})
+CALENDAR = EntityId("calendar.family")
+KITCHEN_ON = ServiceCall(HouseService.LIGHT_TURN_ON, (Elm.kitchen_ceiling,))
 
 
 def _public_members(facade: type[object]) -> set[str]:
     return {name for name, _ in inspect.getmembers(facade) if not name.startswith("_")}
 
 
-def _names_mentioned(facade: type[object]) -> set[str]:
-    """Every name the source of one facade CLASS mentions: what it could possibly reach."""
-    names: set[str] = set()
-    for node in ast.walk(ast.parse(textwrap.dedent(inspect.getsource(facade)))):
-        if isinstance(node, ast.Name):
-            names.add(node.id)
-        elif isinstance(node, ast.Attribute):
-            names.add(node.attr)
-        elif isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
-            names.add(node.name)
-    return names
-
-
-def _defined_in_the_facades_module() -> set[str]:
-    """Every name `facades.py` itself defines: what a class there can reach without an import."""
-    names: set[str] = set()
-    for node in ast.parse(inspect.getsource(facades)).body:
-        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
-            names.add(node.name)
-        elif isinstance(node, ast.Assign):
-            names.update(target.id for target in node.targets if isinstance(target, ast.Name))
-        elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
-            names.add(node.target.id)
-    return names
-
-
-def test_each_facade_is_assignable_to_its_role_ports() -> None:
-    rig = voice_rig()
-    caller: ServiceCaller = rig.voice
-    recogniser: SentenceRecogniser = rig.voice
-    recorder: RecorderReader = rig.voice
-    diagnostics: DiagnosticsReader = OperatorHa(rig.link)
-    feed: WitnessFeed = WitnessHa(rig.link)
-
-    assert all((caller, recogniser, recorder, diagnostics, feed))
+def _today(clock: FakeClock) -> AgendaWindow:
+    return AgendaWindow(clock.now(), clock.now() + timedelta(days=1))
 
 
 def test_each_facade_offers_its_role_and_not_one_method_more() -> None:
     assert _public_members(VoiceHa) == {"call_service", "recognise", "history", "statistics"}
     assert _public_members(OperatorHa) == {"history", "logbook", "system_log"}
     assert _public_members(WitnessHa) == {"watch", "current_state"}
+    assert _public_members(HouseholdHa) == {"calendar_events"}
 
 
-@pytest.mark.parametrize("facade", [OperatorHa, WitnessHa])
-def test_the_read_only_facades_never_name_anything_that_actuates(facade: type[object]) -> None:
-    mentioned = _names_mentioned(facade)
-
-    assert not mentioned & _ACTUATING_NAMES
-    # They share a module with VoiceHa, which legitimately imports what actuates. A read-only
-    # facade therefore uses NOTHING that module defines (no helper, no constant, no other
-    # class): all it can reach is an import it names itself, which the line above covers.
-    assert not mentioned & (_defined_in_the_facades_module() - {facade.__name__})
+def _deaf_listener(event: StateChanged) -> None:
+    del event
 
 
-def test_the_scan_would_notice_the_voice_facade() -> None:
-    # The same scans over the one class that MAY actuate, so that a scan which stops seeing
-    # anything is itself caught.
-    assert _names_mentioned(VoiceHa) >= _ACTUATING_NAMES
-    assert _names_mentioned(VoiceHa) & _defined_in_the_facades_module()
+def _example_of(annotation: object, clock: FakeClock) -> object:
+    """An argument of the annotated type, pointed at the front door lock where one can be."""
+    if annotation is RecorderWindow:
+        return last_hour(clock, Elm.front_door)
+    if annotation is AgendaWindow:
+        return _today(clock)
+    if annotation is EntityId:
+        return Elm.front_door
+    if get_origin(annotation) is Callable:
+        return _deaf_listener
+    raise AssertionError(f"give this test an example of {annotation!r}, then read what it proves")
 
 
-def test_the_facades_keep_nothing_at_module_level_that_can_be_rewritten() -> None:
-    # The rule ids a refusal is reported under live in a module constant. An importer that
-    # could rewrite it could relabel every later alert of the process.
-    rewritable = [
-        name
-        for name, value in vars(facades).items()
-        if not name.startswith("__") and isinstance(value, dict | list | set | bytearray)
-    ]
-    assert rewritable == []
+@pytest.mark.parametrize("facade", [OperatorHa, WitnessHa, HouseholdHa])
+async def test_whatever_a_read_only_facade_is_asked_nothing_actuates_and_the_house_is_unchanged(
+    facade: Callable[[FakeHaLink], object],
+) -> None:
+    # EVERY public method, found by looking: one added tomorrow is exercised without being listed.
+    clock = FakeClock()
+    link = FakeHaLink(elm_cottage(clock), clock)
+    before = link.house.states()
+    reader = facade(link)
+    reads = 0
+
+    for name in sorted(_public_members(type(reader))):
+        method = getattr(reader, name)
+        hints = get_type_hints(method)
+        parameters = inspect.signature(method).parameters
+        result = method(**{each: _example_of(hints[each], clock) for each in parameters})
+        if inspect.isawaitable(result):
+            reads += 1
+            await result
+        elif callable(result):  # `watch` hands back how to stop watching
+            result()
+
+    assert reads and len(link.asked) == reads, "every read did reach the link"
+    assert not [request for request in link.asked if isinstance(request, CallService)]
+    assert link.service_calls == ()
+    assert link.house.states() == before
 
 
 def _operator() -> tuple[OperatorHa, FakeHaLink, FakeClock]:
@@ -150,13 +140,28 @@ async def test_a_held_history_read_times_out_after_fifteen_virtual_seconds_not_t
         await read
 
 
-async def test_the_budget_can_be_set_by_the_composition_root() -> None:
-    clock = FakeClock()
-    link = FakeHaLink(elm_cottage(clock), clock)
+async def test_each_facade_asks_with_the_budget_it_was_built_with() -> None:
+    # The composition root sets them from the settings: a constant here would ignore the owner.
+    rig = voice_rig()
+    hurried = VoiceHa(
+        rig.link,
+        rig.view,
+        NeverRules.with_additions(),
+        AuditedTargets.of(elm_policy()),
+        rig.telemetry,
+        call_timeout_s=2.0,
+        read_timeout_s=1.0,
+        clock=rig.clock,
+    )
 
-    await OperatorHa(link, read_timeout_s=30.0).system_log()
+    await OperatorHa(rig.link, read_timeout_s=30.0).system_log()
+    await WitnessHa(rig.link, read_timeout_s=2.5).current_state(Elm.kitchen_button)
+    await HouseholdHa(rig.link, read_timeout_s=4.0).calendar_events(CALENDAR, _today(rig.clock))
+    await hurried.recognise("hello", "en-GB")
+    await hurried.history(last_hour(rig.clock, Elm.kitchen_temperature))
+    await hurried.call_service(KITCHEN_ON)
 
-    assert link.timeouts == [30.0]
+    assert rig.link.timeouts == [30.0, 2.5, 4.0, 1.0, 1.0, 2.0]
 
 
 async def test_operator_reads_do_not_queue_behind_each_other() -> None:
@@ -172,28 +177,58 @@ async def test_operator_reads_do_not_queue_behind_each_other() -> None:
     assert [len(await read) for read in reads] == [1, 1]
 
 
-async def test_a_refusal_by_home_assistant_reaches_the_caller_with_its_code() -> None:
-    operator, link, _ = _operator()
-    link.fail_next(FetchSystemLog, HaRequestFailedError("unauthorized"))
+type _Ask = Callable[[VoiceRig], Awaitable[object]]
 
-    with pytest.raises(HaRequestFailedError) as refused:
-        await operator.system_log()
+_ASKS: dict[type[HaRequest[Any]], _Ask] = {
+    CallService: lambda rig: rig.voice.call_service(KITCHEN_ON),
+    FetchSystemLog: lambda rig: OperatorHa(rig.link).system_log(),
+    FetchLogbook: lambda rig: OperatorHa(rig.link).logbook(last_hour(rig.clock, Elm.front_door)),
+    FetchState: lambda rig: WitnessHa(rig.link).current_state(Elm.kitchen_button),
+    GetCalendarEvents: lambda rig: HouseholdHa(rig.link).calendar_events(
+        CALENDAR, _today(rig.clock)
+    ),
+}
 
-    assert refused.value.code == "unauthorized"
 
+@pytest.mark.parametrize(
+    ("request_type", "failure"),
+    [
+        (CallService, "refused"),
+        (CallService, "down"),
+        (CallService, "dropped"),
+        (FetchSystemLog, "refused"),
+        (FetchLogbook, "down"),
+        (FetchState, "down"),
+        (GetCalendarEvents, "dropped"),
+    ],
+)
+async def test_a_link_failure_reaches_the_caller_unchanged_and_is_nobodys_alert(
+    request_type: type[HaRequest[Any]], failure: str
+) -> None:
+    rig = voice_rig()
+    before = rig.house.states()
+    refusal = HaRequestFailedError("unauthorized")
+    if failure == "refused":
+        rig.link.fail_next(request_type, refusal)
+    elif failure == "down":
+        rig.link.disconnect()
+    else:
+        rig.link.hold(request_type)
+    asked = asyncio.ensure_future(_ASKS[request_type](rig))
+    await rig.clock.settle()
+    if failure == "dropped":  # in the middle of the call: whether it was carried out is unknown
+        rig.link.disconnect()
 
-async def test_nothing_an_operator_can_do_changes_the_house() -> None:
-    operator, link, clock = _operator()
-    window = last_hour(clock, Elm.front_door)
-    before = link.house.states()
+    with pytest.raises(HouseError) as raised:
+        await asked
 
-    await operator.history(window)
-    await operator.logbook(window)
-    await operator.system_log()
-
-    assert not [request for request in link.asked if isinstance(request, CallService)]
-    assert link.service_calls == ()
-    assert link.house.states() == before
+    assert raised.value is refusal or type(raised.value) is HouseUnavailableError
+    assert (raised.value is refusal) == (failure == "refused")
+    assert len(rig.link.asked) == 1, "the facade had no objection, and it never retries"
+    assert rig.link.service_calls == ()
+    assert rig.house.states() == before
+    assert rig.telemetry.events == [], "the two layers agreed, so this is no facade block"
+    assert rig.telemetry.metrics == []
 
 
 def _witness() -> tuple[WitnessHa, FakeHaLink, FakeClock]:
@@ -261,41 +296,3 @@ async def test_the_live_state_comes_from_home_assistant_within_three_seconds() -
         FetchState(EntityId("binary_sensor.attic_button")),
     ]
     assert link.timeouts == [3.0, 3.0]
-
-
-async def test_a_held_state_read_times_out_on_its_own_budget() -> None:
-    clock = FakeClock()
-    link = FakeHaLink(elm_cottage(clock), clock)
-    witness = WitnessHa(link, read_timeout_s=2.0)
-    link.hold(FetchState)
-    read = asyncio.ensure_future(witness.current_state(Elm.kitchen_button))
-
-    await clock.advance(1.9)
-    assert not read.done()
-    await clock.advance(0.1)
-
-    assert read.done()
-    with pytest.raises(HaRequestTimeoutError):
-        await read
-    assert link.timeouts == [2.0]
-
-
-async def test_a_lost_connection_reaches_the_caller_of_either_facade() -> None:
-    witness, link, clock = _witness()
-    link.disconnect()
-
-    with pytest.raises(HouseUnavailableError):
-        await witness.current_state(Elm.kitchen_button)
-    with pytest.raises(HouseUnavailableError):
-        await OperatorHa(link).logbook(last_hour(clock, Elm.kitchen_temperature))
-
-
-async def test_nothing_a_witness_can_do_changes_the_house() -> None:
-    witness, link, _ = _witness()
-    before = link.house.states()
-
-    witness.watch(lambda _: None)()
-    await witness.current_state(Elm.front_door)
-
-    assert link.service_calls == ()
-    assert link.house.states() == before

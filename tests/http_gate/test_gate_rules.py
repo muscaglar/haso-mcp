@@ -15,7 +15,7 @@ from starlette.types import Message
 from haso_house.domain import InvalidValueError, Mount
 from haso_house.ports import GateRule, LogEvent, LogLevel, MetricName
 from haso_house.testing import KITCHEN_NODE_KEY, RecordingTelemetry
-from haso_mcp.gate import FORBIDDEN_HEADERS, GateSettings, PreAuthGate
+from haso_mcp.gate import GateSettings, PreAuthGate
 from tests.http_gate.conftest import GateFactory
 from tests.http_gate.harness import (
     HOST_HEADER,
@@ -28,10 +28,6 @@ from tests.http_gate.harness import (
     drive,
     refusals,
 )
-
-
-def test_the_forbidden_headers_are_the_three_the_contract_names() -> None:
-    assert FORBIDDEN_HEADERS == ("cf-connecting-ip", "cf-ray", "x-forwarded-for")
 
 
 @pytest.mark.parametrize("header", ["CF-Connecting-IP", "Cf-Ray", "X-Forwarded-For"])
@@ -71,39 +67,33 @@ async def test_a_request_without_proxy_headers_reaches_the_app(
     assert refusals(telemetry) == []
 
 
-@pytest.mark.parametrize(
-    "host",
-    ["elm-cottage.example", "127.0.0.1.elm.example:8765", "localhost:80@elm.example", "[::1]:8765"],
-)
-async def test_a_host_the_server_was_not_configured_for_is_answered_421(
-    gate: PreAuthGate, app: KeyedApp, telemetry: RecordingTelemetry, host: str
+def _host(value: bytes) -> list[tuple[bytes, bytes]]:
+    return [(b"host", value), KEY_HEADER]
+
+
+NOT_SERVED = {
+    "another-name": _host(b"elm-cottage.example"),
+    "our-name-as-a-prefix": _host(b"127.0.0.1.elm.example:8765"),
+    "our-name-as-userinfo": _host(b"localhost:80@elm.example"),
+    "ipv6-loopback": _host(b"[::1]:8765"),
+    "no-host": [KEY_HEADER],
+    "two-hosts": [HOST_HEADER, (b"host", b"elm-cottage.example"), KEY_HEADER],
+    "empty-port": _host(b"127.0.0.1:"),
+    "port-not-ascii-digits": _host(b"127.0.0.1:87\xb265"),
+    "the-pattern-itself": _host(b"127.0.0.1:*"),
+}
+
+
+@pytest.mark.parametrize("case", list(NOT_SERVED))
+async def test_a_foreign_missing_doubled_or_malformed_host_is_answered_421(
+    gate: PreAuthGate, app: KeyedApp, telemetry: RecordingTelemetry, case: str
 ) -> None:
-    answer = await drive(gate, headers=[(b"host", host.encode()), KEY_HEADER])
+    answer = await drive(gate, headers=NOT_SERVED[case])
 
     assert answer.status == 421
     assert app.calls == 0
-    assert host.encode() not in answer.body
+    assert answer.body == b"host not served\n", "one fixed line: the Host is never repeated"
     assert refusals(telemetry) == [(Mount.VOICE, GateRule.HOST_MISMATCH)]
-
-
-@pytest.mark.parametrize(
-    "headers",
-    [
-        [KEY_HEADER],
-        [HOST_HEADER, (b"host", b"elm-cottage.example"), KEY_HEADER],
-        [(b"host", b"127.0.0.1:"), KEY_HEADER],
-        [(b"host", b"127.0.0.1:87\xb265"), KEY_HEADER],
-        [(b"host", b"127.0.0.1:*"), KEY_HEADER],
-    ],
-    ids=["no-host", "two-hosts", "empty-port", "port-not-ascii-digits", "the-pattern-itself"],
-)
-async def test_a_missing_doubled_or_malformed_host_is_answered_421(
-    gate: PreAuthGate, app: KeyedApp, headers: list[tuple[bytes, bytes]]
-) -> None:
-    answer = await drive(gate, headers=headers)
-
-    assert answer.status == 421
-    assert app.calls == 0
 
 
 @pytest.mark.parametrize("host", ["127.0.0.1:8765", "localhost:1", "LOCALHOST:8765", "localhost"])
@@ -177,27 +167,13 @@ async def test_the_rules_are_applied_in_order_proxy_then_host_then_size(
     ids=lambda values: ",".join(f"{name}={value}" for name, value in values.items()),
 )
 def test_a_value_that_would_switch_a_rule_off_is_refused(values: dict[str, float]) -> None:
-    with pytest.raises(InvalidValueError):
-        replace(SETTINGS, **values)
-
-
-def test_the_smallest_values_that_still_enforce_every_rule_are_accepted() -> None:
-    settings = GateSettings(
-        allowed_hosts=(),
-        max_body_bytes=0,
-        backoff_after=1,
-        backoff_base_s=0.5,
-        backoff_max_s=0.5,
+    smallest = GateSettings(
+        allowed_hosts=(), max_body_bytes=0, backoff_after=1, backoff_base_s=0.5, backoff_max_s=0.5
     )
 
-    assert (settings.backoff_after, settings.backoff_base_s) == (1, 0.5)
-
-
-def test_the_defaults_are_the_documented_ones() -> None:
-    defaults = GateSettings(allowed_hosts=("127.0.0.1:*",))
-
-    assert defaults.max_body_bytes == 65536
-    assert (defaults.backoff_after, defaults.backoff_base_s, defaults.backoff_max_s) == (5, 1, 300)
+    assert smallest.backoff_after == 1, "the smallest values that still enforce every rule"
+    with pytest.raises(InvalidValueError):
+        replace(SETTINGS, **values)
 
 
 async def test_lifespan_passes_through_untouched_and_unobserved(

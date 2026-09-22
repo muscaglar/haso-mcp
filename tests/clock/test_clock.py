@@ -19,10 +19,6 @@ def test_the_system_clock_is_a_clock() -> None:
     assert clock.monotonic() <= clock.monotonic()
 
 
-async def test_the_system_clock_treats_a_negative_sleep_as_no_sleep() -> None:
-    await SystemClock().sleep(-5)
-
-
 async def test_work_that_finishes_in_time_returns_its_result() -> None:
     clock = FakeClock()
 

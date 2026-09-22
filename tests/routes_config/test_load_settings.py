@@ -100,82 +100,90 @@ def test_an_empty_file_leaves_everything_to_the_environment(tmp_path: Path) -> N
     assert load_settings(path, ELM_ENVIRONMENT).mode == "standalone"
 
 
-def test_an_unknown_mode_in_the_file_is_blamed_on_the_file(tmp_path: Path) -> None:
-    path = _settings_file(tmp_path, mode="cluster")
-
-    error = _refused(path, {})
-
-    assert error.source is ConfigSource.SETTINGS_FILE
-    assert error.error_type == "ValidationError"
-    assert str(error) == (
-        f"settings file {path}: mode: Input should be 'standalone' or 'supervisor'"
-    )
+def _elm_without(*keys: str, **changes: object) -> dict[str, object]:
+    return {key: value for key, value in (ELM | changes).items() if key not in keys}
 
 
-def test_an_unknown_mode_in_the_environment_is_blamed_on_the_environment(tmp_path: Path) -> None:
-    error = _refused(_settings_file(tmp_path), {"HASO_MCP_MODE": "cluster"})
-
-    assert error.source is ConfigSource.ENVIRONMENT
-    assert str(error) == "environment HASO_MCP_MODE: Input should be 'standalone' or 'supervisor'"
+def _environment_without(variable: str) -> dict[str, str]:
+    return {name: value for name, value in ELM_ENVIRONMENT.items() if name != variable}
 
 
-@pytest.mark.parametrize("missing", ["ha_url", "ha_token_file"])
-def test_standalone_without_its_url_or_credential_file_names_the_file(
-    tmp_path: Path, missing: str
-) -> None:
-    path = tmp_path / "settings.yaml"
-    document = {key: value for key, value in ELM.items() if key != missing}
-    path.write_text(yaml.safe_dump(document), encoding="utf-8")
-
-    error = _refused(path, {})
-
-    assert error.source is ConfigSource.SETTINGS_FILE
-    assert str(error) == f"settings file {path}: standalone mode needs {missing}"
+FILE, ENVIRONMENT = ConfigSource.SETTINGS_FILE, ConfigSource.ENVIRONMENT
+NOT_A_MODE = "Input should be 'standalone' or 'supervisor'"
 
 
-def test_standalone_without_its_url_names_the_environment_when_there_is_no_file() -> None:
-    environ = {key: value for key, value in ELM_ENVIRONMENT.items() if key != "HASO_MCP_HA_URL"}
-
-    error = _refused(None, environ)
-
-    assert error.source is ConfigSource.ENVIRONMENT
-    assert str(error) == "environment HASO_MCP_MODE: standalone mode needs ha_url"
-
-
-def test_what_a_mode_lacks_is_blamed_on_the_source_that_chose_the_mode(tmp_path: Path) -> None:
-    # The file is a complete supervisor file. The variable is what made it incomplete.
-    path = tmp_path / "settings.yaml"
-    supervisor = {k: v for k, v in ELM.items() if k not in {"ha_url", "ha_token_file"}}
-    path.write_text(yaml.safe_dump({**supervisor, "mode": "supervisor"}), encoding="utf-8")
-
-    error = _refused(path, {"HASO_MCP_MODE": "standalone"})
-
-    assert error.source is ConfigSource.ENVIRONMENT
-    assert str(error) == (
-        "environment HASO_MCP_MODE: standalone mode needs ha_token_file and ha_url"
-    )
-
-
-def test_a_file_that_chose_standalone_is_at_fault_even_when_a_variable_fills_one_gap(
+@pytest.mark.parametrize(
+    ("document", "environ", "source", "told"),
+    [
+        (ELM | {"mode": "cluster"}, {}, FILE, f"settings file PATH: mode: {NOT_A_MODE}"),
+        (
+            ELM,
+            {"HASO_MCP_MODE": "cluster"},
+            ENVIRONMENT,
+            f"environment HASO_MCP_MODE: {NOT_A_MODE}",
+        ),
+        (_elm_without("ha_url"), {}, FILE, "settings file PATH: standalone mode needs ha_url"),
+        (
+            _elm_without("ha_token_file"),
+            {},
+            FILE,
+            "settings file PATH: standalone mode needs ha_token_file",
+        ),
+        (
+            None,
+            _environment_without("HASO_MCP_HA_URL"),
+            ENVIRONMENT,
+            "environment HASO_MCP_MODE: standalone mode needs ha_url",
+        ),
+        (
+            # A complete supervisor file. The variable is what made it incomplete.
+            _elm_without("ha_url", "ha_token_file", mode="supervisor"),
+            {"HASO_MCP_MODE": "standalone"},
+            ENVIRONMENT,
+            "environment HASO_MCP_MODE: standalone mode needs ha_token_file and ha_url",
+        ),
+        (
+            # The FILE chose standalone, so it is at fault even when a variable fills one gap.
+            _elm_without("ha_url", "ha_token_file"),
+            {"HASO_MCP_HA_TOKEN_FILE": str(ELM["ha_token_file"])},
+            FILE,
+            "settings file PATH: standalone mode needs ha_url",
+        ),
+        (
+            None,
+            _environment_without("HASO_MCP_DATA_DIR"),
+            ENVIRONMENT,
+            "environment HASO_MCP_DATA_DIR: Field required",
+        ),
+    ],
+    ids=[
+        "unknown-mode-in-the-file",
+        "unknown-mode-in-a-variable",
+        "file-lacks-the-url",
+        "file-lacks-the-credential-file",
+        "no-file-and-no-url",
+        "a-variable-chose-the-mode",
+        "the-file-chose-the-mode",
+        "no-file-and-a-key-missing",
+    ],
+)
+def test_a_refusal_names_the_source_that_supplied_the_key_or_chose_the_mode(
     tmp_path: Path,
+    document: dict[str, object] | None,
+    environ: dict[str, str],
+    source: ConfigSource,
+    told: str,
 ) -> None:
-    path = tmp_path / "settings.yaml"
-    document = {k: v for k, v in ELM.items() if k not in {"ha_url", "ha_token_file"}}
-    path.write_text(yaml.safe_dump(document), encoding="utf-8")
+    path = None
+    if document is not None:
+        path = tmp_path / "settings.yaml"
+        path.write_text(yaml.safe_dump(document), encoding="utf-8")
 
-    error = _refused(path, {"HASO_MCP_HA_TOKEN_FILE": str(ELM["ha_token_file"])})
+    error = _refused(path, environ)
 
-    assert error.source is ConfigSource.SETTINGS_FILE
-    assert str(error) == f"settings file {path}: standalone mode needs ha_url"
-
-
-def test_a_missing_key_with_no_file_names_the_variable_that_would_supply_it() -> None:
-    environ = {key: value for key, value in ELM_ENVIRONMENT.items() if key != "HASO_MCP_DATA_DIR"}
-
-    error = _refused(None, environ)
-
-    assert error.source is ConfigSource.ENVIRONMENT
-    assert str(error) == "environment HASO_MCP_DATA_DIR: Field required"
+    assert error.source is source
+    assert error.error_type == "ValidationError"
+    assert str(error) == told.replace("PATH", str(path))
 
 
 def test_a_bind_that_is_not_loopback_is_refused_whichever_source_asks(tmp_path: Path) -> None:
@@ -198,22 +206,21 @@ def test_every_problem_is_listed_and_the_first_one_names_the_source(tmp_path: Pa
     assert "; environment HASO_MCP_BIND_PORT: Input should be a valid integer" in str(error)
 
 
-def test_a_file_that_is_not_there_is_a_config_error(tmp_path: Path) -> None:
-    path = tmp_path / "missing.yaml"
+@pytest.mark.parametrize(
+    ("name", "error_type"),
+    [("missing.yaml", "FileNotFoundError"), (".", "IsADirectoryError")],
+    ids=["not-there", "a-folder"],
+)
+def test_a_settings_path_that_cannot_be_opened_is_a_config_error_naming_the_path(
+    tmp_path: Path, name: str, error_type: str
+) -> None:
+    path = tmp_path / name
 
-    error = _refused(path, ELM_ENVIRONMENT)
-
-    assert error.source is ConfigSource.SETTINGS_FILE
-    assert error.error_type == "FileNotFoundError"
-    assert str(error) == f"settings file {path}: cannot be read (FileNotFoundError)"
-    assert isinstance(error.__cause__, FileNotFoundError)
-
-
-def test_a_folder_is_not_a_settings_file(tmp_path: Path) -> None:
-    error = _refused(tmp_path, ELM_ENVIRONMENT)
+    error = _refused(path, ELM_ENVIRONMENT)  # a complete environment does not make up for it
 
     assert error.source is ConfigSource.SETTINGS_FILE
-    assert error.error_type == "IsADirectoryError"
+    assert error.error_type == error_type
+    assert str(error) == f"settings file {path}: cannot be read ({error_type})"
 
 
 def test_broken_yaml_names_the_line_and_quotes_nothing(tmp_path: Path) -> None:
@@ -233,18 +240,19 @@ def test_broken_yaml_names_the_line_and_quotes_nothing(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("content", "error_type"),
     [
-        (f"mode: standalone\notlp_endpoint: 2026-13-45  # {MARKER}\n", "ValueError"),
-        (f"mode: standalone\nbind_port: {'9' * 5000}  # {MARKER}\n", "ValueError"),
-        (f"{'[' * 5000}{MARKER}", "RecursionError"),
+        (f"mode: standalone\notlp_endpoint: 2026-13-45  # {MARKER}\n".encode(), "ValueError"),
+        (f"mode: standalone\nbind_port: {'9' * 5000}  # {MARKER}\n".encode(), "ValueError"),
+        (f"{'[' * 5000}{MARKER}".encode(), "RecursionError"),
+        (b"mode: \xff\xfe\x00standalone  # " + MARKER.encode(), "ReaderError"),
     ],
-    ids=["looks-like-a-date", "five-thousand-digits", "nested-too-deep"],
+    ids=["looks-like-a-date", "five-thousand-digits", "nested-too-deep", "not-text"],
 )
-def test_yaml_that_parses_but_cannot_be_built_is_a_config_error_too(
-    tmp_path: Path, content: str, error_type: str
+def test_a_file_pyyaml_gives_up_on_without_a_line_number_is_a_config_error_too(
+    tmp_path: Path, content: bytes, error_type: str
 ) -> None:
-    # PyYAML raises these from its constructors, and none of them is a `yaml.YAMLError`.
+    # The first three PyYAML raises from its constructors, and none is a `yaml.YAMLError`.
     path = tmp_path / "settings.yaml"
-    path.write_text(content, encoding="utf-8")
+    path.write_bytes(content)
 
     error = _refused(path, ELM_ENVIRONMENT)
 
@@ -266,16 +274,6 @@ def test_a_setting_written_twice_is_refused_instead_of_the_last_one_winning(
 
     assert error.source is ConfigSource.SETTINGS_FILE
     assert "a key is written twice at line 1" in str(error)
-
-
-def test_a_file_that_is_not_text_is_not_valid_yaml(tmp_path: Path) -> None:
-    path = tmp_path / "settings.yaml"
-    path.write_bytes(b"mode: \xff\xfe\x00standalone")
-
-    error = _refused(path, {})
-
-    assert error.source is ConfigSource.SETTINGS_FILE
-    assert "is not valid YAML" in str(error)
 
 
 @pytest.mark.parametrize("content", ["- standalone\n- supervisor\n", "standalone\n", "1: 2\n"])
@@ -323,11 +321,3 @@ def test_a_config_error_is_reported_as_config_invalid(tmp_path: Path) -> None:
     (line,) = telemetry.events_named(LogEvent.CONFIG_INVALID)
     assert line.level is LogLevel.ERROR
     assert line.fields == {"source": ConfigSource.ENVIRONMENT, "error_type": "ValidationError"}
-
-
-def test_a_config_error_defaults_to_its_own_name_as_error_type() -> None:
-    error = ConfigError(ConfigSource.POLICY_FILE, "policy file: no such routine")
-
-    assert error.source is ConfigSource.POLICY_FILE
-    assert error.error_type == "ConfigError"
-    assert str(error) == "policy file: no such routine"

@@ -89,7 +89,9 @@ def test_a_soft_round_is_one_yes_or_no_form_a_state_and_the_envelope() -> None:
 
 
 def test_a_witness_round_is_state_only_with_the_same_meta() -> None:
-    # A client cannot answer a witness challenge: it speaks `say` once and retries.
+    # A client cannot answer a witness challenge: it speaks `say` once and retries. The state
+    # holds the challenge id and NOTHING else, here as in a soft round: the seal hides it, but
+    # nothing about the house, the targets or the prompt has any business travelling at all.
     pending = _pending(ConfirmationKind.WITNESS)
 
     wire = _wire(to_input_required(pending))
@@ -98,16 +100,6 @@ def test_a_witness_round_is_state_only_with_the_same_meta() -> None:
     assert wire["requestState"] == '{"challenge_id":"challenge-1"}'
     assert wire["_meta"] == {ENVELOPE_META_KEY: pending.envelope.to_wire()}
     assert pending.envelope.reason is ReasonCode.WITNESS_REQUIRED
-
-
-@pytest.mark.parametrize("kind", list(ConfirmationKind))
-def test_the_state_holds_the_challenge_id_and_nothing_else(kind: ConfirmationKind) -> None:
-    # Whatever the state holds travels to the client and back. The seal hides it, but nothing
-    # about the house, the targets or the prompt has any business being in there at all.
-    state = to_input_required(_pending(kind)).request_state
-
-    assert state is not None
-    assert json.loads(state) == {"challenge_id": "challenge-1"}
 
 
 def test_the_forms_message_is_the_envelopes_say_so_both_are_one_sentence() -> None:
@@ -140,16 +132,14 @@ def test_a_first_call_is_a_round_without_a_challenge() -> None:
     assert read_round(MODERN, None, YES) == ConfirmationRound()
 
 
-@pytest.mark.parametrize("version", ["2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25"])
-def test_a_handshake_era_client_cannot_confirm(version: str) -> None:
+@pytest.mark.parametrize(
+    "version",
+    ["2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25", None, "", "2099-01-01", "latest"],
+)
+def test_a_handshake_era_or_unknown_protocol_version_cannot_confirm(version: str | None) -> None:
+    # Minting a challenge nobody can answer would only burn the client's mint budget.
     assert read_round(version, None, None) == ConfirmationRound(supported=False)
     assert read_round(version, STATE, YES) == ConfirmationRound(supported=False)
-
-
-@pytest.mark.parametrize("version", [None, "", "2099-01-01", "latest"])
-def test_an_unknown_protocol_version_cannot_confirm_either(version: str | None) -> None:
-    # Minting a challenge nobody can answer would only burn the client's mint budget.
-    assert not read_round(version, None, None).supported
 
 
 def test_accept_with_confirm_true_is_a_yes() -> None:

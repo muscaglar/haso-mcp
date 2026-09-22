@@ -125,8 +125,9 @@ class Settings(BaseSettings):
         # Judged on THIS key, so the refusal names the setting that would lift it.
         if not allowed and _crosses_a_network_in_clear(info.data.get("ha_url")):
             raise ValueError(
-                "ha_url would send the token unencrypted to another machine: use wss://, or set "
-                "this to true on a network you trust"
+                "ha_url would send the token unencrypted to another machine: use wss://, write "
+                "localhost or 127.0.0.1 when Home Assistant runs on this machine, or set this "
+                "to true on a network you trust"
             )
         return allowed
 
@@ -153,10 +154,16 @@ class Settings(BaseSettings):
 
 
 def _crosses_a_network_in_clear(ha_url: object) -> bool:
+    """Whether `ha_url` is `ws://` to anything but this machine.
+
+    The name `localhost` (and nothing longer) counts as this machine here: it is how every Home
+    Assistant document writes a same-box address. `bind_host` stays a literal address.
+    """
     if not isinstance(ha_url, str):
         return False
     parts = urlsplit(ha_url)
-    return parts.scheme == "ws" and not _is_loopback_literal(parts.hostname or "")
+    host = parts.hostname or ""  # lower-cased by `urlsplit`
+    return parts.scheme == "ws" and host != "localhost" and not _is_loopback_literal(host)
 
 
 def _is_loopback_literal(host: str) -> bool:

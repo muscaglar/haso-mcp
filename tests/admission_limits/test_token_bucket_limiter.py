@@ -12,7 +12,7 @@ from dataclasses import replace
 import pytest
 
 from haso_house.domain import Client, ClientKind, ClientLimits, RateBucket
-from haso_house.ports import LogEvent, LogLevel, MetricName, RateLimiter
+from haso_house.ports import LogEvent, LogLevel, MetricName
 from haso_house.ratelimit import TokenBucketLimiter
 from haso_house.testing import (
     FakeClock,
@@ -20,6 +20,7 @@ from haso_house.testing import (
     kitchen_node,
     lounge_node,
     operator_client,
+    voice_client,
 )
 
 ACT = RateBucket.HOUSE_ACT
@@ -38,13 +39,6 @@ def drain(limiter: TokenBucketLimiter, client: Client, bucket: RateBucket, calls
 
 def with_limits(client: Client, **figures: int) -> Client:
     return replace(client, limits=replace(client.limits, **figures))
-
-
-def test_the_limiter_is_a_rate_limiter(limiter: TokenBucketLimiter) -> None:
-    port: RateLimiter = limiter
-
-    assert port.try_acquire(kitchen_node(), ACT) == 0.0
-    assert port.try_mint(kitchen_node())
 
 
 def test_the_31st_act_call_in_a_minute_gets_a_positive_retry_after(
@@ -69,13 +63,21 @@ async def test_one_second_after_the_refusal_a_token_is_back(
     assert limiter.try_acquire(kitchen_node(), ACT) == 2.0, "and that was the only one"
 
 
+@pytest.mark.parametrize(
+    ("per_minute", "uptime_s"),
+    [(9, 0.0), (18, 0.0), (25, 0.0), (50, 0.0), (100, 0.0), (50, 1_000_000.1), (100, 1_000_000.1)],
+)
 async def test_waiting_exactly_the_reported_time_always_finds_a_token(
-    clock: FakeClock, limiter: TokenBucketLimiter
+    per_minute: int, uptime_s: float, clock: FakeClock, limiter: TokenBucketLimiter
 ) -> None:
-    client = with_limits(kitchen_node(), act_per_minute=7)  # a rate floats cannot hold exactly
-    drain(limiter, client, ACT, 7)
+    # Figures an owner may well set, at which a refill computed in floats lands a hair below one
+    # whole token (7 or 30 a minute never do). A polite client that waits as told and is refused
+    # again retries in a loop.
+    await clock.advance(uptime_s)  # a monotonic reading after days of uptime is no round number
+    client = with_limits(kitchen_node(), act_per_minute=per_minute)
+    drain(limiter, client, ACT, per_minute)
 
-    for _ in range(50):
+    for _ in range(20):  # without the slack, every row is refused again within nine waits
         retry_after_s = limiter.try_acquire(client, ACT)
         assert retry_after_s > 0.0
         await clock.advance(retry_after_s)
@@ -124,6 +126,7 @@ def test_buckets_are_per_client_and_per_rate_bucket(limiter: TokenBucketLimiter)
         (kitchen_node(), RateBucket.NODE_SELF, 12),
         (operator_client(), RateBucket.OPERATOR, 60),
         (kitchen_node(), RateBucket.ANNOUNCE, 12),
+        (voice_client(household=True), RateBucket.HOUSEHOLD_WRITE, 6),
     ],
     ids=lambda value: value.value if isinstance(value, RateBucket) else "",
 )
@@ -135,6 +138,20 @@ def test_each_rate_bucket_holds_the_per_minute_figure_of_the_clients_limits(
     drain(limiter, client, bucket, per_minute)
 
     assert limiter.try_acquire(client, bucket) == 60.0 / per_minute
+
+
+def test_writing_to_the_household_has_its_own_brake_and_touches_no_other_bucket(
+    limiter: TokenBucketLimiter,
+) -> None:
+    # `notes_append` is the one write a session that read third-party text can still aim at the
+    # household's own notes, and this figure is its only brake: it must not be the act figure.
+    writer = with_limits(voice_client(household=True), household_write_per_minute=2)
+    drain(limiter, writer, RateBucket.HOUSEHOLD_WRITE, 2)
+
+    assert limiter.try_acquire(writer, RateBucket.HOUSEHOLD_WRITE) == 30.0
+
+    drain(limiter, writer, ACT, 30)
+    drain(limiter, writer, READ, 60)
 
 
 def test_the_mint_cap_is_six_per_ten_minutes(limiter: TokenBucketLimiter) -> None:
@@ -205,22 +222,27 @@ async def test_a_lowered_mint_figure_applies_to_the_very_next_mint(
     assert [limiter.try_mint(tightened) for _ in range(4)] == [True] * 3 + [False]
 
 
-def test_the_mint_cap_and_the_act_bucket_are_independent(limiter: TokenBucketLimiter) -> None:
+def test_a_confirmed_challenge_gives_its_place_back_and_only_its_own(
+    limiter: TokenBucketLimiter,
+) -> None:
+    limiter.refund_mint(kitchen_node())  # nothing was minted: nothing to give back, no error
+    assert [limiter.try_mint(kitchen_node()) for _ in range(7)] == [True] * 6 + [False]
+
+    limiter.refund_mint(kitchen_node())
+    limiter.refund_mint(lounge_node())  # another client's yes frees nothing here
+
+    assert [limiter.try_mint(kitchen_node()) for _ in range(2)] == [True, False]
+
+
+def test_the_mint_cap_and_the_call_buckets_are_independent(limiter: TokenBucketLimiter) -> None:
     drain(limiter, kitchen_node(), ACT, 30)
     assert limiter.try_acquire(kitchen_node(), ACT) > 0.0
 
-    assert [limiter.try_mint(kitchen_node()) for _ in range(6)] == [True] * 6, (
+    assert [limiter.try_mint(kitchen_node()) for _ in range(7)] == [True] * 6 + [False], (
         "an empty act bucket does not stop a mint"
     )
-    assert not limiter.try_mint(kitchen_node())
-    assert limiter.try_acquire(kitchen_node(), READ) == 0.0, "and spent mints stop no call"
-
-
-def test_mints_cost_no_call_token(limiter: TokenBucketLimiter) -> None:
-    for _ in range(6):
-        limiter.try_mint(kitchen_node())
-
-    drain(limiter, kitchen_node(), ACT, 30)
+    drain(limiter, kitchen_node(), READ, 60)  # and mints, spent or refused, cost no call token
+    drain(limiter, lounge_node(), ACT, 30)
 
 
 async def test_a_reloaded_limit_takes_effect_on_the_next_call(

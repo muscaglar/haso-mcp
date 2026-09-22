@@ -216,4 +216,103 @@ The first version, so everything is new and nothing is marked.
   UNVERIFIED on Linux and on Python 3.12: run on macOS with Python 3.13, and there also against an email
   parser patched to raise nothing on those messages.
 
+### Fixed
+
+Found by using the running server against a real Home Assistant. Each has a functional test that was red
+first.
+
+- After a restart of Home Assistant the mirror kept entity ids as names and a feature mask of 0: a name, a
+  feature mask or a device class that arrives with an entity's first real state now makes the mirror load
+  again (debounced as registry changes are) while it KEEPS serving. UNVERIFIED against a real restart.
+- **contract** `act` by `name` or by `area` alone means the entities the action can act on: a room's
+  sensors, `update` and `button` entities and a lamp's same-named `switch` twin are no targets and count
+  toward no entity cap (they refused "turn off the kitchen" or pushed it behind the witness button). A scene
+  is meant only by its name or `domain: scene`; written-out ids and a written-out domain are as strict as
+  before, and a description that matches nothing the action acts on is still refused, never "absent".
+  `policy_explain` answers alike. The `act` schema now describes `targets.domain` and `targets.name`
+  (descriptions only). `docs/CONTRACTS.md` section 3.
+- **contract** One bound for a Home Assistant service call, 10 s (was 4.5 s): a slow hub's late answer is a
+  success and is remembered for `undo`, where it was `execution_failed`. The executor's backstop is 11 s
+  (was 6 s), so the worst run of twelve dead entities is 35 s (was 20 s), and `docs/CONTRACTS.md` section 5
+  now asks a client for a per-request timeout GREATER THAN 40 s (45 is the agreed value; it was 30) and a
+  bound on the whole call of `challenge_ttl_s + 30`. A node that keeps 30 s loses only the final answer of
+  a run in which entities hang.
+- **contract** A target whose state is `unavailable` is a FAILED target (`detail.failed`, `failed_ids`,
+  log `error_code: entity_unavailable`) and nothing is sent for it; it was reported as `changed`, because
+  Home Assistant accepts such a call and does nothing. `unknown` still runs. `undo` leaves such a target
+  out, so the targets that did change stay undoable (one dead lamp made the whole action `not_undoable`).
+  The in-memory house no longer lets a dead device obey.
+- The fast path plans cover sentences under `HassTurnOn` / `HassTurnOff` (every candidate a cover) as well
+  as under `HassOpenCover` / `HassCloseCover`. UNVERIFIED against a real Home Assistant: the test's frames
+  are written after the reply shape, not recorded.
+- **contract** The challenge-mint cap counts only challenges that were NOT confirmed (declined, expired,
+  superseded, abandoned): a confirmed one gives its place back, so a person who says yes, or presses, each
+  time is never refused `challenge_mint_limited` for it. `docs/CONTRACTS.md` sections 5 and 7.
+- **contract** `undo` tells the truth when a clamp kept the old value away: `partial / some_calls_failed`
+  with the `say` "I put it back as far as I'm allowed to.", an empty `detail.failed` and the numbers in
+  `detail.clamped`; it said "Undone.". Inside the clamp it is `ok` and "Undone." as before.
+- **contract** (additive) A `decision` audit record whose outcome is `needs_confirmation` carries
+  `services`: a challenge nobody confirmed left no record of whether a blind was to open or to close.
+- **contract** (additive) `haso-mcp insights`: the table has a column for every way a call ends (`partial`,
+  `asked to confirm` and `unavailable` are new) and a row adds up to `calls`; the JSON `calls[]` gains
+  `partial`, `needs_confirmation` and `unavailable`.
+- `haso-mcp insights` counts a sentence the house understood and policy refused as `out_of_scope` under
+  "Refusals by reason", no longer under "Fast-path misses" with the advice to add an alias.
+- `haso-mcp lint`, `reach` and `policy-explain` write nothing into the server's audit log (they added a
+  `config / clients_loaded` record that read like a server reload, and `policy-explain` a `tool_call`).
+- `lint`, `reach` and `policy-explain`: a token Home Assistant refuses ends the command at once and names
+  `ha_token_file`; after 30 s without a house the line names why the link last went down, and `ha_url`.
+  UNVERIFIED against a real Home Assistant (exercised over the scripted transport only).
+- A policy.yaml, clients.yaml or household.yaml path that does not exist says "does not exist" (policy and
+  household said "cannot be read as YAML, or a key is written twice"); any other read failure names its
+  error class.
+- **contract** `ha_url`: `ws://localhost...` counts as this machine, like a literal loopback address, and
+  needs no `ha_allow_cleartext`; a longer name that starts with `localhost` does not. `bind_host` is
+  unchanged (a literal loopback address only).
+- `haso-mcp lint` warns of a client anchor the fast path ignores (another area, no area, no device). The
+  exit code is unchanged.
+- Two runs never overtake each other on one entity: a call takes its turn on its entity when its run
+  starts. "All the lights on ... no, not the study" leaves the study light off; the correction used to land
+  BEFORE the call still queued in the earlier run, the light ended on, and both runs reported success.
+  `docs/ARCHITECTURE.md` section 5.
+- **contract** `query` `when_was`: coming back from `unavailable` in the state it left (a radio dropout) is
+  not an entry. A lamp switched on at 09:00 whose radio dropped out for a minute at 09:30 came on at 09:00,
+  where the answer was 09:31. Asked about `unavailable` itself, the dropout is still found; `how_long_on`
+  is unchanged. `docs/CONTRACTS.md` section 3.
+- Operator text: a long snake_case object id with a number in it
+  (`light.kitchen_under_cabinet_led_strip_2_segment_1`) is no longer masked as a token, so a `system_log`
+  row names the entity at fault. Only lower-case words of at most 16 characters joined by `_` are spared:
+  a capital, a `-` or one long unbroken run is masked as before.
+- Shutdown writes out the admission refusals still tallied (`rate_limited`, `client_suspended`,
+  `scope_missing`), as it already did for refused keys: a restart in the middle of a flood no longer loses
+  its size from the audit trail.
+- `notes_search` and `notes_read` answer `unavailable / history_unavailable` when the notes folder itself
+  is gone (a stick pulled, a share unmounted, a folder renamed), as `docs/CONTRACTS.md` section 3.3 says;
+  they answered `miss / no_match`, "I couldn't find anything like that.", which a person believes.
+- The test double `RecordingTaintLedger` counts a malformed claim as tainted even when it names a session,
+  as `SessionTaint` does: use-case tests were kinder than production there.
+
+### Known and open
+
+- A call RE-SENT with the same idempotency key and no `requestState`, after an action that needed a
+  confirmation has run, is asked to confirm again (`needs_confirmation`), and on the fast path a repeated
+  "pause" is a `miss`: the replay memory sits in the executor, behind planning and policy, so only an
+  action a key may do alone is answered `detail.replayed: true` as `docs/CONTRACTS.md` section 3 promises.
+  Nothing runs twice inside the 60 seconds; a press after them runs it again. The fix moves the look-up
+  ahead of planning and policy on the one actuation path and has to keep the answer's `say` and `detail`,
+  also for a caller that hung up mid-run: a change of the path's order, not taken here. Pinned as strict
+  expected failures in
+  `tests/usecases_actuation/test_flows_a_person_meets.py` and
+  `tests/fast_path/test_sentences_reach_the_house.py`.
+- A SECOND witness press within 10 seconds of the button's last release is `not_settled` and is dropped
+  without a word to the person. Either the fixed settle floor of `docs/CONTRACTS.md` section 5 shrinks, or
+  the held round tells the person to press again: a security decision for the owner, not taken here. The
+  flow is pinned as a strict expected failure in `tests/usecases_actuation/test_flows_a_person_meets.py`.
+- A REFUSED `decision` record still has no `services`: the engine refuses NEVER and out-of-scope targets
+  before it reads the service table.
+- The fast path still misses a sentence for which the recogniser lists a light AND its same-named `switch`
+  twin ("the whole sentence or a miss"); it falls through to the model, whose `act {name}` now works.
+- A service call answered later than 10 s is `execution_failed` and is not remembered for `undo`, although
+  it may still happen.
+
 What v0.1 has not been verified against is listed in `README.md` under Status.

@@ -23,7 +23,14 @@ from haso_house.ports import (
     SpanName,
     SyncResult,
 )
-from haso_house.testing import Elm, FakeClock, FakeHaLink, FakeHouse, RecordingTelemetry
+from haso_house.testing import (
+    Elm,
+    FakeClock,
+    FakeHaLink,
+    FakeHouse,
+    RecordingTelemetry,
+    make_entity,
+)
 from tests.house_model_resolver.rig import MirrorRunner
 
 PENDANT = EntityId("light.kitchen_pendant")
@@ -34,6 +41,20 @@ BROKEN = HaRequestFailedError("unknown_error")
 def _touch_a_registry(house: FakeHouse) -> None:
     """Fire one registry change, as an integration that is being set up does by the dozen."""
     house.update_entity(house.registries().entities[0])
+
+
+async def _overtake_one_load(link: FakeHaLink, clock: FakeClock) -> None:
+    """Have the registries move again while a reload still waits for its states."""
+    link.hold(FetchStates)
+    _touch_a_registry(link.house)
+    await clock.advance(REGISTRY_QUIET_S)  # quiet: a load starts, and waits for its states
+    _touch_a_registry(link.house)  # ...and the registries move again before they are back
+    link.release(FetchStates)
+    await clock.settle()
+
+
+def _starved(telemetry: RecordingTelemetry) -> list[object]:
+    return [event.fields for event in telemetry.events_named(LogEvent.HOUSE_SYNC_STARVED)]
 
 
 async def test_a_single_registry_change_is_reloaded_once_the_registries_are_quiet(
@@ -102,7 +123,6 @@ async def test_a_burst_that_does_not_end_is_waited_out_for_five_seconds_at_most(
 
 async def test_the_cap_bounds_the_wait_not_the_outcome_a_change_inside_every_load_starves_it(
     model: HouseModel,
-    house: FakeHouse,
     link: FakeHaLink,
     clock: FakeClock,
     telemetry: RecordingTelemetry,
@@ -112,18 +132,37 @@ async def test_the_cap_bounds_the_wait_not_the_outcome_a_change_inside_every_loa
     await runner.start(model)
 
     for _ in range(4):
-        link.hold(FetchStates)
-        _touch_a_registry(house)
-        await clock.advance(REGISTRY_QUIET_S)  # quiet: a load starts, and waits for its states
-        _touch_a_registry(house)  # ...and the registries move again before they are back
-        link.release(FetchStates)
-        await clock.settle()
+        await _overtake_one_load(link, clock)
         assert not model.is_synced
 
     assert telemetry.total(MetricName.HOUSE_SYNCS, result=SyncResult.SUPERSEDED) == 4
     assert telemetry.total(MetricName.HOUSE_SYNCS, result=SyncResult.OK) == 1, "the first load only"
-    starved = telemetry.events_named(LogEvent.HOUSE_SYNC_STARVED)
-    assert [event.fields for event in starved] == [{"consecutive": 3}], "said once, at the third"
+    assert _starved(telemetry) == [{"consecutive": 3}], "said once, at the third"
+
+
+async def test_starved_means_in_a_row_and_a_house_that_starves_again_is_reported_again(
+    model: HouseModel,
+    link: FakeHaLink,
+    clock: FakeClock,
+    telemetry: RecordingTelemetry,
+    runner: MirrorRunner,
+) -> None:
+    """An operator alerts on this event: a busy evening must not raise it, a second outage must."""
+    await runner.start(model)
+
+    for overtaken in (2, 1):  # three loads dropped in all, with a good one in between
+        for _ in range(overtaken):
+            await _overtake_one_load(link, clock)
+        await clock.advance(REGISTRY_QUIET_S)
+        assert model.is_synced, "the registries went quiet, so this load was served"
+    assert _starved(telemetry) == [], "never three in a row: the mirror kept recovering"
+
+    for _ in range(2):  # and two starvations, each three in a row, with a recovery in between
+        for _ in range(3):
+            await _overtake_one_load(link, clock)
+        await clock.advance(REGISTRY_QUIET_S)
+        assert model.is_synced
+    assert _starved(telemetry) == [{"consecutive": 3}] * 2
 
 
 async def test_a_new_connection_in_the_middle_of_a_burst_waits_for_the_burst_too(
@@ -269,3 +308,39 @@ async def test_cancelling_run_while_it_waits_leaves_no_task_and_no_timer_behind(
     assert task.cancelled()
     assert asyncio.all_tasks() == {asyncio.current_task()}
     assert clock.sleepers == 0
+
+
+async def test_an_entity_whose_first_state_arrives_late_is_loaded_while_the_mirror_keeps_serving(
+    model: HouseModel, house: FakeHouse, link: FakeHaLink, clock: FakeClock, runner: MirrorRunner
+) -> None:
+    # Home Assistant has only just started: an integration loads, and NO registry event follows.
+    await runner.start(model)
+
+    house.appear(make_entity(PENDANT, area="kitchen"), "off")
+    await clock.advance(REGISTRY_QUIET_S / 2)
+
+    assert model.is_synced, "integrations trickle in for a minute: no service is refused for that"
+    assert link.asked == FULL_LOAD, "and they come in bursts: not yet"
+    await clock.advance(REGISTRY_QUIET_S / 2)
+    assert link.asked == FULL_LOAD * 2
+    assert model.snapshot().entity(PENDANT) is not None
+
+
+async def test_a_state_change_during_a_reload_that_fails_is_not_lost_from_what_is_served(
+    model: HouseModel, house: FakeHouse, link: FakeHaLink, clock: FakeClock, runner: MirrorRunner
+) -> None:
+    await runner.start(model)
+    link.hold(FetchRegistries)
+    house.appear(make_entity(PENDANT, area="kitchen"), "off")
+    await clock.advance(REGISTRY_QUIET_S)  # the reload is in flight, and will never be answered
+
+    house.set_state(Elm.kitchen_ceiling, "on")
+
+    assert _state_of(model, Elm.kitchen_ceiling) == "on"
+    await clock.advance(10.0)  # the reload runs out of time
+    assert _state_of(model, Elm.kitchen_ceiling) == "on", "the old picture is still the served one"
+
+
+def _state_of(model: HouseModel, entity_id: EntityId) -> str | None:
+    state = model.snapshot().state(entity_id)
+    return None if state is None else state.state

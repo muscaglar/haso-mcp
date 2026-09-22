@@ -9,6 +9,8 @@ from __future__ import annotations
 import asyncio
 from datetime import timedelta
 
+import pytest
+
 from haso_house.domain import (
     LONG_POLL_S,
     AuditEvent,
@@ -17,9 +19,11 @@ from haso_house.domain import (
     ChallengeId,
     ClientId,
     ConfirmationKind,
+    ConfirmationProof,
     ConfirmationRound,
     DecisionId,
     DecisionOutcome,
+    EntityId,
     EntryPoint,
     EnvelopeStatus,
     EvidenceKind,
@@ -37,6 +41,7 @@ from tests.usecases_actuation.rig import (
     LIGHT,
     Rig,
     answered,
+    confirm,
     ctx,
     final,
     open_challenge,
@@ -68,11 +73,31 @@ async def test_a_challenge_is_bound_to_client_tool_digest_kind_sorted_ids_and_po
     assert rig.challenges.pending == {answer.challenge.challenge_id: answer.challenge}
 
 
-async def test_the_answer_is_the_standard_pending_confirmation_and_nothing_has_run() -> None:
+@pytest.mark.parametrize(
+    ("kind", "entity_id", "reason", "say"),
+    [
+        (
+            ConfirmationKind.WITNESS,
+            Elm.lounge_blind,
+            ReasonCode.WITNESS_REQUIRED,
+            "Press the button.",
+        ),
+        (
+            ConfirmationKind.SOFT,
+            Elm.kitchen_ceiling,
+            ReasonCode.SOFT_CONFIRMATION_REQUIRED,
+            "Shall I go ahead?",
+        ),
+    ],
+    ids=["witness", "soft"],
+)
+async def test_the_answer_is_the_standard_pending_confirmation_and_nothing_has_run(
+    kind: ConfirmationKind, entity_id: EntityId, reason: ReasonCode, say: str
+) -> None:
     rig = Rig()
-    rig.asks(ConfirmationKind.WITNESS, Elm.lounge_blind)
+    rig.asks(kind, entity_id)
 
-    answer = pending(await rig.control.act(ctx(), turn_on(Elm.lounge_blind), FIRST))
+    answer = pending(await rig.control.act(ctx(), turn_on(entity_id), FIRST))
 
     assert rig.journal == [
         "admit",
@@ -88,24 +113,11 @@ async def test_the_answer_is_the_standard_pending_confirmation_and_nothing_has_r
     ]
     assert rig.runner.executed == []
     envelope = answer.envelope
-    assert (envelope.status, envelope.reason) == (
-        EnvelopeStatus.NEEDS_CONFIRMATION,
-        ReasonCode.WITNESS_REQUIRED,
-    )
-    assert envelope.say == "Press the button."
-    assert envelope.detail == {"kind": "witness", "expires_in_s": 45}
+    assert (envelope.status, envelope.reason) == (EnvelopeStatus.NEEDS_CONFIRMATION, reason)
+    assert envelope.say == say
+    assert envelope.detail == {"kind": kind.value, "expires_in_s": 45}
+    assert answer.challenge.binding.kind is kind
     assert rig.guard.concluded[0].envelope is envelope
-
-
-async def test_a_soft_challenge_asks_the_client_to_ask_the_person() -> None:
-    rig = Rig()
-    rig.asks(ConfirmationKind.SOFT, Elm.kitchen_ceiling)
-
-    answer = pending(await rig.control.act(ctx(), turn_on(Elm.kitchen_ceiling), FIRST))
-
-    assert answer.envelope.reason is ReasonCode.SOFT_CONFIRMATION_REQUIRED
-    assert answer.envelope.detail == {"kind": "soft", "expires_in_s": 45}
-    assert answer.challenge.binding.kind is ConfirmationKind.SOFT
 
 
 async def test_the_decision_and_the_mint_are_both_on_the_audit_trail() -> None:
@@ -207,6 +219,7 @@ async def test_a_soft_yes_runs_the_action_after_consuming_and_deciding_again() -
         "retry",
         "client",
         "consume",
+        "refund_mint",  # a yes gives the mint back: the cap counts questions nobody accepted
         "audit:challenge/consumed",
         "snapshot",
         "resolve",
@@ -234,47 +247,37 @@ async def test_the_second_decision_is_made_on_a_new_snapshot() -> None:
     assert rig.journal.index("consume") < rig.journal.index("snapshot")
 
 
-async def test_the_proof_is_the_one_the_ledger_handed_out_never_one_made_here() -> None:
+@pytest.mark.parametrize("kind", [ConfirmationKind.WITNESS, ConfirmationKind.SOFT])
+async def test_the_proof_is_the_one_the_ledger_handed_out_never_one_made_here(
+    kind: ConfirmationKind,
+) -> None:
     rig = Rig()
-    challenge = await open_challenge(rig, ConfirmationKind.WITNESS)
+    challenge = await open_challenge(rig, kind)
     await rig.clock.advance(3)
-    evidence = rig.press_the_button()
-    rig.approves(
-        Elm.lounge_blind, service=HouseService.COVER_OPEN, tier=Tier.WITNESS, proof=evidence
-    )
+    proof: ConfirmationProof
+    if kind is ConfirmationKind.WITNESS:
+        proof = rig.press_the_button()  # what the server OBSERVED, and the ledger holds
+        rig.approves(
+            Elm.lounge_blind, service=HouseService.COVER_OPEN, tier=Tier.WITNESS, proof=proof
+        )
+        outcome = await rig.control.act(ctx(), BLIND, retry_of(challenge))
+    else:
+        proof = SoftConfirmation(challenge.challenge_id, rig.clock.now())  # the ledger's stamp
+        rig.approves(Elm.kitchen_ceiling)
+        outcome = await rig.control.act(ctx(), LIGHT, retry_of(challenge, YES))
 
-    envelope = final(await rig.control.act(ctx(), BLIND, retry_of(challenge)))
-
-    assert envelope.status is EnvelopeStatus.OK
+    assert final(outcome).status is EnvelopeStatus.OK
     first, second = rig.policy.evaluations
-    assert first.proof is None
-    assert second.proof is evidence
+    assert (first.proof, second.proof) == (None, proof)
     assert second.proposal.decision_id == DecisionId("decision-2")
     assert second.ref == first.ref
-    assert [action.proof for action in rig.runner.executed] == [evidence]
-
-
-async def test_a_soft_yes_is_stamped_by_the_ledger() -> None:
-    rig = Rig()
-    challenge = await open_challenge(rig, ConfirmationKind.SOFT)
-    rig.approves(Elm.kitchen_ceiling)
-
-    await rig.control.act(ctx(), LIGHT, retry_of(challenge, YES))
-
-    proof = rig.policy.evaluations[1].proof
-    assert proof == SoftConfirmation(challenge.challenge_id, rig.clock.now())
 
 
 async def test_the_audit_trail_links_the_challenge_its_evidence_and_the_second_decision() -> None:
     rig = Rig()
     challenge = await open_challenge(rig, ConfirmationKind.WITNESS)
-    await rig.clock.advance(3)
-    evidence = rig.press_the_button()
-    rig.approves(
-        Elm.lounge_blind, service=HouseService.COVER_OPEN, tier=Tier.WITNESS, proof=evidence
-    )
 
-    await rig.control.act(ctx(), BLIND, retry_of(challenge))
+    await confirm(rig, challenge)
 
     (consumed,) = rig.records(AuditKind.CHALLENGE, AuditEvent.CONSUMED)
     assert consumed.challenge_id == challenge.challenge_id

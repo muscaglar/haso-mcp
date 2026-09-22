@@ -223,8 +223,12 @@ def test_a_key_alone_routine_whose_script_is_not_in_the_house_stops_the_generati
         generate_with({(KITCHEN_ID, "vanished", None): answer}, (KITCHEN,), document, SNAPSHOT)
 
 
-def test_bounds_are_the_clamp_of_the_verdict() -> None:
+def test_bounds_are_the_clamp_of_the_verdict_and_only_a_volume_or_set_point_has_any() -> None:
     answers: Answers = {
+        CEILING_ON: within_reach(Elm.kitchen_ceiling, AREA, HouseService.LIGHT_TURN_ON),
+        (KITCHEN_ID, Elm.kitchen_speaker, ActionKind.MUTE): within_reach(
+            Elm.kitchen_speaker, AREA, HouseService.MEDIA_VOLUME_MUTE
+        ),
         (KITCHEN_ID, Elm.kitchen_speaker, ActionKind.SET_VOLUME): within_reach(
             Elm.kitchen_speaker, AREA, HouseService.MEDIA_VOLUME_SET, clamp=VOLUME
         ),
@@ -235,10 +239,13 @@ def test_bounds_are_the_clamp_of_the_verdict() -> None:
 
     entries, _ = generate_with(answers, (KITCHEN, LOUNGE), DOCUMENT, SNAPSHOT)
 
-    assert [(entry.entity_id, entry.bounds) for entry in entries] == [
-        (Elm.kitchen_speaker, "0..40, 60 when stated"),
-        (Elm.lounge_thermostat, "16..21, 23 when stated"),
+    assert [(entry.service, entry.bounds) for entry in entries] == [
+        (HouseService.LIGHT_TURN_ON, None),
+        (HouseService.MEDIA_VOLUME_MUTE, None),
+        (HouseService.MEDIA_VOLUME_SET, "0..40, 60 when stated"),
+        (HouseService.CLIMATE_SET_TEMPERATURE, "16..21, 23 when stated"),
     ]
+    assert {entry.service for entry in entries if entry.bounds} == CLAMPED_KEY_ALONE_SERVICES
 
 
 @pytest.mark.parametrize(
@@ -264,27 +271,6 @@ def test_bounds_read_as_a_person_would_write_them(clamp: NumericClamp, text: str
     entries, _ = generate_with({question: answer}, (KITCHEN,), DOCUMENT, SNAPSHOT)
 
     assert [entry.bounds for entry in entries] == [text]
-
-
-def test_every_volume_and_set_point_line_has_bounds_and_an_unclamped_service_has_none() -> None:
-    answers: Answers = {
-        CEILING_ON: within_reach(Elm.kitchen_ceiling, AREA, HouseService.LIGHT_TURN_ON),
-        (KITCHEN_ID, Elm.kitchen_speaker, ActionKind.MUTE): within_reach(
-            Elm.kitchen_speaker, AREA, HouseService.MEDIA_VOLUME_MUTE
-        ),
-        (KITCHEN_ID, Elm.kitchen_speaker, ActionKind.SET_VOLUME): within_reach(
-            Elm.kitchen_speaker, AREA, HouseService.MEDIA_VOLUME_SET, clamp=VOLUME
-        ),
-        (LOUNGE_ID, Elm.lounge_thermostat, ActionKind.SET_TEMPERATURE): within_reach(
-            Elm.lounge_thermostat, AREA, HouseService.CLIMATE_SET_TEMPERATURE, clamp=HEATING
-        ),
-    }
-
-    entries, _ = generate_with(answers, (KITCHEN, LOUNGE), DOCUMENT, SNAPSHOT)
-
-    assert len(entries) == 4
-    for entry in entries:
-        assert (entry.bounds is not None) == (entry.service in CLAMPED_KEY_ALONE_SERVICES)
 
 
 @pytest.mark.parametrize(
@@ -400,23 +386,20 @@ lounge-node climate.lounge climate.set_temperature key_alone_area [16..21, 23 wh
 """
 
 
-def test_a_hand_written_list_renders_sorted_one_line_per_entry_and_each_entry_once() -> None:
-    assert render_reach(ENTRIES) == RENDERED
-
-
-def test_the_rendering_does_not_depend_on_the_order_the_entries_arrive_in() -> None:
-    assert render_reach(ENTRIES[::-1]) == RENDERED
-    assert render_reach(ENTRIES[3:] + ENTRIES[:3]) == RENDERED
-
-
-def test_every_line_stands_on_its_own_so_one_key_can_be_picked_out() -> None:
-    lines = render_reach(ENTRIES).splitlines()
-
-    assert [line.split(" ")[0] for line in lines] == ["kitchen-node"] * 5 + ["lounge-node"]
-
-
-def test_a_key_with_no_reach_renders_as_nothing_at_all() -> None:
-    assert render_reach(()) == ""
+@pytest.mark.parametrize(
+    ("entries", "rendered"),
+    [
+        pytest.param(ENTRIES, RENDERED, id="sorted, a line per entry, each entry once"),
+        pytest.param(ENTRIES[::-1], RENDERED, id="in whatever order the entries arrive"),
+        pytest.param(ENTRIES[3:] + ENTRIES[:3], RENDERED, id="or this one"),
+        pytest.param((), "", id="a key with no reach renders as nothing at all"),
+    ],
+)
+def test_a_list_renders_as_the_text_a_person_reviews(
+    entries: tuple[ReachEntry, ...], rendered: str
+) -> None:
+    # Every line of RENDERED stands on its own, so that one key can be picked out of the list.
+    assert render_reach(entries) == rendered
 
 
 def test_entries_that_differ_only_in_bounds_or_routine_are_both_kept_in_a_fixed_order() -> None:

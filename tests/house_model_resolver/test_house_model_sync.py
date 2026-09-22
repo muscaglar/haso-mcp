@@ -169,25 +169,6 @@ async def test_an_entity_that_disappears_loses_its_state_in_the_next_snapshot_on
     assert before.state(Elm.kitchen_temperature) is last_state
 
 
-async def test_a_state_change_that_overtakes_the_reply_to_a_load_is_not_lost(
-    house: FakeHouse, clock: FakeClock, telemetry: RecordingTelemetry, runner: MirrorRunner
-) -> None:
-    link = TappedLink(FakeHaLink(house, clock))
-    model = HouseModel(link, clock, telemetry)
-
-    def switch_on_behind_the_reply(request: HaRequest[object]) -> None:
-        if isinstance(request, FetchStates):  # the reply already says "off"
-            house.set_state(Elm.kitchen_ceiling, "on")
-
-    link.after_reply = switch_on_behind_the_reply
-
-    await runner.start(model)
-
-    state = model.snapshot().state(Elm.kitchen_ceiling)
-    assert state is not None
-    assert state.state == "on"
-
-
 async def test_state_changes_that_overtake_a_reply_are_all_applied_and_in_the_order_they_came(
     house: FakeHouse, clock: FakeClock, telemetry: RecordingTelemetry, runner: MirrorRunner
 ) -> None:

@@ -9,8 +9,10 @@ from __future__ import annotations
 
 import hashlib
 import os
-from dataclasses import dataclass
+import re
+from dataclasses import dataclass, fields
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -19,36 +21,17 @@ from haso_house.domain import (
     AuditEvent,
     AuditKind,
     AuditRecord,
-    ChallengeId,
     ClientId,
     ClientKind,
-    DecisionId,
-    DecisionOutcome,
-    EntityId,
     EntryPoint,
-    EnvelopeStatus,
-    EvidenceKind,
     OutboxItemId,
-    PolicyHash,
-    ReasonCode,
-    RequestId,
-    SessionId,
-    Tier,
 )
 from haso_house.testing import ELM_EPOCH, FakeClock, RecordingTelemetry
 from tests.audit_log import disk
-from tests.audit_log.disk import numbered
+from tests.audit_log.disk import complete_record, numbered
 
-DOCUMENTED_KEYS = frozenset(
-    {
-        "at", "kind", "event", "count", "request_id", "client_id", "client_kind", "session_id",
-        "tool", "target_client_id", "status", "reason", "decision_id", "outcome", "tier",
-        "policy_hash", "entity_ids", "failed_ids", "services", "serial", "challenge_id",
-        "evidence_kind", "evidence_entity", "item_id", "tainted", "wake_word", "text",
-        "text_digest",
-    }
-)  # fmt: skip
-"""Section 9 of docs/CONTRACTS.md, written out a second time on purpose."""
+DECLARED = frozenset(spec.name for spec in fields(AuditRecord))
+"""Every field of a record: the ONLY keys a line may hold, and all of them when all are set."""
 
 API_KEY = "canary-api-key-of-the-kitchen-node"
 KEY_HASH = "canary-sha256-of-that-key"
@@ -93,38 +76,15 @@ class CarelessRecord(AuditRecord):
     announcement: str | None = None
 
 
-def _careless(kind: AuditKind, event: AuditEvent | None, writer: Writer) -> CarelessRecord:
+def _careless(kind: AuditKind, writer: Writer) -> CarelessRecord:
     """A record with EVERY field set, the five forbidden ones included."""
     text = ANNOUNCEMENT if kind is AuditKind.ANNOUNCEMENT else writer.text
+    complete = complete_record()
+    declared: dict[str, Any] = {name: getattr(complete, name) for name in DECLARED}
+    declared |= {"kind": kind, "client_kind": writer.client_kind, "tool": writer.tool}
+    declared |= {"text": text, "text_digest": _digest(text)}
     return CarelessRecord(
-        at=ELM_EPOCH,
-        kind=kind,
-        event=event,
-        count=2,
-        request_id=RequestId("request-41"),
-        client_id=ClientId("kitchen-node"),
-        target_client_id=ClientId("lounge-node"),
-        client_kind=writer.client_kind,
-        session_id=SessionId("session-1"),
-        tool=writer.tool,
-        status=EnvelopeStatus.REFUSED,
-        reason=ReasonCode.NEVER_TIER,
-        decision_id=DecisionId("decision-17"),
-        outcome=DecisionOutcome.REFUSED,
-        tier=Tier.NEVER,
-        entity_ids=(EntityId("lock.front_door"),),
-        failed_ids=(EntityId("cover.garage_door"),),
-        services=("light.turn_on",),
-        policy_hash=PolicyHash("policy-hash-1"),
-        serial=7,
-        challenge_id=ChallengeId("challenge-1"),
-        evidence_kind=EvidenceKind.ENTITY_EDGE,
-        evidence_entity=EntityId("binary_sensor.kitchen_confirm_button"),
-        item_id=OutboxItemId("item-1"),
-        tainted=True,
-        wake_word=False,
-        text=text,
-        text_digest=_digest(text),
+        **declared,
         key=API_KEY,
         key_hash=KEY_HASH,
         token=HA_TOKEN,
@@ -134,12 +94,11 @@ def _careless(kind: AuditKind, event: AuditEvent | None, writer: Writer) -> Care
 
 
 @pytest.mark.parametrize("writer", WRITERS)
-@pytest.mark.parametrize("event", [None, *AuditEvent])
 @pytest.mark.parametrize("kind", list(AuditKind))
 async def test_a_line_never_holds_a_key_a_hash_a_token_attributes_or_announcement_text(
-    log: JsonlAuditLog, log_path: Path, kind: AuditKind, event: AuditEvent | None, writer: Writer
+    log: JsonlAuditLog, log_path: Path, kind: AuditKind, writer: Writer
 ) -> None:
-    record = _careless(kind, event, writer)
+    record = _careless(kind, writer)
     in_the_record = list(record.to_wire().values())
     assert all(canary in in_the_record for canary in (*CANARIES[:5], record.text)), "it IS there"
 
@@ -149,20 +108,33 @@ async def test_a_line_never_holds_a_key_a_hash_a_token_attributes_or_announcemen
     assert not [canary for canary in CANARIES if canary in written]
     assert not [text for text in (ANNOUNCEMENT, ANSWER) if _digest(text) in written]
     [line] = disk.lines_of(log_path)
-    assert set(line) <= DOCUMENTED_KEYS
+    assert set(line) <= DECLARED
     assert not [name for name in line if "key" in name or "token" in name or "attribute" in name]
-    assert (line["kind"], line.get("event")) == (kind.value, event.value if event else None)
+    assert line["kind"] == kind.value
 
 
-async def test_the_documented_fields_of_a_record_all_reach_the_line(
+def _documented_fields() -> set[str]:
+    """The field names of the table in docs/CONTRACTS.md section 9: the contract of a line."""
+    contracts = Path(__file__).resolve().parents[2] / "docs" / "CONTRACTS.md"
+    section = contracts.read_text(encoding="utf-8").split("\n## 9. The audit record", 1)[1]
+    table = section.split("| Field | Type | Present for |", 1)[1].split("\n\n", 1)[0]
+    named_in = (row.strip().strip("|").split("|", 1)[0] for row in table.splitlines()[2:])
+    return {name for cell in named_in for name in re.findall(r"`([^`]+)`", cell)}
+
+
+async def test_every_documented_field_of_a_record_reaches_the_line(
     log: JsonlAuditLog, log_path: Path
 ) -> None:
-    await log.record(_careless(AuditKind.TOOL_CALL, None, Writer(VOICE, EntryPoint.ACT, UTTERANCE)))
+    # The log has an allow-list of its own. A field it forgets is dropped without a word, and
+    # `haso-mcp insights` then reports a quiet week: no durations, no undos, no dry runs.
+    record = complete_record()
+
+    await log.record(record)
 
     [line] = disk.lines_of(log_path)
-    assert set(line) == DOCUMENTED_KEYS - {"event"}
-    assert line["text"] == UTTERANCE, "what a person said to the house IS kept, by design"
-    assert line["entity_ids"] == ["lock.front_door"]
+    assert set(line) == DECLARED
+    assert _documented_fields() == DECLARED, "docs/CONTRACTS.md section 9 names what a line holds"
+    assert line["text"] == "open the blinds", "what a person said to the house IS kept, by design"
 
 
 async def test_an_announcement_record_carries_no_text_at_all(

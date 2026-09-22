@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import gc
+import weakref
 from collections.abc import Awaitable
+from typing import Any
 
 import pytest
 
@@ -162,6 +164,31 @@ async def test_no_asker_is_left_behind_however_an_exchange_ends() -> None:
     await asyncio.gather(receiver, return_exceptions=True)
 
 
+async def test_a_reply_that_lands_in_the_moment_its_asker_gives_up_does_not_end_the_receiver() -> (
+    None
+):
+    # A slow Home Assistant answers around the caller's deadline. Giving up cancels the asker AT
+    # ONCE, and it stays registered until the exchange runs again: the reply finds it cancelled.
+    talk, wire, others = conversation()
+    receiver = asyncio.ensure_future(talk.receive_until_over(others.append))
+    gave_up = asyncio.ensure_future(talk.exchange([{"type": "a"}]))
+    await settle()
+
+    wire.reply(1, "a moment too late")
+    gave_up.cancel()  # what running out of the caller's time does, in the same turn of the loop
+    await settle()
+
+    assert gave_up.cancelled()
+    assert not receiver.done(), "or the link is down until the process is restarted"
+    following = asyncio.ensure_future(talk.exchange([{"type": "b"}]))
+    await settle()
+    wire.reply(2, "answered")
+    assert await soon(following) == ["answered"]
+    assert others == []
+    receiver.cancel()
+    await asyncio.gather(receiver, return_exceptions=True)
+
+
 async def test_cancelling_the_receiver_also_fails_what_is_in_flight() -> None:
     talk, _, others = conversation()
     receiver = asyncio.ensure_future(talk.receive_until_over(others.append))
@@ -208,9 +235,8 @@ async def test_a_slow_send_cannot_be_overtaken_by_a_later_number() -> None:
     await asyncio.gather(first, second, return_exceptions=True)
 
 
-async def test_a_wire_that_dies_during_a_send_leaves_no_failure_unretrieved() -> None:
-    complaints: list[dict[str, object]] = []
-    asyncio.get_running_loop().set_exception_handler(lambda _, context: complaints.append(context))
+async def _a_send_dies_on_a_connection_that_just_dropped() -> None:
+    """Fail an asker from the receiving side, then let its send fail too: nobody awaits it."""
     wire = SlowWire()
     talk = Conversation(wire, HaConnectionId("connection-1"))
     receiver = asyncio.ensure_future(talk.receive_until_over(lambda _: None))
@@ -225,7 +251,32 @@ async def test_a_wire_that_dies_during_a_send_leaves_no_failure_unretrieved() ->
     with pytest.raises(HouseUnavailableError):
         await soon(exchange)
     await soon(asyncio.gather(receiver, return_exceptions=True))
-    del exchange, receiver, talk  # everything that still holds the failed asker
+
+
+async def test_a_wire_that_dies_during_a_send_leaves_no_failure_unretrieved(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Python logs "Future exception was never retrieved", at error level, when such a future is
+    # garbage-collected. So the scenario runs in a coroutine of its own, whose frames are gone
+    # afterwards, and the test first proves that every future it made WAS collected: a future
+    # that is still alive has not had its chance to complain.
+    loop = asyncio.get_running_loop()
+    complaints: list[dict[str, Any]] = []
+    loop.set_exception_handler(lambda _, context: complaints.append(context))
+    made: list[weakref.ref[asyncio.Future[Any]]] = []
+    create_future = loop.create_future
+
+    def remembered() -> asyncio.Future[Any]:
+        future = create_future()
+        made.append(weakref.ref(future))
+        return future
+
+    monkeypatch.setattr(loop, "create_future", remembered)
+
+    await _a_send_dies_on_a_connection_that_just_dropped()
+    await settle()  # the loop still holds the finished tasks in wake-ups it has not yet run
     gc.collect()
-    await settle()
+
+    assert len(made) >= 2, "the asker and whatever the wire waited on"
+    assert [future() for future in made] == [None] * len(made)
     assert complaints == []

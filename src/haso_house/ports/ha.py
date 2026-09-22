@@ -47,7 +47,8 @@ class HaRequestFailedError(HouseError):
     """Home Assistant answered with an error.
 
     `code` is its short error code (its free-text message is not carried), or one of this
-    server's own: `codec_refused_request` (nothing was sent), `undecodable_reply`.
+    server's own: `codec_refused_request` (nothing was sent), `undecodable_reply`,
+    `entity_unavailable` (a target's device is `unavailable`: nothing was sent).
     """
 
     def __init__(self, code: str) -> None:
@@ -130,6 +131,8 @@ class ServiceCaller(Protocol):
             UnauditedTargetError: A script or scene that is not on the audited list.
             InvalidValueError: The call breaks `ServiceCall`'s invariants. Nothing was sent.
             HouseNotSyncedError: The registry mirror has not synced since the last reconnect.
+            HaRequestFailedError: `entity_unavailable`: a target's state is `unavailable`, so
+                Home Assistant would accept the call and do nothing. Nothing was sent.
             HouseError: Any of the three that `HaLink.ask` raises.
         """
         ...

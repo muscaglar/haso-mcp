@@ -305,13 +305,7 @@ async def test_a_restart_cannot_lift_the_cap_and_keeps_what_would_be_said_first(
     assert await waiting(rig, LOUNGE) == ["for the lounge"], "another node's items are untouched"
     with pytest.raises(OutboxFullError):
         await rig.outbox.enqueue(draft("one too many"))
-
-
-async def test_the_surplus_dropped_at_load_is_reported_and_the_depth_never_passes_the_cap() -> None:
-    rig = build_rig(await _overfilled(InMemoryOutboxStore()))
-
-    await rig.outbox.load()
-
+    # What the operator is told of it: the surplus once, and a depth that never passes the cap.
     dropped = rig.telemetry.events_named(LogEvent.OUTBOX_EXPIRED)
     assert [event.fields["items"] for event in dropped] == [SURPLUS]
     assert rig.telemetry.total(MetricName.OUTBOX_ITEMS, event=OutboxEvent.EXPIRED) == SURPLUS

@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-import sys
+import importlib
+import inspect
 import threading
 from collections.abc import Generator
 from contextlib import contextmanager
-from types import ModuleType
 
 import pytest
 from opentelemetry import trace
@@ -16,31 +16,7 @@ from opentelemetry.sdk.trace.export import SpanExportResult
 
 from haso_house.telemetry import OtlpExtraMissingError, build_tracer
 from haso_house.telemetry.tracing import EXPORT_REJECTED, FailOpenSpanExporter, load_otlp_exporter
-from tests.telemetry.wiring import HeardFailures, ScriptedExporter
-
-OTLP_MODULE = "opentelemetry.exporter.otlp.proto.http.trace_exporter"
-COLLECTOR = "http://collector.example:4318"
-
-
-@pytest.fixture
-def otlp_installed(monkeypatch: pytest.MonkeyPatch) -> list[ScriptedExporter]:
-    """Pretend the `otlp` extra is installed; returns the exporters that get built."""
-    built: list[ScriptedExporter] = []
-
-    def otlp_span_exporter(*, endpoint: str, timeout: float) -> ScriptedExporter:
-        built.append(ScriptedExporter(endpoint=endpoint, timeout=timeout))
-        return built[-1]
-
-    module = ModuleType(OTLP_MODULE)
-    module.__dict__["OTLPSpanExporter"] = otlp_span_exporter
-    monkeypatch.setitem(sys.modules, OTLP_MODULE, module)
-    return built
-
-
-@pytest.fixture
-def otlp_missing(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Make the import fail as it does without the extra, whether or not it is installed."""
-    monkeypatch.setitem(sys.modules, OTLP_MODULE, None)
+from tests.telemetry.wiring import COLLECTOR, OTLP_MODULE, HeardFailures, ScriptedExporter
 
 
 @contextmanager
@@ -212,26 +188,15 @@ def test_an_exporter_that_cannot_flush_or_shut_down_is_reported_and_nothing_is_r
     assert failures.heard == [("OSError", False), ("OSError", True)]
 
 
-def test_export_failures_are_swallowed_when_nobody_asked_to_hear_of_them(
-    otlp_installed: list[ScriptedExporter],
-) -> None:
-    tracer = build_tracer(service_name="haso-mcp", otlp_endpoint=COLLECTOR)
-    assert isinstance(tracer, SdkTracer)
-    otlp_installed[0].answer = SpanExportResult.FAILURE
-
-    tracer.start_span("ha.request").end()
-    tracer.span_processor.force_flush()
-    tracer.span_processor.shutdown()
-
-
 @pytest.mark.requires_extra(OTLP_MODULE)
-def test_with_the_otlp_extra_the_real_exporter_is_built_with_its_time_limit() -> None:
-    exporter = load_otlp_exporter(COLLECTOR)
+def test_the_real_otlp_exporter_still_takes_the_endpoint_and_time_limit_we_pass() -> None:
+    # Every other test plays the collector with `ScriptedExporter`, whose signature was written to
+    # fit our call. A release of the extra that renames a keyword would stop `serve` at start-up,
+    # for exactly the operators who set `otlp_endpoint`: this is the one test that would notice.
+    real_exporter = importlib.import_module(OTLP_MODULE).OTLPSpanExporter
+
+    inspect.signature(real_exporter).bind(endpoint=COLLECTOR + "/v1/traces", timeout=5)
     tracer = build_tracer(service_name="haso-mcp", otlp_endpoint=COLLECTOR)
 
-    # The SDK's batch processor ignores its own export timeout, so this is the only bound.
-    assert getattr(exporter, "_timeout", None) == 5
-    assert getattr(exporter, "_endpoint", None) == COLLECTOR + "/v1/traces"
     assert isinstance(tracer, SdkTracer)
-    exporter.shutdown()
     tracer.span_processor.shutdown()

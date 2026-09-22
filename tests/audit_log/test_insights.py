@@ -73,9 +73,12 @@ def test_calls_are_tallied_per_client_and_tool_and_a_coalesced_record_weighs_its
     )
 
     assert report.records == 7
+    nothing = {"partial": 0, "needs_confirmation": 0, "unavailable": 0}
     assert report.calls == (
-        CallTally("kitchen-node", "act", calls=9, ok=1, refused=6, miss=1),
-        CallTally("study-node", "find", calls=1, ok=1, refused=0, miss=0),
+        CallTally(
+            "kitchen-node", "act", calls=9, ok=1, refused=6, miss=1, **(nothing | {"partial": 1})
+        ),
+        CallTally("study-node", "find", calls=1, ok=1, refused=0, miss=0, **nothing),
     )
     assert list(report.refusals.items()) == [("rate_limited", 5), ("tainted_session", 1)]
     assert report.missed == (), "a target `act` did not find is no sentence to teach the house"
@@ -104,6 +107,22 @@ def test_missed_sentences_come_most_frequent_first_with_words_only_where_the_log
     shown = r'  1x  "thé \"on\"\u001b[2J\u009b2J\u007f\u202e\ud800"' + "\n"
     assert shown in text, "what somebody said never steers the terminal, and stays readable"
     assert "add an alias to the entity in Home Assistant, or a routine" in text
+
+
+def test_the_text_shows_the_twenty_most_frequent_missed_sentences_and_counts_them_all() -> None:
+    # A television left on is hundreds of different sentences: the owner reads the top of them.
+    heard = [
+        call(TOOL.HANDLE_UTTERANCE, STATUS.MISS, text_digest=f"{times:064x}", count=times)
+        for times in range(1, 26)
+    ]
+    report = summarise(heard, **WEEK)
+
+    text = render_text(report)
+
+    assert "Fast-path misses: 325; different sentences: 25, the most frequent first\n" in text
+    shown = [line.split()[0] for line in text.splitlines() if "(words not kept" in line]
+    assert shown == [f"{times}x" for times in range(25, 5, -1)]
+    assert len(json.loads(render_json(report))["missed"]) == 25, "the JSON report leaves none out"
 
 
 def test_a_witness_counts_when_asked_for_and_when_pressed_and_the_wait_runs_from_the_mint() -> None:
@@ -207,7 +226,10 @@ def test_the_json_report_is_the_same_report_with_times_in_iso_format() -> None:
                 "tool": "handle_utterance",
                 "calls": 1,
                 "ok": 0,
+                "partial": 0,
                 "refused": 0,
+                "needs_confirmation": 0,
+                "unavailable": 0,
                 "miss": 1,
             }
         ],

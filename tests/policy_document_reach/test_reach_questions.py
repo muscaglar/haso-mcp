@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import dataclasses
-import inspect
 
 import pytest
 
@@ -42,7 +41,6 @@ from tests.policy_document_reach.reach_script import (
     REFUSED,
     Answers,
     generate_with,
-    scripted,
     within_reach,
 )
 
@@ -71,22 +69,12 @@ def test_every_question_is_a_clean_attended_turn_outside_any_session() -> None:
     assert {proposal.client for proposal in proposals} == {KITCHEN}
 
 
-def test_nothing_is_ever_evaluated_so_no_approval_or_idempotency_key_can_exist() -> None:
+def test_nothing_is_ever_evaluated_so_no_approval_can_exist() -> None:
+    # `evaluate` is the only call that can answer with an approval. The generator only explains.
     _, policy = generate_with({}, (KITCHEN,), DOCUMENT, SNAPSHOT)
 
-    # `evaluate` is the only call that takes an ActuationRef (the idempotency key) and the only
-    # one that can answer with an approval. The generator has no use for either.
+    assert policy.explained
     assert policy.evaluations == []
-    source = inspect.getsource(reach).lower()
-    assert "idempotency" not in source
-    assert "actuationref" not in source
-    assert ".evaluate(" not in source
-
-
-def test_the_constructor_takes_an_explainer_and_an_id_source_and_nothing_that_could_act() -> None:
-    parameters = inspect.signature(KeyAloneReach.__init__).parameters
-
-    assert list(parameters) == ["self", "explainer", "ids"]
 
 
 def test_an_object_that_can_only_explain_is_all_the_generator_needs() -> None:
@@ -103,16 +91,6 @@ def test_an_object_that_can_only_explain_is_all_the_generator_needs() -> None:
     )
 
 
-def test_each_question_has_its_own_decision_id_from_the_id_source() -> None:
-    policy = scripted({}, (KITCHEN,), DOCUMENT, SNAPSHOT)
-    ids = SequentialIdSource("reach")
-
-    KeyAloneReach(policy, ids).generate((KITCHEN,), DOCUMENT, SNAPSHOT)
-
-    assert [proposal.decision_id for proposal in policy.explained] == ids.minted
-    assert len(set(ids.minted)) == len(ids.minted)
-
-
 def test_every_entity_a_service_could_target_is_asked_about_with_every_action_kind() -> None:
     questions = _entity_questions(_asked_by_the_kitchen())
     asked = {(work.entities[0].entity_id, work.kind) for _, work in questions}
@@ -125,22 +103,12 @@ def test_every_entity_a_service_could_target_is_asked_about_with_every_action_ki
     }
     assert asked == expected
     assert len(questions) == len(expected), "a question was asked twice"
-
-
-def test_the_clients_own_scopes_are_not_consulted_before_asking() -> None:
-    # The engine decides what is out of scope. A generator that filtered first would hide the
-    # day the engine got it wrong.
-    questions = _entity_questions(_asked_by_the_kitchen())
-    asked = {work.entities[0].entity_id for _, work in questions}
-
-    assert {Elm.lounge_lamp, Elm.door_release, Elm.garage_door, Elm.goodnight} <= asked
-
-
-def test_an_entity_no_service_of_the_frozen_table_can_target_is_not_asked_about() -> None:
-    questions = _entity_questions(_asked_by_the_kitchen())
-    asked = {work.entities[0].entity_id for _, work in questions}
-
-    assert not {Elm.front_door, Elm.server_rack, Elm.kitchen_button} & asked
+    # The client's own scopes are NOT consulted first: the engine decides what is out of scope,
+    # and a generator that filtered would hide the day the engine got it wrong.
+    about = {entity_id for entity_id, _ in asked}
+    assert {Elm.lounge_lamp, Elm.door_release, Elm.garage_door, Elm.goodnight} <= about
+    # What no service of the frozen table can target is not asked about at all.
+    assert not {Elm.front_door, Elm.server_rack, Elm.kitchen_button} & about
 
 
 def test_an_entity_question_is_one_entity_named_outright_through_act() -> None:

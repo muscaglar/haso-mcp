@@ -78,16 +78,28 @@ async def test_the_span_of_a_call_carries_its_status_and_reason(envelope: ToolEn
     assert span.attributes == {"status": envelope.status, "reason": envelope.reason}
 
 
-@pytest.mark.parametrize("error", [RuntimeError(SECRET), KeyError(SECRET), TimeoutError(SECRET)])
+CRASHES = [
+    (Mount.VOICE, EntryPoint.ACT, RuntimeError(SECRET)),
+    (Mount.VOICE, EntryPoint.ACT, KeyError(SECRET)),
+    (Mount.VOICE, EntryPoint.ACT, TimeoutError(SECRET)),
+    (Mount.OPERATOR, EntryPoint.SYSTEM_LOG, RuntimeError(SECRET)),
+    (Mount.HOUSEHOLD, EntryPoint.NOTES_READ, OSError(SECRET)),
+]
+"""A use case of every mount, raising what a bug, a slow disk or a broken note would raise."""
+
+
+@pytest.mark.parametrize(
+    ("mount", "tool", "error"), CRASHES, ids=lambda v: getattr(v, "value", type(v).__name__)
+)
 async def test_an_exception_escaping_a_use_case_is_an_error_that_says_nothing(
-    error: Exception, caplog: pytest.LogCaptureFixture
+    mount: Mount, tool: EntryPoint, error: Exception, caplog: pytest.LogCaptureFixture
 ) -> None:
     caplog.set_level(logging.DEBUG)
     mounts = Mounts()
-    mounts.script.replies["act"] = error
+    mounts.script.replies[tool.value] = error
 
-    async with mounts.connect(Mount.VOICE, KITCHEN_NODE_KEY) as client:
-        result = await client.call_tool("act", LIGHT_ON)
+    async with mounts.connect(mount, KEY_OF[mount]) as client:
+        result = await client.call_tool(tool.value, VALID[tool])
 
     assert result.is_error is True
     assert result.structured_content is None
@@ -95,9 +107,11 @@ async def test_an_exception_escaping_a_use_case_is_an_error_that_says_nothing(
     (event,) = mounts.telemetry.events_named(LogEvent.TOOL_CALL_CRASHED)
     assert (event.level, event.fields["error_type"]) == (LogLevel.ERROR, type(error).__name__)
     assert re.fullmatch(r"[\w.]+:\w+:\d+", str(event.fields["where"])), "a code location"
-    assert event.context["tool"] == "act" and event.context["client_id"] == "kitchen-node"
+    assert event.context["tool"] == tool.value
+    assert event.context["client_id"] == ("laptop" if mount is Mount.OPERATOR else "kitchen-node")
     (span,) = mounts.telemetry.spans_named(SpanName.TOOL_CALL)
     assert span.error_type == type(error).__name__
+    assert mounts.guard.admitted == [], "this module admits only what reaches no use case"
     assert "zz4711zz" not in result.model_dump_json()
     assert "zz4711zz" not in repr(mounts.telemetry)
     assert "zz4711zz" not in caplog.text, "the SDK never saw the exception either"
@@ -231,6 +245,11 @@ async def test_a_broken_call_is_first_admitted_so_it_costs_a_token_and_then_conc
     assert concluded.ctx is admitted
     assert concluded.envelope == INVALID
     assert concluded.text is None, "what a person said is not handed on for a broken call"
+    # In the trace it is a refused tool call, not a crash.
+    (span,) = mounts.telemetry.spans_named(SpanName.TOOL_CALL)
+    assert span.attributes == {"status": INVALID.status, "reason": INVALID.reason}
+    assert span.error_type is None
+    assert mounts.telemetry.events_named(LogEvent.TOOL_CALL_CRASHED) == []
 
 
 async def test_when_admission_refuses_a_broken_call_that_refusal_is_the_answer() -> None:
@@ -244,18 +263,6 @@ async def test_when_admission_refuses_a_broken_call_that_refusal_is_the_answer()
     assert result.structured_content == limited.to_wire()
     assert [done.envelope for done in mounts.guard.concluded] == [limited]
     assert mounts.script.asked == []
-
-
-async def test_a_broken_call_is_a_refused_tool_call_in_the_trace_and_not_a_crash() -> None:
-    mounts = Mounts()
-
-    async with mounts.connect(Mount.VOICE, KITCHEN_NODE_KEY) as client:
-        await client.call_tool("act", {**LIGHT_ON, "action": MARKER})
-
-    (span,) = mounts.telemetry.spans_named(SpanName.TOOL_CALL)
-    assert span.attributes == {"status": INVALID.status, "reason": INVALID.reason}
-    assert span.error_type is None
-    assert mounts.telemetry.events_named(LogEvent.TOOL_CALL_CRASHED) == []
 
 
 @pytest.mark.parametrize(

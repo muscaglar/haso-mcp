@@ -31,6 +31,7 @@ from haso_house.telemetry import (
     build_tracer,
     configure_logging,
 )
+from haso_house.testing import RecordingTelemetry
 from tests.telemetry.wiring import FORBIDDEN, LONG, json_lines, scrape, value_of, wire
 
 FRAME: Any = b"\x01\x02\x03" * 200
@@ -48,7 +49,7 @@ class Unexportable:
         raise RuntimeError("never asked for")
 
 
-def _real_pipeline() -> TelemetryFacade:
+def _real_pipeline() -> Telemetry:
     """The facade wired the way the package docstring tells the composition root to."""
     logger = configure_logging(log_format="json", level=LogLevel.DEBUG)
     metrics = PrometheusMetrics()
@@ -58,14 +59,6 @@ def _real_pipeline() -> TelemetryFacade:
         on_export_failure=ExportFailures(logger, metrics).span_export_failed,
     )
     return TelemetryFacade(logger, tracer, metrics)
-
-
-def test_the_facade_is_a_telemetry() -> None:
-    telemetry: Telemetry = wire().telemetry
-
-    telemetry.event(LogEvent.SERVER_STOPPING)
-    with telemetry.span(SpanName.HOUSE_SYNC) as span:
-        span.set(entities=41)
 
 
 def test_the_real_pipeline_writes_each_event_at_its_catalogue_level_with_the_bound_context(
@@ -369,3 +362,33 @@ def test_bound_context_passes_the_same_backstop_on_its_way_into_a_span() -> None
 
     (finished,) = wired.spans()
     assert finished.attributes == {"request_id": "request-1"}
+
+
+def test_the_recording_double_and_the_production_facade_tell_the_same_story() -> None:
+    # Every other directory asserts its telemetry on `RecordingTelemetry`; alerts and dashboards
+    # read this facade. One script, played to both: a change made on one side only fails here.
+    wired, recording = wire(), RecordingTelemetry()
+
+    for telemetry in (wired.telemetry, recording):
+        with telemetry.bound(request_id="request-1", client_id="kitchen-node"):
+            telemetry.event(LogEvent.POLICY_DECISION, tier=Tier.WITNESS, entity_count=2)
+            telemetry.event(LogEvent.RATELIMIT_LIMITED)
+            telemetry.event(LogEvent.TOOL_CALL_CRASHED, error_type="KeyError")
+            with pytest.raises(LookupError), telemetry.span(SpanName.HA_REQUEST):
+                raise LookupError("light.kitchen_ceiling is gone")
+            telemetry.count(MetricName.NODE_HELLOS, client_id="kitchen-node", compatible=True)
+            telemetry.gauge(MetricName.HA_LINK_UP, 1.0)
+            telemetry.gauge(MetricName.HA_LINK_UP, 0.0)
+
+    assert [(line["event"], line["log_level"]) for line in wired.lines] == [
+        (event.event.value, event.level.value) for event in recording.events
+    ]
+    for line, event in zip(wired.lines, recording.events, strict=True):
+        assert event.context.items() <= line.items()
+    (exported,), (recorded,) = wired.spans(), recording.spans
+    assert exported.attributes is not None
+    assert exported.attributes["error.type"] == recorded.error_type == "LookupError"
+    assert recorded.context.items() <= exported.attributes.items()
+    for update in recording.metrics:  # the error counter, the hello with its "true", the gauge
+        in_production = value_of(wired.metrics, update.metric.value, **update.labels)
+        assert in_production == recording.last(update.metric, **update.labels), update

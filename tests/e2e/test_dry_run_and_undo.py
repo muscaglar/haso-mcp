@@ -12,30 +12,21 @@ from typing import Any
 import pytest
 
 from haso_house.domain import (
-    ActuationRef,
     AuditKind,
     CallService,
-    ClientId,
-    DecisionId,
     EntityId,
-    IdempotencyKey,
     LabelId,
     Recognition,
     RecognitionSource,
-    RequestId,
-    args_digest,
 )
 from haso_house.ports import HaRequestFailedError, LogEvent
 from haso_house.testing import (
     KITCHEN_NODE_KEY,
     LOUNGE_NODE_KEY,
     Elm,
-    FakeClock,
     FakeHouse,
-    RecordingTelemetry,
 )
-from haso_house.usecases import UndoMemory
-from tests.e2e.harness import Cottage, act, open_cottage, turn
+from tests.e2e.harness import LONG_POLL_S, Cottage, act, open_cottage, turn
 
 COUNTER = EntityId("light.kitchen_counter")
 TABLE = EntityId("light.kitchen_table")
@@ -235,22 +226,6 @@ async def test_what_a_spoken_sentence_did_can_be_undone_too() -> None:
         assert cottage.state_of(Elm.kitchen_ceiling) == "off"
 
 
-async def test_a_brightness_is_put_back_to_what_it_was(cottage: Cottage) -> None:
-    async def dim(percent: int) -> None:
-        arguments = act("set_brightness", f"dim-{percent}", percent, ids=[Elm.kitchen_ceiling])
-        assert (await cottage.call(KITCHEN_NODE_KEY, "act", arguments)).outcome == ("ok", None)
-
-    await dim(30)
-    at_thirty = brightness(cottage, Elm.kitchen_ceiling)
-    await dim(80)
-    assert brightness(cottage, Elm.kitchen_ceiling) != at_thirty
-
-    undone = await cottage.call(KITCHEN_NODE_KEY, "undo", undo())
-
-    assert undone.outcome == ("ok", None)
-    assert brightness(cottage, Elm.kitchen_ceiling) == at_thirty
-
-
 async def test_only_the_last_action_is_undone_and_only_once(cottage: Cottage) -> None:
     await cottage.call(KITCHEN_NODE_KEY, "act", CEILING_ON)
     await cottage.call(KITCHEN_NODE_KEY, "act", act("turn_on", "turn-2", ids=[COUNTER]))
@@ -294,10 +269,12 @@ async def test_an_undo_that_was_refused_has_claimed_nothing_another_key_still_un
 ) -> None:
     await cottage.call(KITCHEN_NODE_KEY, "act", CEILING_ON)
     refused = await cottage.call(KITCHEN_NODE_KEY, "undo", undo("a"), claims=turn(tainted=True))
+    left_on = cottage.state_of(Elm.kitchen_ceiling)  # a tainted undo is refused like any action
 
     later = await cottage.call(KITCHEN_NODE_KEY, "undo", undo("b"), claims=turn("kitchen-s2"))
 
-    assert (refused.outcome, later.outcome) == (("refused", "tainted_session"), ("ok", None))
+    assert (refused.outcome, left_on) == (("refused", "tainted_session"), "on")
+    assert later.outcome == ("ok", None)
     assert cottage.state_of(Elm.kitchen_ceiling) == "off"
 
 
@@ -312,15 +289,6 @@ async def test_an_undo_home_assistant_refused_has_undone_nothing_and_another_key
 
     assert failed.outcome[0] != "ok" and again.outcome == ("ok", None)
     assert cottage.state_of(Elm.kitchen_ceiling) == "off"
-
-
-def test_an_undo_cannot_claim_an_action_that_was_forgotten_or_replaced_since_it_was_read() -> None:
-    memory = UndoMemory(FakeClock(), RecordingTelemetry())
-    ref = ActuationRef(
-        RequestId("r-1"), IdempotencyKey("undo-1"), args_digest({}), DecisionId("d-gone")
-    )
-
-    assert memory.claim(ClientId("kitchen-node"), ref) is False
 
 
 async def test_only_what_the_action_really_changed_is_put_back(cottage: Cottage) -> None:
@@ -343,9 +311,14 @@ def _reading(cottage: Cottage, entity_id: EntityId, attribute: str | None) -> ob
 SPEAKER, THERMOSTAT = Elm.kitchen_speaker, Elm.lounge_thermostat
 
 
+CEILING = Elm.kitchen_ceiling
+
+
 @pytest.mark.parametrize(
     ("key", "arguments", "entity_id", "attribute"),
     [
+        # Dimmed to 30 first (see below): the undo of 80 puts back 30, not the untouched light.
+        (KITCHEN_NODE_KEY, act("set_brightness", value=80, ids=[CEILING]), CEILING, "brightness"),
         (KITCHEN_NODE_KEY, act("set_volume", value=20, ids=[SPEAKER]), SPEAKER, "volume_level"),
         (KITCHEN_NODE_KEY, act("mute", ids=[SPEAKER]), SPEAKER, "is_volume_muted"),
         (KITCHEN_NODE_KEY, act("media_pause", ids=[SPEAKER]), SPEAKER, None),
@@ -356,9 +329,9 @@ SPEAKER, THERMOSTAT = Elm.kitchen_speaker, Elm.lounge_thermostat
             "temperature",
         ),
     ],
-    ids=["volume", "mute", "pause", "set-point"],
+    ids=["brightness", "volume", "mute", "pause", "set-point"],
 )
-async def test_every_other_undoable_kind_is_put_back_to_the_state_it_had(
+async def test_every_undoable_kind_is_put_back_to_the_value_it_had_just_before(
     cottage: Cottage,
     key: str,
     arguments: dict[str, Any],
@@ -367,6 +340,8 @@ async def test_every_other_undoable_kind_is_put_back_to_the_state_it_had(
 ) -> None:
     cottage.house.set_state(Elm.kitchen_speaker, "playing", is_volume_muted=False)
     await cottage.clock.settle()
+    dim = act("set_brightness", "earlier", 30, ids=[CEILING])
+    assert (await cottage.call(KITCHEN_NODE_KEY, "act", dim)).outcome == ("ok", None)
     before = _reading(cottage, entity_id, attribute)
 
     assert (await cottage.call(key, "act", arguments)).outcome == ("ok", None)
@@ -427,17 +402,6 @@ async def test_what_cannot_be_put_back_is_not_undoable_and_the_answer_says_so(
     assert refused.outcome == ("refused", "not_undoable")
     assert refused.envelope["say"] == "I can't undo that."
     assert len(cottage.link.service_calls) == ran
-
-
-async def test_an_undo_in_a_tainted_session_is_refused_like_any_other_action(
-    cottage: Cottage,
-) -> None:
-    await cottage.call(KITCHEN_NODE_KEY, "act", CEILING_ON)
-
-    refused = await cottage.call(KITCHEN_NODE_KEY, "undo", undo(), claims=turn(tainted=True))
-
-    assert refused.outcome == ("refused", "tainted_session")
-    assert cottage.state_of(Elm.kitchen_ceiling) == "on"
 
 
 async def test_a_target_that_has_become_never_is_not_put_back(cottage: Cottage) -> None:
@@ -512,3 +476,28 @@ async def test_an_undo_that_needs_a_witness_waits_for_one_like_any_other_action(
 
     assert final.outcome == ("ok", None)
     assert cottage.state_of(Elm.lounge_blind) == "closed"
+
+
+async def test_an_undo_held_at_the_button_does_not_undo_what_was_done_while_it_waited(
+    cottage: Cottage,
+) -> None:
+    asked = await cottage.call(KITCHEN_NODE_KEY, "act", OPEN_BLIND)
+    await cottage.retry_while_pressing(
+        KITCHEN_NODE_KEY, OPEN_BLIND, asked.state, Elm.kitchen_button
+    )
+    cottage.house.release(Elm.kitchen_button)
+    await cottage.clock.advance(30.0)
+    first = await cottage.call(KITCHEN_NODE_KEY, "undo", undo())
+    held = cottage.begin(cottage.call(KITCHEN_NODE_KEY, "undo", undo(), state=first.state))
+    await cottage.clock.settle()
+
+    # While somebody walks to the button, somebody else asks for the light. The press was for
+    # "close the blind again"; the LAST action is now the light, which nobody asked to undo.
+    light = await cottage.call(KITCHEN_NODE_KEY, "act", act("turn_on", "meanwhile", ids=[CEILING]))
+    await cottage.press(Elm.kitchen_button)
+    late = await cottage.finish(held, after_s=LONG_POLL_S)
+
+    assert light.outcome == ("ok", None)
+    assert late.outcome == ("refused", "nothing_to_undo")
+    assert (cottage.state_of(Elm.lounge_blind), cottage.state_of(CEILING)) == ("open", "on")
+    assert len(cottage.link.service_calls) == 2  # the blind and the light; no inverse of either

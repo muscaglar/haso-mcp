@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from haso_house.domain import AuditKind, EntityId, EventOrigin
+from haso_house.domain import AuditKind, EntityId, EventOrigin, Tier
 from haso_house.ports import EvidenceVerdict, LogEvent, MetricName
 from haso_house.testing import (
     KITCHEN_BUTTON,
@@ -36,7 +36,7 @@ from tests.e2e.harness import (
 
 LOUNGE_BUTTON_ID = EntityId("binary_sensor.lounge_confirm_button")
 KITCHEN_LIGHTS = ["light.kitchen_ceiling", "light.kitchen_counter", "light.kitchen_table"]
-SEVEN_KITCHEN_LIGHTS = [*KITCHEN_LIGHTS, *(f"light.kitchen_spot_{n}" for n in range(1, 5))]
+THIRTEEN_KITCHEN_LIGHTS = [*KITCHEN_LIGHTS, *(f"light.kitchen_spot_{n}" for n in range(1, 11))]
 OPEN_BLIND = act("open", ids=[Elm.lounge_blind])
 NO_WAKE_WORD = turn(wake_word=False)
 
@@ -62,6 +62,12 @@ async def test_a_key_alone_turns_on_its_own_rooms_lights_and_the_trail_tells_one
         AuditKind.TOOL_CALL,
     ]
     assert len({record.request_id for record in of_the_call}) == 1
+    decided, executed, _ = of_the_call
+    # The EXECUTION record is what an owner reads after the fact: who, on what grounds, what.
+    assert (executed.client_id, executed.tier) == ("kitchen-node", Tier.KEY_ALONE)
+    assert executed.decision_id == decided.decision_id
+    assert (list(executed.entity_ids), executed.failed_ids) == (KITCHEN_LIGHTS, ())
+    assert executed.services == ("light.turn_on",)
 
 
 async def test_a_witness_round_moves_nothing_until_the_pinned_button_is_pressed(
@@ -81,7 +87,7 @@ async def test_a_witness_round_moves_nothing_until_the_pinned_button_is_pressed(
     assert final.outcome == ("ok", None)
     assert cottage.state_of(Elm.lounge_blind) == "open"
     execution = cottage.records(AuditKind.EXECUTION)[-1]
-    assert execution.evidence_entity == Elm.kitchen_button
+    assert (execution.tier, execution.evidence_entity) == (Tier.WITNESS, Elm.kitchen_button)
 
 
 @pytest.mark.parametrize(
@@ -224,29 +230,44 @@ async def test_the_operator_mount_has_no_actuating_tool_at_all(cottage: Cottage)
     assert cottage.link.service_calls == ()
 
 
-def _four_more_kitchen_lights(house: FakeHouse) -> None:
-    for light in SEVEN_KITCHEN_LIGHTS[3:]:
-        house.add_entity(make_entity(light, area="kitchen", platform="hue"))
+WITNESS = ("needs_confirmation", "witness_required")
 
 
-async def test_six_lights_of_its_own_room_run_on_the_key_and_seven_need_a_witness() -> None:
-    # All seven are in the caller's own room, so only their NUMBER can ask for a witness.
-    six = act("turn_on", key="six", ids=SEVEN_KITCHEN_LIGHTS[:6])
-    seven = act("turn_off", key="seven", ids=SEVEN_KITCHEN_LIGHTS)
-    async with open_cottage(_four_more_kitchen_lights) as cottage:
-        assert (await cottage.call(KITCHEN_NODE_KEY, "act", six)).outcome == ("ok", None)
-        ran_on_the_key = len(cottage.link.service_calls)
+@pytest.mark.parametrize(
+    ("count", "first_answer"),
+    [(6, ("ok", None)), (7, WITNESS), (12, WITNESS), (13, ("refused", "too_many_targets"))],
+)
+async def test_how_many_lights_its_own_room_holds_decides_the_tier_to_the_light(
+    count: int, first_answer: tuple[str, str | None]
+) -> None:
+    # "Turn on the lights", said in the kitchen: every light is in the caller's own room, so
+    # only their NUMBER can ask for a witness, or be too many.
+    lights = THIRTEEN_KITCHEN_LIGHTS[:count]
+    lights_on = act("turn_on", domain="light")
 
-        first = await cottage.call(KITCHEN_NODE_KEY, "act", seven)
-        assert first.outcome == ("needs_confirmation", "witness_required")
-        assert (ran_on_the_key, len(cottage.link.service_calls)) == (6, 6)  # nothing more ran
+    def more_kitchen_lights(house: FakeHouse) -> None:
+        for light in lights[3:]:
+            house.add_entity(make_entity(light, area="kitchen", platform="hue"))
 
-        final = await cottage.retry_while_pressing(
-            KITCHEN_NODE_KEY, seven, first.state, Elm.kitchen_button
-        )
-        assert final.outcome == ("ok", None)
-        assert sorted(final.detail["changed"]) == sorted(SEVEN_KITCHEN_LIGHTS)  # none was dropped
-        assert {cottage.state_of(EntityId(light)) for light in SEVEN_KITCHEN_LIGHTS} == {"off"}
+    async with open_cottage(more_kitchen_lights) as cottage:
+        answer = await cottage.call(KITCHEN_NODE_KEY, "act", lights_on)
+
+        assert answer.outcome == first_answer
+        if first_answer == WITNESS:
+            assert cottage.link.service_calls == ()  # nothing ran on the key
+            answer = await cottage.retry_while_pressing(
+                KITCHEN_NODE_KEY, lights_on, answer.state, Elm.kitchen_button
+            )
+        if count > 12:
+            by_id = await cottage.call(KITCHEN_NODE_KEY, "act", act("turn_on", "ids", ids=lights))
+            assert answer.detail == {"limit": 12}
+            assert by_id.outcome == ("refused", "invalid_arguments")  # written out: no better
+            assert cottage.link.service_calls == ()  # refused whole, never trimmed to twelve
+        else:
+            assert answer.outcome == ("ok", None)
+            assert sorted(answer.detail["changed"]) == sorted(lights)  # none was dropped
+            assert {cottage.state_of(EntityId(light)) for light in lights} == {"on"}
+            assert len(cottage.link.service_calls) == count
 
 
 async def test_every_light_in_the_house_is_too_many_and_the_refusal_does_not_count_them(

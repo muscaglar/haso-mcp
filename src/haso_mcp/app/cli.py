@@ -24,12 +24,12 @@ from collections.abc import (
     Mapping,
     Sequence,
 )
-from dataclasses import astuple, dataclass
+from dataclasses import astuple, dataclass, replace
 from datetime import timedelta
 from pathlib import Path
 from typing import Any, TextIO
 
-from haso_house.audit import AUDIT_FILE, read_audit_since
+from haso_house.audit import AUDIT_FILE, NoAuditLog, read_audit_since
 from haso_house.clock import RandomIdSource, SystemClock
 from haso_house.domain import (
     CallContext,
@@ -41,7 +41,10 @@ from haso_house.domain import (
     EntryPoint,
     EnvelopeStatus,
     HasoError,
+    HouseEvent,
     HouseSnapshot,
+    LinkDown,
+    LinkDownReason,
     PolicyDocument,
     ReachEntry,
     RequestId,
@@ -83,6 +86,13 @@ SYNC_LIMIT_S = 30.0
 
 _SYNC_POLL_S = 0.1
 
+_REFUSED_BY_HOME_ASSISTANT = (
+    "Home Assistant refused the token: in standalone mode, write a new long-lived access token "
+    "of the server's own user into ha_token_file"
+)
+_CHECK_THE_ADDRESS = "check ha_url, the network and the certificate"
+"""Both name the setting to look at and never its value."""
+
 _SHARED_NOTES = (
     "warning: notes.directory of household.yaml can be written by its group or by others, and "
     "whoever writes there puts text in front of the language model: `chmod go-w` it unless "
@@ -93,8 +103,8 @@ _SHARED_NOTES = (
 _CLI_OPERATOR = Client(
     ClientId("haso-mcp-cli"), ClientKind.OPERATOR, frozenset({Scope.OPERATOR_READ})
 )
-"""Who `policy-explain` asks as, in the audit trail too. It needs no key: whoever runs the
-command can already read every file the server can."""
+"""Who `policy-explain` asks as. It needs no key: whoever runs the command can already read every
+file the server can."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -118,6 +128,14 @@ class _Call:
     def settings(self) -> Settings:
         """The validated settings. Raises `ConfigError`."""
         return load_settings(self.args.config, self.environ)
+
+    def evaluating(self, settings: Settings) -> Container:
+        """The server's own wiring for a command that only evaluates, which leaves no record.
+
+        The server runs beside it on the same `data_dir`, and its audit trail says what the
+        HOUSE did: a `clients_loaded` there is how an owner proves that a revocation took effect.
+        """
+        return Container(settings, replace(self.overrides, audit=NoAuditLog()))
 
 
 _Command = Callable[[_Call], Coroutine[Any, Any, int]]
@@ -209,7 +227,7 @@ async def _keygen(call: _Call) -> int:
 
 
 async def _reach(call: _Call) -> int:
-    container = Container(call.settings(), call.overrides)
+    container = call.evaluating(call.settings())
     async with _mirrored(container, call.clock) as snapshot:
         clients = container.clients.everyone()
         entries = KeyAloneReach(container.explainer, call.ids).generate(
@@ -245,7 +263,7 @@ async def _policy_explain(call: _Call) -> int:
         TurnClaims.untrusted(),  # an operator call carries no turn
         call.clock.now(),
     )
-    container = Container(call.settings(), call.overrides)
+    container = call.evaluating(call.settings())
     async with _mirrored(container, call.clock):  # the use case takes its own snapshot
         envelope = await container.explain.explain(ctx, request)
         call.out.write(json.dumps(envelope.to_wire(), indent=2, sort_keys=True) + "\n")
@@ -268,7 +286,7 @@ def _explained_exit(envelope: ToolEnvelope) -> int:
 
 async def _lint(call: _Call) -> int:
     settings = call.settings()
-    container = Container(settings, call.overrides)
+    container = call.evaluating(settings)
     async with _mirrored(container, call.clock) as snapshot:
         clients = container.clients.everyone()
         checks = [
@@ -289,6 +307,7 @@ async def _lint(call: _Call) -> int:
             for client in clients
             if client.key_alone.all_areas and client.key_alone.domains is None
         )
+        anchors = sorted(_anchor_warnings(clients, snapshot))
         household = container.household
         notes = [_SHARED_NOTES] if household is not None and household.notes_shared else []
         summary = (
@@ -296,7 +315,9 @@ async def _lint(call: _Call) -> int:
             f"{_counted(len(clients), 'client')}, {_counted(len(checks), 'reference')} checked, "
             f"{_counted(len(covers), 'cover')} without a device class"
         )
-        call.out.writelines(f"{line}\n" for line in [*errors, *covers, *wide, *notes, summary])
+        call.out.writelines(
+            f"{line}\n" for line in [*errors, *covers, *wide, *anchors, *notes, summary]
+        )
         return EXIT_FINDINGS if errors else EXIT_OK
 
 
@@ -327,28 +348,43 @@ async def _mirrored(container: Container, clock: Clock) -> AsyncGenerator[HouseS
         BackgroundServiceError: The link or the mirror ended on its own.
         HouseUnavailableError: No complete load of the house within `SYNC_LIMIT_S`.
     """
-    await container.reload_clients()
+    await container.clients.reload()  # the registry alone: a reload on record is the server's
+    downs: list[LinkDownReason] = []  # heard from the link itself, which starts below
+
+    def hear(event: HouseEvent) -> None:
+        if isinstance(event, LinkDown):
+            downs.append(event.reason)
+
+    stop_hearing = container.link.listen(hear)
     mirroring = BackgroundServices()
     for name, service in container.mirror:
         mirroring.start(name, service)
     try:
-        loading = _first_snapshot(container, mirroring, clock)
+        loading = _first_snapshot(container, mirroring, clock, downs)
         try:
             snapshot = await wait_at_most(clock, loading, SYNC_LIMIT_S)
         except TimeoutError:
             told = f"Home Assistant gave no complete picture of the house in {SYNC_LIMIT_S:.0f} s"
+            if downs:  # the cause, on the line the person reads, and the setting to look at
+                told += f": the link last went down with {downs[-1]} ({_CHECK_THE_ADDRESS})"
             raise HouseUnavailableError(told) from None
         yield snapshot
     finally:
+        stop_hearing()
         await mirroring.stop()
 
 
 async def _first_snapshot(
-    container: Container, mirroring: BackgroundServices, clock: Clock
+    container: Container,
+    mirroring: BackgroundServices,
+    clock: Clock,
+    downs: Sequence[LinkDownReason],
 ) -> HouseSnapshot:
     while not container.house.is_synced:
         if mirroring.failure is not None:  # said at once, not as a silent house 30 s later
             raise mirroring.failure
+        if LinkDownReason.AUTH_REJECTED in downs:  # the link retries in a minute: do not wait
+            raise HouseUnavailableError(_REFUSED_BY_HOME_ASSISTANT)
         await clock.sleep(_SYNC_POLL_S)
     return container.house.snapshot()
 
@@ -385,6 +421,29 @@ def _client_checks(clients: Sequence[Client], snapshot: HouseSnapshot) -> Iterat
             if area is not None:
                 missing = f"{entry} {field} {area} is not an area of the house"
                 yield None if area in snapshot.areas else missing
+
+
+def _anchor_warnings(clients: Sequence[Client], snapshot: HouseSnapshot) -> Iterator[str]:
+    """An anchor that resolves, and that the fast path ignores all the same.
+
+    The planner's rule: it must stand in the client's own `area`, and belong to a device.
+    """
+    for client in clients:
+        anchor = None if client.anchor is None else snapshot.by_ref(client.anchor)
+        if anchor is None:  # none, or one that does not resolve, which `_client_checks` says
+            continue
+        if client.area is None:
+            why = "the client has no `area`"
+        elif anchor.area_id != client.area:
+            why = f"it stands in {anchor.area_id or 'no area'}, not in {client.area}"
+        elif anchor.device_id is None:
+            why = "it has no device"
+        else:
+            continue
+        yield (
+            f"warning: client {client.client_id}: anchor {anchor.entity_id} is ignored: {why}; "
+            "a sentence that names no area will miss on the fast path"
+        )
 
 
 def _policy_checks(policy: PolicyDocument, snapshot: HouseSnapshot) -> Iterator[str | None]:

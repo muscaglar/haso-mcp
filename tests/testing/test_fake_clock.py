@@ -5,15 +5,7 @@ from datetime import datetime, timedelta
 
 import pytest
 
-from haso_house.ports import Clock
 from haso_house.testing import ELM_EPOCH, FakeClock
-
-
-def test_a_fake_clock_is_a_clock_that_starts_at_the_elm_epoch() -> None:
-    clock: Clock = FakeClock()
-
-    assert clock.now() == ELM_EPOCH
-    assert clock.monotonic() == 0.0
 
 
 def test_a_naive_start_is_refused() -> None:
@@ -81,8 +73,10 @@ async def test_a_task_that_sleeps_again_inside_the_window_is_woken_again() -> No
 
     task = asyncio.ensure_future(ticker())
     await clock.advance(35)
-    await task
 
+    # Checked before awaiting, so that a clock which wakes a sleeper once only FAILS this test
+    # instead of hanging it.
+    assert task.done(), "the ticker slept three times inside the window"
     assert ticks == [10.0, 20.0, 30.0]
 
 

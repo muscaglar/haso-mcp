@@ -26,11 +26,14 @@ from haso_house.domain import (
     ConfirmationRound,
     DecisionId,
     EntityId,
+    EntityState,
     EntryPoint,
     EventOrigin,
     Evidence,
     EvidenceKind,
+    FastPathPlan,
     HouseService,
+    HouseSnapshot,
     IdempotencyKey,
     JsonObject,
     NeedsConfirmation,
@@ -151,10 +154,15 @@ class Rig:
         policy_hash: PolicyHash = HASH,
         data: JsonObject | None = None,
         adjustment: ValueAdjustment | None = None,
+        decision_id: str = "scripted",
     ) -> Approved:
-        """Script policy's next answer: go ahead, with one call of `service` on `entity_ids`."""
+        """Script policy's next answer: go ahead, with one call of `service` on `entity_ids`.
+
+        The real engine mints under the id of the decision it was asked for. A test that tells
+        two actions apart (an action, and its undo) gives each approval a `decision_id`.
+        """
         action = self.minter.mint(
-            decision_id=DecisionId("scripted"),
+            decision_id=DecisionId(decision_id),
             client_id=kitchen_node().client_id,
             tool=tool,
             tier=tier,
@@ -196,6 +204,21 @@ class Rig:
         )
         assert self.challenges.offer(evidence)
         return evidence
+
+    def shows(self, *states: EntityState) -> None:
+        """Let the mirror show `states` in place of Elm Cottage's own: a new snapshot."""
+        seen = elm_snapshot(self.clock, generation=2)
+        changed = {state.entity_id: state for state in states}
+        self.house.replace(
+            HouseSnapshot.build(
+                entities=seen.entities.values(),
+                areas=seen.areas.values(),
+                states=[changed.get(s.entity_id, s) for s in seen.states.values()],
+                synced_at=seen.synced_at,
+                connection_id=seen.connection_id,
+                generation=seen.generation,
+            )
+        )
 
     def records(self, kind: AuditKind, event: AuditEvent | None = None) -> list[AuditRecord]:
         """The audit records of one kind (and event), oldest first."""
@@ -239,6 +262,14 @@ def utterance(text: str = "turn on the kitchen light") -> UtteranceRequest:
     return UtteranceRequest(text, IdempotencyKey("turn-1-call-1"))
 
 
+def plan_of(rig: Rig, *entity_ids: EntityId) -> FastPathPlan:
+    """What the planner made of "turn on the kitchen light", or of a sentence about `entity_ids`."""
+    snapshot = elm_snapshot(rig.clock)
+    wanted = entity_ids or (Elm.kitchen_ceiling,)
+    entities = tuple(snapshot.entities[entity_id] for entity_id in wanted)
+    return FastPathPlan("HassTurnOn", ActionKind.TURN_ON, entities)
+
+
 BLIND = turn_on(Elm.lounge_blind)
 """Wider than the kitchen node's key alone: tests let policy ask for a WITNESS."""
 
@@ -254,6 +285,19 @@ async def open_challenge(rig: Rig, kind: ConfirmationKind) -> Challenge:
     challenge = pending(await rig.control.act(ctx(), request, FIRST)).challenge
     rig.journal.clear()
     return challenge
+
+
+async def confirm(rig: Rig, challenge: Challenge) -> ToolOutcome:
+    """Confirm `challenge` as its kind asks (a yes, or a press), script an approval, and retry."""
+    if challenge.binding.kind is ConfirmationKind.SOFT:
+        rig.approves(Elm.kitchen_ceiling)
+        return await rig.control.act(ctx(), LIGHT, retry_of(challenge, SoftAnswer.ACCEPTED))
+    await rig.clock.advance(1)  # evidence only counts when it is observed AFTER the mint
+    evidence = rig.press_the_button()
+    rig.approves(
+        Elm.lounge_blind, service=HouseService.COVER_OPEN, tier=Tier.WITNESS, proof=evidence
+    )
+    return await rig.control.act(ctx(), BLIND, retry_of(challenge))
 
 
 def retry_of(challenge: Challenge, answer: SoftAnswer | None = None) -> ConfirmationRound:

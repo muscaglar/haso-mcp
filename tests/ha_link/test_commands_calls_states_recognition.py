@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any, cast
 
 import pytest
@@ -18,14 +18,18 @@ from haso_house.domain import (
     CallService,
     DataField,
     EntityId,
+    FetchHistory,
+    FetchLogbook,
     FetchState,
     FetchStates,
+    FetchStatistics,
+    FetchSystemLog,
     GetCalendarEvents,
     HaRequest,
     HouseService,
-    JsonObject,
     RecogniseSentence,
     RecognitionSource,
+    RecorderWindow,
     ServiceCall,
 )
 from haso_house.ha.commands import HaDecodeError, HaEncodeError, decode, encode, follow_up
@@ -134,43 +138,40 @@ def test_a_call_without_data_sends_no_data_and_its_reply_decodes_to_nothing() ->
     assert decode(request, [{"context": {"id": "01HZX"}}]) is None
 
 
-def test_a_service_outside_the_frozen_table_is_refused() -> None:
-    call = forged(lounge_lamp_on(), service=("lock", "unlock"))
-
-    with pytest.raises(HaEncodeError, match="frozen service table"):
-        encode(CallService(call))
+def _forgeries(refusal: str, field: str, *values: object) -> list[Any]:
+    return [pytest.param({field: value}, refusal, id=f"{field}={value!r}") for value in values]
 
 
 @pytest.mark.parametrize(
-    "targets", [(), ("all",), ("light.*",), ("LIGHT.LOUNGE_LAMP",), ("kitchen",)]
-)
-def test_a_target_that_is_not_an_explicit_entity_id_is_refused(targets: tuple[str, ...]) -> None:
-    call = forged(lounge_lamp_on(), entity_ids=targets)
-
-    with pytest.raises(HaEncodeError, match="explicit entity id"):
-        encode(CallService(call))
-
-
-def test_a_target_of_another_domain_is_refused() -> None:
-    call = forged(lounge_lamp_on(), entity_ids=("lock.front_door",))
-
-    with pytest.raises(HaEncodeError, match="another domain"):
-        encode(CallService(call))
-
-
-@pytest.mark.parametrize(
-    "data",
+    ("forgery", "refusal"),
     [
-        {"transition": 5},
-        {"brightness_pct": 400},
-        {"brightness_pct": True},
-        {"brightness_pct": "full"},
+        *_forgeries("frozen service table", "service", ("lock", "unlock")),
+        *_forgeries(
+            "explicit entity id",
+            "entity_ids",
+            (),
+            ("all",),
+            ("light.*",),
+            ("LIGHT.LOUNGE_LAMP",),
+            ("kitchen",),
+        ),
+        *_forgeries("another domain", "entity_ids", ("lock.front_door",)),
+        *_forgeries(
+            "does not accept",
+            "data",
+            {"transition": 5},
+            {"brightness_pct": 400},
+            {"brightness_pct": True},
+            {"brightness_pct": "full"},
+        ),
     ],
 )
-def test_data_the_frozen_table_does_not_list_for_the_service_is_refused(data: JsonObject) -> None:
-    call = forged(lounge_lamp_on(), data=data)
+def test_a_forged_call_is_refused_by_the_codec_whichever_part_was_forged(
+    forgery: dict[str, object], refusal: str
+) -> None:
+    call = forged(lounge_lamp_on(), **forgery)
 
-    with pytest.raises(HaEncodeError, match="does not accept"):
+    with pytest.raises(HaEncodeError, match=refusal):
         encode(CallService(call))
 
 
@@ -247,22 +248,6 @@ def test_a_state_without_attributes_gets_none_and_an_unnameable_entity_is_left_o
     assert [(state.entity_id, dict(state.attributes)) for state in states] == [(LAMP, {})]
 
 
-@pytest.mark.parametrize(
-    "dump",
-    [
-        "not a list",
-        ["not a state"],
-        [{"entity_id": "light.lounge_lamp"}],
-        [state_json("light.lounge_lamp", changed="yesterday")],
-        [state_json("light.lounge_lamp", changed="2026-03-02T08:00:00")],
-        [{**state_json("light.lounge_lamp"), "state": 1}],
-    ],
-)
-def test_a_state_dump_of_the_wrong_shape_is_refused(dump: Any) -> None:
-    with pytest.raises(HaDecodeError):
-        decode(FetchStates(), [dump])
-
-
 def test_a_decode_error_names_the_field_and_never_the_content() -> None:
     with pytest.raises(HaDecodeError) as refusal:
         decode(FetchStates(), [[state_json(LAMP, changed="a secret from elm cottage")]])
@@ -283,20 +268,17 @@ def test_a_request_with_no_result_at_all_cannot_be_decoded() -> None:
         decode(FetchStates(), [])
 
 
-def test_recognition_uses_the_command_that_executes_nothing() -> None:
-    (frame,) = encode(RecogniseSentence("turn on the lounge lamp", "en-GB"))
+@pytest.mark.parametrize("device_id", [None, "device-kitchen-speaker"])
+def test_recognition_uses_the_command_that_executes_nothing(device_id: str | None) -> None:
+    (frame,) = encode(RecogniseSentence("turn on the lounge lamp", "en-GB", device_id))
 
+    anchored = {} if device_id is None else {"device_id": device_id}
     assert frame == {
         "type": "conversation/agent/homeassistant/debug",
         "sentences": ["turn on the lounge lamp"],
         "language": "en-GB",
+        **anchored,
     }
-
-
-def test_recognition_sends_the_device_id_when_one_is_given() -> None:
-    (frame,) = encode(RecogniseSentence("turn on the lights", "en-GB", "device-kitchen-speaker"))
-
-    assert frame["device_id"] == "device-kitchen-speaker"
 
 
 def test_a_matched_intent_is_reported_with_text_slots_and_matched_candidates_only() -> None:
@@ -386,18 +368,14 @@ def test_anything_short_of_a_full_match_is_nothing_matched(results: list[Any]) -
     assert recognition.candidates == ()
 
 
-@pytest.mark.parametrize("reply", ["not an object", {"results": "not a list"}, {}])
-def test_a_recognition_reply_of_the_wrong_shape_is_refused(reply: Any) -> None:
-    with pytest.raises(HaDecodeError):
-        decode(RecogniseSentence("hello", "en-GB"), [reply])
-
-
 # ------------------------------------------------------------------ the household's calendar read
 
 
+_DAY = datetime(2026, 3, 2, tzinfo=UTC)
+
+
 def _calendar_request() -> GetCalendarEvents:
-    window = AgendaWindow(datetime(2026, 3, 2, tzinfo=UTC), datetime(2026, 3, 3, tzinfo=UTC))
-    return GetCalendarEvents(EntityId("calendar.family"), window)
+    return GetCalendarEvents(EntityId("calendar.family"), AgendaWindow(_DAY, _DAY + timedelta(1)))
 
 
 def test_the_calendar_read_is_one_response_only_service_on_one_explicit_calendar() -> None:
@@ -439,11 +417,63 @@ def test_a_calendar_reply_keeps_start_end_and_a_cut_one_line_summary_and_nothing
     assert set(CalendarEvent.__slots__) == {"start", "end", "all_day", "summary"}
 
 
+# ------------------------------------------------------ a reply that is not what was asked for
+
+_WINDOW = RecorderWindow((LAMP,), _DAY, _DAY + timedelta(hours=1))
+_LAMP_STATE = state_json(LAMP)
+_FAMILY_EVENTS = {"calendar.family": {"events": [{"end": "2026-03-03"}]}}
+
+
+def _wrong(request: HaRequest[Any], *replies: object) -> list[Any]:
+    name = type(request).__name__
+    return [pytest.param(request, reply, id=f"{name}-{n}") for n, reply in enumerate(replies)]
+
+
 @pytest.mark.parametrize(
-    "reply",
-    [None, {"response": None}, {"response": {"calendar.other": {"events": []}}},
-     {"response": {"calendar.family": {"events": [{"end": "2026-03-03"}]}}}],
-)  # fmt: skip
-def test_a_calendar_reply_of_the_wrong_shape_is_refused_not_read_as_empty(reply: object) -> None:
+    ("request_", "reply"),
+    [
+        *_wrong(
+            FetchStates(),
+            "not a list",
+            ["not a state"],
+            [{"entity_id": LAMP}],
+            [state_json(LAMP, changed="yesterday")],
+            [state_json(LAMP, changed="2026-03-02T08:00:00")],  # a time without a zone
+            [{**_LAMP_STATE, "state": 1}],
+        ),
+        *_wrong(
+            FetchHistory(_WINDOW),
+            "not an object",
+            {LAMP: "not a list"},
+            {LAMP: ["not a row"]},
+            {LAMP: [{"lu": 1.0}]},
+            {LAMP: [{"s": "on"}]},
+            {LAMP: [{"s": "on", "lu": 1e30}]},
+        ),
+        *_wrong(FetchStatistics(_WINDOW), [1, 2, 3]),
+        *_wrong(FetchLogbook(_WINDOW), "not a list", ["not a row"], [{"name": "no time"}]),
+        *_wrong(
+            FetchSystemLog(),
+            "not a list",
+            [{"level": "LOUD", "timestamp": 1.0}],
+            [{"level": "ERROR"}],
+            [{"timestamp": 1.0}],
+        ),
+        *_wrong(
+            RecogniseSentence("hello", "en-GB"), "not an object", {"results": "not a list"}, {}
+        ),
+        *_wrong(
+            _calendar_request(),
+            None,
+            {"response": None},
+            {"response": {"calendar.other": {"events": []}}},
+            {"response": _FAMILY_EVENTS},
+        ),
+    ],
+)
+def test_a_reply_of_the_wrong_shape_is_loud_and_never_read_as_an_empty_answer(
+    request_: HaRequest[Any], reply: Any
+) -> None:
+    # "Nothing happened in the last hour" and "no events today" are answers a person acts on.
     with pytest.raises(HaDecodeError):
-        decode(_calendar_request(), [cast("Any", reply)])
+        decode(request_, [reply])

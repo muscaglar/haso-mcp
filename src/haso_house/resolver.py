@@ -6,9 +6,11 @@ Both are pure functions of a `HouseSnapshot` and apply no permission: policy run
 from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
+from dataclasses import replace
 
 from haso_house.domain import (
     ALL_AREAS,
+    ActionKind,
     Area,
     AreaId,
     Client,
@@ -23,6 +25,7 @@ from haso_house.domain import (
     folded,
 )
 from haso_house.ports import Clock, LogEvent, MetricName, SpanName, Telemetry
+from haso_house.service_table import domains_of
 
 _EXACT = 4
 """The query IS a name or an alias of the entity."""
@@ -38,6 +41,8 @@ _WORDS = 1
 
 _NO_MATCH = 0
 
+_SCENE = "scene"
+
 
 class TargetResolver:
     """Resolves selectors and searches entities; implements the `TargetLookup` port."""
@@ -47,16 +52,24 @@ class TargetResolver:
         self._telemetry = telemetry
 
     def resolve(
-        self, selector: TargetSelector, client: Client, snapshot: HouseSnapshot
+        self,
+        selector: TargetSelector,
+        client: Client,
+        snapshot: HouseSnapshot,
+        *,
+        kind: ActionKind | None = None,
     ) -> Resolution:
         """Resolve `selector` to EVERY entity it names, ordered by entity id. Never truncates.
 
         Explicit ids must all exist and override the rest of the selector. `name` is an exact
-        name or alias, in any case.
+        name or alias, in any case. With the `kind` of the action that was asked for, a selector
+        that only DESCRIBES (no ids, no domain) means what that action can act on: see `_meant`.
         """
         started = self._clock.monotonic()
         with self._telemetry.span(SpanName.RESOLVER_RESOLVE) as span:
             resolution = _resolve(selector, client, snapshot)
+            if kind is not None:
+                resolution = _meant(resolution, selector, kind)
             span.set(status=resolution.status, matched=len(resolution.entities))
         self._telemetry.event(
             LogEvent.RESOLVER_RESOLVED, status=resolution.status, matched=len(resolution.entities)
@@ -133,6 +146,26 @@ def _matched(
     )
     status = ResolutionStatus.MATCHED if found else ResolutionStatus.NO_MATCH
     return Resolution(status, tuple(found), area_id)
+
+
+def _meant(resolution: Resolution, selector: TargetSelector, kind: ActionKind) -> Resolution:
+    """Keep, of what a DESCRIPTION matched, the entities an action of `kind` can act on at all.
+
+    A room holds a light's sensors, its firmware `update` and its restart `button`; a plug shown
+    as a light shares its name with a `switch`. None of them is what "the kitchen" or the lamp's
+    name means, and counted they would cross the entity caps or refuse the whole request.
+    Written-out ids and a written-out domain stay as strict as they are. A scene is meant only by
+    its name or its domain. When NOTHING is left the matches are handed on as they are, so that
+    policy refuses them: dropped, they would read as absent. This only NARROWS, and grants
+    nothing: policy asks the service table itself about every entity that is left.
+    """
+    if selector.entity_ids or selector.domain is not None:
+        return resolution
+    domains = domains_of(kind)
+    if selector.name is None:
+        domains = domains - {_SCENE}
+    meant = tuple(entity for entity in resolution.entities if entity.domain in domains)
+    return replace(resolution, entities=meant) if meant else resolution
 
 
 def _own_room(client: Client, snapshot: HouseSnapshot) -> frozenset[AreaId]:

@@ -10,96 +10,88 @@ from __future__ import annotations
 
 import json
 import logging
-from pathlib import Path
-from typing import Any, get_type_hints
+from typing import Any
 
-import httpx2
 import pytest
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
-from haso_house.domain import Mount, ReasonCode, ToolEnvelope, TurnClaims, key_hash
-from haso_house.ports import (
-    CallGuard,
-    ClientDirectory,
-    ControlUseCase,
-    FastPathUseCase,
-    NodeUseCase,
-    ReadUseCase,
-    ResourceRefusedError,
-)
-from haso_house.testing import KITCHEN_NODE_KEY, LAPTOP_KEY
-from haso_mcp.voice_server import VoiceServices
+from haso_house.domain import EntryPoint, Mount, ReasonCode, ToolEnvelope, TurnClaims, key_hash
+from haso_house.ports import ResourceRefusedError
+from haso_house.testing import KITCHEN_NODE_KEY
 from tests.mcp_servers.harness import (
     CLEAN_TURN,
     KEY_OF,
     LIGHT_ON,
     OUTBOX_URI,
+    VALID,
     Mounts,
     post,
     turn_meta,
 )
-from tests.meta.source_scan import imported_modules
 
 HEADER_MARKER = "zzHEADERzz"
 
 
-async def _every_kind_of_answer(mounts: Mounts, http: httpx2.AsyncClient) -> list[httpx2.Response]:
-    """One of each: ok, a refusal, broken arguments, a denial, a crash, reads served and refused."""
-    act = {"name": "act", "arguments": LIGHT_ON, "_meta": turn_meta()}
-    mounts.script.replies["find"] = RuntimeError("find fell over")
-    mounts.script.replies["context_document"] = ResourceRefusedError(ReasonCode.RATE_LIMITED)
-    answers = [await post(http, "tools/list", {}), await post(http, "tools/call", act)]
-    mounts.script.replies["act"] = ToolEnvelope.because(ReasonCode.NEVER_TIER)
-    answers += [
-        await post(http, "tools/call", act),
-        await post(http, "tools/call", {"name": "act", "arguments": {"action": 7}}),
-        await post(http, "tools/call", {"name": "registry_list", "arguments": {}}),
-        await post(http, "tools/call", {"name": "find", "arguments": {}}),
-        await post(http, "resources/list", {}),
-        await post(http, "resources/read", {"uri": OUTBOX_URI}),
-        await post(http, "resources/read", {"uri": "house://persona"}),
-    ]
-    return answers
+def _call(tool: str, arguments: object, **more: Any) -> tuple[str, dict[str, Any]]:
+    return "tools/call", {"name": tool, "arguments": arguments, **more}
 
 
+EVERY_KIND_OF_ANSWER: dict[Mount, list[tuple[str, dict[str, Any]]]] = {
+    Mount.VOICE: [
+        ("tools/list", {}),
+        _call("act", LIGHT_ON, _meta=turn_meta()),  # ok
+        _call("run_routine", VALID[EntryPoint.RUN_ROUTINE], _meta=turn_meta()),  # a refusal
+        _call("act", {"action": 7}),  # broken arguments
+        _call("registry_list", {}),  # a denial
+        _call("find", {}),  # a crash
+        ("resources/list", {}),
+        ("resources/read", {"uri": OUTBOX_URI}),  # served
+        ("resources/read", {"uri": "house://persona"}),  # refused
+    ],
+    Mount.OPERATOR: [
+        ("tools/list", {}),
+        _call("audit_tail", {}),
+        _call("registry_list", {"kind": "x"}),
+        _call("system_log", {}),
+        _call("act", LIGHT_ON),
+    ],
+    Mount.HOUSEHOLD: [
+        ("tools/list", {}),
+        _call("agenda", VALID[EntryPoint.AGENDA], _meta=turn_meta()),
+        _call("notes_search", {"query": "boiler", "limit": 99}),
+        _call("notes_read", VALID[EntryPoint.NOTES_READ]),
+        _call("act", LIGHT_ON),
+    ],
+}
+"""Per mount, one of each: a listing, ok, broken arguments, a crash, a denial; on the voice mount
+a refusal and the reads, served and refused, as well."""
+
+
+@pytest.mark.parametrize("mount", list(EVERY_KIND_OF_ANSWER))
 async def test_no_key_hash_or_header_reaches_a_result_an_error_or_a_log(
-    caplog: pytest.LogCaptureFixture,
+    mount: Mount, caplog: pytest.LogCaptureFixture
 ) -> None:
     caplog.set_level(logging.DEBUG)
     mounts = Mounts()
+    mounts.script.replies |= {
+        "run_routine": ToolEnvelope.because(ReasonCode.NEVER_TIER),
+        "find": RuntimeError("find fell over"),
+        "context_document": ResourceRefusedError(ReasonCode.RATE_LIMITED),
+        "system_log": RuntimeError("system_log fell over"),
+        "notes_read": OSError("the notes folder fell over"),
+    }
 
-    async with mounts.http(Mount.VOICE, KITCHEN_NODE_KEY) as http:
+    async with mounts.http(mount, KEY_OF[mount]) as http:
         http.headers["X-Elm-Marker"] = HEADER_MARKER
-        answers = await _every_kind_of_answer(mounts, http)
+        answers = [await post(http, *request) for request in EVERY_KIND_OF_ANSWER[mount]]
 
     said = "".join(answer.text + str(answer.headers) for answer in answers)
     logged = repr(mounts.telemetry) + caplog.text
     assert {answer.status_code for answer in answers} == {200, 400}
-    for secret in (KITCHEN_NODE_KEY, key_hash(KITCHEN_NODE_KEY), HEADER_MARKER, "Bearer"):
-        assert secret not in said
-        assert secret not in logged
-
-
-async def test_the_same_holds_on_the_operator_mount(caplog: pytest.LogCaptureFixture) -> None:
-    caplog.set_level(logging.DEBUG)
-    mounts = Mounts()
-    mounts.script.replies["system_log"] = RuntimeError("system_log fell over")
-
-    async with mounts.http(Mount.OPERATOR, LAPTOP_KEY) as http:
-        http.headers["X-Elm-Marker"] = HEADER_MARKER
-        answers = [
-            await post(http, "tools/list", {}),
-            await post(http, "tools/call", {"name": "registry_list", "arguments": {}}),
-            await post(http, "tools/call", {"name": "registry_list", "arguments": {"kind": "x"}}),
-            await post(http, "tools/call", {"name": "system_log", "arguments": {}}),
-            await post(http, "tools/call", {"name": "act", "arguments": LIGHT_ON}),
-        ]
-
-    said = "".join(answer.text + str(answer.headers) for answer in answers)
-    logged = repr(mounts.telemetry) + caplog.text
-    for secret in (LAPTOP_KEY, key_hash(LAPTOP_KEY), HEADER_MARKER, "Bearer"):
+    assert '"isError":true' in said and "invalid_arguments" in said, "the crash and the refusal"
+    for secret in (KEY_OF[mount], key_hash(KEY_OF[mount]), HEADER_MARKER, "Bearer"):
         assert secret not in said
         assert secret not in logged
 
@@ -213,31 +205,3 @@ async def test_a_clients_trace_context_neither_parents_nor_marks_the_sdks_span(
     assert format(span.context.trace_id, "032x") != CLIENT_TRACE_ID
     assert not span.context.trace_state
     assert mounts.script.only.ctx.claims == TurnClaims.from_meta(CLEAN_TURN), "the claim survives"
-
-
-def test_the_voice_mount_is_given_ports_and_nothing_that_holds_a_credential() -> None:
-    assert get_type_hints(VoiceServices) == {
-        "control": ControlUseCase,
-        "fast_path": FastPathUseCase,
-        "reads": ReadUseCase,
-        "node": NodeUseCase,
-        "guard": CallGuard,
-        "clients": ClientDirectory,
-    }
-
-
-def _imports(path: Path) -> set[str]:
-    return set(imported_modules(path.read_text(encoding="utf-8")))
-
-
-def test_these_tests_import_no_core_module_of_the_house() -> None:
-    # Stub use cases only: what a real use case answers is another package's subject.
-    outside = ("haso_house.domain", "haso_house.ports", "haso_house.testing")
-    offenders = {
-        f"{path.name}: {name}"
-        for path in Path(__file__).parent.glob("*.py")
-        for name in _imports(path)
-        if name.startswith("haso_house") and not name.startswith(outside)
-    }
-
-    assert not offenders

@@ -83,7 +83,14 @@ class RateLimiter(Protocol):
         ...
 
     def try_mint(self, client: Client) -> bool:
-        """Take one challenge-mint token; False means answer `challenge_mint_limited`."""
+        """Take one challenge-mint token; False means answer `challenge_mint_limited`.
+
+        The cap counts challenges nobody confirmed: `refund_mint` gives a confirmed one's back.
+        """
+        ...
+
+    def refund_mint(self, client: Client) -> None:
+        """Give the newest mint back: its challenge was confirmed, so it does not count."""
         ...
 
 

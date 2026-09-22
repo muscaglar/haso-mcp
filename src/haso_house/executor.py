@@ -6,6 +6,7 @@ Each run is a task the executor owns: shielded from the caller's cancellation, d
 from __future__ import annotations
 
 import asyncio
+import functools
 from dataclasses import dataclass, replace
 
 from haso_house.domain import (
@@ -17,6 +18,7 @@ from haso_house.domain import (
     AuditRecord,
     CallStatus,
     ClientId,
+    EntityId,
     EntityOutcome,
     Evidence,
     ExecutionReport,
@@ -89,8 +91,9 @@ class Executor:
     """Runs approved actions through a `ServiceCaller`. Implements the `ActionRunner` port.
 
     Call `aclose` at shutdown BEFORE the Home Assistant link and the audit sink stop.
-    `call_timeout_s` is a backstop: keep it longer than the `ServiceCaller`'s own limit, so that
-    the link, not this timer, reports a dead call.
+    `call_timeout_s` is a backstop: keep it longer than the `ServiceCaller`'s own limit (10 s, for
+    a slow hub whose late answer is still a success), so that the link, not this timer, reports a
+    dead call.
     """
 
     def __init__(
@@ -101,7 +104,7 @@ class Executor:
         clock: Clock,
         telemetry: Telemetry,
         *,
-        call_timeout_s: float = 6.0,
+        call_timeout_s: float = 11.0,
         replay_window_s: float = REPLAY_WINDOW_S,
         max_concurrent: int = 4,
     ) -> None:
@@ -116,6 +119,7 @@ class Executor:
         self._max_concurrent = max_concurrent
         self._replays = _ReplayBook(clock, replay_window_s)
         self._in_flight: set[asyncio.Task[ExecutionReport]] = set()
+        self._turns: dict[EntityId, asyncio.Task[None]] = {}  # the last call queued per entity
         self._closed = False
 
     async def execute(self, action: ApprovedAction) -> ExecutionReport:
@@ -196,16 +200,30 @@ class Executor:
         return report
 
     async def _dispatch(self, singles: list[ServiceCall], outcomes: list[EntityOutcome]) -> None:
-        """Call every entity, at most `max_concurrent` at a time, filing outcomes by position."""
+        """Call every entity, at most `max_concurrent` at a time, filing outcomes by position.
+
+        A call takes its TURN on its entity the moment its run starts, so a later run's call on
+        the same entity lands after it, even while this one still waits for room: "all the lights
+        on ... no, not the study" leaves the study light off.
+        """
         room = asyncio.Semaphore(self._max_concurrent)
 
-        async def when_there_is_room(place: int, call: ServiceCall) -> None:
+        async def in_turn(place: int, call: ServiceCall, before: asyncio.Task[None] | None) -> None:
+            if before is not None:
+                await asyncio.wait([before])  # however it ended
             async with room:
                 outcomes[place] = await self._call(call)
 
         async with asyncio.TaskGroup() as group:
             for place, single in enumerate(singles):
-                group.create_task(when_there_is_room(place, single))
+                entity_id = single.entity_ids[0]
+                turn = group.create_task(in_turn(place, single, self._turns.get(entity_id)))
+                self._turns[entity_id] = turn
+                turn.add_done_callback(functools.partial(self._turn_over, entity_id))
+
+    def _turn_over(self, entity_id: EntityId, turn: asyncio.Task[None]) -> None:
+        if self._turns.get(entity_id) is turn:
+            del self._turns[entity_id]
 
     async def _call(self, call: ServiceCall) -> EntityOutcome:
         with self._telemetry.span(SpanName.EXECUTOR_CALL, service=call.service) as span:

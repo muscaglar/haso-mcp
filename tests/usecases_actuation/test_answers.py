@@ -7,21 +7,18 @@ When something ran, its execution report: ok, partial, failed, replayed, clamped
 from __future__ import annotations
 
 import json
-from dataclasses import replace
 
 import pytest
 
 from haso_house.domain import (
     ActionKind,
     ActRequest,
-    ApprovedAction,
     AuditKind,
     DecisionOutcome,
     EntityAction,
     EntityId,
     EntryPoint,
     EnvelopeStatus,
-    ExecutionReport,
     HouseService,
     IdempotencyKey,
     ReasonCode,
@@ -32,8 +29,6 @@ from haso_house.domain import (
 )
 from haso_house.ports import HouseUnavailableError, IdempotencyConflictError
 from haso_house.testing import Elm
-from haso_house.usecases import ControlService
-from tests.usecases_actuation.doubles import JournalingRunner
 from tests.usecases_actuation.rig import FIRST, Rig, ctx, final, routine, turn_on
 
 GHOST = EntityId("light.no_such_light")
@@ -70,7 +65,7 @@ async def test_a_disconnected_house_is_unavailable() -> None:
     assert len(rig.guard.concluded) == 1
 
 
-async def test_a_selector_that_names_nothing_is_an_invalid_argument() -> None:
+async def test_a_selector_that_names_nothing_is_an_invalid_argument_and_never_a_decision() -> None:
     rig = Rig()
     nothing = ActRequest(ActionKind.TURN_ON, TargetSelector(), IdempotencyKey("turn-1-call-1"))
 
@@ -81,6 +76,7 @@ async def test_a_selector_that_names_nothing_is_an_invalid_argument() -> None:
         ReasonCode.INVALID_ARGUMENTS,
     )
     assert rig.policy.evaluations == []
+    assert rig.audit.records == []
 
 
 @pytest.mark.parametrize(
@@ -155,15 +151,6 @@ async def test_red_team_a_failing_trail_does_not_turn_a_refusal_into_a_map_of_th
 
     assert _wire(exists_but_out_of_scope) == _wire(does_not_exist)
     assert final(does_not_exist).reason is ReasonCode.AUDIT_UNAVAILABLE
-
-
-async def test_a_request_that_names_nothing_was_never_a_decision() -> None:
-    rig = Rig()
-    nothing = ActRequest(ActionKind.TURN_ON, TargetSelector(), IdempotencyKey("turn-1-call-1"))
-
-    await rig.control.act(ctx(), nothing, FIRST)
-
-    assert rig.audit.records == []
 
 
 async def test_the_decision_record_keeps_the_true_reason_for_an_operator() -> None:
@@ -262,31 +249,42 @@ async def test_total_failure_is_unavailable_and_carries_no_detail() -> None:
     assert envelope.say == "I tried, but it didn't respond."
 
 
-async def test_a_routine_that_failed_does_not_say_its_sentence() -> None:
-    rig = Rig()
-    rig.approves(Elm.goodnight, service=HouseService.SCRIPT_TURN_ON, tool=EntryPoint.RUN_ROUTINE)
-    rig.runner.failing = {Elm.goodnight}
-
-    envelope = final(await rig.control.run_routine(ctx(EntryPoint.RUN_ROUTINE), routine(), FIRST))
-
-    assert envelope.reason is ReasonCode.EXECUTION_FAILED
-    assert envelope.say != "Good night."
+WELCOME = EntityId("script.welcome_home")
 
 
-async def test_only_a_complete_run_says_the_routines_sentence() -> None:
+@pytest.mark.parametrize(
+    ("failing", "reason", "say", "detail"),
+    [
+        pytest.param(
+            {Elm.goodnight, WELCOME},
+            ReasonCode.EXECUTION_FAILED,
+            "I tried, but it didn't respond.",
+            None,
+            id="nothing ran",
+        ),
+        pytest.param(
+            {WELCOME},
+            ReasonCode.SOME_CALLS_FAILED,
+            "I did some of that, but not everything responded.",
+            {"routine": "goodnight", "replayed": False},
+            id="half of it ran",
+        ),
+    ],
+)
+async def test_only_a_complete_run_says_the_routines_sentence(
+    failing: set[EntityId], reason: ReasonCode, say: str, detail: dict[str, object] | None
+) -> None:
     # "Good night." after half a routine would tell the person that everything is locked up.
+    # (The complete run, and its sentence, is in test_first_round_order.py.)
     rig = Rig()
-    welcome = EntityId("script.welcome_home")
     rig.approves(
-        Elm.goodnight, welcome, service=HouseService.SCRIPT_TURN_ON, tool=EntryPoint.RUN_ROUTINE
+        Elm.goodnight, WELCOME, service=HouseService.SCRIPT_TURN_ON, tool=EntryPoint.RUN_ROUTINE
     )
-    rig.runner.failing = {welcome}
+    rig.runner.failing = failing
 
     envelope = final(await rig.control.run_routine(ctx(EntryPoint.RUN_ROUTINE), routine(), FIRST))
 
-    assert envelope.reason is ReasonCode.SOME_CALLS_FAILED
-    assert envelope.say == "I did some of that, but not everything responded."
-    assert envelope.detail == {"routine": "goodnight", "replayed": False}
+    assert (envelope.reason, envelope.say, envelope.detail) == (reason, say, detail)
 
 
 async def test_a_clamped_value_is_reported_with_the_clamp_that_changed_it() -> None:
@@ -318,17 +316,9 @@ async def test_a_clamped_value_is_reported_with_the_clamp_that_changed_it() -> N
     assert (work.kind, work.value, work.unit) == (ActionKind.SET_TEMPERATURE, 28.0, None)
 
 
-class _ReplayingRunner(JournalingRunner):
-    """Answers like an executor that found the request in its idempotency cache."""
-
-    async def execute(self, action: ApprovedAction) -> ExecutionReport:
-        return replace(await super().execute(action), replayed=True)
-
-
 async def test_a_replayed_report_is_ok_and_marked_as_replayed() -> None:
     rig = Rig()
-    runner = _ReplayingRunner(rig.clock, rig.journal, rig.telemetry)
-    rig.control = ControlService(replace(rig.deps, runner=runner), rig.lookup, routines=())
+    rig.runner.replaying = True
     rig.approves(Elm.kitchen_ceiling)
 
     envelope = final(await rig.control.act(ctx(), turn_on(Elm.kitchen_ceiling), FIRST))

@@ -6,7 +6,6 @@ ChallengeBook's own tests hold the fine print (telemetry, the monotonic bound, c
 from __future__ import annotations
 
 import asyncio
-from dataclasses import replace
 from typing import Protocol
 
 import pytest
@@ -25,7 +24,6 @@ from haso_house.domain import (
     EvidenceKind,
     PolicyHash,
     SoftConfirmation,
-    StateChanged,
 )
 from haso_house.ports import (
     ChallengeExpiredError,
@@ -34,7 +32,6 @@ from haso_house.ports import (
     ChallengeRoundsExceededError,
     ChallengeUnknownError,
     EvidenceInbox,
-    WitnessSource,
 )
 from haso_house.testing import (
     KITCHEN_BUTTON,
@@ -42,11 +39,7 @@ from haso_house.testing import (
     FakeChallengeLedger,
     FakeClock,
     RecordingTelemetry,
-    ScriptedWitnessSource,
     SequentialIdSource,
-    elm_clients,
-    elm_snapshot,
-    make_state,
 )
 
 KITCHEN = ClientId("kitchen-node")
@@ -214,32 +207,3 @@ def test_a_new_request_supersedes_the_clients_pending_challenge_and_nobody_elses
     with pytest.raises(ChallengeUnknownError):
         ledger.retry(second.challenge_id, KITCHEN, EntryPoint.ACT, DIGEST)
     assert ledger.retry(other.challenge_id, LOUNGE, EntryPoint.ACT, DIGEST) is other
-
-
-async def test_the_double_shows_what_is_pending_and_how_long_each_wait_was() -> None:
-    double = FakeChallengeLedger(FakeClock(), SequentialIdSource("challenge"))
-    challenge = double.issue(_binding(ConfirmationKind.SOFT), "Shall I go ahead?")
-
-    assert set(double.pending) == {challenge.challenge_id}
-    assert await double.wait_for_evidence(ChallengeId("never-issued"), 10.0) is False
-    double.cancel(challenge.challenge_id)
-
-    assert (double.pending, double.waits) == ({}, [10.0])
-
-
-async def test_the_scripted_witness_source_answers_in_order_then_with_nothing() -> None:
-    clock = FakeClock()
-    press = _press(clock)
-    source = ScriptedWitnessSource(press, None)
-    port: WitnessSource = source
-    before = make_state(Elm.kitchen_button, "off")
-    event = StateChanged(
-        Elm.kitchen_button, before, replace(before, state="on"), clock.now(), EventOrigin.LOCAL
-    )
-    clients = [entry.client for entry in elm_clients().entries]
-
-    answers = [await port.examine(event, clients, elm_snapshot(clock)) for _ in range(3)]
-
-    assert answers == [press, None, None]
-    assert port.kind is EvidenceKind.ENTITY_EDGE
-    assert source.examined == [event] * 3

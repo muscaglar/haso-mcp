@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import inspect
 from collections.abc import Callable, Generator
 from typing import Any, cast
 
@@ -25,7 +26,6 @@ from mcp.server.auth.provider import AccessToken
 from mcp.server.context import CallNext, HandlerResult, ServerRequestContext
 from mcp.shared.exceptions import MCPError
 
-from haso_house.domain import STATE_SEAL_TTL_S
 from haso_house.ports import LogEvent, LogLevel, MetricName, StateRejection
 from haso_house.testing import RecordingTelemetry
 from haso_mcp.confirmation import (
@@ -126,19 +126,6 @@ def assert_refused(refusal: pytest.ExceptionInfo[MCPError]) -> None:
     assert refusal.value.data == {"reason": "invalid_request_state"}
 
 
-def test_the_seal_lives_seventy_seconds_and_stays_bound_to_the_client() -> None:
-    for security in (state_security(keys=[KEY]), state_security()):
-        assert security.ttl == STATE_SEAL_TTL_S == 70.0
-        assert security.bind_principal is not None
-        assert security.audience is None, "the boundary supplies the server's own name"
-
-
-def test_the_policys_codec_round_trips() -> None:
-    codec = state_security(keys=[KEY]).codec
-
-    assert codec.unseal(codec.seal(b"payload")) == b"payload"
-
-
 async def test_a_state_is_sealed_on_the_way_out_and_read_back_on_the_way_in() -> None:
     telemetry = RecordingTelemetry()
     rounds = Rounds(telemetry)
@@ -214,6 +201,11 @@ def _tampered(sealed: str) -> str:
     return sealed[:-4] + ("BBBB" if sealed.endswith("AAAA") else "AAAA")
 
 
+async def _sealed_under_another_key(_: str) -> object:
+    # What a client still holds after a restart without configured keys looks exactly like this.
+    return await Rounds(RecordingTelemetry(), keys=[OTHER_KEY]).first()
+
+
 FORGERIES: dict[str, Callable[[str], object]] = {
     "forged": lambda _: "v1.AAAA",
     "empty": lambda _: "",
@@ -221,6 +213,7 @@ FORGERIES: dict[str, Callable[[str], object]] = {
     "tampered": _tampered,
     "other-version": lambda sealed: "v2." + sealed[3:],
     "not-text": lambda _: 7,
+    "sealed-under-another-key": _sealed_under_another_key,
 }
 
 
@@ -231,6 +224,8 @@ async def test_a_forged_state_never_reaches_a_handler_and_is_reported(forgery: s
 
     with as_client("kitchen-node"):
         state = FORGERIES[forgery](await rounds.first())
+        if inspect.isawaitable(state):
+            state = await state
         with pytest.raises(MCPError) as refusal:
             await rounds.retry(state)
 
@@ -239,20 +234,6 @@ async def test_a_forged_state_never_reaches_a_handler_and_is_reported(forgery: s
         "Invalid or expired requestState",
         {"reason": "invalid_request_state"},
     )
-    assert rounds.seen == []
-    assert_reported_once(telemetry, StateRejection.SEAL)
-
-
-async def test_a_state_sealed_under_another_key_is_refused_and_reported() -> None:
-    # What a client still holds after a restart without configured keys looks exactly like this.
-    telemetry = RecordingTelemetry()
-    rounds = Rounds(telemetry)
-
-    with as_client("kitchen-node"):
-        foreign = await Rounds(RecordingTelemetry(), keys=[OTHER_KEY]).first()
-        with pytest.raises(MCPError):
-            await rounds.retry(foreign)
-
     assert rounds.seen == []
     assert_reported_once(telemetry, StateRejection.SEAL)
 

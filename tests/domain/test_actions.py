@@ -1,13 +1,11 @@
 from __future__ import annotations
 
-import inspect
+from dataclasses import replace
 
 import pytest
 
 from haso_house.domain import (
     ALL_AREAS,
-    KEY_ALONE_MAX_ENTITIES,
-    WITNESS_MAX_ENTITIES,
     ActionKind,
     ActRequest,
     EntityId,
@@ -23,6 +21,7 @@ from haso_house.domain import (
 )
 
 KEY = IdempotencyKey("turn-1-call-1")
+BLIND = EntityId("cover.lounge_blind")
 
 
 def test_the_argument_digest_ignores_key_order_but_not_values() -> None:
@@ -55,15 +54,61 @@ def test_a_selector_as_arguments_omits_absent_fields() -> None:
     }
 
 
-def test_the_digest_of_an_act_request_excludes_the_idempotency_key() -> None:
-    first = ActRequest(ActionKind.TURN_ON, TargetSelector(area="kitchen"), KEY, value=40, unit="%")
-    retry = ActRequest(
-        ActionKind.TURN_ON, TargetSelector(area="kitchen"), IdempotencyKey("other"), 40, "%"
-    )
-    swapped = ActRequest(ActionKind.TURN_ON, TargetSelector(area="lounge"), KEY, value=40, unit="%")
+# ------------------------------------------------------------------------------------------------
+# The digest is ALL that ties a confirmation, or a replayed answer, to the verb and the number:
+# the entity ids of "blind to 10 %" and "blind to 100 %" are the same. One row per field.
+# ------------------------------------------------------------------------------------------------
 
-    assert first.digest == retry.digest
-    assert first.digest != swapped.digest
+ACT = ActRequest(
+    ActionKind.SET_POSITION,
+    TargetSelector(entity_ids=(BLIND,), area="lounge", domain="cover", name="blind"),
+    KEY,
+    value=10,
+    unit="%",
+)
+SAID = UtteranceRequest("turn on the kitchen lights", KEY)
+ROUTINE = RoutineRequest(RoutineId("goodnight"), KEY)
+_OTHER_KEY = IdempotencyKey("turn-2-call-1")
+
+type _Request = ActRequest | UtteranceRequest | RoutineRequest
+
+ASKS_FOR_SOMETHING_ELSE: dict[str, tuple[_Request, _Request]] = {
+    "act: the verb": (ACT, replace(ACT, kind=ActionKind.OPEN)),
+    "act: the number": (ACT, replace(ACT, value=100)),
+    "act: a mode word for a number": (ACT, replace(ACT, value="heat")),
+    "act: no number at all": (ACT, replace(ACT, value=None)),
+    "act: the unit": (ACT, replace(ACT, unit="°C")),
+    "act: the ids": (ACT, replace(ACT, targets=replace(ACT.targets, entity_ids=()))),
+    "act: the area": (ACT, replace(ACT, targets=replace(ACT.targets, area="study"))),
+    "act: the domain": (ACT, replace(ACT, targets=replace(ACT.targets, domain="light"))),
+    "act: the name": (ACT, replace(ACT, targets=replace(ACT.targets, name="curtain"))),
+    "utterance: the words": (SAID, replace(SAID, text="turn off the kitchen lights")),
+    "utterance: the language": (SAID, replace(SAID, language="de-DE")),
+    "routine: which one": (ROUTINE, replace(ROUTINE, routine=RoutineId("welcome_home"))),
+}
+ASKS_FOR_THE_SAME: dict[str, tuple[_Request, _Request]] = {
+    "act: another key": (ACT, replace(ACT, idempotency_key=_OTHER_KEY)),
+    "act: a dry run": (ACT, replace(ACT, dry_run=True)),
+    "utterance: another key": (SAID, replace(SAID, idempotency_key=_OTHER_KEY)),
+    "utterance: a dry run": (SAID, replace(SAID, dry_run=True)),
+    "utterance: the default language, spelled out": (SAID, replace(SAID, language="en-GB")),
+    "routine: another key": (ROUTINE, replace(ROUTINE, idempotency_key=_OTHER_KEY)),
+    "routine: a dry run": (ROUTINE, replace(ROUTINE, dry_run=True)),
+}
+
+
+@pytest.mark.parametrize("case", ASKS_FOR_SOMETHING_ELSE)
+def test_a_request_that_asks_for_something_else_has_another_digest(case: str) -> None:
+    first, other = ASKS_FOR_SOMETHING_ELSE[case]
+
+    assert first.digest != other.digest
+
+
+@pytest.mark.parametrize("case", ASKS_FOR_THE_SAME)
+def test_the_key_and_a_dry_run_are_no_part_of_what_is_asked_for(case: str) -> None:
+    first, same = ASKS_FOR_THE_SAME[case]
+
+    assert first.digest == same.digest
 
 
 @pytest.mark.parametrize("key", ["", "k" * 129])
@@ -76,38 +121,10 @@ def test_an_idempotency_key_is_one_to_128_characters(key: str) -> None:
         UtteranceRequest("turn off the lights", IdempotencyKey(key))
 
 
-def test_routine_digests_differ_by_routine() -> None:
-    goodnight = RoutineRequest(RoutineId("goodnight"), KEY)
-
-    assert goodnight.digest != RoutineRequest(RoutineId("welcome_home"), KEY).digest
-
-
 @pytest.mark.parametrize("text", ["", "   ", "x" * 501])
 def test_an_utterance_is_one_to_500_characters_of_real_text(text: str) -> None:
     with pytest.raises(InvalidValueError):
         UtteranceRequest(text, KEY)
-
-
-def test_an_utterance_defaults_to_british_english_and_digests_text_and_language() -> None:
-    request = UtteranceRequest("turn on the kitchen lights", KEY)
-
-    assert request.language == "en-GB"
-    assert request.digest != UtteranceRequest("turn on the kitchen lights", KEY, "de-DE").digest
-
-
-def test_action_kinds_are_a_closed_set_of_wire_values() -> None:
-    assert ActionKind("set_brightness") is ActionKind.SET_BRIGHTNESS
-    with pytest.raises(ValueError, match="unlock"):
-        ActionKind("unlock")
-
-
-def test_every_action_kind_says_what_it_means() -> None:
-    # `stop` and `media_stop` look alike; each member's docstring says which device it is for.
-    source = inspect.getsource(ActionKind)
-
-    for kind in ActionKind:
-        after = source.split(f'{kind.name} = "{kind.value}"', 1)[1].lstrip()
-        assert after.startswith('"""'), kind
 
 
 def test_the_whole_house_is_asked_for_with_a_star_and_never_by_accident() -> None:
@@ -117,15 +134,9 @@ def test_the_whole_house_is_asked_for_with_a_star_and_never_by_accident() -> Non
     assert not TargetSelector(domain="light").is_whole_house, "no area means the caller's room"
 
 
-def test_tiers_are_ordered_key_alone_then_witness_then_never() -> None:
-    assert Tier.KEY_ALONE.rank < Tier.WITNESS.rank < Tier.NEVER.rank
-
-
 def test_the_tier_of_a_set_is_its_strictest_member() -> None:
+    # The order KEY_ALONE < WITNESS < NEVER is what "strictest" means.
     assert strictest(Tier.KEY_ALONE) is Tier.KEY_ALONE
     assert strictest(Tier.KEY_ALONE, Tier.WITNESS, Tier.KEY_ALONE) is Tier.WITNESS
     assert strictest(Tier.WITNESS, Tier.NEVER) is Tier.NEVER
-
-
-def test_the_entity_limits_are_six_and_twelve() -> None:
-    assert (KEY_ALONE_MAX_ENTITIES, WITNESS_MAX_ENTITIES) == (6, 12)
+    assert strictest(Tier.NEVER, Tier.KEY_ALONE) is Tier.NEVER

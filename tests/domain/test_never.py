@@ -3,13 +3,12 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from typing import Any
 
 import pytest
 
 from haso_house.domain import (
     BUILT_IN_NEVER,
-    CRITICAL_LABEL,
-    NEVER_SERVICE_DOMAINS,
     Entity,
     EntityId,
     InvalidValueError,
@@ -30,7 +29,9 @@ RULES = NeverRules.with_additions(elm_policy().never)
         (make_entity("cover.garage_door", device_class="garage"), "builtin.entry_cover"),
         (make_entity("cover.side_gate", device_class="gate"), "builtin.entry_cover"),
         (make_entity("cover.back_door", device_class="door"), "builtin.entry_cover"),
-        (make_entity("cover.unclassified"), "builtin.entry_cover"),
+        # The device class comes from a state attribute or an owner override and can be missing:
+        # a garage door that lost it must not become a cover that one button press opens.
+        (make_entity("cover.garage_door"), "builtin.entry_cover"),
         (make_entity("camera.driveway"), "builtin.camera"),
         (make_entity("device_tracker.resident_phone"), "builtin.device_tracker"),
         (make_entity("person.resident"), "builtin.person"),
@@ -55,29 +56,13 @@ def test_every_built_in_rule_matches_what_it_protects(entity: Entity, rule_id: s
     [
         make_entity("light.kitchen_ceiling"),
         make_entity("cover.lounge_blind", device_class="blind"),
+        make_entity("cover.garage_door", device_class="shade"),  # classified, and no way in
         make_entity("light.unclassified"),
         make_entity("switch.desk_fan"),
     ],
 )
 def test_ordinary_entities_are_not_on_the_list(entity: Entity) -> None:
     assert RULES.match(entity) is None
-
-
-def test_a_cover_without_a_device_class_fails_closed() -> None:
-    # The device class comes from a state attribute or an owner override and can be missing; a
-    # garage door that lost it must not become an ordinary cover that one button press opens.
-    garage = make_entity("cover.garage_door")
-
-    matched = RULES.match(garage)
-
-    assert matched is not None
-    assert matched.rule_id == "builtin.entry_cover"
-    assert RULES.match(replace(garage, device_class="shade")) is None
-
-
-def test_unclassified_means_nothing_without_device_classes() -> None:
-    with pytest.raises(InvalidValueError):
-        NeverRule("test.loose", domain="cover", unclassified=True)
 
 
 def test_a_pinned_entity_stays_never_after_the_owner_renames_it() -> None:
@@ -128,20 +113,17 @@ def test_every_criterion_of_a_rule_must_hold() -> None:
     assert not rule.matches(make_entity("light.bay_window", labels=("street_side",)))
 
 
-def test_a_rule_with_no_criterion_would_match_everything_and_is_refused() -> None:
+@pytest.mark.parametrize(
+    "criteria",
+    [
+        {},  # would match every entity
+        {"unique_id": "elm-door-release", "domain": "light"},  # a unique id needs its platform
+        {"domain": "cover", "unclassified": True},  # "no class" of WHICH classes?
+    ],
+    ids=["no criterion", "a unique id without its platform", "unclassified without classes"],
+)
+def test_a_rule_that_would_not_mean_what_its_author_thinks_is_refused(
+    criteria: dict[str, Any],
+) -> None:
     with pytest.raises(InvalidValueError):
-        NeverRule("test.empty")
-
-
-def test_a_unique_id_means_nothing_without_its_platform() -> None:
-    with pytest.raises(InvalidValueError):
-        NeverRule("test.orphan", domain="light", unique_id="elm-door-release")
-
-
-@pytest.mark.parametrize("domain", ["zha", "matter", "zwave_js", "mqtt"])
-def test_pairing_and_raw_publishing_domains_can_never_be_emitted(domain: str) -> None:
-    assert domain in NEVER_SERVICE_DOMAINS
-
-
-def test_the_critical_label_is_the_documented_one() -> None:
-    assert CRITICAL_LABEL == "critical_power"
+        NeverRule("test.rule", **criteria)

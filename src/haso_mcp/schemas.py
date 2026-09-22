@@ -46,6 +46,11 @@ _ENTITY_ID_PATTERN = r"^[a-z0-9_]+\.[a-z0-9_]+$"
 _AREA_MEANING = (
     'an area name, alias or id; "*" means the whole house; absent means the caller\'s own room'
 )
+_DOMAIN_MEANING = (
+    "the kind of thing: light, scene, climate, media_player, cover or vacuum; "
+    "give it whenever you can"
+)
+_NAME_MEANING = "an entity's exact name or alias"
 
 
 def _closed(
@@ -89,8 +94,8 @@ _TARGETS = _closed(
     {
         "entity_ids": _entity_ids(WITNESS_MAX_ENTITIES),
         "area": {"type": "string", "description": _AREA_MEANING},
-        "domain": _TEXT,
-        "name": _TEXT,
+        "domain": {"type": "string", "description": _DOMAIN_MEANING},
+        "name": {"type": "string", "description": _NAME_MEANING},
     },
     minProperties=1,
 )

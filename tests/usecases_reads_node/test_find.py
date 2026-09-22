@@ -1,4 +1,7 @@
-"""`find`: deny by default, filter FIRST, and tell nobody what they may not know about."""
+"""`find`: deny by default, filter FIRST, and tell nobody what they may not know about.
+
+Admission, refusal and the log line are in `test_admission_and_telemetry.py`, for every entry point.
+"""
 
 from __future__ import annotations
 
@@ -15,7 +18,6 @@ from haso_house.domain import (
     ToolEnvelope,
     say_for,
 )
-from haso_house.ports import LogEvent, LogLevel, ReadSource
 from haso_house.testing import Elm, make_entity
 from tests.usecases_reads_node.rig import as_kitchen, build_read_rig
 
@@ -37,7 +39,8 @@ async def test_eight_better_ranked_unreadable_matches_cannot_push_a_readable_one
     rig.sync()
     assert hidden <= rig.policy.unreadable
 
-    envelope = await rig.service.find(FIND, FindRequest(query="lamp", limit=8))
+    # Among the lights: the lamp's own power sensor and firmware update are "lamp" hits too.
+    envelope = await rig.service.find(FIND, FindRequest(query="lamp", domain="light", limit=8))
 
     assert envelope.status is EnvelopeStatus.OK
     assert _ids(envelope) == [Elm.lounge_lamp], "a full page of unreadable hits pushed it out"
@@ -167,52 +170,3 @@ async def test_an_unsynced_house_is_unavailable_and_nothing_is_searched() -> Non
     )
     assert rig.lookup.searched == []
     assert [done.envelope for done in rig.guard.concluded] == [envelope]
-
-
-async def test_a_refused_admission_is_concluded_and_nothing_else_happens() -> None:
-    rig = build_read_rig()
-    rig.guard.refusal = ToolEnvelope.because(ReasonCode.SCOPE_MISSING)
-
-    envelope = await rig.service.find(FIND, FindRequest(query="lamp"))
-
-    assert envelope == rig.guard.refusal
-    assert [done.envelope for done in rig.guard.concluded] == [envelope]
-    assert rig.view.taken == 0
-    assert rig.lookup.searched == []
-    assert rig.telemetry.events == []
-
-
-async def test_every_call_is_admitted_charged_and_concluded_exactly_once() -> None:
-    rig = build_read_rig()
-
-    envelope = await rig.service.find(FIND, FindRequest(query="lamp"))
-
-    assert [(ctx.tool, charge) for ctx, charge in rig.guard.admitted] == [(EntryPoint.FIND, True)]
-    (done,) = rig.guard.concluded
-    assert (done.envelope, done.tainted, done.text) == (envelope, None, None)
-    assert rig.view.taken == 1, "one snapshot per call"
-
-
-async def test_find_is_admitted_as_find_whatever_the_adapter_wrote() -> None:
-    rig = build_read_rig()
-
-    await rig.service.find(as_kitchen(EntryPoint.OUTBOX_ACK), FindRequest(query="lamp"))
-
-    assert [ctx.tool for ctx, _ in rig.guard.admitted] == [EntryPoint.FIND], (
-        "the scope that was checked is not the scope of this tool"
-    )
-    assert [done.ctx.tool for done in rig.guard.concluded] == [EntryPoint.FIND]
-
-
-async def test_an_answer_is_logged_with_a_count_and_its_source() -> None:
-    rig = build_read_rig()
-
-    await rig.service.find(FIND, FindRequest(query="ceiling", area="kitchen"))
-    await rig.service.find(FIND, FindRequest(query="submarine"))
-
-    answered = rig.telemetry.events_named(LogEvent.READS_ANSWERED)
-    assert [event.level for event in answered] == [LogLevel.DEBUG, LogLevel.DEBUG]
-    assert [dict(event.fields) for event in answered] == [
-        {"kind": None, "entities": 1, "source": ReadSource.MIRROR},
-        {"kind": None, "entities": 0, "source": ReadSource.MIRROR},
-    ]

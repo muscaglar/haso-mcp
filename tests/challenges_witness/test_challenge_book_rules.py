@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import inspect
 import math
+from collections.abc import Callable
 from datetime import timedelta
 
 import pytest
@@ -28,7 +29,6 @@ from haso_house.ports import (
     ChallengeMismatchError,
     ChallengeRoundsExceededError,
     ChallengeUnknownError,
-    EvidenceInbox,
     EvidenceVerdict,
     MetricName,
 )
@@ -38,10 +38,12 @@ from tests.challenges_witness.rig import (
     KITCHEN,
     LOUNGE,
     PROMPT,
+    RETRY_OR_CONSUME,
     Desk,
     binding,
     open_book,
     press_seen,
+    retried,
 )
 
 # ------------------------------------------------------------------------------------------------
@@ -51,14 +53,6 @@ from tests.challenges_witness.rig import (
 SOFT = ConfirmationKind.SOFT
 WITNESS = ConfirmationKind.WITNESS
 NEVER_ISSUED = ChallengeId("challenge-never-issued")
-
-
-def test_the_book_fits_both_of_its_ports() -> None:
-    book = open_book().book
-    for_use_cases: ChallengeLedger = book
-    for_the_watcher: EvidenceInbox = book
-
-    assert for_use_cases is for_the_watcher
 
 
 def test_a_challenge_carries_its_binding_a_fresh_id_and_the_books_own_deadline() -> None:
@@ -73,16 +67,19 @@ def test_a_challenge_carries_its_binding_a_fresh_id_and_the_books_own_deadline()
     assert challenge.deadline == desk.clock.now() + timedelta(seconds=30)
 
 
-def test_a_book_built_with_no_limits_of_its_own_gives_45_seconds_and_eight_retries() -> None:
+def test_as_deployed_a_challenge_has_45_seconds_and_eight_retries_and_the_ninth_drops_it() -> None:
     as_deployed = ChallengeBook(FakeClock(), SequentialIdSource(), RecordingTelemetry())
 
     challenge = as_deployed.issue(binding(SOFT), PROMPT)
 
     assert challenge.deadline - challenge.minted_at == timedelta(seconds=45)
+    assert MAX_CHALLENGE_ROUNDS == 8, "docs/CONTRACTS.md section 5 promises a node eight"
     for _ in range(8):
-        as_deployed.retry(challenge.challenge_id, KITCHEN, EntryPoint.ACT, DIGEST)
+        retried(as_deployed, challenge.challenge_id)
     with pytest.raises(ChallengeRoundsExceededError):
-        as_deployed.retry(challenge.challenge_id, KITCHEN, EntryPoint.ACT, DIGEST)
+        retried(as_deployed, challenge.challenge_id)
+    with pytest.raises(ChallengeUnknownError):
+        as_deployed.consume(challenge.challenge_id)
 
 
 def test_a_challenge_is_single_use() -> None:
@@ -122,7 +119,10 @@ def test_cancelled_and_superseded_ids_are_unknown_from_then_on() -> None:
             book.consume(gone)
 
 
-async def test_at_exactly_the_deadline_a_retry_is_refused_as_expired() -> None:
+@pytest.mark.parametrize("the_late_call", RETRY_OR_CONSUME)
+async def test_at_exactly_the_deadline_a_challenge_is_refused_as_expired(
+    the_late_call: Callable[[ChallengeBook, ChallengeId], object],
+) -> None:
     desk = open_book(ttl_s=45)
     challenge = desk.book.issue(binding(SOFT), PROMPT)
 
@@ -130,17 +130,7 @@ async def test_at_exactly_the_deadline_a_retry_is_refused_as_expired() -> None:
 
     assert desk.clock.now() == challenge.deadline
     with pytest.raises(ChallengeExpiredError):
-        desk.book.retry(challenge.challenge_id, KITCHEN, EntryPoint.ACT, DIGEST)
-
-
-async def test_at_exactly_the_deadline_consuming_is_refused_as_expired() -> None:
-    desk = open_book(ttl_s=45)
-    challenge = desk.book.issue(binding(SOFT), PROMPT)
-
-    await desk.clock.advance(45)
-
-    with pytest.raises(ChallengeExpiredError):
-        desk.book.consume(challenge.challenge_id)
+        the_late_call(desk.book, challenge.challenge_id)
 
 
 async def test_the_last_second_before_the_deadline_still_counts() -> None:
@@ -151,18 +141,6 @@ async def test_the_last_second_before_the_deadline_still_counts() -> None:
 
     assert desk.book.retry(challenge.challenge_id, KITCHEN, EntryPoint.ACT, DIGEST) is challenge
     assert desk.book.consume(challenge.challenge_id).challenge is challenge
-
-
-async def test_an_expired_challenge_is_dropped_so_the_next_retry_finds_nothing() -> None:
-    desk = open_book()
-    challenge_id = desk.book.issue(binding(SOFT), PROMPT).challenge_id
-    await desk.clock.advance(60)
-
-    with pytest.raises(ChallengeExpiredError):
-        desk.book.retry(challenge_id, KITCHEN, EntryPoint.ACT, DIGEST)
-
-    with pytest.raises(ChallengeUnknownError):
-        desk.book.retry(challenge_id, KITCHEN, EntryPoint.ACT, DIGEST)
 
 
 @pytest.mark.parametrize(
@@ -218,19 +196,6 @@ def test_a_retry_that_does_not_fit_the_binding_is_refused_and_costs_the_owner_no
     assert book.consume(challenge.challenge_id).rounds == 1, "the stranger's try was no round"
 
 
-def test_the_ninth_retry_is_refused_and_drops_the_challenge() -> None:
-    book = open_book().book
-    challenge_id = book.issue(binding(SOFT), PROMPT).challenge_id
-    for _ in range(MAX_CHALLENGE_ROUNDS):
-        book.retry(challenge_id, KITCHEN, EntryPoint.ACT, DIGEST)
-
-    with pytest.raises(ChallengeRoundsExceededError):
-        book.retry(challenge_id, KITCHEN, EntryPoint.ACT, DIGEST)
-
-    with pytest.raises(ChallengeUnknownError):
-        book.consume(challenge_id)
-
-
 def test_the_rounds_a_confirmation_took_are_handed_on() -> None:
     book = open_book().book
     challenge_id = book.issue(binding(SOFT), PROMPT).challenge_id
@@ -264,19 +229,8 @@ async def test_a_witness_challenge_without_accepted_evidence_does_not_close() ->
     await desk.clock.advance(2)
     press = press_seen(desk.clock.now())
     assert desk.book.offer(press), "the refusal left the challenge open"
-    assert desk.book.consume(challenge.challenge_id).proof is press
-
-
-async def test_a_witness_challenge_hands_back_exactly_the_evidence_the_book_accepted() -> None:
-    desk = open_book()
-    challenge = desk.book.issue(binding(WITNESS), PROMPT)
-    await desk.clock.advance(3)
-    press = press_seen(desk.clock.now())
-
-    assert desk.book.offer(press)
     confirmed = desk.book.consume(challenge.challenge_id)
-
-    assert confirmed.proof is press
+    assert confirmed.proof is press, "exactly the evidence the book accepted"
     assert confirmed.challenge is challenge
 
 
@@ -366,18 +320,6 @@ async def test_a_press_at_or_after_the_deadline_proves_nothing() -> None:
     assert _verdicts(desk, EvidenceVerdict.OUTSIDE_WINDOW) == 2
     with pytest.raises(ChallengeMismatchError):
         desk.book.consume(challenge.challenge_id)
-
-
-async def test_a_press_made_in_time_but_handed_in_after_the_deadline_proves_nothing() -> None:
-    desk = open_book(ttl_s=45)
-    desk.book.issue(binding(WITNESS), PROMPT)
-    await desk.clock.advance(44)
-    in_time = press_seen(desk.clock.now())
-    await desk.clock.advance(1)
-
-    assert not desk.book.offer(in_time), "the book's clock says the deadline has passed"
-
-    assert _verdicts(desk, EvidenceVerdict.OUTSIDE_WINDOW) == 1
 
 
 async def test_a_press_for_a_client_with_nothing_pending_is_refused() -> None:

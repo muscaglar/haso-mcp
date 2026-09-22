@@ -32,7 +32,6 @@ from haso_house.ha.transport import (
     PeerClosedError,
     TransportError,
     WebsocketsTransport,
-    WsTransport,
     quiet_vendor_logger,
 )
 
@@ -81,13 +80,7 @@ class FakeConnector:
         return self.outcome
 
 
-def test_the_adapter_is_a_transport() -> None:
-    transport: WsTransport = WebsocketsTransport()
-
-    assert transport is not None
-
-
-async def test_the_connection_is_made_directly_with_room_for_a_whole_state_dump() -> None:
+async def test_the_library_is_asked_for_a_direct_connection_that_the_link_alone_times() -> None:
     connector = FakeConnector(FakeSocket())
 
     await WebsocketsTransport(connector=connector).connect(ELM_URL)
@@ -96,19 +89,12 @@ async def test_the_connection_is_made_directly_with_room_for_a_whole_state_dump(
     assert uri == ELM_URL
     # The credentialed connection never goes through a proxy taken from the environment.
     assert options["proxy"] is None
-    assert options["max_size"] == MAX_FRAME_BYTES
+    assert options["max_size"] == MAX_FRAME_BYTES  # room for a whole state dump
     # Keepalive is what ends the wait for the next frame of a peer that silently went away.
     assert (options["ping_interval"], options["ping_timeout"]) == (20.0, 20.0)
-
-
-async def test_opening_has_no_timer_of_its_own_so_that_the_links_timer_names_the_cause() -> None:
-    # Two timers of ten seconds would race, and a black-holed port would be reported as a
-    # transport error by one attempt and as a timeout by the next.
-    connector = FakeConnector(FakeSocket())
-
-    await WebsocketsTransport(connector=connector).connect(ELM_URL)
-
-    assert connector.calls[0][1]["open_timeout"] is None
+    # No timer of its own for opening: two timers of ten seconds would race, and a black-holed
+    # port would be a transport error on one attempt and a timeout on the next.
+    assert options["open_timeout"] is None
 
 
 async def test_the_library_gets_a_logger_that_stays_quiet_whatever_the_log_level_is(

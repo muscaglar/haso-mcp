@@ -57,6 +57,8 @@ _ATTRIBUTE_OF: Mapping[str, str] = {
 
 _FULL_BRIGHTNESS = 255
 _PERCENT = 100
+_DEAD = "unavailable"
+"""The state of an entity whose device does not answer; Home Assistant skips it in a call."""
 
 
 def state_after(service: HouseService, data: JsonObject, current: str, at: datetime) -> str:
@@ -178,7 +180,7 @@ type HouseSubscriber = Callable[[StateChanged | RegistryChanged], None]
 class FakeHouse:
     """The house behind a `FakeHaLink`. Holds no policy: it does whatever it is told.
 
-    `service_calls` lists every call it carried out, in order; `recorder` holds its history;
+    `service_calls` lists every call it accepted, in order; `recorder` holds its history;
     `calendars` holds the events a test gave each calendar (the asked window is not applied).
     """
 
@@ -291,9 +293,11 @@ class FakeHouse:
         return self._sentences.get(key, Recognition(RecognitionSource.NONE))
 
     def carry_out(self, call: ServiceCall) -> None:
-        """Do what a service call says to every one of its targets, and remember the call.
+        """Do what a service call says to every target that is alive, and remember the call.
 
-        Raises `KeyError` for a target the house does not know.
+        A target whose state is `unavailable` is skipped in silence and the call still succeeds,
+        as in Home Assistant: a dead device never obeys. `unknown` is NOT dead (a scene that
+        never ran). Raises `KeyError` for a target the house does not know.
         """
         unknown = [entity_id for entity_id in call.entity_ids if entity_id not in self._states]
         if unknown:
@@ -302,6 +306,8 @@ class FakeHouse:
         now = self._clock.now()
         for entity_id in call.entity_ids:
             current = self._states[entity_id]
+            if current.state == _DEAD:
+                continue
             state = state_after(call.service, call.data, current.state, now)
             attributes = attributes_after(call.data, current.attributes)
             self._apply(entity_id, state, attributes, EventOrigin.LOCAL)

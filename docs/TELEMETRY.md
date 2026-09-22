@@ -95,7 +95,7 @@ event has exactly one level; if two are needed, there are two events. "Emitted b
 | `policy.never.blocked` | warning | `entity_count`, `rule_id` | `policy/engine.py` | A target matched the NEVER list (also when the refusal names another reason). |
 | `policy.clamped` | info | `clamp_id` | `policy/engine.py` | A clamp changed a requested value. |
 | `executor.finished` | info | `duration_ms`, `executed`, `failed`, `replayed`, `services` | `executor.py` | An approved action ran. |
-| `executor.call.failed` | warning | `error_code`, `service`, `status` | `executor.py` | One entity's service call did not succeed. |
+| `executor.call.failed` | warning | `error_code`, `service`, `status` | `executor.py` | One entity's service call did not succeed. `error_code` `entity_unavailable`: the target's device is `unavailable`, so nothing was sent for it. |
 | `executor.idempotency.conflict` | warning | - | `executor.py` | A key was reused with other arguments. |
 | `executor.forged_approval` | error | - | `executor.py` | An action not covered by the executor's seal was refused. |
 | `fast_path.planned` | info | `candidates`, `intent`, `kept`, `outcome`, `source` | `fast_path/planner.py` | The fast path planned or missed a sentence. |
@@ -233,7 +233,8 @@ too strict for a sentence. `None` is always allowed.
 | `waited_ms` | number |
 | `where` | token |
 
-`error_type` is an exception class name and `error_code` is Home Assistant's short error code; neither is
+`error_type` is an exception class name and `error_code` is Home Assistant's short error code or one of
+this server's own (`codec_refused_request`, `undecodable_reply`, `entity_unavailable`); neither is
 ever a message. `where` is `module:function:line`, the innermost frame of this project's own code the
 exception passed through (of any code when none was ours), cut to a token: a location, never a value. `rule_id` and `clamp_id` are the stable ids from the NEVER list and from policy.yaml.
 `services` and `mounts` list dotted service names and mount names. `intent` is a Home Assistant intent

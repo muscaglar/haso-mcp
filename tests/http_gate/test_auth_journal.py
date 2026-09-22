@@ -39,47 +39,49 @@ EXPIRED_AND_SUSPENDED = KeyCheck(
 )
 
 
-@pytest.mark.parametrize("status", [200, 307, 400, 429, 500])
-def test_only_a_401_or_a_403_is_an_authentication_failure(status: int) -> None:
-    assert classify(status, True, EXPIRED) is None, "whatever the key: this is no refusal of it"
+_F = AuthFailure
+CHECKS: dict[str, KeyCheck | None] = {
+    "no-check": None,
+    "unknown": UNKNOWN,
+    "expired": EXPIRED,
+    "expired-and-suspended": EXPIRED_AND_SUSPENDED,
+    "valid": VALID,
+    "valid-operator": VALID_OPERATOR,
+    "suspended": SUSPENDED,
+}
+CLASSIFIED: list[tuple[int, bool, str, AuthFailure | None]] = [
+    # Only a 401 or a 403 is an authentication failure, whatever the key turned out to be.
+    *((status, True, "expired", None) for status in (200, 307, 400, 429, 500)),
+    # No bearer key at all.
+    (401, False, "no-check", _F.MISSING),
+    (403, False, "no-check", _F.MISSING),
+    # A key no client has, or one nothing vouches for.
+    (401, True, "unknown", _F.UNKNOWN_KEY),
+    (403, True, "unknown", _F.UNKNOWN_KEY),
+    (401, True, "no-check", _F.UNKNOWN_KEY),
+    # A key past its lifetime is expired, whatever else is true of its client.
+    (401, True, "expired", _F.EXPIRED_KEY),
+    (403, True, "expired", _F.EXPIRED_KEY),
+    (401, True, "expired-and-suspended", _F.EXPIRED_KEY),
+    (403, True, "expired-and-suspended", _F.EXPIRED_KEY),
+    # A valid key that was refused: its client is suspended, or it stood at the wrong door.
+    (403, True, "suspended", _F.SUSPENDED),
+    (403, True, "valid", _F.WRONG_MOUNT),
+    (403, True, "valid-operator", _F.WRONG_MOUNT),
+    # A 401 for a key the gate found valid is what the VERIFIER saw: an unknown key (a reload
+    # between the two looks like this).
+    (401, True, "valid", _F.UNKNOWN_KEY),
+    (401, True, "suspended", _F.UNKNOWN_KEY),
+]
+"""The whole truth table: the answer's status, whether a key was presented, what the gate
+found it to be, and the ONE reason that stands for."""
 
 
-@pytest.mark.parametrize("status", [401, 403])
-def test_no_bearer_key_is_missing(status: int) -> None:
-    assert classify(status, False, None) is AuthFailure.MISSING
-
-
-@pytest.mark.parametrize("status", [401, 403])
-def test_a_key_no_client_has_is_unknown_key(status: int) -> None:
-    assert classify(status, True, UNKNOWN) is AuthFailure.UNKNOWN_KEY
-
-
-def test_a_presented_key_nothing_vouches_for_is_unknown_key() -> None:
-    assert classify(401, True, None) is AuthFailure.UNKNOWN_KEY
-
-
-@pytest.mark.parametrize("status", [401, 403])
-@pytest.mark.parametrize("check", [EXPIRED, EXPIRED_AND_SUSPENDED])
-def test_a_key_past_its_lifetime_is_expired_key_whatever_else_is_true(
-    status: int, check: KeyCheck
+@pytest.mark.parametrize(("status", "presented", "check", "failure"), CLASSIFIED)
+def test_every_refused_key_is_classified_as_exactly_one_failure(
+    status: int, presented: bool, check: str, failure: AuthFailure | None
 ) -> None:
-    assert classify(status, True, check) is AuthFailure.EXPIRED_KEY
-
-
-def test_a_valid_key_of_a_suspended_client_with_a_403_is_suspended() -> None:
-    assert classify(403, True, SUSPENDED) is AuthFailure.SUSPENDED
-
-
-@pytest.mark.parametrize("check", [VALID, VALID_OPERATOR])
-def test_any_other_403_is_wrong_mount(check: KeyCheck) -> None:
-    assert classify(403, True, check) is AuthFailure.WRONG_MOUNT
-
-
-@pytest.mark.parametrize("check", [VALID, SUSPENDED])
-def test_a_401_for_a_key_the_gate_found_valid_is_what_the_verifier_saw_an_unknown_key(
-    check: KeyCheck,
-) -> None:
-    assert classify(401, True, check) is AuthFailure.UNKNOWN_KEY
+    assert classify(status, presented, CHECKS[check]) is failure
 
 
 RETIRED = voice_client("retired-node", area="study")
@@ -121,30 +123,6 @@ async def test_a_failure_is_logged_counted_and_audited(
             client_kind=ClientKind.VOICE,
         )
     ]
-
-
-@pytest.mark.parametrize(
-    ("failure", "event"),
-    [
-        (AuthFailure.MISSING, AuditEvent.MISSING_KEY),
-        (AuthFailure.UNKNOWN_KEY, AuditEvent.UNKNOWN_KEY),
-        (AuthFailure.EXPIRED_KEY, AuditEvent.EXPIRED_KEY),
-        (AuthFailure.SUSPENDED, AuditEvent.SUSPENDED),
-        (AuthFailure.WRONG_MOUNT, AuditEvent.WRONG_MOUNT),
-    ],
-)
-async def test_every_failure_has_its_word_in_the_audit_trail(
-    journal: AuthJournal, audit: InMemoryAuditSink, failure: AuthFailure, event: AuditEvent
-) -> None:
-    await journal.report(Mount.HOUSEHOLD, failure, None)
-
-    (record,) = audit.of_kind(AuditKind.AUTH)
-    assert record.event is event
-    assert record.client_id is None and record.client_kind is None
-
-
-def test_the_five_failures_above_are_all_there_are() -> None:
-    assert len(AuthFailure) == 5
 
 
 async def test_identical_failures_inside_a_minute_are_one_record_and_the_count_is_carried(

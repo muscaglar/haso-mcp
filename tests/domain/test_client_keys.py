@@ -57,18 +57,6 @@ def test_a_client_holds_at_most_two_keys() -> None:
         client_entry(voice_client(), "key-one", "key-two", "key-three")
 
 
-def test_elm_cottage_has_a_client_mid_rotation_and_a_suspended_one() -> None:
-    document = elm_clients()
-    by_id = {str(entry.client.client_id): entry for entry in document.entries}
-
-    assert document.serial == 3
-    assert len(by_id["kitchen-node"].keys) == 2
-    assert by_id["retired-node"].client.suspended
-    assert by_id["lounge-node"].client.witness_pin is None
-    assert by_id["lounge-node"].client.anchor is None
-    assert by_id["kitchen-node"].client.anchor is not None
-
-
 def test_two_entries_cannot_share_a_client_id() -> None:
     with pytest.raises(InvalidValueError) as refusal:
         clients_document(

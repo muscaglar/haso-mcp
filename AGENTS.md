@@ -27,7 +27,7 @@ pytest --cov --cov-report=term-missing     # all of tests/, with the 90 % branch
 .venv/bin/pytest tests/policy_engine -q    # ONE directory: 1 to 3 s; `path::name` runs one test
 ```
 
-The suite is about 5,200 tests and a minute with coverage. `--cov` is not a default, so a partial run never trips the
+The suite is about 5,100 tests and a minute with coverage. `--cov` is not a default, so a partial run never trips the
 coverage floor. Run your module's test directory first (the last column of section 3: the directories are GROUPINGS,
 not mirrors of the module path), then `tests/meta`, and `make check` once at the end; pytest is its last step, so a
 red meta-test there means lint, format, types and imports passed. Two runs at once need a `COVERAGE_FILE` each.
@@ -129,9 +129,9 @@ A name a client, an operator or a dashboard can see is a contract: write the doc
   port gets a double in `src/haso_house/testing/` and a row in `docs/ARCHITECTURE.md` "13. Test doubles".
 - **A CLI command:** `described` in `parse` of `src/haso_mcp/app/cli.py` and a coroutine beside `_lint` (exit 0, 1
   or 2; standard output holds the answer only); tests in `tests/cli/`; the command table of `README.md`.
-- **Elm Cottage** (`src/haso_house/testing/elm.py`): lights in five areas; two each of scenes, scripts, media players,
-  thermostats; a vacuum, covers, most NEVER domains, ONE switch (`critical_power`, so NEVER), one text helper. Add
-  to `_add_comfort` or `_add_never_and_witness` and to `Elm` (for one scenario: the `furnish` of `open_cottage`).
+- **Elm Cottage** (`src/haso_house/testing/elm.py`): lights in five areas; scenes, scripts, players, thermostats,
+  covers, a vacuum, most NEVER domains; `_add_siblings`: a lamp's `switch` twin, sensors, `update`, `button` (ONLY
+  domains no action acts on: the reach list). Add to `_add_comfort` or `_add_never_and_witness` and `Elm`, or `furnish`.
 - **An end-to-end scenario** in `tests/e2e/` (an attack: `tests/e2e/test_red_team.py`), with `tests/e2e/harness.py`:
   `async with open_cottage() as cottage`, `answer = await cottage.call(key, tool, arguments, claims=, mount=)`, then
   `answer.outcome` (status, reason), `answer.detail`, `cottage.state_of(entity_id)`, `cottage.records(kind)`.

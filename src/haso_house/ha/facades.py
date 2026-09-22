@@ -45,6 +45,7 @@ from haso_house.ports import (
     ActuationBlockedError,
     Clock,
     HaLink,
+    HaRequestFailedError,
     HaRequestTimeoutError,
     HouseNotSyncedError,
     HouseView,
@@ -71,6 +72,15 @@ _UNAUDITED_RULE_IDS: Final[Mapping[HouseService, str]] = MappingProxyType(
 )
 _UNAUDITED_FALLBACK: Final = "unaudited_target"
 
+ENTITY_UNAVAILABLE: Final = "entity_unavailable"
+"""Error code of a call this layer did not send: the target's device does not answer."""
+
+CALL_TIMEOUT_S: Final = 10.0
+"""How long a service call may take to be answered: long enough for a slow cloud hub."""
+
+_DEAD: Final = "unavailable"
+"""Exactly this state. `unknown` is NOT dead: it is the normal state of a scene that never ran."""
+
 _SHORTEST_USEFUL_READ_S: Final = 0.25
 """A recorder read whose turn comes with fewer seconds than this left of its budget is not sent."""
 
@@ -78,8 +88,10 @@ _SHORTEST_USEFUL_READ_S: Final = 0.25
 class VoiceHa:
     """`ServiceCaller`, `SentenceRecogniser` and `RecorderReader`: what a voice client may cause.
 
-    Keep `call_timeout_s` (seconds) BELOW the executor's per-call limit, or the link reports no
-    timeout; `read_timeout_s` covers a recorder read's wait for its turn too.
+    `call_timeout_s` is THE bound of a service call: Home Assistant answers one only when the
+    integration returns, and a cloud hub takes seconds, so an answer inside it is a success
+    however late. Keep it BELOW the executor's per-call limit, or the link reports no timeout;
+    `read_timeout_s` covers a recorder read's wait for its turn too.
     """
 
     def __init__(
@@ -91,7 +103,7 @@ class VoiceHa:
         telemetry: Telemetry,
         *,
         clock: Clock,
-        call_timeout_s: float = 4.5,
+        call_timeout_s: float = CALL_TIMEOUT_S,
         read_timeout_s: float = 3.0,
     ) -> None:
         self._link = link
@@ -108,7 +120,8 @@ class VoiceHa:
         """Re-check every target, then make the call. Nothing is sent unless ALL targets pass.
 
         Raises what `ServiceCaller.call_service` documents; a refusal made HERE is also reported as
-        `ha.voice.blocked`, by rule and never by entity.
+        `ha.voice.blocked`, by rule and never by entity. A target whose state is `unavailable`
+        is `HaRequestFailedError("entity_unavailable")`, and nothing is sent.
         """
         request = CallService(self._checked(call))
         await self._link.ask(request, timeout_s=self._call_timeout_s)
@@ -161,6 +174,12 @@ class VoiceHa:
             if refusal is not None:
                 self._report(refusal.rule_id, service)
                 raise refusal
+        for entity_id in entity_ids:
+            state = snapshot.state(entity_id)
+            if state is not None and state.state == _DEAD:
+                # Home Assistant would accept the call, skip the dead target and answer success,
+                # and a person would be told it was done. Not a block: nothing is reported.
+                raise HaRequestFailedError(ENTITY_UNAVAILABLE)
         try:
             return ServiceCall(service, entity_ids, data)
         except InvalidValueError:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from typing import Literal
 
 import pytest
 
@@ -42,24 +43,23 @@ def waits(harness: Harness) -> list[object]:
     ]
 
 
-async def test_standalone_presents_the_long_lived_token_to_the_configured_address(
-    harness: Harness,
+@pytest.mark.parametrize(
+    ("mode", "address", "token"),
+    [
+        ("standalone", ELM_URL, ELM_TOKEN),
+        ("supervisor", "ws://supervisor/core/websocket", SUPERVISOR_TOKEN),
+    ],
+)
+async def test_each_mode_presents_its_own_token_to_its_own_address_as_the_first_frame(
+    mode: Literal["standalone", "supervisor"], address: str, token: str
 ) -> None:
-    async with harness.running():
-        pass
-
-    assert harness.transport.urls == [ELM_URL]
-    assert harness.transport.sent[0] == {"type": "auth", "access_token": ELM_TOKEN}
-
-
-async def test_supervisor_presents_the_supervisor_token_to_the_core_proxy() -> None:
-    harness = Harness(link_settings=settings("supervisor"))
+    harness = Harness(link_settings=settings(mode))
 
     async with harness.running():
         pass
 
-    assert harness.transport.urls == ["ws://supervisor/core/websocket"]
-    assert harness.transport.sent[0] == {"type": "auth", "access_token": SUPERVISOR_TOKEN}
+    assert harness.transport.urls == [address]
+    assert harness.transport.sent[0] == {"type": "auth", "access_token": token}
 
 
 async def test_coming_up_subscribes_then_tells_listeners_the_log_and_the_gauge(
@@ -323,7 +323,8 @@ async def test_cancelling_run_closes_the_connection_and_leaves_no_task_behind(
         await harness.clock.settle()
         assert harness.transport.open_connections == 1
 
-    await asyncio.gather(in_flight, return_exceptions=True)
+    # No time passes here, so a request that shutdown forgot is a red test and not a hung run.
+    await harness.until(in_flight.done)
     assert isinstance(in_flight.exception(), HouseUnavailableError)
     assert harness.transport.open_connections == 0
     assert harness.link.connection_id is None
@@ -418,23 +419,3 @@ async def test_a_peer_that_never_finishes_closing_stalls_neither_reconnect_nor_s
     await harness.clock.advance(0.1)
     assert running.cancelled()
     assert asyncio.all_tasks() == {asyncio.current_task()}
-
-
-def test_the_link_is_down_before_it_is_ever_run(harness: Harness) -> None:
-    assert harness.link.connection_id is None
-
-
-@pytest.mark.parametrize("unsubscribe_times", [1, 2])
-async def test_a_listener_can_unsubscribe_and_doing_it_twice_is_harmless(
-    harness: Harness, unsubscribe_times: int
-) -> None:
-    heard: list[HouseEvent] = []
-    unsubscribe = harness.link.listen(heard.append)
-    for _ in range(unsubscribe_times):
-        unsubscribe()
-
-    async with harness.running():
-        pass
-
-    assert heard == []
-    assert harness.events != []

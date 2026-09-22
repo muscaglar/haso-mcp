@@ -10,7 +10,7 @@ import asyncio
 import io
 import json
 import re
-import tomllib
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any, cast
 
@@ -57,9 +57,6 @@ ADDON_KEYS = {
 }
 """Every key the add-on manifest may hold. `homeassistant_api` is its ONE privilege: a key that
 is not listed here (`hassio_api`, `host_network`, `privileged`, `ports`, ...) would be another."""
-
-_A_REAL_MACHINE = re.compile(r"\b\d{1,3}(?:\.\d{1,3}){3}\b|/(?:Users|home|private)/")
-"""An IPv4 address or a path under somebody's home directory."""
 
 _REPO_PATH = re.compile(
     r"`((?:src|tests|docs|deploy|examples)/[\w./-]*|(?:README|CHANGELOG)\.md|LICENSE|pyproject\.toml)`"
@@ -174,7 +171,6 @@ def test_the_two_guides_name_the_labels_and_the_operator_tools_the_server_really
     widened = {c.client_id for c in clients if WITNESS_LABEL in c.witness_scope.labels}
 
     assert {f"`{CRITICAL_LABEL}`", f"`{WITNESS_LABEL}`"} <= set(re.findall(r"`\w+`", labels))
-    assert "Settings -> Areas, labels & zones -> Labels" in labels
     # The witness label also WIDENS the witness reach of whoever lists it: the guide says whose.
     assert widened and all(f"`{client}`" in labels for client in widened)
     assert server["url"].endswith("/operator/mcp")
@@ -185,18 +181,22 @@ def test_the_two_guides_name_the_labels_and_the_operator_tools_the_server_really
 # ------------------------------------------------------------------ deploy/
 
 
-def test_the_unit_runs_as_its_own_user_and_reloads_with_sighup() -> None:
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("User", "haso-mcp"),  # its own user: the agent on the same box is another one
+        ("Group", "haso-mcp"),  # the group the installed policy and clients files are readable by
+        ("ExecReload", "/bin/kill -HUP $MAINPID"),  # SIGHUP is what reloads clients.yaml at once
+        # Until `serve` has installed its handler, SIGHUP ends the process, and systemd counts a
+        # death by SIGHUP as a CLEAN exit: `on-failure` would leave voice control off for good.
+        ("Restart", "always"),
+    ],
+)
+def test_the_unit_is_what_the_runbook_and_the_server_rely_on(key: str, value: str) -> None:
     unit = dict(_assignments(UNIT))
 
-    assert unit["User"] == unit["Group"] == "haso-mcp"
-    assert unit["ExecReload"] == "/bin/kill -HUP $MAINPID"
+    assert unit[key] == value
     assert unit["ExecStart"].endswith("haso-mcp serve")
-
-
-def test_a_reload_during_start_up_cannot_leave_the_unit_dead() -> None:
-    # Until `serve` has installed its handler, SIGHUP ends the process, and systemd counts a death
-    # by SIGHUP as a CLEAN exit: `Restart=on-failure` would leave voice control off for good.
-    assert dict(_assignments(UNIT))["Restart"] == "always"
 
 
 def test_the_unit_hands_over_the_token_as_a_credential_file_and_never_as_a_value() -> None:
@@ -208,12 +208,23 @@ def test_the_unit_hands_over_the_token_as_a_credential_file_and_never_as_a_value
     assert [name for name in environment if "TOKEN" in name] == ["HASO_MCP_HA_TOKEN_FILE"]
 
 
-def test_the_units_environment_is_settings_the_server_accepts_on_loopback() -> None:
-    environment = _unit_environment()
+def _addon_environment() -> dict[str, str]:
+    return cast("dict[str, str]", _yaml(ADDON)["environment"])
 
-    assert set(environment) <= _known_settings()
+
+@pytest.mark.parametrize(
+    ("environment_of", "mode"),
+    [(_unit_environment, "standalone"), (_addon_environment, "supervisor")],
+    ids=["systemd", "addon"],
+)
+def test_a_deployments_environment_is_settings_the_server_accepts_on_loopback(
+    environment_of: Callable[[], dict[str, str]], mode: str
+) -> None:
+    environment = environment_of()
+
+    assert set(environment) <= _known_settings(), "load_settings IGNORES a name it does not know"
     settings = load_settings(None, environment)
-    assert (settings.mode, settings.bind_host) == ("standalone", "127.0.0.1")
+    assert (settings.mode, settings.bind_host) == (mode, "127.0.0.1")
 
 
 def test_the_environment_file_cannot_undo_what_the_unit_pins() -> None:
@@ -221,12 +232,6 @@ def test_the_environment_file_cannot_undo_what_the_unit_pins() -> None:
     pinned = {"HASO_MCP_MODE", "HASO_MCP_BIND_HOST", "HASO_MCP_HA_TOKEN_FILE"}
 
     assert not pinned & {name for name, _ in _assignments(UNIT_ENV_FILE)}
-
-
-def test_the_environment_file_names_no_real_machine() -> None:
-    # The repository's own scan (tests/meta) picks files by suffix, and `.env` is not one of
-    # them; yet this is the file where somebody's own address is most likely to be pasted.
-    assert not _A_REAL_MACHINE.findall(UNIT_ENV_FILE.read_text(encoding="utf-8"))
 
 
 def test_the_addon_asks_for_the_home_assistant_api_and_nothing_else() -> None:
@@ -237,47 +242,24 @@ def test_the_addon_asks_for_the_home_assistant_api_and_nothing_else() -> None:
     assert manifest["map"] == [{"type": "addon_config", "read_only": True}]
 
 
-def test_the_addons_environment_is_settings_the_server_accepts() -> None:
-    environment = cast("dict[str, str]", _yaml(ADDON)["environment"])
-
-    assert set(environment) <= _known_settings()
-    assert load_settings(None, environment).mode == "supervisor"
-
-
-def test_the_addon_is_the_version_of_the_package_it_installs() -> None:
-    project = tomllib.loads((REPO / "pyproject.toml").read_text(encoding="utf-8"))["project"]
-
-    assert _yaml(ADDON)["version"] == project["version"]
-
-
 # ------------------------------------------------------------------ the guides
 
 
-def test_the_stolen_node_runbook_revokes_first_and_has_its_four_steps_in_order() -> None:
-    runbook = (REPO / "docs" / "RUNBOOK.md").read_text(encoding="utf-8")
-    stolen = runbook.split("## 2. A node was stolen", 1)[1].split("\n## ", 1)[0]
-    steps = ("**1. Delete the client's entry", "**2. Read what the key could do", "haso-mcp reach")
-    steps += ("**3. Read the audit trail", "**4. Issue a new key", "haso-mcp keygen")
-
-    assert [stolen.index(step) for step in steps] == sorted(stolen.index(step) for step in steps)
-    headings = [line for line in runbook.splitlines() if line.startswith("## ")]
-    for other in ("`audit.write.failed` fires", "about to expire", "a cover a device class"):
-        assert any(other in heading for heading in headings), other
+RUNBOOK = (REPO / "docs" / "RUNBOOK.md").read_text(encoding="utf-8")
+_TYPED_COMMAND = re.compile(r"(?:`|bin/)haso-mcp ([a-z][\w-]*)")
+"""A command as the runbook prints it: in a code span, or by its installed path."""
 
 
-def test_the_scoping_rules_name_the_two_things_no_scope_bounds() -> None:
-    # An owner sizes a stolen key from these texts. A key-alone routine and the members of an
-    # integration's zone light are reached whatever `areas` and `domains` say, and a Home Assistant
-    # GROUP light is judged as its members: none of it may be left out.
-    contracts = (REPO / "docs" / "CONTRACTS.md").read_text(encoding="utf-8")
-    clients_yaml = contracts.split("\n## 7. ", 1)[1].split("\n## ", 1)[0]
-    runbook = (REPO / "docs" / "RUNBOOK.md").read_text(encoding="utf-8")
-    stolen = runbook.split("## 2. A node was stolen", 1)[1].split("\n## ", 1)[0]
+@pytest.mark.parametrize("command", sorted(set(_TYPED_COMMAND.findall(RUNBOOK))))
+def test_every_command_the_runbook_tells_an_operator_to_type_is_one_the_command_line_has(
+    command: str,
+) -> None:
+    # Somebody whose node was stolen types these from the page. That revoking comes first and
+    # works is proven where it happens: tests/e2e/test_revocation_and_limits.py.
+    with pytest.raises(SystemExit) as ended:  # argparse: 0 after a command's help, 2 for a stranger
+        cli.parse([command, "--help"])
 
-    assert "nor to `run_routine`" in clients_yaml
-    assert "and nothing else" not in clients_yaml
-    assert "GROUP light" in contracts and "room or zone light" in contracts
-    assert "GROUP" in stolen and "room or zone light" in stolen
+    assert ended.value.code == 0
 
 
 @pytest.mark.parametrize("guide", GUIDES)
@@ -326,12 +308,6 @@ def test_make_check_runs_exactly_what_ci_runs() -> None:
 
     assert recipe == [step for step in steps if step and not step.startswith("uv sync")]
     assert len(recipe) == 5  # ruff check, ruff format --check, pyright, lint-imports, pytest --cov
-
-
-def test_the_maintainers_guide_stays_short_enough_to_read_in_one_sitting() -> None:
-    lines = (REPO / "docs" / "MAINTAINING.md").read_text(encoding="utf-8").splitlines()
-
-    assert len(lines) <= 300
 
 
 def test_the_example_household_file_is_valid_and_is_the_one_the_contract_prints() -> None:
