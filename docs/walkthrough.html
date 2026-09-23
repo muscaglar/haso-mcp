@@ -4,12 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>haso-mcp walkthrough</title>
-<!-- FRAGMENT-START: everything from here to FRAGMENT-END is also what gets published as a page elsewhere -->
+<!-- FRAGMENT-START: the style, the body and the script -->
 <style>
 /* ---------------------------------------------------------------------------------------------
    One visual system. No web fonts, no scripts from elsewhere, no images: this page loads
    nothing from the network. Colours exist only as tokens; both themes are defined at token
-   level. The accent (indigo) is the one value a sibling page that shares this system changes.
+   level.
    --------------------------------------------------------------------------------------------- */
 :root {
   --ground: #f2f5f8; --surface: #ffffff; --sunk: #e8edf2; --ink: #15202b; --muted: #55677a;
@@ -954,7 +954,7 @@ Witness: 1 asked for, 1 given; from the prompt to the press p50 1 s, p95 1 s (1 
   act cover  1</code></pre></div>
         <div><p><b><code data-cli="lint">haso-mcp lint</code></b> reports every reference of the three files that does not resolve in your house (exit 1), and warns of covers with no device class, of <code>areas: all</code> with no <code>domains</code>, of an anchor the fast path ignores and of a notes directory others can write. Its last line always sums up.</p>
           <pre><code>warning: cover.study_hatch: a cover with no device class is treated as NEVER until you give it one (in Home Assistant: Show as blind, shade, curtain, ...)
-no problems found: 4 clients, 18 references checked, 1 cover without a device class</code></pre></div>
+no problems found: 4 clients, 19 references checked, 1 cover without a device class</code></pre></div>
         <div><p><b>The operator mount</b> gives an MCP client the same view over the wire: <code data-tool="audit_tail">audit_tail</code>, <code data-tool="policy_explain">policy_explain</code>, <code data-tool="registry_list">registry_list</code> and <code data-tool="entity_get">entity_get</code>, which shows the <code>platform</code> and <code>unique_id</code> the two files name entities by. <code>lint</code>, <code>reach</code> and <code>policy-explain</code> write nothing into the audit log, so every <code>clients_loaded</code> record there is a real reload.</p></div>
       </div>
       <div class="prose">
@@ -995,7 +995,7 @@ no problems found: 4 clients, 18 references checked, 1 cover without a device cl
       <span class="eyebrow">From a checkout to a served house</span>
       <h2>Running it</h2>
       <div class="prose">
-        <p>You need Python 3.12 or newer, a Home Assistant you can reach, and a long-lived access token of a dedicated non-admin Home Assistant user. No Home Assistant at hand: <code>.venv/bin/pytest tests/e2e -q</code> drives the real server against the in-memory Elm Cottage, and <code data-cli="keygen">haso-mcp keygen</code> needs no settings at all.</p>
+        <p>You need Python 3.12 or newer, a Home Assistant you can reach, and a long-lived access token of a dedicated non-admin Home Assistant user. No Home Assistant at hand: <code>uv sync --all-groups</code>, then <code>uv run pytest tests/e2e -q</code> drives the real server against the in-memory Elm Cottage, and <code data-cli="keygen">haso-mcp keygen</code> needs no settings at all.</p>
       </div>
       <ol class="stages">
         <li class="stage"><div>
@@ -1035,7 +1035,7 @@ export HASO_MCP_DATA_DIR=$PWD/data</code></pre><button type="button" data-copy>C
       </ol>
 
       <div class="cols">
-        <div><h3>Beside a voice node on one machine</h3><p>The node and the server run as separate Unix users on the same machine. The node connects to <code>http://127.0.0.1:8765/voice/mcp</code> with the header <code>Authorization: Bearer &lt;its key&gt;</code>, exactly as any client would; no Home Assistant credential ever reaches it. It says <code data-tool="node_hello">node_hello</code> after every connect and then every 30 seconds, reads its outbox when cued, and sends its turn claims with every call inside a turn. Give it a per-request timeout above 40 seconds (45 is the agreed value): one retry of a witness round can hold for 10 seconds and then run for up to 30.</p></div>
+        <div><h3>Beside a voice node on one machine</h3><p>The node and the server run as separate Unix users on the same machine. The node connects to <code>http://127.0.0.1:8765/voice/mcp</code> with the header <code>Authorization: Bearer &lt;its key&gt;</code>, exactly as any client would; no Home Assistant credential ever reaches it. It says <code data-tool="node_hello">node_hello</code> after every connect and then every 30 seconds, reads its outbox when cued, and sends its turn claims with every call inside a turn. Give it a per-request timeout above 40 seconds (45 is the chosen value): one retry of a witness round can hold for 10 seconds and then run for up to 30.</p></div>
         <div><h3>As a service</h3><p><code data-path="deploy/systemd/haso-mcp.service">deploy/systemd/haso-mcp.service</code> runs the server as its own user, hands it the token as a systemd credential, pins the loopback bind, and maps <code>systemctl reload</code> to SIGHUP. The non-secret settings are <code data-path="deploy/systemd/haso-mcp.env">deploy/systemd/haso-mcp.env</code>. Never run <code>lint</code> or <code>reach</code> as root against the data directory: one root-owned file there and the server can no longer write its audit log, which switches actuation off. <code data-path="docs/RUNBOOK.md">docs/RUNBOOK.md</code> section 1 has the steps and a shell function for it.</p></div>
         <div><h3>Home Assistant over TLS on the home network</h3><p>The server sends its token on every connect, so over <code>ws://</code> to another machine it refuses to start. Three ways to a <code>wss://</code> address, the least disruptive first: a TLS proxy in front of Home Assistant on a second port, which leaves port 8123 and everything that uses it alone; a certificate from a private authority added to the machine's trust store; or Home Assistant's own <code>ssl_certificate</code>, which moves the whole instance to https. They are in <code data-path="docs/RUNBOOK.md">docs/RUNBOOK.md</code> section 8, and none has been run against this server yet.</p></div>
         <div><h3>Until then</h3><p>With both on one machine, <code>ws://localhost:8123/api/websocket</code> needs nothing more. On a wired or otherwise trusted home network, <code data-key="settings:ha_allow_cleartext">ha_allow_cleartext: true</code> is an honest setting: the server starts, and logs <code data-event="ha.link.cleartext">ha.link.cleartext</code> at every start so that it is not forgotten.</p></div>
@@ -1046,12 +1046,12 @@ export HASO_MCP_DATA_DIR=$PWD/data</code></pre><button type="button" data-copy>C
       <span class="eyebrow">Alpha</span>
       <h2>Known gaps</h2>
       <div class="prose">
-        <p>v0.1 has been exercised by its own test-suite, which runs the whole server in memory, and by one manual run against a real Home Assistant. That run covered <code>lint</code>, <code>reach</code>, <code>policy-explain</code>, <code>serve</code> and the fast path with a scoped key: one light switched on and off. The word UNVERIFIED in a document of this repository means exercised only against the in-memory doubles. The full list is in <code data-path="README.md">README.md</code> under Status.</p>
+        <p>v0.1 has been exercised by its own test-suite, which runs the whole server in memory, and by manual runs against one real Home Assistant. They covered <code>lint</code>, <code>reach</code>, <code>policy-explain</code>, <code>serve</code> and the fast path with a scoped key: one light switched on and off. The word UNVERIFIED in a document of this repository means exercised only against the in-memory doubles. The full list is in <code data-path="README.md">README.md</code> under Status.</p>
       </div>
       <div class="callout callout--gap"><span class="label">Never met the real thing</span>
-        <p><b>A real Home Assistant, beyond that one run.</b> <code data-tool="act">act</code> and both confirmation rounds, <code>dry_run</code>, <code data-tool="undo">undo</code>, a reconnect after Home Assistant restarts, the credential question, and the intent names of cover sentences.</p>
+        <p><b>A real Home Assistant, beyond those runs.</b> <code data-tool="act">act</code> and both confirmation rounds, <code>dry_run</code>, <code data-tool="undo">undo</code>, a reconnect after Home Assistant restarts, the credential question, and the intent names of cover sentences.</p>
         <p><b>The witness button.</b> Nobody has pressed a real one; every press in the tests is scripted.</p>
-        <p><b>A voice node.</b> None has connected yet. Turn claims, confirmation rounds, <code data-tool="node_hello">node_hello</code> and the outbox have only been driven by the test-suite's own MCP client.</p>
+        <p><b>A voice node.</b> No node on hardware of its own has connected yet: the one voice client that has spoken to this server in front of a real Home Assistant ran on a laptop. Apart from those turns, turn claims, confirmation rounds, <code data-tool="node_hello">node_hello</code> and the outbox have only been driven by the test-suite's own MCP client.</p>
         <p><b>Real sockets.</b> The listener of <code>serve</code> and the WebSocket transport are covered only by tests marked <code>live</code>, which have not been run.</p>
         <p><b>Announcements by pull.</b> A text helper's real <code>state_changed</code> events, what an empty <code>input_text</code> reports, and the example automation, which no Home Assistant has loaded.</p>
         <p><b>The household mount.</b> A real CalDAV calendar and a real mailbox.</p>

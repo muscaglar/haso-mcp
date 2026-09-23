@@ -30,14 +30,15 @@ sudo install -m 0640 -o root -g haso-mcp examples/policy.yaml examples/clients.y
 sudo install -m 0644 deploy/systemd/haso-mcp.env /etc/haso-mcp/
 
 # The Home Assistant long-lived token: one line, readable by root only. Create it for a dedicated,
-# NON-admin Home Assistant user; that is enough for everything except the operator tool `system_log`.
+# NON-admin Home Assistant user: that is enough for everything except the operator tool system_log.
 sudo install -m 0600 -o root -g root /dev/null /etc/haso-mcp/ha_token
 sudoedit /etc/haso-mcp/ha_token
 
 sudo install -m 0644 deploy/systemd/haso-mcp.service /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl enable --now haso-mcp
-curl -s http://127.0.0.1:8765/healthz        # {"status":"ok"}: the process runs (liveness only)
+# It answers {"status":"ok"}: the process runs. That is liveness only.
+curl -s http://127.0.0.1:8765/healthz
 ```
 
 Then edit `/etc/haso-mcp/haso-mcp.env` (the Home Assistant address), `clients.yaml` and `policy.yaml` for your
@@ -45,7 +46,7 @@ house. The example files describe Elm Cottage, and every key hash in them is a p
 authenticates nobody: issue real keys as in section 4.
 
 `supervisor` mode (a Home Assistant app) uses `deploy/addon/config.yaml`; read the comments at its top
-first: v0.1 listens on loopback only, and no container image ships with it.
+first: the server listens on loopback only, and no container image ships with it.
 
 ### Running a command with the service's settings
 
@@ -63,9 +64,11 @@ haso() {
     /bin/sh -c 'export HASO_MCP_MODE=standalone HASO_MCP_DATA_DIR=/tmp \
                 HASO_MCP_HA_TOKEN_FILE="$CREDENTIALS_DIRECTORY/ha_token"; exec env "$@"' sh "$@"
 }
-haso /opt/haso-mcp/bin/haso-mcp lint         # exit 1: a reference does not resolve; 2: files or Home Assistant unreadable
-                                             # a warning (a cover with no device class) never changes the exit code
-haso /opt/haso-mcp/bin/haso-mcp reach        # everything each key can do with NO witness
+# lint: exit 1 when a reference does not resolve, 2 when the files or Home Assistant cannot be read.
+# A warning (a cover with no device class) never changes the exit code.
+haso /opt/haso-mcp/bin/haso-mcp lint
+# reach: everything each key can do with NO witness.
+haso /opt/haso-mcp/bin/haso-mcp reach
 ```
 
 **After every edit of `clients.yaml` or `policy.yaml`:** raise `serial`, run `lint`, run `reach` and read its
@@ -140,8 +143,10 @@ and Home Assistant acts on all its members, whatever their area, labels or NEVER
 
 ```sh
 sudo cp -p /etc/haso-mcp/clients.yaml /etc/haso-mcp/clients.before.yaml
-sudoedit /etc/haso-mcp/clients.yaml          # delete the whole `- id: kitchen-node` entry; raise `serial`
-sudo systemctl reload haso-mcp               # SIGHUP: at once. Without it: within 5 seconds.
+# Delete the whole entry that begins with "- id: kitchen-node", and raise serial.
+sudoedit /etc/haso-mcp/clients.yaml
+# SIGHUP: at once. Without it: within 5 seconds.
+sudo systemctl reload haso-mcp
 journalctl -u haso-mcp -o cat --since -2min | jq -cR 'fromjson? | select(.event | startswith("keys."))'
 ```
 
@@ -202,7 +207,8 @@ when you are done; both edits take effect within 5 seconds. Every read that carr
 **4. Issue a new key** for the replacement node.
 
 ```sh
-/opt/haso-mcp/bin/haso-mcp keygen            # prints the key ONCE, and the sha256 line for clients.yaml
+# Prints the key ONCE, and the sha256 line for clients.yaml.
+/opt/haso-mcp/bin/haso-mcp keygen
 ```
 
 Add the entry again with the new hash (the same `id` is fine: the audit trail then reads as one story),
@@ -283,13 +289,14 @@ sudo install -m 0640 -o root -g haso-mcp examples/household.yaml /etc/haso-mcp/
 echo 'HASO_MCP_HOUSEHOLD_FILE=/etc/haso-mcp/household.yaml' | sudo tee -a /etc/haso-mcp/haso-mcp.env
 
 # The notes directory: inside the unit's StateDirectory (the only place the service may write),
-# and the SERVICE USER's. A plain `sudo mkdir` leaves it root-owned, and the server refuses to start.
+# and the SERVICE USER's. A plain sudo mkdir leaves it root-owned, and the server refuses to start.
 sudo install -d -m 0700 -o haso-mcp -g haso-mcp /var/lib/haso-mcp/notes
 
-# The mailbox log-in (only with a `mail:` section). Unlike ha_token the server reads it itself, so it
+# The mailbox log-in (only with a mail section). Unlike ha_token the server reads it itself, so it
 # is the service user's, mode 0600: root-owned or 0640, and the server refuses to start.
 sudo install -m 0600 -o haso-mcp -g haso-mcp /dev/null /etc/haso-mcp/mailbox-login
-sudoedit /etc/haso-mcp/mailbox-login         # username on line one, password on line two
+# Username on line one, password on line two.
+sudoedit /etc/haso-mcp/mailbox-login
 ```
 
 A calendar is any `calendar` entity Home Assistant already has, so add the calendar integration there
@@ -301,13 +308,15 @@ put text in front of the language model and change what was dictated, so `chmod 
 is meant. Then give a voice key the scopes `household:read` and `household:write`, run
 `haso-mcp lint` (a listed calendar that does not resolve is an error, and is not served), and restart.
 
-**What a stolen voice key can read through this mount:** with `household:read`, the start, end and title
-of the events of the LISTED calendars (never a description, a location or an attendee), and every `.md`
-file of the notes directory, stored mail included, 2,000 characters a read. With `household:write` it can
-add lines to `voice-inbox.md`, six a minute, and nothing else. It cannot read a file outside the notes
-directory, send mail, or write to a calendar. So keep out of the notes directory whatever a thief must not
-read, and revoke as in section 2: the mount asks the same clients.yaml. Every read is a TOOL_CALL audit
-record whose `text` is the query or the note id:
+**What a stolen voice key can read and write through this mount:** with `household:read`, the start, end
+and title of the events of the LISTED calendars (never a description, a location or an attendee), every
+`.md` file of the notes directory, stored mail included, 2,000 characters a read, and the open items of
+the to-do lists household.yaml names. With `household:write` it can add lines to `voice-inbox.md` and,
+where household.yaml has a `todo` key, add items to the listed lists and tick them off, six writes a
+minute in all, and nothing else. It cannot read a file outside the notes directory, send mail, write to a
+calendar, or delete or rename a to-do item. So keep out of the notes directory and off those lists
+whatever a thief must not read, and revoke as in section 2: the mount asks the same clients.yaml. Every
+read of a note is a TOOL_CALL audit record whose `text` is the query or the note id:
 `sudo jq -c 'select(.tool == "notes_read" or .tool == "notes_search")' /var/lib/haso-mcp/audit.jsonl`.
 
 **Mail is being rejected.** Read the reason first; it is all the server keeps of such a message:
@@ -353,10 +362,11 @@ governs the operator MOUNT only (`docs/CONTRACTS.md` section 9).
 It names a token file because `standalone` settings must, and never opens it:
 
 ```sh
+# The last 7 days. Another span: --since 36h, --since 30d. To graph it: --json.
 sudo systemd-run --pipe --wait --collect --quiet -p User=haso-mcp \
   -p EnvironmentFile=/etc/haso-mcp/haso-mcp.env \
   -E HASO_MCP_MODE=standalone -E HASO_MCP_HA_TOKEN_FILE=/dev/null \
-  /opt/haso-mcp/bin/haso-mcp insights            # the last 7 days; --since 36h, --since 30d; --json to graph it
+  /opt/haso-mcp/bin/haso-mcp insights
 ```
 
 It reaches as far back as the log does: `audit_max_mb` times `audit_keep_files` plus one. At the defaults
@@ -381,7 +391,8 @@ a SHA-256 digest (`docs/CONTRACTS.md` section 9), so a missed sentence shows as 
 3fa9c1d2e07b)`. Check a guess against it, written exactly as the node heard it:
 
 ```sh
-printf '%s' 'put the telly on' | sha256sum       # does it begin with the digits the report shows?
+# Does it begin with the digits the report shows?
+printf '%s' 'put the telly on' | sha256sum
 ```
 
 Calls recorded before `duration_ms` existed have no duration and are left out of that paragraph.
@@ -492,7 +503,8 @@ does. The exact shape is in `docs/CONTRACTS.md` section 3.1. If `now` answers an
 EMPTY, or as "I can't look that up right now.", while Home Assistant's own weather card shows one, the
 integration answers `weather.get_forecasts` in a shape this server does not know (rows it cannot read are
 dropped; an envelope it cannot read is refused): that is a bug to report, with the output of step 1's
-Developer tools call (UNVERIFIED against a real Home Assistant: `README.md` "Status").
+Developer tools call, its entity id replaced by a made-up one (UNVERIFIED against a real Home
+Assistant: `README.md` "Status").
 
 ## 11. Shopping and to-do lists
 
@@ -533,7 +545,8 @@ audit trail holds the list's name and the dictated words of every call (`text`, 
 key without `operator:transcripts`); no log line holds either. If a list that Home Assistant shows stays
 "not answering" while `lint` is clean, the integration answers `todo.get_items` in a shape this server
 does not know: that is a bug to report, with the output of Developer tools -> Actions -> `todo.get_items`
-on the entity (UNVERIFIED against a real Home Assistant: `README.md` "Status").
+on the entity, the item texts and the entity id replaced by made-up ones (UNVERIFIED against a real
+Home Assistant: `README.md` "Status").
 
 ## 12. Anything else
 

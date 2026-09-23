@@ -7,10 +7,10 @@
 # Everything else stays off on purpose: no Supervisor API, no host network, no devices, no
 # ingress, no published port. A test keeps this file to the keys below.
 #
-# v0.1 listens on loopback only and has no TLS. Inside a container that is the CONTAINER's own
-# loopback, so a client has to share this container's network namespace until the LAN listener
-# with TLS arrives (docs/ARCHITECTURE.md section 11). On one machine, `standalone` mode under
-# deploy/systemd/ is the mode that is ready today.
+# The server listens on loopback only and has no TLS, by design (docs/ARCHITECTURE.md section
+# 11). Inside a container that is the CONTAINER's own loopback, so a client has to share this
+# container's network namespace. On one machine, `standalone` mode under deploy/systemd/ is the
+# mode that is ready today.
 #
 # The repository ships the manifest only: build an image that installs the package and runs
 # `haso-mcp serve`.

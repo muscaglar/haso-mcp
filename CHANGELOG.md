@@ -8,6 +8,25 @@ a metric name) is marked **contract**.
 The first version, not released yet. Newest first; an entry marked **contract** adds to or changes what a
 client, an operator, a file or a log reader can rely on.
 
+- Documents, packaging and one message, for the day the repository opens; no contract has changed. The
+  start-up error for an `otlp_endpoint` without the exporter says how to install the extra FROM THE
+  CHECKOUT (`pip install '.[otlp]'`, or `uv sync --extra otlp`): the project is on no package index, and
+  the old message named a package to fetch from one. Corrected: what a stolen voice key with
+  `household:write` can write (`docs/RUNBOOK.md` section 6 said `voice-inbox.md` and nothing else; it can
+  also add to-do items and tick them off), with `docs/MAINTAINING.md` section 5 and
+  `examples/clients.yaml`; the two files that still promised a LAN listener (`deploy/addon/config.yaml`,
+  `docs/MAINTAINING.md`): loopback only is by design; the summary line of `lint` that README and the
+  walkthrough print (4 clients, 19 references); the walkthrough's command for the end-to-end tests
+  (`uv run pytest`: a `pip install .` brings no pytest); the status list, which said that no voice client
+  had connected. Every comment in a shell block of README, RUNBOOK and MAINTAINING stands on a line of its
+  own, and `AGENTS.md` lists its commands in a table: an interactive zsh hands a trailing `#`, and what
+  follows it, to the command. Where a document asks for the output of a real Home Assistant, it now says
+  to replace names, entity ids and item texts first. `docs/CONTRACTS.md` section 2 says that the prefix of
+  the two `_meta` keys is a fixed string. Added: `SECURITY.md`, `[project.urls]`, and on README's first
+  screen the status, what support to expect and where to report. The build needs hatchling 1.27 or newer.
+  In CI a push no longer cancels the weekly run. The one token-shaped literal of
+  `tests/usecases_operator/test_redaction.py` is joined at run time in its rig, as the rig's docstring
+  says of all of them.
 - Tests and documents only; nothing a client or an operator sees has changed. The five service calls the
   codec writes OUTSIDE the frozen table (`calendar.get_events`, `weather.get_forecasts`, `todo.get_items`,
   `todo.add_item`, `todo.update_item`) are pinned as a SET, read from the source of
@@ -27,7 +46,7 @@ client, an operator, a file or a log reader can rely on.
   what it caught: a small bug was put at every one of 4,917 places of the source that a test outside the
   protected ones runs through; tests of security, end to end, property tests and the tests that keep
   documents true were kept whatever came of it; of the others, those went that catch no bug which the tests
-  that stay do not catch as well, unless a reader kept them for what such a measurement cannot see.
+  that stay do not catch as well, unless they were kept for what such a measurement cannot see.
   Afterwards each of the 1,349 bugs that only such tests had caught was put again: every one is still
   caught.
 - Documents only; nothing a client or an operator sees has changed. Corrected: the order of the policy
@@ -35,7 +54,7 @@ client, an operator, a file or a log reader can rely on.
   out and when its format number is raised; that the nineteen pairs of the frozen table bound ACTUATION,
   beside which five calendar, weather and to-do calls are fixed; what the audit trail never records; the
   statement that CI had not run yet (what it found is on the repository's Actions page, not in a
-  document); every count of tests (none is stated any more). Added: in `docs/MAINTAINING.md` what an owner
+  document); every count of tests (no guide states one any more). Added: in `docs/MAINTAINING.md` what an owner
   changes for each `rule` that `policy-explain` names, and why there is no demo mode; in
   `docs/CONTRACTS.md` a table of contents, the values of `rule`, the numbers of the gate's back-off and
   what a rate limit of 0 does; in `examples/clients.yaml` the rate limits, commented; in
@@ -170,8 +189,8 @@ client, an operator, a file or a log reader can rely on.
   (per listing client), the rate bucket `hooks` is `announce`. NEW: the log events `announce.pulled` and
   `announce.dropped`, the counter `haso_announcements_pulled_total`, the audit field `priority`; an
   `announcement / queued` record now names the helper in `entity_ids` and no `client_id`. What a node uses
-  (`node_hello`, the outbox resource and its item, the cue, `outbox_ack`) is unchanged. This closes the item
-  that was open below: a Home Assistant on another machine can now make the house speak, and the server
+  (`node_hello`, the outbox resource and its item, the cue, `outbox_ack`) is unchanged. This closes what
+  was open: a Home Assistant on another machine can now make the house speak, and the server
   still listens on loopback only. UNVERIFIED against a real Home Assistant (the in-memory one only).
   `docs/CONTRACTS.md` section 6, `docs/RUNBOOK.md` section 9.
 - `ha_url` over `ws://` to another machine is now REFUSED at start-up, where it used to be a warning: the
@@ -423,6 +442,7 @@ client, an operator, a file or a log reader can rely on.
 - The published description of the `weather` tool's `when` says that `week` covers today and the following
   days, day by day, and is the one to ask for a weekend or any day after tomorrow: a chat model asked about
   the weekend called the tool twice (`tomorrow`, then `week`). Words only; `docs/CONTRACTS.md` section 3.
+
 Found by using the running server against a real Home Assistant. Each has a functional test that was red
 first.
 

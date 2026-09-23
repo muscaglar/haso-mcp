@@ -17,17 +17,17 @@ OWNER edits for each wish: `docs/walkthrough.html`.
 
 ## 2. Set-up and commands
 
-```sh
-uv sync --all-groups                  # once: every dev tool in .venv (Python 3.12 or newer); X is then `uv run X`
-make check                            # what CI runs: the five below, in this order, STOPPING at the first that fails
-uv run ruff check .                   # lint: docstrings, complexity, banned time APIs, no print, no relative import
-uv run ruff format --check .          # formatting, line length 100; `uv run ruff format .` fixes it
-uv run pyright                        # strict, over src/ and tests/
-uv run lint-imports                   # the 7 import contracts of pyproject.toml
-uv run pytest --cov --cov-report=term-missing    # all of tests/, with the 90 % branch-coverage floor
-uv run pytest tests/policy_engine -q  # ONE directory, in seconds; `path::name` runs one test
-uv run pytest tests/e2e -q            # the REAL server (gate, keys, policy, SDK) in memory, no Home Assistant
-```
+| Command | What it does |
+|---|---|
+| `uv sync --all-groups` | once: every dev tool in .venv (Python 3.12 or newer); X is then `uv run X` |
+| `make check` | what CI runs: the five below, in this order, STOPPING at the first that fails |
+| `uv run ruff check .` | lint: docstrings, complexity, banned time APIs, no print, no relative import |
+| `uv run ruff format --check .` | formatting, line length 100; `uv run ruff format .` fixes it |
+| `uv run pyright` | strict, over src/ and tests/ |
+| `uv run lint-imports` | the 7 import contracts of pyproject.toml |
+| `uv run pytest --cov --cov-report=term-missing` | all of tests/, with the 90 % branch-coverage floor |
+| `uv run pytest tests/policy_engine -q` | ONE directory, in seconds; `path::name` runs one test |
+| `uv run pytest tests/e2e -q` | the REAL server (gate, keys, policy, SDK) in memory, no Home Assistant |
 
 `--cov` is not a default, so a partial run never trips the coverage floor; two runs at once need a `COVERAGE_FILE` each.
 Run your module's test directory first (the last column of section 3: the directories are GROUPINGS, not mirrors of the

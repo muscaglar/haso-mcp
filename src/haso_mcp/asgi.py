@@ -149,7 +149,7 @@ class BackgroundServices:
 
 
 class NonLoopbackBindError(HasoError):
-    """The settings ask for a listener that is not on loopback. v0.1 has no TLS: refused."""
+    """The settings ask for a listener that is not on loopback: refused, there is no TLS."""
 
 
 def refuse_public_listener(host: str) -> None:

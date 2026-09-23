@@ -3,7 +3,8 @@
 Home Assistant's own sentences answer "open the lounge blind" with `HassTurnOn` and a `cover`
 domain slot; `HassOpenCover` and `HassCloseCover` are its older names for the same thing. Both
 are planned. The frames below are written after the recogniser's reply shape, NOT recorded from
-a real Home Assistant: UNVERIFIED until one such reply is saved here.
+a real Home Assistant: UNVERIFIED until one such reply is saved here, its names and entity ids
+rewritten to Elm Cottage's.
 """
 
 from __future__ import annotations

@@ -263,11 +263,14 @@ joined to the log by `request_id`. Under systemd:
 
 ```sh
 alias hlog="journalctl -u haso-mcp -o cat | jq -cR 'fromjson?'"
-hlog | jq -c 'select(.level == "error" or .level == "warning")'          # what went wrong lately
-hlog | jq -c 'select(.request_id == "r-41")'                             # one call, stage by stage
+# What went wrong lately.
+hlog | jq -c 'select(.level == "error" or .level == "warning")'
+# One call, stage by stage.
+hlog | jq -c 'select(.request_id == "r-41")'
 hlog | jq -c 'select(.event == "tool.call.finished" and .status != "ok") | {timestamp, client_id, tool, status, reason}'
 hlog | jq -c 'select(.event == "policy.decision" and .client_id == "kitchen-node") | {tier, outcome, reason}'
-sudo jq -c 'select(.request_id == "r-41")' /var/lib/haso-mcp/audit.jsonl   # the same call: entities and words
+# The same call in the audit trail: entities and words.
+sudo jq -c 'select(.request_id == "r-41")' /var/lib/haso-mcp/audit.jsonl
 ```
 
 | Symptom | Read first | Then |
@@ -316,13 +319,19 @@ and what an owner changes to get another answer. "Code" means no file does it: `
 ## 4. Running and debugging the tests
 
 ```sh
-uv sync --all-groups                       # once: every tool below lands in .venv, none comes from your PATH
-make check                                 # the five checks, exactly as CI runs them, stopping at the first red
+# Once: every tool below lands in .venv, none comes from your PATH.
+uv sync --all-groups
+# The five checks, exactly as CI runs them, stopping at the first red.
+make check
 uv run ruff check . && uv run ruff format --check . && uv run pyright
-uv run lint-imports                        # the layer contracts of pyproject.toml
-uv run pytest -q                           # all of tests/; CI adds --cov for the 90 % branch-coverage floor
-uv run pytest tests/policy_engine -q       # one directory; a module's is in docs/ARCHITECTURE.md section 3
-uv run pytest tests/meta -q                # repository rules: secrets, paths, layering, the telemetry catalogue
+# The layer contracts of pyproject.toml.
+uv run lint-imports
+# All of tests/. CI adds --cov for the 90 % branch-coverage floor.
+uv run pytest -q
+# One directory. Which one a module has: docs/ARCHITECTURE.md section 3.
+uv run pytest tests/policy_engine -q
+# Repository rules: secrets, paths, layering, the telemetry catalogue.
+uv run pytest tests/meta -q
 ```
 
 `uv run X` and `.venv/bin/X` are the same program once the environment is synced. CI is
@@ -369,7 +378,7 @@ The roadmap is `docs/ARCHITECTURE.md` section 11. What a maintainer is most ofte
 | Not built | Why |
 |---|---|
 | A demo mode: `haso-mcp serve` against the fictional house | Production code may not import the doubles (the import contract `test-doubles-stay-out-of-production`), so no flag can switch them in. To see it answer without a Home Assistant, run `tests/e2e/` (section 4). |
-| A listener beyond loopback | v0.1 has no TLS. `bind_host` refuses anything but a literal loopback address until a private CA and a LAN listener arrive together. |
+| A listener beyond loopback | Loopback only, by design: being local and in person is the security posture, not a stage (`docs/ARCHITECTURE.md` section 11). There is no TLS, and `bind_host` refuses anything but a literal loopback address. |
 | More than one worker | Challenges, session taint and rate limits are in-process state; there is deliberately no `workers` setting. |
 | Hot reload of policy.yaml | clients.yaml reloads because REVOCATION must take seconds. A policy change moves every pending confirmation's hash; v0.1 restarts instead. |
 | A tool that edits keys, policy or the registry | The server must not be able to widen its own reach; operators are read-only. |
@@ -379,5 +388,5 @@ The roadmap is `docs/ARCHITECTURE.md` section 11. What a maintainer is most ofte
 | Speaker identity in a decision | A personalisation hint at most: no input of the policy engine has a field for it, and a test keeps it so. The hint itself is not carried yet: deferred, `docs/ARCHITECTURE.md` section 11. |
 | A language model, audio, or a fetch tool | Not this server's job, and each would widen what a prompt injection can reach. |
 | An `outputSchema` on a tool | SDK clients re-validate against it and would break on the first additive field. |
-| Calendar writes, a trusted notes namespace, sending mail | The household mount reads third-party text into a language model's context. Anything it could WRITE or SEND on that model's say-so would be an injection's way out; `notes_append` is the one exception, to one fixed file, in an untainted session. |
+| Calendar writes, a trusted notes namespace, sending mail | The household mount reads third-party text into a language model's context. Anything it could WRITE or SEND on that model's say-so would be an injection's way out. The three exceptions write only in an untainted session: `notes_append` to one fixed file, `todo_add` and `todo_done` to the to-do lists household.yaml names. |
 | Signed policy files, per-entity budgets and cooldowns, phone and Zigbee witnesses, notify on the household mount, a fleet arbiter | Deferred, not rejected: each has a place in the design (new `WitnessSource`s, new household sources) and none was needed to make v0.1 safe. |

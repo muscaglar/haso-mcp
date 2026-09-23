@@ -37,7 +37,8 @@ class OtlpExtraMissingError(HasoError):
     def __init__(self) -> None:
         super().__init__(
             "otlp_endpoint is set, but the OTLP trace exporter is not installed. "
-            "Install the optional extra: pip install 'haso-mcp[otlp]' (or unset otlp_endpoint)."
+            "Install the optional extra from the checkout: pip install '.[otlp]' "
+            "(or: uv sync --extra otlp), or unset otlp_endpoint."
         )
 
 

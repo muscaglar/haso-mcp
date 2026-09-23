@@ -1,7 +1,7 @@
 [project]
 name = "haso-mcp"
 version = "0.1.0"
-description = "A policy-enforcing Model Context Protocol server for Home Assistant: per-client scopes, allow/confirm/never tiers, audit and telemetry."
+description = "A policy-enforcing Model Context Protocol server for Home Assistant: per-client scopes, the tiers KEY_ALONE, WITNESS and NEVER, audit and telemetry."
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
@@ -34,6 +34,10 @@ otlp = ["opentelemetry-exporter-otlp-proto-http>=1.30"]
 [project.scripts]
 haso-mcp = "haso_mcp.app.cli:main"
 
+[project.urls]
+Repository = "https://github.com/muscaglar/haso-mcp"
+Issues = "https://github.com/muscaglar/haso-mcp/issues"
+
 [dependency-groups]
 dev = [
   "pytest>=8.3",
@@ -48,7 +52,8 @@ dev = [
 ]
 
 [build-system]
-requires = ["hatchling>=1.25"]
+# `license-files` as a plain list is the PEP 639 form, which an older hatchling refuses.
+requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]

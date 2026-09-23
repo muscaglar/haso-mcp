@@ -23,7 +23,14 @@ from haso_house.usecases.redaction import (
     redact_text,
     state_is_text,
 )
-from tests.usecases_operator.rig import HEX_TOKEN, JWT, SAFE_URL, SIGNED_PICTURE, TOKENISED_URL
+from tests.usecases_operator.rig import (
+    HEX_TOKEN,
+    JWT,
+    OPAQUE_TOKEN,
+    SAFE_URL,
+    SIGNED_PICTURE,
+    TOKENISED_URL,
+)
 
 
 def test_an_allow_listed_name_keeps_plain_values_only() -> None:
@@ -151,11 +158,11 @@ _MASKED = {
     "long-hex": (f"webhook {HEX_TOKEN} was called", f"webhook {MASK} was called"),
     "hex-without-digits": (f"key hash {'cafe' * 10} stored", f"key hash {MASK} stored"),
     "opaque-path": (
-        "cloudhook https://hooks.example/gAAAAABk1aZ9Qx7Lw3vT2yH8nM4pR6sU0bC5dE1fG done",
+        f"cloudhook https://hooks.example/{OPAQUE_TOKEN} done",
         f"cloudhook https://hooks.example/{MASK} done",
     ),
     "opaque-after-a-dot": (
-        "refresh sensor.gAAAAABk1aZ9Qx7Lw3vT2yH8nM4pR6sU0bC5dE1fG failed",
+        f"refresh sensor.{OPAQUE_TOKEN} failed",
         f"refresh sensor.{MASK} failed",
     ),
     # What a long snake_case NAME is spared, a token is not: one unbroken run, or a `-`.

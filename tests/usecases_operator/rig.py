@@ -62,6 +62,8 @@ PORCH = EntityId("light.hallway_porch")
 
 HEX_TOKEN = "0123456789abcdef" * 4
 """Sixty-four hexadecimal characters: the shape of a webhook id or a camera access token."""
+OPAQUE_TOKEN = "".join(("gAAAAAB", "k1aZ9Qx7L", "w3vT2yH8n", "M4pR6sU0b", "C5dE1fG"))
+"""Forty-one letters and digits of both cases: the shape of a cloud webhook id. It opens nothing."""
 
 
 def _segment(content: dict[str, JsonValue]) -> str:

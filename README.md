@@ -2,6 +2,13 @@
 
 A policy-enforcing [Model Context Protocol](https://modelcontextprotocol.io) server in front of Home Assistant.
 
+**Status: alpha.** What has never met a real house is listed under
+[Status](#status-alpha-and-what-is-not-verified-yet). One maintainer: no promise of support, and none of
+compatibility before 1.0. To try it with no Home Assistant: `uv sync --all-groups`, then
+`uv run pytest tests/e2e -q`. Problems and questions go to the repository's
+[Issues](https://github.com/muscaglar/haso-mcp/issues); a security problem goes privately through the
+Security tab, as [`SECURITY.md`](SECURITY.md) says.
+
 A voice node in a room and a diagnostic tool on a laptop each get their **own revocable API
 key with scopes**. The server alone holds the Home Assistant credential. It decides server-side, on resolved
 entities, what each key may do; asks for a confirmation **it can verify itself** when an action is wide or
@@ -29,8 +36,9 @@ tools stay outside the frozen table and the executor, on a narrow path of their 
 Home Assistant's own users and permissions. Not a general Home Assistant API: a client can only reach the
 tools in `docs/CONTRACTS.md`, and what changes the house can only emit a frozen table of nineteen (domain,
 service) pairs. Beside the table the server knows five fixed calls and no more: it reads a calendar, a
-forecast and a to-do list, and adds or ticks off a to-do item. And never a network service: see the next
-paragraph.
+forecast and a to-do list, and adds or ticks off a to-do item. Not part of Home Assistant: haso-mcp is an
+independent project, not affiliated with or endorsed by the Home Assistant project. And never a network
+service: see the next paragraph.
 
 **Local and in person, by design.** The server listens on the loopback address only, refuses any other
 bind address and any request that arrived through a proxy, and its clients run on the same machine as
@@ -45,9 +53,9 @@ Home Assistant holds no key of this server and calls nothing.
 ## Status: alpha, and what is not verified yet
 
 v0.1 has been exercised by its own test-suite, which runs the whole server in memory against a fictional
-house, and by one manual run against a real Home Assistant. Not verified:
+house, and by manual runs against one real Home Assistant. Not verified:
 
-- **A real Home Assistant, beyond that one run.** It exercised `lint`, `reach`, `policy-explain`, `serve`
+- **A real Home Assistant, beyond those runs.** They exercised `lint`, `reach`, `policy-explain`, `serve`
   and the fast path (`handle_utterance`) through `/voice/mcp` with a scoped key: one light switched on and
   off, and a sentence about another room answered as a silent miss with `out_of_scope` in the audit trail
   only. Still unverified there: `act` and the confirmation rounds; the household mount; `dry_run`;
@@ -57,7 +65,8 @@ house, and by one manual run against a real Home Assistant. Not verified:
   reply shape is tested only against the scripted Home Assistant; and the intent names of cover sentences:
   that a real one answers "open the lounge blind" with `HassTurnOn` and a `cover` domain is UNVERIFIED (the
   fast path plans both those and the older `HassOpenCover` / `HassCloseCover`; save one real
-  `conversation/agent/homeassistant/debug` reply as the fixture of `tests/fast_path/test_cover_sentences.py`).
+  `conversation/agent/homeassistant/debug` reply, its names and entity ids rewritten to Elm Cottage's, as
+  the fixture of `tests/fast_path/test_cover_sentences.py`).
   How `lint`, `reach` and `policy-explain` report a refused token and an unreachable Home Assistant has
   met only the scripted transport. The Home Assistant side of every test is an in-memory double.
 - **The witness button (hardware).** The witness tier needs a physical button that Home Assistant shows as
@@ -65,8 +74,10 @@ house, and by one manual run against a real Home Assistant. Not verified:
   So the 2-second debounce is UNVERIFIED against a real button's bounce, chatter and `delayed_off`, and
   so is "Press once more.": no voice node speaks the `say` of a LATER witness round yet
   (`docs/CONTRACTS.md` section 5 says when a client must).
-- **A voice node.** None has connected yet. The turn claims in `_meta`, both confirmation rounds,
-  `node_hello`, the outbox resource and `dry_run` have only been driven by the test-suite's own MCP client.
+- **A voice node.** No node on hardware of its own has connected yet: the one voice client that has
+  spoken to this server in front of a real Home Assistant ran on a laptop, in typed and spoken turns. Apart
+  from those turns, the turn claims in `_meta`, both confirmation rounds, `node_hello`, the outbox resource
+  and `dry_run` have only been driven by the test-suite's own MCP client.
 - **Real sockets.** The listener of `haso-mcp serve` and the WebSocket transport are covered only by the
   tests marked `live`, which are skipped by default (`pytest --run-live`) and have not been run.
 - **Deployment.** `deploy/systemd/haso-mcp.service` and `deploy/addon/config.yaml` are checked as files and
@@ -105,11 +116,9 @@ house, and by one manual run against a real Home Assistant. Not verified:
   is recorded here, so read the repository's Actions page before relying on Linux or on Python 3.12. No
   lock file is committed: each run resolves the newest versions `pyproject.toml` allows, and its lower
   bounds are untried.
-- **Waiting for the repository's owner.** The Security tab this README
-  points to works only once private vulnerability reporting is switched on in the repository's settings.
-  `tests/integration_core/golden/key_alone_reach.txt` is held still by a test, but only a person reading it
-  line by line can say it is RIGHT, and that reading is the acceptance test of the tier model. Nobody
-  outside the project has reviewed the code for security.
+- **Review.** `tests/integration_core/golden/key_alone_reach.txt` is held still by a test, but only a
+  person reading it line by line can say it is RIGHT, and that reading is the acceptance test of the tier
+  model. Nobody outside the project has reviewed the code for security.
 
 ## The walkthrough: the repository in one page
 
@@ -118,9 +127,9 @@ complete HTML file that loads nothing from the network, so it works anywhere:
 
 - **From a clone:** open `docs/walkthrough.html` in any browser (`open docs/walkthrough.html` on macOS,
   `xdg-open docs/walkthrough.html` on Linux).
-- **Online:** switch on GitHub Pages for the repository (Settings -> Pages -> Deploy from a branch -> `main`,
-  folder `/docs`). The walkthrough is then the front page of the repository's Pages site;
-  `docs/index.html` and `docs/.nojekyll` are there for exactly that.
+- **Online:** the repository's GitHub Pages site, linked as Website in the About box on the repository's
+  front page. The walkthrough is its front page; `docs/index.html` and `docs/.nojekyll` are there for
+  exactly that.
 
 A test keeps it true: every path, command, key and log event the page names is checked against the code.
 
@@ -150,43 +159,52 @@ dedicated, non-admin Home Assistant user. The server asks Home Assistant whose t
 once at start-up (`ha.credential.admin`) when it is an administrator's: such a token makes this server
 the only thing between a client and the whole house.
 
+Every comment below stands on a line of its own. zsh, the default shell of macOS, reads a pasted `#` line
+as a command unless you run `setopt interactive_comments` first.
+
 ```sh
-# 1. Install, from a checkout of this repository.
-python3 -m venv .venv && .venv/bin/pip install .          # or: uv sync
+# 1. Install, from a checkout of this repository. With uv instead: uv sync
+python3 -m venv .venv && .venv/bin/pip install .
 
 # 2. The token goes in a FILE only you can read. It is never a setting or an environment variable.
-#    `secrets/`, `data/` and `*.local.yaml` are already in .gitignore.
+#    The folders secrets and data, and every .local.yaml file, are already in .gitignore.
 mkdir -p secrets data
 install -m 600 /dev/null secrets/ha_token && ${EDITOR:-vi} secrets/ha_token
 
 # 3. Start from the examples. Every client has its OWN key, so run keygen once per client: here
-#    once for `laptop` and once for a node. A hash that appears twice refuses the whole file.
+#    once for the laptop and once for a node. A hash that appears twice refuses the whole file.
 cp examples/policy.yaml policy.local.yaml
 cp examples/clients.yaml clients.local.yaml
-.venv/bin/haso-mcp keygen          # prints a key ONCE, and the sha256 line for clients.yaml
-${EDITOR:-vi} clients.local.yaml   # paste each hash over a placeholder
+#    keygen prints a key ONCE, and the sha256 line for clients.yaml. Paste each hash over a placeholder.
+.venv/bin/haso-mcp keygen
+${EDITOR:-vi} clients.local.yaml
 
-# 4. Settings come from HASO_MCP_* variables (docs/CONTRACTS.md section 10).
+# 4. Settings come from variables that begin with HASO_MCP_: docs/CONTRACTS.md section 10.
+#    Home Assistant over TLS: docs/RUNBOOK.md section 8.
 export HASO_MCP_MODE=standalone
-export HASO_MCP_HA_URL=wss://homeassistant.local/api/websocket   # TLS: docs/RUNBOOK.md section 8
-# No TLS on your Home Assistant yet? ws://homeassistant.local:8123/api/websocket works only with
-# HASO_MCP_HA_ALLOW_CLEARTEXT=true: the token then crosses your network unencrypted. On the SAME
-# machine, ws://localhost:8123/api/websocket needs neither.
+export HASO_MCP_HA_URL=wss://homeassistant.local/api/websocket
+#    No TLS on your Home Assistant yet: ws://homeassistant.local:8123/api/websocket works only with
+#    HASO_MCP_HA_ALLOW_CLEARTEXT=true, and the token then crosses your network unencrypted. On the SAME
+#    machine, ws://localhost:8123/api/websocket needs neither.
 export HASO_MCP_HA_TOKEN_FILE=$PWD/secrets/ha_token
 export HASO_MCP_POLICY_FILE=$PWD/policy.local.yaml
 export HASO_MCP_CLIENTS_FILE=$PWD/clients.local.yaml
 export HASO_MCP_DATA_DIR=$PWD/data
 
-# 5. Check, then serve on 127.0.0.1:8765. `serve` stays in the foreground.
-.venv/bin/haso-mcp lint            # references that do not resolve in YOUR house
+# 5. Check, then serve on 127.0.0.1:8765. lint lists the references that do not resolve in YOUR house,
+#    and serve stays in the foreground.
+.venv/bin/haso-mcp lint
 .venv/bin/haso-mcp serve
 ```
 
 In a second terminal:
 
 ```sh
-curl -s http://127.0.0.1:8765/healthz                     # {"status":"ok"}
+curl -s http://127.0.0.1:8765/healthz
 ```
+
+It answers `{"status":"ok"}`. That is liveness only, and it says so with Home Assistant down: whether the
+house is reachable is `haso_ha_link_up` on `/metrics`.
 
 The examples describe a fictional house, Elm Cottage, so the first `lint` lists every reference your house
 does not have; every key hash in them is a placeholder that authenticates nobody. Point any MCP client at
@@ -199,7 +217,7 @@ and read every line. A voice client connects to `http://127.0.0.1:8765/voice/mcp
 |---|---|
 | `haso-mcp serve` | Runs the server: one process, one worker, loopback only. SIGHUP re-reads `clients.yaml`. |
 | `haso-mcp keygen` | Prints a new key once, with the hash to store. Nothing is written anywhere. |
-| `haso-mcp lint` | Reports references that do not resolve, and warns of covers that lack a device class, of a client whose `key_alone` says `areas: all` with no `domains`, of a client whose anchor the fast path ignores (another room, no area, no device), and of a notes directory its group or others can write. Its last line always sums up: `no problems found: 5 clients, 16 references checked, 1 cover without a device class`. Exit 1 when a reference does not resolve; a warning never changes the exit code; 2 when the files or Home Assistant cannot be read. |
+| `haso-mcp lint` | Reports references that do not resolve, and warns of covers that lack a device class, of a client whose `key_alone` says `areas: all` with no `domains`, of a client whose anchor the fast path ignores (another room, no area, no device), and of a notes directory its group or others can write. Its last line always sums up: `no problems found: 4 clients, 19 references checked, 1 cover without a device class`. Exit 1 when a reference does not resolve; a warning never changes the exit code; 2 when the files or Home Assistant cannot be read. |
 | `haso-mcp reach` | Prints everything each key can do with no witness, one line each, on standard output; then, on standard error, one line per client that counts the entities and services it reaches alone. |
 | `haso-mcp insights [--since 7d] [--json]` | Sums up the audit log, offline and read-only: requests per client and tool (one column per way a call ended, and a row adds up), refusals by reason (`out_of_scope` included, although the client heard a plain miss), how often each sentence the house did not recognise came up (by digest: the log does not keep the words of a miss), how the witness button is used, dry runs and undos, p50 and p95 of each tool's duration. `docs/RUNBOOK.md` section 7 says how to read it once a week. It takes no key: it reads the audit files directly, so only the service's user and root can run it. |
 | `haso-mcp policy-explain --client ID (--utterance TEXT \| --action JSON)` | Says what policy would answer, and why. Evaluates only; it cannot act. Exit 1 when the answer is a refusal, also for a client that is suspended or lacks the scope. |
@@ -230,7 +248,8 @@ read-only mount, which serves what people SAID as a digest only unless its key a
 table, and the residual risks, are in
 [`docs/ARCHITECTURE.md` section 12](docs/ARCHITECTURE.md#12-threat-model-in-brief).
 
-Please report a security problem privately, through the repository's Security tab, not in a public issue.
+Please report a security problem privately, through the repository's Security tab (Report a
+vulnerability), not in a public issue: [`SECURITY.md`](SECURITY.md) says what to include.
 
 ## Documents
 
@@ -252,11 +271,18 @@ Please report a security problem privately, through the repository's Security ta
 
 ```sh
 uv sync --all-groups
-make check        # exactly what CI runs: ruff check, ruff format --check, pyright, lint-imports, pytest --cov
+make check
 ```
+
+`make check` is exactly what CI runs: ruff check, ruff format --check, pyright, lint-imports, pytest --cov.
 
 Tests are hermetic and socket-free: an in-memory house, a virtual clock, a strict telemetry recorder.
 `docs/MAINTAINING.md` section 4 has the details.
+
+**Contributing.** Open an issue before a large change. A change needs its test, a green `make check`,
+and a line in `CHANGELOG.md` when an operator or a client would notice it (marked **contract** when a
+contract changes); [`AGENTS.md`](AGENTS.md) says what to touch. Before you paste output of your own
+house into an issue, a test or a fixture, replace its entity ids, names and list items by made-up ones.
 
 ## Licence
 

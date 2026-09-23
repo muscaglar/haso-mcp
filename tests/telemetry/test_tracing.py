@@ -50,7 +50,8 @@ def test_without_an_endpoint_spans_are_real_nested_and_named_after_the_service(
 def test_an_endpoint_without_the_otlp_extra_is_a_clear_error_naming_the_extra(
     otlp_missing: None,
 ) -> None:
-    with pytest.raises(OtlpExtraMissingError, match=r"haso-mcp\[otlp\]"):
+    # From the checkout, never by a package name: the project is on no package index.
+    with pytest.raises(OtlpExtraMissingError, match=r"pip install '\.\[otlp\]'"):
         load_otlp_exporter(COLLECTOR)
     with pytest.raises(OtlpExtraMissingError, match="optional extra"):
         build_tracer(service_name="haso-mcp", otlp_endpoint=COLLECTOR)

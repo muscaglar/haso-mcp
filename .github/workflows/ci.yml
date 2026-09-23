@@ -1,6 +1,5 @@
 name: ci
 
-# What a push costs is decided here: a hosted runner is billed per job, by the minute, rounded up.
 # A push runs ONE job, on the oldest Python the project supports. Both Pythons and whatever the
 # dependencies have become in the meantime run once a week, and on request (Actions -> ci -> Run
 # workflow). `make check` is the same five checks on your own machine.
@@ -13,8 +12,8 @@ on:
     - cron: "41 4 * * 1" # Mondays, 04:41 UTC
   workflow_dispatch:
 
-concurrency: # a newer push makes the run of an older one worthless
-  group: ci-${{ github.ref }}
+concurrency: # a newer push makes the run of an older one worthless; the weekly run is left alone
+  group: ci-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:

@@ -124,6 +124,9 @@ A voice client sends its description of the current turn with every tool call it
   "sources": ["house"], "transcript": "set the lounge heating to twenty one"}}}
 ```
 
+The prefix of this key, and of the envelope's `io.github.haso-mcp/envelope` in section 5, is a fixed
+string of contract version 1: it names no GitHub account and claims no address.
+
 | Field | Type | Limit | Meaning |
 |---|---|---|---|
 | `session_id` | string | 1..128 | The client's conversation session. Meaningful only with the client id. It must NOT repeat after a node restart: the taint ledger and the idempotency cache outlive one. |
@@ -769,7 +772,7 @@ server's own `challenge_expired` answer, with its `say`, normally arrives first.
 in well under a second; the long figures are for entities that never answer. Each of the four audit
 records of a confirmed retry (consumed, decision, execution, tool call) waits at most 2 seconds for a slow
 disk, so the very worst case is 48 seconds: twelve dead entities AND a disk that hangs four times. 45 is
-the agreed value; what a client then sees is a lost final answer, the residual risk described above.
+the chosen value; what a client then sees is a lost final answer, the residual risk described above.
 
 A retry is not charged to the rate limit WHILE it is the retry of a pending challenge; a call whose
 challenge the ledger refuses (unknown, expired, mismatched, too many rounds) is charged like any other

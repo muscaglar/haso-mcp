@@ -26,7 +26,7 @@ LoadCredential=ha_token:/etc/haso-mcp/ha_token
 Environment=HASO_MCP_HA_TOKEN_FILE=%d/ha_token
 
 Environment=HASO_MCP_MODE=standalone
-# v0.1 has no TLS, so it refuses at start-up any address that is not a literal loopback one.
+# Loopback only, by design: the server has no TLS and refuses at start-up any other address.
 Environment=HASO_MCP_BIND_HOST=127.0.0.1
 # The other non-secret settings (docs/CONTRACTS.md section 10): deploy/systemd/haso-mcp.env.
 EnvironmentFile=/etc/haso-mcp/haso-mcp.env
