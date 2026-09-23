@@ -7,7 +7,6 @@ from enum import Enum
 from typing import Any
 
 import pytest
-from prometheus_client import CollectorRegistry
 from prometheus_client.parser import text_string_to_metric_families
 
 from haso_house.domain import (
@@ -60,18 +59,18 @@ def _series_names(metric: MetricName) -> set[str]:
     return {metric.value}
 
 
-@pytest.mark.parametrize("metric", list(MetricName))
-def test_every_catalogue_metric_is_scraped_with_exactly_its_declared_labels(
-    metric: MetricName,
-) -> None:
+def test_every_catalogue_metric_is_scraped_with_exactly_its_declared_labels() -> None:
     metrics = PrometheusMetrics()
+    for metric in MetricName:
+        _touch(metrics, metric)
 
-    _touch(metrics, metric)
+    scraped = scrape(metrics)
 
-    samples = [sample for sample in scrape(metrics) if sample.name in _series_names(metric)]
-    assert samples, f"{metric.value} is missing from the scrape"
-    for sample in samples:
-        assert set(sample.labels) - {"le"} == set(METRICS[metric].labels), sample
+    for metric, spec in METRICS.items():
+        samples = [sample for sample in scraped if sample.name in _series_names(metric)]
+        assert samples, f"{metric.value} is missing from the scrape"
+        for sample in samples:
+            assert set(sample.labels) - {"le"} == set(spec.labels), sample
 
 
 def test_the_scrape_lists_the_whole_catalogue_with_its_types_and_nothing_else() -> None:
@@ -105,19 +104,19 @@ def test_every_error_event_is_scraped_at_zero_before_it_first_happens() -> None:
     )
 
 
-@pytest.mark.parametrize(
-    "metric", [metric for metric, spec in METRICS.items() if spec.kind is MetricKind.HISTOGRAM]
-)
-def test_histograms_use_the_documented_buckets(metric: MetricName) -> None:
+def test_histograms_use_the_documented_buckets() -> None:
     metrics = PrometheusMetrics()
+    histograms = [metric for metric, spec in METRICS.items() if spec.kind is MetricKind.HISTOGRAM]
+    for metric in histograms:
+        _touch(metrics, metric)
 
-    _touch(metrics, metric)
+    scraped = scrape(metrics)
 
-    edges = [s.labels["le"] for s in scrape(metrics) if s.name == metric.value + "_bucket"]
-    assert [float(edge) for edge in edges] == [
-        *_DOCUMENTED_BUCKETS.get(metric, _DURATIONS),
-        math.inf,
-    ]
+    assert MetricName.CHALLENGE_WAIT in histograms, "the one histogram with buckets of its own"
+    for metric in histograms:
+        edges = [s.labels["le"] for s in scraped if s.name == metric.value + "_bucket"]
+        documented = [*_DOCUMENTED_BUCKETS.get(metric, _DURATIONS), math.inf]
+        assert [float(edge) for edge in edges] == documented, metric
 
 
 def test_counters_add_up_histograms_count_and_gauges_keep_the_last_value() -> None:
@@ -229,6 +228,7 @@ def test_a_counter_takes_a_finite_amount_and_never_goes_down(amount: float) -> N
     assert value_of(metrics, "haso_idempotent_replays_total") == 1.0, "one bad call poisons nothing"
 
 
+# Unlike a counter a histogram has no floor, so minus infinity is an edge of its own.
 @pytest.mark.parametrize("value", [math.nan, math.inf, -math.inf])
 def test_a_histogram_takes_finite_values_only(value: float) -> None:
     metrics = PrometheusMetrics()
@@ -252,12 +252,11 @@ def test_a_gauge_may_be_infinite_but_never_nan() -> None:
     assert value_of(metrics, "haso_key_days_until_expiry", client_id="kitchen-node") == math.inf
 
 
-def test_a_registry_can_be_handed_in_and_two_instances_do_not_share_one() -> None:
-    registry = CollectorRegistry()
-    shared = PrometheusMetrics(registry)
+def test_two_instances_do_not_share_one_registry() -> None:
+    counted = PrometheusMetrics()
     other = PrometheusMetrics()
 
-    shared.count(MetricName.IDEMPOTENT_REPLAYS, 1.0, {})
+    counted.count(MetricName.IDEMPOTENT_REPLAYS, 1.0, {})
 
-    assert registry.get_sample_value("haso_idempotent_replays_total") == 1.0
+    assert value_of(counted, "haso_idempotent_replays_total") == 1.0
     assert value_of(other, "haso_idempotent_replays_total") == 0.0

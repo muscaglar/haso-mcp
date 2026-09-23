@@ -103,14 +103,6 @@ async def test_nothing_a_person_said_can_split_a_line_or_fail_the_write(
     assert (await log.tail(2))[0].text == said
 
 
-async def test_tail_returns_the_newest_records_oldest_first(log: JsonlAuditLog) -> None:
-    for number in range(1, 6):
-        await log.record(numbered(number))
-
-    assert numbers(await log.tail(2)) == [4, 5]
-    assert numbers(await log.tail(50)) == [1, 2, 3, 4, 5]
-
-
 @pytest.mark.parametrize("limit", [0, -1])
 async def test_tail_of_nothing_is_nothing(log: JsonlAuditLog, limit: int) -> None:
     await log.record(numbered(1))

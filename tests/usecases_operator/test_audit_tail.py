@@ -143,16 +143,25 @@ async def test_the_session_id_a_node_chose_is_masked_like_any_text_a_client_wrot
 
 
 @pytest.mark.parametrize(
-    "record",
-    [_record("request-1", session_id=INJECTION), _record("request-1", text=INJECTION), None],
-    ids=["a-session-id", "a-sentence", "an-empty-trail"],
+    ("record", "transcripts"),
+    [
+        (_record("request-1", session_id=INJECTION), False),
+        (_record("request-1", text=INJECTION), False),
+        (_record("request-1", text=INJECTION), True),
+        (None, False),
+    ],
+    ids=[
+        "a-session-id-read-alone",
+        "a-sentence-withheld",
+        "a-sentence-with-transcripts",
+        "an-empty-trail",
+    ],
 )
-@pytest.mark.parametrize("transcripts", [False, True], ids=["read-alone", "with-transcripts"])
 async def test_the_tail_is_always_marked_as_untrusted_data(
     record: AuditRecord | None, transcripts: bool
 ) -> None:
-    # The mark never depends on the scope: with the words withheld, the `session_id` a node
-    # wrote is still served.
+    # The mark depends on neither the scope nor the rows, nor on the words having been
+    # withheld: the `session_id` a node wrote is still served.
     rig = bench()
     if record is not None:
         await rig.audit.record(record)

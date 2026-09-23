@@ -35,8 +35,8 @@ from tests.usecases_operator.rig import (
     HEX_TOKEN,
     JWT,
     PERSON,
+    PHONE,
     TRACKER,
-    WHEREABOUTS,
     ZONE,
     bench,
     column,
@@ -143,10 +143,11 @@ async def test_a_state_is_masked_like_any_other_text() -> None:
     assert JWT not in wire_text(answer)
 
 
-@pytest.mark.parametrize("entity_id", WHEREABOUTS)
+@pytest.mark.parametrize("entity_id", [PERSON, PHONE])
 async def test_whatever_records_where_somebody_is_is_described_without_its_state(
     entity_id: EntityId,
 ) -> None:
+    # One domain and the one platform stand for the list `is_served` holds (test_redaction.py).
     rig = bench()
     rig.add_phone()
     assert rig.view.snapshot().state(entity_id) is not None

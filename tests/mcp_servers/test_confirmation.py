@@ -103,16 +103,6 @@ async def test_a_pending_confirmation_becomes_a_round_and_is_logged(
     }
 
 
-async def test_the_state_a_client_holds_is_sealed_and_shows_no_challenge_id() -> None:
-    mounts = Mounts()
-
-    async with mounts.connect(Mount.VOICE, KITCHEN_NODE_KEY) as client:
-        state = await _first_round(client, mounts, ConfirmationKind.WITNESS)
-
-    assert state.startswith("v1.")
-    assert "challenge-1" not in state
-
-
 @pytest.mark.parametrize(
     ("answer", "expected"),
     [
@@ -188,9 +178,7 @@ async def test_every_poll_of_a_witness_round_reaches_the_use_case_until_it_is_co
     assert len(requested) == 4, "one line per round SENT (at most one per ten-second long-poll)"
 
 
-@pytest.mark.parametrize(
-    "tool", [EntryPoint.ACT, EntryPoint.RUN_ROUTINE, EntryPoint.HANDLE_UTTERANCE]
-)
+@pytest.mark.parametrize("tool", [EntryPoint.ACT, EntryPoint.HANDLE_UTTERANCE])
 async def test_a_client_of_the_handshake_era_is_told_to_the_use_case_as_unable_to_confirm(
     tool: EntryPoint,
 ) -> None:
@@ -270,7 +258,8 @@ async def test_spike_2_a_round_is_the_documented_json_and_its_result_meta_surviv
     if kind is ConfirmationKind.SOFT:
         expected["inputRequests"] = {"confirm": SOFT_FORM}
     assert response.status_code == 200
-    assert result.pop("requestState").startswith("v1.")
+    state = result.pop("requestState")
+    assert state.startswith("v1.") and "challenge-1" not in state, "sealed: no challenge id shows"
     assert {**result, "_meta": ours} == expected
 
 

@@ -9,6 +9,7 @@ from __future__ import annotations
 import ast
 import re
 from collections.abc import Callable
+from functools import cache
 from pathlib import Path
 
 from tests.meta.source_scan import (
@@ -87,10 +88,13 @@ def _is_inner_module(name: str, own_package: str) -> bool:
     package = ".".join(name.split(".")[:2])
     if package not in _PUBLIC_SURFACES or package in {own_package, name}:
         return False
+    return name.split(".")[2] in _modules_of(package)
+
+
+@cache
+def _modules_of(package: str) -> frozenset[str]:
     # Listed, not probed: `ports/Clock.py` "exists" on a case-insensitive file system.
-    return name.split(".")[2] in {
-        path.stem for path in (SRC / Path(*package.split("."))).glob("*.py")
-    }
+    return frozenset(path.stem for path in (SRC / Path(*package.split("."))).glob("*.py"))
 
 
 def _offenders(rule: Callable[[str], list[str]], *allowed: str) -> dict[str, list[str]]:

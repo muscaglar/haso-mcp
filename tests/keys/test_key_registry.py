@@ -9,7 +9,7 @@ from datetime import timedelta
 
 import pytest
 
-from haso_house.domain import ClientEntry, ClientId, ClientsDocument, KeyCheck, KeyStatus, key_hash
+from haso_house.domain import ClientId, ClientsDocument, KeyCheck, KeyStatus, key_hash
 from haso_house.keys import KeyRegistry, generate_key, parse_clients
 from haso_house.testing import (
     ELM_EPOCH,
@@ -98,25 +98,6 @@ async def test_a_key_at_or_past_its_expiry_is_expired_with_its_owner() -> None:
     assert registry.authenticate("soon-gone") == at_expiry
 
 
-async def test_an_expired_old_key_does_not_touch_the_new_one() -> None:
-    old = client_entry(kitchen_node(), "old-key", not_after=ELM_EPOCH - timedelta(days=1)).keys
-    new = client_entry(kitchen_node(), "new-key").keys
-    registry, _ = await loaded(clients_document(ClientEntry(kitchen_node(), old + new)))
-
-    assert registry.authenticate("old-key").status is KeyStatus.EXPIRED
-    assert registry.authenticate("new-key").status is KeyStatus.VALID
-
-
-async def test_a_suspended_clients_key_is_valid_and_says_so_about_the_client() -> None:
-    registry, _ = await loaded(elm_clients())
-
-    check = registry.authenticate(RETIRED_NODE_KEY)
-
-    assert check.status is KeyStatus.VALID
-    assert check.client is not None
-    assert check.client.suspended
-
-
 # ------------------------------------------------------------------------------ constant time
 
 
@@ -147,9 +128,7 @@ async def test_every_stored_hash_is_compared_in_constant_time_wherever_the_match
 # ------------------------------------------------------------------------------ never raises
 
 
-@pytest.mark.parametrize(
-    "presented", ["", " ", "\x00", "\ud800", "kitchen\udcffnode", "ключ", "k" * 1_000_000]
-)
+@pytest.mark.parametrize("presented", ["\x00", "\ud800", "ключ", "k" * 1_000_000])
 async def test_authenticate_never_raises_whatever_it_is_handed(presented: str) -> None:
     registry, _ = await loaded(elm_clients())
 

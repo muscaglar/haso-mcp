@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import os
 import re
 import tomllib
+from functools import cache
 from pathlib import Path
 
 import pytest
@@ -47,22 +49,26 @@ _TEXT_SUFFIXES = {
     ".ini",
     ".service",
 }
+_NOT_OURS = frozenset(
+    {".git", ".venv", "__pycache__", ".pytest_cache", ".ruff_cache", "htmlcov", "dist"}
+    | {".import_linter_cache", ".hypothesis"}
+)
+"""Directories nobody commits. They are not walked either: a virtual environment is thousands."""
 
 
-def _tracked_text_files() -> list[Path]:
-    skip = {".git", ".venv", "__pycache__", ".pytest_cache", ".ruff_cache", "htmlcov", "dist"}
-    skip |= {".import_linter_cache", ".hypothesis"}
-    return [
-        path
-        for path in REPO.rglob("*")
-        if path.is_file()
-        and path.suffix in _TEXT_SUFFIXES
-        and not skip.intersection(path.relative_to(REPO).parts)
-    ]
+@cache
+def _tracked_text_files() -> tuple[Path, ...]:
+    """Every text file of the tree, found once for all the rules."""
+    found: list[Path] = []
+    for folder, below, names in os.walk(REPO):
+        below[:] = [name for name in below if name not in _NOT_OURS]
+        found += [Path(folder, name) for name in names if Path(name).suffix in _TEXT_SUFFIXES]
+    return tuple(path for path in found if path.is_file())
 
 
-def _lines_of(path: Path) -> list[str]:
-    return path.read_text(encoding="utf-8", errors="ignore").splitlines()
+@cache
+def _lines_of(path: Path) -> tuple[str, ...]:
+    return tuple(path.read_text(encoding="utf-8", errors="ignore").splitlines())
 
 
 def test_source_files_stay_small() -> None:

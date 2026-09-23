@@ -8,12 +8,9 @@ import pytest
 
 from haso_house.domain import (
     ActionKind,
-    CallService,
     EntityId,
     FastPathMiss,
     FastPathPlan,
-    FetchRegistries,
-    FetchStates,
     FindRequest,
     FindResult,
     HaRequest,
@@ -53,7 +50,6 @@ _KITCHEN = TargetSelector(area="kitchen")
 OUT_OF_BOUNDS: dict[str, Callable[[], object]] = {
     "find: no hit": lambda: FindRequest(query="lamp", limit=0),
     "find: nine hits": lambda: FindRequest(query="lamp", limit=9),
-    "find: a negative limit": lambda: FindRequest(query="lamp", limit=-1),
     "query: nine ids": lambda: ReadQuery(QueryKind.STATE, TargetSelector(entity_ids=_NINE)),
     "query: over a week": lambda: ReadQuery(QueryKind.MIN_MAX_AVG, _KITCHEN, period_hours=169),
     "query: no time at all": lambda: ReadQuery(QueryKind.MIN_MAX_AVG, _KITCHEN, period_hours=0),
@@ -121,9 +117,6 @@ def test_every_request_type_has_a_distinct_kind() -> None:
     by_name = {request_type.__name__: request_type.kind for request_type in request_types}
 
     assert sorted(by_name.values()) == sorted(HaRequestKind), "one request type per kind"
-    assert FetchStates() == FetchStates()
-    assert FetchRegistries().kind is HaRequestKind.REGISTRIES
-    assert CallService.kind is HaRequestKind.ACTUATE
 
 
 @pytest.mark.parametrize("text", ["", "  ", "x" * 501])

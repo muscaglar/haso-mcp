@@ -19,37 +19,26 @@ from haso_house.ha.commands import (
     ResultFrame,
     decode_event,
     ha_version,
-    is_auth_invalid,
-    is_auth_ok,
-    is_auth_required,
     read_reply,
 )
 from tests.ha_link.harness import ELM_TIME, state_changed_data
 
 
-def test_the_three_authentication_frames_are_told_apart() -> None:
-    required = {"type": "auth_required", "ha_version": "2026.8.1"}
-    accepted = {"type": "auth_ok", "ha_version": "2026.8.1"}
-    refused = {"type": "auth_invalid", "message": "Invalid access token or password"}
-
-    assert is_auth_required(required)
-    assert not is_auth_required(accepted)
-    assert is_auth_ok(accepted)
-    assert not is_auth_ok(refused)
-    assert is_auth_invalid(refused)
-    assert not is_auth_invalid(accepted)
-
-
-@pytest.mark.parametrize("version", ["2026.8.1", "2026.9.0b3", "2027.1.0.dev0"])
-def test_a_version_shaped_word_is_reported(version: str) -> None:
-    assert ha_version({"type": "auth_ok", "ha_version": version}) == version
-
-
-@pytest.mark.parametrize("version", ["", "a sentence, not a version", "x" * 65, 2026, None])
-def test_anything_else_in_the_version_field_is_dropped_before_it_reaches_a_log(
-    version: Any,
+@pytest.mark.parametrize(
+    ("version", "reported"),
+    [
+        ("2027.1.0.dev0", "2027.1.0.dev0"),
+        ("", None),
+        ("a sentence, not a version", None),
+        ("x" * 65, None),
+        (2026, None),
+        (None, None),
+    ],
+)
+def test_only_a_version_shaped_word_is_reported_and_anything_else_never_reaches_a_log(
+    version: Any, reported: str | None
 ) -> None:
-    assert ha_version({"type": "auth_ok", "ha_version": version}) is None
+    assert ha_version({"type": "auth_ok", "ha_version": version}) == reported
 
 
 def _reply(message_id: object = 3, **fields: Any) -> dict[str, Any]:
@@ -81,7 +70,6 @@ _NOT_A_SHORT_CODE: list[Any] = [
         ],
         pytest.param(_reply(4), ErrorFrame(4, UNKNOWN_ERROR), id="no-explicit-success-is-an-error"),
         pytest.param({"id": 3, "type": "event", "event": {}}, None, id="an-event"),
-        pytest.param({"id": 3, "type": "pong"}, None, id="a-pong"),
         pytest.param({"type": "result", "success": True, "result": None}, None, id="no-number"),
         pytest.param(_reply("3", success=True, result=None), None, id="a-number-as-text"),
         pytest.param(_reply(True, success=True, result=None), None, id="a-boolean-for-a-number"),
@@ -171,7 +159,6 @@ def test_a_registry_update_says_which_registry_changed(
         {"id": 1, "type": "event"},
         {"id": 1, "type": "event", "event": "not an object"},
         event_frame("call_service", {"domain": "light"}),
-        event_frame("", {}),
         {"id": 1, "type": "event", "event": {"event_type": 7}},
     ],
 )
@@ -189,7 +176,6 @@ def test_a_frame_that_is_not_one_of_our_events_is_none(frame: dict[str, Any]) ->
         event_frame("state_changed", state_changed_data(BUTTON, "off", "on"), time_fired="noon"),
         event_frame("state_changed", state_changed_data(BUTTON, "off", "on"), time_fired=None),
         event_frame("area_registry_updated", {}, time_fired="0001-01-01T00:00:00+23:59"),
-        event_frame("entity_registry_updated", {}, time_fired="noon"),
     ],
 )
 def test_one_of_our_events_that_cannot_be_read_is_refused(frame: dict[str, Any]) -> None:

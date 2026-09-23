@@ -56,8 +56,7 @@ def test_every_tool_of_both_mounts_has_a_schema_and_a_description() -> None:
     assert all(len(TOOL_DESCRIPTIONS[tool].split()) >= 8 for tool in ALL_TOOLS)
 
 
-@pytest.mark.parametrize("tool", ALL_TOOLS)
-def test_every_object_in_a_schema_is_closed(tool: EntryPoint) -> None:
+def test_every_object_in_every_schema_is_closed() -> None:
     def objects(node: object) -> list[dict[str, object]]:
         if isinstance(node, dict):
             schema = cast("dict[str, object]", node)
@@ -67,19 +66,22 @@ def test_every_object_in_a_schema_is_closed(tool: EntryPoint) -> None:
             return [found for child in cast("list[object]", node) for found in objects(child)]
         return []
 
-    found = objects(dict(TOOL_SCHEMAS[tool]))
+    for tool in ALL_TOOLS:
+        found = objects(dict(TOOL_SCHEMAS[tool]))
 
-    assert found, "a tool's arguments are an object"
-    assert all(schema["additionalProperties"] is False for schema in found)
+        assert found, f"{tool.value}: a tool's arguments are an object"
+        left_open = [schema for schema in found if schema.get("additionalProperties") is not False]
+        assert not left_open, f"{tool.value} publishes an object that takes any key"
 
 
-@pytest.mark.parametrize("tool", ALL_TOOLS)
-def test_a_schema_is_valid_json_schema_and_plain_json(tool: EntryPoint) -> None:
-    schema = json.loads(json.dumps(dict(TOOL_SCHEMAS[tool])))
+def test_every_schema_is_valid_json_schema_and_plain_json() -> None:
     validator: Any = jsonschema.Draft202012Validator
 
-    validator.check_schema(schema)
-    assert schema == TOOL_SCHEMAS[tool]
+    for tool in ALL_TOOLS:
+        schema = published(tool)
+
+        validator.check_schema(schema)
+        assert schema == TOOL_SCHEMAS[tool], f"{tool.value} holds what JSON cannot carry"
 
 
 def _vocabularies(
@@ -192,8 +194,9 @@ def _containers(node: object) -> list[object]:
     return [node, *(found for child in children for found in _containers(child))]
 
 
-@pytest.mark.parametrize("tool", ALL_TOOLS)
+@pytest.mark.parametrize("tool", [EntryPoint.ACT, EntryPoint.POLICY_EXPLAIN])
 def test_what_a_server_is_handed_is_a_deep_copy_it_may_edit(tool: EntryPoint) -> None:
+    # One function copies every schema; these two are the ones nested deepest.
     before = published(tool)
     handed = input_schema(tool)
     listed = types.Tool(name=tool.value, input_schema=handed)

@@ -103,9 +103,9 @@ CALLS: dict[str, tuple[EntryPoint, int, Call]] = {
         1,
         lambda stage, ctx: stage.read.service.query(ctx, _state_of(Elm.kitchen_ceiling)),
     ),
+    # The persona stands for both texts the owner wrote: the quirks take the very same way.
     "persona": (EntryPoint.RESOURCE_CONTEXT, 0, _document(ContextDocument.PERSONA)),
     "house_map": (EntryPoint.RESOURCE_CONTEXT, 1, _document(ContextDocument.HOUSE_MAP)),
-    "quirks": (EntryPoint.RESOURCE_CONTEXT, 0, _document(ContextDocument.QUIRKS)),
     "node_hello": (
         EntryPoint.NODE_HELLO,
         0,
@@ -150,10 +150,11 @@ async def test_a_call_is_admitted_charged_and_concluded_once_as_the_tool_it_is(n
 
 
 REFUSALS = [
-    ToolEnvelope.because(ReasonCode.SCOPE_MISSING),
     ToolEnvelope.because(ReasonCode.CLIENT_SUSPENDED),
     ToolEnvelope.because(ReasonCode.RATE_LIMITED, detail={"retry_after_s": 2}),
 ]
+"""A bare refusal, and one that carries detail. WHICH refusal a call meets is the guard's
+business (tests/admission_limits): no use case here looks at the reason."""
 
 
 @pytest.mark.parametrize("refusal", REFUSALS, ids=lambda refusal: str(refusal.reason))

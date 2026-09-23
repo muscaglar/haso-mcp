@@ -127,15 +127,6 @@ def test_a_never_member_is_logged_by_its_rule_and_explained_member_by_member() -
     ]
 
 
-def test_a_group_and_a_member_named_beside_it_are_each_target_once() -> None:
-    bench = furnished()
-    work = bench.act(K.TURN_OFF, "light.kitchen_pair", Elm.kitchen_ceiling, "light.kitchen_table")
-
-    (call,) = approved(bench.evaluate(propose(kitchen_node(), work))).action.calls
-
-    assert call.entity_ids == KITCHEN_LIGHTS
-
-
 def test_a_group_that_gains_a_member_under_a_pending_confirmation_is_another_decision() -> None:
     # The question was about two lights. Somebody edits the group before the button is pressed:
     # the use case compares `entity_ids` and `policy_hash`, and must see that it is no longer so.

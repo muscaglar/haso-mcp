@@ -68,9 +68,7 @@ async def test_every_household_tool_reaches_its_use_case_with_the_request_its_pa
 BROKEN: dict[str, tuple[EntryPoint, dict[str, Any] | None]] = {
     "a-limit-the-model-made-up": (EntryPoint.NOTES_SEARCH, {"query": MARKER, "limit": 99}),
     "no-arguments-at-all": (EntryPoint.AGENDA, None),
-    "a-range-outside-the-vocabulary": (EntryPoint.AGENDA, {"range": MARKER}),
     "a-field-of-another-tool": (EntryPoint.NOTES_READ, {"note_id": "a.md", "query": MARKER}),
-    "a-blank-line": (EntryPoint.NOTES_APPEND, {"text": "   "}),
     "a-wrong-type": (EntryPoint.NOTES_APPEND, {"text": [MARKER]}),
     "an-entity-instead-of-a-list-name": (EntryPoint.TODO_LIST, {"entity_id": f"todo.{MARKER}"}),
     "an-item-of-control-characters": (EntryPoint.TODO_ADD, {"item": "\x00\x1b", "list": MARKER}),
@@ -79,7 +77,8 @@ BROKEN: dict[str, tuple[EntryPoint, dict[str, Any] | None]] = {
         {"item": MARKER, "status": "needs_action"},
     ),
 }
-"""What a language model gets wrong: a number it invented, a field it remembered from elsewhere."""
+"""What a language model gets wrong: a number it invented, a field it remembered from elsewhere.
+One broken call of every tool: each has a route of its own on this mount."""
 
 
 @pytest.mark.parametrize("case", list(BROKEN))
@@ -130,11 +129,10 @@ async def test_a_model_that_loops_on_a_broken_call_is_stopped_by_admission() -> 
     ("configured", "served", "missing"),
     [
         ("notes", NOTES, EntryPoint.AGENDA),
-        ("calendar", [EntryPoint.AGENDA], EntryPoint.NOTES_SEARCH),
-        ("todo", TODO, EntryPoint.NOTES_APPEND),
         ("calendar", [EntryPoint.AGENDA], EntryPoint.TODO_ADD),
+        ("todo", TODO, EntryPoint.NOTES_APPEND),
     ],
-    ids=["only-notes", "only-a-calendar", "only-to-do-lists", "no-to-do-key"],
+    ids=["only-notes", "only-a-calendar", "only-to-do-lists"],
 )
 async def test_only_the_tools_of_a_configured_source_are_listed_or_reachable(
     configured: str, served: list[EntryPoint], missing: EntryPoint

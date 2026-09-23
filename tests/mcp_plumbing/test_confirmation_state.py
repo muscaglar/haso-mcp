@@ -238,10 +238,9 @@ async def test_a_forged_state_never_reaches_a_handler_and_is_reported(forgery: s
     assert_reported_once(telemetry, StateRejection.SEAL)
 
 
-@pytest.mark.parametrize("foreign", ["not json {", "{}", '{"challenge_id":"c","client":"x"}'])
-async def test_a_state_a_handler_cannot_read_is_reported_and_answered_like_a_forgery(
-    foreign: str,
-) -> None:
+async def test_a_state_a_handler_cannot_read_is_reported_and_answered_like_a_forgery() -> None:
+    # Which states `read_round` cannot read is test_confirmation_rounds.py; this is one of them.
+    foreign = '{"challenge_id":"c","client":"x"}'
     telemetry = RecordingTelemetry()
     rounds = Rounds(telemetry)
     ran: list[str] = []

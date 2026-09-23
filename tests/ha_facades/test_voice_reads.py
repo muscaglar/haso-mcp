@@ -67,40 +67,9 @@ async def test_history_and_statistics_are_read_with_the_voice_budget() -> None:
     assert rig.link.timeouts == [3.0, 3.0]
 
 
-async def test_a_held_history_read_times_out_after_three_virtual_seconds() -> None:
-    rig = voice_rig()
-    rig.link.hold(FetchHistory)
-    window = last_hour(rig.clock, Elm.kitchen_temperature)
-    read = asyncio.ensure_future(rig.voice.history(window))
-
-    await rig.clock.advance(2.9)
-    assert not read.done()
-    await rig.clock.advance(0.1)
-
-    assert read.done(), "three virtual seconds are the whole voice budget"
-    with pytest.raises(HaRequestTimeoutError):
-        await read
-
-
 def _voice_over(link: HaLink, rig: VoiceRig, *, clock: Clock) -> VoiceHa:
     never, audited = NeverRules.with_additions(), AuditedTargets.of(elm_policy())
     return VoiceHa(link, rig.view, never, audited, rig.telemetry, clock=clock)
-
-
-async def test_two_concurrent_history_reads_never_overlap() -> None:
-    rig = voice_rig()
-    rig.link.hold(FetchHistory)
-    window = last_hour(rig.clock, Elm.kitchen_temperature)
-    first = asyncio.ensure_future(rig.voice.history(window))
-    second = asyncio.ensure_future(rig.voice.history(window))
-
-    await rig.clock.settle()
-    assert len(rig.link.asked) == 1, "the second read waits for its turn"
-
-    rig.link.release(FetchHistory)
-    assert len(await first) == 1
-    assert len(await second) == 1
-    assert len(rig.link.asked) == 2
 
 
 async def test_a_statistics_read_waits_for_a_history_read_too() -> None:

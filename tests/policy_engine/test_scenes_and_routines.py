@@ -52,17 +52,6 @@ KITCHEN_SCRIPT = make_entity(
 """The goodnight routine's own script, moved into the kitchen: declared, audited and in scope."""
 
 
-def test_an_audited_scene_in_the_clients_room_runs_on_the_key_alone() -> None:
-    bench = Bench.build()
-
-    decision = approved(
-        bench.evaluate(propose(kitchen_node(), bench.act(K.TURN_ON, "scene.kitchen_cooking")))
-    )
-
-    (call,) = decision.action.calls
-    assert (call.service, decision.action.tier) == (HouseService.SCENE_TURN_ON, Tier.KEY_ALONE)
-
-
 def test_a_scene_the_owner_has_not_audited_is_out_of_scope() -> None:
     bench = Bench.build(extra=[KITCHEN_PARTY])
     proposal = propose(kitchen_node(), bench.act(K.TURN_ON, KITCHEN_PARTY.entity_id, named=True))
@@ -74,12 +63,13 @@ def test_a_scene_the_owner_has_not_audited_is_out_of_scope() -> None:
     assert (verdict.tier, verdict.rule) == (None, VerdictRule.UNAUDITED_SCENE)
 
 
-def test_lights_and_an_audited_scene_become_one_call_per_service() -> None:
+def test_lights_and_an_audited_scene_run_on_the_key_alone_as_one_call_per_service() -> None:
     bench = Bench.build()
     work = bench.act(K.TURN_ON, "scene.kitchen_cooking", Elm.kitchen_ceiling, "light.kitchen_table")
 
     decision = approved(bench.evaluate(propose(kitchen_node(), work)))
 
+    assert decision.action.tier is Tier.KEY_ALONE
     sent = {call.service: call.entity_ids for call in decision.action.calls}
     assert sent == {
         HouseService.LIGHT_TURN_ON: (Elm.kitchen_ceiling, "light.kitchen_table"),

@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass, field
-from datetime import timedelta
 
 from haso_house.domain import (
     ActionKind,
@@ -241,10 +240,6 @@ class Rig:
     def records(self, kind: AuditKind, event: AuditEvent | None = None) -> list[AuditRecord]:
         """The audit records of one kind (and event), oldest first."""
         return [r for r in self.audit.of_kind(kind) if event is None or r.event is event]
-
-    def started_at(self) -> timedelta:
-        """How much virtual time has passed since the rig was built."""
-        return timedelta(seconds=self.clock.monotonic())
 
 
 def ctx(

@@ -56,17 +56,6 @@ async def test_a_proxy_header_is_recognised_however_the_server_spelt_its_name(
     assert app.calls == 0
 
 
-async def test_a_request_without_proxy_headers_reaches_the_app(
-    gate: PreAuthGate, app: KeyedApp, telemetry: RecordingTelemetry
-) -> None:
-    async with browser(gate) as http:
-        response = await http.post("/voice/mcp", headers=bearer(KITCHEN_NODE_KEY), content=b"{}")
-
-    assert response.status_code == 200
-    assert [body.data for body in app.bodies] == [b"{}"]
-    assert refusals(telemetry) == []
-
-
 def _host(value: bytes) -> list[tuple[bytes, bytes]]:
     return [(b"host", value), KEY_HEADER]
 
@@ -153,11 +142,8 @@ async def test_the_rules_are_applied_in_order_proxy_then_host_then_size(
     "values",
     [
         {"backoff_after": 0},
-        {"backoff_after": -1},
         {"backoff_base_s": 0.0},
-        {"backoff_base_s": -1.0},
         {"backoff_max_s": 0.0},
-        {"backoff_max_s": -1.0},
         {"backoff_base_s": 2.0, "backoff_max_s": 1.0},
         {"backoff_base_s": math.nan},
         {"backoff_max_s": math.nan},

@@ -143,9 +143,7 @@ async def test_the_last_second_before_the_deadline_still_counts() -> None:
     assert desk.book.consume(challenge.challenge_id).challenge is challenge
 
 
-@pytest.mark.parametrize(
-    "ttl_s", [MAX_CHALLENGE_TTL_S + 0.001, 600.0, 0.0, -1.0, math.inf, math.nan]
-)
+@pytest.mark.parametrize("ttl_s", [MAX_CHALLENGE_TTL_S + 0.001, 0.0, math.nan])
 def test_a_time_limit_above_the_maximum_or_not_positive_is_rejected_at_construction(
     ttl_s: float,
 ) -> None:

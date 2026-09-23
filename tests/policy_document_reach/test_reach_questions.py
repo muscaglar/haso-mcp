@@ -27,7 +27,6 @@ from haso_house.domain import (
     VerdictRule,
 )
 from haso_house.policy import KeyAloneReach, reach
-from haso_house.ports import PolicyExplainer
 from haso_house.testing import (
     Elm,
     FakeClock,
@@ -37,12 +36,7 @@ from haso_house.testing import (
     elm_snapshot,
     kitchen_node,
 )
-from tests.policy_document_reach.reach_script import (
-    REFUSED,
-    Answers,
-    generate_with,
-    within_reach,
-)
+from tests.policy_document_reach.reach_script import generate_with, within_reach
 
 SNAPSHOT = elm_snapshot(FakeClock())
 DOCUMENT = elm_policy()
@@ -75,20 +69,6 @@ def test_nothing_is_ever_evaluated_so_no_approval_can_exist() -> None:
 
     assert policy.explained
     assert policy.evaluations == []
-
-
-def test_an_object_that_can_only_explain_is_all_the_generator_needs() -> None:
-    class OnlyExplains:
-        def explain(self, proposal: ProposedAction, snapshot: HouseSnapshot) -> PolicyExplanation:
-            del proposal, snapshot
-            return REFUSED
-
-    explainer: PolicyExplainer = OnlyExplains()
-
-    assert (
-        KeyAloneReach(explainer, SequentialIdSource()).generate((KITCHEN,), DOCUMENT, SNAPSHOT)
-        == ()
-    )
 
 
 def test_every_entity_a_service_could_target_is_asked_about_with_every_action_kind() -> None:
@@ -231,21 +211,3 @@ def test_operators_automations_and_suspended_nodes_have_no_reach_whatever_the_en
     entries = generator.generate(EVERY_CLIENT, DOCUMENT, SNAPSHOT)
 
     assert {entry.client_id for entry in entries} == {"kitchen-node", "lounge-node"}
-
-
-def test_the_same_house_gives_the_same_list_in_whatever_order_the_clients_come() -> None:
-    rule = VerdictRule.KEY_ALONE_AREA
-    answers: Answers = {
-        ("kitchen-node", Elm.kitchen_ceiling, ActionKind.TURN_ON): within_reach(
-            Elm.kitchen_ceiling, rule, HouseService.LIGHT_TURN_ON
-        ),
-        ("lounge-node", Elm.lounge_lamp, ActionKind.TURN_ON): within_reach(
-            Elm.lounge_lamp, rule, HouseService.LIGHT_TURN_ON
-        ),
-    }
-
-    forwards, _ = generate_with(answers, EVERY_CLIENT, DOCUMENT, SNAPSHOT)
-    backwards, _ = generate_with(answers, EVERY_CLIENT[::-1], DOCUMENT, SNAPSHOT)
-
-    assert forwards == backwards
-    assert [entry.client_id for entry in forwards] == ["kitchen-node", "lounge-node"]

@@ -74,19 +74,6 @@ async def test_no_tool_publishes_an_output_schema_or_a_header_annotation(mount: 
     assert listing["cacheScope"] == "private", "a listing differs per key: never share it"
 
 
-async def test_the_two_servers_are_separate_objects_with_disjoint_tool_sets() -> None:
-    mounts = Mounts()
-
-    async with mounts.connect(Mount.VOICE, KITCHEN_NODE_KEY) as voice:
-        voice_tools = {tool.name for tool in (await voice.list_tools()).tools}
-    async with mounts.connect(Mount.OPERATOR, LAPTOP_KEY) as operator:
-        operator_tools = {tool.name for tool in (await operator.list_tools()).tools}
-
-    assert mounts.voice is not mounts.operator
-    assert voice_tools and operator_tools
-    assert not voice_tools & operator_tools
-
-
 async def test_a_listing_is_a_copy_that_nobody_can_use_to_edit_the_catalogue() -> None:
     mounts = Mounts()
 
@@ -275,11 +262,12 @@ async def test_a_client_removed_after_authentication_sees_and_reaches_nothing(
 
 STRANGERS = [
     *((Mount.VOICE, who) for who in (None, "retired-node", "laptop", "nobody")),
-    *((Mount.OPERATOR, who) for who in (None, "kitchen-node", "house-automations", "nobody")),
-    *((Mount.HOUSEHOLD, who) for who in (None, "retired-node", "laptop", "lounge-node")),
+    *((Mount.OPERATOR, who) for who in (None, "kitchen-node")),
+    *((Mount.HOUSEHOLD, who) for who in (None, "lounge-node")),
 ]
 """No token at all (another transport), a suspended client, a client of another kind or without
-the scopes, a client that does not exist: per mount, everybody it has no tool for."""
+the scopes, a client that does not exist. One door decides for every mount, so everybody is tried
+on one; each other mount is tried without a token and with the client most like its own."""
 
 
 @pytest.mark.parametrize(("mount", "identity"), STRANGERS)

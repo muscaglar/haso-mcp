@@ -13,6 +13,7 @@ import copy
 import re
 import tomllib
 from collections.abc import Callable, Mapping
+from functools import cache
 from html.parser import HTMLParser
 from typing import Any, cast
 
@@ -125,12 +126,15 @@ def test_every_path_the_page_names_is_in_the_tree() -> None:
     assert not sorted(path for path in named if not (REPO / path).exists())
 
 
-@pytest.mark.parametrize("command", sorted(READ.named("data-cli")))
-def test_every_command_the_page_names_is_one_the_command_line_has(command: str) -> None:
-    with pytest.raises(SystemExit) as ended:  # argparse: 0 after a command's help, 2 for a stranger
-        cli.parse([command, "--help"])
+def test_every_command_the_page_names_is_one_the_command_line_has() -> None:
+    strangers: list[str] = []
+    for command in sorted(READ.named("data-cli")):
+        with pytest.raises(SystemExit) as ended:  # argparse: 0 after a help, 2 for a stranger
+            cli.parse([command, "--help"])
+        if ended.value.code != 0:
+            strangers.append(command)
 
-    assert ended.value.code == 0
+    assert not strangers
 
 
 @pytest.mark.parametrize("attribute", sorted(_CATALOGUES))
@@ -142,9 +146,15 @@ def test_every_name_the_page_marks_is_in_its_catalogue(attribute: str) -> None:
     assert not sorted(named - known)
 
 
-def _example(file: str) -> dict[str, Any]:
-    """One of the four example files the page prints, as the owner's YAML."""
+@cache
+def _printed(file: str) -> dict[str, Any]:
+    """One of the four example files the page prints, as the owner's YAML, parsed once."""
     return cast("dict[str, Any]", yaml.safe_load(READ.text["data-example", file]))
+
+
+def _example(file: str) -> dict[str, Any]:
+    """A copy of that example, for a loader to read or a probe to be planted in."""
+    return copy.deepcopy(_printed(file))
 
 
 def _refusal(file: str, document: object) -> str:
@@ -158,7 +168,7 @@ def _refusal(file: str, document: object) -> str:
 
 def _planted(file: str, path: list[str]) -> dict[str, Any]:
     """The page's example of `file` with the probe at `path`; a list on the way means its first."""
-    document = copy.deepcopy(_example(file))
+    document = _example(file)
     at = document
     for name in path[:-1]:
         below: Any = at.setdefault(name, {})
@@ -169,7 +179,8 @@ def _planted(file: str, path: list[str]) -> dict[str, Any]:
 
 
 def _is_unknown(file: str, path: list[str]) -> bool:
-    return any(told in _refusal(file, _planted(file, path)) for told in _UNKNOWN_KEY)
+    refusal = _refusal(file, _planted(file, path))
+    return any(told in refusal for told in _UNKNOWN_KEY)
 
 
 @pytest.mark.parametrize("file", sorted(_LOADERS))
@@ -177,15 +188,20 @@ def test_every_example_file_the_page_prints_is_one_the_real_loader_accepts(file:
     assert _refusal(file, _example(file)) == ""
 
 
-@pytest.mark.parametrize("key", sorted(READ.named("data-key")))
-def test_every_key_the_page_names_is_one_the_real_loader_knows(key: str) -> None:
-    file, _, dotted = key.partition(":")
-    path = dotted.split(".")
-    stranger = [*path[:-1], f"{path[-1]}_nobody_knows"]
+def test_every_key_the_page_names_is_one_the_real_loader_knows() -> None:
+    wrong: list[str] = []
+    for key in sorted(READ.named("data-key")):
+        file, _, dotted = key.partition(":")
+        path = dotted.split(".")
+        stranger = [*path[:-1], f"{path[-1]}_nobody_knows"]
+        if file not in _LOADERS or not dotted:
+            wrong.append(f"{key} is not written as file:dotted.key")
+        elif not _is_unknown(file, stranger):
+            wrong.append(f"{key}: the probe cannot tell a known key from a stranger here")
+        elif _is_unknown(file, path):
+            wrong.append(f"{key} is a key the loader does not know")
 
-    assert file in _LOADERS and dotted
-    assert _is_unknown(file, stranger), "the probe cannot tell a known key from a stranger here"
-    assert not _is_unknown(file, path)
+    assert not wrong
 
 
 def test_the_page_names_enough_keys_to_be_the_map_of_the_four_files() -> None:

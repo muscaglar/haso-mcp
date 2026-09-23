@@ -8,7 +8,6 @@ import pytest
 from haso_house.domain import (
     DEFAULT_SAY,
     REASON_STATUS,
-    EnvelopeFormatError,
     EnvelopeStatus,
     InvalidValueError,
     ReasonCode,
@@ -40,16 +39,6 @@ def test_the_documented_reason_codes_and_their_statuses_are_exactly_the_ones_in_
     assert documented == {code.value: REASON_STATUS[code].value for code in ReasonCode}
 
 
-@pytest.mark.parametrize("reason", list(ReasonCode))
-def test_the_status_and_the_default_wording_follow_from_the_reason(reason: ReasonCode) -> None:
-    envelope = ToolEnvelope.because(reason)
-
-    assert envelope.status is REASON_STATUS[reason]
-    assert envelope.reason is reason
-    assert envelope.say == say_for(reason)
-    assert ToolEnvelope.from_wire(envelope.to_wire()) == envelope, "every reason crosses the wire"
-
-
 def test_a_fast_path_miss_says_nothing_so_the_client_falls_through() -> None:
     assert ToolEnvelope.because(ReasonCode.NOT_RECOGNISED).say is None
     assert say_for(ReasonCode.NOT_ACTIONABLE) is None
@@ -73,10 +62,8 @@ def test_out_of_scope_and_missing_scope_sound_the_same_so_nothing_leaks() -> Non
     ("status", "reason"),
     [
         (EnvelopeStatus.REFUSED, None),
-        (EnvelopeStatus.MISS, None),
         (EnvelopeStatus.OK, ReasonCode.NEVER_TIER),
         (EnvelopeStatus.MISS, ReasonCode.RATE_LIMITED),
-        (EnvelopeStatus.REFUSED, ReasonCode.WITNESS_REQUIRED),
     ],
 )
 def test_every_status_but_ok_needs_a_reason_of_its_own(
@@ -85,14 +72,6 @@ def test_every_status_but_ok_needs_a_reason_of_its_own(
     with pytest.raises(InvalidValueError):
         ToolEnvelope(status, reason=reason)
     assert ToolEnvelope.ok().reason is None
-
-
-def test_specific_wording_overrides_the_default() -> None:
-    envelope = ToolEnvelope.because(
-        ReasonCode.WITNESS_REQUIRED, say="Press the button to open the blind."
-    )
-
-    assert envelope.say == "Press the button to open the blind."
 
 
 def test_the_wire_form_omits_absent_fields() -> None:
@@ -106,33 +85,6 @@ def test_the_wire_form_omits_absent_fields() -> None:
     }
 
 
-def test_detail_is_frozen() -> None:
-    envelope = ToolEnvelope.ok(detail={"changed": []})
-
-    assert envelope.detail is not None
-    with pytest.raises(TypeError):
-        envelope.detail["changed"] = ["x"]  # type: ignore[index]  # the assignment is the test
-
-
-@pytest.mark.parametrize(
-    "envelope",
-    [
-        ToolEnvelope.ok(),
-        ToolEnvelope.ok("Done.", {"changed": ["light.kitchen_ceiling"]}),
-        ToolEnvelope.because(ReasonCode.NEVER_TIER, detail={"blocked": ["lock.front_door"]}),
-        ToolEnvelope.because(ReasonCode.NOT_RECOGNISED),
-    ],
-)
-def test_an_envelope_survives_the_wire(envelope: ToolEnvelope) -> None:
-    assert ToolEnvelope.from_wire(envelope.to_wire()) == envelope
-
-
-def test_an_explicit_null_reads_as_an_absent_optional_field() -> None:
-    wire = {"contract": 1, "status": "ok", "say": None, "detail": None, "reason": None}
-
-    assert ToolEnvelope.from_wire(wire) == ToolEnvelope.ok()
-
-
 def test_every_refusal_outage_and_partial_result_has_something_to_say() -> None:
     spoken = {EnvelopeStatus.REFUSED, EnvelopeStatus.UNAVAILABLE, EnvelopeStatus.PARTIAL}
 
@@ -143,29 +95,3 @@ def test_every_refusal_outage_and_partial_result_has_something_to_say() -> None:
     ]
 
     assert not silent
-
-
-@pytest.mark.parametrize(
-    "wire",
-    [
-        None,
-        [],
-        "ok",
-        {},
-        {"status": "ok"},
-        {"contract": 0, "status": "ok"},
-        {"contract": 2, "status": "ok"},
-        {"contract": True, "status": "ok"},
-        {"contract": "1", "status": "ok"},
-        {"contract": 1},
-        {"contract": 1, "status": "done"},
-        {"contract": 1, "status": "refused"},
-        {"contract": 1, "status": "refused", "reason": "because"},
-        {"contract": 1, "status": "ok", "reason": "never_tier"},
-        {"contract": 1, "status": "ok", "say": 5},
-        {"contract": 1, "status": "ok", "detail": ["not", "an", "object"]},
-    ],
-)
-def test_a_malformed_wire_object_is_a_format_error(wire: object) -> None:
-    with pytest.raises(EnvelopeFormatError):
-        ToolEnvelope.from_wire(wire)

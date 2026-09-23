@@ -2,7 +2,7 @@
 
 The map, the commands and the gates, for a coding agent or a contributor in a hurry. It routes into the documents and
 never repeats them. A quoted "title" is how a heading BEGINS: search for those words, not for a whole line.
-`tests/meta/test_agents_guide.py` fails when a path, test, heading, command, count or code name written here is gone.
+`tests/meta/test_agents_guide.py` fails when a path, test, heading, command or code name written here is gone.
 
 ## 1. What this is
 
@@ -10,32 +10,32 @@ A policy-enforcing Model Context Protocol server in front of Home Assistant. Eve
 tool) has its own revocable key with scopes; the server alone holds the Home Assistant credential, decides on
 RESOLVED entities (tiers KEY_ALONE, WITNESS, NEVER), verifies confirmations itself and audits every call.
 
-It is NOT a voice assistant (no language model, no audio), NOT a general Home Assistant API (a frozen table of
-19 services) and NOT a network service (loopback only, no TLS, one worker). Status: alpha; what has never met the
-real world: `README.md` "Status: alpha, and what is not verified yet". This guide, drawn: `docs/walkthrough.html`.
+It is NOT a voice assistant (no language model, no audio), NOT a general Home Assistant API (actuation can emit only
+a frozen table of 19 services) and NOT a network service (loopback only, no TLS, one worker). Status: alpha; what has
+never met the real world: `README.md` "Status: alpha, and what is not verified yet". With diagrams, and with what an
+OWNER edits for each wish: `docs/walkthrough.html`.
 
 ## 2. Set-up and commands
 
 ```sh
-uv sync --all-groups            # once: .venv with every dev tool (Python 3.12 or newer); run one as `uv run X`
-make check                      # what CI runs: the five below through `uv run`, STOPPING at the first that fails
-ruff check .                    # lint: docstrings, complexity, banned time APIs, no print, no relative import
-ruff format --check .           # formatting, line length 100; `ruff format .` fixes it
-pyright                         # strict, over src/ and tests/; about 5 s
-lint-imports                    # the 7 import contracts of pyproject.toml
-pytest --cov --cov-report=term-missing     # all of tests/, with the 90 % branch-coverage floor
-.venv/bin/pytest tests/policy_engine -q    # ONE directory: 1 to 3 s; `path::name` runs one test
+uv sync --all-groups                  # once: every dev tool in .venv (Python 3.12 or newer); X is then `uv run X`
+make check                            # what CI runs: the five below, in this order, STOPPING at the first that fails
+uv run ruff check .                   # lint: docstrings, complexity, banned time APIs, no print, no relative import
+uv run ruff format --check .          # formatting, line length 100; `uv run ruff format .` fixes it
+uv run pyright                        # strict, over src/ and tests/
+uv run lint-imports                   # the 7 import contracts of pyproject.toml
+uv run pytest --cov --cov-report=term-missing    # all of tests/, with the 90 % branch-coverage floor
+uv run pytest tests/policy_engine -q  # ONE directory, in seconds; `path::name` runs one test
+uv run pytest tests/e2e -q            # the REAL server (gate, keys, policy, SDK) in memory, no Home Assistant
 ```
 
-The suite is about 5,500 tests and a minute with coverage. `--cov` is not a default, so a partial run never trips the
-coverage floor. Run your module's test directory first (the last column of section 3: the directories are GROUPINGS,
-not mirrors of the module path), then `tests/meta`, and `make check` once at the end; pytest is its last step, so a
-red meta-test there means lint, format, types and imports passed. Two runs at once need a `COVERAGE_FILE` each.
+`--cov` is not a default, so a partial run never trips the coverage floor; two runs at once need a `COVERAGE_FILE` each.
+Run your module's test directory first (the last column of section 3: the directories are GROUPINGS, not mirrors of the
+module path), then `tests/meta`, and `make check` once at the end.
 
-With no network and no Home Assistant: `.venv/bin/haso-mcp keygen` needs no settings; `.venv/bin/pytest tests/e2e -q`
-drives the REAL server (gate, keys, policy, SDK) in memory against the fictional house Elm Cottage; the other
-commands run in process through `CommandLine` of `tests/cli/conftest.py`. From a shell `haso-mcp serve`,
-`haso-mcp lint`, `haso-mcp reach` and `haso-mcp policy-explain` need a real Home Assistant.
+There is NO demo mode: `haso-mcp serve`, `haso-mcp lint`, `haso-mcp reach` and `haso-mcp policy-explain` need a real
+Home Assistant, `haso-mcp insights` the settings and an audit log, `haso-mcp keygen` nothing. Without a house, the
+tests: a client's view in `tests/e2e/`, start-up and shutdown in `tests/app/`, the commands in `tests/cli/`.
 
 ## 3. The map
 
@@ -60,9 +60,9 @@ commands run in process through `CommandLine` of `tests/cli/conftest.py`. From a
 One line per MODULE, each with its test directory: `docs/ARCHITECTURE.md` "3. Package map". The single modules are
 tested in `tests/executor`, `tests/house_model_resolver`, `tests/challenges_witness`, `tests/audit_log` and
 `tests/outbox`; `taint.py`, `ratelimit.py` and admission in `tests/admission_limits`; `service_table.py` in
-`tests/policy_rules`; `routes.py` in `tests/routes_config`. Across packages: `tests/integration_core` (the core
-wired, no protocol), `tests/e2e` (the real server), `tests/release_docs` (`examples/`, `deploy/`), `tests/meta`, and
-the frozen `tests/fixtures`. Import a package from its root (`from haso_house.domain import X`), never from inside.
+`tests/policy_rules`; `routes.py` in `tests/routes_config`. Across packages: `tests/integration_core` (the core wired,
+no protocol), `tests/e2e` (the real server), `tests/release_docs` (`examples/`, `deploy/`, CI), `tests/meta`,
+`tests/fixtures`.
 
 ## 4. How a request flows
 
@@ -79,97 +79,95 @@ Every stage with its log events and spans, and every other entry point: `docs/MA
    owed (`src/haso_house/challenges.py`, `src/haso_house/witness.py`, a retry of the call), run in
    `src/haso_house/executor.py`: one call per entity, and `VoiceHa` re-checks NEVER on its own.
 4. `src/haso_mcp/envelope.py`: the answer is a `ToolEnvelope`; a refusal is a normal result, not an MCP error.
+5. The audit trail is `audit.jsonl` in `data_dir`: the record is `AuditRecord` in `src/haso_house/domain/audit.py`,
+   the writer and its allow-list `src/haso_house/audit.py`, pinned by `tests/audit_log/test_line_contents.py`.
 
 ## 5. To do X, touch Y
 
 A name a client, an operator or a dashboard can see is a contract: write the document FIRST and give the change a
 `CHANGELOG.md` line marked **contract**. The full recipes: `docs/MAINTAINING.md` "2. How to add the common things".
 
-- **A tool** (`docs/MAINTAINING.md` "A tool"; copy `find`): `docs/CONTRACTS.md` "3. Tools"; `EntryPoint` and `_SPECS`
-  in `src/haso_house/domain/calls.py`; a frozen request dataclass in `src/haso_house/domain/`, exported in its
-  `__all__`; a method in `src/haso_house/ports/application.py`; the use case (`CallGuard.admit` first,
-  `CallGuard.conclude` last; a read is a method of `ReadService`; `src/haso_mcp/app/container.py` changes only for a
-  NEW use-case class); `src/haso_mcp/schemas.py`, `src/haso_mcp/arguments.py`, `_routes` of the mount's server.
-  Tests: `PARSERS`, `DOCUMENTED` and `CALLS` of `tests/mcp_plumbing/documented_calls.py`, then search `tests/` for a
-  sibling (`"find"`, `EntryPoint.FIND`): each table or pinned list that names it needs yours, among them
-  `tests/domain/test_entry_points_and_scopes.py`, `tests/mcp_servers/test_tool_visibility.py`, `VALID` of
-  `tests/mcp_servers/harness.py`, the stubs of `tests/mcp_servers/stubs.py`, `IN_A_TURN` of `tests/e2e/harness.py`.
+- **A tool** (`docs/MAINTAINING.md` "A tool"). Copy `find` for a read over the caller's scope, `weather` for a read
+  of ONE entity the owner names (it takes the policy.yaml bullet below too), `act` only to change the house.
+  `docs/CONTRACTS.md` "3. Tools"; `EntryPoint` and `_SPECS` in `src/haso_house/domain/calls.py`; a frozen request
+  dataclass in `src/haso_house/domain/`, exported in its `__all__`; a method in `src/haso_house/ports/application.py`;
+  the use case (`CallGuard.admit` first, `CallGuard.conclude` last; a NEW use-case class is wired as `wire_weather`
+  in `src/haso_mcp/app/weather.py` is); `src/haso_mcp/schemas.py`, `src/haso_mcp/arguments.py`, `_routes` of the
+  mount's server. First to fail: `tests/mcp_plumbing/test_schemas.py` (the schema in CONTRACTS, word for word) and
+  `tests/meta/test_walkthrough.py` (the number of tools on `docs/walkthrough.html`). Then `PARSERS` and `DOCUMENTED`
+  of `tests/mcp_plumbing/documented_calls.py`, and search `tests/` for the sibling (`"find"`, `EntryPoint.FIND`): each
+  pinned list that names it needs yours, among them `tests/domain/test_entry_points_and_scopes.py` (a test's NAME
+  states a count), `tests/mcp_servers/test_tool_visibility.py`, `VALID` of `tests/mcp_servers/harness.py`, the stubs
+  of `tests/mcp_servers/stubs.py`, `IN_A_TURN` of `tests/e2e/harness.py`.
 - **An operator diagnostic** (`docs/MAINTAINING.md` "An operator diagnostic"): EVERY value leaves through
   `src/haso_house/usecases/redaction.py`: `ATTRIBUTE_ALLOW_LIST`, no occupancy, third-party text marked untrusted.
-- **A log event, span or metric:** FIRST its row in `docs/TELEMETRY.md` "3. Log events", "4. Spans" or "5. Metrics":
-  exactly five cells, field names back-quoted or `-`, the level word as in the code; a `|` inside a cell silently
-  drops the row. Then `src/haso_house/ports/telemetry.py`: the `LogEvent` member AND its `LOG_EVENTS` entry (`_info`,
-  `_warning` or `_error` sets the level); a metric in `src/haso_house/ports/telemetry_metrics.py`. In
-  `src/haso_house/ports/telemetry_fields.py`: an `ErrorEvent` member for an error-level event, and for a new field
-  name a `FIELD_TYPES` entry plus its row in `docs/TELEMETRY.md` "Field and attribute types". By hand, no test asks:
-  `docs/TELEMETRY.md` "Events worth an alert". Tests: `tests/meta/test_telemetry_doc.py` AND
-  `tests/ports/test_telemetry_catalogue.py`; assert the emission with `RecordingTelemetry`.
+- **A log event, span or metric:** FIRST its row in `docs/TELEMETRY.md` "3. Log events", "4. Spans" or "5. Metrics"
+  (the steps are at the top of that document), then the catalogue, `src/haso_house/ports/telemetry.py` and its two
+  neighbours. Tests: `tests/meta/test_telemetry_doc.py` AND `tests/ports/test_telemetry_catalogue.py`.
 - **A server setting:** `docs/CONTRACTS.md` "10. Server settings"; a field of `Settings` in
   `src/haso_mcp/config/models.py`, read ONLY under `src/haso_mcp/app/`. Test: `tests/routes_config/`.
 - **A key of clients.yaml or policy.yaml:** `docs/CONTRACTS.md` "7. `clients.yaml`" or "8. `policy.yaml`"; the parser,
-  `src/haso_house/keys/document.py` or `src/haso_house/policy/document.py`; `policy_hash` in
-  `src/haso_house/policy/rules.py` MUST cover it; `examples/`, `tests/fixtures/` (`tests/meta/test_fixture_files.py`).
+  `src/haso_house/keys/document.py` or `src/haso_house/policy/document.py`; `examples/`, `tests/fixtures/`
+  (`tests/meta/test_fixture_files.py`). A key a DECISION reads also enters `policy_hash` in
+  `src/haso_house/policy/rules.py`, the hash a confirmation is bound to: raise `_FORMAT`, then the pinned digest and
+  `WHAT_A_DECISION_DEPENDS_ON` of `tests/policy_rules/test_rules.py` (`docs/MAINTAINING.md` "A policy rule").
+- **A rate limit:** per client, `limits` under a client of clients.yaml: `ClientLimits` in
+  `src/haso_house/domain/clients.py`, charged in `src/haso_house/usecases/admission.py`, counted in
+  `src/haso_house/ratelimit.py`. NOT policy.yaml `limits` (the entity caps), NOT HTTP 429 (`src/haso_mcp/gate.py`).
 - **A policy or NEVER rule** (`docs/MAINTAINING.md` "A policy rule" tells four kinds apart). For every house:
   `BUILT_IN_NEVER` in `src/haso_house/domain/policy.py`. What a scope reaches, for acting AND reading: `covers` in
   `src/haso_house/domain/clients.py`; `areas: all` never covers an entity with no area, only a `shared` pin or a
   label does. A tier or a refusal: the steps of `src/haso_house/policy/engine.py`; its two entity caps: `EntityLimits`.
 - **A service or a domain** (`docs/MAINTAINING.md` "A service, or a domain"; the contract is in `docs/CONTRACTS.md`
   "8. `policy.yaml`"). "The service table" is two things: `HouseService` in `src/haso_house/domain/services.py`, the
-  frozen (domain, service) pairs a call can emit, and `_ROWS` in `src/haso_house/service_table.py`, from an action
-  kind and a domain to a pair. The tier is chosen in ONE place: WITNESS, unless you argue the pair into
-  `KEY_ALONE_SERVICES` of `src/haso_house/domain/policy.py`. A new domain also enters `SCOPE_DOMAINS`, which changes
-  what clients.yaml accepts (`tests/keys/test_parse_clients.py` and `docs/CONTRACTS.md` "7. `clients.yaml`" name
-  `switch` as refused). Pinned: `tests/domain/test_services.py`, `SUPPORTED` of
-  `tests/policy_rules/test_service_table.py`. By hand, no test asks: the count in `README.md` and CONTRACTS section 8.
+  frozen (domain, service) pairs ACTUATION can emit, and `_ROWS` in `src/haso_house/service_table.py`, from an action
+  kind and a domain to a pair. Five more calls (calendar, weather, to-do) are literals of
+  `src/haso_house/ha/commands/requests.py`, pinned one by one in `tests/ha_link/`, not as a set. The tier is chosen
+  in ONE place: WITNESS, unless you argue the pair into `KEY_ALONE_SERVICES` of `src/haso_house/domain/policy.py`. A
+  new domain also enters `SCOPE_DOMAINS`, so clients.yaml accepts it (`tests/keys/test_parse_clients.py`). Pinned:
+  `tests/domain/test_services.py`, `SUPPORTED` of `tests/policy_rules/test_service_table.py`.
 - **A Home Assistant request:** `src/haso_house/domain/ha_messages.py`; `src/haso_house/ha/commands/`; a role port in
   `src/haso_house/ports/ha.py`; `src/haso_house/ha/facades.py`; `src/haso_house/testing/fake_house.py` answers alike.
 - **An announcement** is PULLED (`announce_from`): `AnnouncementPull`, `src/haso_house/usecases/announcements.py`.
 - **A witness or household source** (`docs/MAINTAINING.md` "A witness source", "A household source"): a port, ONE
-  adapter, ONE double, wired only in `src/haso_mcp/app/container.py` or `src/haso_mcp/app/household.py`. Every new
-  port gets a double in `src/haso_house/testing/` and a row in `docs/ARCHITECTURE.md` "13. Test doubles".
+  adapter, wired only under `src/haso_mcp/app/`, ONE double and its row in `docs/ARCHITECTURE.md` "13. Test doubles".
 - **A CLI command:** `described` in `parse` of `src/haso_mcp/app/cli.py` and a coroutine beside `_lint` (exit 0, 1
   or 2; standard output holds the answer only); tests in `tests/cli/`; the command table of `README.md`.
-- **Elm Cottage** (`src/haso_house/testing/elm.py`): lights in five areas; scenes, scripts, players, thermostats,
-  covers, a vacuum, most NEVER domains; `_add_siblings`: a lamp's `switch` twin, sensors, `update`, `button` (ONLY
-  domains no action acts on: the reach list). Add to `_add_comfort` or `_add_never_and_witness` and `Elm`, or `furnish`.
+- **CI or the five checks:** `.github/workflows/ci.yml` and the `Makefile` are held equal (job `checks`, five steps)
+  by `tests/release_docs/test_release_files.py::test_make_check_runs_exactly_what_ci_runs`, the walkthrough's count
+  by `tests/meta/test_walkthrough.py`. What CI runs when, and what else states the checks: `docs/MAINTAINING.md` "4.".
+- **Elm Cottage**, the test house (`src/haso_house/testing/elm.py`): add an entity to `_add_comfort`,
+  `_add_never_and_witness` or `_add_siblings` (ONLY domains no action acts on: the reach list) and to `Elm`.
 - **An end-to-end scenario** in `tests/e2e/` (an attack: `tests/e2e/test_red_team.py`), with `tests/e2e/harness.py`:
   `async with open_cottage() as cottage`, `answer = await cottage.call(key, tool, arguments, claims=, mount=)`, then
   `answer.outcome` (status, reason), `answer.detail`, `cottage.state_of(entity_id)`, `cottage.records(kind)`.
 - **The golden reach list:** after ANY change to policy, scopes, services or Elm Cottage run
   `tests/integration_core/test_key_alone_reach_golden.py`; when `tests/integration_core/golden/key_alone_reach.txt`
-  moves, read the diff line by line and mark it **contract**. Nothing regenerates it, on purpose: edit it by hand
-  from the failing diff; the oracle `WITHIN_REACH_OF_A_KEY` is a literal of that test. `reach` is two things:
-  `KeyAloneReach` in `src/haso_house/policy/reach.py` (a verb with a value needs `_PROBE_VALUES`), and
-  `haso-mcp reach`, which prints that list for a real house: reading it is the owner's acceptance test.
+  moves, read the diff line by line, edit it by hand (nothing regenerates it, on purpose) and mark it **contract**.
 
 ## 6. The gates that will fail you
 
 - **500-line modules** (a file must read alone): `tests/meta/test_repository_rules.py::test_source_files_stay_small`
-  says "split these modules". Split by responsibility; `src/haso_house/policy/engine.py` is close to the cap. Ruff
-  also caps a function at complexity 10 and 40 statements (C901, PLR0912, PLR0915): extract a named pure function.
-- **Import contracts** (they keep the security review small): `layers`, `core-is-transport-agnostic`,
-  `usecases-see-ports-only`, `adapter-sees-ports-only`, `vendor-libraries-stay-in-their-adapter`,
-  `test-doubles-stay-out-of-production`, `packages-are-imported-whole`. `lint-imports` prints BROKEN and the import:
-  depend on a port and wire the class in `src/haso_mcp/app/container.py`; a new top-level module needs a place in
-  `layers`. What imports cannot express is in `tests/meta/test_architecture_rules.py`.
-- **Telemetry catalogue** (dashboards and alerts depend on the names): `TelemetryContractError` inside your test
-  means an undeclared name, field or type. Declare it as section 5 says; never loosen the recorder.
+  says "split these modules". `src/haso_mcp/app/container.py`, `src/haso_mcp/app/cli.py` and
+  `src/haso_house/policy/engine.py` are CLOSE to the cap: what you add there goes into a module of its own.
+- **Import contracts:** `layers`, `core-is-transport-agnostic`, `usecases-see-ports-only`, `adapter-sees-ports-only`,
+  `vendor-libraries-stay-in-their-adapter`, `test-doubles-stay-out-of-production`, `packages-are-imported-whole`.
+  `lint-imports` prints BROKEN and the import: depend on a port and wire the class under `src/haso_mcp/app/`; a new
+  top-level module needs a place in `layers`. What imports cannot express: `tests/meta/test_architecture_rules.py`.
+- **Telemetry catalogue:** `TelemetryContractError` in a test is an undeclared name, field or type: section 5.
 - **Banned time APIs** (tests run on virtual time): ruff TID251 on `time.time`, `time.monotonic`, `time.sleep`,
   `asyncio.sleep`, `datetime.now`, in tests too. Take a `Clock` (`src/haso_house/ports/clock.py`: `now`, `sleep`,
   `wait_at_most`); a test uses `FakeClock` and `clock.advance(...)`. A test that hangs is waiting on real time.
 - **Hermetic, socket-free tests:** warnings are errors, and so is an unregistered marker. A test that needs a socket is
   marked `live` (`--run-live`), one that needs an optional extra `requires_extra("module")`: `tests/conftest.py`.
-- **90 % branch coverage** (`fail_under` in `pyproject.toml`): "Required test coverage of 90.0% not reached". Test the
-  failure paths of what you added; do not reach for `pragma: no cover`.
+- **90 % branch coverage** (`fail_under` in `pyproject.toml`): test the failure paths you added, no `pragma: no cover`.
 - **Repository hygiene** (`tests/meta/test_repository_rules.py`): no path of a developer's machine, no key, token or
-  private network address in any text file, no `utils.py` or `helpers.py`. Use Elm Cottage and `homeassistant.local`.
-- **Docstrings:** ruff `D`, Google style, on everything public in `src/`, saying what it is FOR; every `__init__.py`
-  has a paragraph of at least twenty words and lists what it re-exports in `__all__`.
+  private network address in any text file on disk, ignored ones too. Use Elm Cottage and `homeassistant.local`.
+- **Docstrings:** ruff `D`, Google style, on all that is public in `src/`; `__all__` of an `__init__.py` lists it.
 - **CHANGELOG and UNVERIFIED:** no test checks either. A behaviour change an operator would notice gets a line, a
-  changed contract a line marked **contract**; within a contract version, changes are additive only. UNVERIFIED, in
-  capitals, means exercised only against the in-memory doubles, never the real thing (a real Home Assistant, a pressed
-  button, a mailbox, a socket, CI): write it in that line and under the README's status heading, and remove it only
-  after a real run, saying what was run. Commits: `docs/ENGINEERING.md` "10. Commits and changes".
+  changed contract a line marked **contract**; within a contract version, changes are additive only. UNVERIFIED
+  means run only against the doubles, never the real thing: write it in that line and under the README's status
+  heading, and remove it only after a real run. Commits: `docs/ENGINEERING.md` "10. Commits and changes".
 
 ## 7. Invariants you never weaken to make something pass
 
@@ -192,9 +190,11 @@ in a log is a security bug: never "fix" it by relaxing the facade.
 
 - A status, a reason or a spoken answer: `docs/CONTRACTS.md` "1. The ToolEnvelope", "Reason codes"; an error answer:
   `docs/CONTRACTS.md` "11. Which failures are HTTP"; taint and challenges: `docs/CONTRACTS.md` "2. Turn claims",
-  "5. The confirmation protocol"; an audit field: `docs/CONTRACTS.md` "9. The audit record".
+  "5. The confirmation protocol"; an audit field, and what is never recorded: `docs/CONTRACTS.md` "9. The audit record".
 - Anything that could lower a tier or widen a reach: `docs/ARCHITECTURE.md` "12. Threat model, in brief".
-- A symptom, or a feature that seems to be missing: `docs/MAINTAINING.md` "3. Where to look when something breaks",
-  "5. What is deliberately not built". `docs/RUNBOOK.md` is for whoever operates a server, not for code changes.
+- A symptom (a refusal, `witness_required` where an action was expected, `rate_limited`) or a feature that seems
+  missing: `docs/MAINTAINING.md` "3. Where to look when something breaks", "5. What is deliberately not built". The
+  first says what an owner changes for each rule `haso-mcp policy-explain` names; for a cover nothing, it is code.
+- `docs/RUNBOOK.md` is for whoever operates a server, not for code changes.
 - The adapter (`src/haso_mcp/`), an MCP client or `tests/e2e/`: the MCP SDK 2.x, protocol `2026-07-28` and `httpx2`
   are not what you remember. Before any SDK code: `docs/ENGINEERING.md` "Where the libraries differ".

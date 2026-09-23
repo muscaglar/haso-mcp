@@ -175,12 +175,18 @@ RAW_BYTE_IN_THE_ENVIRONMENT = f"{TOKEN}\udcff"
 
 @pytest.mark.parametrize(
     "value",
-    [*NOT_ONE_TOKEN.values(), RAW_BYTE_IN_THE_ENVIRONMENT],
-    ids=[*NOT_ONE_TOKEN, "a-raw-byte"],
+    [
+        NOT_ONE_TOKEN["two-words"],
+        NOT_ONE_TOKEN["a-header-smuggled-in"],
+        RAW_BYTE_IN_THE_ENVIRONMENT,
+    ],
+    ids=["two-words", "a-header-smuggled-in", "a-raw-byte"],
 )
 def test_the_supervisors_variable_is_held_to_the_same_one_token_rule_as_the_file(
     value: str,
 ) -> None:
+    # One rule judges both sources, and the file's test above breaks it in every way. Here:
+    # that the variable is put to it, and what only an environment can hold.
     error = _refused(_supervisor(), {SUPERVISOR_CREDENTIAL_VARIABLE: value})
 
     assert error.source is ConfigSource.ENVIRONMENT

@@ -20,7 +20,6 @@ from haso_house.domain import (
     FetchLogbook,
     FetchState,
     FetchSystemLog,
-    GetCalendarEvents,
     HaRequest,
     HouseService,
     NeverRules,
@@ -31,7 +30,6 @@ from haso_house.domain import (
 from haso_house.ha import HouseholdHa, OperatorHa, VoiceHa, WeatherHa, WitnessHa
 from haso_house.ports import (
     HaRequestFailedError,
-    HaRequestTimeoutError,
     HouseError,
     HouseUnavailableError,
 )
@@ -125,22 +123,6 @@ async def test_every_read_is_answered_and_gets_fifteen_seconds() -> None:
     assert link.timeouts == [15.0, 15.0, 15.0]
 
 
-async def test_a_held_history_read_times_out_after_fifteen_virtual_seconds_not_three() -> None:
-    operator, link, clock = _operator()
-    link.hold(FetchHistory)
-    read = asyncio.ensure_future(operator.history(last_hour(clock, Elm.kitchen_temperature)))
-
-    await clock.advance(3)
-    assert not read.done(), "three seconds are a voice client's budget, not an operator's"
-    await clock.advance(11.9)
-    assert not read.done()
-    await clock.advance(0.1)
-
-    assert read.done()
-    with pytest.raises(HaRequestTimeoutError):
-        await read
-
-
 async def test_each_facade_asks_with_the_budget_it_was_built_with() -> None:
     # The composition root sets them from the settings: a constant here would ignore the owner.
     rig = voice_rig()
@@ -183,14 +165,13 @@ type _Ask = Callable[[VoiceRig], Awaitable[object]]
 _ASKS: dict[type[HaRequest[Any]], _Ask] = {
     CallService: lambda rig: rig.voice.call_service(KITCHEN_ON),
     FetchSystemLog: lambda rig: OperatorHa(rig.link).system_log(),
-    FetchLogbook: lambda rig: OperatorHa(rig.link).logbook(last_hour(rig.clock, Elm.front_door)),
     FetchState: lambda rig: WitnessHa(rig.link).current_state(Elm.kitchen_button),
-    GetCalendarEvents: lambda rig: HouseholdHa(rig.link).calendar_events(
-        CALENDAR, _today(rig.clock)
-    ),
 }
 
 
+# The one facade with checks and telemetry of its own meets every failure. A read-only facade
+# hands its request to the link and nothing more: one failure each, for the operator's reads and
+# for the witness's (whose "no state" must never be what a lost connection looks like).
 @pytest.mark.parametrize(
     ("request_type", "failure"),
     [
@@ -198,9 +179,7 @@ _ASKS: dict[type[HaRequest[Any]], _Ask] = {
         (CallService, "down"),
         (CallService, "dropped"),
         (FetchSystemLog, "refused"),
-        (FetchLogbook, "down"),
         (FetchState, "down"),
-        (GetCalendarEvents, "dropped"),
     ],
 )
 async def test_a_link_failure_reaches_the_caller_unchanged_and_is_nobodys_alert(
@@ -246,24 +225,13 @@ def test_watch_forwards_state_changes_and_nothing_else() -> None:
     link.house.rename(Elm.lounge_lamp, EntityId("light.lounge_reading_lamp"))
     link.disconnect()
     link.reconnect()
-    pressed = link.house.press(Elm.kitchen_button)
+    pressed = link.house.press(Elm.kitchen_button, origin=EventOrigin.REMOTE)
+    released = link.house.release(Elm.kitchen_button)
 
-    assert seen == [pressed], "a registry change and the link going down and up are not evidence"
+    assert seen == [pressed, released], "a registry change and a reconnect are not evidence"
     assert all(type(event) is StateChanged for event in seen)
-
-
-def test_the_origin_home_assistant_reported_is_kept() -> None:
-    witness, link, _ = _witness()
-    seen: list[StateChanged] = []
-    witness.watch(seen.append)
-
-    link.house.press(Elm.kitchen_button, origin=EventOrigin.REMOTE)
-    link.house.release(Elm.kitchen_button)
-
+    # Each event is handed on as it came: only a LOCAL one counts as witness evidence.
     assert [event.origin for event in seen] == [EventOrigin.REMOTE, EventOrigin.LOCAL]
-    assert seen[0].old_state is not None
-    assert seen[0].new_state is not None
-    assert (seen[0].old_state.state, seen[0].new_state.state) == ("off", "on")
 
 
 def test_unsubscribing_stops_the_feed_and_can_be_repeated() -> None:

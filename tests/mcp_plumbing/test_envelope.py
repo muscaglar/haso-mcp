@@ -41,19 +41,15 @@ def test_the_structured_content_is_the_envelopes_wire_form() -> None:
     assert to_call_result(ToolEnvelope.ok()).structured_content == {"contract": 1, "status": "ok"}
 
 
-def test_the_same_json_is_repeated_as_the_only_text_block() -> None:
-    result = to_call_result(PARTIAL)
-
-    assert json.loads(_text_of(result)) == result.structured_content
-
-
-@pytest.mark.parametrize("reason", [None, *ReasonCode], ids=lambda r: r.value if r else "ok")
+@pytest.mark.parametrize("reason", [None, ReasonCode.NEVER_TIER], ids=["ok", "a-refusal"])
 def test_no_answer_is_ever_a_protocol_error_whatever_its_reason(reason: ReasonCode | None) -> None:
     # A refusal is a normal result: the client must be able to read `status` and speak `say`.
+    # Every status there is goes through the real server in tests/mcp_servers/test_answers.py.
     result = to_call_result(ToolEnvelope.ok() if reason is None else ToolEnvelope.because(reason))
 
     assert result.is_error is False
     assert result.structured_content.get("reason") == (reason.value if reason else None)
+    assert json.loads(_text_of(result)) == result.structured_content, "the same JSON, as text"
 
 
 def test_the_wire_result_is_a_complete_tool_result_with_camel_case_names() -> None:
@@ -88,7 +84,7 @@ def test_text_a_person_can_read_is_not_escaped_into_ascii() -> None:
     assert "21 °C" in _text_of(result)
 
 
-@pytest.mark.parametrize("number", [float("nan"), float("inf"), float("-inf")])
+@pytest.mark.parametrize("number", [float("nan"), float("inf")])
 def test_a_number_json_cannot_carry_is_a_bug_and_is_not_sent(number: float) -> None:
     envelope = ToolEnvelope.ok(detail={"rows": [{"mean": number}]})
 

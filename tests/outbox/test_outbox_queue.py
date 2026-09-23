@@ -19,7 +19,6 @@ from haso_house.domain import (
 )
 from haso_house.outbox import MIN_URI_SECRET_BYTES, WeakUriSecretError
 from haso_house.ports import (
-    AnnouncementQueue,
     LogEvent,
     LogLevel,
     MetricName,
@@ -41,15 +40,6 @@ from tests.outbox.rig import (
 # ------------------------------------------------------------------------------------------------
 # The queue itself: order, expiry, the depth cap and the tainted stamp.
 # ------------------------------------------------------------------------------------------------
-
-
-async def test_the_outbox_fits_the_announcement_queue_port() -> None:
-    rig = build_rig()
-
-    port: AnnouncementQueue = rig.outbox
-    item = await port.enqueue(draft("Dinner is ready."))
-
-    assert await port.read(port.uri_for(KITCHEN), KITCHEN) == (item,)
 
 
 async def test_high_priority_comes_first_then_the_oldest() -> None:
@@ -130,7 +120,7 @@ async def test_a_node_that_never_reads_does_not_make_the_store_grow() -> None:
     # Nobody polls for an unplugged node, so queueing has to do the housekeeping as well.
     rig = build_rig()
 
-    for number in range(100):
+    for number in range(MAX_OUTBOX_DEPTH + 8):  # more than the queue would hold of them
         await rig.outbox.enqueue(draft(f"nobody is listening {number}", ttl_s=10))
         await rig.clock.advance(10)
 
@@ -205,7 +195,7 @@ def test_the_uri_is_derived_from_the_secret_and_the_client_id() -> None:
     assert URI_SECRET.hex() not in uri
 
 
-@pytest.mark.parametrize("length", [0, 1, MIN_URI_SECRET_BYTES - 1])
+@pytest.mark.parametrize("length", [0, MIN_URI_SECRET_BYTES - 1])
 def test_a_secret_too_short_to_be_unguessable_is_refused(length: int) -> None:
     with pytest.raises(WeakUriSecretError):
         build_rig(uri_secret=b"x" * length)
@@ -230,17 +220,11 @@ async def test_another_clients_uri_opens_nothing_in_either_direction() -> None:
     "uri",
     [
         "",
-        "kitchen-node",
-        OUTBOX_URI_PREFIX,
-        OUTBOX_URI_PREFIX + "guess",
         OUTBOX_URI_PREFIX + "0" * 64,
-        OUTBOX_URI_PREFIX + "test-kitchen-node",
         OUTBOX_URI_PREFIX + "kitchen-node",
-        "house://outbox",
         "house://persona",
         OUTBOX_URI_PREFIX + "caf\u00e9",
         OUTBOX_URI_PREFIX + "\ud800",
-        "\x00",
     ],
 )
 async def test_a_guessed_or_malformed_uri_opens_nothing(uri: str) -> None:

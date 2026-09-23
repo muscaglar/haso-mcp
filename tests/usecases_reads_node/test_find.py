@@ -7,8 +7,6 @@ from __future__ import annotations
 
 import json
 
-import pytest
-
 from haso_house.domain import (
     EntityId,
     EntryPoint,
@@ -63,11 +61,13 @@ async def test_the_lookup_is_handed_every_readable_entity_and_nothing_else() -> 
     assert list(searched) == sorted(searched), "a stable order, whatever the mirror's is"
 
 
-@pytest.mark.parametrize("domain", ["lock", "camera", "device_tracker"])
-async def test_a_lock_a_camera_and_a_device_tracker_are_never_listed(domain: str) -> None:
+async def test_what_the_caller_may_not_read_is_never_listed_and_reads_like_nothing_there() -> None:
+    # WHICH domains are out of reach (locks, cameras, trackers) is policy's answer, scripted
+    # here and tested in tests/policy_engine: this shows that `find` honours it.
     rig = build_read_rig()
+    assert Elm.front_door in rig.policy.unreadable
 
-    hidden = await rig.service.find(FIND, FindRequest(domain=domain))
+    hidden = await rig.service.find(FIND, FindRequest(domain="lock"))
     absent = await rig.service.find(FIND, FindRequest(domain="teleporter"))
 
     assert hidden.status is EnvelopeStatus.MISS

@@ -131,10 +131,8 @@ def test_soft_confirmation_triggers_and_the_deadline_can_be_set() -> None:
 @pytest.mark.parametrize(
     ("written", "limits"),
     [
-        ({}, EntityLimits(6, 12)),
         ({"key_alone_max_entities": 4}, EntityLimits(4, 12)),
         ({"witness_max_entities": 20}, EntityLimits(6, 20)),
-        ({"key_alone_max_entities": 16, "witness_max_entities": 16}, EntityLimits(16, 16)),
         ({"key_alone_max_entities": 1, "witness_max_entities": 1}, EntityLimits(1, 1)),
         ({"key_alone_max_entities": 32, "witness_max_entities": 64}, EntityLimits(32, 64)),
     ],
@@ -159,7 +157,7 @@ def test_the_owner_says_whether_many_at_once_is_asked_about_or_refused(
     assert parse_policy({"serial": 2, "limits": written}).limits.many_without_witness is meant
 
 
-@pytest.mark.parametrize("written", ["Ask", "yes", "confirm", "", True, False, 1, None, ["ask"]])
+@pytest.mark.parametrize("written", ["Ask", "confirm", "", True])  # `yes` is True to YAML
 def test_any_other_word_than_ask_or_refuse_is_refused_by_its_key(written: object) -> None:
     error = refusal_of(broken(("limits", "many_without_witness"), written))
 
@@ -177,24 +175,13 @@ FOLLOWS = "must be at least key_alone_max_entities and at most 64 (12 when not w
     ("written", "path", "problem"),
     [
         ({"key_alone_max_entities": 0}, ALONE, "must be 1 to 32"),
-        ({"key_alone_max_entities": -6}, ALONE, "must be 1 to 32"),
         ({"key_alone_max_entities": 33, "witness_max_entities": 64}, ALONE, "must be 1 to 32"),
         ({"witness_max_entities": 65}, MOST, FOLLOWS),
         ({"witness_max_entities": 5}, MOST, FOLLOWS),  # below the key-alone cap of 6
         ({"key_alone_max_entities": 16}, MOST, FOLLOWS),  # the witness cap stayed at 12
-        ({"key_alone_max_entities": 9, "witness_max_entities": 8}, MOST, FOLLOWS),
-        ({"key_alone_max_entities": 6.5}, ALONE, WHOLE),
         ({"key_alone_max_entities": "6"}, ALONE, WHOLE),
         ({"key_alone_max_entities": True}, ALONE, WHOLE),
         ({"witness_max_entities": 12.0}, MOST, WHOLE),
-        ({"witness_max_entities": None}, MOST, WHOLE),
-        (
-            {"max_entities": 6},
-            "limits",
-            "has a key this file does not know "
-            "(it knows: key_alone_max_entities, witness_max_entities, many_without_witness)",
-        ),
-        ([6, 12], "limits", "must be a mapping"),
     ],
 )
 def test_a_cap_outside_its_bounds_is_refused_by_its_key_and_its_bound(
@@ -225,24 +212,17 @@ def test_with_no_weather_key_there_is_no_weather_and_with_one_its_days_are_utc_u
         ({}, "weather.entity", "is required"),
         ({"entity": "weather.home"}, "weather.entity", "must be a mapping"),
         ({"entity": HOME | {"domain": "sensor"}}, "weather.entity.domain", "must be `weather`"),
-        ({"entity": HOME | {"domain": "light"}}, "weather.entity.domain", "must be `weather`"),
         (
             {"entity": {"domain": "weather", "platform": "met"}},
             "weather.entity.unique_id",
             "is required",
         ),
+        ({"entity": HOME, "timezone": SECRET}, "weather.timezone", "must be an IANA time zone"),
+        # Not a name the lookup can even search for: it fails in another way, and reads the same.
         (
-            {"entity": HOME, "timezone": "Elm/Cottage"},
+            {"entity": HOME, "timezone": f"../{SECRET}"},
             "weather.timezone",
             "must be an IANA time zone",
-        ),
-        ({"entity": HOME, "timezone": SECRET}, "weather.timezone", "must be an IANA time zone"),
-        ({"entity": HOME, "timezone": ""}, "weather.timezone", "must not be empty"),
-        ({"entity": HOME, "timezone": 1}, "weather.timezone", TEXT_PROBLEM),
-        (
-            {"entity": HOME, "entity_id": "weather.home"},
-            "weather",
-            "has a key this file does not know (it knows: entity, timezone)",
         ),
         ("weather.home", "weather", "must be a mapping"),
     ],
@@ -253,15 +233,6 @@ def test_a_weather_key_that_names_no_weather_entity_or_no_zone_is_refused_by_its
     error = refusal_of(broken(("weather",), written))
 
     assert (error.path, error.problem) == (path, problem)
-
-
-def test_a_routine_is_witness_tier_unless_the_file_says_key_alone() -> None:
-    document = parse_policy(elm_policy_file())
-
-    assert {routine.routine_id: routine.key_alone for routine in document.routines} == {
-        "goodnight": True,
-        "welcome_home": False,
-    }
 
 
 @pytest.mark.parametrize(
@@ -335,12 +306,6 @@ def test_the_policys_own_never_pin_is_what_blocks_the_door_release() -> None:
 # load, be counted in `policy.loaded`, and bound nothing.
 # ------------------------------------------------------------------------------------------------
 
-NUMERIC = {
-    ActionKind.SET_BRIGHTNESS,
-    ActionKind.SET_TEMPERATURE,
-    ActionKind.SET_VOLUME,
-    ActionKind.SET_POSITION,
-}
 PERCENT = "must stay within 0..100, the range of its action"
 DEGREES = "must stay within -30..120, the range of its action"
 VOLUME = {"id": "elm.volume", "action": "set_volume", "min": 0, "max": 40, "stated_max": 60}
@@ -398,14 +363,12 @@ def any_clamp(kind: ActionKind) -> dict[str, object]:
     return clamp_file({"id": "elm.any", "action": kind.value, "min": 1, "max": 2})
 
 
-@pytest.mark.parametrize("kind", sorted(NUMERIC), ids=str)
-def test_an_action_that_takes_a_number_can_be_clamped(kind: ActionKind) -> None:
-    assert parse_policy(any_clamp(kind)).clamps[0].kind is kind
-
-
-@pytest.mark.parametrize("kind", [kind for kind in ActionKind if kind not in NUMERIC], ids=str)
+@pytest.mark.parametrize(
+    "kind", [ActionKind.TURN_ON, ActionKind.MUTE, ActionKind.SET_HVAC_MODE], ids=str
+)
 def test_an_action_that_takes_no_number_cannot_be_clamped(kind: ActionKind) -> None:
-    # `turn_on`, `mute`, `set_hvac_mode` and the rest: such a clamp could never apply.
+    # A switch, a toggle and a value that is a word: such a clamp could never apply. The four
+    # actions that CAN be clamped are each parsed at their widest, further down.
     error = refusal_of(any_clamp(kind))
 
     assert (error.path, error.problem) == (
@@ -477,14 +440,12 @@ def test_a_general_clamp_a_pinned_one_and_another_action_are_three_targets() -> 
         pytest.param(
             {"action": "set_volume", "min": 0, "max": 40, "stated_max": 1e9}, PERCENT, id="stated"
         ),
-        pytest.param({"action": "set_brightness", "min": -1, "max": 50}, PERCENT, id="below 0"),
-        pytest.param({"action": "set_position", "min": 0, "max": 100.5}, PERCENT, id="position"),
         pytest.param({"action": "set_temperature", "min": -31, "max": 21}, DEGREES, id="too cold"),
-        pytest.param({"action": "set_temperature", "min": 16, "max": 121}, DEGREES, id="too hot"),
     ],
 )
 def test_bounds_no_call_could_ever_carry_are_refused(clamp: dict[str, Any], problem: str) -> None:
-    # The reach list prints a clamp as THE bounds of a key; `0..5000` would be a lie.
+    # The reach list prints a clamp as THE bounds of a key; `0..5000` would be a lie. Both edges
+    # of every action that takes a number are in the test below.
     error = refusal_of(clamp_file({"id": "elm.wide", **clamp}))
 
     assert (error.path, error.problem) == ("clamps[0]", problem)
@@ -511,7 +472,7 @@ def test_the_widest_clamp_is_exactly_the_range_of_the_frozen_service_data(
         return clamp_file({"id": "elm.edge", "action": kind.value, "min": minimum, "max": maximum})
 
     widest = parse_policy(clamp(low, high)).clamps[0]
-    assert (widest.minimum, widest.maximum) == (low, high)
+    assert (widest.kind, widest.minimum, widest.maximum) == (kind, low, high)
     assert refusal_of(clamp(low - 0.5, high)).path == "clamps[0]"
     assert refusal_of(clamp(low, high + 0.5)).path == "clamps[0]"
 

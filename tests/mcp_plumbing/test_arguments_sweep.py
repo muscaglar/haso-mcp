@@ -18,7 +18,7 @@ import jsonschema
 import pytest
 
 from haso_house.domain import EntryPoint, InvalidValueError, Mount, tools_of
-from haso_mcp.schemas import TOOL_SCHEMAS, input_schema
+from haso_mcp.schemas import input_schema
 from tests.mcp_plumbing.documented_calls import (
     CALLS,
     MARKER,
@@ -85,20 +85,6 @@ def test_a_refusal_never_repeats_what_the_client_wrote(
 
 
 @every_documented_call
-def test_a_removed_required_field_and_an_unknown_key_are_always_refused(
-    tool: EntryPoint, example: Arguments
-) -> None:
-    schema = TOOL_SCHEMAS[tool]
-    for label, arguments in broken_variants(example):
-        if label.endswith("plus an unknown key"):
-            assert _outcome(tool, arguments) is not None, f"{tool.value}: {label} was let in"
-    for required in schema.get("required", ()):  # type: ignore[union-attr]  # a list of names
-        arguments = {key: value for key, value in example.items() if key != required}
-        refusal = _outcome(tool, arguments)
-        assert refusal is not None and f"arguments.{required} is required" in str(refusal)
-
-
-@every_documented_call
 def test_a_field_that_only_another_tool_publishes_is_refused(
     tool: EntryPoint, example: Arguments
 ) -> None:
@@ -121,7 +107,8 @@ def test_nothing_the_published_schema_refuses_is_let_in(
     tool: EntryPoint, example: Arguments
 ) -> None:
     # The server validates by hand, so the hand-written checks are held against the document:
-    # a parser may be stricter than the schema (a domain invariant), never laxer.
+    # a parser may be stricter than the schema (a domain invariant), never laxer. Every schema
+    # is closed and names its required fields, so a field gone and a key too many end here too.
     for label, arguments in broken_variants(example):
         if _outcome(tool, arguments) is None:
             assert not _breaks_the_schema(tool, arguments), f"{tool.value}: {label} is let in"

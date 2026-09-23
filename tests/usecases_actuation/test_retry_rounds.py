@@ -138,12 +138,20 @@ async def test_a_challenge_of_another_tool_is_a_mismatch() -> None:
     assert len(rig.guard.charged) == 1
 
 
-async def test_a_soft_decline_cancels_the_challenge_and_is_not_charged() -> None:
+@pytest.mark.parametrize("kind", [ConfirmationKind.SOFT, ConfirmationKind.WITNESS])
+async def test_a_decline_cancels_the_challenge_at_once_and_is_not_charged(
+    kind: ConfirmationKind,
+) -> None:
+    # A client may call a WITNESS challenge off too, and is not held for the long-poll first.
     rig = Rig()
-    challenge = await open_challenge(rig, ConfirmationKind.SOFT)
+    challenge = await open_challenge(rig, kind)
+    request = LIGHT if kind is ConfirmationKind.SOFT else BLIND
 
-    envelope = final(await rig.control.act(ctx(), LIGHT, retry_of(challenge, SoftAnswer.DECLINED)))
+    no = retry_of(challenge, SoftAnswer.DECLINED)
+    call = asyncio.ensure_future(rig.control.act(ctx(), request, no))
+    await rig.clock.settle()  # no time passes: a decline that waits for anything fails here
 
+    envelope = final(answered(call))
     assert (envelope.status, envelope.reason) == (
         EnvelopeStatus.REFUSED,
         ReasonCode.CONFIRMATION_DECLINED,
@@ -156,7 +164,7 @@ async def test_a_soft_decline_cancels_the_challenge_and_is_not_charged() -> None
         "audit:challenge/declined",
         "conclude",
     ]
-    assert rig.challenges.pending == {}
+    assert (rig.challenges.pending, rig.challenges.waits) == ({}, [])
     assert rig.runner.executed == []
     (declined,) = rig.records(AuditKind.CHALLENGE, AuditEvent.DECLINED)
     assert declined.challenge_id == challenge.challenge_id
@@ -207,17 +215,6 @@ async def test_a_clients_yes_never_confirms_a_witness_challenge() -> None:
     pending(answered(call))
     assert "consume" not in rig.journal
     assert rig.runner.executed == []
-
-
-async def test_a_client_may_call_a_witness_challenge_off() -> None:
-    rig = Rig()
-    challenge = await open_challenge(rig, ConfirmationKind.WITNESS)
-
-    envelope = final(await rig.control.act(ctx(), BLIND, retry_of(challenge, SoftAnswer.DECLINED)))
-
-    assert envelope.reason is ReasonCode.CONFIRMATION_DECLINED
-    assert rig.challenges.pending == {}
-    assert rig.challenges.waits == []
 
 
 async def test_hanging_up_during_the_long_poll_leaves_the_challenge_open_and_nothing_behind() -> (

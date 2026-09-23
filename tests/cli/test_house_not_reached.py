@@ -9,8 +9,6 @@ from __future__ import annotations
 import asyncio
 import io
 
-import pytest
-
 from haso_house.domain import LinkDownReason
 from haso_house.testing import FakeHaLink
 from haso_mcp.app import cli
@@ -18,15 +16,14 @@ from tests.cli.conftest import CommandLine
 from tests.ha_link.scripted_transport import ScriptedTransport
 
 
-@pytest.mark.parametrize("command", ["lint", "reach"])
 async def test_a_refused_token_is_said_at_once_and_names_the_setting_to_mend(
-    haso: CommandLine, command: str
+    haso: CommandLine,
 ) -> None:
     haso.transport = home_assistant = ScriptedTransport()
     home_assistant.reject_auth()
 
     # The link tries a refused token again after a minute: no 30 s of waiting could have helped.
-    ended = await haso(command, passing_s=2.0)
+    ended = await haso("lint", passing_s=2.0)
 
     assert (ended.code, ended.out) == (cli.EXIT_UNUSABLE, "")
     assert ended.err.startswith("haso-mcp: Home Assistant refused the token")

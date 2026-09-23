@@ -56,7 +56,7 @@ def build_operator_server(
 ) -> Server[Any]:
     """Build the server object of the operator mount. Build a fresh one per ASGI app."""
     door = MountDoor(MOUNT, services.clients, services.guard, clock, ids, telemetry)
-    mount = _OperatorMount(services, _routes(services), door)
+    mount = _OperatorMount(_routes(services), door)
     server: Server[Any] = Server(
         SERVER_NAME,
         version=__version__,
@@ -101,7 +101,6 @@ def _routes(services: OperatorServices) -> Mapping[EntryPoint, _Route]:
 class _OperatorMount:
     """The request handlers of the operator mount. One per server; holds no per-call state."""
 
-    services: OperatorServices
     routes: Mapping[EntryPoint, _Route]
     door: MountDoor
 

@@ -122,14 +122,13 @@ async def test_reach_says_whether_many_at_once_is_asked_about_or_refused(
     assert kitchen.endswith(f"({limits.witness_max_entities} with a witness)")  # it has one
 
 
-@pytest.mark.parametrize("command", ["lint", "reach"])
 async def test_a_client_cap_above_the_policys_is_one_line_naming_key_and_bound_and_exit_2(
-    haso: CommandLine, command: str
+    haso: CommandLine,
 ) -> None:
     raised = replace(haso.clients.entries[0].client.key_alone, max_entities=7)
     haso.clients = _kitchen_node(haso.clients, key_alone=raised)
 
-    ended = await haso(command)
+    ended = await haso("reach")  # `lint` and `policy-explain` load the clients the same way
 
     assert (ended.code, ended.out) == (cli.EXIT_UNUSABLE, "")
     assert ended.err == (
@@ -460,13 +459,12 @@ async def test_no_evaluating_command_leaves_a_record_in_the_servers_audit_trail(
 # ------------------------------------------------------------ what none of them works without
 
 
-@pytest.mark.parametrize("command", ["lint", "reach"])
 async def test_a_home_assistant_that_cannot_be_reached_is_one_line_and_exit_2(
-    haso: CommandLine, command: str
+    haso: CommandLine,
 ) -> None:
     haso.link = FakeHaLink(haso.house, haso.clock, connected=False)
 
-    ended = await haso(command, passing_s=60.0)
+    ended = await haso("lint", passing_s=60.0)  # every evaluating command waits the same way
 
     assert (ended.code, ended.out) == (cli.EXIT_UNUSABLE, "")
     assert ended.err.startswith("haso-mcp: ")

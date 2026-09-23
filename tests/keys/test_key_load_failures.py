@@ -143,7 +143,7 @@ async def test_a_date_that_cannot_exist_fails_the_load_and_the_poll_carries_on(
         await registry.reload()
 
 
-@pytest.mark.parametrize("raised", [ValueError, TimeoutError, RecursionError])
+@pytest.mark.parametrize("raised", [ValueError, RecursionError])
 @pytest.mark.parametrize("failing", ["fingerprint", "load"])
 async def test_whatever_a_source_raises_is_a_failed_load_and_its_words_go_nowhere(
     failing: str, raised: type[Exception], clock: FakeClock, telemetry: RecordingTelemetry

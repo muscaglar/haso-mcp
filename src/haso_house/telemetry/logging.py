@@ -25,6 +25,8 @@ SECRET_KEYS = frozenset({"authorization", "token", "key", "secret", "password", 
 CONTENT_KEYS = frozenset({"transcript", "text", "say"})
 """Field names that hold what a person or a third party said. Always dropped."""
 
+_DROPPED_KEYS = SECRET_KEYS | CONTENT_KEYS
+
 ROOT_HANDLER_NAME = "haso_house.telemetry"
 """The name of the one handler `configure_logging` leaves on the root logger."""
 
@@ -44,13 +46,13 @@ def redact(logger: object, method_name: str, event_dict: EventDict) -> EventDict
 
     Keys match by exact name, case-insensitively: `key_owner` stays, `key` goes.
     """
-    return _scrubbed(event_dict, SECRET_KEYS | CONTENT_KEYS)
+    return _scrubbed(event_dict)
 
 
 def redacted_attributes(values: Mapping[str, object]) -> dict[str, object]:
-    """Return a redacted COPY of span attributes. A span has no level: content keys always go."""
+    """Return a redacted COPY of span attributes, by the same rules as a log line."""
     kept = dict(values)
-    _scrubbed(kept, SECRET_KEYS | CONTENT_KEYS)
+    _scrubbed(kept)
     return kept
 
 
@@ -177,18 +179,18 @@ def _leading_keys_first(logger: object, method_name: str, event_dict: EventDict)
     return {**leading, **event_dict}
 
 
-def _scrubbed(event_dict: EventDict, dropped: frozenset[str]) -> EventDict:
-    for name in [name for name in event_dict if name.lower() in dropped]:
+def _scrubbed(event_dict: EventDict) -> EventDict:
+    for name in [name for name in event_dict if name.lower() in _DROPPED_KEYS]:
         del event_dict[name]
     for name, value in event_dict.items():
         # `exc_info` is not a field: `_summarise_exception` decides what becomes of it.
         if name != "exc_info":
-            event_dict[name] = _scrubbed_value(value, dropped)
+            event_dict[name] = _scrubbed_value(value)
     return event_dict
 
 
-def _scrubbed_value(value: object, dropped: frozenset[str]) -> object:
-    """`value` with long strings and bytes as their length, and nested `dropped` keys gone."""
+def _scrubbed_value(value: object) -> object:
+    """`value` with long strings and bytes as their length, and nested dropped keys gone."""
     if isinstance(value, str):
         return value if len(value) <= _MAX_STRING_LENGTH else f"<{len(value)} characters>"
     if isinstance(value, Buffer):
@@ -196,12 +198,12 @@ def _scrubbed_value(value: object, dropped: frozenset[str]) -> object:
     if isinstance(value, Mapping):
         items = cast("Mapping[object, object]", value).items()
         return {
-            key: _scrubbed_value(item, dropped)
+            key: _scrubbed_value(item)
             for key, item in items
-            if str(key).lower() not in dropped
+            if str(key).lower() not in _DROPPED_KEYS
         }
     if isinstance(value, list | tuple):
-        return [_scrubbed_value(item, dropped) for item in cast("list[object]", value)]
+        return [_scrubbed_value(item) for item in cast("list[object]", value)]
     return value
 
 

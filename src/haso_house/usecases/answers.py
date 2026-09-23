@@ -161,16 +161,10 @@ class AnswerMemory:
     """
 
     def __init__(
-        self,
-        clock: Clock,
-        telemetry: Telemetry,
-        *,
-        window_s: float = REPLAY_WINDOW_S,
-        capacity: int = MAX_REMEMBERED_ANSWERS,
+        self, clock: Clock, telemetry: Telemetry, *, capacity: int = MAX_REMEMBERED_ANSWERS
     ) -> None:
         self._clock = clock
         self._telemetry = telemetry
-        self._window_s = window_s
         self._capacity = capacity
         self._answers: OrderedDict[tuple[ClientId, IdempotencyKey], _Answered] = OrderedDict()
 
@@ -213,7 +207,7 @@ class AnswerMemory:
             del self._answers[key]
         if report.executed_ids and not report.replayed:
             key = (client_id, ref.idempotency_key)
-            forget_at = dispatched + self._window_s
+            forget_at = dispatched + REPLAY_WINDOW_S
             self._answers[key] = _Answered(ref.args_digest, answer, forget_at)
             self._answers.move_to_end(key)
             while len(self._answers) > self._capacity:

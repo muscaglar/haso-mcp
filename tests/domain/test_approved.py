@@ -171,14 +171,6 @@ def test_the_widest_sets_each_tier_allows_are_minted() -> None:
     assert len(approved_action(minter, (_lamps(64),), **_WITNESSED).entity_ids) == 64
 
 
-def test_a_witness_action_with_evidence_is_minted() -> None:
-    _, minter = approval_authority()
-
-    action = approved_action(minter, (BLIND_OPEN,), tier=Tier.WITNESS, proof=EVIDENCE)
-
-    assert action.proof is EVIDENCE
-
-
 @pytest.mark.parametrize(
     ("age_s", "accepted"),
     [

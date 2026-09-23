@@ -58,8 +58,6 @@ ZONE = EntityId("zone.home")
 ALARM = EntityId("alarm_control_panel.house")
 PHONE = EntityId("sensor.phone_geocoded_location")
 """A Companion app sensor: a person's trail under the `sensor` domain."""
-WHEREABOUTS = [PERSON, TRACKER, ZONE, ALARM, PHONE]
-"""Every entity of the house whose states say where somebody is, or was."""
 PORCH = EntityId("light.hallway_porch")
 
 HEX_TOKEN = "0123456789abcdef" * 4

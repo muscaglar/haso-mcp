@@ -16,7 +16,6 @@ from haso_house.domain import EntryPoint, Mount
 from haso_house.testing import (
     ELM_EPOCH,
     KITCHEN_NODE_KEY,
-    KITCHEN_NODE_NEXT_KEY,
     LAPTOP_KEY,
     RETIRED_NODE_KEY,
     client_entry,
@@ -36,9 +35,21 @@ def _gives_nothing_away(text: str) -> bool:
     return not any(entry.value in text for entry in EntryPoint)
 
 
-@pytest.mark.parametrize("mount", list(Mount))
-@pytest.mark.parametrize("key", [None, "", "no-such-key", KITCHEN_NODE_KEY + " "])
+@pytest.mark.parametrize(
+    ("mount", "key"),
+    [
+        (Mount.VOICE, None),
+        (Mount.VOICE, ""),
+        (Mount.VOICE, "no-such-key"),
+        (Mount.VOICE, KITCHEN_NODE_KEY + " "),
+        (Mount.OPERATOR, None),
+        (Mount.HOUSEHOLD, "no-such-key"),
+    ],
+    ids=["no-key", "an-empty-key", "unknown", "a-key-and-a-space", "operator", "household"],
+)
 async def test_a_missing_or_unknown_key_is_answered_401(mount: Mount, key: str | None) -> None:
+    # One verifier judges the key on every mount (tests/mcp_plumbing/test_auth.py), so every
+    # kind of key is tried on one mount, and each other mount is shown to stand behind it too.
     mounts = Mounts()
 
     async with mounts.http(mount, key) as http:
@@ -92,13 +103,3 @@ async def test_a_key_of_the_wrong_kind_and_a_suspended_client_are_answered_403(
     assert (listing.status_code, calling.status_code) == (403, 403)
     assert _gives_nothing_away(listing.text + calling.text + str(calling.headers))
     assert mounts.script.asked == [] and mounts.guard.admitted == []
-
-
-@pytest.mark.parametrize("key", [KITCHEN_NODE_KEY, KITCHEN_NODE_NEXT_KEY])
-async def test_both_keys_of_a_rotation_open_the_voice_mount(key: str) -> None:
-    mounts = Mounts()
-
-    async with mounts.http(Mount.VOICE, key) as http:
-        response = await post(http, "tools/list", {})
-
-    assert response.status_code == 200

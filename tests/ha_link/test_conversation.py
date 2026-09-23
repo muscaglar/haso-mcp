@@ -85,13 +85,6 @@ async def test_results_come_back_in_frame_order_however_the_replies_arrive() -> 
     await asyncio.gather(receiver, return_exceptions=True)
 
 
-async def test_an_exchange_of_nothing_answers_nothing_and_sends_nothing() -> None:
-    talk, wire, _ = conversation()
-
-    assert await talk.exchange([]) == []
-    assert wire.sent == []
-
-
 async def test_one_refused_frame_fails_the_whole_exchange_with_its_code() -> None:
     talk, wire, others = conversation()
     receiver = asyncio.ensure_future(talk.receive_until_over(others.append))

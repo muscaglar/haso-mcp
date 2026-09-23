@@ -174,8 +174,7 @@ async def test_an_administrators_token_is_warned_of_once_by_its_flags_and_never_
     "scripted",
     [
         pytest.param({"result": current_user(is_admin=False)}, id="the_dedicated_user_asked_for"),
-        pytest.param({"error": "unauthorized"}, id="refused"),
-        pytest.param({}, id="a_command_it_does_not_know"),
+        pytest.param({"error": "unauthorized"}, id="refused_or_a_command_it_does_not_know"),
         pytest.param({"result": {"is_admin": "yes", "is_owner": 1}}, id="flags_not_booleans"),
         pytest.param({"result": ["not", "an", "object"]}, id="not_an_object"),
     ],
@@ -185,7 +184,7 @@ async def test_any_other_answer_about_the_token_is_silence_and_the_link_carries_
 ) -> None:
     if "result" in scripted:
         harness.transport.answer(WHO, scripted["result"])
-    elif "error" in scripted:
+    else:
         harness.transport.fail(WHO, scripted["error"])
     harness.transport.answer("get_states", [])
 
@@ -234,21 +233,20 @@ def state_changes(events: list[HouseEvent]) -> list[StateChanged]:
     return [event for event in events if isinstance(event, StateChanged)]
 
 
-@pytest.mark.parametrize(
-    ("reported", "origin"), [("LOCAL", EventOrigin.LOCAL), ("REMOTE", EventOrigin.REMOTE)]
-)
 async def test_a_state_change_reaches_listeners_with_the_origin_exactly_as_reported(
-    harness: Harness, reported: str, origin: EventOrigin
+    harness: Harness,
 ) -> None:
+    # Which word means which origin is the codec's table (test_commands_frames.py); what is
+    # pinned here is that the link hands the event on as decoded, and never as LOCAL by default.
     async with harness.running():
         harness.transport.push_event(
-            "state_changed", state_changed_data(BUTTON, "off", "on"), origin=reported
+            "state_changed", state_changed_data(BUTTON, "off", "on"), origin="REMOTE"
         )
         await harness.until(lambda: len(harness.events) > 1)
 
     (change,) = state_changes(harness.events)
     assert change.entity_id == BUTTON
-    assert change.origin is origin
+    assert change.origin is EventOrigin.REMOTE
 
 
 async def test_registry_updates_reach_listeners_in_the_order_home_assistant_sent_them(
@@ -336,20 +334,19 @@ async def test_a_listener_that_raises_breaks_neither_the_others_nor_the_connecti
     assert "a bug in a listener" not in repr(harness.telemetry.events)
 
 
-@pytest.mark.parametrize("unsubscribe_times", [1, 2])
 async def test_a_listener_that_unsubscribed_hears_nothing_more_and_twice_is_harmless(
-    harness: Harness, unsubscribe_times: int
+    harness: Harness,
 ) -> None:
     before_run: list[HouseEvent] = []
     while_up: list[HouseEvent] = []
     gone_at_once = harness.link.listen(before_run.append)
-    for _ in range(unsubscribe_times):
-        gone_at_once()
+    gone_at_once()
+    gone_at_once()
 
     async with harness.running():
         gone_later = harness.link.listen(while_up.append)
-        for _ in range(unsubscribe_times):
-            gone_later()
+        gone_later()
+        gone_later()
         harness.transport.push_event("state_changed", state_changed_data(BUTTON, "off", "on"))
         await harness.until(lambda: len(state_changes(harness.events)) == 1)
 

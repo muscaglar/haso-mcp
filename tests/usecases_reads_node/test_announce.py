@@ -121,10 +121,8 @@ async def test_the_words_and_the_helpers_id_reach_no_log_line_metric_or_audit_te
 @pytest.mark.parametrize(
     ("before", "after", "outcome"),
     [
-        (WASHING, "", Outcome.EMPTY),
+        (WASHING, "", Outcome.EMPTY),  # `unknown` and `unavailable`: the two tests below
         (WASHING, " \n\t ", Outcome.EMPTY),
-        (WASHING, "unknown", Outcome.EMPTY),
-        (WASHING, "unavailable", Outcome.EMPTY),
         (WASHING, WASHING, Outcome.DUPLICATE),  # an attribute changed, the text did not
         (WASHING, f"{WASHING}\n", Outcome.DUPLICATE),
     ],

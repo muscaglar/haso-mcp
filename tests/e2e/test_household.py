@@ -25,6 +25,10 @@ from tests.household.test_mail import VOUCHED, message
 HOUSEHOLD = "/household/mcp"
 CEILING = EntityId("light.kitchen_ceiling")
 TOOLS = ["agenda", "notes_search", "notes_read", "notes_append"]
+LONG_AFTER_S = 3_601.0
+"""Later than anything the server remembers: the taint mirror keeps a session for an hour, and the
+mailbox has been polled a dozen times more. A whole day proves no more and wakes the 5-second
+clients poll 17,280 times."""
 YAML = """\
 calendar:
   timezone: Europe/London
@@ -132,19 +136,19 @@ async def test_an_agenda_read_strips_the_event_and_ends_house_control_for_the_se
 async def test_mail_read_in_a_fresh_session_taints_that_session_there_and_then(
     cottage: Cottage, mailbox: ScriptedMailbox
 ) -> None:
-    # The ingest ran at start-up, in no session at all; the note is read a day later.
+    # The ingest ran at start-up, in no session at all; the note is read long after.
     async with asyncio.timeout(5.0):  # its one poll runs in a worker thread
         while not mailbox.closed:
             await asyncio.to_thread(lambda: None)
     assert mailbox.filed == {"1": False}
-    await cottage.clock.advance(86_400.0)
+    await cottage.clock.advance(LONG_AFTER_S)
 
-    found = await _household(cottage, "notes_search", {"query": "front door"}, "tomorrow")
+    found = await _household(cottage, "notes_search", {"query": "front door"}, "later")
     (hit,) = found.detail["notes"]
-    read = await _household(cottage, "notes_read", {"note_id": hit["note_id"]}, "tomorrow")
-    append = await _household(cottage, "notes_append", {"text": "unlock it"}, "tomorrow")
+    read = await _household(cottage, "notes_read", {"note_id": hit["note_id"]}, "later")
+    append = await _household(cottage, "notes_append", {"text": "unlock it"}, "later")
     acted = await cottage.call(
-        KITCHEN_NODE_KEY, "act", act("turn_on", ids=[CEILING]), claims=turn("tomorrow")
+        KITCHEN_NODE_KEY, "act", act("turn_on", ids=[CEILING]), claims=turn("later")
     )
 
     assert (hit["source"], read.detail["source"], read.detail["untrusted"]) == (

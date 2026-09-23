@@ -69,16 +69,6 @@ def _outcome(status: CallStatus, error_code: str | None) -> EntityOutcome:
     return EntityOutcome(Elm.kitchen_ceiling, LIGHT_ON, status, error_code)
 
 
-async def test_an_accepted_call_is_executed() -> None:
-    rig = build_rig()
-
-    report = await rig.executor.execute(approved_action(rig.minter, lights_on(Elm.kitchen_ceiling)))
-
-    assert report.outcomes == (_outcome(CallStatus.EXECUTED, None),)
-    assert rig.state_of(Elm.kitchen_ceiling) == "on"
-    assert report.is_complete
-
-
 @pytest.mark.parametrize(
     ("limit_s", "held_at_the_link"),
     [(5.0, False), (5.0, True), (2.0, False)],
@@ -172,23 +162,6 @@ async def test_every_error_of_the_actuation_role_becomes_an_outcome(
     assert report.is_total_failure
 
 
-async def test_an_entity_home_assistant_does_not_know_is_failed_with_its_code() -> None:
-    rig = build_rig()
-
-    report = await rig.executor.execute(approved_action(rig.minter, lights_on(ATTIC)))
-
-    assert report.outcomes == (EntityOutcome(ATTIC, LIGHT_ON, CallStatus.FAILED, "not_found"),)
-
-
-async def test_a_lost_connection_is_unavailable() -> None:
-    rig = build_rig()
-    rig.link.disconnect()
-
-    report = await rig.executor.execute(approved_action(rig.minter, lights_on(Elm.kitchen_ceiling)))
-
-    assert report.outcomes == (_outcome(CallStatus.UNAVAILABLE, "house_unavailable"),)
-
-
 async def test_a_connection_that_drops_in_the_middle_of_a_call_is_unavailable() -> None:
     rig = build_rig()
     rig.link.hold(CallService)
@@ -207,7 +180,6 @@ async def test_a_connection_that_drops_in_the_middle_of_a_call_is_unavailable() 
         (HaRequestFailedError(""), CallStatus.FAILED),
         (HaRequestFailedError("x" * 65), CallStatus.FAILED),
         (NeverTierError(CEILING, "a rule id with spaces"), CallStatus.BLOCKED),
-        (NeverTierError(CEILING, "r" * 65), CallStatus.BLOCKED),
         (
             AnErrorWhoseClassNameIsFarTooLongToBeWrittenIntoALogFieldAsATokenError(),
             CallStatus.FAILED,

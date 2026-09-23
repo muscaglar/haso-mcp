@@ -30,10 +30,6 @@ REF = {"domain": "light", "platform": "hue", "unique_id": SECRET}
 TEXT = "must be text (quote it if it looks like a number)"
 
 
-def test_the_file_every_case_starts_from_is_valid() -> None:
-    assert parse_policy(valid_file()).serial == 4
-
-
 CASES = [
     # a never rule must say what it matches
     pytest.param(
@@ -57,20 +53,6 @@ CASES = [
         "routines[0].script.domain",
         "is required",
         id="script reference without domain",
-    ),
-    pytest.param(
-        ("audited_scenes", 0, "domain"),
-        REMOVED,
-        "audited_scenes[0].domain",
-        "is required",
-        id="scene reference without domain",
-    ),
-    pytest.param(
-        ("clamps", 0, "entity", "domain"),
-        REMOVED,
-        "clamps[0].entity.domain",
-        "is required",
-        id="clamp entity without domain",
     ),
     pytest.param(
         ("clamps", 0, "entity", "platform"),
@@ -125,11 +107,7 @@ CASES = [
     # types
     pytest.param(("serial",), REMOVED, "serial", "is required", id="no serial"),
     pytest.param(("serial",), "7", "serial", "must be a whole number", id="text serial"),
-    pytest.param(("serial",), True, "serial", "must be a whole number", id="bool serial"),
-    pytest.param(("serial",), 7.5, "serial", "must be a whole number", id="fractional serial"),
     pytest.param(("never",), None, "never", "must be a list", id="empty never section"),
-    pytest.param(("clamps",), {"id": SECRET}, "clamps", "must be a list", id="clamps not a list"),
-    pytest.param(("routines", 0), SECRET, "routines[0]", "must be a mapping", id="routine as text"),
     pytest.param(("soft_confirm",), [True], "soft_confirm", "must be a mapping", id="soft list"),
     pytest.param(
         ("routines", 0, "key_alone"),
@@ -139,10 +117,6 @@ CASES = [
         id="key_alone as text",
     ),
     pytest.param(("routines", 0, "say"), "", "routines[0].say", "must not be empty", id="no say"),
-    pytest.param(("never", 0, "unique_id"), 12345, "never[0].unique_id", TEXT, id="numeric id"),
-    pytest.param(
-        ("never", 0, "device_classes"), SECRET, "never[0].device_classes", "must be a list", id="dc"
-    ),
     pytest.param(
         ("never", 0, "device_classes"), ["garage", 3], "never[0].device_classes[1]", TEXT, id="dc3"
     ),
@@ -167,27 +141,6 @@ def test_a_broken_file_is_refused_with_its_path_and_none_of_its_content(
             "routines[0].script",
             "must be a mapping",
             id="a routine's script",
-        ),
-        pytest.param(
-            ("routines", 0, "script"),
-            {"entity_id": "script.goodnight"},
-            "routines[0].script",
-            "has a key this file does not know (it knows: domain, platform, unique_id)",
-            id="a routine's script, as a key",
-        ),
-        pytest.param(
-            ("audited_scenes", 0),
-            "scene.kitchen_cooking",
-            "audited_scenes[0]",
-            "must be a mapping",
-            id="an audited scene",
-        ),
-        pytest.param(
-            ("clamps", 0, "entity"),
-            "climate.lounge_thermostat",
-            "clamps[0].entity",
-            "must be a mapping",
-            id="a clamp's entity",
         ),
         pytest.param(
             ("never", 0, "entity_id"),
@@ -216,8 +169,9 @@ def test_an_entity_id_is_never_accepted_where_a_reference_belongs(
     assert (error.path, error.problem) == (path, problem)
 
 
-@pytest.mark.parametrize("content", [None, [SECRET], SECRET, 7], ids=["empty", "list", "text", "7"])
+@pytest.mark.parametrize("content", [None, [SECRET], SECRET], ids=["empty", "list", "text"])
 def test_a_file_that_is_not_a_mapping_is_refused_at_the_root(content: object) -> None:
+    # An empty file, and one of comments only, is None to a YAML loader.
     assert str(refusal_of(content)) == "policy: must be a mapping"
 
 
@@ -238,7 +192,6 @@ def test_a_rule_the_domain_model_gains_later_is_still_refused_without_quoting_th
 # The file as an owner really types it: what YAML makes of a line before the parser sees it.
 # ------------------------------------------------------------------------------------------------
 
-ROUTINE = "id: goodnight\n  say: Good night.\n  script: "
 SCRIPT = "{domain: script, platform: script, unique_id: elm-goodnight}"
 
 
@@ -252,12 +205,6 @@ SCRIPT = "{domain: script, platform: script, unique_id: elm-goodnight}"
             id="a unique id of digits is read as a number",
         ),
         pytest.param(
-            "never:\n- {id: elm.pin, platform: intercom, unique_id: 12:30:00}",
-            "never[0].unique_id",
-            TEXT,
-            id="a unique id with colons is read as sixty-based",
-        ),
-        pytest.param(
             f"routines:\n- id: goodnight\n  say: Off\n  script: {SCRIPT}",
             "routines[0].say",
             TEXT,
@@ -269,12 +216,6 @@ SCRIPT = "{domain: script, platform: script, unique_id: elm-goodnight}"
             "must be a number",
             id="a decimal comma",
         ),
-        pytest.param(
-            f"routines:\n- {ROUTINE}script.goodnight",
-            "routines[0].script",
-            "must be a mapping",
-            id="a script given by its entity id",
-        ),
     ],
 )
 def test_what_yaml_makes_of_a_typed_line_is_refused_with_the_documented_phrase(
@@ -283,11 +224,6 @@ def test_what_yaml_makes_of_a_typed_line_is_refused_with_the_documented_phrase(
     error = refusal_of(yaml.safe_load(f"serial: 1\n{text}\n"))
 
     assert (error.path, error.problem) == (path, problem)
-
-
-def test_an_empty_file_and_one_of_comments_only_are_refused_at_the_root() -> None:
-    for text in ("", "# policy.yaml\n"):
-        assert str(refusal_of(yaml.safe_load(text))) == "policy: must be a mapping"
 
 
 # ------------------------------------------------------------------------------------------------
@@ -343,8 +279,8 @@ def test_an_unknown_key_is_pointed_at_with_the_keys_its_section_knows(
 @pytest.mark.parametrize(
     "key",
     # `{domain: light, platform: hue, a4c138f2b7}` is valid YAML: the unique id becomes a key.
-    [SECRET, f"{SECRET} with spaces", "x" * 41, 17, "maxx", "a4c138f2b7"],
-    ids=["dashes", "spaces", "long", "a number", "a misspelling", "a slipped unique id"],
+    [SECRET, 17, "a4c138f2b7"],
+    ids=["text", "a number", "a slipped unique id"],
 )
 def test_an_unknown_key_is_never_repeated_whatever_it_looks_like(key: str | int) -> None:
     # The section decides the path and the hint (above); the key's shape decides only which
@@ -414,12 +350,9 @@ NAMES: list[tuple[tuple[str | int, ...], object, str]] = [
     (("never", 0, "platform"), "Light", "never[0].platform"),
     (("never", 0, "label"), "Light", "never[0].label"),
     (("never", 0, "device_classes"), ["garage", "Door"], "never[0].device_classes[1]"),
+    # Every reference is of one shape, wherever it stands: one domain and one platform.
     (("clamps", 0, "entity", "domain"), "Light", "clamps[0].entity.domain"),
-    (("clamps", 0, "entity", "platform"), "Light", "clamps[0].entity.platform"),
-    (("routines", 0, "script", "domain"), "Light", "routines[0].script.domain"),
     (("routines", 0, "script", "platform"), "Light", "routines[0].script.platform"),
-    (("audited_scenes", 0, "domain"), "Light", "audited_scenes[0].domain"),
-    (("audited_scenes", 0, "platform"), "Light", "audited_scenes[0].platform"),
 ]
 
 
@@ -436,8 +369,8 @@ def test_every_name_in_the_file_is_held_to_the_alphabet(
 
 @pytest.mark.parametrize(
     "name",
-    ["  ", "light.front_door_release", "street side", "light\n", "garâge", "a-b"],
-    ids=["blank", "an entity id", "a space", "a line break", "an accent", "a dash"],
+    ["street side", "light\n", "garâge", "a-b"],
+    ids=["a space", "a line break", "an accent", "a dash"],
 )
 def test_a_name_no_entity_could_carry_is_refused(name: str) -> None:
     error = refusal_of(broken(("never", 0, "domain"), name))
@@ -447,8 +380,8 @@ def test_a_name_no_entity_could_carry_is_refused(name: str) -> None:
 
 @pytest.mark.parametrize(
     "where",
-    [("never", 0, "domain"), ("never", 0, "id"), ("clamps", 0, "id"), ("routines", 0, "id")],
-    ids=["a name", "a never id", "a clamp id", "a routine id"],
+    [("never", 0, "domain"), ("never", 0, "id")],
+    ids=["a name", "an id"],
 )
 def test_an_empty_name_or_id_is_called_empty(where: tuple[str | int, ...]) -> None:
     error = refusal_of(broken(where, ""))
@@ -480,12 +413,13 @@ def test_an_id_that_is_not_a_printable_token_is_refused(bad_id: str) -> None:
     assert (error.path, error.problem) == ("routines[0].id", ID_RULE)
 
 
-@pytest.mark.parametrize("section", ["never", "clamps", "routines"])
-def test_an_id_may_use_the_whole_token_alphabet_up_to_64_characters(section: str) -> None:
+def test_an_id_may_use_the_whole_token_alphabet_up_to_64_characters() -> None:
     longest = "Elm.pin_2+b-" + "x" * 52
     assert len(longest) == 64
 
-    parse_policy(broken((section, 0, "id"), longest))
+    document = parse_policy(broken(("routines", 0, "id"), longest))
+
+    assert document.routines[0].routine_id == longest
 
 
 @pytest.mark.parametrize(

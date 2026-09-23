@@ -10,7 +10,7 @@ from collections.abc import Callable
 
 import pytest
 
-from haso_house.domain import EntryPoint, InvalidValueError, WeatherRequest, WeatherWhen
+from haso_house.domain import EntryPoint, InvalidValueError
 from haso_mcp.arguments import (
     parse_act,
     parse_entity_get,
@@ -106,26 +106,16 @@ VOCABULARIES: dict[str, tuple[E, Callable[[dict[str, object]], object], str]] = 
 }
 
 
-@pytest.mark.parametrize("when", list(WeatherWhen))
-def test_weather_takes_one_of_its_four_words(when: WeatherWhen) -> None:
-    assert parse_weather({"when": when.value}) == WeatherRequest(when)
-
-
 @pytest.mark.parametrize(
     "arguments",
     [
         {},
-        {"when": None},
-        {"when": "Tomorrow"},
-        {"when": "tomorrow "},
         {"when": "next week"},
-        {"when": 1},
         {"when": ["now"]},
         {"when": "now", "entity_id": "weather.home"},
         {"when": "now", "service": "weather.get_forecasts"},
-        {"when": "now", "domain": "lock"},
-        {"when": "now", "type": "hourly"},
     ],
+    ids=["nothing", "another-period", "not-a-word", "an-entity", "a-service"],
 )
 def test_weather_takes_nothing_else_and_nothing_a_caller_could_aim_with(
     arguments: dict[str, object],
@@ -134,7 +124,7 @@ def test_weather_takes_nothing_else_and_nothing_a_caller_could_aim_with(
         parse_weather(arguments)
 
 
-@pytest.mark.parametrize("word", [None, "States", "summary ", "keys", "Entities", 3, ["state"]])
+@pytest.mark.parametrize("word", ["Entities", 3], ids=["another-word", "not-a-word"])
 @pytest.mark.parametrize("field", list(VOCABULARIES))
 def test_a_word_outside_a_closed_vocabulary_is_refused_with_the_words_that_exist(
     field: str, word: object
@@ -149,23 +139,12 @@ def test_a_word_outside_a_closed_vocabulary_is_refused_with_the_words_that_exist
 
 @pytest.mark.parametrize(
     "entity_id",
-    [
-        "light.*",
-        "all",
-        "Light.Kitchen",
-        "light.kitchen ceiling",
-        "Lounge Blind",
-        "light.",
-        ".kitchen",
-        "light.a\n",
-        "",
-        7,
-        None,
-        ["cover.lounge_blind"],
-    ],
+    ["light.*", "all", "Lounge Blind", "light.a\n", 7, ["cover.lounge_blind"]],
+    ids=["a-pattern", "all", "a-name", "a-line-break", "a-number", "a-list"],
 )
 def test_a_malformed_entity_id_is_refused_wherever_one_is_read(entity_id: object) -> None:
-    # One concrete entity or nothing: no pattern, no name, no list where one id belongs.
+    # One concrete entity or nothing: no pattern, no name, no list where one id belongs. Which
+    # TEXT is an entity id is the domain's rule (tests/domain); here each kind of thing is tried.
     with pytest.raises(InvalidValueError, match=r"entity_ids\[\] must be an entity id"):
         parse_act(documented(E.ACT, targets={"entity_ids": [entity_id]}))
     with pytest.raises(InvalidValueError, match=r"entity_ids\[\] must be an entity id"):

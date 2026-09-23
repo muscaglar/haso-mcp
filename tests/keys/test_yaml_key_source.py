@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import os
 import shutil
+import sys
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -120,7 +121,8 @@ async def test_something_that_is_not_a_file_is_a_key_source_error(tmp_path: Path
 
 
 async def test_broken_yaml_is_refused_without_quoting_the_broken_line(tmp_path: Path) -> None:
-    # PyYAML's own message prints the offending line, and that line may well hold a hash.
+    # The slip an owner is most likely to make by hand: a quote that is never closed, and on a line
+    # that holds a hash.
     path = tmp_path / "clients.yaml"
     path.write_text(f'serial: 1\nclients:\n  - id: kitchen-node\n    keys: ["{FIRST_HASH}\n')
 
@@ -131,7 +133,8 @@ async def test_broken_yaml_is_refused_without_quoting_the_broken_line(tmp_path: 
 
 
 async def test_what_the_yaml_parser_says_is_never_passed_on(tmp_path: Path) -> None:
-    # For an alias nobody defined, PyYAML's message spells the alias out, and here that is a hash.
+    # PyYAML's own message quotes what it could not read, and that may well be a hash. For an
+    # alias nobody defined it spells the alias out, and here that is one.
     path = tmp_path / "clients.yaml"
     path.write_text(
         f"serial: 1\nclients:\n  - id: kitchen-node\n    kind: voice\n"
@@ -146,13 +149,13 @@ async def test_what_the_yaml_parser_says_is_never_passed_on(tmp_path: Path) -> N
     assert FIRST_HASH not in said
 
 
+TOO_DEEP = sys.getrecursionlimit()  # every level of nesting costs the YAML library a frame or more
+
 UNBUILDABLE = {
     "a day that does not exist": "not_after: 2027-02-30T00:00:00Z",
-    "a month that does not exist": "not_after: 2027-13-01",
-    "an offset that does not exist": "not_after: 2027-01-01T00:00:00+99:00",
     "a number without digits": "note: 0b_",
     "a number without end": "note: " + "7" * 5000,
-    "nesting without end": "note: " + "[" * 3000 + "]" * 3000,
+    "nesting without end": "note: " + "[" * TOO_DEEP + "]" * TOO_DEEP,
 }
 
 

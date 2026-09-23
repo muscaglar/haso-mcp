@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import replace
+from itertools import cycle
 
 import pytest
 
@@ -163,13 +164,16 @@ async def test_an_entity_the_mirror_has_no_state_for_has_null_state_and_change()
     assert _rows(summary) == [{"domain": "light", "counts": {"unknown": 1}}]
 
 
-@pytest.mark.parametrize(
-    "hidden", [Elm.front_door, "camera.driveway", "device_tracker.resident_phone"]
-)
-@pytest.mark.parametrize("kind", list(QueryKind))
+HIDDEN = [Elm.front_door, "camera.driveway", "device_tracker.resident_phone"]
+EVERY_KIND_ABOUT_ONE_OF_THEM = list(zip(QueryKind, cycle(HIDDEN), strict=False))
+
+
+@pytest.mark.parametrize(("kind", "hidden"), EVERY_KIND_ABOUT_ONE_OF_THEM)
 async def test_a_named_lock_camera_or_tracker_is_answered_like_an_id_that_does_not_exist(
     kind: QueryKind, hidden: str
 ) -> None:
+    # What is hidden is the scripted policy's answer here, so the KINDS are what this use case
+    # could tell apart: every one of them is asked, about the three in turn.
     rig = build_read_rig()
     assert EntityId(hidden) in rig.view.snapshot().entities
 

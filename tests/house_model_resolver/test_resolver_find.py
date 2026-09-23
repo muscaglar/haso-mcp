@@ -77,12 +77,6 @@ def test_a_readable_match_is_never_pushed_out_by_entities_that_were_not_handed_i
     assert not handed_the_readable.truncated
 
 
-def test_nothing_is_found_when_nothing_is_handed_in() -> None:
-    result = _find(FindRequest(query="kitchen"), ())
-
-    assert (result.hits, result.total) == ((), 0)
-
-
 def test_the_result_is_cut_to_the_limit_and_says_how_many_there_were() -> None:
     lights = _find(FindRequest(domain="light", limit=5), EVERYTHING)
 

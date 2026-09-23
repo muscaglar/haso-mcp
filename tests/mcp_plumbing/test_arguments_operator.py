@@ -118,11 +118,10 @@ def test_policy_explain_reads_an_utterance_and_defaults_the_language() -> None:
     [
         ("", "must be 1 to 500 characters long"),
         ("x" * 501, "must be 1 to 500 characters long"),
-        ("   ", "must not be blank"),
         ("\n\t ", "must not be blank"),
         (None, "must be a string"),
     ],
-    ids=["empty", "too-long", "spaces", "whitespace", "null"],
+    ids=["empty", "too-long", "whitespace", "null"],
 )
 def test_policy_explain_refuses_the_utterances_the_real_tool_refuses(
     utterance: object, rule: str
@@ -132,6 +131,8 @@ def test_policy_explain_refuses_the_utterances_the_real_tool_refuses(
     for accepted in ("x", "x" * 500):
         request = parse_policy_explain({"client": "kitchen-node", "utterance": accepted})
         assert request.utterance == accepted
+        heard = parse_handle_utterance({"text": accepted, "idempotency_key": "turn-7"})
+        assert heard.text == accepted
     with pytest.raises(InvalidValueError, match=rf"^arguments\.utterance {rule}$"):
         parse_policy_explain({"client": "kitchen-node", "utterance": utterance})
     with pytest.raises(InvalidValueError, match=rf"^arguments\.text {rule}$"):

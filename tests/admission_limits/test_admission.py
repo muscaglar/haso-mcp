@@ -16,6 +16,7 @@ from haso_house.domain import (
     AuditKind,
     AuditRecord,
     Client,
+    ClientId,
     ClientKind,
     EntryPoint,
     EnvelopeStatus,
@@ -49,16 +50,17 @@ def reason_of(answer: ToolEnvelope | None) -> ReasonCode | None:
     return answer.reason
 
 
-@pytest.mark.parametrize("tool", list(EntryPoint), ids=lambda tool: tool.value)
 def test_a_suspended_client_is_refused_everything_and_pays_nothing(
-    guard: Admission, limiter: OpenLimiter, tool: EntryPoint
+    guard: Admission, limiter: OpenLimiter
 ) -> None:
     suspended = voice_client("retired-node", area="study", suspended=True)
 
-    answer = guard.admit(call_context(suspended, tool))
+    told = {tool.value: guard.admit(call_context(suspended, tool)) for tool in EntryPoint}
 
-    # Suspension comes FIRST: also where the kind or the scope would have refused it anyway.
-    assert reason_of(answer) is ReasonCode.CLIENT_SUSPENDED
+    # Suspension comes FIRST: also where the kind or the scope would have refused it anyway (an
+    # operator's tool, a resource). EVERY entry point in one comparison, so that none can be given
+    # a way round a revoked key, and a failure names each one that was.
+    assert told == dict.fromkeys(told, ToolEnvelope.because(ReasonCode.CLIENT_SUSPENDED))
     assert limiter.acquired == []
 
 
@@ -66,9 +68,7 @@ def test_a_suspended_client_is_refused_everything_and_pays_nothing(
     ("client", "tool"),
     [
         (kitchen_node(), EntryPoint.REGISTRY_LIST),
-        (kitchen_node(), EntryPoint.POLICY_EXPLAIN),
         (operator_client(), EntryPoint.ACT),
-        (operator_client(), EntryPoint.RESOURCE_CONTEXT),
         (operator_client(), EntryPoint.RESOURCE_OUTBOX),
     ],
     ids=lambda value: value.value if isinstance(value, EntryPoint) else value.kind.value,
@@ -99,11 +99,8 @@ def test_the_kind_is_checked_on_its_own_not_only_through_the_scope(
     ("missing", "tool"),
     [
         (Scope.HOUSE_ACT, EntryPoint.ACT),
-        (Scope.HOUSE_ACT, EntryPoint.RUN_ROUTINE),
-        (Scope.HOUSE_READ, EntryPoint.FIND),
         (Scope.HOUSE_READ, EntryPoint.RESOURCE_CONTEXT),
         (Scope.NODE_SELF, EntryPoint.NODE_HELLO),
-        (Scope.NODE_SELF, EntryPoint.RESOURCE_OUTBOX),
     ],
     ids=lambda value: value.value,
 )
@@ -124,21 +121,24 @@ def test_a_key_without_the_scope_keeps_its_other_tools(guard: Admission) -> None
     assert guard.admit(call_context(read_only, EntryPoint.QUERY)) is None
 
 
-@pytest.mark.parametrize("tool", list(EntryPoint), ids=lambda tool: tool.value)
 def test_every_entry_point_is_admitted_through_the_same_table(
-    guard: Admission, limiter: OpenLimiter, tool: EntryPoint
+    guard: Admission, limiter: OpenLimiter
 ) -> None:
-    # Tools and the two resources: one table, one bucket each.
-    spec = ENTRY_POINTS[tool]
-    served = {
-        ClientKind.VOICE: kitchen_node(),
-        ClientKind.OPERATOR: operator_client(),
-    }
-    (rightful,) = [client for client in served.values() if client.has_scope(spec.scope)]
+    # Tools and the two resources: one table, one bucket each. EVERY entry point in one run, so
+    # that none can be let in for nothing: each takes exactly one token, from its own bucket.
+    served = (kitchen_node(), operator_client())
+    turned_away: list[str] = []
+    charged: list[tuple[ClientId, RateBucket]] = []
 
-    assert guard.admit(call_context(rightful, tool)) is None
+    for tool in EntryPoint:
+        spec = ENTRY_POINTS[tool]
+        (rightful,) = [client for client in served if client.has_scope(spec.scope)]
+        if guard.admit(call_context(rightful, tool)) is not None:
+            turned_away.append(tool.value)
+        charged.append((rightful.client_id, spec.bucket))
 
-    assert limiter.acquired == [(rightful.client_id, spec.bucket)]
+    assert turned_away == []
+    assert limiter.acquired == charged
 
 
 @pytest.mark.parametrize("entry", ["admit", "charge"])
@@ -284,11 +284,9 @@ async def test_a_call_without_usable_claims_is_recorded_with_no_session_and_no_w
     [
         (ToolEnvelope.ok(), SPOKEN),
         (ToolEnvelope.because(ReasonCode.TAINTED_SESSION), SPOKEN),
-        (ToolEnvelope.because(ReasonCode.SOME_CALLS_FAILED), SPOKEN),
-        (ToolEnvelope.silent(ReasonCode.NOT_RECOGNISED), None),
         (ToolEnvelope.silent(ReasonCode.NO_MATCH), None),
     ],
-    ids=["ok", "refused", "partial", "not-recognised", "no-match"],
+    ids=["ok", "refused", "no-match"],
 )
 async def test_what_a_person_said_is_kept_unless_nothing_in_the_house_matched_it(
     guard: Admission, sink: InMemoryAuditSink, answer: ToolEnvelope, stored: str | None

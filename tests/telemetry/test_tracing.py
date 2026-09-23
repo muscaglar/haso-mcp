@@ -80,10 +80,8 @@ def test_an_endpoint_without_the_otlp_extra_is_a_clear_error_naming_the_extra(
         build_tracer(service_name="haso-mcp", otlp_endpoint=COLLECTOR)
 
 
-@pytest.mark.parametrize(
-    "endpoint",
-    [COLLECTOR, COLLECTOR + "/", COLLECTOR + "/v1/traces", COLLECTOR + "/v1/traces/"],
-)
+# The base URL, the base URL with the slash people type after it, and the full traces URL.
+@pytest.mark.parametrize("endpoint", [COLLECTOR, COLLECTOR + "/", COLLECTOR + "/v1/traces/"])
 def test_the_exporter_gets_the_traces_url_and_a_time_limit(
     endpoint: str, otlp_installed: list[ScriptedExporter]
 ) -> None:
@@ -111,26 +109,17 @@ def test_finished_spans_are_sent_by_the_batch_thread_never_by_the_one_that_ended
     assert exporter.shut_down
 
 
-@pytest.mark.parametrize(
-    ("answer", "reported"),
-    [
-        (ConnectionRefusedError("collector.example refused"), "ConnectionRefusedError"),
-        (SpanExportResult.FAILURE, EXPORT_REJECTED),
-    ],
-)
 def test_a_collector_that_is_down_is_reported_through_the_hook_and_nothing_is_raised(
-    answer: SpanExportResult | Exception,
-    reported: str,
     otlp_installed: list[ScriptedExporter],
 ) -> None:
     failures = HeardFailures()
 
     with _exporting_tracer(failures) as tracer:
-        otlp_installed[0].answer = answer
+        otlp_installed[0].answer = ConnectionRefusedError("collector.example refused")
         tracer.start_span("ha.request").end()
         tracer.span_processor.force_flush()
 
-    assert failures.heard == [(reported, False)]
+    assert failures.heard == [("ConnectionRefusedError", False)]
 
 
 def test_a_collector_that_stays_down_is_a_new_failure_once_and_a_repeated_one_after_that() -> None:

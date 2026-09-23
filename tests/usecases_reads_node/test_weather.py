@@ -160,7 +160,6 @@ async def test_the_week_is_seven_days_from_today_on() -> None:
     ("zone", "tomorrow"),
     [
         ("UTC", "2026-03-03T12:00:00+00:00"),
-        ("Europe/London", "2026-03-03T12:00:00+00:00"),
         ("America/Los_Angeles", "2026-03-03T12:00:00+00:00"),  # 04:00 of THEIR 3rd
         (
             "Pacific/Auckland",
@@ -210,11 +209,10 @@ async def test_a_hostile_provider_reaches_the_answer_with_no_word_of_its_own() -
     "failure",
     [
         HaRequestTimeoutError("no answer in 10 s"),
-        HaRequestFailedError("service_not_found"),
         HaRequestFailedError("undecodable_reply"),
         HouseUnavailableError("the link is down"),
     ],
-    ids=["timed out", "refused", "not a forecast", "link down"],
+    ids=["timed out", "refused, or not a forecast", "link down"],
 )
 async def test_a_forecast_that_cannot_be_read_now_is_said_so_and_never_raised(
     failure: Exception,

@@ -8,8 +8,6 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from haso_house.domain import (
-    ClientEntry,
-    ClientsDocument,
     InvalidValueError,
     KeyCheck,
     KeyCredential,
@@ -101,7 +99,5 @@ def test_a_key_hash_never_shows_up_in_a_repr() -> None:
     document = elm_clients()
     hashes = [key.sha256 for entry in document.entries for key in entry.keys]
 
-    assert isinstance(document, ClientsDocument)
-    assert all(isinstance(entry, ClientEntry) for entry in document.entries)
     assert hashes
     assert not [stored for stored in hashes if stored in repr(document)]

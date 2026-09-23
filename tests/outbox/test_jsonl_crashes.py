@@ -41,48 +41,30 @@ def _put_record(**changes: object) -> bytes:
     return b"\n" + json.dumps({"op": "put", "item": kept}).encode()
 
 
-async def test_a_line_torn_by_a_crash_does_not_swallow_the_record_after_it(tmp_path: Path) -> None:
-    path = tmp_path / "outbox.jsonl"
-    store = JsonlOutboxStore(path)
-    await store.put(stored_item("before-the-crash"))
-    with path.open("ab") as handle:
-        handle.write(TORN)
-
-    await store.put(stored_item("after-the-crash"))
-
-    assert await store.load() == (stored_item("before-the-crash"), stored_item("after-the-crash"))
-    assert store.unreadable_lines == 1
-
-
 @pytest.mark.parametrize(
     "line",
     [
-        b"\nnot json at all",
+        pytest.param(TORN, id="a line torn by a crash"),
         b'\n["a", "list"]',
-        b'\n"a string"',
-        b"\n42",
         b'\n{"no": "op"}',
         b'\n{"op": "shred", "item_id": "item-1"}',
         b'\n{"op": "put"}',
         b'\n{"op": "put", "item": ["not", "an", "object"]}',
-        b'\n{"op": "discard", "item_id": ["item-1"]}',
         b'\n{"op": "discard", "item_id": 1}',
         b'\n{"op": "put", "item": {"text": "\xff\xfe"}}',
         pytest.param(b"\n" + b"[" * 200_000, id="brackets nested deeper than the parser goes"),
         _put_record(item_id=None),
         _put_record(item_id=""),
         _put_record(client_id=7),
-        _put_record(text=None),
         _put_record(priority="shouted"),
-        _put_record(priority=None),
         _put_record(created_at="2026-03-02T08:00:00"),
         _put_record(expires_at="next tuesday"),
-        _put_record(expires_at=1772438400),
     ],
 )
 async def test_a_line_that_cannot_be_read_is_skipped_and_counted_never_fatal(
     tmp_path: Path, line: bytes
 ) -> None:
+    # None of them ends in a line break, as after a crash: the next record must not be swallowed.
     path = tmp_path / "outbox.jsonl"
     store = JsonlOutboxStore(path)
     await store.put(stored_item("item-1"))

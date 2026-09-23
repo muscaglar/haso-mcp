@@ -47,15 +47,12 @@ WASHING = OutboxItem(
     tainted=True,
 )
 REFUSALS = [
-    ReasonCode.SCOPE_MISSING,
-    ReasonCode.CLIENT_SUSPENDED,
     ReasonCode.RATE_LIMITED,
-    ReasonCode.OUT_OF_SCOPE,
     # A read that cannot be SERVED is refused with its `unavailable` reason (the house map before
     # the mirror has synced, an outbox whose queue does not answer) and looks the same.
     ReasonCode.HOUSE_NOT_SYNCED,
-    ReasonCode.HOUSE_UNAVAILABLE,
 ]
+"""One reason of each status a use case refuses a read with: the adapter treats all alike."""
 
 
 async def test_the_three_context_documents_are_listed_and_no_outbox_ever_is() -> None:

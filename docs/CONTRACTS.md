@@ -2,8 +2,27 @@
 
 Everything a client, an operator or an automation can depend on. A change here is a **contract** change:
 it needs a `CHANGELOG.md` line marked as such, and within a contract version it is additive only. The types
-behind every shape live in `haso_house/domain/`; the file named beside each section is the source of truth.
+behind every shape live in `src/haso_house/domain/`; the file named beside each section is the source of
+truth, and its path is written from `src/haso_house/` unless it begins with `haso_mcp/`.
 Examples use a fictional house, Elm Cottage.
+
+| Section | Answers |
+|---|---|
+| 1. The ToolEnvelope | what every answer looks like; the statuses and the reason codes |
+| 2. Turn claims | what a voice client says about the turn, and why it can only raise |
+| 3. Tools | idempotency, a call sent again, dry run, arguments |
+| 3.1 Mount `/voice/mcp` | `handle_utterance`, `act`, `run_routine`, `undo`, `find`, `query`, `weather`, `node_hello`, `outbox_ack`: each under a heading of its own, schema first |
+| 3.2 Mount `/operator/mcp` | `registry_list`, `entity_get`, `history`, `logbook`, `system_log`, `audit_tail`, `policy_explain`, and the values of its `rule` |
+| 3.3 Mount `/household/mcp` | `agenda`, `notes_search`, `notes_read`, `notes_append`, `todo_list`, `todo_add`, `todo_done` |
+| 4. Resources | the context documents and the outbox |
+| 5. The confirmation protocol | both rounds, what a challenge is bound to, what a press must be |
+| 6. Announcements | how the house speaks: a text helper, pulled |
+| 7. `clients.yaml` | keys, scopes, reach, the witness pin, RATE limits (`clients[].limits`) |
+| 8. `policy.yaml` | NEVER, clamps, routines, audited scenes, the weather entity, the ENTITY caps (`limits`) |
+| 9. The audit record | where the trail is, every field, what is never recorded |
+| 10. Server settings | every `HASO_MCP_*` variable and its default |
+| 11. Which failures are HTTP | 401, 403, 429 and the rest, against JSON-RPC errors and envelopes |
+| 12. `household.yaml` | calendars, notes, mail ingest, to-do lists |
 
 ## 1. The ToolEnvelope (`domain/envelope.py`)
 
@@ -542,6 +561,13 @@ or a coding assistant that looks after the house does not need it.
 | `audit_tail` | `{"limit"?: 1..200 (50)}` | `{"rows": [audit record], "untrusted": true}` (section 9). Without the scope `operator:transcripts` a record that holds a `text` comes without it, as `{..., "text_digest", "text_withheld": true}`; with it, `text` is served masked. `session_id` is masked either way |
 | `policy_explain` | `{"client": str, "utterance"?: str, "language"?: str, "action"?: {"action", "targets", "value"?, "unit"?}}`, exactly one of `utterance` and `action` | `{"outcome", "tier", "reason", "confirmation", "services": [str], "verdicts": [{"entity_id", "tier", "rule", "rule_id"?, "clamp_id"?}], "adjustment"?: {"clamp_id", "requested", "applied"}, "policy_serial"}`. Shows the TRUE reason (`out_of_scope` included). Also `admission`: null, `client_suspended` or `scope_missing`, the refusal the named client would meet at the call guard (rate limits are not modelled), and `intent` for an utterance. A sentence that misses is `miss / not_recognised`, `not_actionable` or `no_match` with `detail: {"fast_path", "admission"}`; a blank or over-long utterance is `invalid_arguments`. Evaluates only; adds `unknown_client`. |
 
+**`rule`** in a verdict of `policy_explain` is which rule placed that entity (`VerdictRule` in
+`domain/decisions.py`), one of: `key_alone_area`, `key_alone_shared`, `key_alone_routine` (within the key's
+own reach); `witness_scope`, `witness_service`, `witness_label`, `no_clamp` (it needs the button);
+`out_of_scope`, `unaudited_scene`, `undeclared_script`, `never_rule`, `not_in_service_table` (it refuses the
+whole request). `haso-mcp reach` prints the first three. What an owner changes for each, and which no file
+changes: `docs/MAINTAINING.md` section 3.
+
 ### 3.3 Mount `/household/mcp` — scopes `household:read`, `household:write`
 
 Calendar, notes and to-do lists for a voice client's language model. Served ONLY when `household_file` is set, and
@@ -750,7 +776,8 @@ challenge the ledger refuses (unknown, expired, mismatched, too many rounds) is 
 call, so a stale state is never a way around the limit.
 
 **What a challenge is bound to:** the client, the tool, the digest of the arguments (the idempotency key
-excluded), the resolved entity ids, the policy hash, and an absolute deadline (45 s by default, never more
+excluded), the resolved entity ids, the policy hash (`policy_hash` in an audit record: what the decision
+read of the client, of each entity and of policy.yaml, and what it produced), and an absolute deadline (45 s by default, never more
 than 60). **Single use:** it is consumed atomically the moment it is confirmed. **One pending per client:**
 a new mint cancels the old one. **Expiry:** the server's challenge ledger is the only authority; the seal's
 own lifetime, the client's clock and a re-sealed state cannot extend it, and an id the ledger does not hold
@@ -852,7 +879,7 @@ Holds key HASHES only. `haso-mcp keygen` prints a new key once and its hash; the
 | `clients[].witness` | `{domain, platform, unique_id}` | the ONE entity whose off-to-on edge confirms for this client. Always `domain: binary_sensor`; no two clients may share one. Refused platforms (`REFUSED_WITNESS_PLATFORMS` in `src/haso_house/domain/clients.py`): `mqtt`, `tasmota` (state arrives from a broker); `template`, `group`, `threshold`, `trend`, `bayesian` (follow other entities); `tod`, `workday` (follow the clock); `command_line`, `rest`, `ping` (polled by software). A guard-rail against likely mistakes, not a proof: the owner must still pin a physical button. A refused pin is a load error of the whole file, so on a reload the previous file stays in force |
 | `clients[].anchor` | `{domain, platform, unique_id}`, optional | any entity of a device that stands in the client's room; its device gives area-less sentences their area on the fast path. An anchor whose effective area is not the client's `area` is ignored |
 | `clients[].announce_from` | list of `{entity: {domain, platform, unique_id}, priority?, tainted?}`, at most 4 | the text helpers whose new value this node speaks (section 6; voice only). `entity` is always `domain: input_text`; `priority` is `normal` (default) or `high`, as the outbox item carries it; `tainted` defaults to `true`, and only the word `false` clears it. Several clients may list one helper; one client lists a helper once. `haso-mcp lint` reports a reference that does not resolve to exactly one entity, and until it does the helper is simply never heard |
-| `clients[].limits` | object | `act_per_minute` 30, `read_per_minute` 60, `self_per_minute` 12, `operator_per_minute` 60, `announce_per_minute` 12 (what the client's `announce_from` helpers may queue for it), `household_write_per_minute` 6 (buckets that refill continuously), `challenge_mints_per_10_min` 6 (an exact sliding window of 600 s that counts the challenges nobody confirmed: section 5). Never negative |
+| `clients[].limits` | object | `act_per_minute` 30, `read_per_minute` 60, `self_per_minute` 12, `operator_per_minute` 60, `announce_per_minute` 12 (what the client's `announce_from` helpers may queue for it), `household_write_per_minute` 6 (buckets that refill continuously), `challenge_mints_per_10_min` 6 (an exact sliding window of 600 s that counts the challenges nobody confirmed: section 5). Any subset may be written; the numbers here are the defaults. Whole numbers, never negative; `0` closes that bucket for the client. A change counts from the next reload of the file. These are the RATE limits; how many ENTITIES one call may touch is policy.yaml `limits` (section 8) |
 | `clients[].suspended` | boolean | refuses everything while keeping the entry and its audit trail |
 
 Entities are always referenced by `{domain, platform, unique_id}`, never by entity id, so a rename changes
@@ -1043,9 +1070,10 @@ restart.
 
 ## 9. The audit record (`domain/audit.py`)
 
-The audit log is append-only JSON lines, one object per event. It exists because Home Assistant sees every
-action as one user: attribution lives here. Unset fields and empty lists are omitted; a reader must ignore
-keys it does not know.
+The audit log is append-only JSON lines, one object per event, in the file `audit.jsonl` of `data_dir`
+(section 10), written by `src/haso_house/audit.py`. It exists because Home Assistant sees every action as
+one user: attribution lives here. Unset fields and empty lists are omitted; a reader must ignore keys it
+does not know.
 
 | Field | Type | Present for |
 |---|---|---|
@@ -1083,28 +1111,31 @@ keys it does not know.
 | `auth` | `missing_key`, `unknown_key`, `expired_key`, `suspended`, `wrong_mount` | the gate, for every 401 and 403; at most one record per mount, event and recognised client a minute, with `count` and `mount`; `client_id` is set whenever the key was recognised |
 | `config` | `clients_loaded`, `policy_loaded` | the composition root of `serve` only, at start-up and on every reload, with `serial`. The evaluating commands (`lint`, `reach`, `policy-explain`) write no audit record of any kind |
 
-Never recorded: a key, a key hash, a token, state attributes, announcement text, the `answer` of an
-`outbox_ack`, or anything else a client sent; the log itself drops `text` and `text_digest` from
-announcement, auth and config records, and from the acknowledgement and the outbox read. **Retention of what a person said:** `text` is stored only when the call was handled or refused;
-for a `miss` (the words went on to a language model) only `text_digest` is kept. **Who reads it:** the
-files are the service user's alone (mode 0600), so on the machine it is that user and root, which is also
-who can run `haso-mcp insights`; that command reads the files directly and asks for no key. Over the
-network it is only an operator key that holds `operator:transcripts` (section 3.2): `audit_tail` hands every
-other operator key the record with `text_digest` and `"text_withheld": true` in place of `text`. The digest
-is a plain SHA-256: it joins records, and whoever GUESSES a sentence can check the guess against it, so it
-is a correlation handle and not a secret. **Fail closed:** the
-`decision` record is written BEFORE an action runs; if it cannot be written the call is answered
-`unavailable / audit_unavailable` and nothing runs. One exception, where nothing would run anyway: a lost
-DECISION record of a first-round fast-path `out_of_scope` is answered with the silent miss, because
-`audit_unavailable` would tell "not yours" from "not there". Records written after the fact that fail are logged
-and counted, and the result stands. **Bounded:** the log rotates at `audit_max_mb` and keeps
-`audit_keep_files` old files, so this server alone cannot fill the disk its own fail-closed rule depends
-on; together with the coalescing above, a stolen key cannot switch the house's voice control off by
-flooding the log. The same bound is how far back the trail reaches: one voice key running flat out at
-its default limits writes about 64 KB a minute, so the default 300 MB is some 3.4 days of it. Size
-`audit_keep_files` for the history you want (50 MB times 101 files, about 5 GB, is about 8 weeks of
-that worst case), or lower `act_per_minute` and `read_per_minute` for a node that needs less. Every
-rotation that deletes a file logs `audit.history.dropped` with the age of the newest record lost.
+- **Never recorded:** a key, a key hash, a token, state attributes, announcement text, the `answer` of an
+  `outbox_ack`. A line holds the fields of the table above and nothing else, whatever the code hands
+  over: the log has an allow-list of its own. It also drops `text` and `text_digest` from announcement,
+  auth and config records, and from the acknowledgement and the outbox read.
+- **Retention of what a person said:** `text` is stored only when the call was handled or refused; for a
+  `miss` (the words went on to a language model) only `text_digest` is kept.
+- **Who reads it:** the files are the service user's alone (mode 0600), so on the machine it is that user
+  and root, which is also who can run `haso-mcp insights`; that command reads the files directly and asks
+  for no key. Over the network it is only an operator key that holds `operator:transcripts` (section 3.2):
+  `audit_tail` hands every other operator key the record with `text_digest` and `"text_withheld": true` in
+  place of `text`. The digest is a plain SHA-256: it joins records, and whoever GUESSES a sentence can check
+  the guess against it, so it is a correlation handle and not a secret.
+- **Fail closed:** the `decision` record is written BEFORE an action runs; if it cannot be written the call
+  is answered `unavailable / audit_unavailable` and nothing runs. One exception, where nothing would run
+  anyway: a lost DECISION record of a first-round fast-path `out_of_scope` is answered with the silent
+  miss, because `audit_unavailable` would tell "not yours" from "not there". Records written after the fact
+  that fail are logged and counted, and the result stands.
+- **Bounded:** the log rotates at `audit_max_mb` and keeps `audit_keep_files` old files, so this server
+  alone cannot fill the disk its own fail-closed rule depends on; together with the coalescing above, a
+  stolen key cannot switch the house's voice control off by flooding the log. The same bound is how far
+  back the trail reaches: one voice key running flat out at its default limits writes about 64 KB a
+  minute, so the default 300 MB is some 3.4 days of it. Size `audit_keep_files` for the history you want
+  (50 MB times 101 files, about 5 GB, is about 8 weeks of that worst case), or lower `act_per_minute` and
+  `read_per_minute` for a node that needs less. Every rotation that deletes a file logs
+  `audit.history.dropped` with the age of the newest record lost.
 
 ```json
 {"at": "2026-03-02T08:00:03+00:00", "kind": "execution", "request_id": "r-41", "client_id": "kitchen-node",
@@ -1162,7 +1193,7 @@ the environment; neither is configurable.
 |---|---|
 | no key, an unknown key, an expired key, a client whose entry was deleted | **HTTP 401**, `WWW-Authenticate: Bearer`, no envelope |
 | a key of another kind than the mount serves, a SUSPENDED client, a request carrying `CF-Connecting-IP`, `Cf-Ray` or `X-Forwarded-For` | **HTTP 403** |
-| too many requests WITHOUT a valid key from this address (the gate's back-off; a valid key is never delayed) | **HTTP 429** with `Retry-After` |
+| too many requests WITHOUT a valid key from this address (the gate's back-off; a valid key is never delayed). After 5 answers of 401 the address waits 1 second, and each further one doubles the wait, up to 300 seconds; 300 quiet seconds forget it. Not a setting | **HTTP 429** with `Retry-After` |
 | a `Host` outside `allowed_hosts` / a body over `max_body_bytes` | **HTTP 421** / **413** |
 | a tool the key's scopes do not open, or that does not exist | JSON-RPC `-32602` "Unknown tool" (HTTP 400) |
 | an invalid or expired `requestState` (section 5) | JSON-RPC `-32602` "Invalid or expired requestState" |

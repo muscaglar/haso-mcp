@@ -20,11 +20,9 @@ class FakeCalendarSource:
     found: tuple[CalendarEvent, ...] = ()
     unresolved: int = 0
     error: HouseError | None = None
-    asked: list[AgendaWindow] = field(default_factory=list[AgendaWindow])
 
     async def events(self, window: AgendaWindow) -> Agenda:
-        """Remember the window; answer or fail as scripted."""
-        self.asked.append(window)
+        """Answer or fail as scripted, whatever the window."""
         if self.error is not None:
             raise self.error
         return Agenda(self.found, self.unresolved)

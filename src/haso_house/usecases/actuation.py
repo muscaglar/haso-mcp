@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, replace
 
 from haso_house.domain import (
     LONG_POLL_S,
@@ -96,7 +96,7 @@ class ActuationDeps:
     telemetry: Telemetry
     undo: UndoMemory
     answers: AnswerMemory
-    limits: EntityLimits = field(default_factory=EntityLimits)  # policy's caps: only NAMED here
+    limits: EntityLimits  # policy's caps: only NAMED here
 
 
 class ActuationPipeline:

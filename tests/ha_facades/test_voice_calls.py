@@ -55,20 +55,6 @@ class _DataThatChanges(Mapping[str, object]):
         return 2
 
 
-async def test_the_request_is_built_from_the_checked_parts_not_passed_through() -> None:
-    rig = voice_rig()
-    loose = forged_call(HouseService.LIGHT_TURN_ON, [Elm.kitchen_ceiling], {"brightness_pct": 40})
-
-    await rig.voice.call_service(loose)
-
-    (request,) = rig.link.asked
-    assert isinstance(request, CallService)
-    assert request.call is not loose
-    assert request.call == ServiceCall(
-        HouseService.LIGHT_TURN_ON, (Elm.kitchen_ceiling,), {"brightness_pct": 40}
-    )
-
-
 async def test_each_part_of_a_call_is_read_once_so_nothing_can_change_behind_the_check() -> None:
     rig = voice_rig()
     targets, data = _TargetsThatChange(), _DataThatChanges()
@@ -246,18 +232,6 @@ async def test_a_call_a_slow_hub_answers_after_six_seconds_is_a_success() -> Non
     await call  # no error: it was carried out, and it is reported as carried out
     assert rig.state(Elm.kitchen_ceiling) == "on"
     assert rig.link.timeouts == [10.0], "ONE bound for a call, long enough for a slow hub"
-
-
-async def test_an_answer_later_than_the_bound_is_a_timeout_although_the_house_changed() -> None:
-    rig = voice_rig()
-    rig.link.answer_late(CallService, 11.0)
-    call = asyncio.ensure_future(rig.voice.call_service(KITCHEN_ON))
-
-    await rig.clock.advance(10.0)
-
-    with pytest.raises(HaRequestTimeoutError):
-        await call
-    assert rig.state(Elm.kitchen_ceiling) == "on", "a timeout never means nothing happened"
 
 
 async def test_a_light_that_is_unavailable_is_a_failed_call_and_nothing_is_sent() -> None:

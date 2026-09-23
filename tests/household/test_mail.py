@@ -284,12 +284,13 @@ async def test_a_poll_stores_what_it_accepts_files_everything_and_says_only_coun
 
 POISON = "poison"
 UNEXPECTED = [
-    AttributeError("'Group' object has no attribute 'local_part'"),
-    OverflowError("Python int too large to convert to C int"),
-    UnicodeEncodeError("utf-8", "\ud800", 0, 1, "surrogates not allowed"),
-    RecursionError("maximum recursion depth exceeded"),
+    # What a crafted message can make a parser or a store raise: no error the ingest expects.
+    # Each is met once, where it is likeliest: the ingest treats whatever is raised alike.
+    ("parser", AttributeError("'Group' object has no attribute 'local_part'")),
+    ("parser", RecursionError("maximum recursion depth exceeded")),
+    ("store", OverflowError("Python int too large to convert to C int")),
+    ("store", UnicodeEncodeError("utf-8", "\ud800", 0, 1, "surrogates not allowed")),
 ]
-"""What a crafted message can make a parser or a store raise: no error the ingest expects."""
 
 
 class _PoisonedNotes(InMemoryNotes):
@@ -305,8 +306,9 @@ class _PoisonedNotes(InMemoryNotes):
         super().add_mail(mail)
 
 
-@pytest.mark.parametrize("error", UNEXPECTED, ids=lambda error: type(error).__name__)
-@pytest.mark.parametrize("broken", ["parser", "store"])
+@pytest.mark.parametrize(
+    ("broken", "error"), UNEXPECTED, ids=[f"{at}-{type(e).__name__}" for at, e in UNEXPECTED]
+)
 async def test_a_message_that_breaks_the_parser_or_the_store_is_rejected_and_stops_nothing(
     broken: str, error: Exception, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -425,11 +427,9 @@ _FAR_BEHIND_UTC = timezone(-timedelta(hours=23, minutes=59))
 _FAR_AHEAD_OF_UTC = timezone(timedelta(hours=23, minutes=59))
 UNUSABLE_DATES: dict[str, object] = {
     "nothing": None,
-    "not_a_date": "Mon, 02 Mar 2026 08:00:00 +0000",
     "no_zone": NOW.replace(tzinfo=None),
     "before_1970": EARLIEST_SENT - timedelta(seconds=1),
     "before_the_year_one": datetime(1, 1, 1, tzinfo=_FAR_AHEAD_OF_UTC),
-    "a_year_of_three_digits": datetime(999, 3, 2, 8, 0, tzinfo=UTC),
     "after_the_year_9999": datetime(9999, 12, 31, 23, 59, 59, tzinfo=_FAR_BEHIND_UTC),
     "over_a_day_ahead": NOW + MAX_SENT_AHEAD + timedelta(seconds=1),
 }
@@ -456,8 +456,15 @@ def test_a_usable_date_is_kept_as_written_zone_and_all(written: datetime) -> Non
 
 @pytest.mark.parametrize(
     "parsed",
-    [*UNEXPECTED, ValueError("year 0 is out of range"), *UNUSABLE_DATES.values()],
-    ids=[*(type(error).__name__ for error in UNEXPECTED), "ValueError", *UNUSABLE_DATES],
+    [
+        # One error it may expect and one it cannot, then one date of no use and the furthest
+        # one: which dates are of no use is `sent_at`'s to say, and is asked of it above.
+        ValueError("year 0 is out of range"),
+        OverflowError("Python int too large to convert to C int"),
+        UNUSABLE_DATES["no_zone"],
+        UNUSABLE_DATES["after_the_year_9999"],
+    ],
+    ids=["ValueError", "OverflowError", "no_zone", "after_the_year_9999"],
 )
 async def test_whatever_the_parser_makes_of_the_date_a_note_is_named_and_dated_soundly(
     parsed: object, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

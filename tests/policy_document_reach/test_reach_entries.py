@@ -81,13 +81,6 @@ def test_a_soft_confirmation_is_within_reach_because_the_client_answers_it_itsel
 @pytest.mark.parametrize(
     ("outcome", "tier", "reason", "confirmation"),
     [
-        pytest.param(
-            DecisionOutcome.NEEDS_CONFIRMATION,
-            Tier.WITNESS,
-            ReasonCode.WITNESS_REQUIRED,
-            ConfirmationKind.WITNESS,
-            id="a witness challenge",
-        ),
         pytest.param(DecisionOutcome.APPROVED, Tier.WITNESS, None, None, id="witness tier"),
         pytest.param(
             DecisionOutcome.REFUSED, Tier.NEVER, ReasonCode.NEVER_TIER, None, id="never tier"
@@ -105,9 +98,6 @@ def test_a_soft_confirmation_is_within_reach_because_the_client_answers_it_itsel
             ReasonCode.WITNESS_REQUIRED,
             ConfirmationKind.WITNESS,
             id="key-alone but waiting for a witness",
-        ),
-        pytest.param(
-            DecisionOutcome.REFUSED, None, ReasonCode.OUT_OF_SCOPE, None, id="out of scope"
         ),
         pytest.param(DecisionOutcome.APPROVED, None, None, None, id="no tier at all"),
         pytest.param(
@@ -391,7 +381,6 @@ lounge-node climate.lounge climate.set_temperature key_alone_area [16..21, 23 wh
     [
         pytest.param(ENTRIES, RENDERED, id="sorted, a line per entry, each entry once"),
         pytest.param(ENTRIES[::-1], RENDERED, id="in whatever order the entries arrive"),
-        pytest.param(ENTRIES[3:] + ENTRIES[:3], RENDERED, id="or this one"),
         pytest.param((), "", id="a key with no reach renders as nothing at all"),
     ],
 )

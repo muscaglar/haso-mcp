@@ -258,6 +258,7 @@ async def test_a_refusal_that_policy_worded_by_its_cause_is_spoken_in_those_word
     [ReasonCode.TAINTED_SESSION, ReasonCode.UNSUPPORTED_ACTION, ReasonCode.WITNESS_UNAVAILABLE],
 )
 async def test_any_other_refusal_is_passed_on_in_its_default_words(reason: ReasonCode) -> None:
+    # Taint and a witness out of reach are refused like anything else: aloud, bare, nothing runs.
     rig = Rig()
     rig.refuses(reason)
 
@@ -277,6 +278,7 @@ BOTH = (Elm.kitchen_ceiling, Elm.hallway_ceiling)
 
 
 async def test_some_failures_are_partial_and_say_so() -> None:
+    # One lamp of two stayed dark: the person has to HEAR that, and which one it was is in detail.
     rig = Rig()
     rig.approves(*BOTH)
     rig.runner.failing = {Elm.hallway_ceiling}
@@ -313,39 +315,24 @@ async def test_total_failure_is_unavailable_and_carries_no_detail() -> None:
 WELCOME = EntityId("script.welcome_home")
 
 
-@pytest.mark.parametrize(
-    ("failing", "reason", "say", "detail"),
-    [
-        pytest.param(
-            {Elm.goodnight, WELCOME},
-            ReasonCode.EXECUTION_FAILED,
-            "I tried, but it didn't respond.",
-            None,
-            id="nothing ran",
-        ),
-        pytest.param(
-            {WELCOME},
-            ReasonCode.SOME_CALLS_FAILED,
-            "I did some of that, but not everything responded.",
-            {"routine": "goodnight", "replayed": False},
-            id="half of it ran",
-        ),
-    ],
-)
-async def test_only_a_complete_run_says_the_routines_sentence(
-    failing: set[EntityId], reason: ReasonCode, say: str, detail: dict[str, object] | None
-) -> None:
+async def test_half_a_routine_is_partial_and_never_says_the_routines_sentence() -> None:
     # "Good night." after half a routine would tell the person that everything is locked up.
-    # (The complete run, and its sentence, is in test_first_round_order.py.)
+    # (The complete run and its sentence: test_first_round_order.py. A routine of which nothing
+    # ran, through the real server: test_flows_a_person_meets.py.)
     rig = Rig()
     rig.approves(
         Elm.goodnight, WELCOME, service=HouseService.SCRIPT_TURN_ON, tool=EntryPoint.RUN_ROUTINE
     )
-    rig.runner.failing = failing
+    rig.runner.failing = {WELCOME}
 
     envelope = final(await rig.control.run_routine(ctx(EntryPoint.RUN_ROUTINE), routine(), FIRST))
 
-    assert (envelope.reason, envelope.say, envelope.detail) == (reason, say, detail)
+    assert (envelope.status, envelope.reason) == (
+        EnvelopeStatus.PARTIAL,
+        ReasonCode.SOME_CALLS_FAILED,
+    )
+    assert envelope.say == "I did some of that, but not everything responded."
+    assert envelope.detail == {"routine": "goodnight", "replayed": False}
 
 
 async def test_a_clamped_value_is_reported_with_the_clamp_that_changed_it() -> None:

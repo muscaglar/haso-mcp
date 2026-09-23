@@ -57,7 +57,6 @@ def test_every_built_in_rule_matches_what_it_protects(entity: Entity, rule_id: s
         make_entity("light.kitchen_ceiling"),
         make_entity("cover.lounge_blind", device_class="blind"),
         make_entity("cover.garage_door", device_class="shade"),  # classified, and no way in
-        make_entity("light.unclassified"),
         make_entity("switch.desk_fan"),
     ],
 )

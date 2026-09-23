@@ -10,8 +10,7 @@ from pathlib import Path
 from typing import Literal, Self, cast
 from urllib.parse import urlsplit
 
-from pydantic import Field, ValidationInfo, field_validator, model_validator
-from pydantic_settings import BaseSettings, PydanticBaseSettingsSource, SettingsConfigDict
+from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator, model_validator
 
 from haso_house.ports import LogLevel
 
@@ -36,14 +35,13 @@ _HTTP_SCHEMES = frozenset({"http", "https"})
 _NOTHING_BUT_AN_ADDRESS = "with a host and no user, password, query or fragment"
 
 
-class Settings(BaseSettings):
+class Settings(BaseModel):
     """Everything an operator configures. Frozen, and unknown keys are refused.
 
-    Constructed directly it reads nothing but its arguments; `load_settings` is the one reader of
-    the environment.
+    `load_settings` is the one reader of the environment.
     """
 
-    model_config = SettingsConfigDict(env_prefix=ENV_PREFIX, extra="forbid", frozen=True)
+    model_config = ConfigDict(extra="forbid", frozen=True)
 
     mode: Literal["standalone", "supervisor"]
     ha_url: str | None = None
@@ -65,19 +63,6 @@ class Settings(BaseSettings):
     log_format: Literal["json", "console"] = "json"
     log_level: LogLevel = LogLevel.INFO
     otlp_endpoint: str | None = None
-
-    @classmethod
-    def settings_customise_sources(
-        cls,
-        settings_cls: type[BaseSettings],
-        init_settings: PydanticBaseSettingsSource,
-        env_settings: PydanticBaseSettingsSource,
-        dotenv_settings: PydanticBaseSettingsSource,
-        file_secret_settings: PydanticBaseSettingsSource,
-    ) -> tuple[PydanticBaseSettingsSource, ...]:
-        """Read the constructor's arguments and nothing else."""
-        del settings_cls, env_settings, dotenv_settings, file_secret_settings
-        return (init_settings,)
 
     @model_validator(mode="before")
     @classmethod

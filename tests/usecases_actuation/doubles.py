@@ -8,7 +8,7 @@ test sees the context the use case had bound at that moment.
 
 from __future__ import annotations
 
-from collections.abc import Generator, Iterable
+from collections.abc import Generator
 from contextlib import contextmanager
 from dataclasses import replace
 
@@ -29,7 +29,6 @@ from haso_house.domain import (
     ConfirmationProof,
     ConfirmedChallenge,
     Decision,
-    EntityId,
     EntryPoint,
     ExecutionReport,
     FastPathMiss,
@@ -192,10 +191,8 @@ class JournalingRunner(RecordingRunner):
         replaying: Answer like an executor that found the request in its idempotency memory.
     """
 
-    def __init__(
-        self, clock: Clock, journal: Journal, telemetry: Telemetry, failing: Iterable[EntityId] = ()
-    ) -> None:
-        super().__init__(clock, failing)
+    def __init__(self, clock: Clock, journal: Journal, telemetry: Telemetry) -> None:
+        super().__init__(clock)
         self._journal = journal
         self._telemetry = telemetry
         self.replaying = False

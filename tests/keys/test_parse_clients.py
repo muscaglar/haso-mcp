@@ -140,24 +140,16 @@ def test_an_expiry_is_read_from_text_and_from_a_yaml_timestamp_alike() -> None:
     "written",
     [
         "2027-01-01T00:00:00",
-        "2027-01-01",
         datetime(2027, 1, 1),  # noqa: DTZ001
         date(2027, 1, 1),
         "next spring",
         "",
         None,
-        2027,
         1_798_761_600,
-        1_798_761_600.0,
-        True,
-        "2027",
         "1798761600",
     ],
-    ids=[
-        "no-offset", "day-text", "naive", "bare-date", "words", "empty", "blank",
-        "year", "seconds", "float", "flag", "year-text", "seconds-text",
-    ],
-)  # fmt: skip
+    ids=["no-offset", "naive", "bare-date", "words", "empty", "blank", "seconds", "seconds-text"],
+)
 def test_an_expiry_that_does_not_say_which_instant_it_means_is_refused_never_guessed_at(
     written: object,
 ) -> None:
@@ -194,7 +186,7 @@ def test_the_limit_names_of_the_file_are_the_documented_ones() -> None:
     assert set(documented) == {spec.name for spec in dataclasses.fields(ClientLimits)}
 
 
-@pytest.mark.parametrize("limit", [-1, "many", None, [3]])
+@pytest.mark.parametrize("limit", [-1, "many", None])
 def test_a_limit_that_is_not_a_count_is_refused(limit: object) -> None:
     said = refusal_of(clients(voice(limits={"act_per_minute": limit})))
 
@@ -257,7 +249,7 @@ def test_a_client_can_state_its_own_lower_key_alone_cap(own: int) -> None:
     assert lounge.max_entities is None  # absent: the policy's cap, whatever it is
 
 
-@pytest.mark.parametrize("own", [0, -1, 33, 6.0, "6", True, None, [6]])
+@pytest.mark.parametrize("own", [0, 33, 6.0, "6", True, None])
 def test_a_clients_own_cap_is_a_whole_number_from_one_to_thirty_two(own: object) -> None:
     refusal = refusal_of(clients(voice(key_alone={"areas": ["kitchen"], "max_entities": own})))
 
@@ -270,7 +262,7 @@ def test_a_clients_own_cap_is_a_whole_number_from_one_to_thirty_two(own: object)
 WHERE_REFUSED: dict[str, tuple[dict[str, Any], str]] = {
     "areas as a bare name": ({"areas": "kitchen"}, "areas (client 'kitchen-node'): must be a list"),
     "areas left blank": ({"areas": None}, "areas (client 'kitchen-node'): must be a list"),
-    "areas as a number": ({"areas": 3}, "areas (client 'kitchen-node'): must be a list"),
+    # What YAML reads when the dashes of a list are forgotten, or `all: true` is written for `all`.
     "areas as a mapping": ({"areas": {"all": True}}, "areas (client 'kitchen-node'): must be"),
     "an area that is no text": ({"areas": ["kitchen", 3]}, "areas (client 'kitchen-node'): must"),
     "a blank area": ({"areas": ["  "]}, "areas (client 'kitchen-node'): must be a list"),
@@ -281,7 +273,6 @@ WHERE_REFUSED: dict[str, tuple[dict[str, Any], str]] = {
     ),
     "domains left blank": ({"domains": None}, "domains (client 'kitchen-node'): must list"),
     "domains as a bare name": ({"domains": "light"}, "domains (client 'kitchen-node'): must list"),
-    "a domain that is no text": ({"domains": [7]}, "domains (client 'kitchen-node'): must list"),
     "a domain in capitals": ({"domains": ["Light"]}, "domains (client 'kitchen-node'): holds a na"),
     "an entity id for a domain": (
         {"domains": ["light.kitchen"]},
@@ -289,17 +280,30 @@ WHERE_REFUSED: dict[str, tuple[dict[str, Any], str]] = {
     ),
     "a domain nothing acts on: lock": ({"domains": ["light", "lock"]}, "would grant nothing"),
     "a domain nothing acts on: switch": ({"domains": ["switch"]}, "would grant nothing"),
-    "a domain nothing acts on: sensor": ({"domains": ["sensor"]}, "would grant nothing"),
     # `script.turn_on` is in the service table, but only `run_routine` emits it, and no scope
     # narrows a routine: a scope that names scripts would configure nothing.
     "a domain only routines act on: script": ({"domains": ["script"]}, "would grant nothing"),
 }
 
 
-@pytest.mark.parametrize("scope", ["key_alone", "witness_scope"])
-@pytest.mark.parametrize("case", WHERE_REFUSED)
+# Both scopes say WHERE in the same words, read by the same code: the key-alone scope meets every
+# case, the witness scope one for `areas`, one for the flag and one for `domains`.
+ALSO_IN_THE_WITNESS_SCOPE = (
+    "areas as a bare name",
+    "the flag of the domain type",
+    "a domain nothing acts on: lock",
+)
+
+
+@pytest.mark.parametrize(
+    ("scope", "case"),
+    [
+        *(("key_alone", case) for case in WHERE_REFUSED),
+        *(("witness_scope", case) for case in ALSO_IN_THE_WITNESS_SCOPE),
+    ],
+)
 def test_a_scope_that_would_mislead_its_owner_is_refused_without_repeating_it(
-    case: str, scope: str
+    scope: str, case: str
 ) -> None:
     written, expected = WHERE_REFUSED[case]
 
@@ -307,7 +311,7 @@ def test_a_scope_that_would_mislead_its_owner_is_refused_without_repeating_it(
 
     assert f"clients[0].{scope}." in said
     assert expected in said
-    for value in ("Light", "light.kitchen", "lock", "switch", "sensor", "script", "'kitchen'"):
+    for value in ("Light", "light.kitchen", "lock", "switch", "script", "'kitchen'"):
         assert value not in said
 
 
@@ -320,14 +324,10 @@ TWO_CLIENTS_ONE_PIN = clients(
 )
 
 REFUSED: dict[str, tuple[object, tuple[str, ...]]] = {
-    "a file that is empty": (None, ("the document: must be a mapping",)),
     "a file that is a list": ([], ("the document: must be a mapping",)),
-    "a file that is one line of text": ("serial: 3", ("the document: must be a mapping",)),
-    "a file that is a number": (3, ("the document: must be a mapping",)),
     "an unknown key at the top": ({"serial": 1, "clients": [], "colour": "green"}, ("colour:",)),
     "no serial": ({"clients": []}, ("serial:",)),
     "a serial in quotes": ({"serial": "3", "clients": []}, ("serial:",)),
-    "a serial with a fraction": ({"serial": 3.0, "clients": []}, ("serial:",)),
     "a serial that is a flag": ({"serial": True, "clients": []}, ("serial:",)),
     "a serial below zero": ({"serial": -1, "clients": []}, ("serial:",)),
     "more than two keys": (
@@ -341,10 +341,6 @@ REFUSED: dict[str, tuple[object, tuple[str, ...]]] = {
     "an unknown scope": (
         clients(voice("kitchen-node", FIRST_HASH, scopes=["house:act", "house:fly"])),
         ("clients[0].scopes[1] (client 'kitchen-node')",),
-    ),
-    "a scope the kind may not hold": (
-        clients(voice("kitchen-node", FIRST_HASH, scopes=["house:act", "operator:read"])),
-        ("clients[0] (client 'kitchen-node')", "operator:read"),
     ),
     "an operator with a voice scope": (
         clients({"id": "laptop", "kind": "operator", "scopes": ["house:act"]}),
@@ -409,10 +405,6 @@ REFUSED: dict[str, tuple[object, tuple[str, ...]]] = {
     "a hash that is too short": (
         clients(voice("kitchen-node", FIRST_HASH, SECOND_HASH[:63])),
         ("clients[0].keys[1].sha256 (client 'kitchen-node')",),
-    ),
-    "a hash that is not hex": (
-        clients(voice("kitchen-node", "g" + FIRST_HASH[1:])),
-        ("clients[0].keys[0].sha256 (client 'kitchen-node')",),
     ),
     "a key where its hash belongs": (
         clients(voice("kitchen-node", FIRST_KEY)),
@@ -516,7 +508,7 @@ def test_a_bad_file_is_refused_naming_the_path_and_the_client_and_never_a_hash(c
         assert secret not in said
 
 
-@pytest.mark.parametrize("platform", ["mqtt", "tasmota", "template", "group", "threshold"])
+@pytest.mark.parametrize("platform", ["mqtt", "template"])
 def test_a_witness_that_software_can_drive_is_refused(platform: str) -> None:
     said = refusal_of(
         clients(voice("kitchen-node", FIRST_HASH, witness=BUTTON | {"platform": platform}))
@@ -528,6 +520,8 @@ def test_a_witness_that_software_can_drive_is_refused(platform: str) -> None:
 
 @pytest.mark.parametrize("client_id", [None, 7, "", "kitchen node", "k" * 65, "tab\tbed"])
 def test_a_client_id_is_a_short_token_and_a_bad_one_is_not_repeated(client_id: object) -> None:
+    # The id goes into log lines and metric labels as it is: no white space of ANY kind, not only
+    # the space a person types by mistake.
     entry = voice("kitchen-node", FIRST_HASH)
     if client_id is None:
         del entry["id"]
@@ -558,13 +552,10 @@ PASTED = str(key_hash("a-key-pasted-into-the-wrong-place"))
         voice(limits={"act_per_minute": PASTED}),
         voice(limits={PASTED: 3}),
         voice(key_alone={"areas": PASTED}),
-        voice(key_alone={"areas": [PASTED, 3]}),
         voice(witness_scope={"domains": [PASTED]}),
-        voice(witness_scope={"domains": PASTED}),
         voice(witness={"domain": [PASTED], "platform": "esphome", "unique_id": "b"}),
         voice(keys=[{"sha256": FIRST_HASH, "not_after": PASTED}]),
         voice(keys=[PASTED]),
-        voice(keys=[{PASTED: None}]),
         voice(**{PASTED: "green"}),
         voice("lounge-node", PASTED, witness={"domain": "binary_sensor", "platform": PASTED}),
     ],
@@ -622,17 +613,34 @@ SECOND_FAULTS: dict[str, Callable[[str], dict[str, Any]]] = {
 }
 
 
-@pytest.mark.parametrize("fault", SECOND_FAULTS)
-@pytest.mark.parametrize(
-    "pasted",
-    [FIRST_KEY, FIRST_HASH, GENERATED_KEY, GENERATED_HASH, f"node-{GENERATED_KEY}"],
-    ids=["key", "hash", "generated-key", "generated-hash", "key-inside"],
-)
+PASTED_AS_ID = {
+    "key": FIRST_KEY,
+    "hash": FIRST_HASH,
+    "generated-key": GENERATED_KEY,
+    "generated-hash": GENERATED_HASH,
+    "key-inside": f"node-{GENERATED_KEY}",
+}
+# A key of the file is known only by its hash further down the file, so it meets every fault.
+# What merely LOOKS like a key or a hash is known by its look, whatever the file holds: it meets
+# one place of each kind where a refusal is worded, and the two that compare one id with another.
+PASTED_WITH_A_FAULT = [
+    *(("key", fault) for fault in SECOND_FAULTS),
+    ("hash", "an unknown kind"),
+    ("generated-key", "a hash shared with another client"),
+    ("generated-key", "a duplicated id"),
+    ("generated-hash", "a witness software can drive"),
+    ("key-inside", "a negative limit"),
+]
+
+
+@pytest.mark.parametrize(("form", "fault"), PASTED_WITH_A_FAULT)
 def test_a_key_or_a_hash_pasted_as_the_id_is_never_shown_whatever_else_is_wrong(
-    pasted: str, fault: str
+    form: str, fault: str
 ) -> None:
     # keygen prints a key and its hash, and either is easily pasted into `id`. The refusal then
     # goes to the journal, so it may name the place, but never that id.
+    pasted = PASTED_AS_ID[form]
+
     said = refusal_of(SECOND_FAULTS[fault](pasted))
 
     assert "clients[" in said

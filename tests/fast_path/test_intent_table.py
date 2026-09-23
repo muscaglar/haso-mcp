@@ -32,10 +32,6 @@ from tests.fast_path.rig import STUDY_HATCH
 LIGHT = frozenset({"light"})
 MEDIA = frozenset({"media_player"})
 
-REPORTED_STATES = frozenset(
-    {"off", "on", "idle", "playing", "paused", "standby", "buffering", "unavailable", "unknown"}
-)
-
 HANDLER_REQUIRES: dict[str, tuple[int, str | None]] = {
     "HassClimateSetTemperature": (1, None),
     "HassSetVolume": (4, "playing"),
@@ -50,6 +46,14 @@ HANDLER_REQUIRES: dict[str, tuple[int, str | None]] = {
 """The feature bit and the ONE state each stock handler requires; a row not listed requires none."""
 
 WITH_A_STATE = sorted(intent for intent, (_, state) in HANDLER_REQUIRES.items() if state)
+NEVER_REQUIRED = ("unavailable", "sleeping", "PLAYING", "playing ", "")
+"""No answer, a state of an integration's own making, and near misses of the required word."""
+PLAYER_STATES = [
+    # Every row against the two states a handler can require, and one that none requires.
+    *((intent, state) for intent in WITH_A_STATE for state in ("playing", "paused", "idle")),
+    # What is outside the vocabulary is outside it whatever the row: one row stands for all.
+    *(("HassMediaPause", state) for state in NEVER_REQUIRED),
+]
 ROW_BY_DOMAIN = sorted(
     (intent, domain) for intent, row in INTENT_TABLE.items() for domain in row.domains
 )
@@ -128,8 +132,7 @@ def test_a_candidate_needs_exactly_the_feature_its_handler_requires(
     assert _kept(intent, entity_id, with_every_other_bit) == ([] if bit else [entity_id])
 
 
-@pytest.mark.parametrize("state", [*sorted(REPORTED_STATES), "sleeping", "PLAYING", "playing ", ""])
-@pytest.mark.parametrize("intent", WITH_A_STATE)
+@pytest.mark.parametrize(("intent", "state"), PLAYER_STATES)
 def test_a_player_is_kept_only_in_the_state_its_handler_requires(intent: str, state: str) -> None:
     snapshot = _house_with(Elm.kitchen_speaker, EVERY_BIT, state)
 

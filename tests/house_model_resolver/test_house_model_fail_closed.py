@@ -10,7 +10,6 @@ from haso_house.domain import EntityId, FetchRegistries, FetchStates, HaRequest,
 from haso_house.house_model import REGISTRY_QUIET_S, HouseModel
 from haso_house.ports import (
     HaRequestFailedError,
-    HaRequestTimeoutError,
     HouseNotSyncedError,
     LogEvent,
     LogLevel,
@@ -48,16 +47,12 @@ def test_a_load_must_be_given_some_time(
         HouseModel(link, clock, telemetry, sync_timeout_s=0)
 
 
-def test_nothing_is_served_before_the_first_sync(model: HouseModel, link: FakeHaLink) -> None:
-    assert link.connection_id is not None, "the link being up is not enough"
-
-    _assert_nothing_is_served(model)
-
-
 async def test_nothing_is_served_while_the_first_load_is_still_in_flight(
     model: HouseModel, link: FakeHaLink, clock: FakeClock, runner: MirrorRunner
 ) -> None:
     link.hold(FetchStates)
+    assert link.connection_id is not None
+    _assert_nothing_is_served(model)  # before the first load: the link being up is not enough
 
     await runner.start(model)
 
@@ -150,22 +145,6 @@ async def test_a_half_loaded_house_is_never_served(
     (span,) = telemetry.spans_named(SpanName.HOUSE_SYNC)
     assert span.attributes == {"result": SyncResult.FAILED}
     assert span.finished
-
-
-async def test_a_failed_load_stays_unsynced_and_is_retried_at_once_on_the_next_link_up(
-    model: HouseModel, link: FakeHaLink, clock: FakeClock, runner: MirrorRunner
-) -> None:
-    link.fail_next(FetchRegistries, HaRequestTimeoutError("no reply"))
-    await runner.start(model)
-    _assert_nothing_is_served(model)
-
-    link.disconnect()
-    link.reconnect()
-    await clock.settle()  # no time passes: a new connection does not wait for the back-off
-
-    snapshot = model.snapshot()
-    assert (snapshot.connection_id, snapshot.generation) == ("fake-connection-2", 1)
-    assert link.asked == [FetchRegistries(), FetchRegistries(), FetchStates()]
 
 
 async def test_an_unexpected_error_while_loading_is_a_failed_sync_not_a_dead_mirror(

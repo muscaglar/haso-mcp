@@ -59,18 +59,26 @@ def test_a_call_cannot_target_an_entity_of_another_domain() -> None:
         ServiceCall(HouseService.LIGHT_TURN_ON, (CEILING, EntityId("lock.front_door")))
 
 
-@pytest.mark.parametrize("entity_id", ["all", "light.*", "light.Kitchen", "light.a b", "light."])
+@pytest.mark.parametrize("entity_id", ["all", "light.*"])
 def test_a_target_is_always_one_concrete_entity_id(entity_id: str) -> None:
+    # Home Assistant's two ways to mean "everything". What else is no entity id: test_ids_and_json.
     with pytest.raises(InvalidValueError):
         ServiceCall(HouseService.LIGHT_TURN_ON, (EntityId(entity_id),))
 
 
-@pytest.mark.parametrize("key", sorted(TARGET_KEYS))
-def test_a_call_cannot_be_widened_through_its_data(key: str) -> None:
+def _accepts_in_its_data(key: str) -> bool:
+    try:
+        ServiceCall(HouseService.LIGHT_TURN_ON, (CEILING,), {key: "bedroom"})
+    except InvalidValueError:
+        return False
+    return True
+
+
+def test_a_call_cannot_be_widened_through_its_data() -> None:
     # Home Assistant merges target and data: `area_id` in the data would reach a whole room
     # after policy had checked one lamp.
-    with pytest.raises(InvalidValueError):
-        ServiceCall(HouseService.LIGHT_TURN_ON, (CEILING,), {key: "bedroom"})
+    # One comparison of the whole list, so a failure names every key that got through.
+    assert [key for key in sorted(TARGET_KEYS) if _accepts_in_its_data(key)] == []
 
 
 def test_no_service_lists_a_target_key_as_data() -> None:

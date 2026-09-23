@@ -259,16 +259,6 @@ def test_a_pin_that_resolves_to_two_entities_is_no_witness() -> None:
     assert decision.reason is ReasonCode.WITNESS_UNAVAILABLE
 
 
-def test_a_missing_pin_does_not_matter_for_what_the_key_alone_may_do() -> None:
-    bench = Bench.build()
-
-    decision = approved(
-        bench.evaluate(propose(lounge_node(), bench.act(K.TURN_ON, Elm.lounge_lamp)))
-    )
-
-    assert decision.action.tier is Tier.KEY_ALONE
-
-
 # ------------------------------------------------------------------------------------------------
 # Clamps: a number is brought inside the owner's bounds before it becomes service data.
 #

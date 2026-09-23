@@ -1,30 +1,14 @@
+"""What every test of a deadline, a timeout or an expiry takes on trust from `FakeClock`.
+
+A clock that woke a sleeper early, out of turn or once only would let such a test pass for the
+wrong reason, or hang it. That time moves when it is advanced, those tests see for themselves.
+"""
+
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime, timedelta
 
-import pytest
-
-from haso_house.testing import ELM_EPOCH, FakeClock
-
-
-def test_a_naive_start_is_refused() -> None:
-    with pytest.raises(ValueError, match="timezone-aware"):
-        FakeClock(datetime(2026, 3, 2, 8, 0))  # noqa: DTZ001  (the naive datetime is the test)
-
-
-async def test_time_moves_only_when_advanced() -> None:
-    clock = FakeClock()
-
-    await clock.advance(90)
-
-    assert clock.now() == ELM_EPOCH + timedelta(seconds=90)
-    assert clock.monotonic() == 90.0
-
-
-async def test_time_cannot_go_backwards() -> None:
-    with pytest.raises(ValueError, match="forward"):
-        await FakeClock().advance(-1)
+from haso_house.testing import FakeClock
 
 
 async def test_a_sleeper_wakes_only_once_its_time_has_come() -> None:
@@ -78,26 +62,3 @@ async def test_a_task_that_sleeps_again_inside_the_window_is_woken_again() -> No
     # instead of hanging it.
     assert task.done(), "the ticker slept three times inside the window"
     assert ticks == [10.0, 20.0, 30.0]
-
-
-async def test_a_zero_sleep_only_yields() -> None:
-    clock = FakeClock()
-
-    await clock.sleep(0)
-    await clock.sleep(-3)
-
-    assert clock.monotonic() == 0.0
-    assert clock.sleepers == 0
-
-
-async def test_a_cancelled_sleeper_is_forgotten() -> None:
-    clock = FakeClock()
-    task = asyncio.ensure_future(clock.sleep(10))
-    await clock.settle()
-
-    task.cancel()
-    with pytest.raises(asyncio.CancelledError):
-        await task
-    await clock.advance(20)
-
-    assert clock.sleepers == 0

@@ -12,8 +12,6 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from haso_house.domain import (
-    DEFAULT_KEY_ALONE_MAX_ENTITIES,
-    DEFAULT_WITNESS_MAX_ENTITIES,
     ActionKind,
     AreaId,
     Client,
@@ -62,19 +60,12 @@ from haso_house.testing import (
 @pytest.mark.parametrize(
     ("count", "tier"),
     [
-        (-1, None),
         (0, None),
         (1, Tier.KEY_ALONE),
         (6, Tier.KEY_ALONE),
         (7, Tier.WITNESS),
         (12, Tier.WITNESS),
         (13, None),
-        (10_000, None),
-        # The defaults are the domain's, and not a copy of them.
-        (DEFAULT_KEY_ALONE_MAX_ENTITIES, Tier.KEY_ALONE),
-        (DEFAULT_KEY_ALONE_MAX_ENTITIES + 1, Tier.WITNESS),
-        (DEFAULT_WITNESS_MAX_ENTITIES, Tier.WITNESS),
-        (DEFAULT_WITNESS_MAX_ENTITIES + 1, None),
     ],
 )
 def test_the_entity_count_alone_places_a_call_in_a_tier_or_in_none(
@@ -200,9 +191,7 @@ def test_a_volume_is_clamped_in_percent_before_it_becomes_a_level() -> None:
     assert planned.data == {"volume_level": 0.4}
 
 
-@pytest.mark.parametrize(
-    "value", [math.nan, math.inf, -math.inf, 10**400, True, False, "35", "18", "warm", None]
-)
+@pytest.mark.parametrize("value", [math.nan, math.inf, 10**400, True, "35", "warm", None])
 def test_what_is_no_finite_number_is_left_alone_and_then_refused_by_the_service_table(
     value: Any,
 ) -> None:

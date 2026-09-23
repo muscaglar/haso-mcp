@@ -252,6 +252,7 @@ async def test_an_unexpected_answer_to_the_credential_is_not_called_a_rejection(
 
     assert reasons(harness.events)[0] is LinkDownReason.TRANSPORT_ERROR
     assert harness.telemetry.events_named(LogEvent.HA_LINK_AUTH_REJECTED) == []
+    assert [frame["type"] for frame in harness.transport.sent] == ["auth"], "nor as accepted"
 
 
 async def test_a_connection_that_never_opens_times_out_on_the_clock() -> None:

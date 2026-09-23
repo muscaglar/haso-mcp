@@ -20,7 +20,3 @@ class ForgedApprovalError(HasoError):
 
 class SealAlreadyClaimedError(HasoError):
     """The minting right of an `ApprovalSeal` was claimed a second time."""
-
-
-class EnvelopeFormatError(HasoError, ValueError):
-    """A wire object is not a valid `ToolEnvelope` for a contract version this build understands."""

@@ -119,9 +119,6 @@ class OutboxAck:
 # The node handshake: `node_hello` and what the server answers.
 # ------------------------------------------------------------------------------------------------
 
-HEARTBEAT_INTERVAL_S = 30.0
-"""Seconds between a node's `node_hello` calls, which double as its liveness signal."""
-
 MAX_NODE_NAME_LENGTH = 64
 MAX_CONTRACT_NUMBER = 1_000_000
 """Largest contract number a manifest may name: both ends of its range are logged as sent."""

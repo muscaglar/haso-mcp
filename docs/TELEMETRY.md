@@ -4,7 +4,18 @@ Every log event, span and metric that haso-mcp emits is listed here, and nowhere
 exists as code in `haso_house/ports/telemetry.py` (events and spans), `telemetry_metrics.py` and
 `telemetry_fields.py` (label vocabularies and field types); `tests/meta/test_telemetry_doc.py` fails when this
 file and that code disagree.
-Adding a name means adding it in both places, with a `CHANGELOG.md` line marked **contract**.
+Adding a name means adding it in both places, with a `CHANGELOG.md` line marked **contract**, in this order:
+
+1. Its row here, in section 3, 4 or 5: exactly five cells, field names back-quoted or `-`, the level word as the
+   code has it. A `|` inside a cell silently drops the row from what the test reads.
+2. `src/haso_house/ports/telemetry.py`: the `LogEvent` member AND its `LOG_EVENTS` entry (`_debug`, `_info`,
+   `_warning` or `_error` sets the level), or the `SpanName` member and its `SPANS` entry; a metric in
+   `src/haso_house/ports/telemetry_metrics.py`.
+3. `src/haso_house/ports/telemetry_fields.py`: an `ErrorEvent` member for an error-level event; for a new field
+   name a `FIELD_TYPES` entry, and its row under "Field and attribute types" below.
+4. By hand, no test asks: "Events worth an alert" below.
+5. `tests/ports/test_telemetry_catalogue.py` holds the code's side together; in your own test, assert the emission
+   with `RecordingTelemetry`.
 
 ## 1. How code emits
 

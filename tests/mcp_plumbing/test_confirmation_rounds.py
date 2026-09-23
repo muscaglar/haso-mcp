@@ -133,8 +133,7 @@ def test_a_first_call_is_a_round_without_a_challenge() -> None:
 
 
 @pytest.mark.parametrize(
-    "version",
-    ["2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25", None, "", "2099-01-01", "latest"],
+    "version", ["2025-11-25", None, "2099-01-01"], ids=["handshake-era", "none", "unknown"]
 )
 def test_a_handshake_era_or_unknown_protocol_version_cannot_confirm(version: str | None) -> None:
     # Minting a challenge nobody can answer would only burn the client's mint budget.

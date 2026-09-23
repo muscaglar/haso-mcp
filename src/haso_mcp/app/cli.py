@@ -266,7 +266,6 @@ async def _policy_explain(call: _Call) -> int:
         _CLI_OPERATOR,
         EntryPoint.POLICY_EXPLAIN,
         TurnClaims.untrusted(),  # an operator call carries no turn
-        call.clock.now(),
     )
     container = call.evaluating(call.settings())
     async with _mirrored(container, call.clock):  # the use case takes its own snapshot

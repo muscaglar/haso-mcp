@@ -111,7 +111,6 @@ def test_an_absent_area_is_the_callers_own_room_and_nothing_is_truncated(
         (TargetSelector(), ResolutionStatus.EMPTY_SELECTOR),
         (TargetSelector(area="cellar"), ResolutionStatus.UNKNOWN_AREA),
         (TargetSelector(domain="vacuum"), ResolutionStatus.NO_MATCH),
-        (TargetSelector(area="lounge", name="no such lamp"), ResolutionStatus.NO_MATCH),
     ],
 )
 def test_a_selector_that_finds_nothing_says_why(

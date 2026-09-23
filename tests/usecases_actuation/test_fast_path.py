@@ -119,12 +119,10 @@ async def test_a_plan_names_no_ids_so_that_a_refusal_cannot_name_them_back() -> 
     assert asked.ref.args_digest == utterance().digest
 
 
-@pytest.mark.parametrize("reason", MISSES)
-async def test_every_miss_is_silent_so_that_the_words_can_go_on_to_a_model(
-    reason: ReasonCode,
-) -> None:
+async def test_a_miss_is_silent_so_that_the_words_can_go_on_to_a_model() -> None:
+    # One reason stands for all: the red-team test below holds EVERY reason to the same bytes.
     rig = Rig()
-    rig.planner.outcomes.append(FastPathMiss(reason))
+    rig.planner.outcomes.append(FastPathMiss(ReasonCode.NOT_ACTIONABLE))
 
     envelope = final(await rig.fast_path.handle_utterance(HEARD, utterance(), FIRST))
 
@@ -307,13 +305,10 @@ async def test_a_confirmed_sentence_is_planned_again_on_the_new_snapshot() -> No
     assert challenge.binding.args_digest == utterance().digest
 
 
-@pytest.mark.parametrize("reason", MISSES)
-async def test_a_sentence_that_no_longer_plans_after_the_wait_is_a_change(
-    reason: ReasonCode,
-) -> None:
+async def test_a_sentence_that_no_longer_plans_after_the_wait_is_a_change() -> None:
     # Spoken, not silent: the person confirmed something, and has to hear that it did not happen.
     rig = Rig()
-    rig.planner.outcomes += [plan_of(rig), FastPathMiss(reason)]
+    rig.planner.outcomes += [plan_of(rig), FastPathMiss(ReasonCode.NO_MATCH)]
     rig.asks(ConfirmationKind.SOFT, Elm.kitchen_ceiling)
     challenge = pending(await rig.fast_path.handle_utterance(HEARD, utterance(), FIRST)).challenge
 

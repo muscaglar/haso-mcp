@@ -43,12 +43,12 @@ class PrometheusMetrics:
     It raises `MetricUsageError` on misuse; the facade in front of it is what fails open.
     """
 
-    def __init__(self, registry: CollectorRegistry | None = None) -> None:
-        """Register every catalogue metric in `registry` (a private registry when None).
+    def __init__(self) -> None:
+        """Register every catalogue metric in a registry of its own.
 
         Never the process-wide default one: it carries collectors the catalogue does not list.
         """
-        self._registry = registry if registry is not None else CollectorRegistry()
+        self._registry = CollectorRegistry()
         self._counters: dict[MetricName, Counter] = {}
         self._histograms: dict[MetricName, Histogram] = {}
         self._gauges: dict[MetricName, Gauge] = {}

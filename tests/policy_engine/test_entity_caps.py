@@ -114,7 +114,6 @@ def test_the_same_room_runs_on_the_key_alone_once_the_owner_raised_the_cap() -> 
 @pytest.mark.parametrize(
     ("alone", "witnessed", "count", "answer"),
     [
-        (16, 20, 15, Tier.KEY_ALONE),
         (16, 20, 16, Tier.KEY_ALONE),
         (16, 20, 17, Tier.WITNESS),
         (16, 20, 20, Tier.WITNESS),
@@ -144,19 +143,12 @@ def test_each_cap_bites_exactly_above_its_bound(
         assert (refused(decision).reason, refused(decision).counted) == (answer, count)
 
 
-@pytest.mark.parametrize(
-    ("own", "count", "tier"),
-    [
-        (2, 2, Tier.KEY_ALONE),
-        (2, 3, Tier.WITNESS),
-        (None, 6, Tier.KEY_ALONE),
-        (None, 7, Tier.WITNESS),
-    ],
-)
-def test_a_client_meets_its_own_lower_cap(own: int | None, count: int, tier: Tier) -> None:
+@pytest.mark.parametrize(("count", "tier"), [(2, Tier.KEY_ALONE), (3, Tier.WITNESS)])
+def test_a_client_meets_its_own_lower_cap(count: int, tier: Tier) -> None:
+    # A client with no cap of its own meets the policy's 6: test_tiers_and_clamps.py.
     bench = furnished()
     node = kitchen_node()
-    client = replace(node, key_alone=replace(node.key_alone, max_entities=own))
+    client = replace(node, key_alone=replace(node.key_alone, max_entities=2))
 
     decision = lights_off(bench, client, *(*KITCHEN_LIGHTS, *SPOT_IDS)[:count])
 

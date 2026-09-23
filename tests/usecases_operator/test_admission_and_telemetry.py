@@ -55,30 +55,21 @@ every_tool = pytest.mark.parametrize("tool", list(CALLS), ids=lambda tool: tool.
 
 
 @every_tool
-async def test_a_read_is_admitted_with_a_charge_and_concluded_exactly_once(
+async def test_a_read_is_admitted_charged_and_concluded_once_as_the_tool_it_is_and_writes_nothing(
     tool: EntryPoint,
 ) -> None:
     rig = bench()
 
-    answer = await CALLS[tool](rig, tool)
+    answer = await CALLS[tool](rig, EntryPoint.ACT)  # what an adapter wrote is not trusted
 
     assert answer.status is EnvelopeStatus.OK
-    assert [(ctx.tool, charge) for ctx, charge in rig.guard.admitted] == [(tool, True)]
+    assert [(ctx.tool, charge) for ctx, charge in rig.guard.admitted] == [(tool, True)], (
+        "the scope that was checked is not the scope of this tool"
+    )
     (conclusion,) = rig.guard.concluded
     assert (conclusion.ctx.tool, conclusion.envelope) == (tool, answer)
     assert (conclusion.tainted, conclusion.text) == (None, None)
-
-
-@every_tool
-async def test_a_read_is_accounted_for_as_the_tool_it_is_whatever_the_adapter_said(
-    tool: EntryPoint,
-) -> None:
-    rig = bench()
-
-    await CALLS[tool](rig, EntryPoint.ACT)
-
-    assert [ctx.tool for ctx, _ in rig.guard.admitted] == [tool]
-    assert [conclusion.ctx.tool for conclusion in rig.guard.concluded] == [tool]
+    assert (rig.audit.records, rig.link.service_calls) == ([], ())
 
 
 @every_tool
@@ -103,16 +94,6 @@ async def test_no_secret_leaves_through_any_tool(tool: EntryPoint) -> None:
     answer = await CALLS[tool](rig, tool)
 
     assert HEX_TOKEN not in wire_text(answer)
-
-
-@every_tool
-async def test_nothing_is_written_by_a_read(tool: EntryPoint) -> None:
-    rig = bench()
-
-    await CALLS[tool](rig, tool)
-
-    assert rig.audit.records == []
-    assert rig.link.service_calls == ()
 
 
 def test_nothing_that_could_act_approve_or_write_is_named_or_called_where_the_services_live() -> (

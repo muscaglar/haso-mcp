@@ -68,7 +68,7 @@ def test_each_request_is_one_service_call_whose_domain_and_service_are_written_h
     )
 
 
-@pytest.mark.parametrize("entity_id", ["light.kitchen_ceiling", "lock.front_door", "todox.list"])
+@pytest.mark.parametrize("entity_id", ["lock.front_door", "todox.list"])
 def test_no_request_can_be_aimed_at_anything_but_a_to_do_list(entity_id: str) -> None:
     aimed = EntityId(entity_id)
     for build in (

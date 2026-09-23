@@ -168,6 +168,7 @@ async def test_the_announce_hook_is_gone_and_so_is_its_mount(cottage: Cottage) -
     (started,) = cottage.telemetry.events_named(LogEvent.SERVER_STARTED)
     assert started.fields["mounts"] == ["voice", "operator"]
     assert cottage.records(AuditKind.AUTH) == [], "a path outside the mounts is nobody's failure"
+    assert cottage.records(AuditKind.ANNOUNCEMENT) == [], "and nothing was queued to be said"
 
 
 # --------------------------------------------------------------------------------- heartbeat

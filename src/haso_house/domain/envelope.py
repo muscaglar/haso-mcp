@@ -6,9 +6,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 from types import MappingProxyType
-from typing import cast
 
-from haso_house.domain.errors import EnvelopeFormatError, InvalidValueError
+from haso_house.domain.errors import InvalidValueError
 from haso_house.domain.ids import JsonObject, JsonValue, frozen_object
 
 # ------------------------------------------------------------------------------------------------
@@ -249,33 +248,3 @@ class ToolEnvelope:
         if self.reason is not None:
             wire["reason"] = self.reason.value
         return wire
-
-    @classmethod
-    def from_wire(cls, wire: object) -> ToolEnvelope:
-        """Parse a wire object back into an envelope.
-
-        Raises:
-            EnvelopeFormatError: Not an object, an unknown status or reason, a wrongly typed
-                field, or a contract version outside `CONTRACT_MIN..CONTRACT_VERSION`.
-        """
-        if not isinstance(wire, Mapping):
-            raise EnvelopeFormatError("an envelope is a JSON object")
-        fields = cast("Mapping[str, JsonValue]", wire)
-        contract = fields.get("contract")
-        if type(contract) is not int or not CONTRACT_MIN <= contract <= CONTRACT_VERSION:
-            raise EnvelopeFormatError(f"unsupported contract version: {contract!r}")
-        say = fields.get("say")
-        detail = fields.get("detail")
-        if not isinstance(say, str | None) or not isinstance(detail, Mapping | None):
-            raise EnvelopeFormatError("say must be a string and detail an object")
-        try:
-            reason = fields.get("reason")
-            return cls(
-                status=EnvelopeStatus(fields.get("status")),
-                say=say,
-                detail=cast("JsonObject | None", detail),
-                reason=None if reason is None else ReasonCode(reason),
-                contract=contract,
-            )
-        except ValueError as error:
-            raise EnvelopeFormatError(str(error)) from error

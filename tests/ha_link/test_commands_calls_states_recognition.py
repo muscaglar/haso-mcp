@@ -355,11 +355,10 @@ def test_a_sentence_trigger_is_reported_as_one_and_never_as_an_intent() -> None:
     "results",
     [
         [],
-        [None],
         [{"intent": {"name": "HassTurnOn"}, "match": False, "source": "builtin"}],
-        [{"match": True, "source": "builtin"}],
         [{"match": True, "intent": "HassTurnOn"}],
     ],
+    ids=["no verdict", "not a match", "an intent that is no object"],
 )
 def test_anything_short_of_a_full_match_is_nothing_matched(results: list[Any]) -> None:
     recognition = decode(RecogniseSentence("what a day", "en-GB"), [{"results": results}])

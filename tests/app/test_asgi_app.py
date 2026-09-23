@@ -30,7 +30,6 @@ from haso_house.testing import (
     StaticClientDirectory,
     elm_clients,
 )
-from haso_house.testing import Elm as ElmIds
 from haso_mcp.asgi import (
     GRACEFUL_SHUTDOWN_S,
     NonLoopbackBindError,
@@ -54,32 +53,6 @@ from tests.app.harness import (
 
 NOTES_TOOLS = ["notes_append", "notes_read", "notes_search"]
 """What docs/CONTRACTS.md section 12 gives a household of notes alone: no agenda, no mail."""
-
-
-async def test_a_key_alone_act_goes_all_the_way_to_the_house_and_back(running: Running) -> None:
-    async with running.http(KITCHEN_NODE_KEY) as http:
-        answer = await http.post("/voice/mcp", **act_request(KITCHEN_LIGHT_ON))
-
-    assert answer.status_code == 200
-    envelope = answer.json()["result"]["structuredContent"]
-    assert envelope["status"] == "ok"
-    assert envelope["detail"]["changed"] == [ElmIds.kitchen_ceiling]
-    state = running.elm.house.state_of(ElmIds.kitchen_ceiling)
-    assert state is not None
-    assert state.state == "on"
-    (call,) = running.elm.audit.of_kind(AuditKind.TOOL_CALL)
-    assert call.client_id == "kitchen-node", "the principal is the key's owner"
-
-
-async def test_the_process_is_alive_while_home_assistant_is_gone(running: Running) -> None:
-    running.elm.link.disconnect()
-    await running.elm.clock.settle()
-
-    async with running.http() as http:  # liveness needs no key
-        answer = await http.get("/healthz")
-
-    assert answer.status_code == 200
-    assert answer.json() == {"status": "ok"}
 
 
 @pytest.mark.parametrize(
@@ -136,15 +109,6 @@ async def test_the_refusals_of_the_last_minute_reach_the_audit_trail_at_shutdown
     await running.stop()
 
     assert [record.count for record in counts_of(AuditKind.AUTH)] == [1, 2]
-
-
-async def test_the_announce_hook_is_gone_for_a_valid_key_too(running: Running) -> None:
-    body = {"target": "kitchen-node", "text": "The washing machine has finished."}
-    async with running.http(KITCHEN_NODE_KEY) as http:
-        answer = await http.post("/hooks/announce", json=body)
-
-    assert answer.status_code == 404
-    assert running.elm.audit.of_kind(AuditKind.ANNOUNCEMENT) == []
 
 
 async def test_a_household_file_with_only_notes_serves_the_notes_tools_and_fetches_no_mail(

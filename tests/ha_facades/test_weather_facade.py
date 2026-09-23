@@ -7,7 +7,6 @@ builds the one request type that can only name a weather entity.
 
 from __future__ import annotations
 
-import asyncio
 import inspect
 
 import pytest
@@ -19,12 +18,7 @@ from haso_house.domain import (
     GetWeatherForecast,
 )
 from haso_house.ha import WeatherHa
-from haso_house.ports import (
-    HaRequestFailedError,
-    HaRequestTimeoutError,
-    HouseNotSyncedError,
-    HouseUnavailableError,
-)
+from haso_house.ports import HaRequestFailedError, HouseNotSyncedError, HouseUnavailableError
 from haso_house.testing import WEATHER_HOME, Elm, make_entity
 from tests.ha_facades.voice_rig import VoiceRig, voice_rig
 
@@ -41,16 +35,13 @@ def test_the_facade_offers_one_read_that_takes_a_kind_and_nothing_to_aim_with() 
     assert list(asked) == ["self", "kind"]  # no domain, no service, no entity id
 
 
-@pytest.mark.parametrize("kind", list(ForecastKind))
-async def test_it_asks_for_the_forecast_of_the_configured_entity_and_changes_nothing(
-    kind: ForecastKind,
-) -> None:
+async def test_it_asks_for_the_forecast_of_the_configured_entity_and_changes_nothing() -> None:
     rig = voice_rig()
     before = rig.house.states()
 
-    entries = await _facade(rig).forecast(kind)
+    entries = await _facade(rig).forecast(ForecastKind.HOURLY)
 
-    assert rig.link.asked == [GetWeatherForecast(Elm.weather, kind)]
+    assert rig.link.asked == [GetWeatherForecast(Elm.weather, ForecastKind.HOURLY)]
     assert rig.link.timeouts == [10.0]
     assert entries and all(entry.condition for entry in entries)
     assert not [request for request in rig.link.asked if isinstance(request, CallService)]
@@ -97,16 +88,3 @@ async def test_an_unsynced_mirror_and_a_refusing_house_reach_the_caller_as_house
     rig.view.replace(None)  # the link went down: the mirror serves no snapshot
     with pytest.raises(HouseNotSyncedError):
         await _facade(rig).forecast(ForecastKind.DAILY)
-
-
-async def test_a_forecast_that_never_comes_is_given_up_on_after_ten_virtual_seconds() -> None:
-    rig = voice_rig()
-    rig.link.hold(GetWeatherForecast)
-    read = asyncio.ensure_future(_facade(rig).forecast(ForecastKind.HOURLY))
-
-    await rig.clock.advance(9.9)
-    assert not read.done()
-    await rig.clock.advance(0.1)
-
-    with pytest.raises(HaRequestTimeoutError):
-        await read

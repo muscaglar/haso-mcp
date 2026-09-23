@@ -28,6 +28,7 @@ from haso_house.ports import HaRequestFailedError
 from haso_house.testing import ELM_EPOCH, FakeClock, make_state
 from haso_house.usecases import OperatorService
 from tests.usecases_operator.rig import (
+    ALARM,
     HEX_TOKEN,
     JWT,
     PERSON,
@@ -36,7 +37,6 @@ from tests.usecases_operator.rig import (
     SAFE_URL,
     TOKENISED_URL,
     TRACKER,
-    WHEREABOUTS,
     ZONE,
     Bench,
     bench,
@@ -103,12 +103,13 @@ async def test_a_reply_that_fills_the_cap_is_reported_as_truncated(tool: str) ->
 
 
 @pytest.mark.parametrize("tool", ["history", "logbook"])
-@pytest.mark.parametrize("entity_id", WHEREABOUTS)
+@pytest.mark.parametrize("entity_id", [ALARM, PHONE])
 async def test_the_past_of_whatever_records_where_somebody_is_is_refused_by_the_use_case(
     tool: str, entity_id: EntityId
 ) -> None:
     # Whatever the request type let through: a week of `armed_away`, or of a phone's street
-    # address (a `sensor` of the Companion app), is a week of who was home.
+    # address (a `sensor` of the Companion app), is a week of who was home. One domain and the
+    # one platform stand for the list, which `is_served` holds (test_redaction.py).
     rig = bench()
     rig.add_phone()
     forged = HistoryRequest((PORCH,), period_hours=168)

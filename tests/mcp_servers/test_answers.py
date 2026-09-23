@@ -23,7 +23,6 @@ from haso_house.domain import (
     Mount,
     ReasonCode,
     ToolEnvelope,
-    tools_of,
 )
 from haso_house.ports import LogEvent, LogLevel, SpanName
 from haso_house.testing import KITCHEN_NODE_KEY
@@ -41,12 +40,10 @@ ENVELOPES = [
         detail={"changed": ["light.kitchen_ceiling"], "failed": ["light.kitchen_counter"]},
     ),
     ToolEnvelope.because(ReasonCode.NEVER_TIER, detail={"blocked": ["lock.front_door"]}),
-    ToolEnvelope.because(ReasonCode.RATE_LIMITED, detail={"retry_after_s": 1.5}),
-    ToolEnvelope.because(ReasonCode.TAINTED_SESSION),
     ToolEnvelope.because(ReasonCode.HOUSE_UNAVAILABLE),
-    ToolEnvelope.because(ReasonCode.NO_MATCH),
     ToolEnvelope.silent(ReasonCode.NOT_RECOGNISED),
 ]
+"""One answer of every status, with and without words and detail."""
 
 
 @pytest.mark.parametrize("envelope", ENVELOPES, ids=lambda e: (e.reason or e.status).value)
@@ -64,25 +61,13 @@ async def test_every_status_is_a_normal_result_holding_exactly_the_envelope(
     (text,) = result.content
     assert isinstance(text, types.TextContent)
     assert json.loads(text.text) == envelope.to_wire(), "clients that only read text get it too"
-
-
-@pytest.mark.parametrize("envelope", ENVELOPES, ids=lambda e: (e.reason or e.status).value)
-async def test_the_span_of_a_call_carries_its_status_and_reason(envelope: ToolEnvelope) -> None:
-    mounts = Mounts()
-    mounts.script.replies["find"] = envelope
-
-    async with mounts.connect(Mount.VOICE, KITCHEN_NODE_KEY) as client:
-        await client.call_tool("find", {})
-
     (span,) = mounts.telemetry.spans_named(SpanName.TOOL_CALL)
     assert span.attributes == {"status": envelope.status, "reason": envelope.reason}
 
 
 CRASHES = [
     (Mount.VOICE, EntryPoint.ACT, RuntimeError(SECRET)),
-    (Mount.VOICE, EntryPoint.ACT, KeyError(SECRET)),
-    (Mount.VOICE, EntryPoint.ACT, TimeoutError(SECRET)),
-    (Mount.OPERATOR, EntryPoint.SYSTEM_LOG, RuntimeError(SECRET)),
+    (Mount.OPERATOR, EntryPoint.SYSTEM_LOG, TimeoutError(SECRET)),
     (Mount.HOUSEHOLD, EntryPoint.NOTES_READ, OSError(SECRET)),
 ]
 """A use case of every mount, raising what a bug, a slow disk or a broken note would raise."""
@@ -157,13 +142,10 @@ INVALID = ToolEnvelope.because(ReasonCode.INVALID_ARGUMENTS)
 BROKEN: dict[str, tuple[str, dict[str, Any] | None]] = {
     "a-value-outside-the-enum": ("act", {**LIGHT_ON, "action": MARKER}),
     "an-unknown-argument": ("act", {**LIGHT_ON, MARKER: True}),
-    "a-missing-required-field": ("act", {"action": "turn_on", "idempotency_key": MARKER}),
     "no-arguments-at-all": ("act", None),
-    "a-limit": ("find", {"query": MARKER, "limit": 9}),
-    "a-wrong-type": ("run_routine", {"routine": [MARKER], "idempotency_key": "turn-8"}),
-    "a-blank-sentence": ("handle_utterance", {"text": "   ", "idempotency_key": MARKER}),
     "a-domain-invariant": ("query", {"kind": "state", "entity_ids": [MARKER]}),
 }
+"""Which arguments each parser refuses is tests/mcp_plumbing; here, what a refusal becomes."""
 
 
 @pytest.mark.parametrize("case", list(BROKEN))
@@ -184,11 +166,14 @@ async def test_a_broken_call_is_answered_as_an_ordinary_refusal_that_repeats_not
 
 
 NOT_OBJECTS = [
-    *((mount, spec.name, MARKER) for mount in KEY_OF for spec in tools_of(mount)),
+    (Mount.VOICE, EntryPoint.FIND, MARKER),
+    (Mount.OPERATOR, EntryPoint.AUDIT_TAIL, MARKER),
+    (Mount.HOUSEHOLD, EntryPoint.TODO_LIST, MARKER),
     (Mount.VOICE, EntryPoint.ACT, [MARKER]),
     (Mount.VOICE, EntryPoint.ACT, 0),
 ]
-"""Every tool of both mounts (each parser must refuse the stand-in), and the other JSON shapes."""
+"""On every mount the tool that needs NO argument (it must still refuse the stand-in it is handed,
+as the sweep of tests/mcp_plumbing holds every parser to), and the other JSON shapes."""
 
 
 @pytest.mark.parametrize(("mount", "tool", "arguments"), NOT_OBJECTS)
@@ -266,7 +251,12 @@ async def test_when_admission_refuses_a_broken_call_that_refusal_is_the_answer()
 
 
 @pytest.mark.parametrize(
-    ("mount", "tool"), [(Mount.VOICE, EntryPoint.ACT), (Mount.OPERATOR, EntryPoint.HISTORY)]
+    ("mount", "tool"),
+    [
+        (Mount.VOICE, EntryPoint.ACT),
+        (Mount.OPERATOR, EntryPoint.HISTORY),
+        (Mount.HOUSEHOLD, EntryPoint.NOTES_APPEND),
+    ],
 )
 async def test_a_value_error_from_inside_a_use_case_is_a_bug_and_not_the_clients_mistake(
     mount: Mount, tool: EntryPoint

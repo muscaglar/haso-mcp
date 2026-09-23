@@ -5,8 +5,30 @@ a metric name) is marked **contract**.
 
 ## 0.1.0 (unreleased)
 
-The first version, so everything is new and nothing is marked.
+The first version, not released yet. Newest first; an entry marked **contract** adds to or changes what a
+client, an operator, a file or a log reader can rely on.
 
+- Documents only; nothing a client or an operator sees has changed. Corrected: the order of the policy
+  checks (a clamp is applied before the service table is asked); what `policy_hash` covers, what it leaves
+  out and when its format number is raised; that the nineteen pairs of the frozen table bound ACTUATION,
+  beside which five calendar, weather and to-do calls are fixed; what the audit trail never records; the
+  statement that CI had not run yet (what it found is on the repository's Actions page, not in a
+  document); every count of tests (none is stated any more). Added: in `docs/MAINTAINING.md` what an owner
+  changes for each `rule` that `policy-explain` names, and why there is no demo mode; in
+  `docs/CONTRACTS.md` a table of contents, the values of `rule`, the numbers of the gate's back-off and
+  what a rate limit of 0 does; in `examples/clients.yaml` the rate limits, commented; in
+  `docs/TELEMETRY.md` the steps for a new name. `AGENTS.md` names `weather` as the sibling of a tool that
+  reads one entity, and the tests that fail first. CI runs ONE job for a push (Python 3.12), and both
+  Pythons once a week.
+- **contract** Unused names are gone from the two packages; nothing a client, an operator or a log
+  reader sees has changed. `haso_house.domain` no longer exports `HEARTBEAT_INTERVAL_S` (the 30 seconds
+  between two `node_hello` calls are the node's to keep, `docs/CONTRACTS.md` section 3) or
+  `EnvelopeFormatError`, which went with `ToolEnvelope.from_wire`: the server writes envelopes and never
+  reads one. `CallContext` has no `received_at` (a use case takes the time from its own clock).
+  `record_within`, `record_all_within`, `AnswerMemory` and `PrometheusMetrics` lost an option no caller
+  set (`limit_s`, `window_s`, `registry`): the values are the constants `AUDIT_WRITE_LIMIT_S` and
+  `REPLAY_WINDOW_S`, and a registry of its own. `ActuationDeps.limits` has no default, and the double
+  `FakeCalendarSource` no longer keeps the windows it was `asked` for.
 - **contract** Shopping and to-do lists on the household mount: three tools, and the household.yaml key
   that switches them on, `todo: {lists: [{entity: {domain: todo, platform, unique_id}, name}], default?}`
   (1 to 8 lists; `name` is the owner's short lower-case word for a list and the ONLY thing a caller picks
@@ -308,10 +330,11 @@ The first version, so everything is new and nothing is marked.
   true of the code; the repository-hygiene scan now reads `.html` files too.
 - `AGENTS.md`: the page to read first when changing the code (commands, the package map with each package's
   test directories, the request flow, what to touch for each common change and which tests pin it, the gates,
-  the invariants), routing into the other documents. `tests/meta/test_agents_guide.py` fails when it outgrows
-  200 lines, names a path, a test, a heading, a make target, a command, an import contract or a code name
-  that does not exist, states a count the code does not have, leaves a directory of `tests/` unmentioned, or
-  disagrees with the package directories under `src/`. What differs in the MCP SDK 2.x, the `2026-07-28`
+  the invariants), routing into the other documents, in at most 200 lines (kept by hand).
+  `tests/meta/test_agents_guide.py` fails when it names a path, a test, a heading, a make target, a command,
+  an import contract or a code name that does not exist, states a number of services or of import contracts
+  the code does not have, leaves a directory of `tests/` unmentioned, or disagrees with the package
+  directories under `src/`. What differs in the MCP SDK 2.x, the `2026-07-28`
   protocol and `httpx2` from what a reader may remember is now in `docs/ENGINEERING.md` section 9.
   `docs/MAINTAINING.md` no longer says the test directories mirror the modules (they are groupings), and its
   recipe for a new domain names `SCOPE_DOMAINS`.
@@ -332,6 +355,13 @@ The first version, so everything is new and nothing is marked.
 
 ### Fixed
 
+- **contract** A key of the settings FILE in any other spelling than the documented one is refused at
+  start-up, as `docs/CONTRACTS.md` section 10 always said of an unknown key. `Bind_Port: 9000` was taken
+  for `bind_port`, and the keys `_env_file`, `_secrets_dir`, `_case_sensitive`, `_env_prefix` and
+  `_cli_parse_args` were accepted in silence (`_env_file` made the server open the file it named). All of
+  them are now `Extra inputs are not permitted`, naming the key and never its value. The settings are a
+  plain pydantic model and `pydantic-settings` is no longer a dependency. `HASO_MCP_*` variables are read
+  as before.
 - **contract** A call SENT AGAIN because its answer was lost is no longer asked about again. The promise of
   `docs/CONTRACTS.md` section 3 (same client, idempotency key and arguments within 60 seconds: the stored
   result, and nothing is called) held only for an action a key may do alone, because the replay memory sat

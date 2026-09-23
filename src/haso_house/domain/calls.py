@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime
 from enum import StrEnum
 from types import MappingProxyType
 from typing import cast
@@ -305,11 +304,10 @@ def _sources(value: object) -> tuple[str, ...] | None:
 class CallContext:
     """One authenticated call, as the adapter hands it to an application service.
 
-    It carries no transport object and, deliberately, no speaker identity; `received_at` is UTC.
+    It carries no transport object and, deliberately, no speaker identity.
     """
 
     request_id: RequestId
     client: Client
     tool: EntryPoint
     claims: TurnClaims
-    received_at: datetime

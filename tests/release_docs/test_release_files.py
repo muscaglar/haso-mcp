@@ -183,21 +183,18 @@ def test_the_two_guides_name_the_labels_and_the_operator_tools_the_server_really
 # ------------------------------------------------------------------ deploy/
 
 
-@pytest.mark.parametrize(
-    ("key", "value"),
-    [
-        ("User", "haso-mcp"),  # its own user: the agent on the same box is another one
-        ("Group", "haso-mcp"),  # the group the installed policy and clients files are readable by
-        ("ExecReload", "/bin/kill -HUP $MAINPID"),  # SIGHUP is what reloads clients.yaml at once
+def test_the_unit_is_what_the_runbook_and_the_server_rely_on() -> None:
+    relied_on = {
+        "User": "haso-mcp",  # its own user: the agent on the same box is another one
+        "Group": "haso-mcp",  # the group the installed policy and clients files are readable by
+        "ExecReload": "/bin/kill -HUP $MAINPID",  # SIGHUP is what reloads clients.yaml at once
         # Until `serve` has installed its handler, SIGHUP ends the process, and systemd counts a
         # death by SIGHUP as a CLEAN exit: `on-failure` would leave voice control off for good.
-        ("Restart", "always"),
-    ],
-)
-def test_the_unit_is_what_the_runbook_and_the_server_rely_on(key: str, value: str) -> None:
+        "Restart": "always",
+    }
     unit = dict(_assignments(UNIT))
 
-    assert unit[key] == value
+    assert {key: unit.get(key) for key in relied_on} == relied_on
     assert unit["ExecStart"].endswith("haso-mcp serve")
 
 
@@ -252,16 +249,18 @@ _TYPED_COMMAND = re.compile(r"(?:`|bin/)haso-mcp ([a-z][\w-]*)")
 """A command as the runbook prints it: in a code span, or by its installed path."""
 
 
-@pytest.mark.parametrize("command", sorted(set(_TYPED_COMMAND.findall(RUNBOOK))))
-def test_every_command_the_runbook_tells_an_operator_to_type_is_one_the_command_line_has(
-    command: str,
-) -> None:
+def test_every_command_the_runbook_tells_an_operator_to_type_is_one_the_command_line_has() -> None:
     # Somebody whose node was stolen types these from the page. That revoking comes first and
     # works is proven where it happens: tests/e2e/test_revocation_and_limits.py.
-    with pytest.raises(SystemExit) as ended:  # argparse: 0 after a command's help, 2 for a stranger
-        cli.parse([command, "--help"])
+    named = sorted(set(_TYPED_COMMAND.findall(RUNBOOK)))
+    strangers: list[str] = []
+    for command in named:
+        with pytest.raises(SystemExit) as ended:  # argparse: 0 after a help, 2 for a stranger
+            cli.parse([command, "--help"])
+        if ended.value.code != 0:
+            strangers.append(command)
 
-    assert ended.value.code == 0
+    assert named and not strangers
 
 
 @pytest.mark.parametrize("guide", GUIDES)

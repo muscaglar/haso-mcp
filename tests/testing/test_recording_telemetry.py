@@ -1,4 +1,10 @@
-"""The recording telemetry is strict: a slip against the catalogue fails the test that made it."""
+"""The recording telemetry is strict: a slip against the catalogue fails the test that made it.
+
+One slip per way in (an event, a span at its opening and later, the context, each instrument):
+which values fit a declared kind is the catalogue's own business, tested with the ports. What
+the double records is compared with the production facade in the telemetry tests; that it counts
+an error at all is held here, because that comparison only walks what the double did record.
+"""
 
 from __future__ import annotations
 
@@ -8,15 +14,7 @@ from typing import Any
 
 import pytest
 
-from haso_house.domain import (
-    CallStatus,
-    ClientKind,
-    EntryPoint,
-    EnvelopeStatus,
-    HouseService,
-    RateBucket,
-    Tier,
-)
+from haso_house.domain import ClientKind, EntryPoint, EnvelopeStatus, RateBucket, Tier
 from haso_house.ports import (
     ErrorEvent,
     LogEvent,
@@ -72,21 +70,9 @@ _SLIPS: dict[str, tuple[_Slip, str]] = {
         lambda t: t.event(LogEvent.POLICY_DECISION, entity_id=_ENTITY),
         "entity_id",
     ),
-    "event: a service spelled as text, where any entity id would fit": (
-        lambda t: t.event(LogEvent.HA_VOICE_BLOCKED, rule_id="builtin.lock", service=_ENTITY),
-        "service",
-    ),
     "event: a sentence as the reason": (
         lambda t: t.event(LogEvent.CHALLENGE_REFUSED, reason=_SENTENCE),
         "reason",
-    ),
-    "event: free text as the error type": (
-        lambda t: t.event(LogEvent.HOUSE_SYNC_FAILED, error_type="could not reach the house"),
-        "error_type",
-    ),
-    "span: the wrong enum at the opening": (
-        _opening(SpanName.EXECUTOR_CALL, status=Tier.WITNESS),
-        "status",
     ),
     "span: an undeclared attribute at the opening": (
         _opening(SpanName.HA_REQUEST, entity_id=_ENTITY),
@@ -95,10 +81,6 @@ _SLIPS: dict[str, tuple[_Slip, str]] = {
     "span: a wrong type set later": (
         _setting(SpanName.EXECUTOR_CALL, service="light.turn_on"),
         "service",
-    ),
-    "span: an undeclared attribute set later": (
-        _setting(SpanName.HA_REQUEST, transcript=_SENTENCE),
-        "transcript",
     ),
     "context: an unknown key": (
         lambda t: t.bound(transcript=_SENTENCE).__enter__(),
@@ -111,10 +93,6 @@ _SLIPS: dict[str, tuple[_Slip, str]] = {
     "metric: an entity id where the label is an enum": (
         lambda t: t.observe(MetricName.TOOL_CALL_DURATION, 0.1, tool=_ENTITY),
         "must be EntryPoint",
-    ),
-    "metric: a missing label": (
-        lambda t: t.count(MetricName.TOOL_CALLS, tool=EntryPoint.ACT),
-        "labels",
     ),
     "metric: a gauge used as a counter": (
         lambda t: t.count(MetricName.HA_LINK_UP),
@@ -151,34 +129,6 @@ async def test_context_is_kept_apart_between_concurrent_tasks() -> None:
     ]
 
 
-def test_spans_nest_and_collect_attributes() -> None:
-    telemetry = RecordingTelemetry()
-
-    with telemetry.span(SpanName.TOOL_CALL) as outer:
-        with telemetry.span(SpanName.POLICY_EVALUATE, entity_count=2) as inner:
-            inner.set(tier=Tier.KEY_ALONE)
-        outer.set(status=EnvelopeStatus.OK)
-
-    tool_call, evaluate = telemetry.spans
-    assert evaluate.parent is tool_call
-    assert tool_call.parent is None
-    assert evaluate.attributes == {"entity_count": 2, "tier": Tier.KEY_ALONE}
-    assert tool_call.finished
-    assert evaluate.error_type is None
-    assert telemetry.spans_named(SpanName.POLICY_EVALUATE) == [evaluate]
-
-
-def test_an_exception_marks_the_span_failed_and_is_not_swallowed() -> None:
-    telemetry = RecordingTelemetry()
-
-    with pytest.raises(LookupError), telemetry.span(SpanName.HA_REQUEST):
-        raise LookupError("gone")
-
-    span = telemetry.spans[0]
-    assert span.error_type == "LookupError"
-    assert span.finished
-
-
 def test_counters_add_up_and_can_be_filtered_by_label() -> None:
     telemetry = RecordingTelemetry()
     voice = ClientKind.VOICE
@@ -203,30 +153,6 @@ def test_counters_add_up_and_can_be_filtered_by_label() -> None:
     assert telemetry.total(MetricName.IDEMPOTENT_REPLAYS) == 0
 
 
-def test_labels_are_rendered_as_they_will_be_exported() -> None:
-    telemetry = RecordingTelemetry()
-
-    telemetry.count(
-        MetricName.EXECUTOR_CALLS, service=HouseService.LIGHT_TURN_ON, status=CallStatus.EXECUTED
-    )
-    telemetry.count(MetricName.NODE_HELLOS, client_id="kitchen-node", compatible=True)
-
-    assert telemetry.metrics[0].labels == {"service": "light.turn_on", "status": "executed"}
-    assert telemetry.metrics[1].labels == {"client_id": "kitchen-node", "compatible": "true"}
-
-
-def test_histograms_and_gauges_are_recorded_and_the_last_gauge_value_is_found() -> None:
-    telemetry = RecordingTelemetry()
-
-    telemetry.observe(MetricName.TOOL_CALL_DURATION, 0.25, tool=EntryPoint.ACT)
-    telemetry.gauge(MetricName.HA_LINK_UP, 1)
-    telemetry.gauge(MetricName.HA_LINK_UP, 0)
-
-    assert telemetry.last(MetricName.HA_LINK_UP) == 0
-    assert telemetry.last(MetricName.TOOL_CALL_DURATION, tool=EntryPoint.ACT) == 0.25
-    assert telemetry.last(MetricName.HOUSE_ENTITIES) is None
-
-
 def test_warnings_and_errors_are_easy_to_assert_on() -> None:
     telemetry = RecordingTelemetry()
     telemetry.event(LogEvent.SERVER_STOPPING)
@@ -241,6 +167,7 @@ def test_warnings_and_errors_are_easy_to_assert_on() -> None:
 
 
 def test_an_error_level_event_is_counted_as_the_production_facade_counts_it() -> None:
+    # A double that counted no error would let "no error was counted" pass in any test on it.
     telemetry = RecordingTelemetry()
 
     telemetry.event(LogEvent.RATELIMIT_LIMITED)

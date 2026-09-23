@@ -50,6 +50,16 @@ clients:
     # fixed-text automations write. docs/CONTRACTS.md section 6.
     announce_from:
       - entity: {domain: input_text, platform: input_text, unique_id: elm-house-notice}
+    # Rate limits, per client. Optional, any subset; these are the defaults, and 0 closes a bucket.
+    # (How many ENTITIES one call may touch is another thing: `limits` in policy.yaml.)
+    # limits:
+    #   act_per_minute: 30              # act, run_routine, undo, handle_utterance
+    #   read_per_minute: 60             # find, query, weather, the household reads, the context
+    #   self_per_minute: 12             # node_hello, outbox_ack, the outbox
+    #   announce_per_minute: 12         # what the helpers of `announce_from` may queue for it
+    #   household_write_per_minute: 6   # notes_append, todo_add, todo_done
+    #   challenge_mints_per_10_min: 6   # confirmations asked for and never given
+    #   operator_per_minute: 60         # every tool of an `operator` client
 
   # A second node with no witness: it can never do more than its key alone allows.
   - id: lounge-node

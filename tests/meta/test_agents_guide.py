@@ -110,12 +110,16 @@ def test_every_make_target_the_guide_names_is_in_the_makefile() -> None:
     assert named and named <= set(re.findall(r"^([\w-]+):", makefile, re.MULTILINE))
 
 
-@pytest.mark.parametrize("command", sorted(set(_COMMAND.findall(GUIDE))))
-def test_every_command_the_guide_names_is_one_the_command_line_has(command: str) -> None:
-    with pytest.raises(SystemExit) as ended:  # argparse: 0 after a command's help, 2 for a stranger
-        cli.parse([command, "--help"])
+def test_every_command_the_guide_names_is_one_the_command_line_has() -> None:
+    named = sorted(set(_COMMAND.findall(GUIDE)))
+    strangers: list[str] = []
+    for command in named:
+        with pytest.raises(SystemExit) as ended:  # argparse: 0 after a help, 2 for a stranger
+            cli.parse([command, "--help"])
+        if ended.value.code != 0:
+            strangers.append(command)
 
-    assert ended.value.code == 0
+    assert named and not strangers
 
 
 def test_the_package_map_is_exactly_the_package_directories_under_src() -> None:

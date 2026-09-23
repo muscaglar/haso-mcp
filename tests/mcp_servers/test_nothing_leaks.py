@@ -136,11 +136,18 @@ def _watched_sdk_tracer(
     return provider, exported
 
 
-@pytest.mark.parametrize("case", list(QUOTABLE))
-@pytest.mark.parametrize(("mount", "key"), list(KEY_OF.items()))
+QUOTED_WHERE = [
+    *((Mount.VOICE, case) for case in QUOTABLE),
+    (Mount.OPERATOR, "a-tool-name"),
+    (Mount.HOUSEHOLD, "a-tool-name"),
+]
+"""One middleware makes a message safe on every mount, so every case is tried on one mount, and
+each other server is shown to have put that middleware ahead of the SDK's span."""
+
+
+@pytest.mark.parametrize(("mount", "case"), QUOTED_WHERE)
 async def test_nothing_a_client_sent_is_quoted_by_the_sdks_own_span_or_by_a_log(
     mount: Mount,
-    key: str,
     case: str,
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
@@ -153,7 +160,7 @@ async def test_nothing_a_client_sent_is_quoted_by_the_sdks_own_span_or_by_a_log(
     _, exported = _watched_sdk_tracer(monkeypatch)
     mounts = Mounts()
 
-    async with mounts.http(mount, key) as http:
+    async with mounts.http(mount, KEY_OF[mount]) as http:
         answer = (await post(http, method, params, request_id)).json()
 
     spans = exported.get_finished_spans()

@@ -309,9 +309,7 @@ async def test_the_whole_room_is_put_back_by_one_undo() -> None:
         assert {cottage.state_of(light) for light in LIGHTS} == {"on"}
 
 
-@pytest.mark.parametrize(
-    ("policy", "limit"), [(elm_policy(), 12), (ROOMY, 16), (replace(ROOMY, serial=9), 16)]
-)
+@pytest.mark.parametrize(("policy", "limit"), [(elm_policy(), 12), (ROOMY, 16)])
 async def test_too_many_names_the_cap_in_force(policy: PolicyDocument, limit: int) -> None:
     async with open_cottage(_a_real_lounge, policy=policy) as cottage:
         house = await cottage.call(

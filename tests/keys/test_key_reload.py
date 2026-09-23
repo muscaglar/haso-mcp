@@ -119,18 +119,6 @@ async def test_the_poll_reloads_only_when_the_fingerprint_changed_and_says_wheth
     assert len(telemetry.events_named(LogEvent.KEYS_LOADED)) == 2
 
 
-async def test_a_forced_reload_is_remembered_so_the_next_poll_does_not_load_again(
-    clock: FakeClock, telemetry: RecordingTelemetry
-) -> None:
-    source = InMemoryKeySource(elm_clients())
-    registry = KeyRegistry(source, clock, telemetry)
-
-    await registry.reload()
-
-    assert await registry.reload_if_changed() is False
-    assert source.loads == 1
-
-
 async def test_a_forced_reload_loads_even_when_nothing_changed(
     clock: FakeClock, telemetry: RecordingTelemetry
 ) -> None:

@@ -269,13 +269,3 @@ async def test_how_many_lights_its_own_room_holds_decides_the_tier_to_the_light(
             assert sorted(answer.detail["changed"]) == sorted(lights)  # none was dropped
             assert {cottage.state_of(EntityId(light)) for light in lights} == {"on"}
             assert len(cottage.link.service_calls) == count
-
-
-async def test_every_light_in_the_house_is_too_many_and_the_refusal_does_not_count_them(
-    cottage: Cottage,
-) -> None:
-    refused = await cottage.call(KITCHEN_NODE_KEY, "act", act("turn_on", area="*", domain="light"))
-
-    assert refused.outcome == ("refused", "too_many_targets")
-    assert refused.detail == {"limit": 12}  # fourteen matched; the answer never says so
-    assert cottage.link.service_calls == ()

@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import pytest
-
 from haso_house.domain import (
     ActionKind,
     CallService,
@@ -230,13 +228,11 @@ async def test_an_utterance_is_planned_with_its_language_and_then_explained() ->
     assert detail_of(answer)["intent"] == "HassClimateSetTemperature"
 
 
-@pytest.mark.parametrize(
-    "reason", [ReasonCode.NOT_RECOGNISED, ReasonCode.NOT_ACTIONABLE, ReasonCode.NO_MATCH]
-)
-async def test_a_sentence_the_fast_path_would_miss_is_reported_in_detail(
-    reason: ReasonCode,
-) -> None:
+async def test_a_sentence_the_fast_path_would_miss_is_reported_in_detail() -> None:
+    # The planner's OWN reason, which a voice client is never told (test_explain_edges.py has
+    # `not_recognised`, for a client that could not have called at all).
     rig = bench()
+    reason = ReasonCode.NOT_ACTIONABLE
     rig.planner.outcomes.append(FastPathMiss(reason))
 
     answer = await rig.explainer.explain(

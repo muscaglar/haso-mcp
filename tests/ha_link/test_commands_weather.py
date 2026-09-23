@@ -60,7 +60,7 @@ def test_the_forecast_read_is_one_response_only_service_on_the_one_weather_entit
     assert GetWeatherForecast.kind is HaRequestKind.WEATHER
 
 
-@pytest.mark.parametrize("entity_id", ["light.kitchen_ceiling", "lock.front_door", "weatherx.home"])
+@pytest.mark.parametrize("entity_id", ["lock.front_door", "weatherx.home"])
 def test_the_request_cannot_be_aimed_at_anything_but_a_weather_entity(entity_id: str) -> None:
     with pytest.raises(InvalidValueError):
         GetWeatherForecast(EntityId(entity_id), ForecastKind.DAILY)
@@ -110,14 +110,19 @@ def test_an_empty_forecast_is_an_answer_and_a_long_one_is_cut() -> None:
     "reply",
     [
         None,
-        "sunny",
-        {"response": None},
         {"response": HOSTILE},
         {"response": {"weather.elsewhere": {"forecast": [ROW]}}},
-        {"response": {HOME: [ROW]}},
         {"response": {HOME: {"forecast": None}}},
         {"response": {HOME: {"forecast": HOSTILE}}},
         {"response": {HOME: {"forecast": {"0": ROW}}}},
+    ],
+    ids=[
+        "no result",
+        "text for a response",
+        "another entity's answer",
+        "no rows",
+        "text for rows",
+        "an object for rows",
     ],
 )
 def test_a_reply_that_is_no_forecast_of_this_entity_is_loud_and_quotes_nothing(

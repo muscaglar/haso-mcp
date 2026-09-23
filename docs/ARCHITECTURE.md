@@ -279,10 +279,11 @@ A kitchen node calls `act(action="turn_on", targets={"area": "lounge", "domain":
    (request id, idempotency key, argument digest: what an approval carries and no decision reads), and
    calls `PolicyDecider.evaluate`. On resolved ids the engine applies, in order: the size limit (more than
    `limits.witness_max_entities` of policy.yaml, 12 by default, is refused), the client's scopes, the NEVER
-   list, the frozen service table, the blast-radius tier (more than `limits.key_alone_max_entities`, 6 by
-   default, is WITNESS; a client's own `key_alone.max_entities` can lower that number for it, never raise
-   it), labels and services that always need a witness, a missing clamp (WITNESS),
-   the taint rule, the clamps, and the soft-confirmation triggers. Size and scope come first so that a
+   list, the clamps (a number is brought inside the owner's bounds BEFORE a service is planned with it), the
+   frozen service table, the audited scenes and scripts, the blast-radius tier (more than
+   `limits.key_alone_max_entities`, 6 by default, is WITNESS; a client's own `key_alone.max_entities` can
+   lower that number for it, never raise it), labels and services that always need a witness, a missing
+   clamp (WITNESS), the taint rule, and the soft-confirmation triggers. Size and scope come first so that a
    refusal can never name something the caller could not already see; all that size-first reveals is that
    a selector matched more entities than the cap somewhere in the house. WHAT is counted is what Home
    Assistant would act on: a group light is its members, each once, so a group named beside its own bulbs

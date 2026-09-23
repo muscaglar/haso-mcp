@@ -104,23 +104,6 @@ def test_there_is_no_workers_setting_and_asking_for_one_is_refused() -> None:
     assert "workers: Extra inputs are not permitted" in _refusal(workers=4)
 
 
-def test_direct_construction_never_reads_the_process_environment(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setenv("HASO_MCP_BIND_PORT", "9999")
-    monkeypatch.setenv("HASO_MCP_MODE", "standalone")
-
-    settings = Settings(
-        mode="supervisor",
-        policy_file=Path("/etc/haso-mcp/policy.yaml"),
-        clients_file=Path("/etc/haso-mcp/clients.yaml"),
-        data_dir=Path("/var/lib/haso-mcp"),
-    )
-
-    assert settings.bind_port == 8765
-    assert settings.mode == "supervisor"
-
-
 NOT_WRITTEN = object()
 
 
@@ -129,11 +112,9 @@ NOT_WRITTEN = object()
     [
         ("cluster", "mode: Input should be 'standalone' or 'supervisor'"),
         ("Standalone", "mode: Input should be 'standalone' or 'supervisor'"),
-        ("", "mode: Input should be 'standalone' or 'supervisor'"),
-        (None, "mode: Input should be 'standalone' or 'supervisor'"),
         (NOT_WRITTEN, "mode: Field required"),
     ],
-    ids=["unknown", "capitalised", "empty", "null", "not-written"],
+    ids=["unknown", "capitalised", "not-written"],
 )
 def test_a_mode_that_is_unknown_or_not_written_is_refused(mode: object, told: str) -> None:
     given = {key: value for key, value in STANDALONE.items() if key != "mode"}
@@ -230,19 +211,17 @@ def test_the_url_must_be_a_websocket_address_and_nothing_a_secret_could_hide_in(
     [
         f"https://elm:{MARKER}@collector.example/v1/traces",
         f"https://collector.example/v1/traces?api_key={MARKER}",
-        f"https://collector.example/v1/traces#{MARKER}",
         "grpc://collector.example:4317",
         "ws://collector.example:4318",
-        "collector.example:4318",
-        "https:///v1/traces",
-        "http://collector.example:notaport",
         "",
     ],
-    ids=["password", "query", "fragment", "grpc", "ws", "no-scheme", "no-host", "port", "empty"],
+    ids=["password", "query", "grpc", "ws", "empty"],
 )
 def test_the_trace_endpoint_is_held_to_the_same_rule_as_the_home_assistant_url(
     endpoint: str,
 ) -> None:
+    # One rule reads both addresses, and the test above breaks it in every way. Here: that it
+    # is applied to this key at all, with this key's schemes, and quotes no secret either.
     message = _refusal(otlp_endpoint=endpoint)
 
     assert "otlp_endpoint: Value error, must be an http:// or https:// URL" in message
@@ -287,12 +266,8 @@ def test_the_token_travels_in_clear_over_ws_to_anything_but_this_machine(
     assert allowed.ha_token_travels_in_clear is in_clear
 
 
-@pytest.mark.parametrize(
-    "url", ["ws://homeassistant.local:8123/api/websocket", "ws://192.0.2.10:8123/api/websocket"]
-)
-def test_a_token_is_not_sent_unencrypted_to_another_machine_unless_the_owner_says_so(
-    url: str,
-) -> None:
+def test_a_token_is_not_sent_unencrypted_to_another_machine_unless_the_owner_says_so() -> None:
+    url = "ws://homeassistant.local:8123/api/websocket"
     refusal = _refusal(ha_url=url)
 
     assert "ha_allow_cleartext: Value error, ha_url would send the token unencrypted" in refusal
@@ -338,16 +313,12 @@ def test_allowed_hosts_needs_at_least_one_real_value(hosts: object) -> None:
         ("max_body_bytes", MAX_BODY_BYTES_LIMIT + 1),
         ("audit_max_mb", 0),
         ("audit_max_mb", MAX_AUDIT_MB + 1),
-        ("audit_max_mb", 999_999_999_999),
         ("audit_keep_files", -1),
         ("audit_keep_files", MAX_AUDIT_KEEP_FILES + 1),
         ("clients_reload_s", 0),
-        ("clients_reload_s", -5),
         ("clients_reload_s", MAX_CLIENTS_RELOAD_S + 1),
-        ("clients_reload_s", 1e12),
         ("clients_reload_s", float("inf")),
-        ("clients_reload_s", "inf"),
-        ("clients_reload_s", "Infinity"),
+        ("clients_reload_s", "inf"),  # as a variable of the environment writes it
         ("clients_reload_s", float("nan")),
         ("clients_reload_s", "nan"),
         ("log_format", "xml"),

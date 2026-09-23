@@ -27,8 +27,10 @@ tools stay outside the frozen table and the executor, on a narrow path of their 
 
 **What it is not.** Not a voice assistant: it holds no language model and no audio. Not a replacement for
 Home Assistant's own users and permissions. Not a general Home Assistant API: a client can only reach the
-tools in `docs/CONTRACTS.md`, and the server can only emit a frozen table of nineteen (domain, service)
-pairs. And never a network service: see the next paragraph.
+tools in `docs/CONTRACTS.md`, and what changes the house can only emit a frozen table of nineteen (domain,
+service) pairs. Beside the table the server knows five fixed calls and no more: it reads a calendar, a
+forecast and a to-do list, and adds or ticks off a to-do item. And never a network service: see the next
+paragraph.
 
 **Local and in person, by design.** The server listens on the loopback address only, refuses any other
 bind address and any request that arrived through a proxy, and its clients run on the same machine as
@@ -97,11 +99,13 @@ house, and by one manual run against a real Home Assistant. Not verified:
   read answers "The house isn't answering right now."); `docs/RUNBOOK.md` section 11 says what to report.
 - **The `otlp` extra.** It is not installed where the tests run, so the one test of the exporter skips
   itself and exporting traces to a collector is untested; logs and `/metrics` need no extra.
-- **CI, Linux, other versions.** `.github/workflows/ci.yml` has not run yet. The five checks pass locally,
-  run from the virtual environment (not through the `uv run` of `make check`), on macOS with Python 3.13
-  and the dependency versions installed that day. Linux, where the systemd unit runs, Python 3.12 and the
-  lower bounds of `pyproject.toml` are untried.
-- **Waiting for the repository's owner.** The first CI run needs a push. The Security tab this README
+- **CI, Linux, other versions.** What this file vouches for is a local run of the five checks: macOS,
+  Python 3.13, the dependency versions installed that day. `.github/workflows/ci.yml` runs them on Linux,
+  on Python 3.12 for a push to `main` and a pull request, on 3.12 and 3.13 once a week; no result of it
+  is recorded here, so read the repository's Actions page before relying on Linux or on Python 3.12. No
+  lock file is committed: each run resolves the newest versions `pyproject.toml` allows, and its lower
+  bounds are untried.
+- **Waiting for the repository's owner.** The Security tab this README
   points to works only once private vulnerability reporting is switched on in the repository's settings.
   `tests/integration_core/golden/key_alone_reach.txt` is held still by a test, but only a person reading it
   line by line can say it is RIGHT, and that reading is the acceptance test of the tier model. Nobody
@@ -211,13 +215,14 @@ To run it as its own Unix user with the token as a systemd credential, use
 manifest for running as a Home Assistant app (`supervisor` mode); read the note at its top first. Both are
 untried (see Status).
 
-No Home Assistant at hand? `.venv/bin/pytest tests/e2e -q` (after the Development install below) drives the
-real server, keys and policy included, against the in-memory Elm Cottage.
+No Home Assistant at hand? There is no demo mode, on purpose. `uv run pytest tests/e2e -q` (after the
+Development install below) drives the real server, keys and policy included, against the in-memory Elm Cottage.
 
 ## Threat model
 
 A manipulated model on an honest node is stopped by session taint and by scopes. A stolen node or key is
-bounded to the KEY_ALONE tier under a rate limit; everything wider needs a button the key cannot press, and
+bounded to the KEY_ALONE tier under a rate limit (per client: `limits` in `clients.yaml`,
+`docs/CONTRACTS.md` section 7); everything wider needs a button the key cannot press, and
 revoking the key is deleting one entry of `clients.yaml`, effective within seconds. A network attacker
 meets a loopback listener and a gate ahead of all protocol parsing. An operator tool gets a separate,
 read-only mount, which serves what people SAID as a digest only unless its key also holds

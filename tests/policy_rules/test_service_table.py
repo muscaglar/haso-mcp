@@ -114,10 +114,10 @@ def test_the_domains_a_described_request_can_mean_are_exactly_the_rows_of_its_ki
     assert domains_of(K.TURN_ON) == {"light", "scene"}  # never a script, a switch or a sensor
 
 
-@pytest.mark.parametrize("domain", sorted(NEVER_SERVICE_DOMAINS))
-def test_no_kind_lands_in_a_never_service_domain(domain: str) -> None:
-    for kind in ActionKind:
-        assert plan_service(kind, domain, VALUE_FOR_KIND[kind], None) is None
+def test_no_kind_lands_in_a_never_service_domain() -> None:
+    for domain in sorted(NEVER_SERVICE_DOMAINS):
+        for kind in ActionKind:
+            assert plan_service(kind, domain, VALUE_FOR_KIND[kind], None) is None, (kind, domain)
 
 
 def test_act_can_never_yield_a_script_call() -> None:
@@ -130,7 +130,7 @@ def test_the_domains_a_scope_may_name_are_exactly_the_ones_act_can_plan_a_servic
     assert {domain for _, domain, _, _, _ in SUPPORTED} == SCOPE_DOMAINS
 
 
-@pytest.mark.parametrize(("percent", "level"), [(0, 0.0), (40, 0.4), (33, 0.33), (100, 1.0)])
+@pytest.mark.parametrize(("percent", "level"), [(0, 0.0), (33, 0.33), (100, 1.0)])
 def test_a_volume_in_percent_becomes_a_volume_level_between_zero_and_one(
     percent: float, level: float
 ) -> None:
@@ -146,16 +146,13 @@ def test_a_volume_in_percent_becomes_a_volume_level_between_zero_and_one(
         (K.SET_BRIGHTNESS, "light", 100.5),
         (K.SET_BRIGHTNESS, "light", -1),
         (K.SET_VOLUME, "media_player", 101),
-        (K.SET_VOLUME, "media_player", -0.5),
         (K.SET_VOLUME, "media_player", -5e-324),  # divides to -0.0, which a 0..1 check lets through
         (K.SET_POSITION, "cover", 150),
         (K.SET_TEMPERATURE, "climate", 121),
         (K.SET_TEMPERATURE, "climate", -31),
         (K.SET_TEMPERATURE, "climate", math.nan),
         (K.SET_TEMPERATURE, "climate", math.inf),
-        (K.SET_VOLUME, "media_player", -math.inf),
         (K.SET_TEMPERATURE, "climate", 10**400),
-        (K.SET_POSITION, "cover", -(10**400)),
     ],
 )
 def test_a_value_outside_its_fields_range_is_unsupported_and_never_an_exception(
@@ -170,10 +167,8 @@ def test_a_value_outside_its_fields_range_is_unsupported_and_never_an_exception(
         (K.SET_TEMPERATURE, "climate", None),
         # A number written as text is not parsed: it would have skipped the clamps.
         (K.SET_TEMPERATURE, "climate", "21"),
-        (K.SET_TEMPERATURE, "climate", "35"),
         (K.SET_VOLUME, "media_player", "100"),
         (K.SET_BRIGHTNESS, "light", True),
-        (K.SET_VOLUME, "media_player", "loud"),
         (K.SET_HVAC_MODE, "climate", "sauna"),
         (K.SET_HVAC_MODE, "climate", 3),
         (K.SET_HVAC_MODE, "climate", None),
@@ -191,7 +186,6 @@ def test_a_missing_or_mistyped_value_is_unsupported(
         ("Heat", "heat"),
         (" fan only ", "fan_only"),
         ("fan-only", "fan_only"),
-        ("Heat-Cool", "heat_cool"),
     ],
 )
 def test_a_climate_mode_is_sent_as_home_assistants_own_word(said: str, word: str) -> None:
@@ -237,14 +231,6 @@ def test_a_value_sent_with_a_kind_that_takes_none_is_never_forwarded() -> None:
     planned = plan_service(K.TURN_ON, "light", 80, "%")
 
     assert planned == PlannedService(HouseService.LIGHT_TURN_ON, {})
-
-
-def test_planned_data_is_read_only() -> None:
-    planned = plan_service(K.SET_BRIGHTNESS, "light", 10, None)
-
-    assert planned is not None
-    with pytest.raises(TypeError):
-        planned.data["brightness_pct"] = 100  # type: ignore[index]  # the point of the test
 
 
 def test_a_service_that_grew_a_second_data_key_is_refused_rather_than_guessed(

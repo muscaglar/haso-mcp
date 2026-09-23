@@ -277,14 +277,17 @@ def test_metrics_reach_the_registry_with_their_labels() -> None:
 _ERRORS = [event for event, spec in LOG_EVENTS.items() if spec.level is LogLevel.ERROR]
 
 
-@pytest.mark.parametrize("event", _ERRORS)
-def test_an_error_level_event_is_also_counted_under_its_own_name(event: LogEvent) -> None:
+def test_an_error_level_event_is_also_counted_under_its_own_name() -> None:
     wired = wire()
 
-    wired.telemetry.event(event)
+    for event in _ERRORS:
+        wired.telemetry.event(event)
 
-    assert value_of(wired.metrics, ERROR_EVENTS, event=event.value) == 1.0
-    assert [line["event"] for line in wired.lines] == [event.value], "counted without a failure"
+    counted = {s.labels["event"]: s.value for s in scrape(wired.metrics) if s.name == ERROR_EVENTS}
+    assert counted == {event.value: 1.0 for event in _ERRORS}
+    assert [line["event"] for line in wired.lines] == [event.value for event in _ERRORS], (
+        "counted without a failure"
+    )
 
 
 def test_an_event_below_error_level_moves_no_error_counter() -> None:

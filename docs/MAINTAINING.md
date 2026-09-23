@@ -30,7 +30,7 @@ and records one span, so the log of one `request_id` reads as this table. The re
 | Admission: suspension, scope, rate bucket, taint ledger; at the end, the TOOL_CALL audit record | `src/haso_house/usecases/admission.py`, `src/haso_house/taint.py`, `src/haso_house/ratelimit.py` | admitted, or a concluded refusal | `taint.raised`, `taint.claim.contradicted`, `ratelimit.limited`, and `tool.call.finished` for EVERY answered call; an abandoned one leaves `tool.call.abandoned` (`src/haso_mcp/auth.py`) | `haso_tool_calls_total`, `haso_tool_call_duration_seconds`, `haso_tool_refusals_total`, `haso_rate_limited_total` |
 | The one actuation path | `src/haso_house/usecases/control.py`, `src/haso_house/usecases/actuation.py` | a `ProposedAction` and an `ActuationRef`; binds `decision_id`, `challenge_id`; writes the DECISION audit record BEFORE anything runs | `audit.write.failed` when it gave up on a write; `undo.remembered` after a run: what `undo` could now put back | - |
 | Resolve the selector on one snapshot; never truncates. A described request (a name, a room) means what the action can act on: `domains_of` in `src/haso_house/service_table.py` | `src/haso_house/house_model.py`, `src/haso_house/resolver.py` | every matching `Entity` | `resolver.resolved` (debug) | span `resolver.resolve`; `haso_resolver_duration_seconds` |
-| Policy: size, scope, NEVER, service table, tier, taint, clamps, confirmation | `src/haso_house/policy/engine.py`, `src/haso_house/policy/rules.py`, `src/haso_house/service_table.py` | a `Decision`: `Approved` (the only way to an `ApprovedAction`), `NeedsConfirmation` or `Refused` | `policy.decision`, `policy.never.blocked`, `policy.clamped` | span `policy.evaluate`; `haso_policy_decisions_total`, `haso_never_blocks_total{layer="engine"}` |
+| Policy, in the order it runs: size; per target scope, NEVER, clamp, service table, audited scenes and scripts, tier; then taint, and the confirmation owed | `src/haso_house/policy/engine.py`, `src/haso_house/policy/rules.py`, `src/haso_house/service_table.py` | a `Decision`: `Approved` (the only way to an `ApprovedAction`), `NeedsConfirmation` or `Refused` | `policy.decision`, `policy.never.blocked`, `policy.clamped` | span `policy.evaluate`; `haso_policy_decisions_total`, `haso_never_blocks_total{layer="engine"}` |
 | Confirmation, when owed: mint, long-poll, consume; evidence from Home Assistant only | `src/haso_house/challenges.py`, `src/haso_house/witness.py`, `src/haso_mcp/confirmation.py` | an input-required round to the client, later a `ConfirmedChallenge` | `challenge.*`, `witness.evidence.*`, `confirmation.requested`, `confirmation.state.rejected` | span `challenge.wait`; `haso_challenges_total`, `haso_witness_evidence_total` |
 | Execute: seal check, idempotency, one call per entity (the facade's 10 s limit, so a slow hub's late answer is a success; the executor's 11 s is a backstop; 35 s for the worst run; an `unavailable` target is a failed call and nothing is sent for it), shielded; the EXECUTION audit record | `src/haso_house/executor.py` | an `ExecutionReport` | `executor.finished`, `executor.call.failed`, `executor.idempotency.conflict`, `executor.forged_approval` | spans `executor.execute` > `executor.call`; `haso_executor_calls_total` |
 | Last line of defence: own NEVER and audited-target re-check, the frozen (domain, service) table | `src/haso_house/ha/facades.py` (`VoiceHa`), `src/haso_house/domain/services.py` | the one actuating request, `CallService` | `ha.voice.blocked` (should never fire) | `haso_never_blocks_total{layer="facade"}` |
@@ -80,10 +80,15 @@ event, a metric) is a contract. Write it into `docs/CONTRACTS.md` or `docs/TELEM
 
 ### A tool
 
-The smallest complete example is `find`: follow `EntryPoint.FIND`, `FindRequest` and `parse_find` through the files
-below and copy what you see. Copy `act` only for a tool that changes the house.
+Pick the sibling first. `find` is the smallest complete example of a read over the caller's SCOPE: follow
+`EntryPoint.FIND`, `FindRequest` and `parse_find` through the files below and copy what you see. `weather` is the
+example of a tool that reads ONE entity the owner names in policy.yaml (a house-wide entity has no area, and
+`areas: all` never covers one): it has a use-case class and a facade of its own, and it also takes what
+"A policy rule" says of a new policy.yaml key. Copy `act` only for a tool that changes the house.
 
-1. `docs/CONTRACTS.md` section 3: input schema, tier behaviour, `detail` shape, reasons.
+1. `docs/CONTRACTS.md` section 3: a `#### ` heading for the tool whose FIRST `json` block is the input schema
+   (`tests/mcp_plumbing/test_schemas.py` holds the code to it word for word), then tier behaviour, `detail` shape,
+   reasons. `docs/walkthrough.html` states the number of tools and `tests/meta/test_walkthrough.py` counts them.
 2. `src/haso_house/domain/calls.py`: a member of `EntryPoint` and its row in `_SPECS` (mount, scope, rate bucket).
    `EntryPoint` is also the `tool` metric label, so telemetry needs nothing more.
 3. The request type: a frozen dataclass in the fitting module of `src/haso_house/domain/`, exported from
@@ -95,11 +100,16 @@ below and copy what you see. Copy `act` only for a tool that changes the house.
    through `usecases/actuation.py`, so that policy, confirmation, the executor and the audit records apply unchanged.
 6. The adapter: the schema and description in `src/haso_mcp/schemas.py`, a `parse_<tool>` in
    `src/haso_mcp/arguments.py`, one row in `_routes` of `src/haso_mcp/voice_server.py`.
-7. Only a NEW use-case class is handed to the server in `src/haso_mcp/app/container.py`; a method added to an existing
-   one (`ReadService`, `ControlService`) needs nothing there.
-8. Tests: add the documented call to `tests/mcp_plumbing/documented_calls.py`; the sweep in
+7. A method added to an existing use-case class (`ReadService`, `ControlService`) needs no wiring. A NEW class is
+   built by a function in a file of its own, as `wire_weather` in `src/haso_mcp/app/weather.py` is, and
+   `src/haso_mcp/app/container.py` only calls it: that module is close to the 500-line cap.
+8. Tests: add the parser and the documented call to `PARSERS` and `DOCUMENTED` of
+   `tests/mcp_plumbing/documented_calls.py` (`CALLS` follows by itself); the sweep in
    `tests/mcp_plumbing/test_arguments_sweep.py` then breaks it in every way it knows and holds your parser to the
-   published schema. Test the use case against the doubles of `haso_house.testing`.
+   published schema. Test the use case against the doubles of `haso_house.testing`. Then search `tests/` for the
+   sibling's name: the pinned lists that name it (`AGENTS.md` section 5 lists them) need yours.
+9. By hand, no test asks: the module's line in `docs/ARCHITECTURE.md` section 3, the tool in `README.md` with an
+   UNVERIFIED bullet under its status heading, and a section of `docs/RUNBOOK.md` if an operator has to set it up.
 
 ### An undoable action kind
 
@@ -110,8 +120,8 @@ kind can restore that state, it is not undoable and needs no row. The prior stat
 in `_carry_out` of `src/haso_house/usecases/actuation.py`, just before the executor runs. Do not give undo a path of
 its own: the inverse goes through policy like any `act`, which is what keeps it from being a way round scope, NEVER,
 clamps, the witness tier and the taint rule. The scenarios are in `tests/e2e/test_dry_run_and_undo.py`: add a row for
-the new kind to `test_every_other_undoable_kind_is_put_back_to_the_state_it_had`. The memory's own rules are tested in
-`tests/usecases_actuation/test_audit_and_telemetry.py`.
+the new kind to `test_every_undoable_kind_is_put_back_to_the_value_it_had_just_before`. The memory's own rules are
+tested in `tests/usecases_actuation/test_undo.py`.
 
 ### A policy rule
 
@@ -125,12 +135,30 @@ Decide first which of four things you mean.
 - **What a client's scope covers** (areas or `all`, `domains`, `shared` pins, labels): ONE function, `covers` in
   `src/haso_house/domain/clients.py`. The engine, `reach` and the reads all ask it, so change it there and nowhere
   else; its table is in `tests/domain/test_policy_rules_and_clients.py`. A new field of a scope is parsed in
-  `src/haso_house/keys/document.py` and MUST enter `policy_hash` too.
-- **A new reason to raise a tier or to refuse:** the ordered steps in the docstring of
-  `src/haso_house/policy/engine.py`; keep the order, it is part of the security design. A pure helper belongs in
+  `src/haso_house/keys/document.py` and enters `policy_hash` (below).
+- **A new reason to raise a tier or to refuse:** `_settle` and `_judge` in `src/haso_house/policy/engine.py`, in the
+  order the table of section 1 gives; keep the order, it is part of the security design. A pure helper belongs in
   `src/haso_house/policy/rules.py`; a new `VerdictRule` (`src/haso_house/domain/decisions.py`) names the rule in
-  `policy_explain` and in the reach list. A new policy.yaml key is parsed in `src/haso_house/policy/document.py` into
-  `PolicyDocument` and MUST enter `policy_hash` (`rules.py`), or a pending confirmation would survive a change of it.
+  `policy_explain` and in the reach list, and gets a row in the table of rules in section 3. A new policy.yaml key
+  is parsed in `src/haso_house/policy/document.py` into `PolicyDocument`.
+
+**`policy_hash`** (`src/haso_house/policy/rules.py`; "the policy hash" of the other documents) is what a confirmation
+is bound to: a SHA-256 over what the decision read and produced. After a confirmation the use case resolves and
+decides again, and answers `policy_changed` when the entity ids or the hash differ (`_differs` in
+`src/haso_house/usecases/actuation.py`). It guards against what CAN change while a challenge waits: a reload of
+clients.yaml, and the registry (a label, an area, a device class). policy.yaml is read once, and the restart a
+change of it needs drops every pending challenge.
+
+- **In it:** the policy's `serial`, `limits` and `weather`; of the client its id, kind, scopes, area, `suspended`,
+  both scopes, its own cap and its witness pin; of each resolved entity its id, reference, area, labels and device
+  class; the tier; the calls.
+- **Left out on purpose:** a client's rate limits, anchor and `announce_from`, which change nothing a request may
+  do. `never`, `clamps`, `routines`, `audited_scenes`, `soft_confirm` and `challenge_ttl_s` count only through
+  `serial` and through the tier and the calls they lead to.
+- **A new key that a decision reads** enters the material. Then raise `_FORMAT`, say so in `CHANGELOG.md`, update
+  the digest in `test_the_hash_of_a_known_decision_is_pinned` and give the key a row in
+  `WHAT_A_DECISION_DEPENDS_ON`, both in `tests/policy_rules/test_rules.py`. No test reads `_FORMAT`: raising it
+  is yours to remember.
 
 Then run `tests/integration_core/test_key_alone_reach_golden.py`. If the golden list
 `tests/integration_core/golden/key_alone_reach.txt` moves, read the diff line by line: that review is the acceptance
@@ -139,7 +167,14 @@ re-read `docs/ARCHITECTURE.md` section 12.
 
 ### A service, or a domain such as `switch`
 
-The frozen table has no `switch`, `fan` or `input_boolean` pair on purpose (a switch can drive anything), and
+The frozen table, `HouseService`, is the nineteen pairs ACTUATION can emit. It is not everything the server can
+call: five more service calls are literals of the codec, `src/haso_house/ha/commands/requests.py`
+(`calendar.get_events`, `weather.get_forecasts`, `todo.get_items`, which only read, and `todo.add_item` and
+`todo.update_item`, which write to the lists household.yaml names). Each is a request type of its own, built by ONE
+facade, with a test of its frame in `tests/ha_link/`; nothing pins the five as a SET, so a sixth is caught by
+review, not by a test. "A household source" below has the rules for one.
+
+The table has no `switch`, `fan` or `input_boolean` pair on purpose (a switch can drive anything), and
 `policy-explain` answers `not_in_service_table` for one. To add one: a member of `HouseService` in
 `src/haso_house/domain/services.py` with its data keys in `_WITH_DATA`, and its row in `_ROWS` of
 `src/haso_house/service_table.py`. Only a new verb needs an `ActionKind`; one that takes a value also needs
@@ -237,7 +272,9 @@ sudo jq -c 'select(.request_id == "r-41")' /var/lib/haso-mcp/audit.jsonl   # the
 | Actuation answers `audit_unavailable` | `audit.write.failed` (`kind`, `error_type`) | `docs/RUNBOOK.md` section 3 |
 | Start-up warns `ha.credential.admin` | its `is_admin`, `is_owner` | the token belongs to a Home Assistant administrator: make a dedicated non-admin user and a new token (`README.md`); only the operator tool `system_log` needs an administrator. The question is asked in `src/haso_house/ha/link.py` (`_report_credential`) |
 | A node gets 401 or 403 | `auth.failed` (`failure`), `keys.load.failed`, `keys.expiring` | `docs/RUNBOOK.md` sections 2 and 4 |
-| "It refused and I do not know why" | `policy.decision` (`reason`, `tier`); the DECISION audit record | `haso-mcp policy-explain --client ID --action JSON` shows the TRUE reason and the rule per entity |
+| "It refused and I do not know why" | `policy.decision` (`reason`, `tier`); the DECISION audit record | `haso-mcp policy-explain --client ID --action JSON` shows the TRUE reason and the rule per entity: the table of rules below. The JSON is `{"action", "targets", "value"?, "unit"?}` and nothing else (an `act` call pasted with its `idempotency_key` is refused); a `run_routine` call cannot be put to it |
+| It asks for the button (`needs_confirmation / witness_required`) where I expected it to act | the same two. This is a TIER, not a refusal: `policy-explain` exits 0 for it | `verdicts[].rule` in the answer of `policy-explain`, then the table of rules below. Every rule `key_alone_*` and the tier still `witness`: the request touches more entities than the key-alone cap |
+| Calls are answered `refused / rate_limited` | `ratelimit.limited`; `detail.retry_after_s` in the answer | per client, `clients[].limits` in clients.yaml (`docs/CONTRACTS.md` section 7; NOT policy.yaml `limits`, which are the entity caps): raise `serial`, picked up within 5 seconds. HTTP 429 is something else: the gate's back-off for requests WITHOUT a valid key, which is no setting (`GateSettings` in `src/haso_mcp/gate.py`) |
 | `undo` answers `nothing_to_undo` or `not_undoable` and I do not know why | `undo.remembered` (`outcome`, `entity_count`) of that `client_id`, most recent first: it is logged on the ACTION's request, not on the undo's | `remembered` and then nothing: five minutes passed, or the server restarted. `undone`: it was undone already (one level; the same key replays for 60 s). `unchanged`: every target was as asked already. `forgotten`: the caller hung up while its run went on. `not_undoable`: no row for that kind in `_READERS` (`src/haso_house/usecases/undo.py`), or a state the mirror could not read. `mixed_states`: the targets were in different states before. No line at all: nothing of that client ran (a dry run, a refusal, a failed run) |
 | A sentence is not understood | `fast_path.planned` (`outcome`, `candidates`, `kept`); `haso-mcp insights` counts the week's misses per sentence | `src/haso_house/fast_path/intent_table.py`; a client without an `anchor` misses area-less sentences by design, and so does one whose anchor the fast path ignores: `haso-mcp lint` warns `anchor ... is ignored` when the anchor stands in another area than the client's `area`, has no area, or has no device |
 | The button press does nothing | `witness.evidence.rejected` (`verdict`), `challenge.expired`, `challenge.refused`, `tool.call.abandoned`; `select(.challenge_id == ...)` joins a press to its challenge | `docs/CONTRACTS.md` section 5: LOCAL origin, `off` for 2 s before the press (the debounce), a `delayed_off`, clocks on NTP. `tool.call.abandoned` on every retry: the node's per-request timeout is below the 40 s that section requires. `verdict: debounced`: a press within 2 s of the button's last release; it confirms nothing, and the held round says "Press once more." once. A button whose `delayed_off` is still running is `on`: pressing it again makes NO edge, so after that sentence the person has to wait until it has fallen back to `off` |
@@ -253,16 +290,42 @@ sudo jq -c 'select(.request_id == "r-41")' /var/lib/haso-mcp/audit.jsonl   # the
 Set `HASO_MCP_LOG_FORMAT=console` and `HASO_MCP_LOG_LEVEL=debug` for a readable local run. `docs/TELEMETRY.md`
 section 3 lists the events worth an alert.
 
+**The rule `policy-explain` names** for each entity (`verdicts[].rule`; `VerdictRule` in
+`src/haso_house/domain/decisions.py`, given by `_judge` and `_witness_rule` in `src/haso_house/policy/engine.py`),
+and what an owner changes to get another answer. "Code" means no file does it: `KEY_ALONE_SERVICES` in
+`src/haso_house/domain/policy.py` is not configurable.
+
+| `rule` | The entity | What changes it |
+|---|---|---|
+| `key_alone_area`, `key_alone_shared`, `key_alone_routine` | is within the key's own reach | nothing to change. More entities than the cap still raise the REQUEST to `witness`: policy.yaml `limits.key_alone_max_entities`, or the client's `key_alone.max_entities` |
+| `witness_scope` | is covered by the client's `witness_scope` only | clients.yaml: its area under `key_alone.areas`, or the entity under `key_alone.shared` |
+| `witness_service` | is asked for a service a key never does alone: a cover, the vacuum, the climate MODE; or a routine that is not `key_alone` | a routine: `key_alone: true` under policy.yaml `routines`, after reading its script. A service: code. The owner's way round it is such a routine |
+| `witness_label` | carries the label `haso_witness` | take the label off in Home Assistant (`examples/home-assistant/labels.md`) |
+| `no_clamp` | would get a volume or a set-point that no clamp bounds | policy.yaml `clamps` |
+| `out_of_scope` | is in neither scope of the client, which is answered as if the entity did not exist | clients.yaml: `key_alone` or `witness_scope` |
+| `unaudited_scene` | is a scene the owner has not listed; refused as `out_of_scope` | policy.yaml `audited_scenes` |
+| `undeclared_script` | is a routine's script that policy.yaml does not declare, or no script at all | policy.yaml `routines` |
+| `never_rule` | is on the NEVER list; `rule_id` names the rule | a rule of policy.yaml `never`: that file. The label `critical_power`: take it off in Home Assistant. Any other built-in rule: code. A cover with no device class: `docs/RUNBOOK.md` section 5 |
+| `not_in_service_table` | has no service for that action (a `switch`, a `fan`) | code: "A service, or a domain such as `switch`" in section 2 |
+
 ## 4. Running and debugging the tests
 
 ```sh
-make check                                 # everything below, exactly as CI runs it (through `uv run`)
-ruff check . && ruff format --check . && pyright
-.venv/bin/lint-imports                     # the layer contracts of pyproject.toml
-.venv/bin/pytest -q                        # all of tests/; CI adds --cov for the 90 % branch-coverage floor
-.venv/bin/pytest tests/policy_engine -q    # one directory; a module's is in docs/ARCHITECTURE.md section 3
-.venv/bin/pytest tests/meta -q             # repository rules: secrets, paths, layering, the telemetry catalogue
+uv sync --all-groups                       # once: every tool below lands in .venv, none comes from your PATH
+make check                                 # the five checks, exactly as CI runs them, stopping at the first red
+uv run ruff check . && uv run ruff format --check . && uv run pyright
+uv run lint-imports                        # the layer contracts of pyproject.toml
+uv run pytest -q                           # all of tests/; CI adds --cov for the 90 % branch-coverage floor
+uv run pytest tests/policy_engine -q       # one directory; a module's is in docs/ARCHITECTURE.md section 3
+uv run pytest tests/meta -q                # repository rules: secrets, paths, layering, the telemetry catalogue
 ```
+
+`uv run X` and `.venv/bin/X` are the same program once the environment is synced. CI is
+`.github/workflows/ci.yml`: a push to `main` and a pull request run the five checks once, on Python 3.12; both
+supported Pythons run once a week and on request. `test_make_check_runs_exactly_what_ci_runs` in
+`tests/release_docs/test_release_files.py` holds the `Makefile` to the workflow (the job is named `checks`, the
+steps are five), and `tests/meta/test_walkthrough.py` counts the checks `docs/walkthrough.html` states: whoever
+splits or reorders the checks changes those two tests, `AGENTS.md` section 2 and the README's "Development" with them.
 
 - **Hermetic and socket-free.** No network, no real clock, no real house. Time is `FakeClock`: a test that waits calls
   `clock.advance(...)`, never sleeps. The house is `elm_cottage()` behind `FakeHaLink`; one double exists for EVERY
@@ -280,11 +343,14 @@ ruff check . && ruff format --check . && pyright
   `haso_house.testing`; `tests/integration_core/` wires the core without any protocol.
 - **The whole real server, no socket.** `Overrides` (`src/haso_mcp/app/container.py`) swaps only the outside world for
   doubles: Home Assistant (or, with `transport`, the REAL link over a scripted socket), the clock, the stores, the
-  keys. `tests/app/harness.py` builds the container that way; start-up, SIGHUP and the ordered shutdown are tested in
-  `tests/app/`. Start there when a fault only shows once everything is wired.
+  keys. Three harnesses build the container that way, each for another question. What a CLIENT sees:
+  `open_cottage()` of `tests/e2e/harness.py`. `Container.run`, start-up, SIGHUP and the ordered shutdown:
+  `tests/app/harness.py` (its `Elm` is that rig, not the table of entity ids of `haso_house.testing`). The
+  commands, in process: `CommandLine` of `tests/cli/conftest.py`. Start in `tests/app/` when a fault only shows
+  once everything is wired.
 - **Warnings are errors** (`filterwarnings = error`). An un-awaited coroutine or an unclosed file fails the run.
 - **A test hangs:** something waits on real time or on a task nobody owns. Run it alone under
-  `timeout 60 .venv/bin/pytest path::test -x`, and look for a wait that does not go through the injected `Clock`
+  `timeout 60 uv run pytest path::test -x`, and look for a wait that does not go through the injected `Clock`
   (`wait_at_most` in `src/haso_house/ports/clock.py`).
 - **Two runs at once** collide on the coverage file: give each run its own `COVERAGE_FILE=$(mktemp)`.
 - **The example and deployment files** (`examples/`, `deploy/`, this document's file names) are checked by
@@ -297,6 +363,7 @@ The roadmap is `docs/ARCHITECTURE.md` section 11. What a maintainer is most ofte
 
 | Not built | Why |
 |---|---|
+| A demo mode: `haso-mcp serve` against the fictional house | Production code may not import the doubles (the import contract `test-doubles-stay-out-of-production`), so no flag can switch them in. To see it answer without a Home Assistant, run `tests/e2e/` (section 4). |
 | A listener beyond loopback | v0.1 has no TLS. `bind_host` refuses anything but a literal loopback address until a private CA and a LAN listener arrive together. |
 | More than one worker | Challenges, session taint and rate limits are in-process state; there is deliberately no `workers` setting. |
 | Hot reload of policy.yaml | clients.yaml reloads because REVOCATION must take seconds. A policy change moves every pending confirmation's hash; v0.1 restarts instead. |
@@ -308,4 +375,4 @@ The roadmap is `docs/ARCHITECTURE.md` section 11. What a maintainer is most ofte
 | A language model, audio, or a fetch tool | Not this server's job, and each would widen what a prompt injection can reach. |
 | An `outputSchema` on a tool | SDK clients re-validate against it and would break on the first additive field. |
 | Calendar writes, a trusted notes namespace, sending mail | The household mount reads third-party text into a language model's context. Anything it could WRITE or SEND on that model's say-so would be an injection's way out; `notes_append` is the one exception, to one fixed file, in an untainted session. |
-| Signed policy files, per-entity budgets and cooldowns, phone and Zigbee witnesses, lists and notify on the household mount, a fleet arbiter | Deferred, not rejected: each has a place in the design (new `WitnessSource`s, new household sources) and none was needed to make v0.1 safe. |
+| Signed policy files, per-entity budgets and cooldowns, phone and Zigbee witnesses, notify on the household mount, a fleet arbiter | Deferred, not rejected: each has a place in the design (new `WitnessSource`s, new household sources) and none was needed to make v0.1 safe. |

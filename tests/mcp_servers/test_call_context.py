@@ -43,7 +43,6 @@ async def test_every_voice_tool_reaches_its_use_case_with_the_request_its_parser
 
 async def test_the_context_is_built_by_the_adapter_not_by_the_client() -> None:
     mounts = Mounts()
-    await mounts.clock.advance(90)
 
     async with mounts.connect(Mount.VOICE, KITCHEN_NODE_KEY) as client:
         await client.call_tool("act", LIGHT_ON, meta=turn_meta())
@@ -51,7 +50,6 @@ async def test_the_context_is_built_by_the_adapter_not_by_the_client() -> None:
     ctx = mounts.script.only.ctx
     assert ctx.client == kitchen_node()
     assert ctx.request_id == mounts.ids.minted[-1] == "request-1"
-    assert ctx.received_at == mounts.clock.now()
     assert mounts.script.only.confirmation == ConfirmationRound()
 
 
@@ -101,14 +99,14 @@ async def test_no_meta_field_can_set_the_callers_identity_or_area() -> None:
         kitchen_node(),
         EntryPoint.ACT,
         TurnClaims.from_meta(CLEAN_TURN),
-        ctx.received_at,
     )
     assert ctx == honest, "nothing in the context came from anything but the key and the claim"
 
 
-@pytest.mark.parametrize("field", ["client_id", "client", "area", "caller"])
+@pytest.mark.parametrize("field", ["client", "area"])
 async def test_no_argument_can_set_the_callers_identity_or_area(field: str) -> None:
-    # Every schema is closed, so such an argument is refused before any use case sees it.
+    # Every schema is closed, so such an argument is refused before any use case sees it. Both
+    # are fields ANOTHER object publishes: what a well-meaning change would let in here.
     mounts = Mounts()
 
     async with mounts.connect(Mount.VOICE, KITCHEN_NODE_KEY) as client:

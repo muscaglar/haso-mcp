@@ -123,6 +123,7 @@ async def test_a_state_change_updates_the_mirror_without_reloading_registries(
 ) -> None:
     await runner.start(model)
     before = model.snapshot()
+    off = before.state(Elm.kitchen_ceiling)
 
     house.set_state(Elm.kitchen_ceiling, "on", brightness=180)
 
@@ -133,22 +134,9 @@ async def test_a_state_change_updates_the_mirror_without_reloading_registries(
     assert link.asked == FULL_LOAD, "nothing was asked again"
     assert after.entities is before.entities, "the registries are shared, not reloaded"
     assert (after.generation, after.synced_at) == (before.generation, before.synced_at)
-
-
-async def test_snapshots_already_handed_out_are_unchanged(
-    model: HouseModel, house: FakeHouse, runner: MirrorRunner
-) -> None:
-    await runner.start(model)
-    handed_out = model.snapshot()
-    off = handed_out.state(Elm.kitchen_ceiling)
-
-    house.set_state(Elm.kitchen_ceiling, "on")
-    house.set_state(Elm.lounge_lamp, "on")
-
-    assert handed_out.state(Elm.kitchen_ceiling) is off
+    assert before.state(Elm.kitchen_ceiling) is off, "a picture already handed out never moves"
     assert off is not None
     assert off.state == "off"
-    assert model.snapshot() is not handed_out
 
 
 async def test_an_entity_that_disappears_loses_its_state_in_the_next_snapshot_only(

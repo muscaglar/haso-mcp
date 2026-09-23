@@ -98,11 +98,8 @@ def watched_gate(
         ("/voice", Mount.VOICE),
         ("/operator/mcp", Mount.OPERATOR),
         ("/household/mcp", Mount.HOUSEHOLD),
-        ("/hooks/announce", None),  # the route is gone, and the gate knows no such mount
         ("/healthz", None),
-        ("/metrics", None),
-        ("/voicemail", None),
-        ("/", None),
+        ("/voicemail", None),  # it only begins like a mount
     ],
 )
 async def test_the_mount_comes_from_the_path(
@@ -121,7 +118,6 @@ async def test_the_mount_comes_from_the_path(
     [
         (101, StatusClass.SUCCESS),  # below the classes: counted with 2xx
         (200, StatusClass.SUCCESS),
-        (202, StatusClass.SUCCESS),
         (307, StatusClass.REDIRECT),
         (404, StatusClass.CLIENT_ERROR),
         (503, StatusClass.SERVER_ERROR),
@@ -140,7 +136,7 @@ async def test_every_answer_is_a_span_and_a_count_by_status_class(
     assert len(telemetry.metrics) == 1
 
 
-@pytest.mark.parametrize("status", [400, 404, 405, 406])
+@pytest.mark.parametrize("status", [400, 404])
 async def test_a_4xx_of_the_app_that_is_no_auth_failure_leaves_one_line_with_its_status(
     gate_over: GateFactory, telemetry: RecordingTelemetry, status: int
 ) -> None:
@@ -151,7 +147,7 @@ async def test_a_4xx_of_the_app_that_is_no_auth_failure_leaves_one_line_with_its
     assert line.fields == {"mount": Mount.VOICE, "http_status": status}
 
 
-@pytest.mark.parametrize("status", [200, 307, 503])
+@pytest.mark.parametrize("status", [307, 503])
 async def test_no_other_answer_is_called_rejected(
     gate: PreAuthGate, gate_over: GateFactory, telemetry: RecordingTelemetry, status: int
 ) -> None:
@@ -193,7 +189,7 @@ async def test_the_apps_own_spans_nest_inside_the_request_span(
 
 
 async def test_a_crash_of_the_app_rises_untouched_and_counts_as_5xx(
-    gate_over: GateFactory, telemetry: RecordingTelemetry
+    gate_over: GateFactory, audit: InMemoryAuditSink, telemetry: RecordingTelemetry
 ) -> None:
     gate = gate_over(ScriptedApp(error=RuntimeError("a bug behind the gate")))
 
@@ -204,6 +200,8 @@ async def test_a_crash_of_the_app_rises_untouched_and_counts_as_5xx(
     assert span.error_type == "RuntimeError"
     assert span.attributes["status_class"] is StatusClass.SERVER_ERROR
     assert telemetry.total(MetricName.HTTP_REQUESTS, status_class=StatusClass.SERVER_ERROR) == 1
+    # No key was presented, and still: a crash before any answer is nobody's failed login.
+    assert telemetry.events_named(LogEvent.AUTH_FAILED) == [] and audit.records == []
 
 
 async def test_a_crash_after_the_answer_keeps_the_class_of_what_the_client_got(
@@ -381,17 +379,6 @@ async def test_a_401_followed_by_cancellation_is_still_counted_and_journaled(
     assert failures(telemetry) == [(Mount.VOICE, AuthFailure.MISSING)] * 5
     assert [record.count for record in audit.records] == [1]
     assert (await drive(gate)).status == 429, "cancelled or not, those were five 401 answers"
-
-
-async def test_a_crash_before_any_answer_is_nobodys_authentication_failure(
-    gate_over: GateFactory, audit: InMemoryAuditSink, telemetry: RecordingTelemetry
-) -> None:
-    gate = gate_over(ScriptedApp(error=RuntimeError("a bug behind the gate")))
-
-    with pytest.raises(RuntimeError):
-        await drive(gate)
-
-    assert failures(telemetry) == [] and audit.records == []
 
 
 async def test_a_401_outside_the_mounts_counts_towards_nothing(

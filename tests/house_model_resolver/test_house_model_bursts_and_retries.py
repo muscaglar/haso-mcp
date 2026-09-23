@@ -15,7 +15,6 @@ from haso_house.domain import EntityId, FetchRegistries, FetchStates
 from haso_house.house_model import REGISTRY_QUIET_S, RETRY_FIRST_S, HouseModel
 from haso_house.ports import (
     HaRequestFailedError,
-    HaRequestTimeoutError,
     HouseNotSyncedError,
     HouseUnavailableError,
     LogEvent,
@@ -68,20 +67,6 @@ async def test_a_single_registry_change_is_reloaded_once_the_registries_are_quie
     assert link.asked == FULL_LOAD, "more changes may be on their way: not yet"
     assert not model.is_synced, "but the old picture is gone all the same"
     await clock.advance(REGISTRY_QUIET_S / 2)
-    assert link.asked == FULL_LOAD * 2
-    assert model.snapshot().entity(PENDANT) is not None
-
-
-async def test_a_burst_of_registry_changes_costs_one_reload_not_one_each(
-    model: HouseModel, house: FakeHouse, link: FakeHaLink, clock: FakeClock, runner: MirrorRunner
-) -> None:
-    await runner.start(model)
-
-    house.rename(Elm.kitchen_ceiling, PENDANT)
-    house.rename(PENDANT, EntityId("light.kitchen_chandelier"))
-    house.rename(EntityId("light.kitchen_chandelier"), PENDANT)
-    await clock.advance(REGISTRY_QUIET_S)
-
     assert link.asked == FULL_LOAD * 2
     assert model.snapshot().entity(PENDANT) is not None
 
@@ -180,45 +165,26 @@ async def test_a_new_connection_in_the_middle_of_a_burst_waits_for_the_burst_too
     assert model.snapshot().connection_id == "fake-connection-2"
 
 
-async def test_a_load_that_failed_while_the_link_stayed_up_is_retried_with_a_growing_wait(
+async def test_a_failed_load_is_retried_with_a_wait_that_doubles_up_to_a_minute(
     model: HouseModel,
     link: FakeHaLink,
     clock: FakeClock,
     telemetry: RecordingTelemetry,
     runner: MirrorRunner,
 ) -> None:
-    link.fail_next(FetchRegistries, HaRequestTimeoutError("no reply"), times=3)
+    waits = (2, 4, 8, 16, 32, 60, 60, 60)
+    link.fail_next(FetchRegistries, BROKEN, times=len(waits))
     await runner.start(model)
 
-    asked_after = {}
-    for second in range(1, 15):
+    for tried, wait in enumerate(waits, start=1):
+        assert len(link.asked) == tried
+        await clock.advance(wait - 1)
+        assert len(link.asked) == tried, "not a moment early"
         await clock.advance(1)
-        asked_after[second] = len(link.asked)
 
-    assert (asked_after[1], asked_after[2]) == (1, 2), "the first retry comes after two seconds"
-    assert (asked_after[5], asked_after[6]) == (2, 3), "the second after four more"
-    assert (asked_after[13], asked_after[14]) == (3, 5), "the third after eight more, and it works"
-    assert model.snapshot().generation == 1
-    assert telemetry.total(MetricName.HOUSE_SYNCS, result=SyncResult.FAILED) == 3
+    assert model.snapshot().generation == 1, "the ninth load works, and is the first one served"
+    assert telemetry.total(MetricName.HOUSE_SYNCS, result=SyncResult.FAILED) == len(waits)
     assert clock.sleepers == 0, "a mirror that serves has nothing left to retry"
-
-
-async def test_the_wait_between_retries_stops_growing_at_a_minute(
-    model: HouseModel, link: FakeHaLink, clock: FakeClock, runner: MirrorRunner
-) -> None:
-    link.fail_next(FetchRegistries, BROKEN, times=50)
-    await runner.start(model)
-
-    waits: list[int] = []
-    for _ in range(8):
-        asked, waited = len(link.asked), 0
-        while len(link.asked) == asked and waited < 120:  # a mirror that died fails, not spins
-            await clock.advance(1)
-            waited += 1
-        waits.append(waited)
-
-    assert waits == [2, 4, 8, 16, 32, 60, 60, 60]
-    assert not model.is_synced
 
 
 async def test_news_from_the_link_ends_the_wait_and_starts_the_back_off_again(

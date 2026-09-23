@@ -158,7 +158,6 @@ def call_context(
     *,
     claims: TurnClaims | None = None,
     request_id: str = "request-1",
-    received_at: datetime = ELM_EPOCH,
 ) -> CallContext:
     """Build the context an adapter would hand a use case. Claims default to a clean turn."""
     return CallContext(
@@ -166,7 +165,6 @@ def call_context(
         client=client,
         tool=tool,
         claims=claims if claims is not None else clean_claims(),
-        received_at=received_at,
     )
 
 

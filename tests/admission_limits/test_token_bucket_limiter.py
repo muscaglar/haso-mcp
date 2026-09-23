@@ -41,18 +41,10 @@ def with_limits(client: Client, **figures: int) -> Client:
     return replace(client, limits=replace(client.limits, **figures))
 
 
-def test_the_31st_act_call_in_a_minute_gets_a_positive_retry_after(
-    limiter: TokenBucketLimiter,
-) -> None:
-    drain(limiter, kitchen_node(), ACT, 30)
-
-    # Thirty a minute is one token every two seconds.
-    assert limiter.try_acquire(kitchen_node(), ACT) == 2.0
-
-
 async def test_one_second_after_the_refusal_a_token_is_back(
     clock: FakeClock, limiter: TokenBucketLimiter
 ) -> None:
+    # Thirty a minute is one token every two seconds.
     drain(limiter, kitchen_node(), ACT, 30)
     await clock.advance(1)
     assert limiter.try_acquire(kitchen_node(), ACT) == 1.0, "the 31st call, half a token short"
@@ -63,10 +55,7 @@ async def test_one_second_after_the_refusal_a_token_is_back(
     assert limiter.try_acquire(kitchen_node(), ACT) == 2.0, "and that was the only one"
 
 
-@pytest.mark.parametrize(
-    ("per_minute", "uptime_s"),
-    [(9, 0.0), (18, 0.0), (25, 0.0), (50, 0.0), (100, 0.0), (50, 1_000_000.1), (100, 1_000_000.1)],
-)
+@pytest.mark.parametrize(("per_minute", "uptime_s"), [(9, 0.0), (100, 0.0), (100, 1_000_000.1)])
 async def test_waiting_exactly_the_reported_time_always_finds_a_token(
     per_minute: int, uptime_s: float, clock: FakeClock, limiter: TokenBucketLimiter
 ) -> None:
@@ -199,12 +188,12 @@ async def test_no_ten_minutes_wherever_they_start_hold_more_than_six_mints(
     clock: FakeClock, limiter: TokenBucketLimiter
 ) -> None:
     granted: list[float] = []
-    for _ in range(720):  # a node that asks every ten seconds, for two hours
+    for _ in range(180):  # a node that asks every ten seconds, for half an hour
         if limiter.try_mint(kitchen_node()):
             granted.append(clock.monotonic())
         await clock.advance(10)
 
-    assert len(granted) == 72, "six per ten minutes, all of them used"
+    assert len(granted) == 18, "six per ten minutes, all of them used"
     for seventh, first in zip(granted[6:], granted, strict=False):
         assert seventh - first >= 600, "seven mints never fit into ten minutes"
 

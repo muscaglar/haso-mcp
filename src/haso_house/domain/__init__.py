@@ -135,7 +135,6 @@ from haso_house.domain.envelope import (
     say_too_many_from_here,
 )
 from haso_house.domain.errors import (
-    EnvelopeFormatError,
     ForgedApprovalError,
     HasoError,
     InvalidValueError,
@@ -216,7 +215,6 @@ from haso_house.domain.ids import (
     parse_entity_id,
 )
 from haso_house.domain.outbox import (
-    HEARTBEAT_INTERVAL_S,
     MAX_ACK_ANSWER_LENGTH,
     MAX_ANNOUNCEMENT_LENGTH,
     MAX_ANNOUNCEMENT_TTL_S,
@@ -316,8 +314,7 @@ from haso_house.domain.weather import (
 
 __all__ = [
     # errors
-    "EnvelopeFormatError", "ForgedApprovalError", "HasoError", "InvalidValueError",
-    "SealAlreadyClaimedError",
+    "ForgedApprovalError", "HasoError", "InvalidValueError", "SealAlreadyClaimedError",
     # identifiers and JSON values
     "EMPTY_OBJECT", "AreaId", "ArgsDigest", "ChallengeId", "ClientId", "DecisionId", "EntityId",
     "HaConnectionId", "IdempotencyKey", "JsonObject", "JsonValue", "KeyHash", "LabelId",
@@ -389,7 +386,7 @@ __all__ = [
     "NoteSource", "NotesSearchRequest", "TodoItem", "TodoItemRequest", "open_todo_items",
     "printable_line",
     # outbox, node handshake and resources
-    "HEARTBEAT_INTERVAL_S", "MAX_ACK_ANSWER_LENGTH", "MAX_ANNOUNCEMENT_LENGTH",
+    "MAX_ACK_ANSWER_LENGTH", "MAX_ANNOUNCEMENT_LENGTH",
     "MAX_ANNOUNCEMENT_TTL_S", "MAX_CONTRACT_NUMBER", "MAX_NODE_NAME_LENGTH", "MAX_OUTBOX_DEPTH",
     "OUTBOX_URI_PREFIX", "AckResult", "AnnouncementDraft", "ContextDocument", "HelloReply",
     "NodeManifest", "OutboxAck", "OutboxItem", "OutboxPriority",

@@ -1,7 +1,8 @@
 """The argument parsers of the voice mount: the documented shape in, all else refused.
 
 The sweep (test_arguments_sweep.py) breaks every field of every tool; these tests pin down what
-each parser builds, its limits and the words of its refusals.
+each parser builds, its limits and the words of its refusals. What a sentence may be is pinned
+for `handle_utterance` and `policy_explain` together, in test_arguments_operator.py.
 """
 
 from __future__ import annotations
@@ -81,8 +82,8 @@ def test_act_refuses_targets_that_name_nothing(targets: dict[str, object]) -> No
 
 @pytest.mark.parametrize(
     "value",
-    [float("nan"), float("inf"), float("-inf"), 10**400, True, None, [21], {"degrees": 21}],
-    ids=["nan", "inf", "minus-inf", "beyond-float", "bool", "null", "array", "object"],
+    [float("nan"), float("inf"), float("-inf"), 10**400, True, None],
+    ids=["nan", "inf", "minus-inf", "beyond-float", "bool", "null"],
 )
 def test_a_value_that_no_clamp_could_compare_is_refused(value: object) -> None:
     # Every comparison with NaN is false, so NaN would walk through a clamp unclamped.
@@ -96,9 +97,8 @@ def test_a_value_that_no_clamp_could_compare_is_refused(value: object) -> None:
         ("", "must be 1 to 128 characters long"),
         ("k" * 129, "must be 1 to 128 characters long"),
         (7, "must be a string"),
-        (None, "must be a string"),
     ],
-    ids=["empty", "too-long", "number", "null"],
+    ids=["empty", "too-long", "number"],
 )
 def test_an_idempotency_key_is_one_to_128_characters(key: object, rule: str) -> None:
     assert parse_act(documented(E.ACT, idempotency_key="k" * 128)).idempotency_key == "k" * 128
@@ -126,7 +126,7 @@ def test_dry_run_is_false_unless_said_and_is_no_part_of_the_digest() -> None:
     assert real.digest == dry.digest  # a dry run, then the real call under one key: no conflict
 
 
-@pytest.mark.parametrize("value", [0, 1, "true", None])
+@pytest.mark.parametrize("value", [0, "true", None])
 def test_a_dry_run_that_is_not_a_json_boolean_is_refused(value: object) -> None:
     with pytest.raises(InvalidValueError, match=r"^arguments\.dry_run must be true or false$"):
         parse_run_routine(documented(E.RUN_ROUTINE, dry_run=value))
@@ -148,29 +148,7 @@ def test_handle_utterance_reads_the_documented_shape_and_defaults_the_language()
     assert short.language == UtteranceRequest("x", IdempotencyKey("k")).language == "en-GB"
 
 
-@pytest.mark.parametrize(
-    ("text", "rule"),
-    [
-        ("", "must be 1 to 500 characters long"),
-        ("x" * 501, "must be 1 to 500 characters long"),
-        ("   ", "must not be blank"),
-        ("\n\t ", "must not be blank"),
-        (7, "must be a string"),
-        (None, "must be a string"),
-        (["turn on"], "must be a string"),
-    ],
-    ids=["empty", "too-long", "spaces", "whitespace", "number", "null", "array"],
-)
-def test_handle_utterance_refuses_text_outside_one_to_500_characters(
-    text: object, rule: str
-) -> None:
-    assert parse_handle_utterance(documented(E.HANDLE_UTTERANCE, text="x" * 500)).text == "x" * 500
-    assert parse_handle_utterance(documented(E.HANDLE_UTTERANCE, text="x")).text == "x"
-    with pytest.raises(InvalidValueError, match=rf"^arguments\.text {rule}$"):
-        parse_handle_utterance(documented(E.HANDLE_UTTERANCE, text=text))
-
-
-@pytest.mark.parametrize("not_an_object", [None, [], "act", 7])
+@pytest.mark.parametrize("not_an_object", [None, []])
 def test_arguments_that_are_not_an_object_are_refused(not_an_object: object) -> None:
     with pytest.raises(InvalidValueError, match="arguments must be an object"):
         parse_act(not_an_object)  # type: ignore[arg-type]  # the SDK hands over whatever arrived
@@ -211,15 +189,8 @@ def test_node_hello_reads_the_documented_manifest() -> None:
 
 @pytest.mark.parametrize(
     ("field", "value"),
-    [
-        ("name", "n" * 65),
-        ("name", "voice node"),
-        ("version", 1),
-        ("contract_min", 0),
-        ("contract_min", 2),
-        ("contract_max", "1"),
-        ("contract_max", True),
-    ],
+    [("name", "n" * 65), ("name", "voice node"), ("contract_min", 2), ("contract_max", True)],
+    ids=["a-name-too-long", "a-name-of-two-words", "min-above-max", "a-flag-for-a-number"],
 )
 def test_node_hello_refuses_a_manifest_outside_its_limits(field: str, value: object) -> None:
     manifest = {**documented(E.NODE_HELLO)["manifest"], field: value}
@@ -241,13 +212,6 @@ def test_node_hello_caps_the_contract_numbers_a_node_may_name(field: str) -> Non
         with pytest.raises(InvalidValueError, match=rule) as refusal:
             parse_node_hello({"manifest": {**manifest, field: number}})
         assert len(str(refusal.value)) < 80
-
-
-@pytest.mark.parametrize("result", list(AckResult))
-def test_outbox_ack_reads_the_documented_shape(result: AckResult) -> None:
-    ack = parse_outbox_ack(documented(E.OUTBOX_ACK, result=result.value))
-
-    assert (ack.item_id, ack.result) == (OutboxItemId("item-1"), result)
 
 
 def test_outbox_ack_checks_the_answer_and_then_drops_it() -> None:

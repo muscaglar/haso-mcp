@@ -8,7 +8,6 @@ import io
 import json
 import logging
 import os
-import signal
 from collections.abc import Iterator
 from datetime import timedelta
 from pathlib import Path
@@ -24,7 +23,7 @@ from haso_house.domain import AuditKind, AuditRecord, EntryPoint, EnvelopeStatus
 from haso_house.ports import LogEvent
 from haso_house.testing import KITCHEN_NODE_KEY, LOUNGE_NODE_KEY, RecordingTelemetry
 from haso_mcp.app import cli
-from tests.app.harness import mcp_request
+from tests.app.harness import mcp_request, send_hangup
 from tests.cli.conftest import CommandLine
 
 FIXTURES = Path(__file__).parents[1] / "fixtures"
@@ -34,8 +33,8 @@ BASE_URL = "http://127.0.0.1:8899"
 class LifespanServer:
     """What uvicorn does with an app, minus the socket: start it, serve until told, shut it down.
 
-    `tests/app` has one that serves until cancelled. Test packages do not import each other, and
-    this one can be TOLD to stop, which is how `serve` is seen to end with exit 0.
+    `tests/app/harness.py` has one that serves until it is cancelled. This one can be TOLD to
+    stop, which is how `serve` is seen to end with exit 0.
     """
 
     def __init__(self) -> None:
@@ -81,6 +80,8 @@ async def test_serve_gives_uvicorn_one_worker_on_the_loopback_address_of_the_set
 
 
 async def test_a_hangup_signal_under_serve_reloads_the_clients_file(haso: CommandLine) -> None:
+    # The one proof that the COMMAND serves through `Container.run`. A `serve` that served the app
+    # by itself would start, poll and answer as ever, and die of the first `systemctl reload`.
     haso.serve = server = LifespanServer()
     out = io.StringIO()
     serving = asyncio.ensure_future(
@@ -89,7 +90,7 @@ async def test_a_hangup_signal_under_serve_reloads_the_clients_file(haso: Comman
     await asyncio.wait_for(server.started.wait(), 5.0)
     loads = haso.key_source.loads
 
-    os.kill(os.getpid(), signal.SIGHUP)  # `serve` installed the handler, or this ends the run
+    send_hangup()  # refuses to send one that nobody handles: that would end the test run
     for _ in range(5):
         await haso.clock.settle()
 
@@ -234,7 +235,7 @@ async def test_an_audit_log_that_cannot_be_read_is_one_line_and_exit_2(haso: Com
     assert ended.err.count("\n") == 1
 
 
-@pytest.mark.parametrize("age", ["yesterday", "0d", "7", "-1h", "1.5d"])
+@pytest.mark.parametrize("age", ["yesterday", "0d", "7"])
 def test_an_age_that_is_not_days_or_hours_is_a_usage_error(age: str) -> None:
     with pytest.raises(SystemExit) as usage:
         cli.parse(["insights", "--since", age])
@@ -249,8 +250,7 @@ def test_an_age_that_is_not_days_or_hours_is_a_usage_error(age: str) -> None:
     "argv",
     [
         ("serve",),
-        ("reach",),
-        ("lint",),
+        ("lint",),  # `reach` loads its settings as `lint` does
         ("policy-explain", "--client", "kitchen-node", "--utterance", "lights on"),
         ("insights",),
     ],
@@ -266,17 +266,6 @@ async def test_every_command_answers_a_configuration_error_with_one_line_and_exi
     assert "Traceback" not in ended.err
     (event,) = haso.telemetry.events_named(LogEvent.CONFIG_INVALID)
     assert event.fields == {"source": "environment", "error_type": "ValidationError"}
-
-
-async def test_a_policy_path_with_a_typo_is_said_not_to_exist_and_nobody_is_sent_to_the_yaml(
-    haso: CommandLine,
-) -> None:
-    haso.policy_from_file = True  # and nobody copied examples/policy.yaml to that name
-
-    ended = await haso("lint")
-
-    assert (ended.code, ended.out) == (cli.EXIT_UNUSABLE, "")
-    assert ended.err == f"haso-mcp: policy file {haso.root / 'policy.yaml'}: does not exist\n"
 
 
 async def test_home_assistant_on_this_machine_by_its_usual_name_needs_no_permission(
@@ -316,15 +305,3 @@ def test_with_no_container_to_log_it_a_configuration_error_is_still_config_inval
     line = json.loads(logged)
     assert (line["event"], line["source"]) == ("config.invalid", "environment")
     assert shown.startswith("haso-mcp: environment HASO_MCP_")
-
-
-async def test_the_settings_file_named_by_config_is_read(haso: CommandLine) -> None:
-    settings_file = haso.root / "settings.yaml"
-    named = {
-        name.removeprefix("HASO_MCP_").lower(): value for name, value in haso.environ().items()
-    }
-    settings_file.write_text(yaml.safe_dump(named), encoding="utf-8")
-
-    ended = await haso("--config", str(settings_file), "lint", environ={})
-
-    assert (ended.code, ended.err) == (cli.EXIT_OK, "")

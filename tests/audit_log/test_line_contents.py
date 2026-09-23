@@ -42,7 +42,7 @@ ANSWER = "yes, start the tumble dryer"
 UTTERANCE = "turn on the kitchen lights"
 CANARIES = (API_KEY, KEY_HASH, HA_TOKEN, STATE_ATTRIBUTES, ANNOUNCEMENT, ANSWER)
 
-VOICE, OPERATOR = ClientKind.VOICE, ClientKind.OPERATOR
+VOICE = ClientKind.VOICE
 
 
 @dataclass(frozen=True, slots=True)
@@ -94,23 +94,31 @@ def _careless(kind: AuditKind, writer: Writer) -> CarelessRecord:
 
 
 @pytest.mark.parametrize("writer", WRITERS)
-@pytest.mark.parametrize("kind", list(AuditKind))
 async def test_a_line_never_holds_a_key_a_hash_a_token_attributes_or_announcement_text(
-    log: JsonlAuditLog, log_path: Path, kind: AuditKind, writer: Writer
+    log: JsonlAuditLog, log_path: Path, writer: Writer
 ) -> None:
-    record = _careless(kind, writer)
-    in_the_record = list(record.to_wire().values())
-    assert all(canary in in_the_record for canary in (*CANARIES[:5], record.text)), "it IS there"
+    # A record of EVERY kind, one line each: a kind that was given a way of its own to the disk
+    # must not get round the allow-list, nor keep the text of a tool that never carries speech.
+    for kind in AuditKind:
+        record = _careless(kind, writer)
+        held = list(record.to_wire().values())
+        assert all(canary in held for canary in (*CANARIES[:5], record.text)), "it IS there"
+        await log.record(record)
 
-    await log.record(record)
-
-    written = disk.read(log_path).decode("ascii")
-    assert not [canary for canary in CANARIES if canary in written]
-    assert not [text for text in (ANNOUNCEMENT, ANSWER) if _digest(text) in written]
-    [line] = disk.lines_of(log_path)
-    assert set(line) <= DECLARED
-    assert not [name for name in line if "key" in name or "token" in name or "attribute" in name]
-    assert line["kind"] == kind.value
+    forbidden = (*CANARIES, _digest(ANNOUNCEMENT), _digest(ANSWER))
+    written = disk.read(log_path).decode("ascii").splitlines()
+    kept = [
+        (kind.value, canary)
+        for kind, line in zip(AuditKind, written, strict=True)
+        for canary in forbidden
+        if canary in line
+    ]
+    assert kept == [], "the kind of record, and what its line still held"
+    lines = disk.lines_of(log_path)
+    assert [line["kind"] for line in lines] == [kind.value for kind in AuditKind]
+    names = {name for line in lines for name in line}
+    assert names <= DECLARED
+    assert not [name for name in names if "key" in name or "token" in name or "attribute" in name]
 
 
 def _documented_fields() -> set[str]:
@@ -210,10 +218,7 @@ async def test_free_text_is_dropped_wherever_it_cannot_be_what_a_person_said(
     ("kind", "client_kind", "tool"),
     [
         (AuditKind.TOOL_CALL, VOICE, EntryPoint.HANDLE_UTTERANCE),
-        (AuditKind.TOOL_CALL, OPERATOR, EntryPoint.POLICY_EXPLAIN),
         (AuditKind.DECISION, VOICE, EntryPoint.ACT),
-        (AuditKind.EXECUTION, VOICE, EntryPoint.RUN_ROUTINE),
-        (AuditKind.CHALLENGE, VOICE, EntryPoint.ACT),
         (AuditKind.TOOL_CALL, None, None),
     ],
 )

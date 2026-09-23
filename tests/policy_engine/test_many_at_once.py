@@ -151,8 +151,10 @@ def test_the_question_is_asked_between_the_two_caps_and_nowhere_else(
     if answer is None:
         assert len(approved(decision).action.entity_ids) == count
     elif isinstance(answer, ConfirmationKind):
-        assert (asked(decision).kind, len(asked(decision).entity_ids)) == (answer, count)
-        assert asked(decision).prompt == f"That's {count} things at once. Shall I go ahead?"
+        question = asked(decision)
+        assert (question.kind, question.tier) == (answer, Tier.KEY_ALONE)
+        assert question.entity_ids == tuple(sorted(LIGHTS[:count]))  # none was dropped
+        assert question.prompt == f"That's {count} things at once. Shall I go ahead?"
     else:
         assert refused(decision).reason is answer
 

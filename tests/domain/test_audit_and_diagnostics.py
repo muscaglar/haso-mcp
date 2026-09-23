@@ -101,13 +101,12 @@ def test_an_older_build_can_read_a_log_with_fields_it_does_not_know() -> None:
 
 
 _MALFORMED: list[dict[str, JsonValue]] = [
-    {"at": None}, {"at": "yesterday"}, {"kind": "gossip"}, {"tier": "maybe"}, {"serial": "7"},
-    {"serial": True}, {"tainted": "no"}, {"entity_ids": "cover.lounge_blind"},
-    {"entity_ids": [1]}, {"client_id": 5}, {"event": "made_up"}, {"count": "3"},
+    {"at": None}, {"at": "yesterday"}, {"kind": "gossip"}, {"serial": "7"}, {"serial": True},
+    {"tainted": "no"}, {"entity_ids": "cover.lounge_blind"}, {"entity_ids": [1]}, {"client_id": 5},
     # A time with no offset compares with none: a reader sorting the trail would crash on it.
     {"at": "2026-03-02T08:00:00"},
 ]  # fmt: skip
-_NOT_RECORDS: list[dict[str, JsonValue]] = [{"event": "minted"}, {"kind": "auth"}, {}]
+_NOT_RECORDS: list[dict[str, JsonValue]] = [{"kind": "auth"}, {}]
 
 
 @pytest.mark.parametrize(
@@ -145,17 +144,23 @@ def test_what_a_person_said_is_kept_only_when_the_server_acted_on_it_or_refused_
     assert audit_text("lights on", EnvelopeStatus.OK)[0] == "lights on"
 
 
-@pytest.mark.parametrize(
-    "entity_id",
-    ["person.resident", "device_tracker.resident_phone", "zone.home", "alarm_control_panel.house"],
-)
-def test_a_week_of_who_was_home_is_not_served_even_to_an_operator(entity_id: str) -> None:
-    assert {"person", "device_tracker", "zone", "alarm_control_panel"} == OCCUPANCY_DOMAINS
-    with pytest.raises(InvalidValueError):
+def _history_is_served(entity_id: str) -> bool:
+    try:
         HistoryRequest((EntityId("light.kitchen_ceiling"), EntityId(entity_id)))
+    except InvalidValueError:
+        return False
+    return True
 
 
-@pytest.mark.parametrize("utterance", ["", "   ", "\n\t", "x" * 501], ids=repr)
+def test_a_week_of_who_was_home_is_not_served_even_to_an_operator() -> None:
+    assert {"person", "device_tracker", "zone", "alarm_control_panel"} == OCCUPANCY_DOMAINS
+    # One comparison of the whole list, so a failure names every domain that got through.
+    served = [d for d in sorted(OCCUPANCY_DOMAINS) if _history_is_served(f"{d}.resident")]
+    assert served == []
+    assert _history_is_served("sensor.kitchen_temperature")
+
+
+@pytest.mark.parametrize("utterance", ["", "   ", "x" * 501], ids=repr)
 def test_policy_explain_refuses_a_sentence_nobody_could_have_said(utterance: str) -> None:
     with pytest.raises(InvalidValueError):
         ExplainRequest(ClientId("kitchen-node"), utterance=utterance)

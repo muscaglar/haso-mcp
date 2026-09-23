@@ -16,9 +16,9 @@ from mcp.client.subscriptions import ResourceUpdated, Subscription
 from mcp.shared.exceptions import MCPError
 
 from haso_house.domain import Mount, Scope
-from haso_house.ports import LogEvent, MetricName, OutboxCue
+from haso_house.ports import LogEvent, MetricName
 from haso_house.testing import KITCHEN_NODE_KEY
-from haso_mcp.voice_server import MAX_STREAMS_PER_NODE, BusOutboxCue
+from haso_mcp.voice_server import MAX_STREAMS_PER_NODE
 from tests.mcp_servers.harness import (
     NARROW_KEY,
     OUTBOX_URI,
@@ -84,12 +84,6 @@ async def test_only_a_node_with_an_outbox_may_open_a_listen_stream(identity: str
 
     assert (refusal.value.code, refusal.value.message) == (-32601, "Method not found")
     assert mounts.telemetry.total(MetricName.TOOL_DENIALS, mount=Mount.VOICE) == 1
-
-
-async def test_a_cue_nobody_listens_for_is_not_an_error() -> None:
-    cue: OutboxCue = BusOutboxCue()  # pyright checks here that it is what the core asks for
-
-    await cue.cue(OUTBOX_URI)
 
 
 async def test_one_node_cannot_take_the_streams_of_the_others() -> None:

@@ -67,15 +67,14 @@ async def record_within(
     record: AuditRecord,
     clock: Clock,
     telemetry: Telemetry,
-    limit_s: float = AUDIT_WRITE_LIMIT_S,
 ) -> bool:
-    """Write one record within `limit_s` seconds; False: it is NOT on the trail.
+    """Write one record within `AUDIT_WRITE_LIMIT_S`; False: it is NOT on the trail.
 
     Only cancellation rises. A loss the sink did not report itself is reported here, once, as
     `audit.write.failed`; a write that timed out may still land later.
     """
     try:
-        return await wait_at_most(clock, _written(sink, record, telemetry), limit_s)
+        return await wait_at_most(clock, _written(sink, record, telemetry), AUDIT_WRITE_LIMIT_S)
     except TimeoutError:
         _report_lost(telemetry, record.kind, TimeoutError.__name__)
         return False
@@ -157,9 +156,8 @@ async def record_all_within[KeyT: Hashable](
     coalescer: AuditCoalescer[KeyT],
     clock: Clock,
     telemetry: Telemetry,
-    limit_s: float = AUDIT_WRITE_LIMIT_S,
 ) -> None:
-    """Write the records in turn within ONE wait of `limit_s` seconds. Only cancellation rises.
+    """Write the records in turn within ONE wait of `AUDIT_WRITE_LIMIT_S`. Only cancellation rises.
 
     A count that does not reach the trail goes back to `coalescer`, however the writing ends, so
     the trail may count twice but never loses a count.
@@ -167,7 +165,8 @@ async def record_all_within[KeyT: Hashable](
     if not outgoing:
         return
     try:
-        await wait_at_most(clock, _write_all(sink, outgoing, coalescer, clock, telemetry), limit_s)
+        writing = _write_all(sink, outgoing, coalescer, clock, telemetry)
+        await wait_at_most(clock, writing, AUDIT_WRITE_LIMIT_S)
     except TimeoutError:
         _report_lost(telemetry, outgoing[0].record.kind, TimeoutError.__name__)
 

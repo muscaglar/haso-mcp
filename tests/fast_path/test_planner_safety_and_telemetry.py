@@ -264,7 +264,7 @@ async def test_an_intent_name_the_owner_wrote_is_left_out_of_the_log(name: str) 
     assert line.fields["intent"] is None, "owner wording has no place in a log field"
 
 
-@pytest.mark.parametrize("name", ["HassStartTimer", "HassGetState", "Hass" + "X" * 60])
+@pytest.mark.parametrize("name", ["HassStartTimer", "Hass" + "X" * 60])
 async def test_a_stock_intent_this_table_does_not_plan_is_still_logged_by_name(name: str) -> None:
     rig = build_rig()
     rig.teach("say the words", heard(name))

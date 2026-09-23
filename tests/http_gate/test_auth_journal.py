@@ -51,7 +51,7 @@ CHECKS: dict[str, KeyCheck | None] = {
 }
 CLASSIFIED: list[tuple[int, bool, str, AuthFailure | None]] = [
     # Only a 401 or a 403 is an authentication failure, whatever the key turned out to be.
-    *((status, True, "expired", None) for status in (200, 307, 400, 429, 500)),
+    *((status, True, "expired", None) for status in (200, 429)),
     # No bearer key at all.
     (401, False, "no-check", _F.MISSING),
     (403, False, "no-check", _F.MISSING),

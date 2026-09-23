@@ -11,7 +11,8 @@ dist/
 build/
 *.egg-info/
 
-# The lock file is produced by CI and at release time, not committed from developer machines.
+# No lock file is committed: `uv sync` resolves afresh on every machine and in every CI run, within
+# the bounds of pyproject.toml, and nothing keeps what it wrote.
 uv.lock
 
 # Local configuration and secrets never belong in this repository.

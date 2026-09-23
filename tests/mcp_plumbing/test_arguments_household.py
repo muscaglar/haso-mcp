@@ -60,7 +60,7 @@ def test_a_to_do_item_arrives_as_one_clean_line_and_no_list_means_the_default_li
     assert dictated == TodoItemRequest("Oat milk [31m and bread", None)
 
 
-@pytest.mark.parametrize("item", ["   ", "\x00\x1b", "\n"])
+@pytest.mark.parametrize("item", ["   ", "\x00\x1b"], ids=["spaces", "control-characters"])
 def test_an_item_of_which_nothing_printable_is_left_is_blank(item: str) -> None:
     with pytest.raises(InvalidValueError, match="must not be blank") as refused:
         parse_todo_item({"item": item})

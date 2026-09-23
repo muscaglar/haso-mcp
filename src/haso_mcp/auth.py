@@ -172,7 +172,7 @@ class MountDoor:
     def context(self, ctx: _Ctx, client: Client, tool: EntryPoint) -> CallContext:
         """The call as the use cases see it: the client from the key, the claims from `_meta`."""
         claims = TurnClaims.from_meta((ctx.meta or {}).get(TURN_META_KEY))
-        return CallContext(RequestId(self.ids.new_id()), client, tool, claims, self.clock.now())
+        return CallContext(RequestId(self.ids.new_id()), client, tool, claims)
 
     async def run_observed[AnswerT](
         self, call: CallContext, work: Callable[[], Awaitable[tuple[ToolEnvelope, AnswerT]]]

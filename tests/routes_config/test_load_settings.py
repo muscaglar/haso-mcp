@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 
 import pytest
@@ -186,6 +187,19 @@ def test_a_refusal_names_the_source_that_supplied_the_key_or_chose_the_mode(
     assert str(error) == told.replace("PATH", str(path))
 
 
+@pytest.mark.parametrize("key", ["Bind_Port", "_env_file"])
+def test_a_key_in_another_case_or_behind_an_underscore_is_an_unknown_key(
+    tmp_path: Path, key: str
+) -> None:
+    # Only the documented spelling names a setting. A looser reading took `Bind_Port` for
+    # `bind_port`, and opened the file that `_env_file` named.
+    error = _refused(_settings_file(tmp_path, **{key: MARKER}), {})
+
+    assert error.source is ConfigSource.SETTINGS_FILE
+    assert f"{key}: Extra inputs are not permitted" in str(error)
+    assert MARKER not in str(error)
+
+
 def test_a_bind_that_is_not_loopback_is_refused_whichever_source_asks(tmp_path: Path) -> None:
     from_file = _refused(_settings_file(tmp_path, bind_host="203.0.113.5"), {})
     from_environment = _refused(_settings_file(tmp_path), {"HASO_MCP_BIND_HOST": "203.0.113.5"})
@@ -242,7 +256,7 @@ def test_broken_yaml_names_the_line_and_quotes_nothing(tmp_path: Path) -> None:
     [
         (f"mode: standalone\notlp_endpoint: 2026-13-45  # {MARKER}\n".encode(), "ValueError"),
         (f"mode: standalone\nbind_port: {'9' * 5000}  # {MARKER}\n".encode(), "ValueError"),
-        (f"{'[' * 5000}{MARKER}".encode(), "RecursionError"),
+        (f"{'[' * sys.getrecursionlimit()}{MARKER}".encode(), "RecursionError"),
         (b"mode: \xff\xfe\x00standalone  # " + MARKER.encode(), "ReaderError"),
     ],
     ids=["looks-like-a-date", "five-thousand-digits", "nested-too-deep", "not-text"],
@@ -250,7 +264,8 @@ def test_broken_yaml_names_the_line_and_quotes_nothing(tmp_path: Path) -> None:
 def test_a_file_pyyaml_gives_up_on_without_a_line_number_is_a_config_error_too(
     tmp_path: Path, content: bytes, error_type: str
 ) -> None:
-    # The first three PyYAML raises from its constructors, and none is a `yaml.YAMLError`.
+    # The first three PyYAML raises from its constructors, and none is a `yaml.YAMLError`. It
+    # takes two frames a level, so as many levels as the interpreter has frames are too deep.
     path = tmp_path / "settings.yaml"
     path.write_bytes(content)
 

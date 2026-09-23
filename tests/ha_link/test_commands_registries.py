@@ -110,25 +110,6 @@ def test_a_label_on_the_device_alone_still_reaches_the_entity() -> None:
     assert only_entity([row], devices=devices).labels == {"critical_power"}
 
 
-def test_disabled_entities_are_dropped() -> None:
-    rows = [
-        entity_row("light.kitchen_ceiling"),
-        entity_row("light.kitchen_old", disabled_by="user"),
-        entity_row("light.kitchen_spare", disabled_by="device"),
-    ]
-
-    assert [entity.entity_id for entity in merged(rows).entities] == ["light.kitchen_ceiling"]
-
-
-def test_aliases_come_from_the_extended_entry() -> None:
-    extended = [extended_entry(BLIND, aliases=["the big blind", None, "lounge shade"])]
-
-    assert only_entity([entity_row(BLIND)], extended=extended).aliases == (
-        "the big blind",
-        "lounge shade",
-    )
-
-
 def test_device_class_is_the_owners_override_then_the_integrations_then_the_states() -> None:
     state = [state_json(BLIND, "open", device_class="shade")]
     override = [extended_entry(BLIND, device_class="curtain", original_device_class="blind")]
@@ -150,32 +131,23 @@ def test_supported_features_and_the_fallback_name_come_from_the_state() -> None:
     assert only_entity([named_by_owner], states=state).name == "The Big Blind"
     assert only_entity([named_by_integration], states=state).name == "Lounge Blind"
     assert only_entity([named_by_integration], states=state).supported_features == 15
+    flag = [state_json(BLIND, "open", supported_features=True)]
+    assert only_entity([entity_row(BLIND)], states=flag).supported_features == 0, "no mask"
 
 
-def test_an_entity_with_no_state_has_no_features_and_no_device_class() -> None:
+def test_an_entity_with_no_state_has_no_features_and_only_the_device_class_of_the_registry() -> (
+    None
+):
     # None is what the NEVER list treats as dangerous: an unclassified cover is an entry cover.
-    entity = only_entity(
+    garage = [extended_entry("cover.garage_door", original_device_class="garage")]
+
+    blind = only_entity(
         [entity_row(BLIND, original_name="Blind")], extended=[extended_entry(BLIND)]
     )
+    door = only_entity([entity_row("cover.garage_door")], extended=garage)
 
-    assert entity.supported_features == 0
-    assert entity.device_class is None
-    assert entity.name == "Blind"
-
-
-def test_an_entity_with_no_state_keeps_the_device_class_the_registry_knows() -> None:
-    extended = [extended_entry("cover.garage_door", original_device_class="garage")]
-
-    entity = only_entity([entity_row("cover.garage_door")], extended=extended)
-
-    assert entity.device_class == "garage"
-    assert entity.name == "cover.garage_door"
-
-
-def test_a_feature_mask_that_is_not_a_number_counts_as_no_features() -> None:
-    state = [state_json(BLIND, "open", supported_features=True)]
-
-    assert only_entity([entity_row(BLIND)], states=state).supported_features == 0
+    assert (blind.supported_features, blind.device_class, blind.name) == (0, None, "Blind")
+    assert (door.device_class, door.name) == ("garage", "cover.garage_door")
 
 
 def test_a_field_the_list_leaves_out_is_found_in_the_extended_entry() -> None:
@@ -214,16 +186,21 @@ def test_an_extended_entry_that_went_away_between_the_two_reads_is_tolerated() -
     assert registries.entities[0].aliases == ()
 
 
-def test_several_chunks_of_extended_entries_are_merged() -> None:
+def test_aliases_come_from_the_extended_entries_however_many_chunks_they_arrive_in() -> None:
     rows = [entity_row("light.kitchen_ceiling"), entity_row("light.lounge_lamp")]
     first = {
-        "light.kitchen_ceiling": extended_entry("light.kitchen_ceiling", aliases=["big light"])
+        "light.kitchen_ceiling": extended_entry(
+            "light.kitchen_ceiling", aliases=["big light", None, "main light"]
+        )
     }
     second = {"light.lounge_lamp": extended_entry("light.lounge_lamp", aliases=["reading lamp"])}
 
     registries = decode(FetchRegistries(), [rows, [], [], [], first, second])
 
-    assert [entity.aliases for entity in registries.entities] == [("big light",), ("reading lamp",)]
+    assert [entity.aliases for entity in registries.entities] == [
+        ("big light", "main light"),
+        ("reading lamp",),
+    ]
 
 
 def test_areas_carry_their_names_and_aliases() -> None:
@@ -292,8 +269,13 @@ def test_labels_that_cannot_be_read_are_never_read_as_no_labels(
 
 def test_a_disabled_entity_is_dropped_before_anything_about_it_can_fail_the_merge() -> None:
     gone = entity_row("switch.old_rack", device_id="device-removed", disabled_by="user")
+    rows = [
+        entity_row("light.kitchen_ceiling"),
+        without(gone, "labels"),
+        entity_row("light.kitchen_spare", disabled_by="device"),
+    ]
 
-    assert merged([without(gone, "labels")]).entities == ()
+    assert [entity.entity_id for entity in merged(rows).entities] == ["light.kitchen_ceiling"]
 
 
 def test_the_follow_up_needs_a_list_to_read_the_ids_from() -> None:
