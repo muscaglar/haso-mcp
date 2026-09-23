@@ -1,10 +1,11 @@
-"""Every tool, every field, one thing wrong at a time: what a refusal may say, and what is let in.
+"""Every tool, every field, one thing wrong at a time: what is refused, and what is let in.
 
 The sweep breaks each documented call in every way `broken_variants` knows (a field removed, a
 field replaced by nineteen wrong values, a key too many at every level) and holds each parser to
-three rules: it refuses with `InvalidValueError` and nothing else, the refusal never repeats what
-the client wrote, and it never lets in a call the PUBLISHED schema would refuse. A second sweep
-smuggles in fields that OTHER tools publish, which is how a closed object is most likely to open.
+two rules: it refuses with `InvalidValueError` and nothing else, and it never lets in a call the
+PUBLISHED schema would refuse. A second sweep smuggles in fields that OTHER tools publish, which
+is how a closed object is most likely to open. That no answer and no log line repeats what a
+client wrote is held through the real servers: tests/mcp_servers/test_answers.py.
 """
 
 from __future__ import annotations
@@ -21,7 +22,6 @@ from haso_house.domain import EntryPoint, InvalidValueError, Mount, tools_of
 from haso_mcp.schemas import input_schema
 from tests.mcp_plumbing.documented_calls import (
     CALLS,
-    MARKER,
     PARSERS,
     Arguments,
     broken_variants,
@@ -66,25 +66,6 @@ def test_the_documented_call_is_let_in(tool: EntryPoint, example: Arguments) -> 
 
 
 @every_documented_call
-def test_a_refusal_never_repeats_what_the_client_wrote(
-    tool: EntryPoint, example: Arguments
-) -> None:
-    refusals = 0
-    for label, arguments in broken_variants(example):
-        refusal = _outcome(tool, arguments)
-        if refusal is None:
-            continue
-        refusals += 1
-        said = f"{refusal} {refusal!r} {refusal.args}"
-        assert MARKER.lower() not in said.lower(), f"{tool.value}: {label} echoed a value"
-        # Nor may the value hide in a chained error, which a traceback or a logger would print.
-        assert refusal.__cause__ is None, label
-        assert refusal.__context__ is None, label
-
-    assert refusals > 10, "the sweep broke nothing: it is not testing anything"
-
-
-@every_documented_call
 def test_a_field_that_only_another_tool_publishes_is_refused(
     tool: EntryPoint, example: Arguments
 ) -> None:
@@ -112,14 +93,3 @@ def test_nothing_the_published_schema_refuses_is_let_in(
     for label, arguments in broken_variants(example):
         if _outcome(tool, arguments) is None:
             assert not _breaks_the_schema(tool, arguments), f"{tool.value}: {label} is let in"
-
-
-def test_the_sweep_also_produces_calls_that_are_let_in() -> None:
-    # Otherwise "nothing the schema refuses is let in" would hold for a parser that refuses all.
-    let_in = sum(
-        _outcome(tool, arguments) is None
-        for _, tool, example in CALLS
-        for _, arguments in broken_variants(example)
-    )
-
-    assert let_in > 50

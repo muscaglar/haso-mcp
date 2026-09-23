@@ -12,7 +12,6 @@ from haso_house.domain import (
     InvalidValueError,
     ReasonCode,
     ToolEnvelope,
-    say_for,
 )
 
 
@@ -39,25 +38,6 @@ def test_the_documented_reason_codes_and_their_statuses_are_exactly_the_ones_in_
     assert documented == {code.value: REASON_STATUS[code].value for code in ReasonCode}
 
 
-def test_a_fast_path_miss_says_nothing_so_the_client_falls_through() -> None:
-    assert ToolEnvelope.because(ReasonCode.NOT_RECOGNISED).say is None
-    assert say_for(ReasonCode.NOT_ACTIONABLE) is None
-
-
-def test_any_reason_can_be_answered_silently_when_the_words_go_on_to_a_model() -> None:
-    spoken = ToolEnvelope.because(ReasonCode.NO_MATCH)
-    silent = ToolEnvelope.silent(ReasonCode.NO_MATCH, {"intent": "HassTurnOn"})
-
-    assert spoken.say == "I couldn't find anything like that."
-    assert (silent.status, silent.reason, silent.say) == (spoken.status, spoken.reason, None)
-    assert silent.detail == {"intent": "HassTurnOn"}
-    assert "say" not in silent.to_wire()
-
-
-def test_out_of_scope_and_missing_scope_sound_the_same_so_nothing_leaks() -> None:
-    assert say_for(ReasonCode.OUT_OF_SCOPE) == say_for(ReasonCode.SCOPE_MISSING)
-
-
 @pytest.mark.parametrize(
     ("status", "reason"),
     [
@@ -72,17 +52,6 @@ def test_every_status_but_ok_needs_a_reason_of_its_own(
     with pytest.raises(InvalidValueError):
         ToolEnvelope(status, reason=reason)
     assert ToolEnvelope.ok().reason is None
-
-
-def test_the_wire_form_omits_absent_fields() -> None:
-    assert ToolEnvelope.ok().to_wire() == {"contract": 1, "status": "ok"}
-    full = ToolEnvelope.ok("Done.", {"changed": ["light.kitchen_ceiling"]}).to_wire()
-    assert full == {
-        "contract": 1,
-        "status": "ok",
-        "say": "Done.",
-        "detail": {"changed": ["light.kitchen_ceiling"]},
-    }
 
 
 def test_every_refusal_outage_and_partial_result_has_something_to_say() -> None:

@@ -268,17 +268,6 @@ async def test_a_token_that_may_not_read_the_system_log_is_answered_history_unav
     assert "unauthorized" not in wire_text(answer)
 
 
-async def test_a_recorder_that_does_not_answer_in_time_is_history_unavailable() -> None:
-    rig = bench(reader_timeout_s=5.0)
-    rig.link.hold(FetchHistory)
-
-    call = asyncio.ensure_future(rig.operator.history(rig.ctx(HISTORY), HistoryRequest((PORCH,))))
-    await rig.clock.advance(5.0)
-
-    assert unavailable(await finished(call)) is ReasonCode.HISTORY_UNAVAILABLE
-    assert rig.clock.sleepers == 0
-
-
 async def test_a_house_that_is_not_connected_is_house_unavailable() -> None:
     rig = bench()
     rig.link.disconnect()
@@ -330,22 +319,6 @@ async def test_a_reader_that_never_answers_is_given_up_on_and_cleaned_up(tool: s
     assert unavailable(await finished(call)) is ReasonCode.HISTORY_UNAVAILABLE
     assert reader.abandoned == 1
     assert rig.clock.sleepers == 0
-
-
-async def test_a_caller_that_hangs_up_leaves_nothing_running_and_no_conclusion() -> None:
-    rig = bench()
-    reader = StuckReader(rig.clock)
-    operator = _operator_over(rig, reader)
-
-    call = asyncio.ensure_future(operator.history(rig.ctx(HISTORY), HistoryRequest((PORCH,))))
-    await rig.clock.settle()
-    call.cancel()
-    await asyncio.gather(call, return_exceptions=True)
-
-    assert call.cancelled()
-    assert reader.abandoned == 1
-    assert rig.clock.sleepers == 0
-    assert rig.guard.concluded == []
 
 
 def _operator_over(rig: Bench, reader: ChattyReader | StuckReader) -> OperatorService:

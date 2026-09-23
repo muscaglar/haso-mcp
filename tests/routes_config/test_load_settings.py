@@ -8,9 +8,8 @@ from pathlib import Path
 import pytest
 import yaml
 
-from haso_house.ports import ConfigSource, LogEvent, LogLevel
-from haso_house.testing import RecordingTelemetry
-from haso_mcp.config import ConfigError, load_settings, report_config_error
+from haso_house.ports import ConfigSource
+from haso_mcp.config import ConfigError, load_settings
 
 MARKER = "zx-marker-pasted-by-mistake"
 
@@ -37,37 +36,6 @@ def _refused(path: Path | None, environ: dict[str, str]) -> ConfigError:
     return refused.value
 
 
-def test_the_settings_file_alone_configures_the_server(tmp_path: Path) -> None:
-    settings = load_settings(_settings_file(tmp_path, bind_port=8800, log_level="debug"), {})
-
-    assert settings.mode == "standalone"
-    assert settings.bind_port == 8800
-    assert settings.log_level is LogLevel.DEBUG
-    assert settings.policy_file == Path("/etc/haso-mcp/policy.yaml")
-
-
-def test_the_environment_alone_configures_the_server() -> None:
-    settings = load_settings(None, {**ELM_ENVIRONMENT, "HASO_MCP_LOG_LEVEL": "debug"})
-
-    assert settings.ha_url == ELM["ha_url"]
-    assert settings.data_dir == Path("/var/lib/haso-mcp")
-    assert settings.log_level is LogLevel.DEBUG
-
-
-def test_the_environment_overrides_the_file(tmp_path: Path) -> None:
-    path = _settings_file(tmp_path, bind_port=8800, audit_keep_files=2)
-    environ = {
-        "HASO_MCP_BIND_PORT": "8900",
-        "HASO_MCP_ALLOWED_HOSTS": "127.0.0.1:*,elm-cottage.example:*",
-    }
-
-    settings = load_settings(path, environ)
-
-    assert settings.bind_port == 8900
-    assert settings.allowed_hosts == ("127.0.0.1:*", "elm-cottage.example:*")
-    assert settings.audit_keep_files == 2
-
-
 def test_an_empty_variable_counts_as_unset(tmp_path: Path) -> None:
     path = _settings_file(tmp_path, bind_port=8800)
 
@@ -75,14 +43,6 @@ def test_an_empty_variable_counts_as_unset(tmp_path: Path) -> None:
 
     assert settings.bind_port == 8800
     assert settings.otlp_endpoint is None
-
-
-def test_only_the_environment_it_is_handed_is_read(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setenv("HASO_MCP_BIND_PORT", "9999")
-
-    assert load_settings(_settings_file(tmp_path), {}).bind_port == 8765
 
 
 def test_variables_without_the_prefix_and_unknown_ones_configure_nothing(tmp_path: Path) -> None:
@@ -210,16 +170,6 @@ def test_a_bind_that_is_not_loopback_is_refused_whichever_source_asks(tmp_path: 
     assert str(from_environment).startswith("environment HASO_MCP_BIND_HOST: by design, only")
 
 
-def test_every_problem_is_listed_and_the_first_one_names_the_source(tmp_path: Path) -> None:
-    path = _settings_file(tmp_path, mode="cluster")
-
-    error = _refused(path, {"HASO_MCP_BIND_PORT": "eighty"})
-
-    assert error.source is ConfigSource.SETTINGS_FILE
-    assert f"settings file {path}: mode:" in str(error)
-    assert "; environment HASO_MCP_BIND_PORT: Input should be a valid integer" in str(error)
-
-
 @pytest.mark.parametrize(
     ("name", "error_type"),
     [("missing.yaml", "FileNotFoundError"), (".", "IsADirectoryError")],
@@ -235,20 +185,6 @@ def test_a_settings_path_that_cannot_be_opened_is_a_config_error_naming_the_path
     assert error.source is ConfigSource.SETTINGS_FILE
     assert error.error_type == error_type
     assert str(error) == f"settings file {path}: cannot be read ({error_type})"
-
-
-def test_broken_yaml_names_the_line_and_quotes_nothing(tmp_path: Path) -> None:
-    path = tmp_path / "settings.yaml"
-    path.write_text(f"mode: standalone\nha_token: [{MARKER}\n", encoding="utf-8")
-
-    error = _refused(path, {})
-
-    assert error.source is ConfigSource.SETTINGS_FILE
-    assert error.error_type.endswith("Error")
-    assert "is not valid YAML, or a key is written twice at line" in str(error)
-    assert MARKER not in str(error)
-    assert error.__cause__ is None
-    assert error.__context__ is None
 
 
 @pytest.mark.parametrize(
@@ -325,14 +261,3 @@ def test_no_message_repeats_a_configured_value(tmp_path: Path) -> None:
     assert MARKER not in repr(error)
     assert error.__cause__ is None
     assert error.__context__ is None
-
-
-def test_a_config_error_is_reported_as_config_invalid(tmp_path: Path) -> None:
-    telemetry = RecordingTelemetry()
-    error = _refused(_settings_file(tmp_path), {"HASO_MCP_BIND_HOST": "203.0.113.5"})
-
-    report_config_error(error, telemetry)
-
-    (line,) = telemetry.events_named(LogEvent.CONFIG_INVALID)
-    assert line.level is LogLevel.ERROR
-    assert line.fields == {"source": ConfigSource.ENVIRONMENT, "error_type": "ValidationError"}

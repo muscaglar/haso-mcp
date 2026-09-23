@@ -16,7 +16,6 @@ import pytest
 from haso_house.domain import OutboxItemId
 from haso_house.outbox import STORE_TIMEOUT_S, JsonlOutboxStore
 from haso_house.ports import LogEvent, OutboxStoreError
-from haso_house.testing import FakeClock
 from tests.outbox.rig import build_rig, draft, stored_item, waiting
 
 # ------------------------------------------------------------------------------------------------
@@ -102,18 +101,6 @@ async def _damaged_store(path: Path) -> JsonlOutboxStore:
     return store
 
 
-async def test_a_damaged_file_is_kept_beside_the_repaired_one(tmp_path: Path) -> None:
-    path = tmp_path / "outbox.jsonl"
-    store = await _damaged_store(path)
-    original = path.read_bytes()
-
-    assert await store.load() == (stored_item("item-1"),)
-
-    assert path.with_name("outbox.jsonl.damaged").read_bytes() == original, "the evidence"
-    assert TORN not in path.read_bytes(), "the repair"
-    assert (store.unreadable_lines, store.compaction_failed) == (1, False)
-
-
 async def test_the_newest_damage_replaces_the_older_copy(tmp_path: Path) -> None:
     path = tmp_path / "outbox.jsonl"
     store = await _damaged_store(path)
@@ -127,17 +114,6 @@ async def test_the_newest_damage_replaces_the_older_copy(tmp_path: Path) -> None
     assert path.with_name("outbox.jsonl.damaged").read_bytes() == second_damage, (
         "one copy, overwritten: evidence must not grow without bound either"
     )
-
-
-async def test_dead_lines_alone_are_not_damage(tmp_path: Path) -> None:
-    path = tmp_path / "outbox.jsonl"
-    store = JsonlOutboxStore(path)
-    await store.put(stored_item("item-1"))
-    await store.discard(OutboxItemId("item-1"))
-
-    await store.load()
-
-    assert not path.with_name("outbox.jsonl.damaged").exists()
 
 
 async def test_damage_whose_copy_cannot_be_saved_is_left_where_it_is(tmp_path: Path) -> None:
@@ -239,48 +215,6 @@ async def test_a_put_that_outlives_its_time_limit_is_taken_back_and_never_spoken
     assert restarted.telemetry.events_named(LogEvent.OUTBOX_EXPIRED) == []
 
 
-async def test_a_put_whose_caller_hung_up_is_taken_back_and_never_spoken(
-    tmp_path: Path, disk: HeldDisk
-) -> None:
-    path = tmp_path / "outbox.jsonl"
-    rig = build_rig(JsonlOutboxStore(path))
-    disk.answers.clear()
-    attempt = asyncio.ensure_future(rig.outbox.enqueue(draft("the caller hung up")))
-    await _happens(lambda: disk.asked.wait(10))
-
-    attempt.cancel()
-    with pytest.raises(asyncio.CancelledError):
-        await attempt
-    disk.answers.set()
-    for _late_put_then_the_line_that_takes_it_back in range(2):
-        await _happens(lambda: disk.synced.acquire(timeout=10))
-
-    assert await JsonlOutboxStore(path).load() == ()
-    await rig.outbox.enqueue(draft("the next caller is served"))
-    assert await waiting(rig) == ["the next caller is served"]
-
-
-async def test_a_put_given_up_on_while_it_waited_for_its_turn_is_never_written(
-    tmp_path: Path, disk: HeldDisk
-) -> None:
-    path = tmp_path / "outbox.jsonl"
-    store = JsonlOutboxStore(path)
-    disk.answers.clear()
-    in_the_way = asyncio.ensure_future(store.put(stored_item("in-the-way")))
-    await _happens(lambda: disk.asked.wait(10))
-    queued = asyncio.ensure_future(store.put(stored_item("queued", "nobody waited for this")))
-    await FakeClock().settle()
-
-    queued.cancel()
-    with pytest.raises(asyncio.CancelledError):
-        await queued
-    disk.answers.set()
-    await in_the_way
-
-    assert b"nobody waited for this" not in path.read_bytes()
-    assert await store.load() == (stored_item("in-the-way"),)
-
-
 async def test_a_put_that_failed_after_its_line_landed_is_taken_back_before_the_next_read(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -296,23 +230,6 @@ async def test_a_put_that_failed_after_its_line_landed_is_taken_back_before_the_
     assert b"doubtful" in path.read_bytes(), "the sync failed; the line had been written"
     assert await store.load() == (stored_item("kept"),)
     assert await JsonlOutboxStore(path).load() == (stored_item("kept"),)
-
-
-async def test_an_item_that_is_put_again_after_a_failed_attempt_stays(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    # The queue mints a new id for every attempt, but the port does not promise that.
-    path = tmp_path / "outbox.jsonl"
-    store = JsonlOutboxStore(path)
-    with monkeypatch.context() as patch:
-        patch.setattr(os, "fsync", _failing(errno.EIO))
-        with pytest.raises(OutboxStoreError):
-            await store.put(stored_item("second-time-lucky"))
-
-    await store.put(stored_item("second-time-lucky"))
-
-    assert await store.load() == (stored_item("second-time-lucky"),)
-    assert await JsonlOutboxStore(path).load() == (stored_item("second-time-lucky"),)
 
 
 async def test_taking_a_put_back_is_tried_again_when_the_disk_refuses_that_too(

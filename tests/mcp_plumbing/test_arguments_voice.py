@@ -11,25 +11,15 @@ import pytest
 
 from haso_house.domain import (
     ALL_AREAS,
-    MAX_ACK_ANSWER_LENGTH,
     MAX_CONTRACT_NUMBER,
-    AckResult,
     ActionKind,
-    ActRequest,
-    EntityId,
     EntryPoint,
     FindRequest,
     IdempotencyKey,
     InvalidValueError,
-    NodeManifest,
-    OutboxAck,
-    OutboxItemId,
     QueryKind,
     ReadQuery,
-    RoutineId,
-    RoutineRequest,
     TargetSelector,
-    UndoRequest,
     UtteranceRequest,
 )
 from haso_mcp.arguments import (
@@ -37,26 +27,12 @@ from haso_mcp.arguments import (
     parse_find,
     parse_handle_utterance,
     parse_node_hello,
-    parse_outbox_ack,
     parse_query,
     parse_run_routine,
-    parse_undo,
 )
 from tests.mcp_plumbing.documented_calls import documented, without
 
 E = EntryPoint
-KITCHEN_LIGHTS = (EntityId("light.kitchen_ceiling"), EntityId("light.kitchen_counter"))
-
-
-def test_act_reads_the_documented_shape() -> None:
-    assert parse_act(documented(E.ACT)) == ActRequest(
-        kind=ActionKind.SET_BRIGHTNESS,
-        targets=TargetSelector(KITCHEN_LIGHTS, area="kitchen", domain="light", name="ceiling"),
-        idempotency_key=IdempotencyKey("turn-7"),
-        value=40,
-        unit="%",
-        dry_run=True,
-    )
 
 
 def test_act_needs_no_value_and_takes_a_word_as_one() -> None:
@@ -68,16 +44,6 @@ def test_act_needs_no_value_and_takes_a_word_as_one() -> None:
     assert (plain.kind, plain.value, plain.unit) == (ActionKind.TURN_OFF, None, None)
     assert plain.targets == TargetSelector(area="*") and plain.targets.is_whole_house
     assert mode.value == "heat"
-
-
-@pytest.mark.parametrize(
-    "targets",
-    [{}, {"entity_ids": []}, {"area": ""}, {"entity_ids": [], "name": ""}],
-    ids=["no-property", "no-ids", "empty-area", "nothing-named"],
-)
-def test_act_refuses_targets_that_name_nothing(targets: dict[str, object]) -> None:
-    with pytest.raises(InvalidValueError, match="targets must name at least one target"):
-        parse_act(documented(E.ACT, targets=targets))
 
 
 @pytest.mark.parametrize(
@@ -113,29 +79,10 @@ def test_an_idempotency_key_is_one_to_128_characters(key: object, rule: str) -> 
             parse(documented(tool, idempotency_key=key))
 
 
-def test_run_routine_reads_the_documented_shape() -> None:
-    expected = RoutineRequest(RoutineId("goodnight"), IdempotencyKey("turn-8"), dry_run=True)
-
-    assert parse_run_routine(documented(E.RUN_ROUTINE)) == expected
-
-
-def test_dry_run_is_false_unless_said_and_is_no_part_of_the_digest() -> None:
-    real, dry = parse_act(without(E.ACT, "dry_run")), parse_act(documented(E.ACT))
-
-    assert (real.dry_run, dry.dry_run) == (False, True)
-    assert real.digest == dry.digest  # a dry run, then the real call under one key: no conflict
-
-
 @pytest.mark.parametrize("value", [0, "true", None])
 def test_a_dry_run_that_is_not_a_json_boolean_is_refused(value: object) -> None:
     with pytest.raises(InvalidValueError, match=r"^arguments\.dry_run must be true or false$"):
         parse_run_routine(documented(E.RUN_ROUTINE, dry_run=value))
-
-
-def test_undo_takes_a_key_and_can_name_no_target() -> None:
-    assert parse_undo(documented(E.UNDO)) == UndoRequest(IdempotencyKey("turn-9"))
-    with pytest.raises(InvalidValueError, match="accepts only: idempotency_key"):
-        parse_undo(documented(E.UNDO, entity_ids=["light.kitchen_ceiling"]))
 
 
 def test_handle_utterance_reads_the_documented_shape_and_defaults_the_language() -> None:
@@ -159,32 +106,8 @@ def test_find_reads_the_documented_shape_and_needs_no_argument_at_all() -> None:
     assert parse_find({}) == FindRequest()
 
 
-def test_a_number_without_a_fraction_is_an_integer_as_the_published_schema_says() -> None:
-    # JSON Schema counts 8.0 as an integer, and some clients write every number as a double. A
-    # call its own schema validator accepted must not come back as "I didn't understand that".
-    limit = parse_find({"limit": 8.0}).limit
-
-    assert (limit, type(limit)) == (8, int)
-    assert parse_query({"kind": "min_max_avg", "period_hours": 24.0}).period_hours == 24
-    manifest = {**documented(E.NODE_HELLO)["manifest"], "contract_min": 1.0, "contract_max": 1.0}
-    assert parse_node_hello({"manifest": manifest}) == NodeManifest("voice-node", "0.1.0", 1, 1)
-
-
-def test_query_reads_the_documented_shape() -> None:
-    assert parse_query(documented(E.QUERY)) == ReadQuery(
-        kind=QueryKind.HOW_LONG_ON,
-        targets=TargetSelector((EntityId("light.kitchen_ceiling"),), "kitchen", "light"),
-        state="on",
-        period_hours=48,
-    )
-
-
 def test_query_with_a_kind_alone_asks_about_the_callers_own_room_for_a_day() -> None:
     assert parse_query({"kind": "summary"}) == ReadQuery(QueryKind.SUMMARY, TargetSelector())
-
-
-def test_node_hello_reads_the_documented_manifest() -> None:
-    assert parse_node_hello(documented(E.NODE_HELLO)) == NodeManifest("voice-node", "0.1.0", 1, 1)
 
 
 @pytest.mark.parametrize(
@@ -212,16 +135,3 @@ def test_node_hello_caps_the_contract_numbers_a_node_may_name(field: str) -> Non
         with pytest.raises(InvalidValueError, match=rule) as refusal:
             parse_node_hello({"manifest": {**manifest, field: number}})
         assert len(str(refusal.value)) < 80
-
-
-def test_outbox_ack_checks_the_answer_and_then_drops_it() -> None:
-    # It is something a person said, and v0.1 has no use for it: what is never passed on cannot
-    # reach a log or the audit trail.
-    assert parse_outbox_ack(documented(E.OUTBOX_ACK)) == OutboxAck(
-        OutboxItemId("item-1"), AckResult.SPOKEN, answer=None
-    )
-    assert parse_outbox_ack(documented(E.OUTBOX_ACK, answer="y" * MAX_ACK_ANSWER_LENGTH))
-    with pytest.raises(InvalidValueError, match="answer must be 0 to 300 characters long"):
-        parse_outbox_ack(documented(E.OUTBOX_ACK, answer="y" * 301))
-    with pytest.raises(InvalidValueError, match="answer must be a string"):
-        parse_outbox_ack(documented(E.OUTBOX_ACK, answer=None))

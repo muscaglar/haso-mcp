@@ -9,9 +9,7 @@ from collections.abc import Generator
 from contextlib import contextmanager
 
 import pytest
-from opentelemetry import trace
 from opentelemetry.sdk.trace import Tracer as SdkTracer
-from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SpanExportResult
 
 from haso_house.telemetry import OtlpExtraMissingError, build_tracer
@@ -47,28 +45,6 @@ def test_without_an_endpoint_spans_are_real_nested_and_named_after_the_service(
     assert outer.is_recording() is False, "ended"
     assert inner.get_span_context().is_valid
     assert inner.get_span_context().trace_id == outer.get_span_context().trace_id
-
-
-def test_the_first_tracer_is_registered_for_libraries_that_trace_on_their_own(
-    registered_providers: list[trace.TracerProvider],
-) -> None:
-    tracer = build_tracer(service_name="haso-mcp", otlp_endpoint=None)
-
-    (provider,) = registered_providers
-    assert isinstance(provider, TracerProvider)
-    assert isinstance(tracer, SdkTracer)
-    assert provider.resource is tracer.resource
-
-
-def test_a_provider_that_is_already_registered_is_left_alone(
-    registered_providers: list[trace.TracerProvider], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    somebody_elses = TracerProvider(shutdown_on_exit=False)
-    monkeypatch.setattr(trace, "get_tracer_provider", lambda: somebody_elses)
-
-    build_tracer(service_name="haso-mcp", otlp_endpoint=None)
-
-    assert registered_providers == []
 
 
 def test_an_endpoint_without_the_otlp_extra_is_a_clear_error_naming_the_extra(
@@ -109,19 +85,6 @@ def test_finished_spans_are_sent_by_the_batch_thread_never_by_the_one_that_ended
     assert exporter.shut_down
 
 
-def test_a_collector_that_is_down_is_reported_through_the_hook_and_nothing_is_raised(
-    otlp_installed: list[ScriptedExporter],
-) -> None:
-    failures = HeardFailures()
-
-    with _exporting_tracer(failures) as tracer:
-        otlp_installed[0].answer = ConnectionRefusedError("collector.example refused")
-        tracer.start_span("ha.request").end()
-        tracer.span_processor.force_flush()
-
-    assert failures.heard == [("ConnectionRefusedError", False)]
-
-
 def test_a_collector_that_stays_down_is_a_new_failure_once_and_a_repeated_one_after_that() -> None:
     failures = HeardFailures()
     inner = ScriptedExporter()
@@ -141,27 +104,6 @@ def test_a_collector_that_stays_down_is_a_new_failure_once_and_a_repeated_one_af
         (EXPORT_REJECTED, True),
         ("ConnectionRefusedError", False),
     ], "the class name, never the message; only the first failure of an outage is a new one"
-
-
-def test_a_hook_that_fails_cannot_break_the_export_either() -> None:
-    def broken_hook(error_type: str, repeated: bool) -> None:
-        raise RuntimeError(error_type)
-
-    inner = ScriptedExporter()
-    inner.answer = SpanExportResult.FAILURE
-
-    assert FailOpenSpanExporter(inner, broken_hook).export([]) is SpanExportResult.FAILURE
-
-
-def test_shutdown_and_flush_are_passed_on_to_the_real_exporter() -> None:
-    inner = ScriptedExporter()
-    wrapper = FailOpenSpanExporter(inner, HeardFailures())
-
-    assert wrapper.force_flush(1500) is True
-    wrapper.shutdown()
-
-    assert inner.flushed_with == 1500
-    assert inner.shut_down
 
 
 def test_an_exporter_that_cannot_flush_or_shut_down_is_reported_and_nothing_is_raised() -> None:

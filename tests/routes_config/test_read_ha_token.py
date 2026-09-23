@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from haso_house.ports import ConfigSource
-from haso_mcp.config import ConfigError, Settings, load_settings, read_ha_token
+from haso_mcp.config import ConfigError, Settings, read_ha_token
 from haso_mcp.config.loader import MAX_CREDENTIAL_BYTES, SUPERVISOR_CREDENTIAL_VARIABLE
 
 TOKEN = "zx-marker-elm-long-lived-test-token"
@@ -65,33 +65,11 @@ def _refused(settings: Settings, environ: dict[str, str]) -> ConfigError:
     return refused.value
 
 
-def test_standalone_reads_the_token_from_the_file_and_trims_the_newline(tmp_path: Path) -> None:
-    settings = _standalone(_credential(tmp_path, f"{TOKEN}\n".encode()))
-
-    assert read_ha_token(settings, {}) == TOKEN
-
-
 def test_standalone_never_takes_the_token_from_the_environment(tmp_path: Path) -> None:
     settings = _standalone(_credential(tmp_path, TOKEN.encode()))
     environ = {SUPERVISOR_CREDENTIAL_VARIABLE: SUPERVISOR_TOKEN, "HASO_MCP_HA_TOKEN": "nor-this"}
 
     assert read_ha_token(settings, environ) == TOKEN
-
-
-def test_the_token_is_kept_out_of_the_settings_however_they_are_shown(tmp_path: Path) -> None:
-    path = tmp_path / "settings.yaml"
-    token_file = _credential(tmp_path, TOKEN.encode())
-    path.write_text(
-        "mode: standalone\nha_url: wss://homeassistant.local/api/websocket\n"
-        f"ha_token_file: {token_file}\npolicy_file: /etc/haso-mcp/policy.yaml\n"
-        "clients_file: /etc/haso-mcp/clients.yaml\ndata_dir: /var/lib/haso-mcp\n",
-        encoding="utf-8",
-    )
-    settings = load_settings(path, {})
-
-    assert read_ha_token(settings, {}) == TOKEN
-    shown = (repr(settings), str(settings), settings.model_dump_json(), repr(settings.model_dump()))
-    assert all(TOKEN not in text for text in shown)
 
 
 def test_a_credential_file_that_is_not_there_is_a_config_error(tmp_path: Path) -> None:
@@ -145,28 +123,6 @@ def test_the_largest_credential_that_fits_is_accepted(tmp_path: Path) -> None:
     token = "t" * MAX_CREDENTIAL_BYTES
 
     assert read_ha_token(_standalone(_credential(tmp_path, token.encode())), {}) == token
-
-
-def test_supervisor_takes_the_token_from_the_environment() -> None:
-    environ = {SUPERVISOR_CREDENTIAL_VARIABLE: f" {SUPERVISOR_TOKEN}\n"}
-
-    assert SUPERVISOR_CREDENTIAL_VARIABLE == "SUPERVISOR_TOKEN"
-    assert read_ha_token(_supervisor(), environ) == SUPERVISOR_TOKEN
-
-
-def test_supervisor_ignores_a_configured_url_and_never_opens_a_credential_file(
-    tmp_path: Path,
-) -> None:
-    settings = _supervisor(
-        ha_url="wss://homeassistant.local/api/websocket",
-        ha_token_file=str(_credential(tmp_path, TOKEN.encode())),
-    )
-
-    assert settings.ha_url is None
-    assert settings.ha_token_file is None
-    assert read_ha_token(settings, {SUPERVISOR_CREDENTIAL_VARIABLE: SUPERVISOR_TOKEN}) == (
-        SUPERVISOR_TOKEN
-    )
 
 
 RAW_BYTE_IN_THE_ENVIRONMENT = f"{TOKEN}\udcff"

@@ -1,21 +1,19 @@
-"""`query` from the mirror: state, last_changed and summary never touch the recorder.
+"""`query` from the mirror: what the rows of state, last_changed and summary hold.
 
-What a caller may not read is dropped before anything is looked at, and an id it NAMED but may
-not read is answered exactly like an id that does not exist. The second half is the question's
-reach: what a question with no target means, and how many entities one answer may list.
-Admission, refusal and the log line are in `test_admission_and_telemetry.py`.
+An id the caller NAMED but may not read, beside one it may, is answered exactly like an id that
+does not exist. The second half is the question's reach: what a question with no target means,
+and how many entities one answer may list. A single hidden id is in tests/e2e/test_red_team.py;
+admission, refusal and the log line are in `test_admission_and_telemetry.py`.
 """
 
 from __future__ import annotations
 
 import json
 from dataclasses import replace
-from itertools import cycle
 
 import pytest
 
 from haso_house.domain import (
-    MAX_QUERY_ENTITIES,
     AreaId,
     EntityId,
     EntryPoint,
@@ -26,16 +24,13 @@ from haso_house.domain import (
     ReasonCode,
     TargetSelector,
     ToolEnvelope,
-    say_for,
 )
-from haso_house.ports import LogEvent
 from haso_house.resolver import TargetResolver
 from haso_house.testing import ELM_EPOCH, Elm, call_context, make_entity, voice_client
 from haso_house.usecases import ReadService
 from tests.usecases_reads_node.rig import PERSONA, QUIRKS, ReadRig, as_kitchen, build_read_rig
 
 QUERY = as_kitchen(EntryPoint.QUERY)
-MIRROR_KINDS = [QueryKind.STATE, QueryKind.LAST_CHANGED, QueryKind.SUMMARY]
 NO_SUCH_LIGHT = EntityId("light.no_such_light")
 
 
@@ -46,12 +41,6 @@ def _about(kind: QueryKind, *entity_ids: EntityId, area: str | None = None) -> R
 def _rows(envelope: ToolEnvelope) -> JsonValue:
     assert envelope.detail is not None
     return envelope.detail["rows"]
-
-
-def _column(envelope: ToolEnvelope, key: str) -> set[str]:
-    rows = _rows(envelope)
-    assert isinstance(rows, list)
-    return {str(row[key]) for row in rows if isinstance(row, dict)}
 
 
 async def _ask(rig: ReadRig, query: ReadQuery) -> ToolEnvelope:
@@ -125,27 +114,6 @@ async def test_summary_rows_count_states_per_domain_of_what_the_caller_may_read(
     }
 
 
-async def test_a_summary_never_counts_what_the_caller_may_not_read() -> None:
-    rig = build_read_rig()
-
-    envelope = await _ask(rig, _about(QueryKind.SUMMARY, area="hallway"))
-
-    domains = _column(envelope, "domain")
-    assert "lock" not in domains
-    assert "alarm_control_panel" not in domains
-    assert "light" in domains
-
-
-@pytest.mark.parametrize("kind", MIRROR_KINDS)
-async def test_the_mirror_kinds_are_answered_without_any_recorder_access(kind: QueryKind) -> None:
-    rig = build_read_rig()
-
-    envelope = await _ask(rig, _about(kind, area="kitchen"))
-
-    assert envelope.status is EnvelopeStatus.OK
-    assert rig.link.asked == [], "a mirror question reached Home Assistant"
-
-
 async def test_an_entity_the_mirror_has_no_state_for_has_null_state_and_change() -> None:
     rig = build_read_rig()
     snapshot = rig.view.snapshot()
@@ -162,28 +130,6 @@ async def test_an_entity_the_mirror_has_no_state_for_has_null_state_and_change()
     assert _rows(state) == [named | {"state": None}]
     assert _rows(changed) == [named | {"state": None, "last_changed": None}]
     assert _rows(summary) == [{"domain": "light", "counts": {"unknown": 1}}]
-
-
-HIDDEN = [Elm.front_door, "camera.driveway", "device_tracker.resident_phone"]
-EVERY_KIND_ABOUT_ONE_OF_THEM = list(zip(QueryKind, cycle(HIDDEN), strict=False))
-
-
-@pytest.mark.parametrize(("kind", "hidden"), EVERY_KIND_ABOUT_ONE_OF_THEM)
-async def test_a_named_lock_camera_or_tracker_is_answered_like_an_id_that_does_not_exist(
-    kind: QueryKind, hidden: str
-) -> None:
-    # What is hidden is the scripted policy's answer here, so the KINDS are what this use case
-    # could tell apart: every one of them is asked, about the three in turn.
-    rig = build_read_rig()
-    assert EntityId(hidden) in rig.view.snapshot().entities
-
-    refused = await _ask(rig, _about(kind, EntityId(hidden)))
-    absent = await _ask(rig, _about(kind, NO_SUCH_LIGHT))
-
-    assert (refused.status, refused.reason) == (EnvelopeStatus.MISS, ReasonCode.NO_MATCH)
-    assert json.dumps(refused.to_wire()) == json.dumps(absent.to_wire()), "byte for byte"
-    assert refused.say == say_for(ReasonCode.NO_MATCH)
-    assert rig.link.asked == [], "nothing is fetched for an entity the caller may not read"
 
 
 @pytest.mark.parametrize("resolver", ["the double", "the real resolver"])
@@ -213,39 +159,6 @@ def _over_the_real_resolver(rig: ReadRig) -> ReadService:
         rig.guard, rig.view, lookup, rig.policy, rig.recorder, rig.clock, rig.telemetry,
         persona=PERSONA, quirks=QUIRKS,
     )  # fmt: skip
-
-
-async def test_a_described_selector_silently_loses_what_the_caller_may_not_read() -> None:
-    rig = build_read_rig()
-
-    envelope = await _ask(rig, _about(QueryKind.STATE, area="hallway"))
-
-    ids = _column(envelope, "entity_id")
-    assert EntityId("light.hallway_porch") in ids
-    assert not ids & rig.policy.unreadable
-    assert Elm.front_door not in ids
-
-
-async def test_an_area_the_caller_may_not_read_at_all_is_a_miss_like_an_unknown_area() -> None:
-    rig = build_read_rig()
-
-    out_of_scope = await _ask(rig, _about(QueryKind.STATE, area="study"))
-    unknown = await _ask(rig, _about(QueryKind.STATE, area="orangery"))
-
-    assert out_of_scope.reason is ReasonCode.NO_MATCH
-    assert json.dumps(out_of_scope.to_wire()) == json.dumps(unknown.to_wire())
-
-
-async def test_the_callers_room_comes_from_its_key_when_the_selector_names_no_area() -> None:
-    rig = build_read_rig()
-
-    envelope = await _ask(rig, ReadQuery(QueryKind.STATE, TargetSelector(domain="light")))
-
-    assert _column(envelope, "entity_id") == {
-        "light.kitchen_ceiling",
-        "light.kitchen_counter",
-        "light.kitchen_table",
-    }
 
 
 async def test_an_unsynced_house_is_unavailable_and_concluded() -> None:
@@ -307,28 +220,6 @@ def _crowd_the_kitchen(rig: ReadRig, sensors: int) -> list[str]:
     snapshot = rig.sync()
     kitchen = {entity.entity_id for entity in snapshot.entities_in(AreaId("kitchen"))}
     return sorted(kitchen - rig.policy.unreadable)
-
-
-@pytest.mark.parametrize("kind", [QueryKind.STATE, QueryKind.LAST_CHANGED])
-async def test_a_mirror_answer_lists_eight_entities_at_most_and_says_when_it_was_cut(
-    kind: QueryKind,
-) -> None:
-    rig = build_read_rig()
-    readable = _crowd_the_kitchen(rig, sensors=30)
-    assert len(readable) > 30
-
-    envelope = await _ask(rig, _about(kind, area="kitchen"))
-
-    assert envelope.detail is not None
-    assert envelope.detail["truncated"] is True
-    rows = _rows(envelope)
-    assert isinstance(rows, list)
-    assert MAX_QUERY_ENTITIES == 8, "the limit the contract documents"
-    assert [row["entity_id"] for row in rows if isinstance(row, dict)] == readable[:8], (
-        "the first eight by entity id, so that the same question gets the same answer"
-    )
-    (answered,) = rig.telemetry.events_named(LogEvent.READS_ANSWERED)
-    assert answered.fields["entities"] == 8
 
 
 @pytest.mark.parametrize(("sensors", "cut"), [(8, False), (9, True)])

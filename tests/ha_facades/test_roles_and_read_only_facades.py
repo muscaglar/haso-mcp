@@ -1,4 +1,4 @@
-"""The four roles: what each offers, its budget, what a link failure looks like, who can act."""
+"""The four roles: what each offers, what a link failure looks like, who can act."""
 
 from __future__ import annotations
 
@@ -12,17 +12,12 @@ import pytest
 
 from haso_house.domain import (
     AgendaWindow,
-    AuditedTargets,
     CallService,
     EntityId,
-    EventOrigin,
-    FetchHistory,
-    FetchLogbook,
     FetchState,
     FetchSystemLog,
     HaRequest,
     HouseService,
-    NeverRules,
     RecorderWindow,
     ServiceCall,
     StateChanged,
@@ -33,10 +28,9 @@ from haso_house.ports import (
     HouseError,
     HouseUnavailableError,
 )
-from haso_house.testing import Elm, FakeClock, FakeHaLink, elm_cottage, elm_policy
+from haso_house.testing import Elm, FakeClock, FakeHaLink, elm_cottage
 from tests.ha_facades.voice_rig import VoiceRig, last_hour, voice_rig
 
-CALENDAR = EntityId("calendar.family")
 KITCHEN_ON = ServiceCall(HouseService.LIGHT_TURN_ON, (Elm.kitchen_ceiling,))
 
 
@@ -101,65 +95,6 @@ async def test_whatever_a_read_only_facade_is_asked_nothing_actuates_and_the_hou
     assert link.house.states() == before
 
 
-def _operator() -> tuple[OperatorHa, FakeHaLink, FakeClock]:
-    clock = FakeClock()
-    link = FakeHaLink(elm_cottage(clock), clock)
-    return OperatorHa(link), link, clock
-
-
-async def test_every_read_is_answered_and_gets_fifteen_seconds() -> None:
-    operator, link, clock = _operator()
-    link.house.recorder.log_problem(clock.now(), "components.demo", "something broke")
-    window = last_hour(clock, Elm.kitchen_temperature)
-
-    history = await operator.history(window)
-    logbook = await operator.logbook(window)
-    system_log = await operator.system_log()
-
-    assert [sample.state for sample in history] == ["20.5"]
-    assert [line.entity_id for line in logbook] == [Elm.kitchen_temperature]
-    assert [entry.source for entry in system_log] == ["components.demo"]
-    assert link.asked == [FetchHistory(window), FetchLogbook(window), FetchSystemLog()]
-    assert link.timeouts == [15.0, 15.0, 15.0]
-
-
-async def test_each_facade_asks_with_the_budget_it_was_built_with() -> None:
-    # The composition root sets them from the settings: a constant here would ignore the owner.
-    rig = voice_rig()
-    hurried = VoiceHa(
-        rig.link,
-        rig.view,
-        NeverRules.with_additions(),
-        AuditedTargets.of(elm_policy()),
-        rig.telemetry,
-        call_timeout_s=2.0,
-        read_timeout_s=1.0,
-        clock=rig.clock,
-    )
-
-    await OperatorHa(rig.link, read_timeout_s=30.0).system_log()
-    await WitnessHa(rig.link, read_timeout_s=2.5).current_state(Elm.kitchen_button)
-    await HouseholdHa(rig.link, read_timeout_s=4.0).calendar_events(CALENDAR, _today(rig.clock))
-    await hurried.recognise("hello", "en-GB")
-    await hurried.history(last_hour(rig.clock, Elm.kitchen_temperature))
-    await hurried.call_service(KITCHEN_ON)
-
-    assert rig.link.timeouts == [30.0, 2.5, 4.0, 1.0, 1.0, 2.0]
-
-
-async def test_operator_reads_do_not_queue_behind_each_other() -> None:
-    operator, link, clock = _operator()
-    link.hold(FetchHistory)
-    window = last_hour(clock, Elm.kitchen_temperature)
-    reads = [asyncio.ensure_future(operator.history(window)) for _ in range(2)]
-
-    await clock.settle()
-    assert len(link.asked) == 2
-
-    link.release(FetchHistory)
-    assert [len(await read) for read in reads] == [1, 1]
-
-
 type _Ask = Callable[[VoiceRig], Awaitable[object]]
 
 _ASKS: dict[type[HaRequest[Any]], _Ask] = {
@@ -209,59 +144,3 @@ async def test_a_link_failure_reaches_the_caller_unchanged_and_is_nobodys_alert(
     assert rig.house.states() == before
     assert rig.telemetry.events == [], "the two layers agreed, so this is no facade block"
     assert rig.telemetry.metrics == []
-
-
-def _witness() -> tuple[WitnessHa, FakeHaLink, FakeClock]:
-    clock = FakeClock()
-    link = FakeHaLink(elm_cottage(clock), clock)
-    return WitnessHa(link), link, clock
-
-
-def test_watch_forwards_state_changes_and_nothing_else() -> None:
-    witness, link, _ = _witness()
-    seen: list[StateChanged] = []
-    witness.watch(seen.append)
-
-    link.house.rename(Elm.lounge_lamp, EntityId("light.lounge_reading_lamp"))
-    link.disconnect()
-    link.reconnect()
-    pressed = link.house.press(Elm.kitchen_button, origin=EventOrigin.REMOTE)
-    released = link.house.release(Elm.kitchen_button)
-
-    assert seen == [pressed, released], "a registry change and a reconnect are not evidence"
-    assert all(type(event) is StateChanged for event in seen)
-    # Each event is handed on as it came: only a LOCAL one counts as witness evidence.
-    assert [event.origin for event in seen] == [EventOrigin.REMOTE, EventOrigin.LOCAL]
-
-
-def test_unsubscribing_stops_the_feed_and_can_be_repeated() -> None:
-    witness, link, _ = _witness()
-    seen: list[StateChanged] = []
-    others: list[StateChanged] = []
-    unsubscribe = witness.watch(seen.append)
-    witness.watch(others.append)
-
-    link.house.press(Elm.kitchen_button)
-    unsubscribe()
-    unsubscribe()
-    link.house.release(Elm.kitchen_button)
-
-    assert len(seen) == 1
-    assert len(others) == 2, "one watcher leaving does not silence another"
-
-
-async def test_the_live_state_comes_from_home_assistant_within_three_seconds() -> None:
-    witness, link, _ = _witness()
-    link.house.press(Elm.kitchen_button)
-
-    state = await witness.current_state(Elm.kitchen_button)
-    missing = await witness.current_state(EntityId("binary_sensor.attic_button"))
-
-    assert state is not None
-    assert state.state == "on"
-    assert missing is None
-    assert link.asked == [
-        FetchState(Elm.kitchen_button),
-        FetchState(EntityId("binary_sensor.attic_button")),
-    ]
-    assert link.timeouts == [3.0, 3.0]

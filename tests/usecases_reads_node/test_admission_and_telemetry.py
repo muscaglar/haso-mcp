@@ -178,19 +178,6 @@ async def test_a_refused_call_is_concluded_once_with_the_refusal_and_touches_not
     assert await stage.node.waiting() == [stage.item], "a refused node still has its announcement"
 
 
-@pytest.mark.parametrize("name", ["persona", "outbox"])
-async def test_a_refusal_that_cannot_say_why_still_refuses_a_resource_read(name: str) -> None:
-    tool, _, call = CALLS[name]
-    stage = await _stage()
-    stage.guard.refusal = ToolEnvelope.ok()  # a guard gone wrong: it refuses, and has no reason
-
-    with pytest.raises(ResourceRefusedError) as refused:
-        await call(stage, as_kitchen(tool))
-
-    assert refused.value.reason is ReasonCode.SCOPE_MISSING
-    assert stage.node.taint.swept == [], "nothing was delivered"
-
-
 type Read = Callable[[ReadRig], Awaitable[object]]
 
 

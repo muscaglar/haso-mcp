@@ -1,51 +1,14 @@
-"""`node_hello`: the contract range, the caller's own outbox, the policy serial, the heartbeat."""
+"""`node_hello`: the contract range and the heartbeat. The answer's four fields: tests/e2e."""
 
 from __future__ import annotations
 
-from haso_house.domain import (
-    AckResult,
-    AnnouncementDraft,
-    EntryPoint,
-    EnvelopeStatus,
-    NodeManifest,
-    OutboxAck,
-    ReasonCode,
-    say_for,
-)
-from haso_house.ports import (
-    LogEvent,
-    LogLevel,
-    MetricName,
-)
-from haso_house.testing import call_context, lounge_node
-from tests.usecases_reads_node.rig import (
-    KITCHEN,
-    LOUNGE,
-    as_kitchen,
-    build_node_rig,
-    everything_emitted,
-)
+from haso_house.domain import EntryPoint, EnvelopeStatus, NodeManifest, ReasonCode, say_for
+from haso_house.ports import LogEvent, LogLevel, MetricName
+from tests.usecases_reads_node.rig import KITCHEN, as_kitchen, build_node_rig
 
 HELLO = as_kitchen(EntryPoint.NODE_HELLO)
 CURRENT = NodeManifest("voice-node", "0.1.0", contract_min=1, contract_max=1)
 FROM_THE_FUTURE = NodeManifest("voice-node", "9.0.0", contract_min=2, contract_max=3)
-
-
-async def test_an_overlapping_contract_range_is_answered_with_the_four_facts() -> None:
-    rig = build_node_rig()
-
-    envelope = await rig.announcements.hello(HELLO, CURRENT)
-
-    assert envelope.to_wire() == {
-        "contract": 1,
-        "status": "ok",
-        "detail": {
-            "contract_min": 1,
-            "contract_max": 1,
-            "outbox_uri": rig.queue.uri_for(KITCHEN),
-            "policy_serial": 7,
-        },
-    }
 
 
 async def test_a_range_that_only_partly_overlaps_is_still_compatible() -> None:
@@ -68,20 +31,6 @@ async def test_a_disjoint_contract_range_is_refused_and_told_nothing() -> None:
     assert envelope.detail is None, "no outbox for a node that cannot read an envelope"
     assert envelope.say == say_for(ReasonCode.CONTRACT_UNSUPPORTED)
     assert [done.envelope for done in rig.guard.concluded] == [envelope]
-
-
-async def test_the_outbox_and_the_serial_are_the_callers_and_the_policys() -> None:
-    rig = build_node_rig()
-    rig.policy.serial = 12
-
-    envelope = await rig.announcements.hello(
-        call_context(lounge_node(), EntryPoint.NODE_HELLO), CURRENT
-    )
-
-    assert envelope.detail is not None
-    assert envelope.detail["outbox_uri"] == rig.queue.uri_for(LOUNGE)
-    assert envelope.detail["outbox_uri"] != rig.queue.uri_for(KITCHEN)
-    assert envelope.detail["policy_serial"] == 12
 
 
 async def test_every_admitted_hello_is_a_heartbeat_in_the_log_and_in_the_metrics() -> None:
@@ -111,38 +60,3 @@ async def test_every_admitted_hello_is_a_heartbeat_in_the_log_and_in_the_metrics
     assert total(MetricName.NODE_HELLOS, client_id=KITCHEN, compatible=True) == 2
     assert total(MetricName.NODE_HELLOS, client_id=KITCHEN, compatible=False) == 1
     assert total(MetricName.NODE_HELLOS) == 3
-
-
-async def test_the_outbox_uri_is_in_the_answer_and_nowhere_in_the_telemetry() -> None:
-    rig = build_node_rig()
-
-    envelope = await rig.announcements.hello(HELLO, CURRENT)
-
-    assert envelope.detail is not None
-    uri = str(envelope.detail["outbox_uri"])
-    emitted = everything_emitted(rig.telemetry)
-    assert uri not in emitted
-    assert uri.rsplit("/", 1)[1] not in emitted, "the token alone is as good as the URI"
-    assert "house://" not in emitted
-
-
-async def test_the_uri_a_hello_answers_opens_the_callers_outbox_and_an_ack_empties_it() -> None:
-    rig = build_node_rig()
-    item = await rig.queue.enqueue(AnnouncementDraft(KITCHEN, "Dinner is ready."))
-
-    greeted = await rig.announcements.hello(HELLO, CURRENT)
-    assert greeted.detail is not None
-    uri = str(greeted.detail["outbox_uri"])
-    delivered = await rig.announcements.read_outbox(as_kitchen(EntryPoint.RESOURCE_OUTBOX), uri)
-    acknowledged = await rig.announcements.acknowledge(
-        as_kitchen(EntryPoint.OUTBOX_ACK), OutboxAck(item.item_id, AckResult.SPOKEN)
-    )
-
-    assert delivered == (item,), "the URI from the hello opens the caller's outbox"
-    assert acknowledged.to_wire() == {"contract": 1, "status": "ok"}
-    assert [done.ctx.tool for done in rig.guard.concluded] == [
-        EntryPoint.NODE_HELLO,
-        EntryPoint.RESOURCE_OUTBOX,
-        EntryPoint.OUTBOX_ACK,
-    ]
-    assert await rig.announcements.read_outbox(as_kitchen(EntryPoint.RESOURCE_OUTBOX), uri) == ()

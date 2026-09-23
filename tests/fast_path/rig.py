@@ -27,8 +27,6 @@ from haso_house.testing import (
 LANGUAGE = "en-GB"
 TWELVE_WORDS = "please would you kindly turn on the big ceiling light right now"
 THIRTEEN_WORDS = TWELVE_WORDS + " thanks"
-STUDY_HATCH = EntityId("cover.study_hatch")
-"""A cover of Elm Cottage that cannot be set to a position."""
 NOT_SYNCED_YET = EntityId("light.added_since_the_last_sync")
 """A light Home Assistant already matches and the snapshot does not hold yet."""
 

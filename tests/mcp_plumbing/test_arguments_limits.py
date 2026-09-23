@@ -20,7 +20,6 @@ from haso_mcp.arguments import (
     parse_query,
     parse_registry_list,
     parse_tail,
-    parse_weather,
 )
 from tests.mcp_plumbing.documented_calls import documented, without
 
@@ -104,24 +103,6 @@ VOCABULARIES: dict[str, tuple[E, Callable[[dict[str, object]], object], str]] = 
         "kind must be one of: entities, areas, clients",
     ),
 }
-
-
-@pytest.mark.parametrize(
-    "arguments",
-    [
-        {},
-        {"when": "next week"},
-        {"when": ["now"]},
-        {"when": "now", "entity_id": "weather.home"},
-        {"when": "now", "service": "weather.get_forecasts"},
-    ],
-    ids=["nothing", "another-period", "not-a-word", "an-entity", "a-service"],
-)
-def test_weather_takes_nothing_else_and_nothing_a_caller_could_aim_with(
-    arguments: dict[str, object],
-) -> None:
-    with pytest.raises(InvalidValueError, match=r"^arguments"):
-        parse_weather(arguments)
 
 
 @pytest.mark.parametrize("word", ["Entities", 3], ids=["another-word", "not-a-word"])

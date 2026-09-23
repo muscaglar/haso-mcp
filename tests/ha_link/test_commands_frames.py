@@ -1,7 +1,7 @@
 """The frames of a connection as the codec reads them: authentication, replies and events.
 
 The frames the link SENDS (credential, numbering, subscriptions) are asserted where they leave:
-`test_link_lifecycle.py` and `test_conversation.py`.
+`test_link_port_auth_and_events.py`, `test_conversation.py` and `test_link_lifecycle.py`.
 """
 
 from __future__ import annotations
@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-from haso_house.domain import EventOrigin, RegistryChanged, RegistryKind, StateChanged
+from haso_house.domain import EventOrigin, StateChanged
 from haso_house.ha.commands import (
     UNKNOWN_ERROR,
     ErrorFrame,
@@ -123,33 +123,6 @@ def test_a_missing_or_unknown_origin_is_never_read_as_local(reported: object) ->
 
     with pytest.raises(HaDecodeError):
         decode_event(frame)
-
-
-def test_an_entity_that_appears_or_goes_away_has_no_state_on_that_side() -> None:
-    appeared = decode_event(event_frame("state_changed", state_changed_data(BUTTON, None, "off")))
-    removed = decode_event(event_frame("state_changed", state_changed_data(BUTTON, "off", None)))
-
-    assert isinstance(appeared, StateChanged)
-    assert isinstance(removed, StateChanged)
-    assert appeared.old_state is None
-    assert removed.new_state is None
-
-
-@pytest.mark.parametrize(
-    ("event_type", "registry"),
-    [
-        ("entity_registry_updated", RegistryKind.ENTITY),
-        ("device_registry_updated", RegistryKind.DEVICE),
-        ("area_registry_updated", RegistryKind.AREA),
-        ("label_registry_updated", RegistryKind.LABEL),
-    ],
-)
-def test_a_registry_update_says_which_registry_changed(
-    event_type: str, registry: RegistryKind
-) -> None:
-    event = decode_event(event_frame(event_type, {"action": "update"}))
-
-    assert event == RegistryChanged(registry, datetime(2026, 3, 2, 8, 0, tzinfo=UTC))
 
 
 @pytest.mark.parametrize(

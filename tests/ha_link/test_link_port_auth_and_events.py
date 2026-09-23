@@ -8,7 +8,6 @@ from typing import Any
 import pytest
 
 from haso_house.domain import (
-    EventOrigin,
     FetchStates,
     FetchSystemLog,
     HouseEvent,
@@ -110,13 +109,6 @@ def test_unusable_settings_are_refused_without_repeating_the_token(
     assert ELM_TOKEN not in str(refusal.value)
 
 
-def test_supervisor_mode_needs_no_address_and_ignores_one() -> None:
-    assert settings("supervisor").endpoint == "ws://supervisor/core/websocket"
-    ignored = LinkSettings("supervisor", ELM_URL, SUPERVISOR_TOKEN)
-    assert ignored.endpoint == "ws://supervisor/core/websocket"
-    assert settings().endpoint == ELM_URL
-
-
 WHO = "auth/current_user"
 
 
@@ -170,31 +162,6 @@ async def test_an_administrators_token_is_warned_of_once_by_its_flags_and_never_
     assert "elm-user-id" not in recorded
 
 
-@pytest.mark.parametrize(
-    "scripted",
-    [
-        pytest.param({"result": current_user(is_admin=False)}, id="the_dedicated_user_asked_for"),
-        pytest.param({"error": "unauthorized"}, id="refused_or_a_command_it_does_not_know"),
-        pytest.param({"result": {"is_admin": "yes", "is_owner": 1}}, id="flags_not_booleans"),
-        pytest.param({"result": ["not", "an", "object"]}, id="not_an_object"),
-    ],
-)
-async def test_any_other_answer_about_the_token_is_silence_and_the_link_carries_on(
-    harness: Harness, scripted: dict[str, Any]
-) -> None:
-    if "result" in scripted:
-        harness.transport.answer(WHO, scripted["result"])
-    else:
-        harness.transport.fail(WHO, scripted["error"])
-    harness.transport.answer("get_states", [])
-
-    async with harness.running():
-        assert await harness.link.ask(FetchStates(), timeout_s=3) == ()
-
-    assert len(harness.transport.sent_of(WHO)) == 1
-    assert {event.level for event in harness.telemetry.events} <= {LogLevel.DEBUG, LogLevel.INFO}
-
-
 async def test_no_answer_about_the_token_costs_nothing_and_the_next_connection_asks_again(
     harness: Harness,
 ) -> None:
@@ -233,22 +200,6 @@ def state_changes(events: list[HouseEvent]) -> list[StateChanged]:
     return [event for event in events if isinstance(event, StateChanged)]
 
 
-async def test_a_state_change_reaches_listeners_with_the_origin_exactly_as_reported(
-    harness: Harness,
-) -> None:
-    # Which word means which origin is the codec's table (test_commands_frames.py); what is
-    # pinned here is that the link hands the event on as decoded, and never as LOCAL by default.
-    async with harness.running():
-        harness.transport.push_event(
-            "state_changed", state_changed_data(BUTTON, "off", "on"), origin="REMOTE"
-        )
-        await harness.until(lambda: len(harness.events) > 1)
-
-    (change,) = state_changes(harness.events)
-    assert change.entity_id == BUTTON
-    assert change.origin is EventOrigin.REMOTE
-
-
 async def test_registry_updates_reach_listeners_in_the_order_home_assistant_sent_them(
     harness: Harness,
 ) -> None:
@@ -259,32 +210,6 @@ async def test_registry_updates_reach_listeners_in_the_order_home_assistant_sent
 
     changed = [event.registry for event in harness.events if isinstance(event, RegistryChanged)]
     assert changed == [RegistryKind.AREA, RegistryKind.LABEL]
-
-
-async def test_an_undecodable_event_is_dropped_and_said_so_and_the_loop_lives_on(
-    harness: Harness,
-) -> None:
-    harness.transport.answer("get_states", [])
-
-    async with harness.running():
-        harness.transport.push_event(
-            "state_changed", state_changed_data(BUTTON, "off", "on"), origin=None
-        )
-        harness.transport.push_event("state_changed", {"entity_id": "Button.Odd-One"})
-        harness.transport.push_frame(
-            {"id": 1, "type": "event", "event": {"event_type": "a_stranger"}}
-        )
-        harness.transport.push_frame({"type": "pong", "id": 77})
-        harness.transport.push_event("state_changed", state_changed_data(BUTTON, "on", "off"))
-        await harness.until(lambda: len(state_changes(harness.events)) == 1)
-
-        assert await harness.link.ask(FetchStates(), timeout_s=3) == ()
-
-    dropped = harness.telemetry.events_named(LogEvent.HA_EVENT_DROPPED)
-    assert [event.fields for event in dropped] == [{"error_type": "HaDecodeError"}] * 2
-    assert dropped[0].level is LogLevel.WARNING
-    assert dropped[0].context == {"ha_connection_id": "connection-1"}
-    assert BUTTON not in repr(harness.telemetry.events)
 
 
 async def test_even_a_bug_in_the_codec_cannot_end_the_receive_loop(

@@ -160,7 +160,7 @@ class Bench:
         self.view.replace(snapshot_of(self.house, self.clock))
 
 
-def bench(*, synced: bool = True, reader_timeout_s: float = 5.0) -> Bench:
+def bench(*, synced: bool = True) -> Bench:
     """Wire both services over the furnished house."""
     clock = FakeClock()
     house = furnished(clock)
@@ -173,7 +173,7 @@ def bench(*, synced: bool = True, reader_timeout_s: float = 5.0) -> Bench:
     policy = ScriptedPolicy()
     planner = ScriptedPlanner()
     ids = SequentialIdSource()
-    diagnostics = UncheckedHa(link, timeout_s=reader_timeout_s)
+    diagnostics = UncheckedHa(link)
     operator = OperatorService(guard, view, clients, diagnostics, audit, clock, telemetry)
     explainer = ExplainService(
         guard, view, clients, SimpleLookup(), planner, policy, ids, telemetry, clock

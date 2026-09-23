@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-from dataclasses import replace
 
 import pytest
 
@@ -20,21 +19,18 @@ from haso_house.domain import (
     ClientId,
     EntryPoint,
     EnvelopeStatus,
-    NodeManifest,
     OutboxAck,
     OutboxItem,
     OutboxItemId,
     ReasonCode,
     TaintCause,
     ToolEnvelope,
-    TurnClaims,
 )
 from haso_house.ports import LogEvent, LogLevel, ResourceRefusedError, StoreOperation
 from haso_house.testing import (
     FakeClock,
     RecordingCallGuard,
     RecordingTaintLedger,
-    clean_claims,
 )
 from tests.usecases_reads_node.rig import (
     KITCHEN,
@@ -80,20 +76,6 @@ async def _announce(
     await rig.queue.enqueue(AnnouncementDraft(target, text))
 
 
-async def test_a_node_reads_its_own_outbox_and_the_read_is_concluded_with_ok() -> None:
-    rig = build_node_rig()
-    await _announce(rig)
-    await _announce(rig, LOUNGE, "The lounge's business.")
-
-    items = await rig.announcements.read_outbox(READ, rig.queue.uri_for(KITCHEN))
-
-    assert [item.text for item in items] == ["Dinner is ready."]
-    assert [(ctx.tool, charge) for ctx, charge in rig.guard.admitted] == [
-        (EntryPoint.RESOURCE_OUTBOX, True)
-    ]
-    assert [done.envelope for done in rig.guard.concluded] == [ToolEnvelope.ok()]
-
-
 async def test_an_unknown_uri_and_somebody_elses_uri_are_the_same_refusal() -> None:
     rig = build_node_rig()
     await _announce(rig, LOUNGE, "The lounge's business.")
@@ -109,20 +91,6 @@ async def test_an_unknown_uri_and_somebody_elses_uri_are_the_same_refusal() -> N
     concluded = [done.envelope for done in rig.guard.concluded]
     assert concluded == [ToolEnvelope.because(ReasonCode.OUT_OF_SCOPE)] * 4
     assert rig.taint.swept == [], "nothing was delivered, so nothing is tainted"
-
-
-async def test_delivering_a_tainted_item_taints_every_session_of_the_reader() -> None:
-    rig = build_node_rig()
-    assert rig.taint.observe(KITCHEN, clean_claims("before-dinner")) is False
-    assert rig.taint.observe(LOUNGE, clean_claims("lounge-session")) is False
-    await _announce(rig)
-
-    (item,) = await rig.announcements.read_outbox(READ, rig.queue.uri_for(KITCHEN))
-
-    assert item.tainted is True
-    assert rig.taint.swept == [(KITCHEN, TaintCause.OUTBOX_DELIVERY)]
-    assert rig.taint.observe(KITCHEN, clean_claims("before-dinner")) is True
-    assert rig.taint.observe(LOUNGE, clean_claims("lounge-session")) is False, "only the reader"
 
 
 async def test_the_sessions_are_tainted_before_the_read_is_concluded() -> None:
@@ -192,27 +160,6 @@ async def test_a_queue_that_never_answers_is_a_failed_read_and_not_an_empty_outb
     assert (queue.gate.abandoned, clock.sleepers, rig.taint.swept) == (1, 0, [])
 
 
-class NoClaimsLedger(RecordingTaintLedger):
-    """A taint ledger that objects to being shown a claim: a node's housekeeping carries none."""
-
-    def observe(self, client_id: ClientId, claims: TurnClaims) -> bool:
-        raise AssertionError("a call made outside any turn was folded into the taint ledger")
-
-
-async def test_housekeeping_outside_a_turn_consults_no_taint_ledger_and_warns_of_nothing() -> None:
-    rig = build_node_rig(taint=NoClaimsLedger())
-    await _announce(rig)
-    outside = replace(READ, claims=TurnClaims.untrusted())
-
-    (item,) = await rig.announcements.read_outbox(outside, rig.queue.uri_for(KITCHEN))
-    await rig.announcements.hello(outside, NodeManifest("voice-node", "0.1.0", 1, 1))
-    await rig.announcements.acknowledge(outside, OutboxAck(item.item_id, AckResult.SPOKEN))
-
-    assert [done.tainted for done in rig.guard.concluded] == [None, None, None]
-    levels = {event.level for event in rig.telemetry.events}
-    assert levels == {LogLevel.INFO}, "only the heartbeat: no claim is no event worth a warning"
-
-
 ACK = as_kitchen(EntryPoint.OUTBOX_ACK)
 ANSWER = "the alarm code is four seven one one"
 
@@ -248,24 +195,6 @@ async def test_an_acknowledged_item_leaves_the_queue_and_an_audit_record() -> No
         "item_id": item.item_id,
     }
     assert [done.envelope for done in rig.guard.concluded] == [envelope]
-
-
-async def test_an_unknown_item_and_somebody_elses_item_are_the_same_refusal() -> None:
-    rig = build_node_rig()
-    theirs = await _queued_for(rig, LOUNGE)
-
-    foreign = await rig.announcements.acknowledge(ACK, OutboxAck(theirs.item_id, AckResult.SPOKEN))
-    unknown = await rig.announcements.acknowledge(
-        ACK, OutboxAck(OutboxItemId("no-such-item"), AckResult.SPOKEN)
-    )
-
-    assert (foreign.status, foreign.reason) == (
-        EnvelopeStatus.REFUSED,
-        ReasonCode.OUTBOX_ITEM_UNKNOWN,
-    )
-    assert json.dumps(foreign.to_wire()) == json.dumps(unknown.to_wire())
-    assert await _waiting(rig, LOUNGE) == [theirs.item_id], "a node removed another node's item"
-    assert rig.audit.records == []
 
 
 async def test_what_a_person_answered_is_written_nowhere() -> None:

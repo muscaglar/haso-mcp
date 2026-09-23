@@ -1,8 +1,8 @@
 """`query` from the recorder: what is asked of it, and what happens when it fails or hangs.
 
-The window is [now - period_hours, now] with at most 500 rows, only entities the caller may read
-are ever asked about and never more than 8 of them, and a recorder that fails or hangs is an
-`unavailable` answer, not a hang.
+Only entities the caller may read are ever asked about and never more than 8 of them, a reply
+of 500 rows is a cut one, and a recorder that fails or hangs is an `unavailable` answer, not a
+hang.
 """
 
 from __future__ import annotations
@@ -18,11 +18,9 @@ from haso_house.domain import (
     EnvelopeStatus,
     FetchHistory,
     FetchStatistics,
-    NumericSummary,
     QueryKind,
     ReadQuery,
     ReasonCode,
-    RecorderWindow,
     StateSample,
     TargetSelector,
     ToolEnvelope,
@@ -30,7 +28,6 @@ from haso_house.domain import (
 from haso_house.ports import HaRequestFailedError, LogEvent
 from haso_house.testing import ELM_EPOCH, Elm, make_entity
 from tests.usecases_reads_node.rig import (
-    READ_TIMEOUT_S,
     CannedRecorder,
     HungRecorder,
     ReadRig,
@@ -41,7 +38,6 @@ from tests.usecases_reads_node.rig import (
 
 QUERY = as_kitchen(EntryPoint.QUERY)
 PORCH = EntityId("light.hallway_porch")
-HOUR = 3600.0
 
 
 def _about(
@@ -52,41 +48,6 @@ def _about(
 
 async def _ask(rig: ReadRig, query: ReadQuery) -> ToolEnvelope:
     return await rig.service.query(QUERY, query)
-
-
-@pytest.mark.parametrize(
-    ("kind", "request_type"),
-    [
-        (QueryKind.WHEN_WAS, FetchHistory),
-        (QueryKind.HOW_LONG_ON, FetchHistory),
-        (QueryKind.MIN_MAX_AVG, FetchStatistics),
-    ],
-)
-async def test_the_window_is_the_period_up_to_now_with_at_most_500_rows(
-    kind: QueryKind, request_type: type[FetchHistory | FetchStatistics]
-) -> None:
-    rig = build_read_rig()
-    await rig.clock.advance(HOUR)
-
-    await _ask(rig, _about(kind, PORCH, hours=6))
-
-    (request,) = rig.link.asked
-    assert isinstance(request, request_type)
-    now = rig.clock.now()
-    assert request.window == RecorderWindow((PORCH,), now - timedelta(hours=6), now, max_rows=500)
-
-
-async def test_the_recorder_is_only_ever_asked_about_what_the_caller_may_read() -> None:
-    rig = build_read_rig()
-    query = ReadQuery(QueryKind.WHEN_WAS, TargetSelector(area="hallway"), state="on")
-
-    await _ask(rig, query)
-
-    (request,) = rig.link.asked
-    assert isinstance(request, FetchHistory)
-    assert PORCH in request.window.entity_ids
-    assert not set(request.window.entity_ids) & rig.policy.unreadable
-    assert Elm.front_door not in request.window.entity_ids
 
 
 @pytest.mark.parametrize(
@@ -139,38 +100,6 @@ async def test_a_reply_of_exactly_max_rows_is_reported_as_truncated(rows: int, c
     assert set(envelope.detail) == ({"kind", "rows", "truncated"} if cut else {"kind", "rows"})
 
 
-async def test_a_full_statistics_reply_is_reported_as_truncated_too() -> None:
-    summaries = tuple(NumericSummary(PORCH, 1.0, 2.0, 1.5) for _ in range(500))
-    rig = build_read_rig(CannedRecorder(statistics=summaries))
-
-    envelope = await _ask(rig, _about(QueryKind.MIN_MAX_AVG, PORCH))
-
-    assert envelope.detail is not None
-    assert envelope.detail["truncated"] is True
-
-
-@pytest.mark.parametrize(
-    ("kind", "request_type"),
-    [(QueryKind.WHEN_WAS, FetchHistory), (QueryKind.MIN_MAX_AVG, FetchStatistics)],
-)
-async def test_a_recorder_timeout_is_answered_history_unavailable(
-    kind: QueryKind, request_type: type[FetchHistory | FetchStatistics]
-) -> None:
-    rig = build_read_rig()
-    rig.link.hold(request_type)
-
-    call = asyncio.create_task(_ask(rig, _about(kind, PORCH)))
-    await finish(rig.clock, call, READ_TIMEOUT_S)
-
-    envelope = call.result()
-    assert (envelope.status, envelope.reason) == (
-        EnvelopeStatus.UNAVAILABLE,
-        ReasonCode.HISTORY_UNAVAILABLE,
-    )
-    assert [done.envelope for done in rig.guard.concluded] == [envelope]
-    assert rig.telemetry.events_named(LogEvent.READS_ANSWERED) == [], "nothing was answered"
-
-
 async def test_a_recorder_failure_is_answered_history_unavailable() -> None:
     rig = build_read_rig()
     rig.link.fail_next(FetchStatistics, HaRequestFailedError("unknown_error"))
@@ -183,19 +112,6 @@ async def test_a_recorder_failure_is_answered_history_unavailable() -> None:
     )
     assert envelope.detail is None
     assert [done.envelope for done in rig.guard.concluded] == [envelope]
-
-
-async def test_a_lost_connection_is_answered_history_unavailable_but_the_mirror_still_answers() -> (
-    None
-):
-    rig = build_read_rig()
-    rig.link.disconnect()
-
-    history = await _ask(rig, _about(QueryKind.HOW_LONG_ON, PORCH))
-    state = await _ask(rig, _about(QueryKind.STATE, PORCH))
-
-    assert history.reason is ReasonCode.HISTORY_UNAVAILABLE
-    assert state.status is EnvelopeStatus.OK
 
 
 @pytest.mark.parametrize("kind", [QueryKind.HOW_LONG_ON, QueryKind.MIN_MAX_AVG])

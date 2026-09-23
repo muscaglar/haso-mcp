@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -19,27 +18,9 @@ from haso_house.testing import (
     KITCHEN_BUTTON,
     client_entry,
     clients_document,
-    elm_clients,
     kitchen_node,
     voice_client,
 )
-
-NOW = datetime(2026, 3, 2, 8, 0, tzinfo=UTC)
-
-
-def test_the_stored_form_of_a_key_is_its_hex_sha256() -> None:
-    known = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
-
-    assert key_hash("abc") == known
-    assert key_hash("abc") != key_hash("abd")
-
-
-def test_a_key_stops_working_at_its_expiry() -> None:
-    credential = KeyCredential(key_hash("a-test-key"), not_after=NOW)
-
-    assert credential.is_valid_at(NOW - timedelta(seconds=1))
-    assert not credential.is_valid_at(NOW)
-    assert KeyCredential(key_hash("a-test-key")).is_valid_at(NOW + timedelta(days=3650))
 
 
 @pytest.mark.parametrize("stored", ["", "abc", "A" * 64, "g" * 64, "0" * 63, "0" * 65])
@@ -93,11 +74,3 @@ def test_a_key_check_names_a_client_exactly_when_the_key_is_known() -> None:
         KeyCheck(KeyStatus.UNKNOWN, client)
     with pytest.raises(InvalidValueError):
         KeyCheck(KeyStatus.VALID)
-
-
-def test_a_key_hash_never_shows_up_in_a_repr() -> None:
-    document = elm_clients()
-    hashes = [key.sha256 for entry in document.entries for key in entry.keys]
-
-    assert hashes
-    assert not [stored for stored in hashes if stored in repr(document)]

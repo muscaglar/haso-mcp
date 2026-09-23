@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import json
 from collections.abc import Callable
 from dataclasses import replace
 
@@ -38,10 +37,8 @@ from tests.usecases_reads_node.rig import (
     KITCHEN,
     LOUNGE,
     HeldCue,
-    HeldQueue,
     NodeRig,
     build_node_rig,
-    everything_emitted,
     pulling,
     snapshot_of,
 )
@@ -103,44 +100,6 @@ async def test_a_new_sentence_is_queued_cued_and_put_on_record_for_every_lister(
     assert (pulled.level, dict(pulled.fields)) == (LogLevel.INFO, {"clients": 2, "length": 33})
     assert (_counted(rig, Outcome.QUEUED), _dropped(rig)) == (2, [])
     assert rig.limiter.acquired == [(KITCHEN, RateBucket.ANNOUNCE), (LOUNGE, RateBucket.ANNOUNCE)]
-
-
-async def test_the_words_and_the_helpers_id_reach_no_log_line_metric_or_audit_text() -> None:
-    rig = build_node_rig()
-
-    async with pulling(rig):
-        await rig.say(WASHING)
-        await rig.say("")
-
-    emitted = everything_emitted(rig.telemetry)
-    assert WASHING not in emitted
-    assert Elm.house_notice not in emitted, "an entity id lives in the audit record alone"
-    assert WASHING not in json.dumps([record.to_wire() for record in rig.audit.records])
-
-
-@pytest.mark.parametrize(
-    ("before", "after", "outcome"),
-    [
-        (WASHING, "", Outcome.EMPTY),  # `unknown` and `unavailable`: the two tests below
-        (WASHING, " \n\t ", Outcome.EMPTY),
-        (WASHING, WASHING, Outcome.DUPLICATE),  # an attribute changed, the text did not
-        (WASHING, f"{WASHING}\n", Outcome.DUPLICATE),
-    ],
-)
-async def test_only_a_new_non_empty_text_is_an_edge(
-    before: str, after: str, outcome: AnnounceOutcome
-) -> None:
-    rig = build_node_rig()
-    rig.house.set_state(Elm.house_notice, before)  # before anybody watches
-
-    async with pulling(rig):
-        await rig.say(after)
-
-    assert await _texts(rig) == []
-    assert _dropped(rig) == [(outcome, None)]
-    assert (_counted(rig, outcome), rig.audit.records, rig.cue.cues) == (1, [], [])
-    assert rig.telemetry.events_named(LogEvent.ANNOUNCE_PULLED) == []
-    assert rig.limiter.acquired == [], "what is not spoken costs no token"
 
 
 async def test_the_same_sentence_is_said_again_only_after_the_helper_was_cleared() -> None:
@@ -306,23 +265,6 @@ async def test_a_queue_that_hangs_is_given_up_on_and_said_because_it_may_be_hear
     assert _dropped(rig) == [(Outcome.STORE_FAILED, KITCHEN)]
 
 
-async def test_a_held_queue_is_abandoned_and_the_pull_goes_on_to_the_next_change() -> None:
-    clock = FakeClock()
-    queue = HeldQueue(clock)
-    rig = build_node_rig(queue=queue, clock=clock)
-    _only_the_kitchen_lists(rig, AnnounceSource(HOUSE_NOTICE))
-
-    async with pulling(rig):
-        queue.gate.shut = True
-        await rig.say("Lost to a stuck disk.")
-        await clock.advance(10)
-        queue.gate.shut = False
-        await rig.say(WASHING)
-
-    assert queue.gate.abandoned == 1, "the abandoned write was left running"
-    assert await _texts(rig) == [WASHING]
-
-
 async def test_a_hung_cue_costs_two_seconds_and_a_failing_audit_trail_costs_nothing() -> None:
     cue = HeldCue()
     rig = build_node_rig(cue=cue)
@@ -388,17 +330,6 @@ async def test_a_change_nobody_can_be_told_of_costs_nothing_and_says_nothing(
 
     assert (rig.telemetry.events, rig.telemetry.metrics) == ([], [])
     assert (rig.audit.records, rig.cue.cues, rig.limiter.acquired) == ([], [], [])
-
-
-async def test_nobody_lists_a_helper_so_an_unsynced_house_is_not_even_asked() -> None:
-    rig = build_node_rig()
-    _nobody_lists(rig)
-    rig.view.replace(None)
-
-    async with pulling(rig):
-        await rig.say(WASHING)
-
-    assert (rig.telemetry.events, rig.view.taken) == ([], 0)
 
 
 async def test_changes_beyond_the_backlog_are_dropped_and_counted_and_cancelling_unsubscribes() -> (

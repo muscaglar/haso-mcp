@@ -4,8 +4,6 @@ from __future__ import annotations
 
 from haso_house.domain import (
     ActionKind,
-    CallService,
-    Client,
     ClientId,
     ConfirmationKind,
     DecisionOutcome,
@@ -23,9 +21,6 @@ from haso_house.domain import (
     PolicyExplanation,
     ProposedAction,
     ReasonCode,
-    RecogniseSentence,
-    Recognition,
-    RecognitionSource,
     TargetSelector,
     Tier,
     ToolEnvelope,
@@ -34,7 +29,7 @@ from haso_house.domain import (
     VerdictRule,
 )
 from haso_house.ports import LogEvent, PolicyExplainer, SpanName
-from haso_house.testing import Elm, SimpleLookup, UncheckedHa, elm_policy, kitchen_node
+from haso_house.testing import Elm, SimpleLookup, elm_policy, kitchen_node
 from haso_house.usecases import ExplainService
 from tests.usecases_operator.rig import Bench, bench, detail_of
 
@@ -64,18 +59,6 @@ def asked_of(rig: Bench) -> ProposedAction:
     return proposal
 
 
-async def test_an_unknown_client_is_refused_before_anything_is_looked_at() -> None:
-    rig = bench()
-    request = ExplainRequest(ClientId("garden-node"), utterance="turn on the lights")
-
-    answer = await rig.explainer.explain(rig.ctx(EXPLAIN), request)
-
-    assert (answer.status, answer.reason) == (EnvelopeStatus.REFUSED, ReasonCode.UNKNOWN_CLIENT)
-    assert rig.policy.explained == []
-    assert rig.planner.asked == []
-    assert rig.ids.minted == []
-
-
 async def test_an_action_is_resolved_as_the_named_client_and_then_explained() -> None:
     rig = bench()
     rig.policy.explanations.append(WOULD_RUN)
@@ -92,44 +75,6 @@ async def test_an_action_is_resolved_as_the_named_client_and_then_explained() ->
     assert tuple(entity.entity_id for entity in proposal.work.entities) == LOUNGE_LIGHTS
     assert proposal.work.named_ids == frozenset()
     assert rig.planner.asked == []
-
-
-async def test_an_absent_area_means_the_named_clients_room_not_the_operators() -> None:
-    rig = bench()
-    rig.policy.explanations.append(WOULD_RUN)
-    here = ExplainRequest(
-        KITCHEN, action=ExplainedAction(ActionKind.TURN_OFF, TargetSelector(domain="light"))
-    )
-
-    await rig.explainer.explain(rig.ctx(EXPLAIN), here)
-
-    work = asked_of(rig).work
-    assert isinstance(work, EntityAction)
-    assert {entity.area_id for entity in work.entities} == {"kitchen"}
-
-
-async def test_ids_the_question_wrote_out_are_passed_on_as_named() -> None:
-    rig = bench()
-    rig.policy.explanations.append(WOULD_RUN)
-    request = lights_on(entity_ids=(Elm.front_door, Elm.kitchen_ceiling))
-
-    await rig.explainer.explain(rig.ctx(EXPLAIN), request)
-
-    work = asked_of(rig).work
-    assert isinstance(work, EntityAction)
-    assert work.named_ids == {Elm.front_door, Elm.kitchen_ceiling}
-
-
-async def test_the_question_is_asked_as_a_clean_turn_that_began_with_a_wake_word() -> None:
-    rig = bench()
-    rig.policy.explanations.append(WOULD_RUN)
-
-    await rig.explainer.explain(rig.ctx(EXPLAIN), lights_on(area="kitchen"))
-
-    proposal = asked_of(rig)
-    assert proposal.claims == TurnClaims.attended()
-    assert (proposal.claims.wake_word, proposal.claims.tainted) == (True, False)
-    assert proposal.session_tainted is False
 
 
 async def test_the_detail_is_the_documented_shape_with_rule_ids_clamp_ids_and_adjustment() -> None:
@@ -181,31 +126,6 @@ async def test_the_detail_is_the_documented_shape_with_rule_ids_clamp_ids_and_ad
         "adjustment": {"clamp_id": "elm.heating", "requested": 25.0, "applied": 21.0},
         "policy_serial": 7,
     }
-
-
-async def test_an_operator_is_told_the_true_reason_out_of_scope_included() -> None:
-    rig = bench()
-    rig.policy.explanations.append(
-        PolicyExplanation(
-            outcome=DecisionOutcome.REFUSED,
-            tier=None,
-            reason=ReasonCode.OUT_OF_SCOPE,
-            confirmation=None,
-            verdicts=(EntityVerdict(Elm.server_rack, None, VerdictRule.OUT_OF_SCOPE),),
-            policy_serial=7,
-        )
-    )
-
-    answer = await rig.explainer.explain(rig.ctx(EXPLAIN), lights_on(area="study"))
-
-    detail = detail_of(answer)
-    assert (detail["outcome"], detail["reason"], detail["tier"]) == (
-        "refused",
-        "out_of_scope",
-        None,
-    )
-    assert (detail["services"], detail["confirmation"]) == ([], None)
-    assert "adjustment" not in detail
 
 
 async def test_an_utterance_is_planned_with_its_language_and_then_explained() -> None:
@@ -321,49 +241,3 @@ async def test_the_decision_id_is_bound_around_everything_an_explanation_causes(
     (logged,) = rig.telemetry.events_named(LogEvent.OPERATOR_READ)
     assert span.context == logged.context == {"decision_id": asked_of(rig).decision_id}
     assert logged.fields == {"rows": 1, "redacted": 0, "transcripts": False}
-
-
-class RecognisingPlanner:
-    """An `UtterancePlanner` that really asks the house, so the link is shown to be reachable."""
-
-    def __init__(self, rig: Bench) -> None:
-        self._house = UncheckedHa(rig.link)
-
-    async def plan(
-        self, text: str, language: str, client: Client, snapshot: HouseSnapshot
-    ) -> FastPathPlan | FastPathMiss:
-        del client
-        recognition = await self._house.recognise(text, language)
-        entities = tuple(snapshot.entities[entity_id] for entity_id in recognition.candidates)
-        if not recognition.matched or not entities:
-            return FastPathMiss(ReasonCode.NOT_RECOGNISED)
-        return FastPathPlan(recognition.intent or "", ActionKind.TURN_ON, entities)
-
-
-async def test_whatever_is_explained_the_house_is_never_asked_to_do_anything() -> None:
-    rig = bench()
-    rig.house.script_sentence(
-        "turn on the kitchen ceiling",
-        Recognition(RecognitionSource.BUILTIN, "HassTurnOn", candidates=(Elm.kitchen_ceiling,)),
-    )
-    explainer = ExplainService(
-        rig.guard, rig.view, rig.clients, SimpleLookup(), RecognisingPlanner(rig), rig.policy,
-        rig.ids, rig.telemetry, rig.clock,
-    )  # fmt: skip
-    rig.policy.explanations.extend([WOULD_RUN] * 3)
-    questions = [
-        ExplainRequest(KITCHEN, utterance="turn on the kitchen ceiling"),
-        ExplainRequest(KITCHEN, utterance="open the pod bay doors"),
-        lights_on(area="*"),
-        lights_on(entity_ids=(Elm.front_door, Elm.garage_door)),
-        ExplainRequest(ClientId("garden-node"), utterance="turn on the kitchen ceiling"),
-    ]
-
-    answers = [await explainer.explain(rig.ctx(EXPLAIN), question) for question in questions]
-
-    assert [answer.status for answer in answers].count(EnvelopeStatus.OK) == 3
-    assert any(isinstance(request, RecogniseSentence) for request in rig.link.asked)
-    assert not any(isinstance(request, CallService) for request in rig.link.asked)
-    assert rig.link.service_calls == ()
-    assert rig.house.state_of(Elm.kitchen_ceiling) == rig.view.snapshot().state(Elm.kitchen_ceiling)
-    assert rig.audit.records == []

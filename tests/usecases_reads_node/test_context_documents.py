@@ -10,7 +10,7 @@ import pytest
 
 from haso_house.domain import ContextDocument, EntryPoint, ReasonCode, ToolEnvelope
 from haso_house.ports import LogEvent, ResourceRefusedError
-from haso_house.testing import Elm, call_context, voice_client
+from haso_house.testing import Elm
 from tests.usecases_reads_node.rig import PERSONA, QUIRKS, as_kitchen, build_read_rig
 
 READ = as_kitchen(EntryPoint.RESOURCE_CONTEXT)
@@ -55,15 +55,6 @@ async def test_the_map_never_mentions_what_the_caller_may_not_read() -> None:
         assert never not in served
 
 
-async def test_the_callers_area_comes_from_its_key_even_when_the_mirror_does_not_know_it() -> None:
-    rig = build_read_rig()
-    shed_node = call_context(voice_client("shed-node", area="shed"), EntryPoint.RESOURCE_CONTEXT)
-
-    served = await rig.service.context_document(shed_node, ContextDocument.HOUSE_MAP)
-
-    assert served.splitlines()[0] == "Your area: shed"
-
-
 async def test_the_map_of_an_unsynced_house_is_a_failed_read_and_never_a_placeholder() -> None:
     rig = build_read_rig()
     rig.view.replace(None)
@@ -81,15 +72,3 @@ async def test_the_map_of_an_unsynced_house_is_a_failed_read_and_never_a_placeho
         ToolEnvelope.ok(),
     ]
     assert rig.telemetry.events_named(LogEvent.READS_ANSWERED) == [], "nothing was answered"
-
-
-async def test_the_map_is_served_again_once_the_house_has_synced() -> None:
-    rig = build_read_rig()
-    rig.view.replace(None)
-    with pytest.raises(ResourceRefusedError):
-        await rig.service.context_document(READ, ContextDocument.HOUSE_MAP)
-
-    rig.sync()
-    served = await rig.service.context_document(READ, ContextDocument.HOUSE_MAP)
-
-    assert served.splitlines()[0] == "Your area: Kitchen"

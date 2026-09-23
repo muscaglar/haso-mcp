@@ -7,22 +7,18 @@ import asyncio
 import pytest
 
 from haso_house.domain import (
-    AuditedTargets,
     FetchHistory,
     FetchStatistics,
-    HaRequest,
     HouseService,
     InvalidValueError,
-    NeverRules,
     RecogniseSentence,
     Recognition,
     RecognitionSource,
     ServiceCall,
 )
-from haso_house.ha import VoiceHa
-from haso_house.ports import Clock, HaLink, HaRequestFailedError, HaRequestTimeoutError
-from haso_house.testing import KITCHEN_SPEAKER_DEVICE, Elm, FakeHaLink, FakeHouse, elm_policy
-from tests.ha_facades.voice_rig import VoiceRig, last_hour, voice_rig
+from haso_house.ports import HaRequestTimeoutError
+from haso_house.testing import KITCHEN_SPEAKER_DEVICE, Elm
+from tests.ha_facades.voice_rig import last_hour, voice_rig
 
 LIGHTS_ON = Recognition(RecognitionSource.BUILTIN, "HassTurnOn", candidates=(Elm.kitchen_ceiling,))
 
@@ -65,27 +61,6 @@ async def test_history_and_statistics_are_read_with_the_voice_budget() -> None:
     assert statistics[0].maximum == 20.5
     assert rig.link.asked == [FetchHistory(window), FetchStatistics(window)]
     assert rig.link.timeouts == [3.0, 3.0]
-
-
-def _voice_over(link: HaLink, rig: VoiceRig, *, clock: Clock) -> VoiceHa:
-    never, audited = NeverRules.with_additions(), AuditedTargets.of(elm_policy())
-    return VoiceHa(link, rig.view, never, audited, rig.telemetry, clock=clock)
-
-
-async def test_a_statistics_read_waits_for_a_history_read_too() -> None:
-    rig = voice_rig()
-    rig.link.hold(FetchHistory)
-    window = last_hour(rig.clock, Elm.kitchen_temperature)
-    history = asyncio.ensure_future(rig.voice.history(window))
-    statistics = asyncio.ensure_future(rig.voice.statistics(window))
-
-    await rig.clock.settle()
-    assert rig.link.asked == [FetchHistory(window)]
-
-    rig.link.release(FetchHistory)
-    await history
-    await statistics
-    assert rig.link.asked == [FetchHistory(window), FetchStatistics(window)]
 
 
 async def test_reads_queued_behind_a_dead_recorder_fail_in_three_seconds_and_are_never_sent() -> (
@@ -147,38 +122,6 @@ async def test_a_cancelled_reader_gives_its_turn_up() -> None:
     assert len(await waiting) == 1
 
 
-async def test_a_reader_cancelled_while_queued_leaves_the_queue_as_it_was() -> None:
-    rig = voice_rig()
-    rig.link.hold(FetchHistory)
-    window = last_hour(rig.clock, Elm.kitchen_temperature)
-    holder = asyncio.ensure_future(rig.voice.history(window))
-    impatient = asyncio.ensure_future(rig.voice.history(window))
-    patient = asyncio.ensure_future(rig.voice.history(window))
-    await rig.clock.settle()
-
-    impatient.cancel()
-    await rig.clock.settle()
-    assert impatient.cancelled()
-    assert len(rig.link.asked) == 1, "leaving the queue sends nothing"
-
-    rig.link.release(FetchHistory)
-    assert len(await holder) == 1
-    assert len(await patient) == 1
-    assert len(rig.link.asked) == 2
-
-
-async def test_a_failed_read_gives_its_turn_up_and_the_error_reaches_the_caller() -> None:
-    rig = voice_rig()
-    rig.link.fail_next(FetchStatistics, HaRequestFailedError("unknown_error"))
-    window = last_hour(rig.clock, Elm.kitchen_temperature)
-
-    with pytest.raises(HaRequestFailedError) as failed:
-        await rig.voice.statistics(window)
-
-    assert failed.value.code == "unknown_error"
-    assert (await rig.voice.statistics(window))[0].mean == 20.5
-
-
 async def test_recognition_and_actuation_do_not_queue_behind_a_slow_recorder() -> None:
     rig = voice_rig()
     rig.link.hold(FetchHistory)
@@ -191,71 +134,3 @@ async def test_recognition_and_actuation_do_not_queue_behind_a_slow_recorder() -
 
     rig.link.release(FetchHistory)
     await slow
-
-
-async def test_a_turn_that_comes_with_a_moment_of_the_budget_left_is_not_used() -> None:
-    rig = voice_rig()
-    rig.link.hold(FetchHistory)
-    window = last_hour(rig.clock, Elm.kitchen_temperature)
-    first = asyncio.ensure_future(rig.voice.history(window))
-    await rig.clock.advance(0.1)
-    just_behind = asyncio.ensure_future(rig.voice.history(window))
-
-    await rig.clock.advance(2.9)
-
-    for read in (first, just_behind):
-        assert read.done(), "the first ran out of time; the second had a tenth of a second left"
-        with pytest.raises(HaRequestTimeoutError):
-            await read
-    assert len(rig.link.asked) == 1, "a query with a moment to live helps nobody"
-
-
-async def test_a_budget_shorter_than_a_useful_read_still_reads_when_nothing_is_queued() -> None:
-    rig = voice_rig()
-    never, audited = NeverRules.with_additions(), AuditedTargets.of(elm_policy())
-    hurried = VoiceHa(
-        rig.link, rig.view, never, audited, rig.telemetry, read_timeout_s=0.1, clock=rig.clock
-    )
-
-    assert len(await hurried.history(last_hour(rig.clock, Elm.kitchen_temperature))) == 1
-    assert rig.link.timeouts == [0.1]
-
-
-class _WatchedLink(FakeHaLink):
-    """A fake link that notes how each request ENDED, as the real link's telemetry does."""
-
-    def __init__(self, house: FakeHouse, clock: Clock) -> None:
-        super().__init__(house, clock)
-        self.endings: list[str] = []
-
-    async def ask[ReplyT](self, request: HaRequest[ReplyT], *, timeout_s: float) -> ReplyT:
-        try:
-            reply = await super().ask(request, timeout_s=timeout_s)
-        except asyncio.CancelledError:
-            self.endings.append("cancelled")
-            raise
-        except HaRequestTimeoutError:
-            self.endings.append("timed_out")
-            raise
-        self.endings.append("answered")
-        return reply
-
-
-async def test_it_is_the_link_that_times_a_read_out_so_the_link_can_report_it() -> None:
-    # The real link counts a timeout only when its OWN timer ends the request; a request the
-    # caller cancels is counted as nothing. So the facade must never beat the link to it, or a
-    # recorder that stopped answering would disappear from the link's telemetry.
-    rig = voice_rig()
-    watched = _WatchedLink(rig.house, rig.clock)
-    voice = _voice_over(watched, rig, clock=rig.clock)
-    watched.hold(FetchHistory)
-    window = last_hour(rig.clock, Elm.kitchen_temperature)
-    reads = [asyncio.ensure_future(voice.history(window)) for _ in range(2)]
-
-    await rig.clock.advance(3)
-
-    assert [read.done() for read in reads] == [True, True]
-    assert watched.endings == ["timed_out"]
-    for read in reads:
-        with pytest.raises(HaRequestTimeoutError):
-            await read

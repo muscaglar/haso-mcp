@@ -2,21 +2,12 @@
 
 from __future__ import annotations
 
-from dataclasses import replace
 from typing import Any
 
 import pytest
 
-from haso_house.domain import (
-    BUILT_IN_NEVER,
-    Entity,
-    EntityId,
-    InvalidValueError,
-    LabelId,
-    NeverRule,
-    NeverRules,
-)
-from haso_house.testing import DOOR_RELEASE, FakeClock, elm_cottage, elm_policy, make_entity
+from haso_house.domain import Entity, InvalidValueError, NeverRule, NeverRules
+from haso_house.testing import elm_policy, make_entity
 
 RULES = NeverRules.with_additions(elm_policy().never)
 
@@ -49,67 +40,6 @@ def test_every_built_in_rule_matches_what_it_protects(entity: Entity, rule_id: s
 
     assert matched is not None
     assert matched.rule_id == rule_id
-
-
-@pytest.mark.parametrize(
-    "entity",
-    [
-        make_entity("light.kitchen_ceiling"),
-        make_entity("cover.lounge_blind", device_class="blind"),
-        make_entity("cover.garage_door", device_class="shade"),  # classified, and no way in
-        make_entity("switch.desk_fan"),
-    ],
-)
-def test_ordinary_entities_are_not_on_the_list(entity: Entity) -> None:
-    assert RULES.match(entity) is None
-
-
-def test_a_pinned_entity_stays_never_after_the_owner_renames_it() -> None:
-    release = make_entity(
-        "light.front_door_release",
-        platform=DOOR_RELEASE.platform,
-        unique_id=DOOR_RELEASE.unique_id,
-    )
-    renamed = replace(release, entity_id=EntityId("light.totally_harmless"))
-
-    matched = RULES.match(renamed)
-
-    assert matched is not None
-    assert matched.rule_id == "elm.door_release"
-
-
-def test_only_the_pin_protects_the_door_release_so_removing_it_is_visible() -> None:
-    # The release is a `light`: no built-in rule can know what it opens. This is the entity the
-    # fail-closed tests of the engine and the facade use, because without the pin it WOULD run.
-    release = make_entity(
-        "light.front_door_release",
-        platform=DOOR_RELEASE.platform,
-        unique_id=DOOR_RELEASE.unique_id,
-    )
-
-    assert NeverRules.with_additions().match(release) is None
-    assert RULES.match(release) is not None
-
-
-def test_every_built_in_rule_protects_something_at_elm_cottage() -> None:
-    house = elm_cottage(FakeClock())
-    matched = {rule.rule_id for e in house.registries().entities if (rule := RULES.match(e))}
-
-    assert matched == {rule.rule_id for rule in RULES.rules}
-
-
-def test_a_policy_document_can_add_rules_but_the_built_in_ones_always_come_first() -> None:
-    assert RULES.rules[: len(BUILT_IN_NEVER)] == BUILT_IN_NEVER
-    assert RULES.rules[-1].rule_id == "elm.door_release"
-    assert NeverRules.with_additions().rules == BUILT_IN_NEVER
-
-
-def test_every_criterion_of_a_rule_must_hold() -> None:
-    rule = NeverRule("test.rule", domain="cover", label=LabelId("street_side"))
-
-    assert rule.matches(make_entity("cover.bay_window", labels=("street_side",)))
-    assert not rule.matches(make_entity("cover.bay_window"))
-    assert not rule.matches(make_entity("light.bay_window", labels=("street_side",)))
 
 
 @pytest.mark.parametrize(

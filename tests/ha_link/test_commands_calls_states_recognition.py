@@ -36,7 +36,6 @@ from haso_house.ha.commands import HaDecodeError, HaEncodeError, decode, encode,
 from tests.ha_link.harness import state_json
 
 TABLE = {(service.domain, service.service) for service in HouseService}
-WIDER_TARGETS = {"area_id", "device_id", "label_id", "floor_id"}
 OBJECT_IDS = st.from_regex(r"[a-z0-9_]{1,24}", fullmatch=True)
 
 

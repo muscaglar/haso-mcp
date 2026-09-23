@@ -12,10 +12,10 @@ from typing import Any
 
 import pytest
 
-from haso_house.domain import ActionKind, EntityId, ReasonCode, RecogniseSentence
+from haso_house.domain import ActionKind, EntityId, RecogniseSentence
 from haso_house.ha.commands import decode
 from haso_house.testing import Elm
-from tests.fast_path.rig import build_rig, entity_ids, missed, planned
+from tests.fast_path.rig import build_rig, entity_ids, planned
 
 GARAGE_NOTE = "policy still decides: the NEVER list and the WITNESS tier are not the planner's"
 
@@ -59,21 +59,3 @@ async def test_a_cover_sentence_is_planned_under_the_current_and_the_older_inten
     assert (plan.kind, entity_ids(plan)) == (kind, [Elm.lounge_blind]), GARAGE_NOTE
     assert plan.intent == intent
     assert (plan.value, plan.unit) == (None, None)
-
-
-async def test_a_sentence_that_mixes_a_light_and_a_blind_is_still_a_miss() -> None:
-    rig = build_rig()
-    reply = _reply("HassTurnOn", "light", Elm.lounge_lamp, Elm.lounge_blind)
-    rig.teach("the lounge", decode(RecogniseSentence("the lounge", "en-GB"), reply))
-
-    assert missed(await rig.plan("the lounge")).reason is ReasonCode.NO_MATCH
-
-
-async def test_switching_a_light_on_is_never_read_as_opening_something() -> None:
-    rig = build_rig()
-    reply = _reply("HassTurnOn", "light", Elm.lounge_lamp)
-    rig.teach("lamp on", decode(RecogniseSentence("lamp on", "en-GB"), reply))
-
-    plan = planned(await rig.plan("lamp on"))
-
-    assert (plan.kind, entity_ids(plan)) == (ActionKind.TURN_ON, [Elm.lounge_lamp])

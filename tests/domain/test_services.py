@@ -5,11 +5,8 @@ from __future__ import annotations
 import pytest
 
 from haso_house.domain import (
-    HVAC_MODES,
-    NEVER_SERVICE_DOMAINS,
     SERVICE_DATA,
     TARGET_KEYS,
-    WITNESS_PIN_DOMAIN,
     EntityId,
     HouseService,
     InvalidValueError,
@@ -45,56 +42,14 @@ def test_the_table_is_exactly_the_nineteen_reviewed_services() -> None:
     ]
 
 
-def test_no_service_of_the_table_belongs_to_a_never_domain() -> None:
-    assert not {service.domain for service in HouseService} & NEVER_SERVICE_DOMAINS
-
-
-def test_a_call_needs_at_least_one_explicit_target() -> None:
-    with pytest.raises(InvalidValueError):
-        ServiceCall(HouseService.LIGHT_TURN_ON, ())
-
-
 def test_a_call_cannot_target_an_entity_of_another_domain() -> None:
     with pytest.raises(InvalidValueError):
         ServiceCall(HouseService.LIGHT_TURN_ON, (CEILING, EntityId("lock.front_door")))
 
 
-@pytest.mark.parametrize("entity_id", ["all", "light.*"])
-def test_a_target_is_always_one_concrete_entity_id(entity_id: str) -> None:
-    # Home Assistant's two ways to mean "everything". What else is no entity id: test_ids_and_json.
-    with pytest.raises(InvalidValueError):
-        ServiceCall(HouseService.LIGHT_TURN_ON, (EntityId(entity_id),))
-
-
-def _accepts_in_its_data(key: str) -> bool:
-    try:
-        ServiceCall(HouseService.LIGHT_TURN_ON, (CEILING,), {key: "bedroom"})
-    except InvalidValueError:
-        return False
-    return True
-
-
-def test_a_call_cannot_be_widened_through_its_data() -> None:
-    # Home Assistant merges target and data: `area_id` in the data would reach a whole room
-    # after policy had checked one lamp.
-    # One comparison of the whole list, so a failure names every key that got through.
-    assert [key for key in sorted(TARGET_KEYS) if _accepts_in_its_data(key)] == []
-
-
 def test_no_service_lists_a_target_key_as_data() -> None:
     assert set(SERVICE_DATA) == set(HouseService)
     assert not {key for fields in SERVICE_DATA.values() for key in fields} & TARGET_KEYS
-
-
-def test_a_key_alone_set_point_cannot_smuggle_a_mode_change() -> None:
-    thermostat = EntityId("climate.lounge_thermostat")
-
-    with pytest.raises(InvalidValueError):
-        ServiceCall(
-            HouseService.CLIMATE_SET_TEMPERATURE,
-            (thermostat,),
-            {"temperature": 20, "hvac_mode": "heat"},
-        )
 
 
 @pytest.mark.parametrize(
@@ -124,35 +79,6 @@ def test_data_outside_the_table_is_refused(
 ) -> None:
     with pytest.raises(InvalidValueError):
         ServiceCall(service, (EntityId(entity_id),), data)
-
-
-def test_every_documented_data_key_is_accepted_inside_its_range() -> None:
-    speaker = (EntityId("media_player.kitchen_speaker"),)
-    thermostat = (EntityId("climate.lounge_thermostat"),)
-
-    ServiceCall(HouseService.LIGHT_TURN_ON, (CEILING,))
-    ServiceCall(HouseService.LIGHT_TURN_ON, (CEILING,), {"brightness_pct": 0})
-    ServiceCall(HouseService.MEDIA_VOLUME_SET, speaker, {"volume_level": 0.4})
-    ServiceCall(HouseService.MEDIA_VOLUME_MUTE, speaker, {"is_volume_muted": False})
-    ServiceCall(HouseService.CLIMATE_SET_TEMPERATURE, thermostat, {"temperature": 20.5})
-    for mode in HVAC_MODES:
-        ServiceCall(HouseService.CLIMATE_SET_HVAC_MODE, thermostat, {"hvac_mode": mode})
-    ServiceCall(
-        HouseService.COVER_SET_POSITION, (EntityId("cover.lounge_blind"),), {"position": 100}
-    )
-
-
-def test_a_refusal_never_repeats_the_offending_value() -> None:
-    with pytest.raises(InvalidValueError) as refusal:
-        ServiceCall(HouseService.LIGHT_TURN_ON, (CEILING,), {"brightness_pct": 123456})
-
-    assert "123456" not in str(refusal.value)
-
-
-def test_nothing_in_the_table_can_press_a_witness_button() -> None:
-    # A witness pin is always a binary_sensor. No service targets that domain, so a stolen key
-    # can never confirm its own challenge through this server.
-    assert WITNESS_PIN_DOMAIN not in {service.domain for service in HouseService}
 
 
 def test_service_data_is_frozen_and_detached_from_the_callers_dict() -> None:

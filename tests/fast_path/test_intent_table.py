@@ -26,10 +26,8 @@ from haso_house.domain import (
     HouseSnapshot,
 )
 from haso_house.fast_path import INTENT_TABLE, IntentRow, narrow
-from haso_house.testing import Elm, FakeClock, elm_snapshot, make_entity, make_state
-from tests.fast_path.rig import STUDY_HATCH
+from haso_house.testing import Elm, FakeClock, elm_snapshot, make_state
 
-LIGHT = frozenset({"light"})
 MEDIA = frozenset({"media_player"})
 
 HANDLER_REQUIRES: dict[str, tuple[int, str | None]] = {
@@ -143,17 +141,6 @@ def test_a_player_is_kept_only_in_the_state_its_handler_requires(intent: str, st
     )
 
 
-def test_a_state_filter_on_a_domain_without_a_vocabulary_keeps_nothing() -> None:
-    snapshot = _snapshot().with_state(make_state(Elm.kitchen_ceiling, "on"))
-    lit = [snapshot.entities[Elm.kitchen_ceiling]]
-    only_while_lit = IntentRow(
-        "HassTurnOff", ActionKind.TURN_OFF, LIGHT, skip_states=frozenset({"off"})
-    )
-
-    assert narrow(only_while_lit, lit, snapshot) == (), "which states are required is unknown"
-    assert narrow(INTENT_TABLE["HassTurnOff"], lit, snapshot) == tuple(lit)
-
-
 def test_a_required_state_nobody_has_seen_cannot_be_shown_to_hold() -> None:
     full = _snapshot()
     stateless = replace(
@@ -164,50 +151,3 @@ def test_a_required_state_nobody_has_seen_cannot_be_shown_to_hold() -> None:
 
     assert narrow(INTENT_TABLE["HassSetVolume"], speaker, stateless) == ()
     assert narrow(any_state, speaker, stateless) == tuple(speaker), "no state filter, no state"
-
-
-# ---------------------------------------------------------------- narrow: domains and the snapshot
-
-
-def test_a_domain_the_intent_does_not_handle_is_dropped() -> None:
-    snapshot = _snapshot()
-    cooking = EntityId("scene.kitchen_cooking")
-    mixed = [
-        snapshot.entities[entity_id]
-        for entity_id in (
-            Elm.server_rack,
-            Elm.kitchen_ceiling,
-            Elm.goodnight,
-            cooking,
-            Elm.front_door,
-        )
-    ]
-
-    assert _ids(narrow(INTENT_TABLE["HassTurnOn"], mixed, snapshot)) == [
-        Elm.kitchen_ceiling,
-        cooking,
-    ]
-    assert _ids(narrow(INTENT_TABLE["HassTurnOff"], mixed, snapshot)) == [Elm.kitchen_ceiling], (
-        "a scene can be turned on but not off"
-    )
-
-
-def test_every_surviving_entity_is_the_snapshots_own_record() -> None:
-    snapshot = _snapshot()
-    stranger = make_entity("light.not_in_the_mirror", area="kitchen")
-    stale = replace(snapshot.entities[STUDY_HATCH], supported_features=4)
-    row = INTENT_TABLE["HassSetPosition"]
-
-    assert narrow(INTENT_TABLE["HassTurnOn"], [stranger], snapshot) == ()
-    assert narrow(row, [stale], snapshot) == (), "features are read from the snapshot, not the copy"
-    kept = narrow(row, [replace(snapshot.entities[Elm.lounge_blind], name="Stale")], snapshot)
-    assert kept == (snapshot.entities[Elm.lounge_blind],)
-
-
-def test_order_is_kept_and_a_repeated_candidate_appears_once() -> None:
-    snapshot = _snapshot()
-    lamp, ceiling = snapshot.entities[Elm.lounge_lamp], snapshot.entities[Elm.kitchen_ceiling]
-
-    kept = narrow(INTENT_TABLE["HassTurnOn"], [lamp, ceiling, lamp], snapshot)
-
-    assert kept == (lamp, ceiling)

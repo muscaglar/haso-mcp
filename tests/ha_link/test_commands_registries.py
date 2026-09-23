@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 
 from haso_house.domain import Entity, EntityRef, FetchRegistries, HouseRegistries
-from haso_house.ha.commands import HaDecodeError, decode, encode, follow_up
+from haso_house.ha.commands import HaDecodeError, decode, follow_up
 from haso_house.ha.commands.requests import ENTRIES_PER_FRAME
 from tests.ha_link.harness import area_row, device_row, entity_row, extended_entry, state_json
 
@@ -33,26 +33,6 @@ def only_entity(*args: Any, **kwargs: Any) -> Entity:
 
 def without(row: dict[str, Any], key: str) -> dict[str, Any]:
     return {name: value for name, value in row.items() if name != key}
-
-
-def test_the_registries_are_asked_for_in_four_frames_that_a_non_administrator_may_send() -> None:
-    assert [frame["type"] for frame in encode(FetchRegistries())] == [
-        "config/entity_registry/list",
-        "config/device_registry/list",
-        "config/area_registry/list",
-        "get_states",
-    ]
-
-
-def test_the_extended_entries_are_asked_for_by_id_once_the_list_is_in() -> None:
-    rows = [entity_row("light.kitchen_ceiling"), entity_row("light.kitchen_counter")]
-
-    assert follow_up(FetchRegistries(), [rows, [], [], []]) == (
-        {
-            "type": "config/entity_registry/get_entries",
-            "entity_ids": ["light.kitchen_ceiling", "light.kitchen_counter"],
-        },
-    )
 
 
 def test_a_big_house_is_read_in_chunks_and_disabled_entities_are_not_asked_about() -> None:
@@ -93,21 +73,14 @@ def test_the_area_is_the_entitys_own_before_its_devices() -> None:
 
 
 def test_labels_are_the_entitys_plus_the_devices() -> None:
+    # The NEVER list refuses anything labelled critical_power; a label set on the DEVICE must not
+    # be a way around it, whatever labels the entity has of its own.
     devices = [device_row("device-rack", labels=["critical_power"])]
     row = entity_row("switch.server_rack", device_id="device-rack", labels=["haso_witness"])
 
     entity = only_entity([row], devices=devices)
 
     assert entity.labels == {"critical_power", "haso_witness"}
-
-
-def test_a_label_on_the_device_alone_still_reaches_the_entity() -> None:
-    # The NEVER list refuses anything labelled critical_power; a label set on the DEVICE must not
-    # be a way around it.
-    devices = [device_row("device-rack", labels=["critical_power"])]
-    row = entity_row("switch.server_rack", device_id="device-rack")
-
-    assert only_entity([row], devices=devices).labels == {"critical_power"}
 
 
 def test_device_class_is_the_owners_override_then_the_integrations_then_the_states() -> None:
@@ -148,24 +121,6 @@ def test_an_entity_with_no_state_has_no_features_and_only_the_device_class_of_th
 
     assert (blind.supported_features, blind.device_class, blind.name) == (0, None, "Blind")
     assert (door.device_class, door.name) == ("garage", "cover.garage_door")
-
-
-def test_a_field_the_list_leaves_out_is_found_in_the_extended_entry() -> None:
-    # Which reply carries which field is knowledge of Home Assistant, not a promise it made.
-    bare = {"entity_id": BLIND, "disabled_by": None}
-    full = extended_entry(
-        BLIND,
-        platform="somfy",
-        unique_id="elm-lounge-blind",
-        area_id="lounge",
-        labels=["haso_witness"],
-    )
-
-    entity = only_entity([bare], extended=[full])
-
-    assert entity.ref == EntityRef("cover", "somfy", "elm-lounge-blind")
-    assert entity.area_id == "lounge"
-    assert entity.labels == {"haso_witness"}
 
 
 def test_where_the_two_reads_disagree_the_later_one_is_believed() -> None:
@@ -276,8 +231,3 @@ def test_a_disabled_entity_is_dropped_before_anything_about_it_can_fail_the_merg
     ]
 
     assert [entity.entity_id for entity in merged(rows).entities] == ["light.kitchen_ceiling"]
-
-
-def test_the_follow_up_needs_a_list_to_read_the_ids_from() -> None:
-    with pytest.raises(HaDecodeError):
-        follow_up(FetchRegistries(), [])

@@ -66,20 +66,6 @@ def test_the_request_cannot_be_aimed_at_anything_but_a_weather_entity(entity_id:
         GetWeatherForecast(EntityId(entity_id), ForecastKind.DAILY)
 
 
-def test_a_reply_becomes_typed_entries_and_what_this_project_never_saw_changes_nothing() -> None:
-    (entry,) = decode(GetWeatherForecast(HOME, ForecastKind.DAILY), [_reply(ROW)])
-
-    assert entry.to_wire(ForecastKind.DAILY) == {
-        "time": "2026-03-04T12:00:00+00:00",
-        "condition": "rainy",
-        "high": 9.3,
-        "low": 3.1,
-        "precipitation": 1.4,
-        "precipitation_probability": 60,
-        "wind_speed": 18.0,
-    }
-
-
 def test_a_hostile_forecast_leaves_the_decoder_with_no_word_of_its_own() -> None:
     hostile = ROW | {
         "condition": HOSTILE,

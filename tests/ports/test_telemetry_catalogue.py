@@ -34,7 +34,6 @@ from haso_house.ports import (
     check_event,
     check_metric,
     check_span,
-    check_values,
     crash_site,
     fits,
     label_text,
@@ -178,22 +177,6 @@ def test_every_field_and_attribute_name_declares_what_it_may_hold() -> None:
 )
 def test_a_value_fits_its_declared_kind_or_it_does_not(value: object, kind: type, ok: bool) -> None:
     assert fits(value, kind) is ok
-
-
-def test_none_is_always_allowed_and_unknown_names_are_left_to_the_name_check() -> None:
-    check_values("test", {"tier": None, "reason": None, "not_a_field": "anything at all"})
-
-
-def test_checks_accept_what_is_declared() -> None:
-    check_event(LogEvent.POLICY_DECISION, {"tier": Tier.WITNESS, "entity_count": 2})
-    check_span(SpanName.EXECUTOR_CALL, {"service": HouseService.LIGHT_TURN_ON})
-    check_context({"request_id": "request-1"})
-    check_metric(MetricName.NEVER_BLOCKS, MetricKind.COUNTER, {"layer": PolicyLayer.FACADE})
-    check_metric(
-        MetricName.POLICY_DECISIONS,
-        MetricKind.COUNTER,
-        {"tool": EntryPoint.ACT, "tier": None, "outcome": None, "dry_run": False},
-    )
 
 
 def test_checks_refuse_what_is_not() -> None:

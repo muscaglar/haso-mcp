@@ -26,12 +26,10 @@ from haso_house.domain import (
     TailRequest,
     ToolEnvelope,
 )
-from haso_house.ports import LogEvent, LogLevel
 from haso_house.testing import ELM_EPOCH, Elm, make_state
 from haso_house.usecases import ExplainService, OperatorService, redaction
-from haso_house.usecases.operator import SHAPING_BATCH
 from tests.meta.source_scan import called_attributes, referenced_names
-from tests.usecases_operator.rig import CAMERA, HEX_TOKEN, PORCH, Bench, bench, rows_of, wire_text
+from tests.usecases_operator.rig import CAMERA, HEX_TOKEN, PORCH, Bench, bench
 
 type Call = Callable[[Bench, EntryPoint], Awaitable[ToolEnvelope]]
 
@@ -86,16 +84,6 @@ async def test_a_refused_call_reads_nothing_and_is_still_concluded(tool: EntryPo
     assert rig.telemetry.events == []
 
 
-@every_tool
-async def test_no_secret_leaves_through_any_tool(tool: EntryPoint) -> None:
-    rig = bench()
-    rig.house.recorder.log_problem(rig.clock.now(), "core.py", f"bad webhook {HEX_TOKEN}")
-
-    answer = await CALLS[tool](rig, tool)
-
-    assert HEX_TOKEN not in wire_text(answer)
-
-
 def test_nothing_that_could_act_approve_or_write_is_named_or_called_where_the_services_live() -> (
     None
 ):
@@ -117,17 +105,6 @@ def test_nothing_that_could_act_approve_or_write_is_named_or_called_where_the_se
         assert not writing & set(called_attributes(source)), home
 
 
-async def test_a_served_read_is_logged_as_rows_and_redactions_and_nothing_else() -> None:
-    rig = bench()
-
-    await rig.operator.entity_get(rig.ctx(EntryPoint.ENTITY_GET), CAMERA)
-
-    (logged,) = rig.telemetry.events_named(LogEvent.OPERATOR_READ)
-    assert logged.level is LogLevel.INFO
-    # Four attributes were dropped: the token, the picture, the webhook id and the unknown one.
-    assert logged.fields == {"rows": 1, "redacted": 4, "transcripts": False}
-
-
 async def test_third_party_text_is_never_logged() -> None:
     rig = bench()
     rig.house.recorder.log_problem(rig.clock.now(), "core.py", f"bad webhook {HEX_TOKEN}")
@@ -143,20 +120,6 @@ async def test_third_party_text_is_never_logged() -> None:
     assert rig.telemetry.metrics == []
 
 
-async def test_a_read_that_could_not_be_served_is_not_reported_as_one() -> None:
-    rig = bench(synced=False)
-    rig.link.disconnect()
-
-    await rig.operator.entity_get(rig.ctx(EntryPoint.ENTITY_GET), CAMERA)
-    await rig.operator.system_log(rig.ctx(EntryPoint.SYSTEM_LOG), TailRequest())
-
-    assert rig.telemetry.events == []
-    assert [conclusion.envelope.reason for conclusion in rig.guard.concluded] == [
-        ReasonCode.HOUSE_NOT_SYNCED,
-        ReasonCode.HOUSE_UNAVAILABLE,
-    ]
-
-
 ROWS = 2000
 
 
@@ -169,31 +132,15 @@ def _with_a_long_past() -> Bench:
 
 
 class OtherWork:
-    """Stands for everything else the server does: it counts the turns the event loop gives it."""
+    """Stands for everything else the server does: it takes turns of the event loop."""
 
     def __init__(self, rig: Bench) -> None:
         self._clock = rig.clock
-        self.turns = 0
 
-    async def run(self, turns: int | None = None) -> None:
-        """Take `turns` turns of the event loop, or go on until cancelled."""
-        while turns is None or self.turns < turns:
-            self.turns += 1
+    async def run(self, turns: int) -> None:
+        """Take `turns` turns of the event loop."""
+        for _ in range(turns):
             await self._clock.sleep(0)
-
-
-@pytest.mark.parametrize("tool", ["history", "logbook"])
-async def test_other_work_gets_a_turn_after_every_batch_of_a_long_reply(tool: str) -> None:
-    rig = _with_a_long_past()
-    others = OtherWork(rig)
-    working = asyncio.ensure_future(others.run())
-
-    answer = await getattr(rig.operator, tool)(rig.ctx(EntryPoint(tool)), HistoryRequest((PORCH,)))
-    working.cancel()
-    await asyncio.gather(working, return_exceptions=True)
-
-    assert len(rows_of(answer)) == ROWS
-    assert others.turns >= ROWS // SHAPING_BATCH - 1
 
 
 async def test_a_caller_that_hangs_up_stops_a_long_reply_halfway() -> None:

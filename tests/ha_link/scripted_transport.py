@@ -37,7 +37,6 @@ class ScriptedTransport:
     def __init__(self, *, ha_version: str = "2026.8.1") -> None:
         self.sent: list[JsonObject] = []
         self.urls: list[str] = []
-        self._ha_version = ha_version
         self._answers: dict[str, Answer] = {}
         self._errors: dict[str, JsonObject] = {}
         self._held: set[str] = set()
@@ -103,10 +102,6 @@ class ScriptedTransport:
     def reject_auth(self, message: str = "Invalid access token or password") -> None:
         """Refuse the credential from now on."""
         self._verdict = {"type": "auth_invalid", "message": message}
-
-    def accept_auth(self) -> None:
-        """Accept the credential again."""
-        self._verdict = {"type": "auth_ok", "ha_version": self._ha_version}
 
     def script_handshake(
         self, *, greeting: JsonObject | None = None, verdict: JsonObject | None = None

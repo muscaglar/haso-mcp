@@ -1,4 +1,9 @@
-"""Confirmation rounds: what the client is sent, and how its retry is read."""
+"""Confirmation rounds: the words of the form a client is sent, and how its answer is read.
+
+The JSON of a round, the state a retry carries and the states the seal refuses go through the
+real server: tests/mcp_servers/test_confirmation.py. What the reader of this module refuses
+once a state is unsealed is here.
+"""
 
 from __future__ import annotations
 
@@ -9,7 +14,6 @@ import pytest
 from mcp import types
 
 from haso_house.domain import (
-    ENVELOPE_META_KEY,
     ArgsDigest,
     Challenge,
     ChallengeBinding,
@@ -52,56 +56,6 @@ def _pending(kind: ConfirmationKind) -> PendingConfirmation:
     return PendingConfirmation.of(challenge, ELM_EPOCH)
 
 
-def _wire(result: types.InputRequiredResult) -> dict[str, object]:
-    return result.model_dump(by_alias=True, exclude_none=True, mode="json")
-
-
-def test_a_soft_round_is_one_yes_or_no_form_a_state_and_the_envelope() -> None:
-    pending = _pending(ConfirmationKind.SOFT)
-
-    assert _wire(to_input_required(pending)) == {
-        "resultType": "input_required",
-        "requestState": '{"challenge_id":"challenge-1"}',
-        "inputRequests": {
-            "confirm": {
-                "method": "elicitation/create",
-                "params": {
-                    "mode": "form",
-                    "message": PROMPT,
-                    "requestedSchema": {
-                        "type": "object",
-                        "properties": {"confirm": {"type": "boolean"}},
-                        "required": ["confirm"],
-                    },
-                },
-            }
-        },
-        "_meta": {
-            "io.github.haso-mcp/envelope": {
-                "contract": 1,
-                "status": "needs_confirmation",
-                "say": PROMPT,
-                "detail": {"kind": "soft", "expires_in_s": 45},
-                "reason": "soft_confirmation_required",
-            }
-        },
-    }
-
-
-def test_a_witness_round_is_state_only_with_the_same_meta() -> None:
-    # A client cannot answer a witness challenge: it speaks `say` once and retries. The state
-    # holds the challenge id and NOTHING else, here as in a soft round: the seal hides it, but
-    # nothing about the house, the targets or the prompt has any business travelling at all.
-    pending = _pending(ConfirmationKind.WITNESS)
-
-    wire = _wire(to_input_required(pending))
-
-    assert "inputRequests" not in wire
-    assert wire["requestState"] == '{"challenge_id":"challenge-1"}'
-    assert wire["_meta"] == {ENVELOPE_META_KEY: pending.envelope.to_wire()}
-    assert pending.envelope.reason is ReasonCode.WITNESS_REQUIRED
-
-
 def test_the_forms_message_is_the_envelopes_say_so_both_are_one_sentence() -> None:
     challenge = _pending(ConfirmationKind.SOFT).challenge
     reworded = ToolEnvelope.because(ReasonCode.SOFT_CONFIRMATION_REQUIRED, say="Shall I open it?")
@@ -116,29 +70,6 @@ def test_the_forms_message_is_the_envelopes_say_so_both_are_one_sentence() -> No
 
     assert message_of(reworded) == "Shall I open it?"
     assert message_of(silent) == PROMPT, "a form needs words: the challenge's own prompt"
-
-
-def test_what_is_sent_is_read_back_as_the_retry_of_that_challenge() -> None:
-    sent = to_input_required(_pending(ConfirmationKind.WITNESS)).request_state
-
-    assert read_round(MODERN, sent, None) == ConfirmationRound(
-        challenge_id=ChallengeId("challenge-1")
-    )
-
-
-def test_a_first_call_is_a_round_without_a_challenge() -> None:
-    assert read_round(MODERN, None, None) == ConfirmationRound()
-    # An answer without the state it answers is not an answer to anything.
-    assert read_round(MODERN, None, YES) == ConfirmationRound()
-
-
-@pytest.mark.parametrize(
-    "version", ["2025-11-25", None, "2099-01-01"], ids=["handshake-era", "none", "unknown"]
-)
-def test_a_handshake_era_or_unknown_protocol_version_cannot_confirm(version: str | None) -> None:
-    # Minting a challenge nobody can answer would only burn the client's mint budget.
-    assert read_round(version, None, None) == ConfirmationRound(supported=False)
-    assert read_round(version, STATE, YES) == ConfirmationRound(supported=False)
 
 
 def test_accept_with_confirm_true_is_a_yes() -> None:
@@ -186,16 +117,6 @@ def test_anything_but_an_explicit_yes_is_a_no(response: object) -> None:
 
     assert found.answer is SoftAnswer.DECLINED
     assert found.challenge_id == "challenge-1"
-
-
-@pytest.mark.parametrize("responses", [None, {}, {"other": {"action": "accept"}}])
-def test_a_retry_without_an_answer_under_the_forms_key_carries_none(
-    responses: dict[str, object] | None,
-) -> None:
-    # Every witness poll looks like this, and so does a soft retry that is still waiting.
-    found = read_round(MODERN, STATE, responses)
-
-    assert found == ConfirmationRound(challenge_id=ChallengeId("challenge-1"), answer=None)
 
 
 @pytest.mark.parametrize(

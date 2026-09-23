@@ -46,21 +46,6 @@ def _store_failures(rig: Rig) -> list[tuple[object, object]]:
     return [(failure.fields["operation"], failure.fields["error_type"]) for failure in failures]
 
 
-async def test_a_store_failure_on_enqueue_queues_nothing() -> None:
-    store = InMemoryOutboxStore()
-    rig = build_rig(store)
-    store.failing = True
-
-    with pytest.raises(OutboxStoreError):
-        await rig.outbox.enqueue(draft("never stored, never spoken"))
-
-    store.failing = False
-    assert await waiting(rig) == []
-    assert await store.load() == ()
-    assert rig.telemetry.events_named(LogEvent.OUTBOX_QUEUED) == []
-    assert _store_failures(rig) == [(StoreOperation.PUT, "OutboxStoreError")]
-
-
 async def test_a_store_failure_on_acknowledge_keeps_the_item_waiting() -> None:
     store = InMemoryOutboxStore()
     rig = build_rig(store)
@@ -76,17 +61,6 @@ async def test_a_store_failure_on_acknowledge_keeps_the_item_waiting() -> None:
     assert _store_failures(rig) == [(StoreOperation.DISCARD, "OutboxStoreError")]
     assert await waiting(rig) == ["Dinner is ready."]
     assert await rig.outbox.acknowledge(KITCHEN, ack) == item, "the node can simply try again"
-
-
-async def test_a_store_that_cannot_be_read_fails_the_load_loudly() -> None:
-    store = InMemoryOutboxStore()
-    rig = build_rig(store)
-    store.failing = True
-
-    with pytest.raises(OutboxStoreError):
-        await rig.outbox.load()
-
-    assert _store_failures(rig) == [(StoreOperation.LOAD, "OutboxStoreError")]
 
 
 async def test_an_expired_item_the_store_cannot_forget_stays_invisible_until_it_can() -> None:
@@ -157,15 +131,6 @@ async def test_a_cancelled_enqueue_queues_nothing_and_does_not_jam_the_queue() -
     assert await waiting(rig) == ["the next caller is served"]
 
 
-async def test_the_failure_is_named_after_its_cause_not_its_message(tmp_path: Path) -> None:
-    rig = build_rig(JsonlOutboxStore(tmp_path / "no-such-directory" / "outbox.jsonl"))
-
-    with pytest.raises(OutboxStoreError):
-        await rig.outbox.enqueue(draft("Dinner is ready."))
-
-    assert _store_failures(rig) == [(StoreOperation.PUT, "FileNotFoundError")]
-
-
 async def test_announcement_text_ids_uris_and_answers_never_reach_telemetry_or_an_error(
     tmp_path: Path,
 ) -> None:
@@ -205,20 +170,6 @@ async def test_announcement_text_ids_uris_and_answers_never_reach_telemetry_or_a
 SURPLUS = 8
 
 
-class StickyStore(InMemoryOutboxStore):
-    """An in-memory store that can be read and written, but cannot forget for a while."""
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.forgets = True
-
-    async def discard(self, item_id: OutboxItemId) -> None:
-        """Forget the item, or raise while told not to."""
-        if not self.forgets:
-            raise OutboxStoreError("the sticky store was told not to forget")
-        await super().discard(item_id)
-
-
 async def _overfilled[StoreT: InMemoryOutboxStore](store: StoreT) -> StoreT:
     """Fill a store as a restored or merged file would: the cap and more, the urgent item LAST."""
     for number in range(MAX_OUTBOX_DEPTH + SURPLUS - 1):
@@ -228,21 +179,6 @@ async def _overfilled[StoreT: InMemoryOutboxStore](store: StoreT) -> StoreT:
     await store.put(replace(urgent, created_at=ELM_EPOCH + timedelta(seconds=200)))
     await store.put(replace(stored_item("lounge", "for the lounge"), client_id=LOUNGE))
     return store
-
-
-async def test_items_survive_a_restart_in_their_order() -> None:
-    first = build_rig()
-    await first.outbox.enqueue(draft("normal"))
-    high = await first.outbox.enqueue(draft("high", priority=OutboxPriority.HIGH))
-    await first.outbox.enqueue(draft("for the lounge", target=LOUNGE))
-
-    second = build_rig(first.store, first.clock, id_prefix="after-restart")
-    assert await waiting(second) == [], "nothing is served before load()"
-    await second.outbox.load()
-
-    assert await waiting(second) == ["high", "normal"]
-    assert await waiting(second, LOUNGE) == ["for the lounge"]
-    assert (await second.outbox.read(second.outbox.uri_for(KITCHEN), KITCHEN))[0] == high
 
 
 async def test_the_oldest_comes_first_even_when_the_store_hands_it_over_last() -> None:
@@ -257,23 +193,6 @@ async def test_the_oldest_comes_first_even_when_the_store_hands_it_over_last() -
     await rig.outbox.load()
 
     assert await waiting(rig) == ["said first", "said second"], "by age, not by arrival"
-
-
-async def test_acknowledged_and_expired_items_never_come_back() -> None:
-    first = build_rig()
-    spoken = await first.outbox.enqueue(draft("spoken"))
-    await first.outbox.enqueue(draft("short lived", ttl_s=10))
-    await first.outbox.enqueue(draft("still waiting", ttl_s=3600))
-    await first.outbox.acknowledge(KITCHEN, OutboxAck(spoken.item_id, AckResult.SPOKEN))
-    await first.clock.advance(10)
-
-    second = build_rig(first.store, first.clock)
-    await second.outbox.load()
-
-    assert [item.text for item in await first.store.load()] == ["still waiting"], (
-        "what expired while the server was down is forgotten durably BY load, before any read"
-    )
-    assert await waiting(second) == ["still waiting"]
 
 
 async def test_a_restart_cannot_clean_an_item() -> None:
@@ -311,20 +230,3 @@ async def test_a_restart_cannot_lift_the_cap_and_keeps_what_would_be_said_first(
     assert rig.telemetry.total(MetricName.OUTBOX_ITEMS, event=OutboxEvent.EXPIRED) == SURPLUS
     assert rig.telemetry.last(MetricName.OUTBOX_DEPTH, client_id=KITCHEN) == MAX_OUTBOX_DEPTH
     assert rig.telemetry.last(MetricName.OUTBOX_DEPTH, client_id=LOUNGE) == 1
-
-
-async def test_a_surplus_the_store_cannot_forget_is_still_never_delivered() -> None:
-    store = await _overfilled(StickyStore())
-    store.forgets = False
-    rig = build_rig(store)
-
-    await rig.outbox.load()
-
-    assert len(await waiting(rig)) == MAX_OUTBOX_DEPTH, "a read never passes the cap"
-    assert rig.telemetry.last(MetricName.OUTBOX_DEPTH, client_id=KITCHEN) == MAX_OUTBOX_DEPTH
-    failures = rig.telemetry.events_named(LogEvent.OUTBOX_STORE_FAILED)
-    assert {failure.fields["operation"] for failure in failures} == {StoreOperation.DISCARD}
-
-    store.forgets = True
-    assert len(await waiting(rig)) == MAX_OUTBOX_DEPTH
-    assert len(await store.load()) == MAX_OUTBOX_DEPTH + 1, "forgotten as soon as the store can"

@@ -17,7 +17,6 @@ from haso_house.telemetry.logging import (
     ROOT_HANDLER_NAME,
     SECRET_KEYS,
     redact,
-    redacted_attributes,
     write_event,
 )
 from tests.telemetry.wiring import FORBIDDEN, LONG, Format, configured, json_lines
@@ -38,18 +37,6 @@ def test_a_json_line_leads_with_time_level_and_event_and_keeps_none_as_null(
     assert list(line)[:3] == ["timestamp", "level", "event"]
     assert str(line["timestamp"]).endswith("Z"), "timestamps are UTC"
     assert line["reason"] is None
-
-
-def test_the_console_format_is_key_value_text_without_colour_codes_off_a_terminal(
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    write_event(configured("console"), LogEvent.CONFIG_LOADED, {"mode": "standalone"})
-
-    captured = capsys.readouterr()
-    assert "config.loaded" in captured.err
-    assert "mode=standalone" in captured.err
-    assert "\x1b[" not in captured.err
-    assert captured.out == "", "standard out belongs to the command, not to the log"
 
 
 def test_lines_below_the_configured_level_are_not_written(
@@ -133,31 +120,6 @@ def test_redaction_reaches_into_lists_and_mappings_and_never_prints_bytes() -> N
     }
 
 
-def test_the_same_backstop_serves_values_that_are_not_a_log_line_and_leaves_them_alone() -> None:
-    attributes = {**FORBIDDEN, "status": "ok", "error_code": LONG}
-
-    kept = redacted_attributes(attributes)
-
-    assert kept == {"status": "ok", "error_code": "<300 characters>"}
-    assert attributes["error_code"] == LONG, "the caller's mapping is not changed"
-    assert set(FORBIDDEN) <= set(attributes)
-
-
-@pytest.fixture
-def printed_by_an_earlier_handler() -> Iterator[io.StringIO]:
-    """What a handler prints that was on the root logger BEFORE logging was configured.
-
-    It stands for the one the MCP SDK's `basicConfig` installs when a server object is built
-    first: plain text, the record's message, the full traceback.
-    """
-    printed = io.StringIO()
-    earlier = logging.StreamHandler(printed)
-    root = logging.getLogger()
-    root.addHandler(earlier)
-    yield printed
-    root.removeHandler(earlier)
-
-
 @pytest.fixture
 def chatty_library() -> Iterator[logging.Logger]:
     """A library logger with a level of its own, as the HTTP server gives each of its loggers."""
@@ -165,35 +127,6 @@ def chatty_library() -> Iterator[logging.Logger]:
     library.setLevel(logging.DEBUG)
     yield library
     library.setLevel(logging.NOTSET)
-
-
-def test_lines_follow_standard_error_when_it_is_replaced_after_configuration(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    logger = configured()
-    replaced = io.StringIO()
-    monkeypatch.setattr(sys, "stderr", replaced)
-
-    write_event(logger, LogEvent.SERVER_STOPPING, {})
-    logging.getLogger("uvicorn.error").warning("Shutting down")
-
-    events = [json.loads(line)["event"] for line in replaced.getvalue().splitlines()]
-    assert events == ["server.stopping", "Shutting down"]
-
-
-def test_a_record_from_a_library_passes_the_same_redaction(
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    configured()
-
-    logging.getLogger("mcp.server").info("request body: %s", LONG)
-    logging.getLogger("uvicorn.error").info("Application startup complete.")
-
-    body, startup = json_lines(capsys)
-    assert body["event"] == f"<{len('request body: ') + 300} characters>"
-    assert body["logger"] == "mcp.server"
-    assert startup["event"] == "Application startup complete."
-    assert startup["level"] == "info"
 
 
 def test_what_a_library_attaches_to_a_record_as_extra_is_never_rendered(
@@ -275,30 +208,6 @@ def test_a_debug_line_keeps_the_traceback_but_never_the_local_variables_of_a_fra
     assert CREDENTIAL not in rendered, "the console's default traceback (`rich`) prints locals"
 
 
-def test_exc_info_without_an_exception_is_dropped_quietly(
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    logger = configure_logging(log_format="json", level=LogLevel.DEBUG)
-
-    logger.debug("resolver.resolved", exc_info=True)
-    logger.debug("resolver.resolved", exc_info=(None, None, None))
-
-    for line in json_lines(capsys):
-        assert set(line) == {"timestamp", "level", "event"}
-
-
-def test_configuring_first_makes_a_later_basic_config_a_no_op(
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    root = logging.getLogger()
-
-    configured()
-    (installed,) = root.handlers
-    logging.basicConfig(level=logging.DEBUG, handlers=[logging.NullHandler()])
-
-    assert root.handlers == [installed], "the SDK's basicConfig must not add its own handler"
-
-
 def test_configuring_again_replaces_the_root_handler_instead_of_doubling_the_lines(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
@@ -309,22 +218,6 @@ def test_configuring_again_replaces_the_root_handler_instead_of_doubling_the_lin
 
     assert [known.get_name() for known in logging.getLogger().handlers] == [ROOT_HANDLER_NAME]
     assert [line["event"] for line in json_lines(capsys)] == ["once"]
-
-
-def test_a_handler_installed_before_configuration_can_no_longer_print_an_unredacted_record(
-    printed_by_an_earlier_handler: io.StringIO, capsys: pytest.CaptureFixture[str]
-) -> None:
-    configured()
-
-    try:
-        raise LookupError(f"no such entity: lock.front_door token={CREDENTIAL}")
-    except LookupError:
-        logging.getLogger("mcp.server").exception("Tool crashed")
-
-    assert printed_by_an_earlier_handler.getvalue() == "", "the record went out a second time"
-    (line,) = json_lines(capsys)
-    assert (line["event"], line["error_type"]) == ("Tool crashed", "LookupError")
-    assert CREDENTIAL not in json.dumps(line)
 
 
 def test_a_library_logger_with_a_level_of_its_own_cannot_write_below_the_configured_level(

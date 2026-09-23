@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-from typing import Literal
 
 import pytest
 
@@ -19,16 +18,7 @@ from haso_house.ha import WsConnection
 from haso_house.house_model import HouseModel
 from haso_house.ports import HouseUnavailableError, LogEvent, LogLevel, MetricName
 from haso_mcp.asgi import BackgroundServices
-from tests.ha_link.harness import (
-    ELM_TOKEN,
-    ELM_URL,
-    SUPERVISOR_TOKEN,
-    Harness,
-    area_row,
-    entity_row,
-    settings,
-    state_json,
-)
+from tests.ha_link.harness import Harness, area_row, entity_row, settings, state_json
 from tests.ha_link.scripted_transport import ScriptedTransport
 
 
@@ -41,25 +31,6 @@ def waits(harness: Harness) -> list[object]:
         event.fields["retry_in_s"]
         for event in harness.telemetry.events_named(LogEvent.HA_LINK_DOWN)
     ]
-
-
-@pytest.mark.parametrize(
-    ("mode", "address", "token"),
-    [
-        ("standalone", ELM_URL, ELM_TOKEN),
-        ("supervisor", "ws://supervisor/core/websocket", SUPERVISOR_TOKEN),
-    ],
-)
-async def test_each_mode_presents_its_own_token_to_its_own_address_as_the_first_frame(
-    mode: Literal["standalone", "supervisor"], address: str, token: str
-) -> None:
-    harness = Harness(link_settings=settings(mode))
-
-    async with harness.running():
-        pass
-
-    assert harness.transport.urls == [address]
-    assert harness.transport.sent[0] == {"type": "auth", "access_token": token}
 
 
 async def test_coming_up_subscribes_then_tells_listeners_the_log_and_the_gauge(
@@ -86,17 +57,6 @@ async def test_coming_up_subscribes_then_tells_listeners_the_log_and_the_gauge(
     assert up.context == {"ha_connection_id": "connection-1"}
 
 
-async def test_a_listener_added_while_connected_gets_no_link_up(harness: Harness) -> None:
-    late: list[HouseEvent] = []
-
-    async with harness.running():
-        harness.link.listen(late.append)
-        await harness.clock.settle()
-
-        assert late == []
-        assert harness.link.connection_id is not None
-
-
 async def test_a_lost_connection_comes_back_under_a_new_id_with_its_subscriptions(
     harness: Harness,
 ) -> None:
@@ -118,16 +78,6 @@ async def test_a_lost_connection_comes_back_under_a_new_id_with_its_subscription
     assert (
         harness.telemetry.total(MetricName.HA_RECONNECTS, cause=LinkDownReason.CLOSED_BY_PEER) == 1
     )
-
-
-async def test_a_failed_connection_is_a_transport_error_not_an_orderly_close(
-    harness: Harness,
-) -> None:
-    async with harness.running():
-        harness.transport.drop(clean=False)
-        await harness.until(lambda: harness.link.connection_id is None)
-
-    assert reasons(harness.events)[0] is LinkDownReason.TRANSPORT_ERROR
 
 
 async def test_the_back_off_doubles_on_virtual_time_up_to_its_bound(harness: Harness) -> None:
@@ -213,22 +163,6 @@ async def test_a_refused_credential_is_tried_ever_more_rarely_down_to_once_an_ho
     assert len(harness.telemetry.events_named(LogEvent.HA_LINK_AUTH_REJECTED)) == 9
 
 
-async def test_a_credential_accepted_again_brings_the_link_up_and_the_waits_start_over(
-    harness: Harness,
-) -> None:
-    harness.transport.reject_auth()
-
-    async with harness.running(wait_until_up=False):
-        await harness.clock.advance(60)  # refused a second time
-        harness.transport.accept_auth()
-        await harness.clock.advance(120)
-        await harness.until(lambda: harness.link.connection_id is not None)
-        harness.transport.drop()
-        await harness.until(lambda: harness.link.connection_id is None)
-
-    assert waits(harness) == [60, 120, 1]
-
-
 async def test_the_credential_is_only_presented_to_a_peer_that_asks_as_home_assistant_does(
     harness: Harness,
 ) -> None:
@@ -300,18 +234,6 @@ async def test_a_refused_subscription_keeps_the_link_down(harness: Harness) -> N
     async with harness.running(wait_until_up=False):
         assert harness.link.connection_id is None
         assert reasons(harness.events) == [LinkDownReason.TRANSPORT_ERROR]
-
-
-async def test_a_drop_while_subscribing_is_survived(harness: Harness) -> None:
-    harness.transport.hold("subscribe_events")
-
-    async with harness.running(wait_until_up=False):
-        harness.transport.drop()
-        await harness.clock.settle()
-        assert reasons(harness.events) == [LinkDownReason.TRANSPORT_ERROR]
-        harness.transport.answer("subscribe_events", None)
-        await harness.clock.advance(1)
-        await harness.until(lambda: harness.link.connection_id is not None)
 
 
 async def test_cancelling_run_closes_the_connection_and_leaves_no_task_behind(

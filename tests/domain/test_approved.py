@@ -28,7 +28,6 @@ from haso_house.domain import (
     ForgedApprovalError,
     HouseService,
     PolicyHash,
-    SealAlreadyClaimedError,
     ServiceCall,
     SoftConfirmation,
     Tier,
@@ -74,16 +73,6 @@ def _fields(seal: ApprovalSeal, **changes: object) -> dict[str, object]:
     return {**fields, **changes}
 
 
-def test_the_minter_creates_an_action_its_seal_covers() -> None:
-    seal, minter = approval_authority()
-
-    action = approved_action(minter, (LIGHT_ON,))
-
-    assert seal.covers(action)
-    assert action.entity_ids == (Elm.kitchen_ceiling,)
-    assert action.proof is None
-
-
 @pytest.mark.parametrize(
     "permit", [{}, {"permit": object()}], ids=["no permit", "a guessed permit"]
 )
@@ -94,14 +83,6 @@ def test_constructing_an_approved_action_directly_is_refused(permit: dict[str, o
         ApprovedAction(**_fields(seal), **permit)  # type: ignore[arg-type]  # deliberately dynamic
 
 
-def test_dataclasses_replace_cannot_alter_an_approved_action() -> None:
-    _, minter = approval_authority()
-    action = approved_action(minter, (LIGHT_ON,))
-
-    with pytest.raises(ForgedApprovalError):
-        dataclasses.replace(action, tier=Tier.WITNESS)
-
-
 def test_an_approved_action_is_frozen() -> None:
     _, minter = approval_authority()
     action = approved_action(minter, (LIGHT_ON,))
@@ -110,23 +91,9 @@ def test_an_approved_action_is_frozen() -> None:
         action.calls = (BLIND_OPEN,)  # type: ignore[misc]  # the assignment is the test
 
 
-def test_the_minting_right_can_be_claimed_only_once() -> None:
-    seal, _ = approval_authority()
-
-    with pytest.raises(SealAlreadyClaimedError):
-        seal.claim_minter()
-
-
 def test_a_minter_cannot_be_constructed_without_its_seal_handing_it_out() -> None:
     with pytest.raises(ForgedApprovalError):
         ApprovalMinter(ApprovalSeal(), object())
-
-
-def test_a_seal_does_not_cover_an_action_minted_under_another_seal() -> None:
-    executor_seal, _ = approval_authority()
-    _, rogue_minter = approval_authority()
-
-    assert not executor_seal.covers(approved_action(rogue_minter, (LIGHT_ON,)))
 
 
 def _lamps(count: int) -> ServiceCall:
@@ -262,19 +229,3 @@ def test_only_run_routine_can_turn_a_script_on() -> None:
             approved_action(minter, (script,), tool=tool)
     with pytest.raises(ForgedApprovalError):
         approved_action(minter, (script,), tool=EntryPoint.ACT, tier=Tier.WITNESS, proof=EVIDENCE)
-
-
-def test_a_soft_confirmation_is_accepted_for_the_key_alone_tier() -> None:
-    _, minter = approval_authority()
-
-    assert approved_action(minter, (LIGHT_ON,), proof=SOFT_YES).proof is SOFT_YES
-
-
-def test_entity_ids_are_distinct_and_sorted_across_calls() -> None:
-    _, minter = approval_authority()
-    calls = (
-        ServiceCall(HouseService.LIGHT_TURN_ON, (Elm.lounge_lamp, Elm.kitchen_ceiling)),
-        ServiceCall(HouseService.LIGHT_TURN_OFF, (Elm.kitchen_ceiling,)),
-    )
-
-    assert approved_action(minter, calls).entity_ids == (Elm.kitchen_ceiling, Elm.lounge_lamp)

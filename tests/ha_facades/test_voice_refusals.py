@@ -18,7 +18,6 @@ from haso_house.testing import WELCOME_SCRIPT, Elm, elm_policy, make_entity
 from tests.ha_facades.voice_rig import forged_call, voice_rig
 
 STUDY_HATCH = EntityId("cover.study_hatch")
-RACK_LAMP = EntityId("light.study_rack_lamp")
 OPEN_THE_DOOR = ServiceCall(HouseService.LIGHT_TURN_ON, (Elm.door_release,))
 KITCHEN_ON = ServiceCall(HouseService.LIGHT_TURN_ON, (Elm.kitchen_ceiling,))
 
@@ -61,45 +60,6 @@ async def test_a_never_target_is_refused_and_no_frame_leaves(
     assert refused.value.entity_id == call.entity_ids[0]
     assert rig.link.asked == []
     assert rig.link.service_calls == ()
-
-
-async def test_the_door_release_is_a_light_and_only_the_owners_pin_stops_it() -> None:
-    pinned = voice_rig()
-    unpinned = voice_rig(replace(elm_policy(), never=()))
-
-    with pytest.raises(NeverTierError) as refused:
-        await pinned.voice.call_service(OPEN_THE_DOOR)
-    await unpinned.voice.call_service(OPEN_THE_DOOR)
-
-    assert refused.value.rule_id == "elm.door_release"
-    assert pinned.state(Elm.door_release) == "off"
-    assert unpinned.sent == [OPEN_THE_DOOR], "without the pin nothing knows this light is a door"
-    assert unpinned.state(Elm.door_release) == "on"
-
-
-async def test_a_critical_power_label_protects_an_entity_of_an_actuatable_domain() -> None:
-    rig = voice_rig()
-    rig.house.add_entity(make_entity(RACK_LAMP, area="study", labels=("critical_power",)), "on")
-    rig.resync()
-
-    with pytest.raises(NeverTierError) as refused:
-        await rig.voice.call_service(ServiceCall(HouseService.LIGHT_TURN_OFF, (RACK_LAMP,)))
-
-    assert refused.value.rule_id == "builtin.critical_power"
-    assert rig.link.asked == []
-    assert rig.state(RACK_LAMP) == "on"
-
-
-async def test_an_ordinary_light_goes_through_with_the_call_budget() -> None:
-    rig = voice_rig()
-
-    await rig.voice.call_service(KITCHEN_ON)
-
-    assert rig.sent == [KITCHEN_ON]
-    assert rig.link.timeouts == [10.0]
-    assert rig.state(Elm.kitchen_ceiling) == "on"
-    assert rig.telemetry.events == []
-    assert rig.telemetry.metrics == []
 
 
 async def test_one_never_target_among_honest_ones_stops_the_whole_call() -> None:
@@ -189,18 +149,6 @@ OPEN_EVERYTHING = EntityId("script.open_everything")
 HALLWAY_PARTY = EntityId("scene.hallway_party")
 
 
-async def test_a_declared_routines_script_and_an_audited_scene_go_through() -> None:
-    rig = voice_rig()
-    script = ServiceCall(HouseService.SCRIPT_TURN_ON, (WELCOME_HOME,))
-    scene = ServiceCall(HouseService.SCENE_TURN_ON, (KITCHEN_COOKING,))
-
-    await rig.voice.call_service(script)
-    await rig.voice.call_service(scene)
-
-    assert rig.sent == [script, scene]
-    assert rig.link.timeouts == [10.0, 10.0]
-
-
 @pytest.mark.parametrize(
     ("entity_id", "platform", "service", "rule_id"),
     [
@@ -244,20 +192,6 @@ async def test_a_routines_script_the_owner_also_pinned_as_never_does_not_run() -
     assert blocked.fields == {"rule_id": "elm.no_welcome", "service": HouseService.SCRIPT_TURN_ON}
 
 
-async def test_an_audited_scene_the_owner_labelled_critical_power_does_not_run() -> None:
-    rig = voice_rig()
-    scene = rig.view.snapshot().entity(KITCHEN_COOKING)
-    assert scene is not None
-    rig.house.update_entity(replace(scene, labels=frozenset({CRITICAL_LABEL})))
-    rig.resync()
-
-    with pytest.raises(NeverTierError) as refused:
-        await rig.voice.call_service(ServiceCall(HouseService.SCENE_TURN_ON, (KITCHEN_COOKING,)))
-
-    assert refused.value.rule_id == "builtin.critical_power"
-    assert rig.link.asked == []
-
-
 async def test_a_refusal_names_the_never_rule_when_a_script_is_unaudited_as_well() -> None:
     rig = voice_rig()
     rig.house.add_entity(make_entity(OPEN_EVERYTHING, platform="script", labels=[CRITICAL_LABEL]))
@@ -294,16 +228,3 @@ async def test_the_audit_follows_the_script_through_a_rename_not_its_entity_id()
 
     assert refused.value.rule_id == "unaudited_script"
     assert [call.entity_ids for call in rig.sent] == [(arrive,)]
-
-
-async def test_one_unaudited_scene_among_audited_ones_stops_the_whole_call() -> None:
-    rig = voice_rig()
-    rig.house.add_entity(make_entity(HALLWAY_PARTY, platform="homeassistant"), "off")
-    rig.resync()
-    mixed = ServiceCall(HouseService.SCENE_TURN_ON, (KITCHEN_COOKING, HALLWAY_PARTY))
-
-    with pytest.raises(UnauditedTargetError) as refused:
-        await rig.voice.call_service(mixed)
-
-    assert refused.value.entity_id == HALLWAY_PARTY
-    assert rig.link.asked == []

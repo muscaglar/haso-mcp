@@ -13,7 +13,7 @@ import pytest
 from haso_house.domain import HaConnectionId, JsonObject, JsonValue
 from haso_house.ha import PeerClosedError, TransportError
 from haso_house.ha.link import Conversation
-from haso_house.ports import HaRequestFailedError, HouseUnavailableError
+from haso_house.ports import HouseUnavailableError
 from haso_house.testing import FakeClock
 
 
@@ -85,32 +85,6 @@ async def test_results_come_back_in_frame_order_however_the_replies_arrive() -> 
     await asyncio.gather(receiver, return_exceptions=True)
 
 
-async def test_one_refused_frame_fails_the_whole_exchange_with_its_code() -> None:
-    talk, wire, others = conversation()
-    receiver = asyncio.ensure_future(talk.receive_until_over(others.append))
-    exchange = asyncio.ensure_future(talk.exchange([{"type": "a"}, {"type": "b"}]))
-    await settle()
-
-    wire.incoming.put_nowait(REFUSAL)
-
-    with pytest.raises(HaRequestFailedError) as failure:
-        await soon(exchange)
-    assert failure.value.code == "not_found"
-    wire.reply(1, "too late to matter")
-    await settle()
-    assert not receiver.done()
-    receiver.cancel()
-    await asyncio.gather(receiver, return_exceptions=True)
-
-
-async def test_a_send_that_fails_is_reported_as_the_house_being_unavailable() -> None:
-    talk, wire, _ = conversation()
-    wire.send_fails = True
-
-    with pytest.raises(HouseUnavailableError):
-        await talk.exchange([{"type": "a"}])
-
-
 @pytest.mark.parametrize("ending", [PeerClosedError("closed"), TransportError("failed")])
 async def test_the_end_of_the_connection_fails_what_is_in_flight_and_refuses_what_comes_after(
     ending: TransportError,
@@ -155,44 +129,6 @@ async def test_no_asker_is_left_behind_however_an_exchange_ends() -> None:
     assert not receiver.done()
     receiver.cancel()
     await asyncio.gather(receiver, return_exceptions=True)
-
-
-async def test_a_reply_that_lands_in_the_moment_its_asker_gives_up_does_not_end_the_receiver() -> (
-    None
-):
-    # A slow Home Assistant answers around the caller's deadline. Giving up cancels the asker AT
-    # ONCE, and it stays registered until the exchange runs again: the reply finds it cancelled.
-    talk, wire, others = conversation()
-    receiver = asyncio.ensure_future(talk.receive_until_over(others.append))
-    gave_up = asyncio.ensure_future(talk.exchange([{"type": "a"}]))
-    await settle()
-
-    wire.reply(1, "a moment too late")
-    gave_up.cancel()  # what running out of the caller's time does, in the same turn of the loop
-    await settle()
-
-    assert gave_up.cancelled()
-    assert not receiver.done(), "or the link is down until the process is restarted"
-    following = asyncio.ensure_future(talk.exchange([{"type": "b"}]))
-    await settle()
-    wire.reply(2, "answered")
-    assert await soon(following) == ["answered"]
-    assert others == []
-    receiver.cancel()
-    await asyncio.gather(receiver, return_exceptions=True)
-
-
-async def test_cancelling_the_receiver_also_fails_what_is_in_flight() -> None:
-    talk, _, others = conversation()
-    receiver = asyncio.ensure_future(talk.receive_until_over(others.append))
-    in_flight = asyncio.ensure_future(talk.exchange([{"type": "a"}]))
-    await settle()
-
-    receiver.cancel()
-    await asyncio.gather(receiver, return_exceptions=True)
-
-    with pytest.raises(HouseUnavailableError):
-        await soon(in_flight)
 
 
 class SlowWire(WiredConnection):

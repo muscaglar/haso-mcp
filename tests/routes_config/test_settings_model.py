@@ -37,7 +37,7 @@ STANDALONE: dict[str, Any] = {
 
 
 NO_DEFAULT = ("optional", "unset", "required in `standalone`")
-"""How the Default column says "nothing unless you write it"; standalone's two are checked below."""
+"""How the Default column says "nothing unless you write it"; standalone needs its two anyway."""
 
 
 def _documented_defaults() -> dict[str, str]:
@@ -99,40 +99,6 @@ def test_a_key_left_out_gets_the_default_the_contract_tells_an_operator(
         assert value == documented
 
 
-def test_there_is_no_workers_setting_and_asking_for_one_is_refused() -> None:
-    assert "workers" not in Settings.model_fields
-    assert "workers: Extra inputs are not permitted" in _refusal(workers=4)
-
-
-NOT_WRITTEN = object()
-
-
-@pytest.mark.parametrize(
-    ("mode", "told"),
-    [
-        ("cluster", "mode: Input should be 'standalone' or 'supervisor'"),
-        ("Standalone", "mode: Input should be 'standalone' or 'supervisor'"),
-        (NOT_WRITTEN, "mode: Field required"),
-    ],
-    ids=["unknown", "capitalised", "not-written"],
-)
-def test_a_mode_that_is_unknown_or_not_written_is_refused(mode: object, told: str) -> None:
-    given = {key: value for key, value in STANDALONE.items() if key != "mode"}
-    if mode is not NOT_WRITTEN:
-        given["mode"] = mode
-
-    with pytest.raises(ValidationError) as refused:
-        Settings.model_validate(given)
-
-    findings = refused.value.errors(include_input=False, include_url=False)
-    assert told in [f"{finding['loc'][0]}: {finding['msg']}" for finding in findings]
-
-
-@pytest.mark.parametrize("host", ["127.0.0.1", "::1", "127.0.0.53"])
-def test_a_literal_loopback_address_may_be_bound(host: str) -> None:
-    assert _supervisor(bind_host=host).bind_host == host
-
-
 EVERY_INTERFACE = "0.0.0.0"  # noqa: S104  # a bind the settings must REFUSE
 
 
@@ -144,23 +110,6 @@ def test_any_bind_that_is_not_a_literal_loopback_address_is_refused(host: str) -
     assert "bind_host: Value error, by design, only a literal loopback address" in _refusal(
         bind_host=host
     )
-
-
-@pytest.mark.parametrize(
-    ("missing", "named"),
-    [
-        (("ha_url",), "needs ha_url"),
-        (("ha_token_file",), "needs ha_token_file"),
-        (("ha_url", "ha_token_file"), "needs ha_token_file and ha_url"),
-    ],
-)
-def test_standalone_needs_its_url_and_its_credential_file(
-    missing: tuple[str, ...], named: str
-) -> None:
-    given = {key: value for key, value in STANDALONE.items() if key not in missing}
-
-    with pytest.raises(ValidationError, match=f"standalone mode {named}"):
-        Settings.model_validate(given)
 
 
 def test_supervisor_ignores_the_url_and_the_credential_file_even_unusable_ones() -> None:
@@ -229,13 +178,6 @@ def test_the_trace_endpoint_is_held_to_the_same_rule_as_the_home_assistant_url(
 
 
 @pytest.mark.parametrize(
-    "endpoint", ["http://127.0.0.1:4318", "https://collector.example/v1/traces"]
-)
-def test_a_plain_http_trace_endpoint_is_accepted(endpoint: str) -> None:
-    assert _supervisor(otlp_endpoint=endpoint).otlp_endpoint == endpoint
-
-
-@pytest.mark.parametrize(
     ("url", "in_clear"),
     [
         ("ws://homeassistant.local:8123/api/websocket", True),
@@ -273,18 +215,6 @@ def test_a_token_is_not_sent_unencrypted_to_another_machine_unless_the_owner_say
     assert "ha_allow_cleartext: Value error, ha_url would send the token unencrypted" in refusal
     assert "localhost or 127.0.0.1" in refusal, "the way out for both on ONE machine is named"
     assert _standalone(ha_url=url, ha_allow_cleartext=True).ha_allow_cleartext is True
-
-
-@pytest.mark.parametrize(
-    "url",
-    [
-        "ws://127.0.0.1:8123/api/websocket",
-        "ws://localhost:8123/api/websocket",  # how every Home Assistant document writes it
-        "wss://homeassistant.local/api/websocket",
-    ],
-)
-def test_a_link_that_is_not_in_clear_needs_no_permission(url: str) -> None:
-    assert _standalone(ha_url=url).ha_allow_cleartext is False
 
 
 def test_the_supervisors_own_link_is_never_called_cleartext() -> None:

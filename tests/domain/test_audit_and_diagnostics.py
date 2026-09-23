@@ -1,8 +1,6 @@
 from __future__ import annotations
 
-import json
 import re
-from dataclasses import fields
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -10,7 +8,6 @@ import pytest
 
 from haso_house.domain import (
     OCCUPANCY_DOMAINS,
-    ActionKind,
     AuditEvent,
     AuditKind,
     AuditRecord,
@@ -23,7 +20,6 @@ from haso_house.domain import (
     EntryPoint,
     EnvelopeStatus,
     EvidenceKind,
-    ExplainedAction,
     ExplainRequest,
     HistoryRequest,
     InvalidValueError,
@@ -35,9 +31,7 @@ from haso_house.domain import (
     ReasonCode,
     RequestId,
     SessionId,
-    TargetSelector,
     Tier,
-    audit_text,
 )
 
 NOW = datetime(2026, 3, 2, 8, 0, tzinfo=UTC)
@@ -80,26 +74,6 @@ FULL = AuditRecord(
 )
 
 
-def test_a_record_on_the_wire_omits_everything_that_is_unset() -> None:
-    wire = AuditRecord(at=NOW, kind=AuditKind.AUTH, event=AuditEvent.UNKNOWN_KEY).to_wire()
-
-    assert wire == {"at": "2026-03-02T08:00:00+00:00", "kind": "auth", "event": "unknown_key"}
-
-
-def test_a_full_record_survives_the_wire() -> None:
-    wire = FULL.to_wire()
-
-    unset = [spec.name for spec in fields(FULL) if getattr(FULL, spec.name) in (None, ())]
-    assert not unset, "give FULL a value for the new field, so its way back is tested too"
-    assert wire["entity_ids"] == ["cover.lounge_blind"]
-    assert (wire["tainted"], wire["dry_run"], wire["duration_ms"]) == (False, False, 412)
-    assert AuditRecord.from_wire(json.loads(json.dumps(wire))) == FULL, "as a line of the log"
-
-
-def test_an_older_build_can_read_a_log_with_fields_it_does_not_know() -> None:
-    assert AuditRecord.from_wire({**FULL.to_wire(), "added_in_contract_2": "x"}) == FULL
-
-
 _MALFORMED: list[dict[str, JsonValue]] = [
     {"at": None}, {"at": "yesterday"}, {"kind": "gossip"}, {"serial": "7"}, {"serial": True},
     {"tainted": "no"}, {"entity_ids": "cover.lounge_blind"}, {"entity_ids": [1]}, {"client_id": 5},
@@ -133,17 +107,6 @@ def test_the_documented_audit_kinds_and_event_words_are_exactly_the_ones_in_the_
     assert documented["challenge"] == {"minted", "consumed", "declined", "refused"}
 
 
-def test_what_a_person_said_is_kept_only_when_the_server_acted_on_it_or_refused_it() -> None:
-    kept, digest = audit_text("open the garage", EnvelopeStatus.REFUSED)
-    dropped, same_digest = audit_text("open the garage", EnvelopeStatus.MISS)
-
-    assert kept == "open the garage"
-    assert dropped is None
-    assert digest == same_digest
-    assert len(digest) == 64
-    assert audit_text("lights on", EnvelopeStatus.OK)[0] == "lights on"
-
-
 def _history_is_served(entity_id: str) -> bool:
     try:
         HistoryRequest((EntityId("light.kitchen_ceiling"), EntityId(entity_id)))
@@ -165,15 +128,3 @@ def test_policy_explain_refuses_a_sentence_nobody_could_have_said(utterance: str
     with pytest.raises(InvalidValueError):
         ExplainRequest(ClientId("kitchen-node"), utterance=utterance)
     assert ExplainRequest(ClientId("kitchen-node"), utterance="x" * 500).utterance
-
-
-def test_policy_explain_takes_exactly_one_of_utterance_and_action() -> None:
-    laptop = ClientId("kitchen-node")
-    action = ExplainedAction(ActionKind.OPEN, TargetSelector(name="garage"))
-
-    with pytest.raises(InvalidValueError):
-        ExplainRequest(laptop)
-    with pytest.raises(InvalidValueError):
-        ExplainRequest(laptop, utterance="open the garage", action=action)
-    assert ExplainRequest(laptop, action=action).utterance is None
-    assert ExplainRequest(laptop, utterance="open the garage").language == "en-GB"

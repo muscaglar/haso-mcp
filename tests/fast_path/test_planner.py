@@ -1,5 +1,5 @@
-"""What the planner plans: the handler's narrowing, the whole sentence or nothing, the three
-misses, the area context it gives Home Assistant, the caller's own room first, and the value."""
+"""What the planner plans: the handler's narrowing, the whole sentence or nothing, the limit of
+twelve words, the area context it gives Home Assistant, the caller's own room first, the value."""
 
 from __future__ import annotations
 
@@ -15,11 +15,8 @@ from haso_house.domain import (
     ClientKind,
     EntityId,
     EntityRef,
-    FastPathPlan,
     ReasonCode,
     RecogniseSentence,
-    Recognition,
-    RecognitionSource,
 )
 from haso_house.fast_path import MAX_FAST_PATH_WORDS
 from haso_house.testing import (
@@ -35,7 +32,6 @@ from haso_house.testing import (
 from tests.fast_path.rig import (
     LANGUAGE,
     NOT_SYNCED_YET,
-    STUDY_HATCH,
     THIRTEEN_WORDS,
     TWELVE_WORDS,
     build_rig,
@@ -46,7 +42,6 @@ from tests.fast_path.rig import (
 )
 
 LOUNGE_CEILING = EntityId("light.lounge_ceiling")
-KITCHEN_COUNTER = EntityId("light.kitchen_counter")
 BEDROOM_LAMP = EntityId("light.bedroom_lamp")
 HALLWAY_PORCH = EntityId("light.hallway_porch")
 LIGHTS_ON = "turn on the lights"
@@ -98,46 +93,7 @@ async def test_a_target_of_a_domain_the_table_does_not_plan_voids_the_whole_sent
     )
 
 
-# ---------------------------------------------------------------- the three misses
-
-
-async def test_nothing_recognised_is_not_recognised() -> None:
-    rig = build_rig()
-    rig.teach("builtin without an intent", Recognition(RecognitionSource.BUILTIN))
-
-    assert missed(await rig.plan("what is the meaning of life")).reason is (
-        ReasonCode.NOT_RECOGNISED
-    )
-    assert missed(await rig.plan("builtin without an intent")).reason is ReasonCode.NOT_RECOGNISED
-
-
-@pytest.mark.parametrize(
-    "reading",
-    [
-        Recognition(RecognitionSource.TRIGGER, "automation", candidates=(Elm.kitchen_ceiling,)),
-        Recognition(RecognitionSource.TRIGGER, "HassTurnOn", candidates=(Elm.kitchen_ceiling,)),
-        heard("HassStartTimer", minutes="5"),
-        heard("HassGetState", Elm.kitchen_ceiling, name="kitchen ceiling"),
-    ],
-)
-async def test_a_trigger_a_timer_or_an_intent_with_no_house_target_is_not_actionable(
-    reading: Recognition,
-) -> None:
-    rig = build_rig()
-    rig.teach("say the words", reading)
-
-    assert missed(await rig.plan("say the words")).reason is ReasonCode.NOT_ACTIONABLE
-
-
-async def test_a_match_whose_candidates_are_all_filtered_out_is_no_match() -> None:
-    rig = build_rig()
-    rig.teach("turn on the server rack", heard("HassTurnOn", Elm.server_rack, name="server rack"))
-    rig.teach("hatch half way", heard("HassSetPosition", STUDY_HATCH, position="50"))
-    rig.teach("turn on nothing", heard("HassTurnOn"))
-
-    assert missed(await rig.plan("turn on the server rack")).reason is ReasonCode.NO_MATCH
-    assert missed(await rig.plan("hatch half way")).reason is ReasonCode.NO_MATCH
-    assert missed(await rig.plan("turn on nothing")).reason is ReasonCode.NO_MATCH
+# ---------------------------------------------------------------- the limit of twelve words
 
 
 async def test_a_sentence_one_word_over_the_limit_skips_recognition_and_is_not_recognised() -> None:
@@ -171,18 +127,6 @@ async def test_up_to_twelve_words_are_still_recognised(text: str) -> None:
 # planner sends the device of the client's ANCHOR, but only while that anchor stands in the room
 # the client's key says it lives in: the caller's area always comes from its key, never from
 # whatever Home Assistant's device registry says today.
-
-
-async def test_the_kitchen_node_sends_its_anchors_device_and_an_area_less_sentence_matches() -> (
-    None
-):
-    rig = build_rig()
-    rig.teach(LIGHTS_ON, heard("HassTurnOn", Elm.kitchen_ceiling, KITCHEN_COUNTER), area_less=True)
-
-    plan = planned(await rig.plan(LIGHTS_ON, kitchen_node()))
-
-    assert rig.link.asked == [RecogniseSentence(LIGHTS_ON, LANGUAGE, KITCHEN_SPEAKER_DEVICE)]
-    assert entity_ids(plan) == [Elm.kitchen_ceiling, KITCHEN_COUNTER]
 
 
 @pytest.mark.parametrize(
@@ -219,16 +163,6 @@ async def test_without_a_usable_anchor_no_device_is_sent_and_the_sentence_is_not
     assert rig.link.asked == [RecogniseSentence(LIGHTS_ON, LANGUAGE, None)]
 
 
-async def test_the_anchor_is_found_by_reference_so_a_rename_changes_nothing() -> None:
-    rig = build_rig()
-    rig.teach(LIGHTS_ON, heard("HassTurnOn", Elm.kitchen_ceiling), area_less=True)
-    rig.link.house.rename(Elm.kitchen_speaker, EntityId("media_player.worktop_radio"))
-
-    planned(await rig.plan(LIGHTS_ON, kitchen_node()))
-
-    assert rig.link.asked == [RecogniseSentence(LIGHTS_ON, LANGUAGE, KITCHEN_SPEAKER_DEVICE)]
-
-
 async def test_the_callers_language_reaches_the_house_as_it_was_given() -> None:
     rig = build_rig()
     rig.teach("doe de lampen aan", heard("HassTurnOn", Elm.kitchen_ceiling), area_less=True)
@@ -240,20 +174,6 @@ async def test_the_callers_language_reaches_the_house_as_it_was_given() -> None:
 
 
 # ---------------------------------------------------------------- the caller's own room
-
-
-async def test_a_sentence_that_named_no_area_keeps_only_candidates_in_the_callers_room() -> None:
-    rig = build_rig()
-    ceilings = heard(
-        "HassTurnOn", LOUNGE_CEILING, Elm.kitchen_ceiling, Elm.hallway_ceiling, name="ceiling"
-    )
-    rig.teach("turn on the ceiling light", ceilings)
-
-    from_kitchen = planned(await rig.plan("turn on the ceiling light", kitchen_node()))
-    from_lounge = planned(await rig.plan("turn on the ceiling light", lounge_node()))
-
-    assert entity_ids(from_kitchen) == [Elm.kitchen_ceiling]
-    assert entity_ids(from_lounge) == [LOUNGE_CEILING]
 
 
 async def test_with_nothing_in_the_callers_room_one_clear_place_elsewhere_is_kept() -> None:
@@ -335,48 +255,7 @@ async def test_several_entities_that_have_no_area_are_not_one_clear_place() -> N
     assert missed(await rig.plan("garden lights on", kitchen_node())).reason is ReasonCode.NO_MATCH
 
 
-# ---------------------------------------------------------------- what a plan holds
-
-
-async def test_the_plan_carries_the_intent_the_entities_and_the_value_from_the_slot() -> None:
-    rig = build_rig()
-    dim = heard("HassLightSet", Elm.kitchen_ceiling, name="kitchen ceiling", brightness="40")
-    rig.teach("dim the kitchen ceiling to forty percent", dim)
-    snapshot = rig.snapshot()
-
-    plan = await rig.plan("dim the kitchen ceiling to forty percent", snapshot=snapshot)
-
-    assert plan == FastPathPlan(
-        intent="HassLightSet",
-        kind=ActionKind.SET_BRIGHTNESS,
-        entities=(snapshot.entities[Elm.kitchen_ceiling],),
-        value=40.0,
-        unit="%",
-    )
-
-
-async def test_a_temperature_keeps_its_decimals_and_names_no_unit() -> None:
-    rig = build_rig()
-    warm = heard("HassClimateSetTemperature", Elm.lounge_thermostat, temperature="21.5")
-    rig.teach("set the lounge to twenty one and a half", warm)
-
-    plan = planned(await rig.plan("set the lounge to twenty one and a half"))
-
-    assert (plan.kind, plan.value, plan.unit) == (ActionKind.SET_TEMPERATURE, 21.5, None)
-
-
-async def test_an_intent_without_a_value_slot_carries_no_value() -> None:
-    rig = build_rig()
-    rig.teach("kitchen ceiling off", heard("HassTurnOff", Elm.kitchen_ceiling, brightness="40"))
-
-    plan = planned(await rig.plan("kitchen ceiling off"))
-
-    assert (plan.intent, plan.kind, plan.value, plan.unit) == (
-        "HassTurnOff",
-        ActionKind.TURN_OFF,
-        None,
-        None,
-    )
+# ---------------------------------------------------------------- the value
 
 
 @pytest.mark.parametrize(

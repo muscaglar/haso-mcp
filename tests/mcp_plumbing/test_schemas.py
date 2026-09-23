@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import copy
 import json
 import re
 from pathlib import Path
@@ -11,11 +10,10 @@ from typing import Any, cast
 # A hard dependency of the SDK, imported outright: a missing package must fail, not skip.
 import jsonschema
 import pytest
-from mcp import types
 
-from haso_house.domain import EntryPoint, InvalidValueError, Mount, tools_of
-from haso_mcp.schemas import TOOL_DESCRIPTIONS, TOOL_SCHEMAS, input_schema
-from tests.mcp_plumbing.documented_calls import CALLS, PARSERS
+from haso_house.domain import EntryPoint, Mount, tools_of
+from haso_mcp.schemas import TOOL_DESCRIPTIONS, TOOL_SCHEMAS
+from tests.mcp_plumbing.documented_calls import CALLS
 from tests.meta.source_scan import SRC, imported_modules
 
 CONTRACTS = Path(__file__).resolve().parents[2] / "docs" / "CONTRACTS.md"
@@ -111,32 +109,6 @@ def test_every_closed_vocabulary_any_tool_publishes_is_put_to_its_parser() -> No
     assert len(swept) >= 6, "act, query, outbox_ack, registry_list, policy_explain and agenda"
 
 
-@pytest.mark.parametrize(
-    ("tool", "call", "path", "words"),
-    [case[1:] for case in VOCABULARIES],
-    ids=[f"{case[0]}:{'.'.join(case[3])}" for case in VOCABULARIES],
-)
-def test_the_published_vocabularies_are_the_ones_the_parsers_accept(
-    tool: EntryPoint, call: dict[str, Any], path: tuple[str, ...], words: list[str]
-) -> None:
-    # A word a client was promised and the parser refuses is a tool that cannot be called; a
-    # word the parser takes and the schema hides is one no client was ever told about.
-    def asked_with(word: str) -> dict[str, Any]:
-        changed = copy.deepcopy(call)
-        node = changed
-        for step in path[:-1]:
-            node = node[step]
-        node[path[-1]] = word
-        return changed
-
-    for word in words:
-        built = PARSERS[tool](asked_with(word))
-        assert f": {word!r}>" in repr(built), f"{word} was let in but not as that member"
-    for stranger in ("zz_not_a_word", words[0].upper(), f"{words[0]} "):
-        with pytest.raises(InvalidValueError, match="must be one of"):
-            PARSERS[tool](asked_with(stranger))
-
-
 def test_the_operator_schemas_follow_the_documented_table() -> None:
     entity_id = {"type": "string", "pattern": r"^[a-z0-9_]+\.[a-z0-9_]+$"}
     rows = {"type": "integer", "minimum": 1, "maximum": 200, "default": 50}
@@ -181,36 +153,6 @@ def test_the_operator_schemas_follow_the_documented_table() -> None:
         "minLength": 1,
         "maxLength": 500,
     }
-
-
-def _containers(node: object) -> list[object]:
-    """Every object and array inside a JSON value, the value itself included."""
-    if isinstance(node, dict):
-        children = list(cast("dict[str, object]", node).values())
-    elif isinstance(node, list):
-        children = cast("list[object]", node)
-    else:
-        return []
-    return [node, *(found for child in children for found in _containers(child))]
-
-
-@pytest.mark.parametrize("tool", [EntryPoint.ACT, EntryPoint.POLICY_EXPLAIN])
-def test_what_a_server_is_handed_is_a_deep_copy_it_may_edit(tool: EntryPoint) -> None:
-    # One function copies every schema; these two are the ones nested deepest.
-    before = published(tool)
-    handed = input_schema(tool)
-    listed = types.Tool(name=tool.value, input_schema=handed)
-
-    assert handed == TOOL_SCHEMAS[tool] and type(handed) is dict
-    ours = {id(node) for node in _containers(dict(TOOL_SCHEMAS[tool]))}
-    assert not ours & {id(node) for node in _containers(handed)}
-    assert not ours & {id(node) for node in _containers(listed.input_schema)}
-
-    # A consumer strips a harness-filled field, rewrites a description, empties a list...
-    for node in _containers(listed.input_schema):
-        cast("Any", node).clear()
-
-    assert published(tool) == before == input_schema(tool)
 
 
 @pytest.mark.parametrize(

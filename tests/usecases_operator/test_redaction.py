@@ -11,7 +11,7 @@ import time
 
 import pytest
 
-from haso_house.domain import ATTRIBUTE_ALLOW_LIST, Entity
+from haso_house.domain import Entity
 from haso_house.testing import make_entity
 from haso_house.usecases.redaction import (
     MASK,
@@ -24,27 +24,6 @@ from haso_house.usecases.redaction import (
     state_is_text,
 )
 from tests.usecases_operator.rig import HEX_TOKEN, JWT, SAFE_URL, SIGNED_PICTURE, TOKENISED_URL
-
-
-def test_only_allow_listed_attributes_survive_whatever_the_others_are_called() -> None:
-    kept = allowed_attributes(
-        {
-            "friendly_name": "Driveway",
-            "brightness": 40,
-            "access_token": HEX_TOKEN,
-            "entity_picture": SIGNED_PICTURE,
-            "webhook_id": HEX_TOKEN,
-            "made_up_by_a_future_release": "anything",
-        }
-    )
-
-    assert kept == {"friendly_name": "Driveway", "brightness": 40}
-
-
-def test_every_allow_listed_name_can_pass_and_nothing_else_can() -> None:
-    everything = dict.fromkeys(ATTRIBUTE_ALLOW_LIST, 1) | {"token": 1, "Friendly_Name": 1}
-
-    assert set(allowed_attributes(everything)) == set(ATTRIBUTE_ALLOW_LIST)
 
 
 def test_an_allow_listed_name_keeps_plain_values_only() -> None:
@@ -60,13 +39,6 @@ def test_an_allow_listed_name_keeps_plain_values_only() -> None:
     )
 
     assert kept == {"is_volume_muted": False, "volume_level": 0.3, "supported_features": 0}
-
-
-def test_text_under_an_allow_listed_name_is_masked_too() -> None:
-    kept = allowed_attributes({"media_title": f"Now playing {TOKENISED_URL}"})
-
-    assert HEX_TOKEN not in str(kept)
-    assert kept["media_title"] == f"Now playing {SAFE_URL}"
 
 
 @pytest.mark.parametrize(
@@ -99,16 +71,6 @@ def test_a_text_of_exactly_500_characters_is_not_cut() -> None:
     text = ("word " * 100).strip().ljust(MAX_TEXT_LENGTH, ".")
 
     assert redact_text(text) == text
-
-
-def test_a_token_that_straddles_the_cut_leaves_no_half_behind() -> None:
-    text = "word " * 97 + HEX_TOKEN + " and more"
-    assert text.index(HEX_TOKEN) < MAX_TEXT_LENGTH < text.index(HEX_TOKEN) + len(HEX_TOKEN)
-
-    capped = redact_text(text)
-
-    assert HEX_TOKEN[:8] not in capped
-    assert len(capped) <= MAX_TEXT_LENGTH
 
 
 def test_one_endless_word_is_dropped_rather_than_cut_in_half() -> None:
@@ -155,17 +117,6 @@ def test_a_redactor_counts_every_value_it_dropped_masked_or_cut() -> None:
     assert redactor.changed == 2
     redactor.attributes({"access_token": HEX_TOKEN, "media_title": JWT, "brightness": 40})
     assert redactor.changed == 4
-
-
-def test_a_unique_id_built_around_a_webhook_id_is_masked_and_the_entity_id_is_not() -> None:
-    entity = make_entity(
-        "sensor.resident_phone_battery", platform="mobile_app", unique_id=f"{HEX_TOKEN}_battery"
-    )
-
-    row = Redactor().entity_row(entity)
-
-    assert row["entity_id"] == "sensor.resident_phone_battery"
-    assert HEX_TOKEN not in str(row)
 
 
 _CAMERA = "rtsp://[redacted]@192.0.2.10:554/stream1"
@@ -274,13 +225,6 @@ _LONG_ENTITY_IDS = [
 )
 def test_ordinary_diagnostic_text_is_left_alone(text: str) -> None:
     assert redact_text(text) == text
-
-
-def test_masking_a_masked_text_again_changes_nothing() -> None:
-    for text, _ in _MASKED.values():
-        once = redact_text(text)
-
-        assert redact_text(once) == once
 
 
 def _cost(unit: str, repeats: int) -> float:

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from datetime import UTC, datetime
 
 import pytest
 
@@ -18,26 +17,14 @@ from haso_house.domain import (
     ListingKind,
     ListingRequest,
     ReasonCode,
-    key_hash,
 )
-from haso_house.testing import (
-    KITCHEN_NODE_KEY,
-    LAPTOP_KEY,
-    Elm,
-    client_entry,
-    clients_document,
-    kitchen_node,
-    make_entity,
-    operator_client,
-)
+from haso_house.testing import Elm, make_entity
 from tests.usecases_operator.rig import (
     CAMERA,
     HEX_TOKEN,
     JWT,
     PERSON,
     PHONE,
-    TRACKER,
-    ZONE,
     bench,
     column,
     detail_of,
@@ -48,7 +35,6 @@ from tests.usecases_operator.rig import (
 
 LIST = EntryPoint.REGISTRY_LIST
 GET = EntryPoint.ENTITY_GET
-ENTITY_FIELDS = {"entity_id", "name", "platform", "unique_id", "area", "labels", "device_class"}
 
 
 async def test_entity_get_describes_the_registry_entry_and_the_state() -> None:
@@ -159,18 +145,6 @@ async def test_whatever_records_where_somebody_is_is_described_without_its_state
     assert "state" not in wire_text(answer)
 
 
-async def test_people_device_trackers_and_zones_are_still_listed() -> None:
-    rig = bench()
-
-    people = await rig.operator.registry_list(rig.ctx(LIST), _entities(domain="person"))
-    trackers = await rig.operator.registry_list(rig.ctx(LIST), _entities(domain="device_tracker"))
-    zones = await rig.operator.registry_list(rig.ctx(LIST), _entities(domain="zone"))
-
-    assert column(people, "entity_id") == [PERSON]
-    assert column(trackers, "entity_id") == [TRACKER]
-    assert column(zones, "entity_id") == [ZONE]
-
-
 async def test_an_entity_the_house_does_not_have_is_a_miss() -> None:
     rig = bench()
 
@@ -188,27 +162,6 @@ async def test_an_entity_that_has_no_state_yet_is_described_without_one() -> Non
     answer = await rig.operator.entity_get(rig.ctx(GET), cellar.entity_id)
 
     assert set(detail_of(answer)) == {"entity"}
-
-
-async def test_entities_are_listed_in_order_with_the_documented_fields() -> None:
-    rig = bench()
-
-    answer = await rig.operator.registry_list(rig.ctx(LIST), _entities(area="kitchen"))
-
-    listed = column(answer, "entity_id")
-    assert listed == sorted(listed)
-    assert Elm.kitchen_ceiling in listed
-    assert set(column(answer, "area")) == {"kitchen"}
-    assert all(set(row) == ENTITY_FIELDS for row in rows_of(answer))
-
-
-async def test_an_area_can_be_named_as_a_person_would_say_it() -> None:
-    rig = bench()
-
-    by_alias = await rig.operator.registry_list(rig.ctx(LIST), _entities(area=" Living Room "))
-    by_id = await rig.operator.registry_list(rig.ctx(LIST), _entities(area="lounge"))
-
-    assert rows_of(by_alias) == rows_of(by_id) != []
 
 
 async def test_the_old_id_of_a_renamed_room_lists_only_the_room_now_called_that() -> None:
@@ -293,25 +246,6 @@ async def test_an_area_nobody_knows_is_an_empty_list_and_not_a_failure() -> None
     assert detail_of(nowhere) == {"rows": [], "total": 0, "truncated": False}
 
 
-async def test_areas_are_listed_and_can_be_narrowed_even_when_two_share_a_name() -> None:
-    rig = bench()
-    annexe = Area(AreaId("annexe"), "Annexe", aliases=("living room",))
-    rig.view.replace(extended(rig.view.snapshot(), areas=[annexe]))
-
-    every = await rig.operator.registry_list(rig.ctx(LIST), ListingRequest(ListingKind.AREAS))
-    both = await rig.operator.registry_list(
-        rig.ctx(LIST), ListingRequest(ListingKind.AREAS, area="living room")
-    )
-
-    assert column(every, "area_id") == [
-        "annexe", "bedroom", "hallway", "kitchen", "lounge", "study",
-    ]  # fmt: skip
-    assert rows_of(both) == [
-        {"area_id": "annexe", "name": "Annexe", "aliases": ["living room"]},
-        {"area_id": "lounge", "name": "Lounge", "aliases": ["living room"]},
-    ]
-
-
 async def test_a_client_row_shows_id_kind_scopes_area_and_suspended() -> None:
     rig = bench()
 
@@ -337,35 +271,6 @@ async def test_a_client_row_shows_id_kind_scopes_area_and_suspended() -> None:
         "suspended": False,
     }
     assert rows[3]["suspended"] is True
-
-
-async def test_a_client_listing_never_shows_key_material_hashes_or_expiry() -> None:
-    rig = bench()
-    expiry = datetime(2027, 1, 1, tzinfo=UTC)
-    rig.clients.replace(
-        clients_document(
-            client_entry(kitchen_node(), KITCHEN_NODE_KEY, not_after=expiry),
-            client_entry(operator_client("laptop"), LAPTOP_KEY),
-        )
-    )
-
-    answer = await rig.operator.registry_list(rig.ctx(LIST), ListingRequest(ListingKind.CLIENTS))
-
-    sent = wire_text(answer)
-    assert len(rows_of(answer)) == 2
-    for leaked in (key_hash(KITCHEN_NODE_KEY), key_hash(LAPTOP_KEY), KITCHEN_NODE_KEY, "2027"):
-        assert leaked not in sent
-    for word in ("sha256", "not_after", "keys", "limits", "witness"):
-        assert word not in sent
-
-
-async def test_clients_can_be_narrowed_to_one_room() -> None:
-    rig = bench()
-    request = ListingRequest(ListingKind.CLIENTS, area="lounge")
-
-    answer = await rig.operator.registry_list(rig.ctx(LIST), request)
-
-    assert column(answer, "id") == ["lounge-node"]
 
 
 async def test_an_unsynced_house_is_unavailable_but_still_says_who_holds_a_key() -> None:

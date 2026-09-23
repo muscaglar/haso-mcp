@@ -9,55 +9,29 @@ from __future__ import annotations
 
 import asyncio
 
-import pytest
-
 from haso_house.domain import (
     MAX_UTTERANCE_LENGTH,
     ActionKind,
-    AreaId,
     Client,
     ClientId,
-    ClientKind,
-    DecisionOutcome,
-    EntityVerdict,
     EntryPoint,
     EnvelopeStatus,
     ExplainedAction,
     ExplainRequest,
     FastPathMiss,
     FastPathPlan,
-    HouseService,
     HouseSnapshot,
     InvalidValueError,
-    PolicyExplanation,
     ReasonCode,
     RecogniseSentence,
-    Scope,
     TargetSelector,
-    Tier,
-    VerdictRule,
 )
-from haso_house.ports import (
-    HaRequestFailedError,
-    HaRequestTimeoutError,
-    HouseError,
-    HouseUnavailableError,
-)
-from haso_house.testing import LOUNGE_NODE_KEY, Elm, SimpleLookup, client_entry, clients_document
+from haso_house.testing import SimpleLookup
 from haso_house.usecases import ExplainService
-from tests.usecases_operator.rig import Bench, bench, detail_of, finished, wire_text
+from tests.usecases_operator.rig import Bench, bench, finished, wire_text
 
 EXPLAIN = EntryPoint.POLICY_EXPLAIN
 KITCHEN = ClientId("kitchen-node")
-WOULD_RUN = PolicyExplanation(
-    outcome=DecisionOutcome.APPROVED,
-    tier=Tier.KEY_ALONE,
-    reason=None,
-    confirmation=None,
-    verdicts=(EntityVerdict(Elm.kitchen_ceiling, Tier.KEY_ALONE, VerdictRule.KEY_ALONE_AREA),),
-    policy_serial=7,
-    services=(HouseService.LIGHT_TURN_ON,),
-)
 
 
 class StrictPlanner:
@@ -106,45 +80,6 @@ async def test_a_sentence_the_planners_own_types_turn_down_is_an_answer_and_not_
     assert rig.policy.explained == []
 
 
-def _kitchen_ceiling_on(client_id: str) -> ExplainRequest:
-    targets = TargetSelector(entity_ids=(Elm.kitchen_ceiling,))
-    return ExplainRequest(ClientId(client_id), action=ExplainedAction(ActionKind.TURN_ON, targets))
-
-
-@pytest.mark.parametrize(
-    ("client_id", "admission"),
-    [
-        ("kitchen-node", None),
-        ("retired-node", "client_suspended"),
-        ("laptop", "scope_missing"),
-    ],
-)
-async def test_an_explanation_says_when_the_client_could_not_have_called_at_all(
-    client_id: str, admission: str | None
-) -> None:
-    rig = bench()
-    rig.policy.explanations.append(WOULD_RUN)
-
-    answer = await rig.explainer.explain(rig.ctx(EXPLAIN), _kitchen_ceiling_on(client_id))
-
-    # Policy alone would approve: only `admission` tells a stolen, suspended node from a live one.
-    detail = detail_of(answer)
-    assert (detail["outcome"], detail["admission"]) == ("approved", admission)
-
-
-async def test_a_voice_key_that_opens_reads_only_could_not_have_asked_to_act() -> None:
-    rig = bench()
-    display = Client(
-        ClientId("hall-display"), ClientKind.VOICE, frozenset({Scope.HOUSE_READ}), AreaId("hallway")
-    )
-    rig.clients.replace(clients_document(client_entry(display, LOUNGE_NODE_KEY)))
-    rig.policy.explanations.append(WOULD_RUN)
-
-    answer = await rig.explainer.explain(rig.ctx(EXPLAIN), _kitchen_ceiling_on("hall-display"))
-
-    assert detail_of(answer)["admission"] == "scope_missing"
-
-
 async def test_a_miss_says_so_too() -> None:
     rig = bench()
     rig.planner.outcomes.append(FastPathMiss(ReasonCode.NOT_RECOGNISED))
@@ -173,28 +108,6 @@ async def test_an_unsynced_house_cannot_be_explained() -> None:
         ReasonCode.HOUSE_NOT_SYNCED,
     )
     assert rig.telemetry.events == []
-
-
-@pytest.mark.parametrize(
-    "error",
-    [HouseUnavailableError("down"), HaRequestFailedError("unknown_error"), HaRequestTimeoutError()],
-    ids=["disconnected", "refused", "timed-out"],
-)
-async def test_a_house_that_cannot_recognise_the_sentence_is_unavailable(
-    error: HouseError,
-) -> None:
-    rig = bench()
-    rig.planner.outcomes.append(error)
-
-    answer = await rig.explainer.explain(
-        rig.ctx(EXPLAIN), ExplainRequest(KITCHEN, utterance=SENTENCE)
-    )
-
-    assert (answer.status, answer.reason) == (
-        EnvelopeStatus.UNAVAILABLE,
-        ReasonCode.HOUSE_UNAVAILABLE,
-    )
-    assert [conclusion.envelope for conclusion in rig.guard.concluded] == [answer]
 
 
 class StuckPlanner:

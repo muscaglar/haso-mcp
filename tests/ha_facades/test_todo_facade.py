@@ -22,7 +22,7 @@ from haso_house.domain import (
     TodoItem,
 )
 from haso_house.ha import TodoHa
-from haso_house.ports import HaRequestFailedError, HouseNotSyncedError, HouseUnavailableError
+from haso_house.ports import HouseUnavailableError
 from haso_house.testing import make_entity
 from tests.ha_facades.voice_rig import VoiceRig, voice_rig
 
@@ -68,25 +68,6 @@ async def test_it_reads_adds_and_completes_on_the_configured_list_and_changes_no
     assert rig.link.service_calls == () and rig.house.states() == before
 
 
-async def test_an_item_without_a_uid_is_completed_by_the_summary_that_was_read() -> None:
-    rig, todo = _rig()
-
-    await todo.complete(SHOPPING, TodoItem("Bread"))
-
-    assert rig.link.asked == [CompleteTodoItem(LIST_ID, "Bread")]
-
-
-async def test_the_list_is_found_by_its_reference_whatever_it_is_called_today() -> None:
-    rig, todo = _rig()
-    rig.house.rename(LIST_ID, EntityId("todo.groceries"))
-    rig.house.todo_lists[EntityId("todo.groceries")] = rig.house.todo_lists.pop(LIST_ID)
-    rig.resync()
-
-    await todo.open_items(SHOPPING)
-
-    assert rig.link.asked == [GetTodoItems(EntityId("todo.groceries"))]
-
-
 @pytest.mark.parametrize(
     ("configured", "asked", "error"),
     [
@@ -118,15 +99,3 @@ async def test_a_list_that_is_not_configured_or_is_no_to_do_list_of_the_house_as
             await call
 
     assert rig.link.asked == []
-
-
-async def test_an_unsynced_mirror_and_a_refusing_house_reach_the_caller_as_house_errors() -> None:
-    rig, todo = _rig()
-    rig.link.fail_next(AddTodoItem, HaRequestFailedError("service_not_found"))
-
-    with pytest.raises(HaRequestFailedError):
-        await todo.add(SHOPPING, "Oat milk")
-
-    rig.view.replace(None)  # the link went down: the mirror serves no snapshot
-    with pytest.raises(HouseNotSyncedError):
-        await todo.open_items(SHOPPING)

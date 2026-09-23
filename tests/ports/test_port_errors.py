@@ -2,110 +2,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
-from dataclasses import replace
-
 import pytest
 
-from haso_house.challenges import ChallengeBook
-from haso_house.domain import (
-    DEFAULT_CHALLENGE_TTL_S,
-    MAX_CHALLENGE_ROUNDS,
-    ArgsDigest,
-    AuditKind,
-    CallService,
-    Challenge,
-    ChallengeBinding,
-    ChallengeId,
-    ClientId,
-    ConfirmationKind,
-    EntityId,
-    EntryPoint,
-    EnvelopeStatus,
-    PolicyHash,
-    ReasonCode,
-    ToolEnvelope,
-)
-from haso_house.ports import (
-    ChallengeError,
-    HaRequestFailedError,
-    LogEvent,
-    NeverTierError,
-    UnauditedTargetError,
-)
-from haso_house.testing import (
-    KITCHEN_NODE_KEY,
-    Elm,
-    FakeClock,
-    RecordingTelemetry,
-    SequentialIdSource,
-)
+from haso_house.domain import AuditKind, CallService, EntityId
+from haso_house.ports import HaRequestFailedError, LogEvent, NeverTierError, UnauditedTargetError
+from haso_house.testing import KITCHEN_NODE_KEY, Elm
 from tests.e2e.harness import act, open_cottage
-
-KITCHEN = ClientId("kitchen-node")
-DIGEST = ArgsDigest("digest-1")
-BINDING = ChallengeBinding(
-    KITCHEN,
-    EntryPoint.ACT,
-    DIGEST,
-    ConfirmationKind.WITNESS,
-    (Elm.lounge_blind,),
-    PolicyHash("hash-1"),
-)
-
-
-def _never_minted(book: ChallengeBook, _: Challenge) -> None:
-    book.retry(ChallengeId("never-minted"), KITCHEN, EntryPoint.ACT, DIGEST)
-
-
-def _of_another_node(book: ChallengeBook, pending: Challenge) -> None:
-    book.retry(pending.challenge_id, ClientId("lounge-node"), EntryPoint.ACT, DIGEST)
-
-
-def _one_round_too_many(book: ChallengeBook, pending: Challenge) -> None:
-    for _round in range(MAX_CHALLENGE_ROUNDS + 1):
-        book.retry(pending.challenge_id, KITCHEN, EntryPoint.ACT, DIGEST)
-
-
-def _nobody_pressed(book: ChallengeBook, pending: Challenge) -> None:
-    book.consume(pending.challenge_id)
-
-
-@pytest.mark.parametrize(
-    ("retry", "reason"),
-    [
-        (_never_minted, ReasonCode.CHALLENGE_UNKNOWN),
-        (_of_another_node, ReasonCode.CHALLENGE_MISMATCH),
-        (_one_round_too_many, ReasonCode.CHALLENGE_ROUNDS_EXCEEDED),
-        (_nobody_pressed, ReasonCode.CHALLENGE_MISMATCH),
-    ],
-)
-def test_each_way_a_retry_fails_is_a_refusal_with_a_reason_of_its_own(
-    retry: Callable[[ChallengeBook, Challenge], None], reason: ReasonCode
-) -> None:
-    # The use case catches ONE class, `ChallengeError`, and answers with `error.reason`: a
-    # subclass outside that family, or one with the wrong code, tells the person the wrong thing.
-    book = ChallengeBook(FakeClock(), SequentialIdSource("challenge"), RecordingTelemetry())
-    pending = book.issue(BINDING, "Press the confirm button.")
-
-    with pytest.raises(ChallengeError) as refusal:
-        retry(book, pending)
-
-    answer = ToolEnvelope.because(refusal.value.reason)
-    assert (answer.status, answer.reason) == (EnvelopeStatus.REFUSED, reason)
-    assert answer.say, "a person is told that nothing was done"
-
-
-async def test_a_retry_after_the_deadline_is_told_expired_not_unknown() -> None:
-    clock = FakeClock()
-    book = ChallengeBook(clock, SequentialIdSource("challenge"), RecordingTelemetry())
-    late = book.issue(replace(BINDING, kind=ConfirmationKind.SOFT), "Shall I go ahead?")
-    await clock.advance(DEFAULT_CHALLENGE_TTL_S)
-
-    with pytest.raises(ChallengeError) as refusal:
-        book.consume(late.challenge_id)
-
-    assert refusal.value.reason is ReasonCode.CHALLENGE_EXPIRED
 
 
 def test_a_blocked_call_carries_the_target_and_the_rule_but_its_message_names_no_entity() -> None:

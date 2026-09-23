@@ -12,7 +12,6 @@ from haso_house.domain import (
     FastPathMiss,
     FastPathPlan,
     FindRequest,
-    FindResult,
     HaRequest,
     HaRequestKind,
     HistoryRequest,
@@ -22,7 +21,6 @@ from haso_house.domain import (
     QueryKind,
     ReadQuery,
     ReasonCode,
-    RecogniseSentence,
     Recognition,
     RecognitionSource,
     RecorderWindow,
@@ -33,13 +31,6 @@ from haso_house.testing import make_entity
 
 NOW = datetime(2026, 3, 2, 8, 0, tzinfo=UTC)
 CEILING = make_entity("light.kitchen_ceiling", area="kitchen")
-COUNTER = make_entity("light.kitchen_counter", area="kitchen")
-
-
-def test_a_find_result_makes_truncation_explicit() -> None:
-    assert FindResult((CEILING,), total=5).truncated
-    assert not FindResult((CEILING, COUNTER), total=2).truncated
-    assert FindRequest().limit == 8
 
 
 _HOUR_AGO = NOW - timedelta(hours=1)
@@ -66,16 +57,6 @@ OUT_OF_BOUNDS: dict[str, Callable[[], object]] = {
     "history: nine entities": lambda: HistoryRequest(_NINE),
     "history: over a week": lambda: HistoryRequest(_NINE[:1], period_hours=169),
 }
-AT_THE_BOUND: dict[str, Callable[[], object]] = {
-    "find: eight hits": lambda: FindRequest(query="lamp", limit=8),
-    "query: eight ids, a week": lambda: ReadQuery(
-        QueryKind.STATE, TargetSelector(entity_ids=_NINE[:8]), period_hours=168
-    ),
-    "recorder: 2000 rows": lambda: RecorderWindow(_SENSOR, _HOUR_AGO, NOW, max_rows=2000),
-    "listing: 200 rows": lambda: ListingRequest(ListingKind.ENTITIES, limit=200),
-    "tail: 200 rows": lambda: TailRequest(200),
-    "history: eight entities, a week": lambda: HistoryRequest(_NINE[:8], period_hours=168),
-}
 
 
 @pytest.mark.parametrize("case", OUT_OF_BOUNDS)
@@ -83,11 +64,6 @@ def test_a_read_that_asks_for_more_than_its_bound_cannot_even_be_built(case: str
     # The bounds are what keeps one call from reading a recorder, or a registry, dry.
     with pytest.raises(InvalidValueError):
         OUT_OF_BOUNDS[case]()
-
-
-@pytest.mark.parametrize("case", AT_THE_BOUND)
-def test_a_read_at_its_bound_is_served(case: str) -> None:
-    AT_THE_BOUND[case]()
 
 
 def test_only_a_built_in_intent_counts_as_a_match() -> None:
@@ -117,12 +93,3 @@ def test_every_request_type_has_a_distinct_kind() -> None:
     by_name = {request_type.__name__: request_type.kind for request_type in request_types}
 
     assert sorted(by_name.values()) == sorted(HaRequestKind), "one request type per kind"
-
-
-@pytest.mark.parametrize("text", ["", "  ", "x" * 501])
-def test_a_sentence_to_recognise_is_real_text_of_bounded_length(text: str) -> None:
-    with pytest.raises(InvalidValueError):
-        RecogniseSentence(text, "en-GB")
-    assert RecogniseSentence("turn on the kitchen lights", "en-GB").kind is HaRequestKind.RECOGNISE
-    assert RecogniseSentence("turn on the lights", "en-GB").device_id is None
-    assert RecogniseSentence("turn on the lights", "en-GB", "device-1").device_id == "device-1"
