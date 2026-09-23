@@ -28,7 +28,12 @@ from mcp.shared.exceptions import MCPError
 
 from haso_house.ports import LogEvent, LogLevel, MetricName, StateRejection
 from haso_house.testing import RecordingTelemetry
-from haso_mcp.confirmation import InvalidConfirmationState, read_round, state_boundary
+from haso_mcp.confirmation import (
+    InvalidConfirmationState,
+    read_round,
+    state_boundary,
+    state_security,
+)
 
 MODERN = "2026-07-28"
 KEY = "elm-cottage-state-sealing-test-key-0001"
@@ -114,6 +119,14 @@ async def test_without_configured_keys_each_process_seals_under_its_own() -> Non
 
     assert_refused(refusal)
     assert (one.seen, other.seen) == ([PLAINTEXT], [])
+
+
+@pytest.mark.parametrize("keys", [[], ["too-short"], [KEY, KEY]], ids=["none", "short", "twice"])
+def test_a_key_ring_the_sdk_refuses_fails_at_start_up(keys: list[str]) -> None:
+    with pytest.raises(ValueError, match="key"):
+        state_security(keys=keys)
+    with pytest.raises(ValueError, match="key"):
+        state_boundary(RecordingTelemetry(), audience="haso-voice", keys=keys)
 
 
 def assert_reported_once(telemetry: RecordingTelemetry, cause: StateRejection) -> None:

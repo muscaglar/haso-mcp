@@ -96,6 +96,13 @@ def test_a_call_cannot_target_an_entity_of_another_domain() -> None:
         ServiceCall(HouseService.LIGHT_TURN_ON, (CEILING, EntityId("lock.front_door")))
 
 
+@pytest.mark.parametrize("entity_id", ["all", "light.*"])
+def test_a_target_is_always_one_concrete_entity_id(entity_id: str) -> None:
+    # Home Assistant's two ways to mean "everything". What else is no entity id: test_ids_and_json.
+    with pytest.raises(InvalidValueError):
+        ServiceCall(HouseService.LIGHT_TURN_ON, (EntityId(entity_id),))
+
+
 def test_no_service_lists_a_target_key_as_data() -> None:
     assert set(SERVICE_DATA) == set(HouseService)
     assert not {key for fields in SERVICE_DATA.values() for key in fields} & TARGET_KEYS

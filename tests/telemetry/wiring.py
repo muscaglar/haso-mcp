@@ -63,6 +63,7 @@ class ScriptedExporter(SpanExporter):
         self.answer: SpanExportResult | Exception = SpanExportResult.SUCCESS
         self.closing_fails_with: Exception | None = None
         self.shut_down = False
+        self.flushed_with: int | None = None
 
     def export(self, spans: Sequence[ReadableSpan]) -> SpanExportResult:
         self.export_threads.append(threading.get_ident())
@@ -79,6 +80,7 @@ class ScriptedExporter(SpanExporter):
     def force_flush(self, timeout_millis: int = 30000) -> bool:
         if self.closing_fails_with is not None:
             raise self.closing_fails_with
+        self.flushed_with = timeout_millis
         return True
 
 

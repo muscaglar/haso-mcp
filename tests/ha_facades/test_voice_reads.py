@@ -122,6 +122,26 @@ async def test_a_cancelled_reader_gives_its_turn_up() -> None:
     assert len(await waiting) == 1
 
 
+async def test_a_reader_cancelled_while_queued_leaves_the_queue_as_it_was() -> None:
+    rig = voice_rig()
+    rig.link.hold(FetchHistory)
+    window = last_hour(rig.clock, Elm.kitchen_temperature)
+    holder = asyncio.ensure_future(rig.voice.history(window))
+    impatient = asyncio.ensure_future(rig.voice.history(window))
+    patient = asyncio.ensure_future(rig.voice.history(window))
+    await rig.clock.settle()
+
+    impatient.cancel()
+    await rig.clock.settle()
+    assert impatient.cancelled()
+    assert len(rig.link.asked) == 1, "leaving the queue sends nothing"
+
+    rig.link.release(FetchHistory)
+    assert len(await holder) == 1
+    assert len(await patient) == 1
+    assert len(rig.link.asked) == 2
+
+
 async def test_recognition_and_actuation_do_not_queue_behind_a_slow_recorder() -> None:
     rig = voice_rig()
     rig.link.hold(FetchHistory)

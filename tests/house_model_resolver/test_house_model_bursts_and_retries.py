@@ -68,6 +68,25 @@ async def test_a_burst_that_does_not_end_is_waited_out_for_five_seconds_at_most(
     assert model.is_synced
 
 
+async def test_the_cap_bounds_the_wait_not_the_outcome_a_change_inside_every_load_starves_it(
+    model: HouseModel,
+    link: FakeHaLink,
+    clock: FakeClock,
+    telemetry: RecordingTelemetry,
+    runner: MirrorRunner,
+) -> None:
+    """The price of failing closed: registries that change faster than a load takes."""
+    await runner.start(model)
+
+    for _ in range(4):
+        await _overtake_one_load(link, clock)
+        assert not model.is_synced
+
+    assert telemetry.total(MetricName.HOUSE_SYNCS, result=SyncResult.SUPERSEDED) == 4
+    assert telemetry.total(MetricName.HOUSE_SYNCS, result=SyncResult.OK) == 1, "the first load only"
+    assert _starved(telemetry) == [{"consecutive": 3}], "said once, at the third"
+
+
 async def test_starved_means_in_a_row_and_a_house_that_starves_again_is_reported_again(
     model: HouseModel,
     link: FakeHaLink,

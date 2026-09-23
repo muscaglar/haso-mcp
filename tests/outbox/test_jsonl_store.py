@@ -50,6 +50,25 @@ async def test_the_file_is_private_to_its_owner_also_after_a_rewrite(tmp_path: P
     assert stat.S_IMODE(path.stat().st_mode) == 0o600
 
 
+async def test_a_path_that_cannot_be_written_or_read_raises_the_store_error(
+    tmp_path: Path,
+) -> None:
+    secret_words = "the spare key is under the blue flowerpot"
+    unwritable = JsonlOutboxStore(tmp_path / "no-such-directory" / "outbox.jsonl")
+    unreadable = JsonlOutboxStore(tmp_path)
+
+    with pytest.raises(OutboxStoreError) as on_put:
+        await unwritable.put(stored_item("item-1", secret_words))
+    with pytest.raises(OutboxStoreError):
+        await unwritable.discard(OutboxItemId("item-1"))
+    with pytest.raises(OutboxStoreError) as on_load:
+        await unreadable.load()
+
+    assert isinstance(on_put.value.__cause__, FileNotFoundError)
+    assert isinstance(on_load.value.__cause__, OSError)
+    assert secret_words not in str(on_put.value)
+
+
 # ------------------------------------------------------------------------------------------------
 # The JSON-lines file over time: rewrites, a bounded size, and the disk reached.
 # ------------------------------------------------------------------------------------------------

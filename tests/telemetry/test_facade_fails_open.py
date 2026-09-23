@@ -164,6 +164,25 @@ def test_with_every_pipeline_broken_the_work_still_runs() -> None:
     assert done == ["answered"]
 
 
+def test_an_unknown_name_is_a_reported_failure_not_an_exception() -> None:
+    wired = wire()
+    not_an_event: Any = "made.up"
+    not_a_span: Any = "made.up"
+    not_a_metric: Any = "haso_made_up_total"
+
+    wired.telemetry.event(not_an_event)
+    with wired.telemetry.span(not_a_span):
+        pass
+    wired.telemetry.count(not_a_metric)
+
+    # Nothing was raised. What an operator sees: each pipeline that was handed the unknown name
+    # counted its failure, and a line names each of them.
+    named = {line["exporter"] for line in wired.lines_named(FAILED)}
+    assert named == {"logs", "metrics", "traces"}
+    for exporter in named:
+        assert value_of(wired.metrics, FAILURES, exporter=exporter) >= 1.0, exporter
+
+
 def test_a_collector_that_stays_down_is_counted_every_time_and_logged_once_per_outage() -> None:
     wired = wire()
     collector = ScriptedExporter()

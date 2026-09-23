@@ -231,3 +231,8 @@ def test_a_disabled_entity_is_dropped_before_anything_about_it_can_fail_the_merg
     ]
 
     assert [entity.entity_id for entity in merged(rows).entities] == ["light.kitchen_ceiling"]
+
+
+def test_the_follow_up_needs_a_list_to_read_the_ids_from() -> None:
+    with pytest.raises(HaDecodeError):
+        follow_up(FetchRegistries(), [])

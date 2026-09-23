@@ -212,6 +212,32 @@ async def test_registry_updates_reach_listeners_in_the_order_home_assistant_sent
     assert changed == [RegistryKind.AREA, RegistryKind.LABEL]
 
 
+async def test_an_undecodable_event_is_dropped_and_said_so_and_the_loop_lives_on(
+    harness: Harness,
+) -> None:
+    harness.transport.answer("get_states", [])
+
+    async with harness.running():
+        harness.transport.push_event(
+            "state_changed", state_changed_data(BUTTON, "off", "on"), origin=None
+        )
+        harness.transport.push_event("state_changed", {"entity_id": "Button.Odd-One"})
+        harness.transport.push_frame(
+            {"id": 1, "type": "event", "event": {"event_type": "a_stranger"}}
+        )
+        harness.transport.push_frame({"type": "pong", "id": 77})
+        harness.transport.push_event("state_changed", state_changed_data(BUTTON, "on", "off"))
+        await harness.until(lambda: len(state_changes(harness.events)) == 1)
+
+        assert await harness.link.ask(FetchStates(), timeout_s=3) == ()
+
+    dropped = harness.telemetry.events_named(LogEvent.HA_EVENT_DROPPED)
+    assert [event.fields for event in dropped] == [{"error_type": "HaDecodeError"}] * 2
+    assert dropped[0].level is LogLevel.WARNING
+    assert dropped[0].context == {"ha_connection_id": "connection-1"}
+    assert BUTTON not in repr(harness.telemetry.events)
+
+
 async def test_even_a_bug_in_the_codec_cannot_end_the_receive_loop(
     harness: Harness, monkeypatch: pytest.MonkeyPatch
 ) -> None:

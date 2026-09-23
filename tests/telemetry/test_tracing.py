@@ -107,6 +107,17 @@ def test_a_collector_that_stays_down_is_a_new_failure_once_and_a_repeated_one_af
     ], "the class name, never the message; only the first failure of an outage is a new one"
 
 
+def test_shutdown_and_flush_are_passed_on_to_the_real_exporter() -> None:
+    inner = ScriptedExporter()
+    wrapper = FailOpenSpanExporter(inner, HeardFailures())
+
+    assert wrapper.force_flush(1500) is True
+    wrapper.shutdown()
+
+    assert inner.flushed_with == 1500
+    assert inner.shut_down
+
+
 def test_an_exporter_that_cannot_flush_or_shut_down_is_reported_and_nothing_is_raised() -> None:
     failures = HeardFailures()
     inner = ScriptedExporter()
