@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import gc
 import sys
 from pathlib import Path
 
@@ -202,6 +203,7 @@ def test_a_file_pyyaml_gives_up_on_without_a_line_number_is_a_config_error_too(
 ) -> None:
     # The first three PyYAML raises from its constructors, and none is a `yaml.YAMLError`. It
     # takes two frames a level, so as many levels as the interpreter has frames are too deep.
+    gc.collect()  # what an earlier test left behind is cleared HERE, not at the recursion limit
     path = tmp_path / "settings.yaml"
     path.write_bytes(content)
 

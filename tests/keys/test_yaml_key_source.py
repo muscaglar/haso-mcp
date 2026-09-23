@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import gc
 import os
 import shutil
 import sys
@@ -165,6 +166,7 @@ async def test_a_value_yaml_cannot_build_is_the_ports_error_and_is_not_quoted(
 ) -> None:
     # The YAML library lets these out as a bare ValueError or RecursionError, whose text may
     # repeat what the file holds. A source that let them through would break its port.
+    gc.collect()  # what an earlier test left behind is cleared HERE, not at the recursion limit
     written = UNBUILDABLE[case]
     path = tmp_path / "clients.yaml"
     path.write_text(
