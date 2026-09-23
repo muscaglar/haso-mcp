@@ -36,6 +36,7 @@ from haso_house.domain import (
     WitnessScope,
 )
 from haso_house.policy.rules import (
+    _FORMAT,  # pyright: ignore[reportPrivateUsage]  # pinned beside the digest it belongs to
     apply_clamp,
     clamp_for,
     policy_hash,
@@ -267,8 +268,14 @@ def test_equal_inputs_give_the_same_sha256_hex_digest() -> None:
 
 
 def test_the_hash_of_a_known_decision_is_pinned() -> None:
-    # Audit records are compared by this digest, so what goes into it only changes on purpose:
-    # raise `_FORMAT` in the module, say so in the changelog, and then update the digest here.
+    """Pins the digest of one fixed decision TOGETHER with the format number it was made under.
+
+    A confirmation is bound to this digest and the audit records carry it, so what goes into it
+    changes only on purpose. When this fails because the inputs of the hash changed on purpose:
+    raise `_FORMAT` in `src/haso_house/policy/rules.py`, add the changelog line, and then update
+    the pinned digest. A new digest beside an OLD format number is the mistake this pair is here
+    to show.
+    """
     client = Client(
         ClientId("kitchen-node"),
         ClientKind.VOICE,
@@ -300,7 +307,8 @@ def test_the_hash_of_a_known_decision_is_pinned() -> None:
 
     digest = policy_hash(7, client, (speaker, THERMOSTAT), Tier.WITNESS, calls, DEFAULTS)
 
-    assert digest == "23c4f1a0b98f72d0aae8d2c685024f8f5fd1141471998563e9220c89658acca8"
+    pinned = (5, "23c4f1a0b98f72d0aae8d2c685024f8f5fd1141471998563e9220c89658acca8")
+    assert (_FORMAT, digest) == pinned
 
 
 def changed_entity(**changes: Any) -> dict[str, Any]:

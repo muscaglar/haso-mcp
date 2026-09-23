@@ -8,6 +8,28 @@ a metric name) is marked **contract**.
 The first version, not released yet. Newest first; an entry marked **contract** adds to or changes what a
 client, an operator, a file or a log reader can rely on.
 
+- Tests and documents only; nothing a client or an operator sees has changed. The five service calls the
+  codec writes OUTSIDE the frozen table (`calendar.get_events`, `weather.get_forecasts`, `todo.get_items`,
+  `todo.add_item`, `todo.update_item`) are pinned as a SET, read from the source of
+  `src/haso_house/ha/commands/`: a sixth fails `tests/domain/test_services.py`, and its docstring says what
+  a new pair needs (the contract documents, a changelog entry marked as a contract change, a security
+  review). The pinned digest of `policy_hash` stands beside the format number it was made under, so a digest
+  that moved under an old number shows in review. `AGENTS.md` is held to 200 lines of at most 120 characters
+  by `tests/meta/test_agents_guide.py` again. The repository-hygiene scan reads what git tracks and walks
+  the tree only where there is no checkout (a source distribution): a git-ignored local file no longer turns
+  it red on one machine and not in CI. Corrected: the help of `haso-mcp policy-explain --action` (the JSON
+  holds only `action`, `targets`, `value` and `unit`; an `act` call pasted with its `idempotency_key` is
+  refused); what enters `policy_hash`, in `AGENTS.md`, `docs/MAINTAINING.md` and `docs/walkthrough.html` (a
+  key of clients.yaml that changes what a request may do; a key of policy.yaml counts through `serial`, so
+  not every key a decision reads is in it); two test names that stated a count, and a docstring that counted
+  four roles where there are six facades.
+- The test suite is a third smaller (4,570 cases to 3,888; 60,960 lines of test code to 53,300) and catches
+  what it caught: a small bug was put at every one of 4,917 places of the source that a test outside the
+  protected ones runs through; tests of security, end to end, property tests and the tests that keep
+  documents true were kept whatever came of it; of the others, those went that catch no bug which the tests
+  that stay do not catch as well, unless a reader kept them for what such a measurement cannot see.
+  Afterwards each of the 1,349 bugs that only such tests had caught was put again: every one is still
+  caught.
 - Documents only; nothing a client or an operator sees has changed. Corrected: the order of the policy
   checks (a clamp is applied before the service table is asked); what `policy_hash` covers, what it leaves
   out and when its format number is raised; that the nineteen pairs of the frozen table bound ACTUATION,
@@ -330,11 +352,11 @@ client, an operator, a file or a log reader can rely on.
   true of the code; the repository-hygiene scan now reads `.html` files too.
 - `AGENTS.md`: the page to read first when changing the code (commands, the package map with each package's
   test directories, the request flow, what to touch for each common change and which tests pin it, the gates,
-  the invariants), routing into the other documents, in at most 200 lines (kept by hand).
-  `tests/meta/test_agents_guide.py` fails when it names a path, a test, a heading, a make target, a command,
-  an import contract or a code name that does not exist, states a number of services or of import contracts
-  the code does not have, leaves a directory of `tests/` unmentioned, or disagrees with the package
-  directories under `src/`. What differs in the MCP SDK 2.x, the `2026-07-28`
+  the invariants), routing into the other documents, in at most 200 lines of at most 120 characters.
+  `tests/meta/test_agents_guide.py` fails when it outgrows that, names a path, a test, a heading, a make
+  target, a command, an import contract or a code name that does not exist, states a number of services or of
+  import contracts the code does not have, leaves a directory of `tests/` unmentioned, or disagrees with the
+  package directories under `src/`. What differs in the MCP SDK 2.x, the `2026-07-28`
   protocol and `httpx2` from what a reader may remember is now in `docs/ENGINEERING.md` section 9.
   `docs/MAINTAINING.md` no longer says the test directories mirror the modules (they are groupings), and its
   recipe for a new domain names `SCOPE_DOMAINS`.

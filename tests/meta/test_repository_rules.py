@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import re
+import subprocess
 import tomllib
 from functools import cache
 from pathlib import Path
@@ -58,12 +59,22 @@ _NOT_OURS = frozenset(
 
 @cache
 def _tracked_text_files() -> tuple[Path, ...]:
-    """Every text file of the tree, found once for all the rules."""
+    """Every text file git tracks, found once for all the rules.
+
+    What is on one machine only (a coverage database, a local note, a file not added yet) is not
+    read, so the gate says the same on a laptop as in CI. A source distribution is no checkout
+    and has nothing to ask, so there the tree is walked.
+    """
     found: list[Path] = []
-    for folder, below, names in os.walk(REPO):
-        below[:] = [name for name in below if name not in _NOT_OURS]
-        found += [Path(folder, name) for name in names if Path(name).suffix in _TEXT_SUFFIXES]
-    return tuple(path for path in found if path.is_file())
+    if (REPO / ".git").exists():
+        # A fixed command, run by the git of whoever runs the tests; a git that fails is an error.
+        listed = subprocess.check_output(["git", "ls-files", "-z"], cwd=REPO, text=True)  # noqa: S607
+        found = [REPO / name for name in listed.split("\0") if name]
+    else:
+        for folder, below, names in os.walk(REPO):
+            below[:] = [name for name in below if name not in _NOT_OURS]
+            found += [Path(folder, name) for name in names]
+    return tuple(path for path in found if path.suffix in _TEXT_SUFFIXES and path.is_file())
 
 
 @cache

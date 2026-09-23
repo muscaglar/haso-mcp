@@ -1,6 +1,8 @@
-"""The frozen service table is a security contract; these tests pin it."""
+"""The frozen service table is a security contract; these tests pin it, and the calls beside it."""
 
 from __future__ import annotations
+
+import ast
 
 import pytest
 
@@ -13,9 +15,12 @@ from haso_house.domain import (
     JsonValue,
     ServiceCall,
 )
+from tests.meta.source_scan import SRC
 
 CEILING = EntityId("light.kitchen_ceiling")
 LAMP = EntityId("light.lounge_lamp")
+CODEC = SRC / "haso_house" / "ha" / "commands"
+"""The one package that may write a Home Assistant command: `tests/meta` keeps the others out."""
 
 
 def test_the_table_is_exactly_the_nineteen_reviewed_services() -> None:
@@ -40,6 +45,50 @@ def test_the_table_is_exactly_the_nineteen_reviewed_services() -> None:
         "vacuum.return_to_base",
         "vacuum.start",
     ]
+
+
+def _as_written(literal: ast.Dict) -> dict[str, str]:
+    """A dict literal as its source text, key by key; a `**spread` has no key and is left out."""
+    pairs = zip(literal.keys, literal.values, strict=True)
+    return {ast.unparse(key): ast.unparse(value) for key, value in pairs if key is not None}
+
+
+def test_beside_the_table_the_codec_writes_the_documented_service_calls_and_no_other() -> None:
+    """Pins, as a SET, the service calls the server can make OUTSIDE the frozen table.
+
+    They are read from the source of the codec, not from requests a test thought of building, so
+    a new request type, a new branch and a new helper all show. Each value is compared as it is
+    WRITTEN: a literal in its quotes, anything else as the expression it is.
+
+    When this fails, the server can call something it could not call before. A new pair is a
+    contract change, not a line to add here in passing: first docs/CONTRACTS.md and "A service,
+    or a domain" of docs/MAINTAINING.md, a CHANGELOG entry marked **contract**, and a security
+    review of the pair, as for a new member of the table.
+    """
+    nodes = [
+        node
+        for path in sorted(CODEC.glob("*.py"))
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+    ]
+    literals = [_as_written(node) for node in nodes if isinstance(node, ast.Dict)]
+    frames = [frame for frame in literals if frame.get("'type'") == "'call_service'"]
+    handed_to_todo = {
+        ast.unparse(node.args[1])
+        for node in nodes
+        if isinstance(node, ast.Call) and ast.unparse(node.func) == "_todo"
+    }
+    named = [
+        node for node in nodes if isinstance(node, ast.Constant) and node.value == "call_service"
+    ]
+
+    assert sorted((frame.get("'domain'", ""), frame.get("'service'", "")) for frame in frames) == [
+        ("'calendar'", "'get_events'"),
+        ("'todo'", "service"),  # `_todo`, which is handed the three services below
+        ("'weather'", "'get_forecasts'"),
+        ("service.domain", "service.service"),  # a member of the table: `_frozen_service`
+    ]
+    assert handed_to_todo == {"'get_items'", "'add_item'", "'update_item'"}
+    assert len(named) == len(frames), "a `call_service` that is not the type of a frame literal"
 
 
 def test_a_call_cannot_target_an_entity_of_another_domain() -> None:

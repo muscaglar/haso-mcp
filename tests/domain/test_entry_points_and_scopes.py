@@ -27,7 +27,7 @@ def test_the_operator_mount_is_read_only_and_needs_the_operator_scope() -> None:
     assert all(spec.bucket is RateBucket.OPERATOR for spec in specs)
 
 
-def test_exactly_the_four_actuating_tools_actuate_and_all_need_house_act() -> None:
+def test_the_tools_that_actuate_are_pinned_and_all_need_house_act() -> None:
     actuating = {name for name, spec in ENTRY_POINTS.items() if spec.actuates}
 
     assert actuating == {
@@ -57,7 +57,7 @@ def test_every_entry_point_is_reachable_by_a_kind_that_may_hold_its_scope() -> N
         assert any(spec.scope in KIND_SCOPES[kind] for kind in kinds), name
 
 
-def test_only_the_two_thirty_second_polls_skip_the_audit_trail_when_they_succeed() -> None:
+def test_only_the_thirty_second_polls_skip_the_audit_trail_when_they_succeed() -> None:
     unaudited = {name for name, spec in ENTRY_POINTS.items() if not spec.audited}
 
     assert unaudited == {EntryPoint.NODE_HELLO, EntryPoint.RESOURCE_OUTBOX}

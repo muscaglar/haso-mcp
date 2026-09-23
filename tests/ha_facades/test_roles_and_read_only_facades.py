@@ -1,4 +1,4 @@
-"""The four roles: what each offers, what a link failure looks like, who can act."""
+"""The roles: what each offers, what a link failure looks like, who can act."""
 
 from __future__ import annotations
 

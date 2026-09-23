@@ -96,9 +96,9 @@ A name a client, an operator or a dashboard can see is a contract: write the doc
   mount's server. First to fail: `tests/mcp_plumbing/test_schemas.py` (the schema in CONTRACTS, word for word) and
   `tests/meta/test_walkthrough.py` (the number of tools on `docs/walkthrough.html`). Then `PARSERS` and `DOCUMENTED`
   of `tests/mcp_plumbing/documented_calls.py`, and search `tests/` for the sibling (`"find"`, `EntryPoint.FIND`): each
-  pinned list that names it needs yours, among them `tests/domain/test_entry_points_and_scopes.py` (a test's NAME
-  states a count), `tests/mcp_servers/test_tool_visibility.py`, `VALID` of `tests/mcp_servers/harness.py`, the stubs
-  of `tests/mcp_servers/stubs.py`, `IN_A_TURN` of `tests/e2e/harness.py`.
+  pinned list that names it needs yours, among them `tests/domain/test_entry_points_and_scopes.py`,
+  `tests/mcp_servers/test_tool_visibility.py`, `VALID` of `tests/mcp_servers/harness.py`, the stubs of
+  `tests/mcp_servers/stubs.py`, `IN_A_TURN` of `tests/e2e/harness.py`.
 - **An operator diagnostic** (`docs/MAINTAINING.md` "An operator diagnostic"): EVERY value leaves through
   `src/haso_house/usecases/redaction.py`: `ATTRIBUTE_ALLOW_LIST`, no occupancy, third-party text marked untrusted.
 - **A log event, span or metric:** FIRST its row in `docs/TELEMETRY.md` "3. Log events", "4. Spans" or "5. Metrics"
@@ -108,9 +108,9 @@ A name a client, an operator or a dashboard can see is a contract: write the doc
   `src/haso_mcp/config/models.py`, read ONLY under `src/haso_mcp/app/`. Test: `tests/routes_config/`.
 - **A key of clients.yaml or policy.yaml:** `docs/CONTRACTS.md` "7. `clients.yaml`" or "8. `policy.yaml`"; the parser,
   `src/haso_house/keys/document.py` or `src/haso_house/policy/document.py`; `examples/`, `tests/fixtures/`
-  (`tests/meta/test_fixture_files.py`). A key a DECISION reads also enters `policy_hash` in
-  `src/haso_house/policy/rules.py`, the hash a confirmation is bound to: raise `_FORMAT`, then the pinned digest and
-  `WHAT_A_DECISION_DEPENDS_ON` of `tests/policy_rules/test_rules.py` (`docs/MAINTAINING.md` "A policy rule").
+  (`tests/meta/test_fixture_files.py`). A client's key that changes what a request MAY DO enters `policy_hash` in
+  `src/haso_house/policy/rules.py` (of policy.yaml only `serial`, `limits`, `weather`): raise `_FORMAT`, then the pinned
+  digest and `WHAT_A_DECISION_DEPENDS_ON` of `tests/policy_rules/test_rules.py` (`docs/MAINTAINING.md` "A policy rule").
 - **A rate limit:** per client, `limits` under a client of clients.yaml: `ClientLimits` in
   `src/haso_house/domain/clients.py`, charged in `src/haso_house/usecases/admission.py`, counted in
   `src/haso_house/ratelimit.py`. NOT policy.yaml `limits` (the entity caps), NOT HTTP 429 (`src/haso_mcp/gate.py`).
@@ -122,7 +122,7 @@ A name a client, an operator or a dashboard can see is a contract: write the doc
   "8. `policy.yaml`"). "The service table" is two things: `HouseService` in `src/haso_house/domain/services.py`, the
   frozen (domain, service) pairs ACTUATION can emit, and `_ROWS` in `src/haso_house/service_table.py`, from an action
   kind and a domain to a pair. Five more calls (calendar, weather, to-do) are literals of
-  `src/haso_house/ha/commands/requests.py`, pinned one by one in `tests/ha_link/`, not as a set. The tier is chosen
+  `src/haso_house/ha/commands/requests.py`, pinned as a SET in `tests/domain/test_services.py`. The tier is chosen
   in ONE place: WITNESS, unless you argue the pair into `KEY_ALONE_SERVICES` of `src/haso_house/domain/policy.py`. A
   new domain also enters `SCOPE_DOMAINS`, so clients.yaml accepts it (`tests/keys/test_parse_clients.py`). Pinned:
   `tests/domain/test_services.py`, `SUPPORTED` of `tests/policy_rules/test_service_table.py`.
@@ -162,7 +162,7 @@ A name a client, an operator or a dashboard can see is a contract: write the doc
   marked `live` (`--run-live`), one that needs an optional extra `requires_extra("module")`: `tests/conftest.py`.
 - **90 % branch coverage** (`fail_under` in `pyproject.toml`): test the failure paths you added, no `pragma: no cover`.
 - **Repository hygiene** (`tests/meta/test_repository_rules.py`): no path of a developer's machine, no key, token or
-  private network address in any text file on disk, ignored ones too. Use Elm Cottage and `homeassistant.local`.
+  private network address in any text file git tracks. Use Elm Cottage and `homeassistant.local`.
 - **Docstrings:** ruff `D`, Google style, on all that is public in `src/`; `__all__` of an `__init__.py` lists it.
 - **CHANGELOG and UNVERIFIED:** no test checks either. A behaviour change an operator would notice gets a line, a
   changed contract a line marked **contract**; within a contract version, changes are additive only. UNVERIFIED

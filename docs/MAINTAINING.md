@@ -155,10 +155,13 @@ change of it needs drops every pending challenge.
 - **Left out on purpose:** a client's rate limits, anchor and `announce_from`, which change nothing a request may
   do. `never`, `clamps`, `routines`, `audited_scenes`, `soft_confirm` and `challenge_ttl_s` count only through
   `serial` and through the tier and the calls they lead to.
-- **A new key that a decision reads** enters the material. Then raise `_FORMAT`, say so in `CHANGELOG.md`, update
-  the digest in `test_the_hash_of_a_known_decision_is_pinned` and give the key a row in
-  `WHAT_A_DECISION_DEPENDS_ON`, both in `tests/policy_rules/test_rules.py`. No test reads `_FORMAT`: raising it
-  is yours to remember.
+- **When the material changes** (a key enters it, leaves it or is written in another shape): raise `_FORMAT`, say so
+  in `CHANGELOG.md`, update the pinned pair of format number and digest in
+  `test_the_hash_of_a_known_decision_is_pinned` and give a new key its row in `WHAT_A_DECISION_DEPENDS_ON`, both in
+  `tests/policy_rules/test_rules.py`. Not every key a decision reads is in the material, as the two lists above say:
+  a new key of clients.yaml that changes what a request may do enters it, a new key of policy.yaml counts through
+  `serial` unless it is added as `limits` and `weather` were. The test pins the format number BESIDE the digest, so
+  a digest that moved under an old number shows in review; raising it stays yours to remember.
 
 Then run `tests/integration_core/test_key_alone_reach_golden.py`. If the golden list
 `tests/integration_core/golden/key_alone_reach.txt` moves, read the diff line by line: that review is the acceptance
@@ -171,8 +174,10 @@ The frozen table, `HouseService`, is the nineteen pairs ACTUATION can emit. It i
 call: five more service calls are literals of the codec, `src/haso_house/ha/commands/requests.py`
 (`calendar.get_events`, `weather.get_forecasts`, `todo.get_items`, which only read, and `todo.add_item` and
 `todo.update_item`, which write to the lists household.yaml names). Each is a request type of its own, built by ONE
-facade, with a test of its frame in `tests/ha_link/`; nothing pins the five as a SET, so a sixth is caught by
-review, not by a test. "A household source" below has the rules for one.
+facade, with a test of its frame in `tests/ha_link/`. The five are pinned as a SET, read from the source of the
+codec, by `test_beside_the_table_the_codec_writes_the_documented_service_calls_and_no_other` in
+`tests/domain/test_services.py`: a sixth fails it, and is a contract change with a security review, as its
+docstring says. "A household source" below has the rules for one.
 
 The table has no `switch`, `fan` or `input_boolean` pair on purpose (a switch can drive anything), and
 `policy-explain` answers `not_in_service_table` for one. To add one: a member of `HouseService` in

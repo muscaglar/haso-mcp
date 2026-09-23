@@ -1,4 +1,4 @@
-"""AGENTS.md is what a newcomer reads first, so whatever it names exists.
+"""AGENTS.md is what a newcomer reads first: it stays one page, and whatever it names exists.
 
 A path that has moved, a renamed test or class, a renumbered section, a count that has grown or a
 test directory the map does not lead to would send that reader looking for something that is not
@@ -21,6 +21,10 @@ TESTS = REPO / "tests"
 GUIDE = (REPO / "AGENTS.md").read_text(encoding="utf-8")
 FLOWED = " ".join(GUIDE.split())
 """The guide as one line: a phrase that is broken across two lines still reads as one."""
+
+MAX_LINES = 200
+MAX_WIDTH = 120
+"""A table row is one line, so this is also the widest a table can be."""
 
 _PATH = re.compile(
     r"(?<![\w./-])((?:src|tests|docs|deploy|examples|\.github)/[\w./-]*[\w/]"
@@ -66,6 +70,15 @@ def _words_of_the_code() -> set[str]:
         if file != own
         for word in re.findall(r"\w+", file.read_text(encoding="utf-8"))
     }
+
+
+def test_the_guide_stays_one_page_and_no_line_is_wider_than_a_table_may_be() -> None:
+    # A limit kept by hand is not kept. The guide routes, the documents explain.
+    lines = GUIDE.splitlines()
+    wide = [number for number, line in enumerate(lines, 1) if len(line) > MAX_WIDTH]
+
+    assert len(lines) <= MAX_LINES, f"cut something: the guide has at most {MAX_LINES} lines"
+    assert not wide, f"wider than {MAX_WIDTH} characters: lines {wide}"
 
 
 def test_every_path_the_guide_names_is_in_the_tree() -> None:
