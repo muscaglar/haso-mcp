@@ -74,14 +74,16 @@ house, and by manual runs against one real Home Assistant. Not verified:
   So the 2-second debounce is UNVERIFIED against a real button's bounce, chatter and `delayed_off`, and
   so is "Press once more.": no voice node speaks the `say` of a LATER witness round yet
   (`docs/CONTRACTS.md` section 5 says when a client must).
-- **A voice node.** No node on hardware of its own has connected yet: the one voice client that has
-  spoken to this server in front of a real Home Assistant ran on a laptop, in typed and spoken turns. Apart
-  from those turns, the turn claims in `_meta`, both confirmation rounds, `node_hello`, the outbox resource
+- **A voice node.** Two voice clients have spoken to this server in front of a real Home Assistant: one on a
+  laptop, in typed and spoken turns, and since 18 October 2026 one on a Raspberry Pi 5 of its own, beside
+  the server on the same Pi, in spoken turns. Apart from those turns, the turn claims in `_meta`, both confirmation rounds, `node_hello`, the outbox resource
   and `dry_run` have only been driven by the test-suite's own MCP client.
 - **Real sockets.** The listener of `haso-mcp serve` and the WebSocket transport are covered only by the
   tests marked `live`, which are skipped by default (`pytest --run-live`) and have not been run.
-- **Deployment.** `deploy/systemd/haso-mcp.service` and `deploy/addon/config.yaml` are checked as files and
-  have never been installed. `supervisor` mode has never met a real Supervisor and has no container image:
+- **Deployment.** `deploy/systemd/haso-mcp.service` has run on a machine once: on 18 October 2026, as
+  shipped, on a Raspberry Pi 5 with Raspberry Pi OS Lite (Debian 13), in `standalone` mode on the token of a
+  NON-admin user, with the household mount on; it connected, read the house and served its three mounts.
+  `deploy/addon/config.yaml` is checked as a file and has never been installed. `supervisor` mode has never met a real Supervisor and has no container image:
   only the manifest ships.
 - **The household mount** (`/household/mcp`: calendar, notes, mail ingest, to-do lists). UNVERIFIED against a real CalDAV
   calendar and a real mailbox: `calendar.get_events` and IMAP are imitated in the tests. It is off unless

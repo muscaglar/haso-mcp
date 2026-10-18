@@ -14,7 +14,9 @@ Two things to keep in mind throughout:
 
 ## 1. Install as a service (`standalone` mode)
 
-Untried in v0.1: the unit and these steps are checked by tests as text and have not been run on a machine.
+Run once, by hand, on 18 October 2026: on a Raspberry Pi 5 with Raspberry Pi OS Lite (Debian 13), the unit as
+shipped, with this layout and these modes (the virtual environment built with uv instead of `python3 -m venv`).
+The tests check the unit and these steps as text.
 
 ```sh
 # The service user: no login, no home directory.
