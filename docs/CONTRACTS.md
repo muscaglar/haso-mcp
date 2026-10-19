@@ -407,7 +407,10 @@ means a target has left the caller's scope), plus `nothing_to_undo`, `not_undoab
 
 Returns only entities the key may READ: inside its key-alone or witness scope and not on the NEVER list.
 The search runs over those entities ONLY, so a readable match is never pushed out by unreadable ones and
-`total` never counts something the caller may not know about.
+`total` never counts something the caller may not know about. Unlike `act` and `query`, `find` does not
+fall back to the caller's room: with no `area`, or `area: "*"`, it searches everything the key may read
+(of equal matches the caller's own room comes first); an `area` (a name, alias or id) narrows it to that
+area, and one the house does not know matches nothing.
 `detail`: `{"entities": [{"entity_id", "name", "area", "domain", "state"}], "total": integer, "truncated": bool}`.
 Reasons: `scope_missing`, `client_suspended`, `rate_limited`, `invalid_arguments`, `no_match`,
 `house_unavailable`, `house_not_synced`.
@@ -439,7 +442,9 @@ returns at most 500 rows (the newest). `detail.truncated: true` says when either
 narrows by domain or names ids. `when_was` answers when the entity most recently ENTERED the state: coming
 back from `unavailable` in the state it left (a radio dropout) is not an entry. No target at all (no
 `entity_ids`, `area` or `domain`) means the caller's own room, taken from its key; a caller without an area
-gets `miss / no_match`. Reasons: as `find`, plus `history_unavailable`.
+gets `miss / no_match`. A `domain` with no `area` is looked for in the caller's own room too, and only
+there. `area: "*"` asks about everything the key may read, and written-out `entity_ids` win over `area`
+and `domain`. Reasons: as `find`, plus `history_unavailable`.
 
 #### `weather` — scope `house:read`. Listed only when policy.yaml names a weather entity (section 8)
 

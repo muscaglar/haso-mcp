@@ -265,8 +265,9 @@ TOOL_DESCRIPTIONS: Mapping[EntryPoint, str] = MappingProxyType(
             "Do one thing to the house: switch or dim lights, set a temperature, a volume or a "
             "cover position, control playback, start or dock a vacuum. Name the targets by "
             "entity id, or describe them by area, domain and name; leave `area` out for the "
-            "caller's own room. `value` carries the number or mode the action needs. Speak the "
-            "answer's `say` verbatim. `needs_confirmation` means: repeat the identical call."
+            'caller\'s own room only, or write "*" for the whole house. `value` carries the '
+            "number or mode the action needs. Speak the answer's `say` verbatim. "
+            "`needs_confirmation` means: repeat the identical call."
         ),
         _E.RUN_ROUTINE: (
             "Run one routine the owner declared in policy.yaml, by its id (for example "
@@ -278,13 +279,17 @@ TOOL_DESCRIPTIONS: Mapping[EntryPoint, str] = MappingProxyType(
             "scene. It takes no target: the server remembers. Speak the answer's `say` verbatim."
         ),
         _E.FIND: (
-            "Search the entities this key may read, by free words, area and domain. Answers at "
-            "most `limit` entities with their current state, and says when more matched."
+            "Search the entities this key may read, by free words, area and domain; without "
+            '`area` (or with "*") it searches the whole house, not only the caller\'s room. '
+            "Answers at most `limit` entities with their current state, and says when more "
+            "matched."
         ),
         _E.QUERY: (
             "Ask one question about entities this key may read. `kind` picks it: `state`, "
             "`last_changed`, `when_was` and `how_long_on` (with `state`), `min_max_avg` of a "
-            "numeric sensor, or a `summary` of an area. History looks back `period_hours`."
+            "numeric sensor, or a `summary` of an area. With neither `entity_ids` nor `area` it "
+            'asks about the caller\'s own room, with `area` "*" about the whole house. History '
+            "looks back `period_hours`."
         ),
         _E.WEATHER: (
             "The weather at the house, from Home Assistant's own weather entity: the current "

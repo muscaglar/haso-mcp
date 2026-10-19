@@ -8,6 +8,10 @@ a metric name) is marked **contract**.
 The first version, not released yet. Newest first; an entry marked **contract** adds to or changes what a
 client, an operator, a file or a log reader can rely on.
 
+- The descriptions of `act`, `find` and `query` say what a missing `area` and `"*"` mean, as the server
+  already behaved: `act` and `query` fall back to the caller's own room and look for what a call describes
+  there only, `find` searches everything the key may read, and `"*"` is the whole house. Nothing a call
+  does has changed. `docs/CONTRACTS.md` section 3.1 now says the same under `find` and `query`.
 - **contract** policy.yaml: a routine may carry `about`, ONE line of at most 100 characters that says what
   it does (any language, spaces of any width; no line break, tab or control character, which a YAML block
   scalar such as `>` adds at its end). The description of `run_routine` names every routine policy.yaml
