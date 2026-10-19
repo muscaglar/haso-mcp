@@ -8,6 +8,26 @@ a metric name) is marked **contract**.
 The first version, not released yet. Newest first; an entry marked **contract** adds to or changes what a
 client, an operator, a file or a log reader can rely on.
 
+- **contract** A fourth context resource on `/voice/mcp`, additive within contract 1: `house://vocabulary`,
+  the names the caller is likely to say, one per line, most likely first. It is a spelling aid for a node's
+  speech to text, so that a far, quiet name is written down as the house spells it, and nothing else: never
+  evidence of what was said, never given to a language model. It names only what the key may read, with
+  aliases: its own area, then what THIS client used most (its own `execution` records among the newest
+  5,000, an `undo` not counted; the trail is read at most once every ten minutes), the other areas, the
+  routines (for a key with `house:act` only, each id said as words: `welcome home`), then the rest by
+  domain. Never an id, a state or a value, never an `about` or a `say`, never anything the household mount
+  holds, and never what another client did. Every line keeps one phrase rule (1 to 48 characters, 1 to 6
+  words, letters, marks, digits, spaces and `' - . &` only), at most 150 lines and 3,000 characters; a
+  name's other punctuation and symbols are read as spaces, and a name that still breaks the rule is left
+  out. The read is accounted, refused and answered like the other context reads (scope `house:read`,
+  "Unknown resource" for every refusal), and refused, never served empty, while the mirror is not synced.
+  No update cue is published for it: a node reads it again on a timer. The household mount serves none.
+  The mirror now reads two more fields of the entity registry, `hidden_by` and `entity_category`, which
+  only this list uses: a hidden entity, a setting and a diagnostic reading are not named. Nothing a request
+  may do has changed, and the key-alone reach list has not moved. `docs/CONTRACTS.md` section 4 states the
+  whole contract, section 9 what the server reads of its own trail for it. UNVERIFIED against a real Home
+  Assistant (that its registry list carries both fields as the scripted one does) and against a real voice
+  node's speech to text (whether the list helps is unmeasured).
 - The descriptions of `act`, `find` and `query` say what a missing `area` and `"*"` mean, as the server
   already behaved: `act` and `query` fall back to the caller's own room and look for what a call describes
   there only, `find` searches everything the key may read, and `"*"` is the whole house. For `act` that is

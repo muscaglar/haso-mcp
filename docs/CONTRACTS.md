@@ -14,7 +14,7 @@ Examples use a fictional house, Elm Cottage.
 | 3.1 Mount `/voice/mcp` | `handle_utterance`, `act`, `run_routine`, `undo`, `find`, `query`, `weather`, `node_hello`, `outbox_ack`: each under a heading of its own, schema first |
 | 3.2 Mount `/operator/mcp` | `registry_list`, `entity_get`, `history`, `logbook`, `system_log`, `audit_tail`, `policy_explain`, and the values of its `rule` |
 | 3.3 Mount `/household/mcp` | `agenda`, `notes_search`, `notes_read`, `notes_append`, `todo_list`, `todo_add`, `todo_done` |
-| 4. Resources | the context documents and the outbox |
+| 4. Resources | the context documents, the vocabulary among them, and the outbox |
 | 5. The confirmation protocol | both rounds, what a challenge is bound to, what a press must be |
 | 6. Announcements | how the house speaks: a text helper, pulled |
 | 7. `clients.yaml` | keys, scopes, reach, the witness pin, RATE limits (`clients[].limits`) |
@@ -645,16 +645,89 @@ line.
 | `house://persona` | `house:read` | text: how the assistant should sound (owner-written) |
 | `house://map/self` | `house:read` | text: the caller's area and the entities it may read |
 | `house://quirks` | `house:read` | text: owner-written notes on devices that behave oddly |
+| `house://vocabulary` | `house:read` | text: names the caller is likely to say, one per line, most likely first |
 | `house://outbox/<token>` | `node:self` | JSON `{"items": [item]}`; the URI comes from `node_hello` |
 
-The three context resources are plain text. No resource read carries a turn claim (section 2). Results are
-private to the caller and must not be cached across principals. Every resource read passes the same
-admission as a tool call (kind, scope, suspension, rate limit) and is accounted for the same way. EVERY
-refused read (scope, suspension, rate limit, an unknown or a foreign URI) is answered JSON-RPC `-32602`
-"Unknown resource", deliberately indistinguishable. So is a read that cannot be SERVED: `house://map/self`
-before the mirror has synced, and an outbox whose queue does not answer in time (both are concluded with
-their true `unavailable` reason in the audit trail). A node re-reads a context resource that failed at its
-next successful hello or reconnect.
+The four context resources are plain text. `resources/list` names them, in the order of this table, to a key
+that may read them and to no other key; no outbox is ever listed. No resource read carries a turn claim
+(section 2). Results are private to the caller and must not be cached across principals (`ttl_ms: 0`,
+`cache_scope: "private"`). Every resource read passes the same admission as a tool call (kind, scope,
+suspension, rate limit) and is accounted for the same way. EVERY refused read (scope, suspension, rate limit,
+an unknown or a foreign URI) is answered JSON-RPC `-32602` "Unknown resource", deliberately
+indistinguishable. So is a read that cannot be SERVED: `house://map/self` and `house://vocabulary` while
+the mirror is not synced (before its first load, and while it loads again after a registry change), and an
+outbox whose queue does not answer in time (each is concluded with its true `unavailable` reason in the
+audit trail). A node re-reads a context resource that failed at its next successful hello or reconnect, and
+the vocabulary on a timer as well (below).
+
+**The vocabulary** (`house://vocabulary`) is a SPELLING aid for a node's speech to text: the names a person
+at that node is likely to say, so that a far, quiet name is written down as the house spells it. It is never
+evidence of what was said, a client gives it to no language model (not in a prompt, a history or a tool
+call), and supplying it taints nothing. A read is accounted like any context read (`resource_context`, scope
+`house:read`, the `read_per_minute` bucket, one `tool_call` audit record, `reads.answered` at debug).
+
+- **Format.** ONE text item, `mimeType: "text/plain"`, UTF-8: one phrase per line, separated by `\n`, the
+  MOST LIKELY FIRST, with no header, comment, numbering or markup, and no line break after the last. An empty
+  text is a valid answer: no names. A phrase is a NAME a person says (an area, a thing, a routine, a scene),
+  never an id, a state, a value, a sentence, a command or an instruction. A reader also accepts `\r\n` and
+  any Unicode line break, and ignores blank lines.
+- **The phrase rule**, which every line keeps, and which a reader applies to every line it is given. First
+  normalise: Unicode NFKC, `’` (U+2019) read as `'`, every run of white space as Python's `str.split()`
+  finds it (a tab, a no-break space, U+0085, U+2028 and U+2029 included) made ONE space, both ends trimmed.
+  Then keep the line only if it is 1 to 48 characters long, has 1 to 6 words (split on the space) and at
+  least one letter (`str.isalpha`), and every character is a letter or mark of any script (Unicode
+  categories L and M), a decimal digit (Nd), the space, `'`, `-`, `.` or `&`. Anything else refuses the line
+  WHOLE (a quote, a colon, a bracket, a slash, `_`, a control, format, private-use or unassigned character, a
+  symbol, an emoji): a reader never repairs or cuts one. Repeats compare with `str.casefold()`, and the first
+  spelling, the likelier, is kept.
+- **Caps.** At most 150 phrases and 3,000 characters, counted as the sum of the phrases' lengths
+  (separators do not count). The list stops at the first phrase that would break a cap, so the likeliest
+  names are the ones that survive the cut. A reader stops at the same place, and refuses WHOLE a text longer
+  than 32,768 characters, which it counts as a failed read.
+- **From a name to a phrase.** Every punctuation mark and symbol (Unicode categories P and S) other than
+  `'`, `-`, `.` and `&` becomes a space (`Lamp (left)` is said `Lamp left`, `Tv_Room` is `Tv Room`); then the
+  phrase rule applies, and a name that still breaks it is left out.
+- **What is named.** An entity is LISTED when the key may read it (inside its key-alone or witness scope
+  and on no NEVER list: what `find` searches), Home Assistant does not hide it (`hidden_by`), it has no
+  `entity_category` (neither `config` nor `diagnostic`), its name is not its own entity id, its domain is
+  neither `script` (said as a routine) nor `weather`, and, for a scene, policy.yaml audits it
+  (`audited_scenes`, section 8). It is ACTABLE when it is listed, the key holds `house:act`, and its domain
+  is one the frozen service table acts on (section 8; `script` excepted). An area is named only when it
+  holds a listed entity or is the caller's own, by its name and never by its id.
+- **The order.** Every name is followed at once by its aliases.
+  1. The caller's own area, from its KEY, when the house has that area.
+  2. What THIS caller used: the actable entities and the routines with at least one `execution` record of
+     this client among the newest 5,000 records of the audit trail, where an `undo` does not count
+     (`undo_of` is set on it). Most executions first, ties by name; a routine counts the executions of its
+     script.
+  3. Every other area that holds a listed entity: more actable entities first, then by name.
+  4. The routines, only for a key that holds `house:act`, in policy.yaml's order, each SAID as its id with
+     every run of `_`, `.`, `+` and `-` read as one space (`welcome_home` is `welcome home`). Never its
+     `about`, its script's name or its `say`.
+  5. The actable entities not named yet, by domain (`light`, `climate`, `cover`, `media_player`, `scene`,
+     `vacuum`, `fan`, `switch`, `sensor`, `binary_sensor`, then any other domain alphabetically), by name
+     within a domain.
+  6. Every other listed entity (one the key may read and not act on), in the same order.
+- **Never in it:** a state, an attribute or a number of the house; an entity id or an area id; anything the
+  key may not read (NO ORACLE: the name of an area outside its reach never appears); the household's lists,
+  calendars, notes or mail; the `text` or `text_digest` of an audit record, which this read never looks at;
+  another client's use: the order never tells one client what another did.
+- **Fresh at every read.** The list is built from the mirror at each read, so a rename, an alias, a new area
+  or a hidden flag shows at the first read after the mirror has loaded again; meanwhile the read is refused
+  (above), never served empty. The routines and the audited scenes change with policy.yaml, which needs a
+  restart. Use is counted from the audit trail at most once every 600 s, for every client in one pass; a
+  trail that cannot be read, or not within 5 s, counts nothing for those 600 s, and the list keeps the rest
+  of its order. In contract 1 NO `notifications/resources/updated` is published for it, and a client must
+  not wait for one: a node reads it at once on every new connection, then every 600 s, and 30 s after a read
+  that failed (about 144 reads a day), and a read that fails leaves it the phrases it read last.
+
+The household mount serves NO vocabulary in contract 1, and that is decided: its to-do list names are a
+handful of everyday owner words that a transcriber already gets right; calendar titles, notes, mail and list
+items are third-party text, which must never shape a transcript; and a node marks that connector
+`personal`, which a voice node refuses as a source of names. Reserved, should one ever be wanted:
+`household://vocabulary`, the list names only, in this format. The format is generic by construction: any
+server may serve it under any URI, and a client reads only the URIs its own configuration names, never
+asking a server which to read.
 
 **The outbox URI** is unguessable but is NOT a credential: a read is still checked against the caller's
 key. It is stable only for the life of the SERVER PROCESS, so a node takes `outbox_uri` from EVERY
@@ -1146,7 +1219,9 @@ does not know.
   for no key. Over the network it is only an operator key that holds `operator:transcripts` (section 3.2):
   `audit_tail` hands every other operator key the record with `text_digest` and `"text_withheld": true` in
   place of `text`. The digest is a plain SHA-256: it joins records, and whoever GUESSES a sentence can check
-  the guess against it, so it is a correlation handle and not a secret.
+  the guess against it, so it is a correlation handle and not a secret. The server itself reads the newest
+  5,000 records, at most once every 600 s, to order `house://vocabulary` (section 4): of an `execution`
+  record only `client_id`, `entity_ids` and `undo_of`, and what one client did orders that client's list only.
 - **Fail closed:** the `decision` record is written BEFORE an action runs; if it cannot be written the call
   is answered `unavailable / audit_unavailable` and nothing runs. One exception, where nothing would run
   anyway: a lost DECISION record of a first-round fast-path `out_of_scope` is answered with the silent
