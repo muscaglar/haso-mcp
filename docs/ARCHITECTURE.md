@@ -39,7 +39,9 @@ src/haso_house/
     errors.py             HasoError and the errors the domain itself raises
     ids.py                identifier NewTypes, parse_entity_id; JsonValue, JsonObject, frozen_object
     entities.py           EntityRef (domain + platform + unique_id), Entity, Area, EntityState; HouseSnapshot
-                          (`areas_called`: the ONE rule for which areas a name means); folded
+                          (`areas_called`: the ONE rule for which areas a name means); folded; singular_key,
+                          singular_sentence and may_mean_more, the English plural rule names are ALSO matched
+                          by, exact first
     clients.py            Scope; Client, scopes of reach and `covers` (the ONE rule for what a scope reaches: areas
                           or all, domains, pins, labels), witness pin rules; key_hash, the clients document, KeyCheck
     calls.py              EntryPoint/EntryPointSpec catalogue, MOUNT_CLIENT_KINDS, door_refusal (the ONE door rule);
@@ -106,7 +108,8 @@ src/haso_house/
                           complete on the to-do lists household.yaml names      [tests/ha_facades]
   executor.py             ApprovedAction -> per-entity calls, 11 s backstop, shielded, audited [tests/executor]
   house_model.py          registry mirror, resync, no snapshot before first sync  [tests/house_model_resolver]
-  resolver.py             TargetResolver: never truncates; a description means what the action acts on [tests/house_model_resolver]
+  resolver.py             TargetResolver: never truncates; a description means what the action acts on; a name
+                          exactly, else by its English singular [tests/house_model_resolver]
   service_table.py        ActionKind x domain -> HouseService + data (pure); finite_number [tests/policy_rules]
   policy/                 the gate; `from haso_house.policy import X`
     rules.py              tier by count, clamps, stated_by_user, the policy hash (pure) [tests/policy_rules]
@@ -468,6 +471,13 @@ never declared to a model, never fed model output.
    and domain only. Home Assistant matches a sentence that names no area ("turn on the lights") only when
    it is told which device heard it, so the planner passes the device of the client's `anchor` entity. A
    client without an anchor misses such sentences, silently, and its language model calls `act` instead.
+   Home Assistant also knows a name only as it is written, so an English sentence it did NOT recognise
+   (not a trigger either) is asked ONCE more with its words made singular (`singular_sentence`): "turn off
+   the lounge lamps" as "turn off the lounge lamp", unless a name the singular would lose is said ("Garden
+   Lights"). The second answer is planned from only when it was recognised and its plan passes
+   `_retry_kept`: with no place said, every target in the caller's own room (never one clear place
+   elsewhere), and no target reached by a one-word name another entity of its room also holds
+   (`may_mean_more`). A recognised sentence is never asked again. `fast_path.planned` says so in `retry`.
 3. The intent table carries, per intent, the filters the stock handler applies (required domains,
    supported features, states). Candidates are narrowed against the snapshot. Sentence triggers, timers and
    intents with no house target are `not_actionable`; nothing recognised is `not_recognised`; nothing left

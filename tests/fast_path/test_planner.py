@@ -160,7 +160,10 @@ async def test_without_a_usable_anchor_no_device_is_sent_and_the_sentence_is_not
     miss = missed(await rig.plan(LIGHTS_ON, client))
 
     assert miss.reason is ReasonCode.NOT_RECOGNISED, "not the lounge's lights, said in the kitchen"
-    assert rig.link.asked == [RecogniseSentence(LIGHTS_ON, LANGUAGE, None)]
+    assert rig.link.asked == [
+        RecogniseSentence(LIGHTS_ON, LANGUAGE, None),
+        RecogniseSentence("turn on the light", LANGUAGE, None),
+    ], "the miss is asked again in the singular, and with no device either"
 
 
 async def test_the_callers_language_reaches_the_house_as_it_was_given() -> None:

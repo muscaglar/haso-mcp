@@ -250,7 +250,18 @@ the turn had no wake word, and `refused / tainted_session` is answered only for 
 recognised as an actionable house command: a sentence that is not is a silent `miss` whether or not the
 session is tainted (otherwise every follow-up sentence of a tainted session would be answered "Ask me again
 after the wake word"). A `text` that is blank once stripped is `invalid_arguments`; a sentence of more than
-12 words is a silent `miss / not_recognised`. While Home Assistant is down the answer is `unavailable`
+12 words is a silent `miss / not_recognised`. Home Assistant knows a name only as it is written, so an
+English sentence (`language` `en` or `en-...`) that it did NOT recognise, and did not take for a sentence
+trigger, is asked ONCE more with its words made singular as `act` makes them, keeping their letter case
+and punctuation ("Turn off the Lounge Lamps" as "Turn off the Lounge Lamp"); the plan comes from that
+second answer when it was recognised, else the first miss stands. A recognised sentence is never asked
+again, and neither is one that holds, as words, a name or alias of an entity or area that the singular
+would lose ("Garden Lights" beside a "Garden Light"). The second answer is held to more than the first,
+or the first miss stands: when the sentence names no place, every target must be in the caller's own
+room (never "one clear place" elsewhere: a client without an anchor still misses "turn on the lights"),
+and a target reached only by a one-word name ("lamps" for an entity aliased "Lamp") must have no other
+entity of its room holding that word in a name or alias ("Table Lamp", "Lounge Lamp Power"), since the
+plural may mean them all. While Home Assistant is down the answer is `unavailable`
 for ANY sentence, whatever was said, so a node should let that fall through to its language model like a
 miss instead of speaking it on every turn. `detail` as `act`, plus `"intent"` (the matched
 Home Assistant intent). Reasons: every reason of `act` except `no_match`, plus `not_recognised`. EVERY miss
@@ -276,7 +287,7 @@ language model calls `act` instead, where an absent area means the caller's own 
      "entity_ids": {"type": "array", "maxItems": 64, "items": {"type": "string", "pattern": "^[a-z0-9_]+\\.[a-z0-9_]+$"}},
      "area": {"type": "string", "description": "an area name, alias or id; \"*\" means the whole house; absent means the caller's own room"},
      "domain": {"type": "string", "description": "the kind of thing: light, scene, climate, media_player, cover or vacuum; give it whenever you can"},
-     "name": {"type": "string", "description": "an entity's exact name or alias"}}},
+     "name": {"type": "string", "description": "an entity's name or alias, in any case; when none is named exactly so, its English plural or singular matches too"}}},
    "value": {"type": ["number", "string"]},
    "unit": {"type": "string"},
    "idempotency_key": {"type": "string", "minLength": 1, "maxLength": 128},
@@ -291,6 +302,24 @@ same-named `switch` twin that a real room also holds, and none of those counts t
 scene is meant only by its `name` or by `domain: scene`, never by its room alone. When a description
 matches nothing the action can act on ("open the kitchen counter"), what it matched is judged as it is
 and refused (`unsupported_action`, or `never_tier`), so it never reads as absent.
+
+How a `name` and an `area` are matched. A `name` is an entity's name or one of its aliases, in any case
+and with any spacing. EXACT FIRST: only when no entity of the selector's room and `domain` is called
+exactly so, a name said in the English plural or singular of a name or alias matches it too ("lounge
+lamps" finds "Lounge Lamp", "lounge blind" finds "Lounge Blinds"; the whole name, never one word of it:
+"blind" alone does not). Both sides are made singular word by word,
+by English rules only, and only words of four letters or more: `ies` becomes `y` ("batteries"), `es`
+goes after `ss`, `sh`, `ch`, `x` or `z` ("glasses", "switches", "boxes"), and any other final `s` goes
+("lights"); a word that ends in `ss`, `us` or `is` ("glass", "status", "axis"), or that holds anything
+but letters ("what's", "tv2"), stays as it is. Every entity the singular joins is a target, exactly as every exact
+match is, and is counted toward the caps. A name of ONE word made singular matches nothing at all when
+another entity of the room and `domain` holds that word in a name or alias the singular did not join:
+"lights" beside a "Light" and "Under Cabinet Lights" may mean them all, so it is `miss / no_match`, as
+before, never the one "Light". An `area` is matched the same way: its name or an alias exactly, then its
+id, and only then the singular of a name or alias ("bedrooms" finds no area beside a "Bedroom" and a
+"Guest Bedroom"). This only FINDS a name: policy
+decides on the entities found as on any others, and an entity outside the caller's scopes is
+`miss / no_match` however it was named.
 
 Tier behaviour, decided on RESOLVED entity ids:
 
@@ -411,7 +440,12 @@ The search runs over those entities ONLY, so a readable match is never pushed ou
 `total` never counts something the caller may not know about. Unlike `act` and `query`, `find` does not
 fall back to the caller's room: with no `area`, or `area: "*"`, it searches everything the key may read
 (of equal matches the caller's own room comes first); an `area` (a name, alias or id) narrows it to that
-area, and one the house does not know matches nothing.
+area, and one the house does not know matches nothing. The `query` ranks an entity by its name or an
+alias: equal to it, starting with it, holding it, or else every word somewhere in its names, its area and
+its domain. Only an entity the query matches in none of these ways is scored again with the English
+singular of both sides (as `act` makes it, above; any part of a name, so "lamps" finds "Table Lamp"), and
+ranked below EVERY entity the query matched as it was said: "lights" lists "Under Cabinet Lights" before
+a "Light", and "lounge lamps" still finds "Lounge Lamp".
 `detail`: `{"entities": [{"entity_id", "name", "area", "domain", "state"}], "total": integer, "truncated": bool}`.
 Reasons: `scope_missing`, `client_suspended`, `rate_limited`, `invalid_arguments`, `no_match`,
 `house_unavailable`, `house_not_synced`.

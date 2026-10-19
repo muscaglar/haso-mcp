@@ -8,6 +8,25 @@ a metric name) is marked **contract**.
 The first version, not released yet. Newest first; an entry marked **contract** adds to or changes what a
 client, an operator, a file or a log reader can rely on.
 
+- **contract** A name said in the English plural or singular finds the entity: "turn off the lounge lamps"
+  for one called "Lounge Lamp" missed on both paths before, since Home Assistant's recogniser and the
+  resolver both knew a name only as written. EXACT FIRST, and lenient only "a bit": `act` and
+  `policy_explain` match a `name`, and every tool that takes an `area` matches it, exactly as before, and
+  only when nothing is named so, by the singular of both sides, word by word, English rules only (`ies` to
+  `y`, `es` after `ss`, `sh`, `ch`, `x`, `z`, any other final `s`; never a word under four letters, with an
+  apostrophe or a digit, or ending in `ss`, `us` or `is`). Every entity the singular joins is a target and
+  counts toward the caps. A ONE-word name made singular matches nothing when another entity of the room
+  (another area, for an `area`) holds that word too: "lights" beside a "Light" and "Under Cabinet Lights"
+  stays `no_match`, never the one "Light". The `name` description of the `act` schema says so. `find`
+  ranks such a match below every match of the query as it was said. `handle_utterance` asks Home
+  Assistant ONCE more, with the words made singular, about an English sentence it did not recognise
+  (never one it did, nor a trigger, nor one that says a name the singular would lose, "Garden Lights"),
+  and plans from that second answer only when, with no place said, every target is in the caller's own
+  room, and no target was reached by a one-word name another entity of its room holds too. This grants
+  nothing: policy decides on what was found, and an entity out of scope is `no_match` however it is
+  named. New field `retry` (`FastPathRetry`: `not_asked`, `missed`, `used`) on `fast_path.planned`.
+  `docs/CONTRACTS.md` section 3 (`handle_utterance`, `act`, `find`) and `docs/TELEMETRY.md` say so.
+  UNVERIFIED against a real Home Assistant's recogniser: run only against the doubles.
 - **contract** `house://vocabulary` leaves out only an entity its owner hid (`hidden_by: user`). One that
   Home Assistant hid itself (`hidden_by: integration`), such as a member of a light group that hides its
   members or the switch behind a "show as" light, is named again: people still say those names, and the

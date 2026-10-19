@@ -109,7 +109,7 @@ event has exactly one level; if two are needed, there are two events. "Emitted b
 | `executor.call.failed` | warning | `error_code`, `service`, `status` | `executor.py` | One entity's service call did not succeed. `error_code` `entity_unavailable`: the target's device is `unavailable`, so nothing was sent for it. |
 | `executor.idempotency.conflict` | warning | - | `executor.py`, `usecases/answers.py` | A key was reused with other arguments: found by the answer memory ahead of policy, or by the executor. |
 | `executor.forged_approval` | error | - | `executor.py` | An action not covered by the executor's seal was refused. |
-| `fast_path.planned` | info | `candidates`, `intent`, `kept`, `outcome`, `source` | `fast_path/planner.py` | The fast path planned or missed a sentence. |
+| `fast_path.planned` | info | `candidates`, `intent`, `kept`, `outcome`, `retry`, `source` | `fast_path/planner.py` | The fast path planned or missed a sentence. `retry` says whether Home Assistant was asked a second time, with the words of an English sentence it did not recognise made singular ("the lounge lamps" as "the lounge lamp"), and whether that second answer was the one planned from (`used`) or the first miss stood (`missed`: not recognised either, or its plan was not one the plural may mean, `docs/CONTRACTS.md` `handle_utterance`); `source`, `intent` and `candidates` are of the answer planned from. Neither sentence is ever logged. |
 | `undo.remembered` | info | `entity_count`, `outcome` | `usecases/undo.py` | What the undo memory made of a run that just ended, which is what a later `undo` of that client answers from. `entity_count` is how many entities the run found in another state than the one asked for (0 where that is not known); never an id. `remembered`: an `undo` would put those back. `unchanged`: every target was as asked already, so there is `nothing_to_undo`. `not_undoable`: the action kind has no row in the undo table, or a target's state did not tell. `mixed_states`: the targets were in different states before, so no single inverse exists (`not_undoable` too). `undone`: the run was an `undo`, and the action it reversed cannot be undone again. `forgotten`: the caller hung up while its run went on, so there is `nothing_to_undo`. A replay and a run in which every call failed change nothing and log nothing. |
 | `challenge.minted` | info | `entity_count`, `kind`, `ttl_s` | `challenges.py` | A confirmation challenge was opened. |
 | `challenge.superseded` | info | `kind` | `challenges.py` | A newer request cancelled a pending challenge. |
@@ -224,6 +224,7 @@ too strict for a sentence. `None` is always allowed.
 | `rounds` | integer |
 | `routines` | integer |
 | `rows` | integer |
+| `retry` | `FastPathRetry` |
 | `rule` | `GateRule` |
 | `rule_id` | token |
 | `seconds` | number |

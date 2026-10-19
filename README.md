@@ -61,7 +61,9 @@ house, and by manual runs against one real Home Assistant. Not verified:
   only. Still unverified there: `act` and the confirmation rounds; the household mount; `dry_run`;
   `undo`, which reads the state real lights, players, thermostats and covers were in; a reconnect after
   Home Assistant restarts (the mirror now loads names and feature masks again when they arrive with the
-  first real states, against the scripted one only); the credential question `auth/current_user`, whose
+  first real states, against the scripted one only); the fast path's second question, with the words of a
+  sentence it missed made singular for a name said in the plural (`docs/CONTRACTS.md`, `handle_utterance`),
+  which only the scripted recogniser has answered; the credential question `auth/current_user`, whose
   reply shape is tested only against the scripted Home Assistant; and the intent names of cover sentences:
   that a real one answers "open the lounge blind" with `HassTurnOn` and a `cover` domain is UNVERIFIED (the
   fast path plans both those and the older `HassOpenCover` / `HassCloseCover`; save one real

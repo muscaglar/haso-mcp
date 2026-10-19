@@ -54,7 +54,10 @@ _DOMAIN_MEANING = (
     "the kind of thing: light, scene, climate, media_player, cover or vacuum; "
     "give it whenever you can"
 )
-_NAME_MEANING = "an entity's exact name or alias"
+_NAME_MEANING = (
+    "an entity's name or alias, in any case; when none is named exactly so, "
+    "its English plural or singular matches too"
+)
 
 
 def _closed(

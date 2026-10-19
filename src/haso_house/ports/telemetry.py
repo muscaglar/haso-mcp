@@ -189,7 +189,7 @@ LOG_EVENTS: Mapping[LogEvent, LogEventSpec] = MappingProxyType(
         _E.EXECUTOR_CALL_FAILED: _warning("service", "status", "error_code"),
         _E.EXECUTOR_IDEMPOTENCY_CONFLICT: _warning(),
         _E.EXECUTOR_FORGED_APPROVAL: _error(),
-        _E.FAST_PATH_PLANNED: _info("outcome", "source", "intent", "candidates", "kept"),
+        _E.FAST_PATH_PLANNED: _info("outcome", "source", "intent", "candidates", "kept", "retry"),
         _E.UNDO_REMEMBERED: _info("outcome", "entity_count"),
         _E.CHALLENGE_MINTED: _info("kind", "entity_count", "ttl_s"),
         _E.CHALLENGE_SUPERSEDED: _info("kind"),

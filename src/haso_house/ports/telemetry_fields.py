@@ -209,6 +209,19 @@ class FastPathOutcome(StrEnum):
     NO_MATCH = "no_match"
 
 
+class FastPathRetry(StrEnum):
+    """Whether the fast path asked Home Assistant again with the sentence's words made singular."""
+
+    NOT_ASKED = "not_asked"
+    """Recognised at once, or not English, too long, with no plural, or a name said exactly."""
+
+    MISSED = "missed"
+    """Asked again, and not recognised either, or what it planned may not stand: the first miss."""
+
+    USED = "used"
+    """Asked again, and the plan (or the miss) comes from what Home Assistant recognised then."""
+
+
 class UndoOutcome(StrEnum):
     """What the undo memory made of a run that just ended, or of a call that was abandoned."""
 
@@ -377,6 +390,7 @@ _ENUM_FIELDS: Mapping[str, tuple[type[Enum], ...]] = {
     "reason": (ReasonCode, MailVerdict, AnnounceOutcome),
     "request": (HaRequestKind,),
     "result": (AckResult, RequestResult, SyncResult),
+    "retry": (FastPathRetry,),
     "rule": (GateRule,),
     "service": (HouseService,),
     "source": (ConfigSource, RecognitionSource, ReadSource, NoteSource),

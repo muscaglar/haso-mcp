@@ -119,6 +119,9 @@ from haso_house.domain.entities import (
     EntityState,
     HouseSnapshot,
     folded,
+    may_mean_more,
+    singular_key,
+    singular_sentence,
 )
 from haso_house.domain.envelope import (
     CONTRACT_MIN,
@@ -325,7 +328,7 @@ __all__ = [
     "frozen_object", "parse_entity_id",
     # entities and the snapshot
     "UNAVAILABLE_STATES", "Area", "Entity", "EntityRef", "EntityState", "HouseSnapshot",
-    "folded",
+    "folded", "may_mean_more", "singular_key", "singular_sentence",
     # clients, scopes and keys
     "ANNOUNCE_DOMAIN", "KIND_SCOPES", "MAX_ANNOUNCE_SOURCES", "MAX_KEYS_PER_CLIENT",
     "REFUSED_WITNESS_PLATFORMS", "WITNESS_PIN_DOMAIN", "AnnounceSource", "Client", "ClientEntry",

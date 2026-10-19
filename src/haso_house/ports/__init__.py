@@ -100,6 +100,7 @@ from haso_house.ports.telemetry_fields import (
     EvidenceVerdict,
     Exporter,
     FastPathOutcome,
+    FastPathRetry,
     Flag,
     GateRule,
     MailVerdict,
@@ -146,7 +147,7 @@ __all__ = [
     # telemetry: label vocabularies and field types
     "FIELD_TYPES", "MAX_TOKEN_LENGTH", "AnnounceOutcome", "AuthFailure", "ChallengeEvent",
     "ConfigSource", "ContextKey", "ErrorEvent", "EvidenceVerdict", "Exporter",
-    "FastPathOutcome", "Flag", "GateRule", "MailVerdict", "Number", "OutboxEvent",
+    "FastPathOutcome", "FastPathRetry", "Flag", "GateRule", "MailVerdict", "Number", "OutboxEvent",
     "PolicyLayer", "ReadSource", "RequestResult", "StateRejection", "StatusClass",
     "StoreOperation", "SyncResult", "TelemetryContractError", "Token", "TokenList",
     "UndoOutcome", "UnsyncCause", "WaitOutcome", "Whole", "check_values", "crash_site", "fits",

@@ -7,11 +7,13 @@ from __future__ import annotations
 
 import math
 import re
+from collections.abc import Iterator
 
 from haso_house.domain import (
     AreaId,
     Client,
     Entity,
+    EntityId,
     FastPathMiss,
     FastPathPlan,
     HouseSnapshot,
@@ -19,10 +21,15 @@ from haso_house.domain import (
     Recognition,
     RecognitionSource,
     entity_domain,
+    folded,
+    may_mean_more,
+    singular_key,
+    singular_sentence,
 )
 from haso_house.fast_path.intent_table import IntentRow, narrow, row_for
 from haso_house.ports import (
     FastPathOutcome,
+    FastPathRetry,
     LogEvent,
     MetricName,
     SentenceRecogniser,
@@ -41,6 +48,9 @@ _PLACE_SLOTS = frozenset({"area", "floor"})
 _STOCK_INTENT = re.compile(r"Hass[A-Za-z0-9_]*")
 """How Home Assistant names its own intents. Only such a name is ever written to the log."""
 
+_MARKS = re.compile(r"[^\w\s']")
+"""What is no part of a spoken word: a sentence and a name are compared without it."""
+
 
 class FastPathPlanner:
     """Turns a sentence into a `FastPathPlan` or a `FastPathMiss`. Implements `UtterancePlanner`.
@@ -57,21 +67,33 @@ class FastPathPlanner:
     ) -> FastPathPlan | FastPathMiss:
         """Recognise `text` without executing it, and keep the targets the handler would accept.
 
-        Over `MAX_FAST_PATH_WORDS` words is a miss without asking Home Assistant.
+        Over `MAX_FAST_PATH_WORDS` words is a miss without asking Home Assistant. An English
+        sentence Home Assistant did not recognise is asked ONCE more with its words made singular
+        (see `_singular_retry`), because Home Assistant knows a name only as it is written; what
+        that second answer plans is kept only as `_retry_kept` allows, else the first miss stands.
         `text` is never logged, and never a label or an attribute.
         Blank or over-long text is an `InvalidValueError`; house errors rise unchanged (see
         `UtterancePlanner.plan`), with no `fast_path.planned` event and no count.
         """
         with self._telemetry.span(SpanName.FAST_PATH_PLAN) as span:
             device_id = _anchor_device(client, snapshot)
+            retry, result = FastPathRetry.NOT_ASKED, None
             if len(text.split()) > MAX_FAST_PATH_WORDS:
                 recognition = Recognition(RecognitionSource.NONE)  # answered without asking
             else:
                 recognition = await self._recogniser.recognise(text, language, device_id)
-            result = _plan_from(recognition, client, snapshot)
+                again = _singular_retry(recognition, text, language, snapshot)
+                if again is not None:
+                    second = await self._recogniser.recognise(again, language, device_id)
+                    retry = FastPathRetry.MISSED
+                    planned = _plan_from(second, client, snapshot) if second.matched else None
+                    if planned is not None and _retry_kept(second, planned, text, client, snapshot):
+                        retry, recognition, result = FastPathRetry.USED, second, planned
+            if result is None:
+                result = _plan_from(recognition, client, snapshot)
             outcome = _outcome_of(result)
             span.set(outcome=outcome, source=recognition.source)
-            self._report(recognition, result, outcome)
+            self._report(recognition, result, outcome, retry)
         return result
 
     def _report(
@@ -79,6 +101,7 @@ class FastPathPlanner:
         recognition: Recognition,
         result: FastPathPlan | FastPathMiss,
         outcome: FastPathOutcome,
+        retry: FastPathRetry,
     ) -> None:
         self._telemetry.event(
             LogEvent.FAST_PATH_PLANNED,
@@ -87,8 +110,105 @@ class FastPathPlanner:
             intent=_loggable_intent(recognition),
             candidates=len(recognition.candidates),
             kept=len(result.entities) if isinstance(result, FastPathPlan) else 0,
+            retry=retry,
         )
         self._telemetry.count(MetricName.FAST_PATH, outcome=outcome)
+
+
+def _singular_retry(
+    recognition: Recognition, text: str, language: str, snapshot: HouseSnapshot
+) -> str | None:
+    """Return the sentence to ask Home Assistant once more, or None when it is not asked again.
+
+    Only a sentence Home Assistant did NOT recognise, nor took for a trigger, and only in English
+    (`language` "en" or "en-..."), since the plural rules are English: "turn off the lounge
+    lamps" is asked again as "turn off the lounge lamp", for an entity called "Lounge Lamp".
+    A recognised sentence is never asked again: what Home Assistant understood is what was meant.
+    None as well when no word changes, and when the sentence holds, as words, a name or alias of
+    an entity or an area that the singular would lose ("Garden Lights"): that name exists, so the
+    miss was not about a plural, and its singular sibling must not stand in for it. Whatever the
+    second answer is, it is planned and policed as any other: the retry only FINDS a name.
+    """
+    if recognition.matched or recognition.source is RecognitionSource.TRIGGER:
+        return None
+    if language.casefold().split("-")[0] != "en":
+        return None
+    singular = singular_sentence(text)
+    if singular == text:
+        return None
+    said, made = _spoken(text), _spoken(singular)
+    lost = (n for n in _every_name(snapshot) if _holds(said, n) and not _holds(made, n))
+    return None if any(lost) else singular
+
+
+def _retry_kept(
+    second: Recognition,
+    result: FastPathPlan | FastPathMiss,
+    text: str,
+    client: Client,
+    snapshot: HouseSnapshot,
+) -> bool:
+    """Whether `result`, planned from the second, singular question, may stand.
+
+    Not when the sentence named no place and a target stands outside the caller's own room:
+    "turn on the lights" from a client without an anchor is a miss by design, and its singular
+    must not find a "Light" in another room as the one clear place. Nor when a target was reached
+    by a one-word name that `may_mean_more` beside it in its room: "the lamps" are not just the
+    one aliased "Lamp" beside a "Table Lamp". A miss of the second answer always stands: it is
+    a miss all the same.
+    """
+    if not isinstance(result, FastPathPlan):
+        return True
+    if _PLACE_SLOTS.isdisjoint(second.slots) and any(
+        client.area is None or entity.area_id != client.area for entity in result.entities
+    ):
+        return False
+    made = singular_key(_spoken(text))
+    planned = {entity.entity_id for entity in result.entities}
+    return not any(_one_of_many(entity, made, planned, snapshot) for entity in result.entities)
+
+
+def _one_of_many(
+    entity: Entity, made: str, planned: set[EntityId], snapshot: HouseSnapshot
+) -> bool:
+    """Whether `made` reached `entity` only by one-word names, one of which `may_mean_more`.
+
+    `made` is the singular sentence as `singular_key` makes it; the other keys are those of the
+    entities in the room of `entity` that were not planned.
+    """
+    reached = [key for key in _keys_of(entity) if _holds(made, key)]
+    if not reached or any(" " in key for key in reached):
+        return False
+    beside = tuple(
+        key
+        for other in snapshot.entities.values()
+        if other.area_id == entity.area_id and other.entity_id not in planned
+        for key in _keys_of(other)
+    )
+    return any(may_mean_more(key, beside) for key in reached)
+
+
+def _spoken(text: str) -> str:
+    """`text` folded, with every mark that is no part of a word made a space."""
+    return folded(_MARKS.sub(" ", text))
+
+
+def _holds(sentence: str, name: str) -> bool:
+    """Whether `name` stands in `sentence` as whole words; both already `_spoken`."""
+    return bool(name) and f" {name} " in f" {sentence} "
+
+
+def _every_name(snapshot: HouseSnapshot) -> Iterator[str]:
+    """Every name and alias of every entity and area, `_spoken`."""
+    for entity in snapshot.entities.values():
+        yield from (_spoken(name) for name in (entity.name, *entity.aliases))
+    for area in snapshot.areas.values():
+        yield from (_spoken(name) for name in (area.name, *area.aliases))
+
+
+def _keys_of(entity: Entity) -> tuple[str, ...]:
+    """The `singular_key` of each name and alias of `entity`, `_spoken`."""
+    return tuple(singular_key(_spoken(name)) for name in (entity.name, *entity.aliases))
 
 
 def _anchor_device(client: Client, snapshot: HouseSnapshot) -> str | None:

@@ -11,6 +11,7 @@ import pytest
 from haso_house.domain import RecogniseSentence, Recognition, RecognitionSource
 from haso_house.ports import (
     FastPathOutcome,
+    FastPathRetry,
     HaRequestFailedError,
     HaRequestTimeoutError,
     HouseUnavailableError,
@@ -122,6 +123,7 @@ async def test_a_plan_is_logged_counted_and_spanned_with_counts_not_names() -> N
         "intent": "HassTurnOn",
         "candidates": 2,
         "kept": 1,
+        "retry": FastPathRetry.NOT_ASKED,
     }
     (span,) = rig.telemetry.spans_named(SpanName.FAST_PATH_PLAN)
     assert span.finished
@@ -167,6 +169,7 @@ async def test_a_miss_reports_what_was_matched_and_that_nothing_was_kept() -> No
         "intent": "HassTurnOff",
         "candidates": 1,
         "kept": 0,
+        "retry": FastPathRetry.NOT_ASKED,
     }
     assert (trigger.fields["source"], trigger.fields["intent"]) == (
         RecognitionSource.TRIGGER,

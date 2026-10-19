@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -174,16 +175,21 @@ class HouseSnapshot:
         """Every area that goes by `text`: its name or one of its aliases, in any case.
 
         An area's id counts only when nothing is CALLED `text`: a renamed area keeps its old id,
-        which may be another room's name by now.
+        which may be another room's name by now. Only when neither matches, an area whose name or
+        alias has the same `singular_key` as `text` does ("kitchens", "Bedroom" for "bedrooms"),
+        unless that key `may_mean_more` (none then: "bedrooms" beside a "Guest Bedroom").
         """
         wanted = folded(text)
         areas = self.areas.values()
-        called = frozenset(
-            area.area_id
-            for area in areas
-            if wanted in {folded(name) for name in (area.name, *area.aliases)}
-        )
-        return called or frozenset(a.area_id for a in areas if wanted == folded(a.area_id))
+        called = frozenset(a.area_id for a in areas if wanted in _area_names(a))
+        by_id = frozenset(a.area_id for a in areas if wanted == folded(a.area_id))
+        if called or by_id:
+            return called or by_id
+        key = singular_key(wanted)
+        keys = {a.area_id: {singular_key(n) for n in _area_names(a)} for a in areas}
+        joined = frozenset(area_id for area_id, its in keys.items() if key in its)
+        rest = (k for area_id, its in keys.items() if area_id not in joined for k in its)
+        return frozenset() if may_mean_more(key, rest) else joined
 
     def with_state(self, state: EntityState) -> HouseSnapshot:
         """Return a copy in which one entity's state is replaced; registries are shared."""
@@ -199,6 +205,73 @@ class HouseSnapshot:
         )
 
 
+def _area_names(area: Area) -> frozenset[str]:
+    return frozenset(folded(name) for name in (area.name, *area.aliases))
+
+
 def folded(text: str) -> str:
     """Fold case and white space, so that "Living  Room" and "living room" compare equal."""
     return " ".join(text.casefold().split())
+
+
+_SINGULAR_MIN_LETTERS = 4
+"""A shorter word is never made singular: "bus", "gas" and "his" are not plurals of anything."""
+
+_DROP_ES = ("sses", "shes", "ches", "xes", "zes")
+"""Plurals that add "es" to a word ending in a hiss: glasses, dishes, switches, boxes, quizzes."""
+
+_KEEP = ("ss", "us", "is")
+"""Singular words that end in "s" all the same: glass, status, axis."""
+
+_SPOKEN_WORD = re.compile(r"(?<!\S)(?P<lead>[^\w\s]*)(?P<core>\S*?)(?P<trail>[^\w\s]*)(?!\S)")
+"""A word of a sentence between white space: the marks before it, the word, the marks after it."""
+
+
+def singular_key(text: str) -> str:
+    """Return `folded` text with every word made singular by English plural rules.
+
+    A comparison key, not a correction: the same rule applied to BOTH sides lets "lounge lamps"
+    meet "Lounge Lamp", and "lounge blind" meet "Lounge Blinds", while neither side has to be the
+    one that is right. English only: "lights", "batteries", "glasses" and "switches" come back as
+    "light", "battery", "glass" and "switch"; a word of fewer than four letters, or with anything
+    but letters ("what's", "tv2"), or that ends in "ss", "us" or "is" ("status") stays as it is.
+    The key is never longer than `text`, and making it again changes nothing. Whoever compares
+    with it compares exactly first: two different names may share one key.
+    """
+    return " ".join(_singular_word(word) for word in text.split())
+
+
+def may_mean_more(key: str, other_keys: Iterable[str]) -> bool:
+    """Whether a `singular_key` of ONE word also stands, as a word, in one of `other_keys`.
+
+    `other_keys` are the singular keys of the names a lenient match did NOT join. "lights" made
+    "light" equals a bare "Light", yet also stands in "Under Cabinet Lights": said in the plural,
+    one word most likely meant all of them, so whoever matches leniently then matches nothing.
+    A key of two words or more is a name ("lounge lamps"), and is never held back so.
+    """
+    return " " not in key and any(key in other.split() for other in other_keys)
+
+
+def singular_sentence(text: str) -> str:
+    """Return `text` with each word made singular as `singular_key` does, and nothing else.
+
+    Each word keeps its letter case ("Lights" becomes "Light"), and the punctuation around it and
+    the white space between words stay as they were. English only, like `singular_key`.
+    """
+    return _SPOKEN_WORD.sub(
+        lambda word: word["lead"] + _singular_word(word["core"]) + word["trail"], text
+    )
+
+
+def _singular_word(word: str) -> str:
+    """Make ONE word singular by the English rules of `singular_key`, keeping its letter case."""
+    if len(word) < _SINGULAR_MIN_LETTERS or not word.isalpha():
+        return word
+    ending = word[-4:].lower()
+    if ending.endswith("ies"):
+        return word[:-3] + ("Y" if word[-3].isupper() else "y")
+    if ending.endswith(_DROP_ES):
+        return word[:-2]
+    if ending.endswith(_KEEP) or not ending.endswith("s"):
+        return word
+    return word[:-1]
