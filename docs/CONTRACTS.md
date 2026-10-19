@@ -674,21 +674,35 @@ call), and supplying it taints nothing. A read is accounted like any context rea
 - **The phrase rule**, which every line keeps, and which a reader applies to every line it is given. First
   normalise: Unicode NFKC, `’` (U+2019) read as `'`, every run of white space as Python's `str.split()`
   finds it (a tab, a no-break space, U+0085, U+2028 and U+2029 included) made ONE space, both ends trimmed.
-  Then keep the line only if it is 1 to 48 characters long, has 1 to 6 words (split on the space) and at
-  least one letter (`str.isalpha`), and every character is a letter or mark of any script (Unicode
-  categories L and M), a decimal digit (Nd), the space, `'`, `-`, `.` or `&`. Anything else refuses the line
-  WHOLE (a quote, a colon, a bracket, a slash, `_`, a control, format, private-use or unassigned character, a
-  symbol, an emoji): a reader never repairs or cuts one. Repeats compare with `str.casefold()`, and the first
-  spelling, the likelier, is kept.
+  Then keep the line only if ALL of these hold:
+  - it is 1 to 48 characters long, has 1 to 6 words (split on the space) and at least one letter
+    (`str.isalpha`);
+  - every character is a letter or mark of any script (Unicode categories L and M) other than an enclosing
+    mark (Me, such as the keycap U+20E3), a decimal digit (Nd), the space, `'`, `-`, `.` or `&`;
+  - no character is DEFAULT-IGNORABLE, that is drawn as nothing at all: U+00AD, U+034F, U+061C,
+    U+115F-U+1160, U+17B4-U+17B5, U+180B-U+180F, U+200B-U+200F, U+202A-U+202E, U+2060-U+206F, U+3164,
+    U+FE00-U+FE0F, U+FEFF, U+FFA0, U+FFF0-U+FFF8, U+1BCA0-U+1BCA3, U+1D173-U+1D17A and U+E0000-U+E0FFF.
+    This is Unicode's `Default_Ignorable_Code_Point`, written out because Python's `unicodedata` does not
+    name it. Among these are letters (the Hangul fillers) and marks (the variation selectors), which
+    would otherwise join words that look apart into one, or hide characters in a word;
+  - no word begins with a mark (M), which is drawn on the character before it.
+
+  Anything else refuses the line WHOLE (a quote, a colon, a bracket, a slash, `_`, a control, format,
+  private-use or unassigned character, a symbol, an emoji, a keycap): a reader never repairs or cuts one.
+  Repeats compare with `str.casefold()`, and the first spelling, the likelier, is kept.
 - **Caps.** At most 150 phrases and 3,000 characters, counted as the sum of the phrases' lengths
   (separators do not count). The list stops at the first phrase that would break a cap, so the likeliest
   names are the ones that survive the cut. A reader stops at the same place, and refuses WHOLE a text longer
   than 32,768 characters, which it counts as a failed read.
 - **From a name to a phrase**, in this order: Unicode NFKC; `’` (U+2019) read as `'`; every punctuation
-  mark and symbol (Unicode categories P and S) other than `'`, `-`, `.` and `&` made a space; white space
-  folded and trimmed as the phrase rule does it; then the phrase rule, and a name that still breaks it is
-  left out. So `Lamp (left)` is said `Lamp left`, `Tv_Room` is `Tv Room`, `Kitchen’s Light` is
-  `Kitchen's Light`, and `Lamp ⑴`, which NFKC makes `Lamp (1)`, is `Lamp 1`.
+  mark, symbol and format character (Unicode categories P, S and Cf) and every default-ignorable one, other
+  than `'`, `-`, `.` and `&`, made a space; white space folded and trimmed as the phrase rule does it; then
+  the phrase rule, and a name that still breaks it is left out. So `Lamp (left)` is said `Lamp left`,
+  `Tv_Room` is `Tv Room`, `Kitchen’s Light` is `Kitchen's Light`, and `Lamp ⑴`, which NFKC makes
+  `Lamp (1)`, is `Lamp 1`. An emoji and the selector or joiner that comes with it are spaces too (a sun
+  and its variation selector, U+2600 U+FE0F, before `Garden` leave `Garden`), and so is a zero-width
+  non-joiner inside a word, which splits it in two; eight words joined by Hangul fillers are eight words,
+  and too many. A keycap leaves an enclosing mark behind, and a name that holds one is left out.
 - **What is named.** An entity is LISTED when the key may read it (inside its key-alone or witness scope
   and on no NEVER list: what `find` searches), Home Assistant does not hide it (`hidden_by`), it has no
   `entity_category` (neither `config` nor `diagnostic`), its name is not its own entity id, its domain is

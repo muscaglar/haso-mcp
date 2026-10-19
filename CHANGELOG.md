@@ -8,6 +8,18 @@ a metric name) is marked **contract**.
 The first version, not released yet. Newest first; an entry marked **contract** adds to or changes what a
 client, an operator, a file or a log reader can rely on.
 
+- **contract** `house://vocabulary`: the phrase rule also refuses what is drawn as nothing, which let a line
+  look like several words while it counted as one, or carry characters nobody sees. A line may no longer
+  hold a default-ignorable character (Unicode's `Default_Ignorable_Code_Point`, listed in
+  `docs/CONTRACTS.md` section 4: among them the Hangul fillers, which are letters, the variation
+  selectors, which are marks, and the zero-width and direction characters) or an enclosing mark (a
+  keycap), and no word may begin with a mark. A reader holds every line to the same rule. Before the rule,
+  the server now reads format and default-ignorable characters in a name as spaces, as it already read
+  punctuation and symbols: eight words joined by fillers are eight words, and the name is left out; an
+  emoji's selector no longer stays behind (a sun before `Garden` leaves `Garden`); and a name with a
+  zero-width joiner (an emoji sequence) or non-joiner (Persian, for one) is said in parts where it was
+  left out whole. `docs/CONTRACTS.md` section 4 also states the order of those steps, as the code has
+  always taken them: NFKC and `’` read as `'` come first, so `Kitchen’s Light` is `Kitchen's Light`.
 - **contract** A fourth context resource on `/voice/mcp`, additive within contract 1: `house://vocabulary`,
   the names the caller is likely to say, one per line, most likely first. It is a spelling aid for a node's
   speech to text, so that a far, quiet name is written down as the house spells it, and nothing else: never

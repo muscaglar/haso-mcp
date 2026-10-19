@@ -64,6 +64,15 @@ asked about, not called by a name."""
 _ACTABLE_DOMAINS = ACTUATABLE_DOMAINS - UNSAID_DOMAINS
 _KEPT_MARKS = frozenset("'-.&")
 """The only punctuation a phrase holds, as in "Dad's Lamp", "Wi-Fi", "St. Mary" and "Bed & Bath"."""
+_IGNORABLE = (
+    (0x00AD, 0x00AD), (0x034F, 0x034F), (0x061C, 0x061C), (0x115F, 0x1160), (0x17B4, 0x17B5),
+    (0x180B, 0x180F), (0x200B, 0x200F), (0x202A, 0x202E), (0x2060, 0x206F), (0x3164, 0x3164),
+    (0xFE00, 0xFE0F), (0xFEFF, 0xFEFF), (0xFFA0, 0xFFA0), (0xFFF0, 0xFFF8), (0x1BCA0, 0x1BCA3),
+    (0x1D173, 0x1D17A), (0xE0000, 0xE0FFF),
+)  # fmt: skip
+"""Unicode's Default_Ignorable_Code_Point, which `unicodedata` does not name: what is drawn as
+nothing at all. Among them are letters (the Hangul fillers) and marks (the variation selectors),
+so neither category keeps them out of a phrase."""
 _ROUTINE_JOINS = re.compile(r"[_.+-]+")
 
 type _Called = tuple[str, ...]
@@ -128,10 +137,9 @@ class Vocabulary:
 def spoken_phrase(text: str) -> str | None:
     """`text` as a phrase of the vocabulary, or None when it cannot be one.
 
-    In this order: NFKC, U+2019 read as `'`, every punctuation mark and symbol but `' - . &` read
-    as a space, white space folded. What is left must keep the phrase rule: 1 to 48 characters, 1
-    to 6 words, at least one letter, and nothing but letters and marks of any script, decimal
-    digits, spaces and those four.
+    In this order: NFKC, U+2019 read as `'`, every punctuation mark, symbol, format character and
+    default-ignorable character but `' - . &` read as a space, white space folded. What is left
+    must keep the phrase rule (`_keeps_the_rule`).
     """
     normal = unicodedata.normalize("NFKC", text).replace("\u2019", "'")
     spaced = "".join(" " if _read_as_space(char) else char for char in normal)
@@ -259,18 +267,38 @@ def _by_name(name: str) -> tuple[str, str]:
 
 
 def _read_as_space(char: str) -> bool:
-    return unicodedata.category(char)[0] in "PS" and char not in _KEPT_MARKS
+    category = unicodedata.category(char)
+    unsaid = category[0] in "PS" or category == "Cf" or _ignorable(char)
+    return unsaid and char not in _KEPT_MARKS
 
 
 def _keeps_the_rule(phrase: str) -> bool:
+    """The phrase rule of docs/CONTRACTS.md section 4, which a reader holds every line to."""
+    words = phrase.split(" ")
     return (
         0 < len(phrase) <= MAX_PHRASE_CHARACTERS
-        and len(phrase.split(" ")) <= MAX_PHRASE_WORDS
+        and len(words) <= MAX_PHRASE_WORDS
         and any(char.isalpha() for char in phrase)
         and all(_may_hold(char) for char in phrase)
+        and not any(_begins_with_a_mark(word) for word in words)
     )
 
 
 def _may_hold(char: str) -> bool:
     category = unicodedata.category(char)
-    return category[0] in "LM" or category == "Nd" or char == " " or char in _KEPT_MARKS
+    # An enclosing mark (a keycap, a circle) is a symbol drawn around the character before it.
+    drawn = category[0] in "LM" and category != "Me" and not _ignorable(char)
+    return drawn or category == "Nd" or char == " " or char in _KEPT_MARKS
+
+
+def _begins_with_a_mark(word: str) -> bool:
+    """A mark is drawn on the character before it: first in a word, it is drawn on nothing.
+
+    `word` is never empty: the phrase was folded, and checked to be, before it was split.
+    """
+    return unicodedata.category(word[0])[0] == "M"
+
+
+def _ignorable(char: str) -> bool:
+    point = ord(char)
+    return any(first <= point <= last for first, last in _IGNORABLE)
