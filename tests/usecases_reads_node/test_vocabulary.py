@@ -2,8 +2,9 @@
 
 Through the read service at Elm Cottage, on the rig's scripted policy: WHICH entities a key may
 read is the engine's business (tests/policy_engine), and here the vocabulary names that and
-nothing else. The trail it counts in is an in-memory sink a test fills. The phrase rule is written
-out below from docs/CONTRACTS.md section 4, not imported, so that the code cannot loosen it alone.
+nothing else; tests/e2e/test_vocabulary.py reads it through the real engine. The trail it counts in
+is an in-memory sink a test fills. The phrase rule is written out below from docs/CONTRACTS.md
+section 4, not imported, so that the code cannot loosen it alone.
 """
 
 from __future__ import annotations
@@ -136,7 +137,7 @@ async def test_it_names_only_what_the_key_may_read() -> None:
     assert hidden.isdisjoint(lines)
     text = "\n".join(lines)
     for never in ("Study", "Bedroom", "Resident", "study", "bedroom", Elm.front_door, "light."):
-        assert never not in text, "an area outside the key's reach is no oracle either"
+        assert never not in text, "no name, id or area outside the key's reach, ever"
     assert "Kitchen Ceiling" in lines
 
 
