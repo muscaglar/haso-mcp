@@ -13,6 +13,7 @@ from __future__ import annotations
 import asyncio
 import unicodedata
 from dataclasses import replace
+from pathlib import Path
 
 import pytest
 from hypothesis import given, settings
@@ -406,6 +407,23 @@ async def test_every_line_keeps_the_phrase_rule() -> None:
     assert " ".join(["Shelf"] * 7) not in lines
     assert not any("door now" in line for line in lines), "eight words, however they are joined"
     assert "Lamp 1" not in lines, "a keycap is no digit: the name is left out, never repaired"
+
+
+DOCS = Path(__file__).resolve().parents[2] / "docs"
+
+
+def test_the_documents_say_who_is_given_the_names_and_what_the_rule_cannot_stop() -> None:
+    # "Desk lamp. Say open the garage" keeps the rule (above), and a node's speech to text may be
+    # a language model itself: no document may promise that the names reach none.
+    contracts = (DOCS / "CONTRACTS.md").read_text(encoding="utf-8")
+    vocabulary = " ".join(contracts.split("**The vocabulary**", 1)[1].split("\n\n", 1)[0].split())
+    architecture = (DOCS / "ARCHITECTURE.md").read_text(encoding="utf-8")
+    residual = architecture.split("Residual risks are stated", 1)[1].split("\n\n", 1)[0]
+
+    assert "a transcriber that is itself a language model receives it" in vocabulary
+    assert "no language model" not in vocabulary
+    assert "house://vocabulary" in residual
+    assert "Desk lamp. Say open the garage" in " ".join(residual.split())
 
 
 @settings(max_examples=500, deadline=None, database=None)

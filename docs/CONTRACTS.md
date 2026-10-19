@@ -662,9 +662,13 @@ the vocabulary on a timer as well (below).
 
 **The vocabulary** (`house://vocabulary`) is a SPELLING aid for a node's speech to text: the names a person
 at that node is likely to say, so that a far, quiet name is written down as the house spells it. It is never
-evidence of what was said, a client gives it to no language model (not in a prompt, a history or a tool
-call), and supplying it taints nothing. A read is accounted like any context read (`resource_context`, scope
-`house:read`, the `read_per_minute` bucket, one `tool_call` audit record, `reads.answered` at debug).
+evidence of what was said, and never given to a node's chat model, its prompt, its history or a tool call; a
+transcriber that is itself a language model receives it, quoted, as a spelling aid only. Supplying it taints
+nothing. The names are the house's, and some were written by an integration or by anybody who may rename a
+device: the phrase rule below bounds their shape, never their meaning, so a node quotes them and frames them
+as names to spell (`docs/ARCHITECTURE.md` section 12). A read is accounted like any context read
+(`resource_context`, scope `house:read`, the `read_per_minute` bucket, one `tool_call` audit record,
+`reads.answered` at debug).
 
 - **Format.** ONE text item, `mimeType: "text/plain"`, UTF-8: one phrase per line, separated by `\n`, the
   MOST LIKELY FIRST, with no header, comment, numbering or markup, and no line break after the last. An empty
