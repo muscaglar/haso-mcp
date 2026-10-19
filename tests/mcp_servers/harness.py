@@ -15,7 +15,7 @@ import asyncio
 import contextlib
 import dataclasses
 import json
-from collections.abc import AsyncGenerator, Generator, Mapping
+from collections.abc import AsyncGenerator, Generator, Mapping, Sequence
 from typing import Any, cast
 
 import httpx2
@@ -35,6 +35,7 @@ from haso_house.domain import (
     ClientsDocument,
     EntryPoint,
     Mount,
+    Routine,
     Scope,
 )
 from haso_house.ports import ClientDirectory
@@ -49,6 +50,7 @@ from haso_house.testing import (
     client_entry,
     clients_document,
     elm_clients,
+    elm_policy,
     kitchen_node,
 )
 from haso_mcp.auth import MOUNT_SCOPE, StaticKeyVerifier
@@ -73,6 +75,8 @@ BASE_URL = "http://127.0.0.1:8765"
 MCP_URL = f"{BASE_URL}/mcp"
 MODERN = "2026-07-28"
 STATE_KEY = "elm-cottage-state-sealing-test-key-0001"
+ELM_ROUTINES = elm_policy().routines
+"""The routines of Elm Cottage's policy.yaml, which every voice server here declares by default."""
 OUTBOX_URI = "house://outbox/elm-kitchen-outbox-token"
 NARROW_KEY = "elm-narrow-node-test-key"
 KEY_OF: Mapping[Mount, str] = {
@@ -198,11 +202,11 @@ class Mounts:
         calendar: bool = True,
         notes: bool = True,
         todo: bool = True,
-        routines: bool = True,
+        routines: Sequence[Routine] = ELM_ROUTINES,
         weather: bool = True,
     ) -> None:
         """`calendar`, `notes` and `todo` say which sources household.yaml configures, `routines`
-        whether policy.yaml declares any routine, `weather` whether it names a weather entity."""
+        what policy.yaml declares, `weather` whether it names a weather entity."""
         self.clock = FakeClock()
         self.telemetry = RecordingTelemetry()
         self.guard = RecordingCallGuard()

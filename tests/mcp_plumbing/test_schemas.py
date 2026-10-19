@@ -11,8 +11,10 @@ from typing import Any, cast
 import jsonschema
 import pytest
 
-from haso_house.domain import EntryPoint, Mount, tools_of
-from haso_mcp.schemas import TOOL_DESCRIPTIONS, TOOL_SCHEMAS
+from haso_house.domain import MAX_ROUTINE_ABOUT_LENGTH, MAX_ROUTINES, EntryPoint, Mount, tools_of
+from haso_house.policy import parse_policy
+from haso_house.ports import MAX_TOKEN_LENGTH
+from haso_mcp.schemas import TOOL_DESCRIPTIONS, TOOL_SCHEMAS, tool_descriptions
 from tests.mcp_plumbing.documented_calls import CALLS
 from tests.meta.source_scan import SRC, imported_modules
 
@@ -52,6 +54,35 @@ def test_every_tool_of_both_mounts_has_a_schema_and_a_description() -> None:
     assert set(TOOL_SCHEMAS) == set(ALL_TOOLS)
     assert set(TOOL_DESCRIPTIONS) == set(ALL_TOOLS)
     assert all(len(TOOL_DESCRIPTIONS[tool].split()) >= 8 for tool in ALL_TOOLS)
+
+
+def test_with_no_routine_every_description_is_the_catalogues_own() -> None:
+    assert tool_descriptions(()) is TOOL_DESCRIPTIONS
+
+
+def test_the_longest_routine_list_a_policy_can_declare_still_fits_one_declaration() -> None:
+    # A client declares every tool to its model on every turn and may drop one that costs too
+    # much: one known client drops a tool whose description and compact schema together pass
+    # 8,192 characters. The parser's bounds keep even the longest ids and `about` lines under it.
+    script = {"domain": "script", "platform": "script", "unique_id": "elm-routine"}
+    longest = {
+        "serial": 1,
+        "routines": [
+            {
+                "id": f"{number:02}".ljust(MAX_TOKEN_LENGTH, "x"),
+                "about": "y" * MAX_ROUTINE_ABOUT_LENGTH,
+                "script": script,
+                "say": "Done.",
+            }
+            for number in range(MAX_ROUTINES)
+        ],
+    }
+
+    described = tool_descriptions(parse_policy(longest).routines)[EntryPoint.RUN_ROUTINE]
+    schema = json.dumps(published(EntryPoint.RUN_ROUTINE), separators=(",", ":"))
+
+    assert described.count("y" * MAX_ROUTINE_ABOUT_LENGTH) == MAX_ROUTINES
+    assert len(described) + len(schema) < 8_192
 
 
 def test_every_object_in_every_schema_is_closed() -> None:

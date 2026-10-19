@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import unicodedata
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
 
@@ -213,17 +214,50 @@ class NumericClamp:
             raise InvalidValueError(f"clamp {self.clamp_id!r}: need minimum <= maximum <= stated")
 
 
+MAX_ROUTINES = 40
+"""The most routines one policy declares. `run_routine` names every one of them to a model, so
+its description stays under 8,000 characters even with the longest ids and `about` lines."""
+
+MAX_ROUTINE_ABOUT_LENGTH = 100
+"""The most characters of a routine's `about`, the line `run_routine` shows beside its id."""
+
+
+def is_one_line(text: str, most: int) -> bool:
+    """Whether `text` is ONE printable line of 1 to `most` characters, in any language.
+
+    Every character is printable as `str.isprintable` has it, or a space of any width (a
+    no-break space, an ideographic one): so no line break, tab, escape, NUL or direction override.
+    """
+    return 0 < len(text) <= most and all(
+        char.isprintable() or unicodedata.category(char) == "Zs" for char in text
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class Routine:
     """A named whole-house routine: one audited script, by rename-proof reference.
 
     `key_alone` is True only for a routine that is safe with no witness; the default is WITNESS.
+    `about` is the owner's own line on what the routine does: the description of `run_routine`
+    shows it beside the id, and nothing else of the routine.
+
+    Raises:
+        InvalidValueError: An `about` that is not one printable line of at most
+            `MAX_ROUTINE_ABOUT_LENGTH` characters.
     """
 
     routine_id: RoutineId
     script: EntityRef
     say: str
     key_alone: bool = False
+    about: str | None = None
+
+    def __post_init__(self) -> None:
+        if self.about is not None and not is_one_line(self.about, MAX_ROUTINE_ABOUT_LENGTH):
+            raise InvalidValueError(
+                f"routine {self.routine_id!r}: about must be one printable line of at most "
+                f"{MAX_ROUTINE_ABOUT_LENGTH} characters"
+            )
 
 
 @dataclass(frozen=True, slots=True)
@@ -289,7 +323,8 @@ class PolicyDocument:
     `never` only adds to the built-in list; a scene outside `audited_scenes` is out of scope.
 
     Raises:
-        InvalidValueError: `challenge_ttl_s` outside (0, `MAX_CHALLENGE_TTL_S`] seconds.
+        InvalidValueError: `challenge_ttl_s` outside (0, `MAX_CHALLENGE_TTL_S`] seconds, or more
+            than `MAX_ROUTINES` routines.
     """
 
     serial: int
@@ -305,6 +340,8 @@ class PolicyDocument:
     def __post_init__(self) -> None:
         if not 0 < self.challenge_ttl_s <= MAX_CHALLENGE_TTL_S:
             raise InvalidValueError(f"challenge_ttl_s must be in (0, {MAX_CHALLENGE_TTL_S}]")
+        if len(self.routines) > MAX_ROUTINES:
+            raise InvalidValueError(f"at most {MAX_ROUTINES} routines")
 
     def routine(self, routine_id: RoutineId) -> Routine | None:
         """Return the routine with this id, or None when the document declares none."""

@@ -17,8 +17,11 @@ from haso_house.domain import (
     ENTRY_POINTS,
     Client,
     ClientId,
+    EntityRef,
     EntryPoint,
     Mount,
+    Routine,
+    RoutineId,
     Scope,
     tools_of,
 )
@@ -30,8 +33,9 @@ from haso_house.testing import (
     StaticClientDirectory,
     elm_clients,
 )
-from haso_mcp.schemas import TOOL_DESCRIPTIONS, TOOL_SCHEMAS
+from haso_mcp.schemas import TOOL_DESCRIPTIONS, TOOL_SCHEMAS, tool_descriptions
 from tests.mcp_servers.harness import (
+    ELM_ROUTINES,
     KEY_OF,
     LIGHT_ON,
     NARROW_KEY,
@@ -57,7 +61,7 @@ async def test_every_tool_is_listed_in_catalogue_order_with_exactly_its_publishe
     for tool in tools:
         entry = EntryPoint(tool.name)
         assert tool.input_schema == dict(TOOL_SCHEMAS[entry])
-        assert tool.description == TOOL_DESCRIPTIONS[entry]
+        assert tool.description == tool_descriptions(ELM_ROUTINES)[entry]
 
 
 @pytest.mark.parametrize("mount", list(KEY_OF))
@@ -117,7 +121,7 @@ async def test_a_key_without_house_act_is_not_shown_any_actuating_tool() -> None
 async def test_a_house_with_no_routine_lists_no_tool_to_run_one_and_answers_it_as_unknown() -> None:
     # A model that is shown `run_routine` calls it, with a routine it invented. With nothing to
     # run the tool is not there, for a full key too, and a call is answered like any invented name.
-    with_routines, without = Mounts(), Mounts(routines=False)
+    with_routines, without = Mounts(), Mounts(routines=())
 
     async with with_routines.connect(Mount.VOICE, KITCHEN_NODE_KEY) as client:
         full = [tool.name for tool in (await client.list_tools()).tools]
@@ -134,6 +138,32 @@ async def test_a_house_with_no_routine_lists_no_tool_to_run_one_and_answers_it_a
         None,
     )
     _assert_denied_once(without, Mount.VOICE)
+
+
+async def test_run_routine_names_each_routine_in_the_policys_order_and_nothing_else_of_it() -> None:
+    # The server tells a model which routines exist, so that no client prompt has to list them
+    # (and fall out of date): the id, and the owner's `about` where there is one. Never the
+    # script, the tier or the sentence: those are the owner's business, not a model's.
+    script = EntityRef("script", "script", "elm-unique-id-of-the-script")
+    declared = (
+        Routine(RoutineId("siesta"), script, "Rest well.", key_alone=True),
+        Routine(RoutineId("goodnight"), script, "Sleep well.", about="lights out everywhere"),
+        Routine(RoutineId("welcome_home"), script, "Welcome back."),
+    )
+    mounts = Mounts(routines=declared)
+
+    async with mounts.connect(Mount.VOICE, KITCHEN_NODE_KEY) as client:
+        listed = {tool.name: tool.description or "" for tool in (await client.list_tools()).tools}
+
+    run = listed.pop("run_routine")
+    assert run == (
+        f"{TOOL_DESCRIPTIONS[EntryPoint.RUN_ROUTINE]} Routines: siesta; goodnight (lights out"
+        " everywhere); welcome_home."
+    )
+    assert listed == {name: TOOL_DESCRIPTIONS[EntryPoint(name)] for name in listed}
+    shown = run.removeprefix(TOOL_DESCRIPTIONS[EntryPoint.RUN_ROUTINE])
+    for hidden in ("elm-unique", "script", "Rest", "Sleep", "Welcome", "key"):
+        assert hidden not in shown
 
 
 async def test_with_no_weather_entity_in_policy_the_weather_tool_is_unknown_and_unlisted() -> None:

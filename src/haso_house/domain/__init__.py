@@ -236,6 +236,8 @@ from haso_house.domain.policy import (
     CLAMPED_KEY_ALONE_SERVICES,
     CRITICAL_LABEL,
     KEY_ALONE_SERVICES,
+    MAX_ROUTINE_ABOUT_LENGTH,
+    MAX_ROUTINES,
     NEVER_SERVICE_DOMAINS,
     WITNESS_LABEL,
     AuditedTargets,
@@ -247,6 +249,7 @@ from haso_house.domain.policy import (
     PolicyDocument,
     Routine,
     SoftConfirmPolicy,
+    is_one_line,
 )
 from haso_house.domain.queries import (
     ATTRIBUTE_ALLOW_LIST,
@@ -347,9 +350,9 @@ __all__ = [
     "CallStatus", "DataField", "EntityOutcome", "ExecutionReport", "HouseService", "ServiceCall",
     # the NEVER list and the policy document
     "BUILT_IN_NEVER", "CLAMPED_KEY_ALONE_SERVICES", "CRITICAL_LABEL", "KEY_ALONE_SERVICES",
-    "NEVER_SERVICE_DOMAINS", "WITNESS_LABEL", "AuditedTargets", "EntityLimits",
-    "ManyWithoutWitness", "NeverRule", "NeverRules", "NumericClamp", "PolicyDocument", "Routine",
-    "SoftConfirmPolicy",
+    "MAX_ROUTINES", "MAX_ROUTINE_ABOUT_LENGTH", "NEVER_SERVICE_DOMAINS", "WITNESS_LABEL",
+    "AuditedTargets", "EntityLimits", "ManyWithoutWitness", "NeverRule", "NeverRules",
+    "NumericClamp", "PolicyDocument", "Routine", "SoftConfirmPolicy", "is_one_line",
     # evidence, challenges and confirmation rounds
     "DEFAULT_CHALLENGE_TTL_S", "EVIDENCE_CLOCK_TOLERANCE_S", "LONG_POLL_S",
     "MAX_CHALLENGE_ROUNDS", "MAX_CHALLENGE_TTL_S", "PRESS_ONCE_MORE", "STATE_SEAL_TTL_S",

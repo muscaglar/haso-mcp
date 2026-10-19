@@ -146,7 +146,8 @@ src/haso_house/
     config.py testing.py  the household.yaml model and the credentials file; a fake of each port
 src/haso_mcp/
   envelope.py             ToolEnvelope <-> MCP structured content                 [tests/mcp_plumbing]
-  schemas.py              every tool's published JSON input schema                [tests/mcp_plumbing]
+  schemas.py              every tool's published JSON input schema and description; that of
+                          `run_routine` names the policy's routines               [tests/mcp_plumbing]
   arguments.py            raw arguments -> domain requests, validated by US       [tests/mcp_plumbing]
   auth.py                 StaticKeyVerifier; MountDoor, what every mount does alike: the caller, tool visibility
                           and default-deny `open_call`, the `tool.call` span, crash and denial reports,

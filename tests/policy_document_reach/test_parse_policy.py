@@ -23,6 +23,8 @@ from haso_house.domain import (
     NeverRules,
     NumericClamp,
     PolicyDocument,
+    Routine,
+    RoutineId,
     SoftConfirmPolicy,
     WeatherConfig,
 )
@@ -126,6 +128,26 @@ def test_soft_confirmation_triggers_and_the_deadline_can_be_set() -> None:
 
     assert document.soft_confirm == SoftConfirmPolicy(True, when_media_playing=False)
     assert document.challenge_ttl_s == 60.0
+
+
+def test_a_routine_may_say_in_one_line_of_any_language_what_it_does_and_need_not() -> None:
+    script = {"domain": "script", "platform": "script", "unique_id": "elm-goodnight"}
+    words = (
+        "Alle Lichter aus, Heizung auf 16\u00a0°C, la lampe du couloir en veille\u202f: bonne nuit!"
+    )
+    longest = words.ljust(100, ".")
+    routines = [
+        {"id": "goodnight", "script": script, "say": "Good night.", "about": longest},
+        {"id": "siesta", "script": script, "say": "Sleep well."},
+    ]
+
+    document = parse_policy({"serial": 2, "routines": routines})
+
+    assert document.routines == (
+        Routine(RoutineId("goodnight"), EntityRef(**script), "Good night.", about=longest),
+        Routine(RoutineId("siesta"), EntityRef(**script), "Sleep well."),
+    )
+    assert len(longest) == 100
 
 
 @pytest.mark.parametrize(

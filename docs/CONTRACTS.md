@@ -229,7 +229,8 @@ server ignores every request `_meta` key it does not know, and answers `applicat
 Tools a key's scopes do not open are hidden from `tools/list` and answer "unknown tool" (JSON-RPC
 `-32602`). So is a tool that can do nothing: `run_routine` is listed only when policy.yaml declares at
 least one routine, because a model that is shown the tool calls it, with a routine it made up. With
-`routines: []` it is not listed for any key, and a call to it is answered as any unknown tool is. `weather`
+`routines: []` it is not listed for any key, and a call to it is answered as any unknown tool is. Listed, its
+description names every routine of policy.yaml (`run_routine`, below), so no client has to. `weather`
 is listed only when policy.yaml has a `weather` key (section 8). A key of another kind than `voice`, and a suspended client, are turned away with HTTP 403 before
 any tool is reached.
 
@@ -344,6 +345,13 @@ Tier behaviour: WITNESS, unless policy.yaml marks the routine `key_alone: true`.
 this way; `act` never yields a script call. `detail`: `{"routine": str, "replayed": bool}`. `say` is the
 routine's own sentence. Reasons: as `act`, plus `unknown_routine`. Listed only when policy.yaml declares a
 routine (section 3.1).
+
+The tool's description names every routine policy.yaml declares, in the file's order: its id and, when the
+owner wrote one, its `about` in brackets (section 8), after the sentences every server publishes. For Elm
+Cottage it ends `Routines: goodnight (lights out in every room and the heating turned down); welcome_home.`
+Nothing else of a routine is shown: not its script, its tier or its `say`. policy.yaml bounds it (at most
+40 routines, ids of at most 64 characters, an `about` of at most 100): under 8,000 characters in all.
+policy.yaml is read at start-up, so the description changes with a restart, as the routines do.
 
 #### `undo` — scope `house:act`
 
@@ -986,7 +994,7 @@ clients:
 | `serial` | integer | increases with every edit; reported by `node_hello`, part of every policy hash |
 | `never[]` | `{id, domain?, device_classes?, label?, platform?, unique_id?}` | ADDITIONS to the NEVER list; every given criterion must hold; `unique_id` needs `platform`; pin one entity with all of `domain`, `platform` and `unique_id` |
 | `clamps[]` | `{id, action, min, max, stated_max?, entity?: {domain, platform, unique_id}}` | numeric bounds, in the unit of the action's value (percent for volume); `stated_max` applies when the server finds the number in the turn transcript. WITHOUT a clamp, `set_volume` and `set_temperature` need a witness |
-| `routines[]` | `{id, script: {domain, platform, unique_id}, say, key_alone?: false}` | what `run_routine` offers; the ONLY scripts that can ever run |
+| `routines[]` | `{id, script: {domain, platform, unique_id}, say, key_alone?: false, about?}` | what `run_routine` offers; the ONLY scripts that can ever run. At most 40. `about` (optional) says in ONE line what the routine does: the description of `run_routine` names every routine with it (section 3.1). It changes nothing a request may do |
 | `audited_scenes[]` | `{domain, platform, unique_id}` | scenes the owner has reviewed; any other scene is out of scope |
 | `soft_confirm` | `{when_no_wake_word: true, when_media_playing: true}` | soft confirmation triggers (a third one is `limits.many_without_witness: ask`, below) |
 | `challenge_ttl_s` | number, at most 60 | seconds a person has to confirm (default 45) |
@@ -995,6 +1003,10 @@ clients:
 
 The parser refuses a file that would load and then silently protect or bound nothing. Never, clamp and
 routine ids are 1 to 64 characters of `A-Z a-z 0-9 . _ + -`, and a never id may not start with `builtin.`.
+A routine's `about` is ONE line of 1 to 100 characters, in any language and with spaces of any width, but
+no line break (a YAML block scalar such as `>` keeps one at its end: write the line plain or quoted), no
+tab and no control or direction character. More than 40 routines is a load error: every one is named to a
+model.
 In `never[]`, `domain`, `platform`, `label` and every device class are lower-case `a-z 0-9 _`, as
 Home Assistant writes them. A clamp's `action` is `set_brightness`, `set_temperature`, `set_volume` or
 `set_position`; its bounds lie within 0..100 (percent) or -30..120 (temperature); there is at most one clamp
@@ -1041,6 +1053,7 @@ clamps:
   - {id: elm.volume, action: set_volume, min: 0, max: 40, stated_max: 60}
 routines:
   - id: goodnight
+    about: lights out in every room and the heating turned down
     script: {domain: script, platform: script, unique_id: elm-goodnight}
     say: "Good night."
     key_alone: true

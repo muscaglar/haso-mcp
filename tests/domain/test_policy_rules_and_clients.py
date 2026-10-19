@@ -28,6 +28,7 @@ from haso_house.domain import (
     NumericClamp,
     OutboxPriority,
     PolicyDocument,
+    Routine,
     RoutineId,
     Scope,
     WitnessScope,
@@ -116,6 +117,28 @@ def test_a_clamp_needs_minimum_then_maximum_then_stated_maximum(
 def test_nobody_can_configure_a_challenge_to_outlive_sixty_seconds(ttl: float) -> None:
     with pytest.raises(InvalidValueError):
         PolicyDocument(serial=1, challenge_ttl_s=ttl)
+
+
+@pytest.mark.parametrize("about", ["", "x" * 101, "lights\nout", "lights\tout", "\u202elights out"])
+def test_what_a_routine_is_about_is_one_printable_line_of_at_most_a_hundred_characters(
+    about: str,
+) -> None:
+    # The description of `run_routine` shows it to a model: a second line could pose as another
+    # instruction there, and a long one could crowd out the tool.
+    Routine(RoutineId("goodnight"), GOODNIGHT_SCRIPT, "Good night.", about="x" * 100)
+    Routine(RoutineId("goodnight"), GOODNIGHT_SCRIPT, "Good night.", about="お休み\u3000なさい")
+    with pytest.raises(InvalidValueError):
+        Routine(RoutineId("goodnight"), GOODNIGHT_SCRIPT, "Good night.", about=about)
+
+
+def test_a_policy_document_holds_at_most_forty_routines() -> None:
+    routines = tuple(
+        Routine(RoutineId(f"routine_{number}"), GOODNIGHT_SCRIPT, "Done.") for number in range(41)
+    )
+
+    assert len(PolicyDocument(serial=1, routines=routines[:40]).routines) == 40
+    with pytest.raises(InvalidValueError):
+        PolicyDocument(serial=1, routines=routines)
 
 
 @pytest.mark.parametrize(("alone", "witnessed"), [(1, 1), (16, 16), (32, 64)])

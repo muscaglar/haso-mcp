@@ -302,7 +302,13 @@ def elm_policy() -> PolicyDocument:
             NumericClamp("elm.volume", ActionKind.SET_VOLUME, 0.0, 40.0, stated_maximum=60.0),
         ),
         routines=(
-            Routine(RoutineId("goodnight"), GOODNIGHT_SCRIPT, "Good night.", key_alone=True),
+            Routine(
+                RoutineId("goodnight"),
+                GOODNIGHT_SCRIPT,
+                "Good night.",
+                key_alone=True,
+                about="lights out in every room and the heating turned down",
+            ),
             Routine(RoutineId("welcome_home"), WELCOME_SCRIPT, "Welcome home."),
         ),
         audited_scenes=frozenset({KITCHEN_COOKING_SCENE, LOUNGE_MOVIE_SCENE}),

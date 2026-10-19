@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import re
 import zoneinfo
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from types import MappingProxyType
 from typing import Annotated, LiteralString, cast
 
@@ -22,6 +22,8 @@ from haso_house.domain import (
     HARD_KEY_ALONE_MAX_ENTITIES,
     HARD_WITNESS_MAX_ENTITIES,
     MAX_CHALLENGE_TTL_S,
+    MAX_ROUTINE_ABOUT_LENGTH,
+    MAX_ROUTINES,
     WEATHER_DOMAIN,
     ActionKind,
     EntityLimits,
@@ -38,6 +40,7 @@ from haso_house.domain import (
     RoutineId,
     SoftConfirmPolicy,
     WeatherConfig,
+    is_one_line,
 )
 from haso_house.ports import MAX_TOKEN_LENGTH, LogEvent, Telemetry
 
@@ -72,6 +75,7 @@ _PROBLEMS: Mapping[str, str] = MappingProxyType(
         "string_too_short": "must not be empty",
         "not_a_name": "must be a lower-case identifier of a-z 0-9 _ (not an entity id)",
         "not_an_id": f"must be 1 to {MAX_TOKEN_LENGTH} of A-Z a-z 0-9 . _ + -",
+        "not_one_line": f"must be one printable line of 1 to {MAX_ROUTINE_ABOUT_LENGTH} characters",
     }
 )
 """What is wrong, by the validator's error CODE. Its message and the input are never read."""
@@ -130,15 +134,17 @@ class PolicyDocumentParser:
         return document
 
 
-def _shaped(pattern: str, code: LiteralString) -> AfterValidator:
-    rule = re.compile(pattern)
-
+def _held_to(rule: Callable[[str], object], code: LiteralString) -> AfterValidator:
     def check(value: str) -> str:
-        if not rule.fullmatch(value):
+        if not rule(value):
             raise PydanticCustomError(code, "refused")  # only the code is ever read
         return value
 
     return AfterValidator(check)
+
+
+def _shaped(pattern: str, code: LiteralString) -> AfterValidator:
+    return _held_to(re.compile(pattern).fullmatch, code)
 
 
 _Text = Annotated[str, Field(min_length=1)]
@@ -146,6 +152,10 @@ _Name = Annotated[_Text, _shaped(r"[a-z0-9_]+", "not_a_name")]
 """A domain, platform, label or device class, in the alphabet Home Assistant writes them in."""
 _Id = Annotated[_Text, _shaped(rf"[A-Za-z0-9._+-]{{1,{MAX_TOKEN_LENGTH}}}", "not_an_id")]
 """A rule, clamp or routine id. It is logged as a token and printed in the reach list."""
+_Line = Annotated[
+    _Text, _held_to(lambda text: is_one_line(text, MAX_ROUTINE_ABOUT_LENGTH), "not_one_line")
+]
+"""A routine's `about`: the description of `run_routine` shows it to a model, beside the id."""
 
 
 class _Section(BaseModel):
@@ -228,16 +238,20 @@ class _ClampSection(_Section):
 
 
 class _RoutineSection(_Section):
-    """One routine of `run_routine`: an audited script and the sentence that follows it."""
+    """One routine of `run_routine`: an audited script and the sentence that follows it.
+
+    `about`, a line on what it does, is what the tool's description shows of it, beside the id.
+    """
 
     routine_id: _Id = Field(alias="id")
     script: _RefSection
     say: _Text
     key_alone: bool = False
+    about: _Line | None = None
 
     def to_routine(self, path: str) -> Routine:
         script = self.script.to_ref(f"{path}.script", _S.SCRIPT_TURN_ON.domain)
-        return Routine(RoutineId(self.routine_id), script, self.say, self.key_alone)
+        return Routine(RoutineId(self.routine_id), script, self.say, self.key_alone, self.about)
 
 
 class _SoftConfirmSection(_Section):
@@ -306,6 +320,9 @@ class _PolicyFile(_Section):
         if not 0 < self.challenge_ttl_s <= MAX_CHALLENGE_TTL_S:
             limit = f"must be above 0 and at most {MAX_CHALLENGE_TTL_S:g}"
             raise PolicyDocumentError("challenge_ttl_s", limit)
+        if len(self.routines) > MAX_ROUTINES:
+            # `run_routine` names every routine to a model: its description must stay bounded.
+            raise PolicyDocumentError("routines", f"must hold at most {MAX_ROUTINES} routines")
         _refuse_repeats("never", ".id", [rule.rule_id for rule in self.never])
         _refuse_repeats("clamps", ".id", [clamp.clamp_id for clamp in self.clamps])
         _refuse_repeats("routines", ".id", [routine.routine_id for routine in self.routines])

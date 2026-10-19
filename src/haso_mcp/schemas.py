@@ -7,7 +7,7 @@ validate against these schemas, `haso_mcp.arguments` does.
 from __future__ import annotations
 
 import copy
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from types import MappingProxyType
 
 from haso_house.domain import (
@@ -41,6 +41,7 @@ from haso_house.domain import (
     JsonValue,
     ListingKind,
     QueryKind,
+    Routine,
     WeatherWhen,
     frozen_object,
 )
@@ -366,4 +367,26 @@ TOOL_DESCRIPTIONS: Mapping[EntryPoint, str] = MappingProxyType(
         ),
     }
 )
-"""What each tool is for, as a client (and the language model behind it) reads it."""
+"""What each tool is for, as a client (and the language model behind it) reads it. A voice
+server publishes `tool_descriptions` of its policy's routines instead."""
+
+
+def tool_descriptions(routines: Sequence[Routine] = ()) -> Mapping[EntryPoint, str]:
+    """`TOOL_DESCRIPTIONS`, with `run_routine` naming each of `routines` in the order given.
+
+    A routine is named by its id and, when the owner wrote one, its `about` in brackets; nothing
+    else of it (the script, the tier, the sentence) is shown. With no routine, the tool is not
+    listed and this is `TOOL_DESCRIPTIONS` itself. The policy parser bounds the result: at most
+    `MAX_ROUTINES` routines, ids of at most 64 characters, each `about` ONE line of at most
+    `MAX_ROUTINE_ABOUT_LENGTH`.
+    """
+    if not routines:
+        return TOOL_DESCRIPTIONS
+    named = "; ".join(_named(routine) for routine in routines)
+    run = f"{TOOL_DESCRIPTIONS[_E.RUN_ROUTINE]} Routines: {named}."
+    return MappingProxyType({**TOOL_DESCRIPTIONS, _E.RUN_ROUTINE: run})
+
+
+def _named(routine: Routine) -> str:
+    about = routine.about
+    return routine.routine_id if about is None else f"{routine.routine_id} ({about})"

@@ -259,7 +259,7 @@ class Container:
         gate_settings = GateSettings(settings.allowed_hosts, settings.max_body_bytes)
         return build_asgi_app(
             voice=build_voice_server(
-                voice, clock, ids, telemetry, cue=self._cue, routines=bool(policy.routines)
+                voice, clock, ids, telemetry, cue=self._cue, routines=policy.routines
             ),
             operator=build_operator_server(operator, clock, ids, telemetry),
             household=self.household.server if self.household else None,

@@ -30,6 +30,7 @@ from haso_house.domain import (
     InvalidValueError,
     Mount,
     ReasonCode,
+    Routine,
     ToolEnvelope,
     ToolOutcome,
     serves,
@@ -52,6 +53,7 @@ from haso_mcp import __version__, arguments
 from haso_mcp.auth import CrashedError, MountDoor, crash_result
 from haso_mcp.confirmation import read_round, state_boundary, to_input_required
 from haso_mcp.envelope import to_call_result
+from haso_mcp.schemas import tool_descriptions
 
 MOUNT = Mount.VOICE
 SERVER_NAME = "haso-voice"
@@ -141,18 +143,28 @@ def build_voice_server(
     *,
     cue: BusOutboxCue,
     state_keys: Sequence[str] | None = None,
-    routines: bool = True,
+    routines: Sequence[Routine] = (),
 ) -> Server[Any]:
     """Build the server object of the voice mount. Build a fresh one per ASGI app.
 
     `cue` must be the cue the announcement pull was given; `state_keys` is the key ring of
-    `state_security`, and a ring the SDK refuses raises `ValueError`. `routines` says whether
-    policy.yaml declares any routine: a tool that can do nothing is not listed, and a model that
-    is not shown `run_routine` does not call it with a routine it made up.
+    `state_security`, and a ring the SDK refuses raises `ValueError`. `routines` are those of
+    policy.yaml, in its order. With none, `run_routine` is not listed: a tool that can do nothing
+    is not, and a model that is not shown it does not call it with a routine it made up. With
+    some, its description names each one, so that no client has to.
     """
     routes = _routes(services)
     served = frozenset(routes) - (frozenset() if routines else {EntryPoint.RUN_ROUTINE})
-    door = MountDoor(MOUNT, services.clients, services.guard, clock, ids, telemetry, served=served)
+    door = MountDoor(
+        MOUNT,
+        services.clients,
+        services.guard,
+        clock,
+        ids,
+        telemetry,
+        served=served,
+        descriptions=tool_descriptions(routines),
+    )
     mount = _VoiceMount(services, routes, door, cue)
     server: Server[Any] = Server(
         SERVER_NAME,

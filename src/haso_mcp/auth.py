@@ -120,6 +120,8 @@ class MountDoor:
     telemetry: Telemetry
     served: frozenset[EntryPoint] | None = None
     """The tools this server object has a route for; None means all of the mount's catalogue."""
+    descriptions: Mapping[EntryPoint, str] = TOOL_DESCRIPTIONS
+    """What `tools/list` says each tool is for; the voice server's names its policy's routines."""
 
     async def middleware(self, ctx: _Ctx, call_next: CallNext) -> HandlerResult:
         """The outermost middleware: makes the message safe and binds who is calling.
@@ -141,7 +143,7 @@ class MountDoor:
         tools = [
             types.Tool(
                 name=spec.name.value,
-                description=TOOL_DESCRIPTIONS[spec.name],
+                description=self.descriptions[spec.name],
                 input_schema=input_schema(spec.name),
             )
             for spec in self._visible(self.caller())

@@ -8,6 +8,16 @@ a metric name) is marked **contract**.
 The first version, not released yet. Newest first; an entry marked **contract** adds to or changes what a
 client, an operator, a file or a log reader can rely on.
 
+- **contract** policy.yaml: a routine may carry `about`, ONE line of at most 100 characters that says what
+  it does (any language, spaces of any width; no line break, tab or control character, which a YAML block
+  scalar such as `>` adds at its end). The description of `run_routine` names every routine policy.yaml
+  declares, in its order: the id and, when given, the `about` in brackets (`Routines: goodnight (lights out
+  in every room and the heating turned down); welcome_home.`), and nothing else of it, so a client's
+  prompt no longer has to list them and cannot fall out of date. A policy declares at most 40 routines,
+  and more is a load error that names `routines`: every one is named to a model, and the longest
+  description any policy can produce stays under 8,000 characters. `about` changes nothing a request may
+  do and is not part of `policy_hash`. `docs/CONTRACTS.md` sections 3.1 and 8, `examples/policy.yaml`,
+  README and the walkthrough say so.
 - Documents, packaging and one message, for the day the repository opens; no contract has changed. The
   start-up error for an `otlp_endpoint` without the exporter says how to install the extra FROM THE
   CHECKOUT (`pip install '.[otlp]'`, or `uv sync --extra otlp`): the project is on no package index, and

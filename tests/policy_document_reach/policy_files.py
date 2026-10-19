@@ -44,6 +44,7 @@ def valid_file() -> dict[str, Any]:
                 "id": "goodnight",
                 "script": {"domain": "script", "platform": "script", "unique_id": SECRET},
                 "say": SECRET,
+                "about": SECRET,
             }
         ],
         "audited_scenes": [{"domain": "scene", "platform": "homeassistant", "unique_id": SECRET}],

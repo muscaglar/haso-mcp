@@ -8,6 +8,7 @@ clamps:
   - {id: elm.volume, action: set_volume, min: 0, max: 40, stated_max: 60}
 routines:
   - id: goodnight
+    about: lights out in every room and the heating turned down
     script: {domain: script, platform: script, unique_id: elm-goodnight}
     say: "Good night."
     key_alone: true

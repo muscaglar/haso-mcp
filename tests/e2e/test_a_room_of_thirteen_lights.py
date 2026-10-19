@@ -368,3 +368,15 @@ async def test_run_routine_is_listed_when_the_policy_has_a_routine_and_not_when_
         assert without == [name for name in with_routines if name != "run_routine"]
         assert (invented.error_code, invented.envelope) == (-32602, {})  # as any unknown tool
         assert bare.records(AuditKind.DECISION) == []
+
+
+async def test_the_server_names_the_routines_of_its_policy_where_run_routine_is_listed() -> None:
+    # Handed on by the composition root: a model learns from the server which routines this
+    # house has, and the owner's line on each, in the order of policy.yaml.
+    async with open_cottage() as elm:
+        listed = await elm.rpc(KITCHEN_NODE_KEY, "tools/list", {})
+
+    described = {tool["name"]: tool["description"] for tool in listed.result["tools"]}
+    assert described["run_routine"].endswith(
+        " Routines: goodnight (lights out in every room and the heating turned down); welcome_home."
+    )
