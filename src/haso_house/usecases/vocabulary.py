@@ -128,9 +128,10 @@ class Vocabulary:
 def spoken_phrase(text: str) -> str | None:
     """`text` as a phrase of the vocabulary, or None when it cannot be one.
 
-    Every punctuation mark and symbol but `' - . &` is read as a space, and what is left must keep
-    the phrase rule: 1 to 48 characters, 1 to 6 words, at least one letter, and nothing but letters
-    and marks of any script, decimal digits, spaces and those four.
+    In this order: NFKC, U+2019 read as `'`, every punctuation mark and symbol but `' - . &` read
+    as a space, white space folded. What is left must keep the phrase rule: 1 to 48 characters, 1
+    to 6 words, at least one letter, and nothing but letters and marks of any script, decimal
+    digits, spaces and those four.
     """
     normal = unicodedata.normalize("NFKC", text).replace("\u2019", "'")
     spaced = "".join(" " if _read_as_space(char) else char for char in normal)

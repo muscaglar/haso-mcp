@@ -285,7 +285,9 @@ async def test_punctuation_in_a_name_is_read_as_a_space() -> None:
     assert spoken_phrase("Lamp (left)") == "Lamp left"
     assert spoken_phrase("Tv_Room") == "Tv Room"
     assert spoken_phrase("  Bed & Bath:\tSt. Mary's Wi-Fi  ") == "Bed & Bath St. Mary's Wi-Fi"
+    # The order of docs/CONTRACTS.md section 4: NFKC and the apostrophe come before the spaces.
     assert spoken_phrase("Kitchen\u2019s Light") == "Kitchen's Light"
+    assert spoken_phrase("Lamp \u2474") == "Lamp 1", "NFKC gives (1), whose brackets are spaces"
 
 
 HOSTILE = (

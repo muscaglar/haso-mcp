@@ -684,9 +684,11 @@ call), and supplying it taints nothing. A read is accounted like any context rea
   (separators do not count). The list stops at the first phrase that would break a cap, so the likeliest
   names are the ones that survive the cut. A reader stops at the same place, and refuses WHOLE a text longer
   than 32,768 characters, which it counts as a failed read.
-- **From a name to a phrase.** Every punctuation mark and symbol (Unicode categories P and S) other than
-  `'`, `-`, `.` and `&` becomes a space (`Lamp (left)` is said `Lamp left`, `Tv_Room` is `Tv Room`); then the
-  phrase rule applies, and a name that still breaks it is left out.
+- **From a name to a phrase**, in this order: Unicode NFKC; `’` (U+2019) read as `'`; every punctuation
+  mark and symbol (Unicode categories P and S) other than `'`, `-`, `.` and `&` made a space; white space
+  folded and trimmed as the phrase rule does it; then the phrase rule, and a name that still breaks it is
+  left out. So `Lamp (left)` is said `Lamp left`, `Tv_Room` is `Tv Room`, `Kitchen’s Light` is
+  `Kitchen's Light`, and `Lamp ⑴`, which NFKC makes `Lamp (1)`, is `Lamp 1`.
 - **What is named.** An entity is LISTED when the key may read it (inside its key-alone or witness scope
   and on no NEVER list: what `find` searches), Home Assistant does not hide it (`hidden_by`), it has no
   `entity_category` (neither `config` nor `diagnostic`), its name is not its own entity id, its domain is
