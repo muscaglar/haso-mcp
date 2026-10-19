@@ -60,6 +60,8 @@ def make_entity(
     supported_features: int = 0,
     aliases: tuple[str, ...] = (),
     device_id: str | None = None,
+    hidden: bool = False,
+    entity_category: str | None = None,
 ) -> Entity:
     """Build an entity. Name and unique id default to something derived from the entity id."""
     checked = parse_entity_id(entity_id)
@@ -74,6 +76,8 @@ def make_entity(
         device_class=device_class,
         supported_features=supported_features,
         device_id=device_id,
+        hidden=hidden,
+        entity_category=entity_category,
     )
 
 

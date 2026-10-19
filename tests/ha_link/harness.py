@@ -107,6 +107,7 @@ def entity_row(
         "original_name": None,
         "disabled_by": None,
         "hidden_by": None,
+        "entity_category": None,
     }
     return {**row, **fields}
 

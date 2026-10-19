@@ -108,6 +108,28 @@ def test_supported_features_and_the_fallback_name_come_from_the_state() -> None:
     assert only_entity([entity_row(BLIND)], states=flag).supported_features == 0, "no mask"
 
 
+@pytest.mark.parametrize(
+    ("row", "hidden", "category"),
+    [
+        (entity_row(BLIND, hidden_by="user"), True, None),
+        (entity_row(BLIND, hidden_by="integration"), True, None),
+        (entity_row(BLIND, entity_category="diagnostic"), False, "diagnostic"),
+        (entity_row(BLIND, entity_category="config"), False, "config"),
+        (entity_row(BLIND), False, None),
+        (without(without(entity_row(BLIND), "hidden_by"), "entity_category"), False, None),
+    ],
+    ids=["by-the-owner", "by-an-integration", "diagnostic", "config", "null", "absent"],
+)
+def test_hidden_and_the_category_come_from_the_registry_row(
+    row: dict[str, Any], hidden: bool, category: str | None
+) -> None:
+    # Only the vocabulary reads them: a hidden entity, a setting and a health reading are no names
+    # a person says. Neither is a permission, so a field that is missing is no error.
+    entity = only_entity([row])
+
+    assert (entity.hidden, entity.entity_category) == (hidden, category)
+
+
 def test_an_entity_with_no_state_has_no_features_and_only_the_device_class_of_the_registry() -> (
     None
 ):

@@ -125,6 +125,8 @@ def _entity(row: JsonObject, sources: _Sources) -> Entity | None:
         ),
         supported_features=_supported_features(attributes),
         device_id=device_id,
+        hidden=entry.get("hidden_by") is not None,
+        entity_category=optional_text(entry, "entity_category"),
     )
 
 
