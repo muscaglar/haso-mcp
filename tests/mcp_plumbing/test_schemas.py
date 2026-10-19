@@ -86,7 +86,11 @@ def test_the_longest_routine_list_a_policy_can_declare_still_fits_one_declaratio
 
 
 AREA_CLAUSES = {
-    EntryPoint.ACT: 'leave `area` out for the caller\'s own room only, or write "*" for the whole',
+    EntryPoint.ACT: (
+        'leave `area` out for the caller\'s own room only, or write "*" for the whole house, all '
+        "or nothing: too many matches are `too_many_targets`, and otherwise one outside this "
+        "key's scope makes the whole call a `miss`"
+    ),
     EntryPoint.FIND: 'without `area` (or with "*") it searches the whole house, not only',
     EntryPoint.QUERY: 'nor `area` it asks about the caller\'s own room, with `area` "*" about',
 }
@@ -96,7 +100,9 @@ AREA_CLAUSES = {
 @pytest.mark.parametrize("tool", list(AREA_CLAUSES))
 def test_each_tool_that_takes_an_area_says_what_none_and_the_star_mean(tool: EntryPoint) -> None:
     # As the resolver and the reads behave (tests/house_model_resolver, tests/usecases_reads_node):
-    # `act` and `query` fall back to the caller's own room, `find` does not narrow at all.
+    # `act` and `query` fall back to the caller's own room, `find` does not narrow at all. And as
+    # policy judges an `act`: every target as one request, its size first and then its scope
+    # (tests/policy_engine/test_order_and_never.py), so "*" never acts on just what the key reaches.
     assert AREA_CLAUSES[tool] in TOOL_DESCRIPTIONS[tool]
 
 

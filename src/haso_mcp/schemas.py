@@ -265,9 +265,11 @@ TOOL_DESCRIPTIONS: Mapping[EntryPoint, str] = MappingProxyType(
             "Do one thing to the house: switch or dim lights, set a temperature, a volume or a "
             "cover position, control playback, start or dock a vacuum. Name the targets by "
             "entity id, or describe them by area, domain and name; leave `area` out for the "
-            'caller\'s own room only, or write "*" for the whole house. `value` carries the '
-            "number or mode the action needs. Speak the answer's `say` verbatim. "
-            "`needs_confirmation` means: repeat the identical call."
+            'caller\'s own room only, or write "*" for the whole house, all or nothing: too many '
+            "matches are `too_many_targets`, and otherwise one outside this key's scope makes "
+            "the whole call a `miss`. `value` carries the number or mode the action needs. "
+            "Speak the answer's `say` verbatim. `needs_confirmation` means: repeat the "
+            "identical call."
         ),
         _E.RUN_ROUTINE: (
             "Run one routine the owner declared in policy.yaml, by its id exactly as listed at "
