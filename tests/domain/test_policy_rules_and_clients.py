@@ -119,14 +119,33 @@ def test_nobody_can_configure_a_challenge_to_outlive_sixty_seconds(ttl: float) -
         PolicyDocument(serial=1, challenge_ttl_s=ttl)
 
 
-@pytest.mark.parametrize("about", ["", "x" * 101, "lights\nout", "lights\tout", "\u202elights out"])
+@pytest.mark.parametrize(
+    "about",
+    [
+        "",
+        "x" * 101,
+        "lights\nout",
+        "lights\u2029out",  # a paragraph separator
+        "lights\tout",
+        "\u202elights out",  # a direction mark, a format character as the next four are
+        "lights\u200dout",  # a zero-width joiner
+        "lights\u200bout",  # a zero-width space
+        "lights\u00adout",  # a soft hyphen
+        "lights out\U000e0041",  # a tag character, which a model reads and a person never sees
+        "lights\ue000out",  # a private-use code point
+        "lights\ud800out",  # a surrogate
+        "lights\uffffout",  # a code point Unicode never assigns
+    ],
+)
 def test_what_a_routine_is_about_is_one_printable_line_of_at_most_a_hundred_characters(
     about: str,
 ) -> None:
     # The description of `run_routine` shows it to a model: a second line could pose as another
-    # instruction there, and a long one could crowd out the tool.
+    # instruction there, an invisible character could hide one, and a long one could crowd out
+    # the tool. A letter, mark, number, punctuation mark, symbol or space of any script is fine.
     Routine(RoutineId("goodnight"), GOODNIGHT_SCRIPT, "Good night.", about="x" * 100)
     Routine(RoutineId("goodnight"), GOODNIGHT_SCRIPT, "Good night.", about="お休み\u3000なさい")
+    Routine(RoutineId("goodnight"), GOODNIGHT_SCRIPT, "Good night.", about="Cafe\u0301, 5 €")
     with pytest.raises(InvalidValueError):
         Routine(RoutineId("goodnight"), GOODNIGHT_SCRIPT, "Good night.", about=about)
 
