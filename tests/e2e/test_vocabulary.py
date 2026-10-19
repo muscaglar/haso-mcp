@@ -18,7 +18,7 @@ from haso_house.domain import (
     ReasonCode,
 )
 from haso_house.testing import KITCHEN_NODE_KEY, LOUNGE_NODE_KEY, Elm
-from tests.e2e.harness import Answer, Cottage, act
+from tests.e2e.harness import Answer, Cottage, act, open_cottage, restarted
 
 VOCABULARY = "house://vocabulary"
 UNKNOWN_RESOURCE = {"code": -32602, "message": "Unknown resource"}
@@ -72,13 +72,27 @@ async def test_what_a_node_switched_comes_after_its_room_in_its_own_list_only(
     cottage: Cottage,
 ) -> None:
     lamp_on = await cottage.call(LOUNGE_NODE_KEY, "act", act("turn_on", ids=[Elm.lounge_lamp]))
+    uncounted = await cottage.read(LOUNGE_NODE_KEY, VOCABULARY)
+    await cottage.clock.advance(600)  # the next count of the trail
 
     lounge = await cottage.read(LOUNGE_NODE_KEY, VOCABULARY)
     kitchen = await cottage.read(KITCHEN_NODE_KEY, VOCABULARY)
 
     assert lamp_on.outcome == ("ok", None)
+    assert lines_of(uncounted) == LOUNGE_HEARS, "a read counts nothing, and waits for no count"
     assert lines_of(lounge)[:4] == ["Lounge", "living room", "Lounge Lamp", "goodnight"]
     assert lines_of(kitchen) == KITCHEN_HEARS, "what one node did moves nothing in another's list"
+
+
+async def test_after_a_restart_the_first_read_is_ordered_by_what_the_node_ran_before() -> None:
+    async with open_cottage() as before:
+        lamp_on = await before.call(LOUNGE_NODE_KEY, "act", act("turn_on", ids=[Elm.lounge_lamp]))
+
+    async with restarted(before) as cottage:  # every node reconnects, and reads at once
+        lounge = await cottage.read(LOUNGE_NODE_KEY, VOCABULARY)
+
+    assert lamp_on.outcome == ("ok", None)
+    assert lines_of(lounge)[:3] == ["Lounge", "living room", "Lounge Lamp"], "counted at start-up"
 
 
 async def test_a_new_alias_is_refused_while_the_mirror_loads_it_then_named(

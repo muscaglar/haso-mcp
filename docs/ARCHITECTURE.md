@@ -499,7 +499,9 @@ telemetry, `HaLink.run` (connect, authenticate, resubscribe, reconnect with boun
 0.5 s, 5 s at most; a state change that brings a new name, feature mask or device class, as the first
 real states after a restart of Home Assistant do, asks for the same load while the mirror KEEPS serving;
 a failed load is retried with a back-off of 2 s doubling to 60 s), `WitnessWatcher.run`,
-`AnnouncementPull.run` (queues what a listed text helper says; it only ever reads),
+`AnnouncementPull.run` (queues what a listed text helper says; it only ever reads), `Vocabulary.run`
+(counts each client's executions in the audit trail for `house://vocabulary`, at once and every 600 s, so
+that no read of it waits for the trail),
 the clients-file watcher (`KeyRegistry.reload_if_changed` every `clients_reload_s`, and on SIGHUP: this is
 what makes revocation take seconds), `mail-ingest` (`MailIngest.run`, only when household.yaml has a `mail`
 section; neither a message nor a mailbox error can end it), then the HTTP server. Shutdown: close the outbox cue's listen streams

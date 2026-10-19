@@ -4,8 +4,8 @@ A SPELLING aid and nothing else: never evidence of what was said, and never an i
 line is a name a person says (an area, a thing, a routine, a scene) and keeps the phrase rule of
 docs/CONTRACTS.md section 4; no line is an id, a state or a value. Filter first: only what
 `PolicyDecider.readable` let through is looked at, so no line tells a key of a thing it may not
-read. The order follows what the CALLER ran, counted from the audit trail at most once every ten
-minutes: never what another client did, and never what anybody said.
+read. The order follows what the CALLER ran, counted from the audit trail by a background service
+every ten minutes, never by a read: never what another client did, and never what anybody said.
 """
 
 from __future__ import annotations
@@ -46,10 +46,10 @@ USAGE_RECORDS = 5_000
 """How many of the newest audit records a client's executions are counted in."""
 
 USAGE_TTL_S = 600.0
-"""How long counts are kept before the trail is read again; a read that failed is kept as long."""
+"""How long counts are kept before the trail is read again; a count that failed is kept as long."""
 
 USAGE_READ_S = 5.0
-"""Longest a vocabulary read waits for the trail: a read that takes longer counts nothing."""
+"""Longest a count waits for the trail: one that takes longer counts nothing. No read waits."""
 
 DOMAIN_ORDER = (
     "light", "climate", "cover", "media_player", "scene", "vacuum", "fan", "switch", "sensor",
@@ -82,7 +82,9 @@ type _Called = tuple[str, ...]
 class Vocabulary:
     """The text of `house://vocabulary`, built afresh for every read from what it is handed.
 
-    Only the counts of use are kept: read for every client in one pass, for `USAGE_TTL_S`.
+    Only the counts of use are kept. `run`, a background service, reads them from the trail for
+    every client in one pass, at once and then every `USAGE_TTL_S`. A read never waits for it: it
+    orders by the counts in hand, none until the first count lands.
     """
 
     def __init__(
@@ -99,25 +101,25 @@ class Vocabulary:
         self._routines = tuple(routines)
         self._scenes = scenes
         self._uses: Mapping[ClientId, Counter[EntityId]] = {}
-        self._counted_at: float | None = None
 
-    async def text(
-        self, client: Client, readable: Sequence[Entity], snapshot: HouseSnapshot
-    ) -> str:
+    def text(self, client: Client, readable: Sequence[Entity], snapshot: HouseSnapshot) -> str:
         """The list for `client`, one phrase a line. `readable` is what it may read, FILTERED."""
-        used = await self._used_by(client.client_id)
+        # How often THIS client ran each entity: nobody else's runs are ever looked up for it.
+        used = self._uses.get(client.client_id, Counter[EntityId]())
         lines = vocabulary_lines(
             client, readable, snapshot, routines=self._routines, scenes=self._scenes, used=used
         )
         return "\n".join(lines)
 
-    async def _used_by(self, client_id: ClientId) -> Mapping[EntityId, int]:
-        """How often THIS client ran each entity: nobody else's runs are ever looked up for it."""
-        now = self._clock.monotonic()
-        if self._counted_at is None or now - self._counted_at >= USAGE_TTL_S:
-            self._counted_at = now  # first, so that a read meanwhile keeps the counts it finds
+    async def run(self) -> None:
+        """Count every client's runs now, then every `USAGE_TTL_S`, until cancelled.
+
+        One count at a time, and a read never waits for one: the counts in hand are replaced
+        whole when a count lands.
+        """
+        while True:
             self._uses = await self._counted()
-        return self._uses.get(client_id, Counter[EntityId]())
+            await self._clock.sleep(USAGE_TTL_S)
 
     async def _counted(self) -> dict[ClientId, Counter[EntityId]]:
         """Each client's executions among the newest records; none when the trail cannot be read."""

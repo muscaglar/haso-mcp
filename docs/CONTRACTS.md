@@ -731,11 +731,14 @@ call), and supplying it taints nothing. A read is accounted like any context rea
 - **Fresh at every read.** The list is built from the mirror at each read, so a rename, an alias, a new area
   or a hidden flag shows at the first read after the mirror has loaded again; meanwhile the read is refused
   (above), never served empty. The routines and the audited scenes change with policy.yaml, which needs a
-  restart. Use is counted from the audit trail at most once every 600 s, for every client in one pass; a
-  trail that cannot be read, or not within 5 s, counts nothing for those 600 s, and the list keeps the rest
-  of its order. In contract 1 NO `notifications/resources/updated` is published for it, and a client must
-  not wait for one: a node reads it at once on every new connection, then every 600 s, and 30 s after a read
-  that failed (about 144 reads a day), and a read that fails leaves it the phrases it read last.
+  restart. Use is counted from the audit trail when the server starts and then every 600 s, for every client
+  in one pass, by the server on its own and never by a read: a read of the vocabulary NEVER waits for the
+  trail, and orders by the counts in hand (none until the first count lands, so a read before it has the
+  rest of the order only). A trail that cannot be read, or not within 5 s, counts nothing until the next
+  count, and the list keeps the rest of its order. In contract 1 NO `notifications/resources/updated` is
+  published for it, and a client must not wait for one: a node reads it at once on every new connection,
+  then every 600 s, and 30 s after a read that failed (about 144 reads a day), and a read that fails leaves
+  it the phrases it read last.
 
 The household mount serves NO vocabulary in contract 1, and that is decided: its to-do list names are a
 handful of everyday owner words that a transcriber already gets right; calendar titles, notes, mail and list
@@ -1236,8 +1239,9 @@ does not know.
   `audit_tail` hands every other operator key the record with `text_digest` and `"text_withheld": true` in
   place of `text`. The digest is a plain SHA-256: it joins records, and whoever GUESSES a sentence can check
   the guess against it, so it is a correlation handle and not a secret. The server itself reads the newest
-  5,000 records, at most once every 600 s, to order `house://vocabulary` (section 4): of an `execution`
-  record only `client_id`, `entity_ids` and `undo_of`, and what one client did orders that client's list only.
+  5,000 records when it starts and then every 600 s, to order `house://vocabulary` (section 4): of an
+  `execution` record only `client_id`, `entity_ids` and `undo_of`, and what one client did orders that
+  client's list only.
 - **Fail closed:** the `decision` record is written BEFORE an action runs; if it cannot be written the call
   is answered `unavailable / audit_unavailable` and nothing runs. One exception, where nothing would run
   anyway: a lost DECISION record of a first-round fast-path `out_of_scope` is answered with the silent

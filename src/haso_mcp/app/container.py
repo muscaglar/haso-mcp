@@ -215,18 +215,20 @@ class Container:
         pull = usecases.AnnouncementPull(
             feed, model, registry, limiter, outbox, self._cue, audit, clock, telemetry
         )
+        vocabulary = wire_vocabulary(policy, audit, clock)
         # In dependency order; shutdown cancels them newest first.
         self._to_run: list[_Service] = [
             *self.mirror,
             ("witness-watcher", watcher.run),
             ("announcement-pull", pull.run),
+            ("vocabulary-counts", vocabulary.run),
             ("clients-watcher", self._watch_clients),
         ]
         reads = usecases.ReadService(
             guard, model, resolver, engine, voice_ha, clock, telemetry,
             persona=_owner_text("persona_file", settings.persona_file),
             quirks=_owner_text("quirks_file", settings.quirks_file),
-            vocabulary=wire_vocabulary(policy, audit, clock),
+            vocabulary=vocabulary,
         )  # fmt: skip
         voice = VoiceServices(
             control=usecases.ControlService(deps, resolver, routines=policy.routines),

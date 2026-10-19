@@ -379,3 +379,18 @@ async def pulling(rig: NodeRig) -> AsyncGenerator[asyncio.Task[None]]:
     finally:
         task.cancel()
         await asyncio.gather(task, return_exceptions=True)
+
+
+@contextlib.asynccontextmanager
+async def counting(rig: ReadRig) -> AsyncGenerator[asyncio.Task[None]]:
+    """Run the vocabulary's count of the trail for the length of the block, as the lifespan does.
+
+    Without it no use is ever counted: a read orders by the counts in hand and never counts.
+    """
+    task = asyncio.create_task(rig.vocabulary.run())
+    await rig.clock.settle()
+    try:
+        yield task
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)

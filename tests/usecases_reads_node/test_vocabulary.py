@@ -3,8 +3,9 @@
 Through the read service at Elm Cottage, on the rig's scripted policy: WHICH entities a key may
 read is the engine's business (tests/policy_engine), and here the vocabulary names that and
 nothing else; tests/e2e/test_vocabulary.py reads it through the real engine. The trail it counts in
-is an in-memory sink a test fills. The phrase rule is written out below from docs/CONTRACTS.md
-section 4, not imported, so that the code cannot loosen it alone.
+is an in-memory sink a test fills, and it is counted only while a test runs the count (`counting`),
+as the lifespan does. The phrase rule is written out below from docs/CONTRACTS.md section 4, not
+imported, so that the code cannot loosen it alone.
 """
 
 from __future__ import annotations
@@ -46,7 +47,7 @@ from haso_house.testing import (
     voice_client,
 )
 from haso_house.usecases.vocabulary import routine_words, spoken_phrase, vocabulary_lines
-from tests.usecases_reads_node.rig import KITCHEN, LOUNGE, ReadRig, build_read_rig, finish
+from tests.usecases_reads_node.rig import KITCHEN, LOUNGE, ReadRig, build_read_rig, counting
 
 KITCHEN_HEARS = [
     # its own area; nothing used yet; the other areas, the one with the most to act on first
@@ -142,7 +143,8 @@ async def test_it_names_only_what_the_key_may_read() -> None:
     # Run often, while the study was still within the key's reach: no use names it again.
     rig.audit.records += ran(KITCHEN, "light.study_desk", times=5)
 
-    lines = await said_to(rig)
+    async with counting(rig):
+        lines = await said_to(rig)
 
     hidden = {snapshot.entities[entity_id].name for entity_id in rig.policy.unreadable}
     assert {"Study Desk", "Front Door", "Driveway"} <= hidden, "the scripted policy hides them"
@@ -174,7 +176,8 @@ async def test_what_this_caller_used_comes_next_most_used_first() -> None:
         *ran(KITCHEN, "climate.lounge_thermostat"),
     ]
 
-    lines = await said_to(rig)
+    async with counting(rig):
+        lines = await said_to(rig)
 
     # Most runs first, a tie by name; a routine counts the runs of its script, and is said.
     assert lines[:5] == [
@@ -208,8 +211,9 @@ async def test_another_clients_use_an_undo_and_a_decision_change_nothing() -> No
         *[SAID_LOUNGE_TV] * 5,
     ]
 
-    kitchen = await said_to(rig)
-    lounge = await said_to(rig, lounge_node())
+    async with counting(rig):
+        kitchen = await said_to(rig)
+        lounge = await said_to(rig, lounge_node())
 
     assert kitchen == KITCHEN_HEARS
     assert lounge[:3] == ["Lounge", "living room", "Kitchen Table"], "its own use, and only to it"
@@ -476,18 +480,19 @@ def test_a_house_with_nothing_to_name_is_an_empty_list(acts: bool) -> None:
     assert lines == ()
 
 
-async def test_an_unreadable_trail_falls_back_to_the_domain_order() -> None:
+async def test_an_unreadable_trail_counts_nothing_until_the_next_count() -> None:
     rig = build_read_rig()
     rig.audit.records += ran(KITCHEN, "light.lounge_lamp", times=3)
     rig.audit.failing = True
 
-    failed = await said_to(rig)
-    rig.audit.failing = False
-    still = await said_to(rig)
-    await rig.clock.advance(600)
-    counted = await said_to(rig)
+    async with counting(rig):
+        failed = await said_to(rig)
+        rig.audit.failing = False
+        still = await said_to(rig)
+        await rig.clock.advance(600)
+        counted = await said_to(rig)
 
-    assert failed == still == KITCHEN_HEARS, "a read that failed is kept like one that counted"
+    assert failed == still == KITCHEN_HEARS, "a failed count is kept as long as any other"
     assert counted[:2] == ["Kitchen", "Lounge Lamp"]
 
 
@@ -503,48 +508,77 @@ class CountingAuditSink(InMemoryAuditSink):
         return await super().tail(limit)
 
 
-async def test_the_trail_is_read_at_most_once_every_ten_minutes() -> None:
+async def test_the_trail_is_read_at_once_then_every_ten_minutes_and_never_by_a_read() -> None:
     sink = CountingAuditSink()
     rig = build_read_rig(audit=sink)
-
-    await said_to(rig)
-    await said_to(rig, lounge_node())
     sink.records += ran(KITCHEN, "light.lounge_lamp")
-    await rig.clock.advance(599)
-    before = await said_to(rig)
-    await rig.clock.advance(1)
-    after = await said_to(rig)
+    alone = await said_to(rig)
 
-    assert sink.tails == [5000, 5000], "once for every client, then once ten minutes later"
-    assert before == KITCHEN_HEARS
-    assert after[1] == "Lounge Lamp"
+    async with counting(rig):
+        first = await said_to(rig)
+        await said_to(rig, lounge_node())
+        sink.records += ran(KITCHEN, "light.lounge_ceiling", times=2)
+        await rig.clock.advance(599)
+        before = await said_to(rig)
+        await rig.clock.advance(1)
+        after = await said_to(rig)
+
+    assert sink.tails == [5000, 5000], "once for every client at the start, once ten minutes on"
+    assert alone == KITCHEN_HEARS, "a read counts nothing itself"
+    assert first[:2] == before[:2] == ["Kitchen", "Lounge Lamp"]
+    assert after[:3] == ["Kitchen", "Lounge Ceiling", "Lounge Lamp"]
 
 
-class HungAuditSink(InMemoryAuditSink):
-    """An in-memory trail whose `tail` never answers: a disk that is stuck."""
+class SlowAuditSink(InMemoryAuditSink):
+    """An in-memory trail whose `tail` answers only when the test says so: a slow disk."""
 
     def __init__(self) -> None:
         super().__init__()
+        self.answer = asyncio.Event()
         self.abandoned = 0
 
     async def tail(self, limit: int) -> tuple[AuditRecord, ...]:
         try:
-            await asyncio.Event().wait()
+            await self.answer.wait()
         except asyncio.CancelledError:
             self.abandoned += 1
             raise
-        return ()
+        return await super().tail(limit)
 
 
-async def test_a_trail_that_does_not_answer_in_time_counts_nothing() -> None:
-    hung = HungAuditSink()
+async def test_a_read_never_waits_for_a_count_and_the_next_read_has_what_it_counted() -> None:
+    slow = SlowAuditSink()
+    rig = build_read_rig(audit=slow)
+    slow.records += ran(KITCHEN, "light.lounge_lamp", times=3)
+
+    async with counting(rig):
+        during = asyncio.create_task(said_to(rig))  # the count is under way: no time passes
+        await rig.clock.settle()
+        answered_at_once = during.done()
+        slow.answer.set()
+        await rig.clock.settle()
+        landed = await said_to(rig)
+
+    assert answered_at_once, "a read waited for the trail"
+    assert during.result() == KITCHEN_HEARS, "by the counts in hand: none yet"
+    assert landed[:2] == ["Kitchen", "Lounge Lamp"], "at the next read, not ten minutes on"
+
+
+async def test_a_count_gives_up_on_a_trail_that_does_not_answer_in_five_seconds() -> None:
+    hung = SlowAuditSink()
     rig = build_read_rig(audit=hung)
+    hung.records += ran(KITCHEN, "light.lounge_lamp", times=3)
 
-    reading = asyncio.create_task(said_to(rig))
-    await rig.clock.advance(4.9)  # literal seconds: the documented bound is five
-    assert not reading.done()
-    await finish(rig.clock, reading, 0.1)
+    async with counting(rig) as count:
+        await rig.clock.advance(4.9)  # literal seconds: the documented bound is five
+        waited = hung.abandoned
+        await rig.clock.advance(0.1)
+        abandoned = hung.abandoned
+        hung.answer.set()  # too late: this count is over, and counted nothing
+        lines = await said_to(rig)
+        timers = rig.clock.sleepers
+        running = not count.done()
 
-    assert reading.result() == KITCHEN_HEARS
-    assert hung.abandoned == 1, "the abandoned read was left running"
-    assert rig.clock.sleepers == 0, "a timer was left behind"
+    assert (waited, abandoned) == (0, 1), "the count gives up at five seconds, and not before"
+    assert lines == KITCHEN_HEARS
+    assert (timers, running) == (1, True), "it waits for the next count, and nothing else"

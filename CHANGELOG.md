@@ -8,6 +8,14 @@ a metric name) is marked **contract**.
 The first version, not released yet. Newest first; an entry marked **contract** adds to or changes what a
 client, an operator, a file or a log reader can rely on.
 
+- **contract** A read of `house://vocabulary` never waits for the audit trail. The server counts each
+  client's executions when it starts and then every 600 s, in a background service of its own, and a read
+  orders by the counts in hand. Before, the first read after each ten minutes counted, and waited for the
+  trail up to 5 s: on a slow disk long enough for a node that treats the read as a sign of life to call the
+  connection lost. A read that came in while that count ran, as when every node reconnects after a restart,
+  was ordered without what its node had run, and the node kept that list for ten minutes; a read that was
+  abandoned mid-count left the counts unrefreshed for as long. Now the count at start-up comes first, and a
+  later one replaces the counts only when it lands. `docs/CONTRACTS.md` sections 4 and 9 say so.
 - **contract** `house://vocabulary`: the phrase rule also refuses what is drawn as nothing, which let a line
   look like several words while it counted as one, or carry characters nobody sees. A line may no longer
   hold a default-ignorable character (Unicode's `Default_Ignorable_Code_Point`, listed in

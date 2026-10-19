@@ -115,7 +115,7 @@ class ReadService:
         ctx = replace(ctx, tool=EntryPoint.RESOURCE_CONTEXT)
         started = self._clock.monotonic()
         refusal = self._guard.admit(ctx)
-        served = await self._document(ctx.client, document) if refusal is None else refusal
+        served = self._document(ctx.client, document) if refusal is None else refusal
         if isinstance(served, ToolEnvelope):
             await self._guard.conclude(ctx, served, started)
             # It always carries its reason; should one ever not, the read stays refused.
@@ -198,7 +198,7 @@ class ReadService:
         # The recorder keeps the NEWEST rows, so a full reply may have lost the oldest ones.
         return rows, got >= window.max_rows
 
-    async def _document(self, client: Client, document: ContextDocument) -> str | ToolEnvelope:
+    def _document(self, client: Client, document: ContextDocument) -> str | ToolEnvelope:
         """The text of `document`, or the envelope that says why it cannot be served."""
         written = self._texts.get(document)
         if written is not None:
@@ -212,7 +212,7 @@ class ReadService:
         readable = self._policy.readable(client, _by_id(snapshot.entities.values()), snapshot)
         self._log(len(readable), ReadSource.MIRROR)
         if document is ContextDocument.VOCABULARY:
-            return await self._vocabulary.text(client, readable, snapshot)
+            return self._vocabulary.text(client, readable, snapshot)  # never waits for the trail
         return _house_map(client, readable, snapshot)
 
     def _snapshot(self) -> HouseSnapshot | None:

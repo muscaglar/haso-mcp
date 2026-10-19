@@ -55,7 +55,8 @@ The other entry points share the first four stages and then differ:
   `EntityAction`, and takes the actuation path above. Its records carry `undo_of`. After every run the memory logs
   what it made of it (`undo.remembered`), which is what a later `undo` answers from.
 - `find`, `query`, the context resources: `src/haso_house/usecases/reads.py` (`reads.answered`, debug); what
-  `house://vocabulary` names, and in which order: `src/haso_house/usecases/vocabulary.py`.
+  `house://vocabulary` names, and in which order: `src/haso_house/usecases/vocabulary.py`, whose
+  `Vocabulary.run`, a background service, counts what each client ran; a read never waits for it.
 - `node_hello`, the outbox: `src/haso_house/usecases/announcements.py`, `src/haso_house/outbox.py` (`node.hello`,
   `outbox.*`). An announcement is no request: `AnnouncementPull`, a background service in that use-case module,
   queues the NEW text of a helper listed under `announce_from` for each lister (`announce.pulled`, `announce.dropped`).
