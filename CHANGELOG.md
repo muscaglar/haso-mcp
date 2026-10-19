@@ -8,6 +8,10 @@ a metric name) is marked **contract**.
 The first version, not released yet. Newest first; an entry marked **contract** adds to or changes what a
 client, an operator, a file or a log reader can rely on.
 
+- **contract** `house://vocabulary` leaves out only an entity its owner hid (`hidden_by: user`). One that
+  Home Assistant hid itself (`hidden_by: integration`), such as a member of a light group that hides its
+  members or the switch behind a "show as" light, is named again: people still say those names, and the
+  list left out the very lights they ask for by name. `docs/CONTRACTS.md` section 4 says so.
 - **contract** `house://vocabulary` names no entity of the domains `calendar` and `todo`, whose names may be
   written outside the house (a shared calendar's is), and third-party text must never shape a transcript;
   nor of `event`, `notify`, `image`, `tts`, `stt`, `conversation`, `assist_satellite`, `wake_word` and

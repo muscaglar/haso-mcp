@@ -708,8 +708,9 @@ as names to spell (`docs/ARCHITECTURE.md` section 12). A read is accounted like 
   and its variation selector, U+2600 U+FE0F, before `Garden` leave `Garden`), and so is a zero-width
   non-joiner inside a word, which splits it in two; eight words joined by Hangul fillers are eight words,
   and too many. A keycap leaves an enclosing mark behind, and a name that holds one is left out.
-- **What is named.** An entity is LISTED when the key may read it (inside its key-alone or witness scope
-  and on no NEVER list: what `find` searches), Home Assistant does not hide it (`hidden_by`), it has no
+- **What is named.** An entity is LISTED when the key may read it (inside its key-alone or witness scope and
+  on no NEVER list: what `find` searches), its owner has not hidden it (`hidden_by` is not `user`; one that
+  Home Assistant hid itself, such as a member of a light group that hides its members, is named), it has no
   `entity_category` (neither `config` nor `diagnostic`), its name is not its own entity id, its domain is
   none that is never named, and, for a scene, policy.yaml audits it (`audited_scenes`, section 8). Never
   named: `script` (said as a routine), `weather` (asked about), `calendar` and `todo` (their names may be

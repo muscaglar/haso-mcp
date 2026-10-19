@@ -586,8 +586,9 @@ other rooms, the routines, then the rest of what the key may read, lights first.
 is, from the likeliest cause on:
 
 - **out of the key's reach:** outside its scopes in `clients.yaml`, or on a NEVER list;
-- **not a name:** Home Assistant hides the entity, it is a setting or a diagnostic reading (its entity
-  category), or it has no name of its own, only its id;
+- **not a name:** its owner hid the entity in Home Assistant (one Home Assistant hid itself, a light
+  group's member, is named), it is a setting or a diagnostic reading (its entity category), or it has no
+  name of its own, only its id;
 - **never named:** a script (said as its routine), the weather, a calendar, a to-do list, a part of Home
   Assistant such as a speech or notify entity, or a scene that `policy.yaml` does not audit;
 - **not sayable:** more than six words or 48 characters once its punctuation and symbols are read as

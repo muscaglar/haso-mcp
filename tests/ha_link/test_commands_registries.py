@@ -112,7 +112,7 @@ def test_supported_features_and_the_fallback_name_come_from_the_state() -> None:
     ("row", "hidden", "category"),
     [
         (entity_row(BLIND, hidden_by="user"), True, None),
-        (entity_row(BLIND, hidden_by="integration"), True, None),
+        (entity_row(BLIND, hidden_by="integration"), False, None),  # a group's member: still said
         (entity_row(BLIND, entity_category="diagnostic"), False, "diagnostic"),
         (entity_row(BLIND, entity_category="config"), False, "config"),
         (entity_row(BLIND), False, None),

@@ -44,8 +44,10 @@ class Entity:
         labels: Effective labels: the entity's own plus its device's.
         device_class: None when unknown; rules that key on it treat None as the dangerous case.
         device_id: Opaque; only gives sentence recognition the area of a client's anchor device.
-        hidden: `hidden_by` is set: the owner or an integration hid it. Only the vocabulary reads
-            it, to leave the name out: hiding an entity changes no permission.
+        hidden: `hidden_by` is `user`: the owner hid it. One that Home Assistant hid (a light
+            group's member, the switch behind a "show as" light) is not: people still say its
+            name. Only the vocabulary reads it, to leave the name out: hiding an entity changes no
+            permission.
         entity_category: "config" or "diagnostic": a setting or a health reading, not a thing a
             person names; None for everything else. Only the vocabulary reads it.
 
