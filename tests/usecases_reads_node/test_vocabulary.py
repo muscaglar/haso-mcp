@@ -192,6 +192,18 @@ async def test_what_this_caller_used_comes_next_most_used_first() -> None:
     assert len(lines) == len(KITCHEN_HEARS), "named once, where it is likeliest"
 
 
+async def test_a_key_that_may_not_act_is_not_ordered_by_what_it_ran() -> None:
+    rig = build_read_rig()
+    # Run while the key could still act: one that has lost house:act puts nothing first for it.
+    rig.audit.records += ran(KITCHEN, "light.lounge_lamp", times=3)
+
+    async with counting(rig):
+        reading = await said_to(rig, read_only(kitchen_node()))
+
+    assert reading[:4] == ["Kitchen", "Hallway", "Lounge", "living room"]
+    assert reading[4:] == KITCHEN_HEARS[6:]
+
+
 SAID_LOUNGE_TV = AuditRecord(
     at=ELM_EPOCH,
     kind=AuditKind.TOOL_CALL,
@@ -296,6 +308,21 @@ async def test_calendars_lists_and_the_parts_of_home_assistant_are_never_named()
 
     assert lines == KITCHEN_HEARS, "a shared calendar's name is somebody else's text"
     assert "- calendar.kitchen_calendar: Elm Calendar" in house_map, "it is still readable"
+
+
+async def test_an_area_is_named_only_when_an_entity_in_it_is() -> None:
+    rig = build_read_rig()
+    rig.house.add_area(Area(AreaId("pantry"), "Pantry"))
+    rig.house.add_entity(make_entity("light.pantry_strip", area="pantry", hidden=True))
+    rig.house.add_entity(
+        make_entity("sensor.pantry_signal", area="pantry", entity_category="diagnostic")
+    )
+    rig.sync()
+
+    lines = await said_to(rig)
+
+    assert "Pantry" not in lines, "the key may read both, and neither is named"
+    assert lines == KITCHEN_HEARS
 
 
 async def test_aliases_follow_their_name_and_a_repeat_is_listed_once() -> None:
@@ -503,6 +530,13 @@ def test_the_list_stops_at_150_phrases_and_3000_characters() -> None:
     assert exact[-1].startswith("Night lamp"), "one character more would pass the cap"
     assert len(beyond) == 67, "the 67th lamp would pass the cap"
     assert "Q" not in beyond, "the cut is where the list stops: no shorter name slips in after it"
+
+
+def test_a_repeat_is_found_by_casefold_not_by_lower_case() -> None:
+    # Their lower cases differ ("stra\u00dfe", "strasse"); folded, both are "strasse". The light
+    # is named first and the sensor after it, each way round.
+    assert _den_hears("Stra\u00dfe", then="STRASSE") == ("Den", "Stra\u00dfe")
+    assert _den_hears("STRASSE", then="Stra\u00dfe") == ("Den", "STRASSE")
 
 
 @pytest.mark.parametrize("acts", [True, False], ids=["acting", "reading"])
