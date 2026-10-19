@@ -650,8 +650,8 @@ line.
 
 The four context resources are plain text. `resources/list` names them, in the order of this table, to a key
 that may read them and to no other key; no outbox is ever listed. No resource read carries a turn claim
-(section 2). Results are private to the caller and must not be cached across principals (`ttl_ms: 0`,
-`cache_scope: "private"`). Every resource read passes the same admission as a tool call (kind, scope,
+(section 2). Results are private to the caller and must not be cached across principals (`ttlMs: 0`,
+`cacheScope: "private"`). Every resource read passes the same admission as a tool call (kind, scope,
 suspension, rate limit) and is accounted for the same way. EVERY refused read (scope, suspension, rate limit,
 an unknown or a foreign URI) is answered JSON-RPC `-32602` "Unknown resource", deliberately
 indistinguishable. So is a read that cannot be SERVED: `house://map/self` and `house://vocabulary` while
