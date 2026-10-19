@@ -17,11 +17,14 @@ client, an operator, a file or a log reader can rely on.
   scalar such as `>` adds at its end). The description of `run_routine` names every routine policy.yaml
   declares, in its order: the id and, when given, the `about` in brackets (`Routines: goodnight (lights out
   in every room and the heating turned down); welcome_home.`), and nothing else of it, so a client's
-  prompt no longer has to list them and cannot fall out of date. A policy declares at most 40 routines,
-  and more is a load error that names `routines`: every one is named to a model, and the longest
-  description any policy can produce stays under 8,000 characters. `about` changes nothing a request may
-  do and is not part of `policy_hash`. `docs/CONTRACTS.md` sections 3.1 and 8, `examples/policy.yaml`,
-  README and the walkthrough say so.
+  prompt no longer has to list them and cannot fall out of date. The sentences before the list no longer
+  give `goodnight` as an example or say that most routines wait for a confirmation, which a policy without
+  that id, or with every routine `key_alone`, contradicts: they ask for the id exactly as listed, and say
+  that a routine may wait for one. A policy declares at most 40 routines, and more is a load error that
+  names `routines`: every one is named to a model, and the longest description any policy can produce
+  stays under 8,000 characters. `about` changes nothing a request may do and is not part of
+  `policy_hash`. `docs/CONTRACTS.md` sections 3.1 and 8, `examples/policy.yaml`, README and the
+  walkthrough say so.
 - Documents, packaging and one message, for the day the repository opens; no contract has changed. The
   start-up error for an `otlp_endpoint` without the exporter says how to install the extra FROM THE
   CHECKOUT (`pip install '.[otlp]'`, or `uv sync --extra otlp`): the project is on no package index, and

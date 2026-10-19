@@ -164,6 +164,8 @@ async def test_run_routine_names_each_routine_in_the_policys_order_and_nothing_e
     shown = run.removeprefix(TOOL_DESCRIPTIONS[EntryPoint.RUN_ROUTINE])
     for hidden in ("elm-unique", "script", "Rest", "Sleep", "Welcome", "key"):
         assert hidden not in shown
+    # Only the list names a routine: a model told of one the house lacks would call it.
+    assert "goodnight" not in tool_descriptions(declared[:1])[EntryPoint.RUN_ROUTINE]
 
 
 async def test_with_no_weather_entity_in_policy_the_weather_tool_is_unknown_and_unlisted() -> None:

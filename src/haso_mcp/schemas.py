@@ -270,8 +270,8 @@ TOOL_DESCRIPTIONS: Mapping[EntryPoint, str] = MappingProxyType(
             "`needs_confirmation` means: repeat the identical call."
         ),
         _E.RUN_ROUTINE: (
-            "Run one routine the owner declared in policy.yaml, by its id (for example "
-            "`goodnight`). Most routines wait for a confirmation before anything runs."
+            "Run one routine the owner declared in policy.yaml, by its id exactly as listed at "
+            "the end. A routine may wait for a confirmation before anything runs."
         ),
         _E.UNDO: (
             "Put back what this speaker's LAST action changed: a light, a volume, a set-point, "
