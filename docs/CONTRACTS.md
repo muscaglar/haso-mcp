@@ -723,7 +723,11 @@ as names to spell (`docs/ARCHITECTURE.md` section 12). A read is accounted like 
   2. What THIS caller used: the actable entities and the routines with at least one `execution` record of
      this client among the newest 5,000 records of the audit trail, where an `undo` does not count
      (`undo_of` is set on it). Most executions first, ties by name; a routine counts the executions of its
-     script.
+     script. The 5,000 are the newest records of every kind and of every client, these reads among them
+     (each leaves a `tool_call` record: some 144 a day for each node), so in a quiet house of several nodes
+     they may reach back only a few days. And when one of a client's own executions leaves them, its list
+     shows that about 5,000 records were written since: a weak sign of how much the house recorded, never
+     of what anybody did.
   3. Every other area that holds a listed entity: more actable entities first, then by name.
   4. The routines, only for a key that holds `house:act`, in policy.yaml's order, each SAID as its id with
      every run of `_`, `.`, `+` and `-` read as one space (`welcome_home` is `welcome home`). Never its
