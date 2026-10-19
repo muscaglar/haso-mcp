@@ -289,7 +289,7 @@ def _keeps_the_rule(phrase: str) -> bool:
         and len(words) <= MAX_PHRASE_WORDS
         and any(char.isalpha() for char in phrase)
         and all(_may_hold(char) for char in phrase)
-        and not any(_begins_with_a_mark(word) for word in words)
+        and not _holds_a_mark_on_nothing(phrase)
     )
 
 
@@ -300,12 +300,21 @@ def _may_hold(char: str) -> bool:
     return drawn or category == "Nd" or char == " " or char in _KEPT_MARKS
 
 
-def _begins_with_a_mark(word: str) -> bool:
-    """A mark is drawn on the character before it: first in a word, it is drawn on nothing.
+def _holds_a_mark_on_nothing(phrase: str) -> bool:
+    """Whether a mark stands where it is drawn on nothing: first in a word, or after `' - . &`.
 
-    `word` is never empty: the phrase was folded, and checked to be, before it was split.
+    A mark is drawn on the letter or digit before it, or on a mark drawn on one. A reader holds a
+    line to the same.
     """
-    return unicodedata.category(word[0])[0] == "M"
+    drawn_on = False  # whether the character before is a letter, a digit or a mark on one
+    for char in phrase:
+        category = unicodedata.category(char)
+        if category[0] == "M":
+            if not drawn_on:
+                return True
+        else:
+            drawn_on = category[0] == "L" or category == "Nd"
+    return False
 
 
 def _ignorable(char: str) -> bool:

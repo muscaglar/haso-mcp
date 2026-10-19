@@ -689,7 +689,8 @@ as names to spell (`docs/ARCHITECTURE.md` section 12). A read is accounted like 
     This is Unicode's `Default_Ignorable_Code_Point`, written out because Python's `unicodedata` does not
     name it. Among these are letters (the Hangul fillers) and marks (the variation selectors), which
     would otherwise join words that look apart into one, or hide characters in a word;
-  - no word begins with a mark (M), which is drawn on the character before it.
+  - a mark (M) stands only after a letter, a decimal digit or another mark: it is drawn on the
+    character before it, so first in a word, or after `'`, `-`, `.` or `&`, it is drawn on nothing.
 
   Anything else refuses the line WHOLE (a quote, a colon, a bracket, a slash, `_`, a control, format,
   private-use or unassigned character, a symbol, an emoji, a keycap): a reader never repairs or cuts one.

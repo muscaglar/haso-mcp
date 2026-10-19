@@ -98,8 +98,21 @@ def keeps_the_phrase_rule(line: str) -> bool:
         and 1 <= len(line.split(" ")) <= 6
         and any(char.isalpha() for char in line)
         and all(_drawn(char) for char in line if char not in KEPT)
-        and all(unicodedata.category(word[0])[0] != "M" for word in line.split(" "))
+        and _marks_drawn_on_letters(line)
     )
+
+
+def _marks_drawn_on_letters(line: str) -> bool:
+    """A mark only after a letter, a decimal digit or another mark, as the reader holds it."""
+    after_a_letter = False
+    for char in line:
+        category = unicodedata.category(char)
+        if category[0] == "M":
+            if not after_a_letter:
+                return False
+        else:
+            after_a_letter = category[0] == "L" or category == "Nd"
+    return True
 
 
 def read_only(client: Client) -> Client:
@@ -382,7 +395,9 @@ def test_what_is_drawn_as_nothing_is_a_space_and_never_part_of_a_phrase() -> Non
     assert spoken_phrase("Lamp 1\ufe0f\u20e3") is None, "an enclosing mark is a symbol drawn on"
     assert spoken_phrase("Lamp 1\u20e3") is None, "on a digit too: a keycap is no digit"
     assert spoken_phrase("Lamp (\u0301") is None, "a mark first in a word is drawn on nothing"
-    assert spoken_phrase("Bed & Bath") == "Bed & Bath", "only a mark may not begin a word"
+    assert spoken_phrase("Lamp-\u0301 2") is None, "and after a kept mark: it needs a letter"
+    assert spoken_phrase("Lampe\u0301\u0302") == "Lamp\u00e9\u0302", "a mark on a mark on a letter"
+    assert spoken_phrase("Bed & Bath") == "Bed & Bath", "the kept marks stand alone, a mark may not"
 
 
 HOSTILE = (
@@ -481,7 +496,8 @@ def test_the_documents_say_who_is_given_the_names_and_what_the_rule_cannot_stop(
 @given(
     st.lists(
         st.one_of(
-            st.sampled_from(["Lamp", "K\u00fcche", " ", "_", "(", "'", "\u2019", "&", "\t"]),
+            st.sampled_from(["Lamp", "K\u00fcche", " ", "_", "(", "'", "\u2019", "&", "\t", "-"]),
+            st.sampled_from(["\u0301", "\u0308", "\u093e", "1"]),
             st.sampled_from(["\u00a0", "\u2028", "e\u0301", "\ufb01", "\uff11", "\u200b", "."]),
             st.sampled_from(["\u3164", "\uffa0", "\u115f", "\ufe0f", "\u20e3", "\u200d", "\u200c"]),
             st.sampled_from(["\u00ad", "\u034f", "\u180b", "\u17b4", "\U000e0100", "\U000e0041"]),
