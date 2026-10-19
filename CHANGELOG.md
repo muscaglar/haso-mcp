@@ -8,6 +8,12 @@ a metric name) is marked **contract**.
 The first version, not released yet. Newest first; an entry marked **contract** adds to or changes what a
 client, an operator, a file or a log reader can rely on.
 
+- **contract** `house://vocabulary` names no entity of the domains `calendar` and `todo`, whose names may be
+  written outside the house (a shared calendar's is), and third-party text must never shape a transcript;
+  nor of `event`, `notify`, `image`, `tts`, `stt`, `conversation`, `assist_satellite`, `wake_word` and
+  `ai_task`, parts of Home Assistant or of a device that nobody calls by a name. Each was named before when
+  it stood in an area within the key's reach. What a key may read has not changed: the house map still
+  lists them. `docs/CONTRACTS.md` section 4 says which domains are never named.
 - **contract** A read of `house://vocabulary` never waits for the audit trail. The server counts each
   client's executions when it starts and then every 600 s, in a background service of its own, and a read
   orders by the counts in hand. Before, the first read after each ten minutes counted, and waited for the

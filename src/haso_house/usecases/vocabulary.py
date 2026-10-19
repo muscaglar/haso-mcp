@@ -57,9 +57,16 @@ DOMAIN_ORDER = (
 )  # fmt: skip
 """The domains whose names come first, in this order; any other domain follows, alphabetically."""
 
-UNSAID_DOMAINS = frozenset({"script", "weather"})
-"""Domains whose entities are never named: a script is said as its routine, and the weather is
-asked about, not called by a name."""
+UNSAID_DOMAINS = frozenset({
+    "script", "weather",
+    "calendar", "todo",
+    "event", "notify", "image", "tts", "stt", "conversation", "assist_satellite", "wake_word",
+    "ai_task",
+})  # fmt: skip
+"""Domains whose entities are never named. A script is said as its routine, and the weather is
+asked about, not called by a name. A calendar or a to-do list may be named outside the house (a
+shared calendar, a list synced from elsewhere), and such text must never shape a transcript. The
+rest are parts of Home Assistant itself or of a device, which nobody calls by a name."""
 
 _ACTABLE_DOMAINS = ACTUATABLE_DOMAINS - UNSAID_DOMAINS
 _KEPT_MARKS = frozenset("'-.&")

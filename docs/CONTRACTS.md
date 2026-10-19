@@ -710,10 +710,14 @@ as names to spell (`docs/ARCHITECTURE.md` section 12). A read is accounted like 
 - **What is named.** An entity is LISTED when the key may read it (inside its key-alone or witness scope
   and on no NEVER list: what `find` searches), Home Assistant does not hide it (`hidden_by`), it has no
   `entity_category` (neither `config` nor `diagnostic`), its name is not its own entity id, its domain is
-  neither `script` (said as a routine) nor `weather`, and, for a scene, policy.yaml audits it
-  (`audited_scenes`, section 8). It is ACTABLE when it is listed, the key holds `house:act`, and its domain
-  is one the frozen service table acts on (section 8; `script` excepted). An area is named only when it
-  holds a listed entity or is the caller's own, by its name and never by its id.
+  none that is never named, and, for a scene, policy.yaml audits it (`audited_scenes`, section 8). Never
+  named: `script` (said as a routine), `weather` (asked about), `calendar` and `todo` (their names may be
+  written outside the house, as a shared calendar's is, and such text must never shape a transcript), and
+  `event`, `notify`, `image`, `tts`, `stt`, `conversation`, `assist_satellite`, `wake_word` and `ai_task`
+  (parts of Home Assistant or of a device, which nobody calls by a name). It is ACTABLE when it is listed,
+  the key holds `house:act`, and its domain is one the frozen service table acts on (section 8; `script`
+  excepted). An area is named only when it holds a listed entity or is the caller's own, by its name and
+  never by its id.
 - **The order.** Every name is followed at once by its aliases.
   1. The caller's own area, from its KEY, when the house has that area.
   2. What THIS caller used: the actable entities and the routines with at least one `execution` record of

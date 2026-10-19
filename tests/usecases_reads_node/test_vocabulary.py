@@ -274,6 +274,30 @@ async def test_hidden_diagnostic_config_nameless_scripts_and_weather_are_left_ou
     assert "- light.kitchen_spare: Kitchen Spare" in house_map, "hiding it changes no permission"
 
 
+UNSAID = (
+    "calendar", "todo", "event", "notify", "image", "tts", "stt", "conversation",
+    "assist_satellite", "wake_word", "ai_task",
+)  # fmt: skip
+"""Domains whose names are written outside the house (a shared calendar, a synced list), or that
+are parts of Home Assistant or of a device: docs/CONTRACTS.md section 4 names none of them."""
+
+
+async def test_calendars_lists_and_the_parts_of_home_assistant_are_never_named() -> None:
+    rig = build_read_rig()
+    for domain in UNSAID:
+        said = f"Elm {domain.replace('_', ' ').title()}"  # "Elm Calendar", "Elm Assist Satellite"
+        rig.house.add_entity(make_entity(f"{domain}.kitchen_{domain}", area="kitchen", name=said))
+    rig.sync()
+
+    lines = await said_to(rig)
+    house_map = await rig.service.context_document(
+        call_context(kitchen_node(), EntryPoint.RESOURCE_CONTEXT), ContextDocument.HOUSE_MAP
+    )
+
+    assert lines == KITCHEN_HEARS, "a shared calendar's name is somebody else's text"
+    assert "- calendar.kitchen_calendar: Elm Calendar" in house_map, "it is still readable"
+
+
 async def test_aliases_follow_their_name_and_a_repeat_is_listed_once() -> None:
     rig = build_read_rig()
     lamp = rig.view.snapshot().entities[Elm.lounge_lamp]
