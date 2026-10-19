@@ -131,7 +131,9 @@ src/haso_house/
                           AnswerMemory: a call sent again is answered before it is decided [tests/usecases_actuation]
     undo.py               UndoMemory: each client's last action, five minutes; THE table of undoable kinds
                           and the prior state each is put back from  [tests/e2e, tests/usecases_actuation]
-    reads.py              find, query and the three context documents             [tests/usecases_reads_node]
+    reads.py              find, query and the four context documents              [tests/usecases_reads_node]
+    vocabulary.py         house://vocabulary: the names a key may say, most likely first, for a node's
+                          speech to text, in the order of the CALLER's own runs [tests/usecases_reads_node, tests/e2e]
     weather.py            weather: the mirror's state and one bounded forecast read [tests/usecases_reads_node]
     announcements.py      node_hello, the outbox, and the pull that fills it from text helpers [tests/usecases_reads_node]
     operator.py           operator diagnostics and policy_explain                 [tests/usecases_operator]
@@ -166,6 +168,7 @@ src/haso_mcp/
   app/container.py        the composition root                                    [tests/app]
   app/household.py        its household corner: household.yaml in, the wired mount out [tests/app]
   app/weather.py          its weather corner: built only when policy.yaml names an entity [tests/e2e]
+  app/vocabulary.py       its vocabulary corner: the policy's routines and scenes, the audit trail [tests/app]
   app/cli.py              serve, keygen, policy-explain, reach, lint, insights    [tests/cli]
 tests/fixtures/           elm_clients.yaml, elm_policy.yaml: the documented example files, frozen
 tests/integration_core/   the real engine, resolver, facades, executor, ledger together
