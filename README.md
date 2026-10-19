@@ -115,7 +115,8 @@ house, and by manual runs against one real Home Assistant. Not verified:
   carries `hidden_by` and `entity_category` the way the scripted one does (if it does not, hidden entities,
   settings and diagnostic readings are named as well). Against a real voice node's speech to text: whether
   the list helps it spell the house's names is unmeasured. A node may send these names, with every request,
-  to a speech-to-text service outside the house.
+  to a speech-to-text service outside the house. `docs/RUNBOOK.md` section 12 shows how to read the list a
+  node is given, and why a name may be missing from it.
 - **The `otlp` extra.** It is not installed where the tests run, so the one test of the exporter skips
   itself and exporting traces to a collector is untested; logs and `/metrics` need no extra.
 - **CI, Linux, other versions.** What this file vouches for is a local run of the five checks: macOS,

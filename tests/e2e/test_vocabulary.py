@@ -2,12 +2,15 @@
 
 The real policy engine decides what a key may read, and the real executor writes the trail the
 vocabulary counts in. What the order and the phrase rule are in every corner:
-tests/usecases_reads_node/test_vocabulary.py.
+tests/usecases_reads_node/test_vocabulary.py. The request docs/RUNBOOK.md section 12 tells an owner
+to send is sent here as it is printed there.
 """
 
 from __future__ import annotations
 
+import re
 from dataclasses import replace
+from pathlib import Path
 
 from haso_house.domain import (
     AuditKind,
@@ -116,3 +119,31 @@ async def test_a_new_alias_is_refused_while_the_mirror_loads_it_then_named(
     )
     said = lines_of(loaded)
     assert said[said.index("Lounge Lamp") + 1] == "reading lamp"
+
+
+RUNBOOK = Path(__file__).resolve().parents[2] / "docs" / "RUNBOOK.md"
+
+
+def runbook_command() -> str:
+    """The `curl` command of docs/RUNBOOK.md section 12, from its URL to the end of its pipe."""
+    section = RUNBOOK.read_text(encoding="utf-8").split("\n## 12. ", 1)[1].split("\n## ", 1)[0]
+    return section.split("curl -s ", 1)[1].split("\n```", 1)[0]
+
+
+async def test_the_runbooks_request_reads_what_a_node_is_given(cottage: Cottage) -> None:
+    command = runbook_command()
+    url = re.match(r"http://127\.0\.0\.1:8765(/\S+)", command)
+    body = re.search(r"-d '([^']*)'", command)
+    headers = dict(re.findall(r"-H '([^:']+): ([^']*)'", command))
+
+    assert url is not None and body is not None
+    assert '-H @"$HOME/kitchen-node.header"' in command, "the key is read from a file, never typed"
+    # What the header file holds is what `cottage.http` sends: the node's key as its bearer.
+    async with cottage.http(LOUNGE_NODE_KEY) as http:
+        response = await http.post(url[1], content=body[1], headers=headers)
+
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "application/json", "jq reads JSON, not a stream"
+    (content,) = response.json()["result"]["contents"]
+    assert ".result.contents[0].text" in command.split("| jq", 1)[1]
+    assert content["text"].split("\n") == LOUNGE_HEARS

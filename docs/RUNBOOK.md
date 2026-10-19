@@ -550,7 +550,55 @@ does not know: that is a bug to report, with the output of Developer tools -> Ac
 on the entity, the item texts and the entity id replaced by made-up ones (UNVERIFIED against a real
 Home Assistant: `README.md` "Status").
 
-## 12. Anything else
+## 12. The names a node's speech to text is given
+
+A node reads `house://vocabulary` with its own key and hands what it reads to its speech to text as a
+spelling aid: the names a person at that node is likely to say, so that a far, quiet name is written down
+as the house spells it (`docs/CONTRACTS.md` section 4). The node logs only how many it was given. When a
+name is still misheard, read the list as that node does, on the machine that runs this server:
+
+```sh
+# Once: the node's key as a header line in a file only you can read, so that the key is never on a
+# command line. Its one line is: Authorization: Bearer, a space, and the key.
+install -m 0600 /dev/null ~/kitchen-node.header
+"${EDITOR:-nano}" ~/kitchen-node.header
+
+# The list: one phrase a line, the most likely first.
+curl -s http://127.0.0.1:8765/voice/mcp -H @"$HOME/kitchen-node.header" \
+  -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
+  -H 'MCP-Protocol-Version: 2026-07-28' -H 'Mcp-Method: resources/read' \
+  -H 'Mcp-Name: house://vocabulary' \
+  -d '{"jsonrpc": "2.0", "id": 1, "method": "resources/read",
+       "params": {"uri": "house://vocabulary",
+                  "_meta": {"io.modelcontextprotocol/protocolVersion": "2026-07-28",
+                            "io.modelcontextprotocol/clientCapabilities": {}}}}' \
+  | jq -r '.result.contents[0].text // .error'
+```
+
+It is one of that node's own reads: audited as one, and counted against its `read_per_minute`. Every
+refusal answers `{"code": -32602, "message": "Unknown resource"}` alike (a key without `house:read`, a
+suspended key, the rate limit, a mirror that is loading again after a registry change); the audit trail
+holds the true reason.
+
+The list begins with the node's own room and that room's aliases, then what THIS node ran most (counted
+from the audit trail when the server starts and every ten minutes, so a new habit shows within ten), the
+other rooms, the routines, then the rest of what the key may read, lights first. A name that is not in it
+is, from the likeliest cause on:
+
+- **out of the key's reach:** outside its scopes in `clients.yaml`, or on a NEVER list;
+- **not a name:** Home Assistant hides the entity, it is a setting or a diagnostic reading (its entity
+  category), or it has no name of its own, only its id;
+- **never named:** a script (said as its routine), the weather, a calendar, a to-do list, a part of Home
+  Assistant such as a speech or notify entity, or a scene that `policy.yaml` does not audit;
+- **not sayable:** more than six words or 48 characters once its punctuation and symbols are read as
+  spaces, or a character other than a letter, a digit, a space and `' - . &`;
+- **cut:** the list stops at 150 phrases or 3,000 characters, the likeliest first (`wc -l` and `wc -c` of
+  the output).
+
+What helps a name that is in the list and still misheard is an alias in Home Assistant, written as people
+say it: an alias follows its name in the list.
+
+## 13. Anything else
 
 `docs/TELEMETRY.md` section 3 lists the events worth an alert and why; `docs/MAINTAINING.md` section 3 says
 which log events, spans and metrics to read first for each symptom.
