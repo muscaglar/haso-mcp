@@ -63,11 +63,14 @@ def test_with_no_routine_every_description_is_the_catalogues_own() -> None:
 def test_the_longest_routine_list_a_policy_can_declare_still_fits_one_declaration() -> None:
     # A client declares every tool to its model on every turn and may drop one that costs too
     # much: one known client drops a tool whose description and compact schema together pass
-    # 8,192 characters. docs/CONTRACTS.md section 3.1 promises less, and the bound is read from
-    # there: the parser's bounds keep even the longest ids and `about` lines under it.
+    # 8,192 characters. The bound is read from docs/CONTRACTS.md section 3.1, which may promise
+    # a lower one but never a higher: the parser's bounds keep even the longest ids and `about`
+    # lines under it.
     contract = CONTRACTS.read_text(encoding="utf-8")
     promise = re.search(r"under\s+([\d,]+)\s+characters\s+in\s+all", contract)
     assert promise is not None, "docs/CONTRACTS.md section 3.1 no longer bounds run_routine"
+    bound = int(promise[1].replace(",", ""))
+    assert bound <= 8_192, "docs/CONTRACTS.md section 3.1 allows more than the known client keeps"
     script = {"domain": "script", "platform": "script", "unique_id": "elm-routine"}
     longest = {
         "serial": 1,
@@ -86,7 +89,7 @@ def test_the_longest_routine_list_a_policy_can_declare_still_fits_one_declaratio
     schema = json.dumps(published(EntryPoint.RUN_ROUTINE), separators=(",", ":"))
 
     assert described.count("y" * MAX_ROUTINE_ABOUT_LENGTH) == MAX_ROUTINES
-    assert len(described) + len(schema) < int(promise[1].replace(",", ""))
+    assert len(described) + len(schema) < bound
 
 
 AREA_CLAUSES = {
