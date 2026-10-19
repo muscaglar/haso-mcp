@@ -1,4 +1,4 @@
-"""The MCP server for `/voice/mcp`: a voice node's tools, its four resources and its outbox cue.
+"""The MCP server for `/voice/mcp`: a voice node's tools, its five resources and its outbox cue.
 
 Built on the SDK's low-level `Server`, because the high-level one cannot publish an explicit
 input schema and echoes arguments before a handler runs.
@@ -66,6 +66,10 @@ _ABOUT: Mapping[ContextDocument, str] = {
     ContextDocument.PERSONA: "How the assistant should sound (owner-written).",
     ContextDocument.HOUSE_MAP: "The caller's area and the entities it may read.",
     ContextDocument.QUIRKS: "Owner-written notes on devices that behave oddly.",
+    ContextDocument.VOCABULARY: (
+        "Names the caller is likely to say, one per line, most likely first: a spelling aid for"
+        " speech to text."
+    ),
 }
 _Ctx = ServerRequestContext[Any, Any]
 _ToolAnswer = types.CallToolResult | types.InputRequiredResult

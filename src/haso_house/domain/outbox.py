@@ -185,9 +185,11 @@ class HelloReply:
 class ContextDocument(StrEnum):
     """The fixed context resources of the voice mount; the value is the resource URI.
 
-    All three need scope `house:read`; the outbox resource's URI comes from `node_hello` instead.
+    All four need scope `house:read`; the outbox resource's URI comes from `node_hello` instead.
     """
 
     PERSONA = "house://persona"
     HOUSE_MAP = "house://map/self"
     QUIRKS = "house://quirks"
+    VOCABULARY = "house://vocabulary"
+    """The names the caller is likely to say: a spelling aid for a node's speech to text."""

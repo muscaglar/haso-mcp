@@ -1,4 +1,4 @@
-"""`find`, `query` and the three context documents: everything a voice client may READ.
+"""`find`, `query` and the four context documents: everything a voice client may READ.
 
 Deny by default, filter first: `PolicyDecider.readable` alone decides what a caller may read, and
 it runs BEFORE anything is searched, counted or fetched.
@@ -47,6 +47,7 @@ from haso_house.ports import (
     Telemetry,
     wait_at_most,
 )
+from haso_house.usecases.vocabulary import Vocabulary
 
 RECORDER_WAIT_S = 6.0
 """Longest a voice read waits for the recorder: its own read, and one that was queued ahead."""
@@ -73,6 +74,7 @@ class ReadService:
         *,
         persona: str,
         quirks: str,
+        vocabulary: Vocabulary,
     ) -> None:
         self._guard = guard
         self._house = house
@@ -82,6 +84,7 @@ class ReadService:
         self._clock = clock
         self._telemetry = telemetry
         self._texts = {ContextDocument.PERSONA: persona, ContextDocument.QUIRKS: quirks}
+        self._vocabulary = vocabulary
 
     async def find(self, ctx: CallContext, request: FindRequest) -> ToolEnvelope:
         """Search for entities the caller may read. Nothing else is searched or counted."""
@@ -106,13 +109,13 @@ class ReadService:
         """Return the text of a context resource; the read is concluded whether served or not.
 
         Raises:
-            ResourceRefusedError: Admission refused the read, or the house map was asked for
-                while the mirror is unsynced (`house_not_synced`).
+            ResourceRefusedError: Admission refused the read, or the house map or the vocabulary
+                was asked for while the mirror is unsynced (`house_not_synced`).
         """
         ctx = replace(ctx, tool=EntryPoint.RESOURCE_CONTEXT)
         started = self._clock.monotonic()
         refusal = self._guard.admit(ctx)
-        served = self._document(ctx.client, document) if refusal is None else refusal
+        served = await self._document(ctx.client, document) if refusal is None else refusal
         if isinstance(served, ToolEnvelope):
             await self._guard.conclude(ctx, served, started)
             # It always carries its reason; should one ever not, the read stays refused.
@@ -195,7 +198,7 @@ class ReadService:
         # The recorder keeps the NEWEST rows, so a full reply may have lost the oldest ones.
         return rows, got >= window.max_rows
 
-    def _document(self, client: Client, document: ContextDocument) -> str | ToolEnvelope:
+    async def _document(self, client: Client, document: ContextDocument) -> str | ToolEnvelope:
         """The text of `document`, or the envelope that says why it cannot be served."""
         written = self._texts.get(document)
         if written is not None:
@@ -203,10 +206,13 @@ class ReadService:
         snapshot = self._snapshot()
         if snapshot is None:
             # No placeholder text: it would look like a good read and be quoted to a model as
-            # the map. A read that fails is left out by the node, and read again later.
+            # the map, or clear the names a node spells by. A read that fails is left out by
+            # the node, and read again later.
             return ToolEnvelope.because(ReasonCode.HOUSE_NOT_SYNCED)
         readable = self._policy.readable(client, _by_id(snapshot.entities.values()), snapshot)
         self._log(len(readable), ReadSource.MIRROR)
+        if document is ContextDocument.VOCABULARY:
+            return await self._vocabulary.text(client, readable, snapshot)
         return _house_map(client, readable, snapshot)
 
     def _snapshot(self) -> HouseSnapshot | None:

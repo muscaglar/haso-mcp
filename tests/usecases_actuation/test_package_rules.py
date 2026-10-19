@@ -20,7 +20,8 @@ _PACKAGE = Path(haso_house.usecases.__file__).parent
 _MODULES = sorted(path.stem for path in _PACKAGE.glob("*.py") if path.stem != "__init__")
 _ACTUATION = ("actuation", "control", "undo")
 _ALLOWED = ("haso_house.domain", "haso_house.ports")
-# The only use cases another use case builds on: the path its tools ride, and what may leave.
+# The only use cases another use case builds on: the path its tools ride, and what may leave (an
+# operator's rows, the names of a node's vocabulary).
 _BUILT_ON = {
     "actuation": {"haso_house.usecases.answers", "haso_house.usecases.undo"},
     "control": {
@@ -29,6 +30,7 @@ _BUILT_ON = {
         "haso_house.usecases.undo",
     },
     "operator": {"haso_house.usecases.redaction"},
+    "reads": {"haso_house.usecases.vocabulary"},
 }
 _PROOFS = {"Evidence", "SoftConfirmation"}
 

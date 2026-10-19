@@ -74,6 +74,7 @@ from haso_house.telemetry import (
 from haso_house.witness import EntityEdgeWitness, WitnessWatcher
 from haso_mcp import __version__
 from haso_mcp.app.household import Household, HouseholdDeps, wire_household
+from haso_mcp.app.vocabulary import wire_vocabulary
 from haso_mcp.app.weather import wire_weather
 from haso_mcp.asgi import BackgroundServices, build_asgi_app, refuse_public_listener, serve
 from haso_mcp.auth import StaticKeyVerifier
@@ -225,6 +226,7 @@ class Container:
             guard, model, resolver, engine, voice_ha, clock, telemetry,
             persona=_owner_text("persona_file", settings.persona_file),
             quirks=_owner_text("quirks_file", settings.quirks_file),
+            vocabulary=wire_vocabulary(policy, audit, clock),
         )  # fmt: skip
         voice = VoiceServices(
             control=usecases.ControlService(deps, resolver, routines=policy.routines),

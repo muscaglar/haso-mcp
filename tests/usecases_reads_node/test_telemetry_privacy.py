@@ -56,12 +56,14 @@ async def test_no_read_puts_words_names_or_entity_ids_into_the_telemetry() -> No
         await rig.service.context_document(_speaking(EntryPoint.RESOURCE_CONTEXT), document)
 
     emitted = everything_emitted(rig.telemetry)
-    assert len(rig.telemetry.events_named(LogEvent.READS_ANSWERED)) == 9
+    assert len(rig.telemetry.events_named(LogEvent.READS_ANSWERED)) == 10
     for secret in (TRANSCRIPT, SEARCH_WORDS, PERSONA, QUIRKS, "hallway", "Hallway"):
         assert secret not in emitted
     for entity in snapshot.entities.values():
         assert entity.entity_id not in emitted
         assert entity.name not in emitted
+    for area in snapshot.areas.values():
+        assert all(name not in emitted for name in (area.name, *area.aliases))
     assert rig.telemetry.spans == [], "this package opens no span of its own"
 
 

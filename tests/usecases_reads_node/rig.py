@@ -55,9 +55,10 @@ from haso_house.testing import (
     call_context,
     elm_clients,
     elm_cottage,
+    elm_policy,
     kitchen_node,
 )
-from haso_house.usecases import AnnouncementPull, AnnouncementService, ReadService
+from haso_house.usecases import AnnouncementPull, AnnouncementService, ReadService, Vocabulary
 
 KITCHEN = ClientId("kitchen-node")
 LOUNGE = ClientId("lounge-node")
@@ -128,7 +129,11 @@ class SpyLookup(SimpleLookup):
 
 @dataclass(slots=True)
 class ReadRig:
-    """A read service and the doubles it stands on."""
+    """A read service and the doubles it stands on.
+
+    The vocabulary says Elm Cottage's routines and audited scenes, and counts what each client
+    ran from `audit`, which holds nothing until a test records something there.
+    """
 
     service: ReadService
     guard: RecordingCallGuard
@@ -140,6 +145,8 @@ class ReadRig:
     clock: FakeClock
     telemetry: RecordingTelemetry
     recorder: RecorderReader
+    audit: InMemoryAuditSink
+    vocabulary: Vocabulary
 
     def sync(self) -> HouseSnapshot:
         """Take a new picture of the house, as a resync would, and hide what is out of reach."""
@@ -149,8 +156,13 @@ class ReadRig:
         return snapshot
 
 
-def build_read_rig(recorder: RecorderReader | None = None) -> ReadRig:
-    """Build a read service over Elm Cottage. `recorder` replaces the one over the fake link."""
+def build_read_rig(
+    recorder: RecorderReader | None = None, audit: InMemoryAuditSink | None = None
+) -> ReadRig:
+    """Build a read service over Elm Cottage.
+
+    `recorder` replaces the one over the fake link, `audit` the empty trail the vocabulary counts.
+    """
     clock = FakeClock()
     house = elm_cottage(clock)
     link = FakeHaLink(house, clock)
@@ -162,10 +174,17 @@ def build_read_rig(recorder: RecorderReader | None = None) -> ReadRig:
     )
     telemetry = RecordingTelemetry()
     reader = UncheckedHa(link, timeout_s=READ_TIMEOUT_S) if recorder is None else recorder
+    audit = InMemoryAuditSink() if audit is None else audit
+    elm = elm_policy()
+    vocabulary = Vocabulary(audit, clock, routines=elm.routines, scenes=elm.audited_scenes)
     service = ReadService(
-        guard, view, lookup, policy, reader, clock, telemetry, persona=PERSONA, quirks=QUIRKS
-    )
-    rig = ReadRig(service, guard, view, lookup, policy, house, link, clock, telemetry, reader)
+        guard, view, lookup, policy, reader, clock, telemetry,
+        persona=PERSONA, quirks=QUIRKS, vocabulary=vocabulary,
+    )  # fmt: skip
+    rig = ReadRig(
+        service, guard, view, lookup, policy, house, link, clock, telemetry, reader, audit,
+        vocabulary,
+    )  # fmt: skip
     rig.sync()
     return rig
 

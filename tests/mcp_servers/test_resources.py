@@ -1,4 +1,4 @@
-"""The four resources of the voice mount, and the ONE answer to every read that is refused."""
+"""The five resources of the voice mount, and the ONE answer to every read that is refused."""
 
 from __future__ import annotations
 
@@ -46,24 +46,33 @@ WASHING = OutboxItem(
     expires_at=ELM_EPOCH + timedelta(minutes=5),
     tainted=True,
 )
+VOCABULARY = "house://vocabulary"
 REFUSALS = [
     ReasonCode.RATE_LIMITED,
-    # A read that cannot be SERVED is refused with its `unavailable` reason (the house map before
-    # the mirror has synced, an outbox whose queue does not answer) and looks the same.
+    # A read that cannot be SERVED is refused with its `unavailable` reason (the house map or the
+    # vocabulary before the mirror has synced, an outbox whose queue does not answer) and looks the
+    # same.
     ReasonCode.HOUSE_NOT_SYNCED,
 ]
 """One reason of each status a use case refuses a read with: the adapter treats all alike."""
 
 
-async def test_the_three_context_documents_are_listed_and_no_outbox_ever_is() -> None:
+async def test_the_four_context_documents_are_listed_in_order_and_no_outbox_ever_is() -> None:
     mounts = Mounts()
 
     async with mounts.connect(Mount.VOICE, KITCHEN_NODE_KEY) as client:
         listed = (await client.list_resources()).resources
 
     assert [resource.uri for resource in listed] == [document.value for document in ContextDocument]
+    assert [resource.uri for resource in listed][-1] == VOCABULARY, "added after the other three"
     assert all(resource.description for resource in listed)
     assert not any("outbox" in resource.uri for resource in listed)
+    (vocabulary,) = (resource for resource in listed if resource.uri == VOCABULARY)
+    assert (vocabulary.name, vocabulary.description) == (
+        "vocabulary",
+        "Names the caller is likely to say, one per line, most likely first: a spelling aid for"
+        " speech to text.",
+    )
 
 
 @pytest.mark.parametrize("document", list(ContextDocument))
@@ -117,7 +126,7 @@ async def test_an_empty_outbox_is_an_empty_page_and_not_an_error() -> None:
 
 
 @pytest.mark.parametrize("reason", REFUSALS)
-@pytest.mark.parametrize("uri", ["house://persona", OUTBOX_URI])
+@pytest.mark.parametrize("uri", ["house://persona", VOCABULARY, OUTBOX_URI])
 async def test_a_refused_read_is_answered_exactly_like_an_unknown_resource(
     uri: str, reason: ReasonCode
 ) -> None:
@@ -192,14 +201,16 @@ async def test_a_key_whose_scopes_do_not_open_a_resource_never_reaches_its_use_c
 
     async with mounts.http(Mount.VOICE, NARROW_KEY) as http:
         document = await post(http, "resources/read", {"uri": "house://persona"})
+        vocabulary = await post(http, "resources/read", {"uri": VOCABULARY})
         outbox = await post(http, "resources/read", {"uri": OUTBOX_URI})
         unknown = await post(http, "resources/read", {"uri": "house://no-such-thing"})
 
-    assert document.json() == outbox.json() == unknown.json()
+    assert document.json() == vocabulary.json() == outbox.json() == unknown.json()
     assert document.json()["error"] == {"code": -32602, "message": "Unknown resource"}
     assert mounts.script.asked == [], "no use case was asked"
-    assert [charged for _, charged in mounts.guard.admitted] == [True, True, True]
+    assert [charged for _, charged in mounts.guard.admitted] == [True, True, True, True]
     assert [done.envelope.reason for done in mounts.guard.concluded] == [
+        ReasonCode.SCOPE_MISSING,
         ReasonCode.SCOPE_MISSING,
         ReasonCode.SCOPE_MISSING,
         ReasonCode.SCOPE_MISSING,

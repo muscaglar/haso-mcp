@@ -157,7 +157,7 @@ def _over_the_real_resolver(rig: ReadRig) -> ReadService:
     lookup = TargetResolver(rig.clock, rig.telemetry)
     return ReadService(
         rig.guard, rig.view, lookup, rig.policy, rig.recorder, rig.clock, rig.telemetry,
-        persona=PERSONA, quirks=QUIRKS,
+        persona=PERSONA, quirks=QUIRKS, vocabulary=rig.vocabulary,
     )  # fmt: skip
 
 

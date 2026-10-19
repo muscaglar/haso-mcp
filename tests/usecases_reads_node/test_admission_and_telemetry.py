@@ -106,6 +106,7 @@ CALLS: dict[str, tuple[EntryPoint, int, Call]] = {
     # The persona stands for both texts the owner wrote: the quirks take the very same way.
     "persona": (EntryPoint.RESOURCE_CONTEXT, 0, _document(ContextDocument.PERSONA)),
     "house_map": (EntryPoint.RESOURCE_CONTEXT, 1, _document(ContextDocument.HOUSE_MAP)),
+    "vocabulary": (EntryPoint.RESOURCE_CONTEXT, 1, _document(ContextDocument.VOCABULARY)),
     "node_hello": (
         EntryPoint.NODE_HELLO,
         0,
@@ -215,6 +216,7 @@ ANSWERED: dict[str, tuple[Read, tuple[QueryKind | None, int, ReadSource] | None]
         (QueryKind.MIN_MAX_AVG, 2, ReadSource.STATISTICS),
     ),
     "the-house-map": (_read(ContextDocument.HOUSE_MAP), (None, EVERYTHING, ReadSource.MIRROR)),
+    "the-vocabulary": (_read(ContextDocument.VOCABULARY), (None, EVERYTHING, ReadSource.MIRROR)),
     "an-owner-written-text": (_read(ContextDocument.PERSONA), None),
 }
 """A read, and the (kind, entities, source) it is logged with; None where it is no read of the

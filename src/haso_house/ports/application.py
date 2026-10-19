@@ -102,8 +102,12 @@ class ReadUseCase(Protocol):
     async def context_document(self, ctx: CallContext, document: ContextDocument) -> str:
         """Return the text of a context resource. `ctx.tool` is `RESOURCE_CONTEXT`.
 
+        The house map and the vocabulary (the names the caller is likely to say, for a node's
+        speech to text) hold only what the caller may read.
+
         Raises:
-            ResourceRefusedError: Admission refused the read (scope, suspension, rate limit).
+            ResourceRefusedError: Admission refused the read (scope, suspension, rate limit), or
+                the house map or the vocabulary cannot be served (the mirror is not synced).
         """
         ...
 

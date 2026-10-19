@@ -286,17 +286,21 @@ def test_a_setting_the_server_cannot_use_is_a_config_error_not_a_traceback(
     assert refused.value.__cause__ is None
 
 
-def test_the_owner_written_texts_reach_the_read_use_case(
+def test_the_owner_written_texts_and_the_vocabulary_reach_the_read_use_case(
     elm: Elm, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     persona = tmp_path / "persona.txt"
     persona.write_text("Speak plainly.", encoding="utf-8")
-    reads = Spy(monkeypatch, "ReadService")
+    reads, vocabularies = Spy(monkeypatch, "ReadService"), Spy(monkeypatch, "Vocabulary")
     settings = elm_settings(tmp_path).model_copy(update={"persona_file": persona})
 
     Container(settings, elm.overrides())
 
-    assert reads.only[1] == {"persona": "Speak plainly.", "quirks": ""}
+    (trail, clock), told, vocabulary = vocabularies.only
+    assert reads.only[1] == {"persona": "Speak plainly.", "quirks": "", "vocabulary": vocabulary}
+    assert told == {"routines": elm_policy().routines, "scenes": elm_policy().audited_scenes}
+    assert trail is elm.audit, "it counts in the trail the server itself writes"
+    assert clock is elm.clock
 
 
 MAIL_WITHOUT_LOGIN = """
