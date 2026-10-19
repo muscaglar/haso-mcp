@@ -350,8 +350,9 @@ The tool's description names every routine policy.yaml declares, in the file's o
 owner wrote one, its `about` in brackets (section 8), after the sentences every server publishes. For Elm
 Cottage it ends `Routines: goodnight (lights out in every room and the heating turned down); welcome_home.`
 Nothing else of a routine is shown: not its script, its tier or its `say`. policy.yaml bounds it (at most
-40 routines, ids of at most 64 characters, an `about` of at most 100): under 8,000 characters in all.
-policy.yaml is read at start-up, so the description changes with a restart, as the routines do.
+40 routines, ids of at most 64 characters, an `about` of at most 100): with the tool's input schema as
+compact JSON, it stays under 8,000 characters in all. policy.yaml is read at start-up, so the description
+changes with a restart, as the routines do.
 
 #### `undo` — scope `house:act`
 
@@ -1008,10 +1009,12 @@ clients:
 
 The parser refuses a file that would load and then silently protect or bound nothing. Never, clamp and
 routine ids are 1 to 64 characters of `A-Z a-z 0-9 . _ + -`, and a never id may not start with `builtin.`.
-A routine's `about` is ONE line of 1 to 100 characters, in any language and with spaces of any width, but
-no line break (a YAML block scalar such as `>` keeps one at its end: write the line plain or quoted), no
-tab and no control or direction character. More than 40 routines is a load error: every one is named to a
-model.
+A routine's `about` is ONE line of 1 to 100 characters, each a letter, mark, number, punctuation mark,
+symbol or space of any width, in any script (Unicode's general categories L, M, N, P, S and Zs). Anything
+else is refused: a line break or a line or paragraph separator (a YAML block scalar such as `>` keeps a
+line break at its end: write the line plain or quoted), a tab or other control character, a format
+character (a zero-width space or joiner, a soft hyphen, a direction mark) and a private-use, surrogate or
+unassigned code point. More than 40 routines is a load error: every one is named to a model.
 In `never[]`, `domain`, `platform`, `label` and every device class are lower-case `a-z 0-9 _`, as
 Home Assistant writes them. A clamp's `action` is `set_brightness`, `set_temperature`, `set_volume` or
 `set_position`; its bounds lie within 0..100 (percent) or -30..120 (temperature); there is at most one clamp

@@ -216,17 +216,20 @@ class NumericClamp:
 
 MAX_ROUTINES = 40
 """The most routines one policy declares. `run_routine` names every one of them to a model, so
-its description stays under 8,000 characters even with the longest ids and `about` lines."""
+its description, schema included, stays under the length docs/CONTRACTS.md section 3.1 promises
+even with the longest ids and `about` lines."""
 
 MAX_ROUTINE_ABOUT_LENGTH = 100
 """The most characters of a routine's `about`, the line `run_routine` shows beside its id."""
 
 
 def is_one_line(text: str, most: int) -> bool:
-    """Whether `text` is ONE printable line of 1 to `most` characters, in any language.
+    """Whether `text` is ONE printable line of 1 to `most` characters, in any script.
 
-    Every character is printable as `str.isprintable` has it, or a space of any width (a
-    no-break space, an ideographic one): so no line break, tab, escape, NUL or direction override.
+    Every character is printable as `str.isprintable` has it (a letter, mark, number, punctuation
+    mark or symbol) or a space of any width (a no-break space, an ideographic one). Nothing else:
+    no line break of any kind, no tab or other control character, no format character (a
+    zero-width joiner, a direction mark) and no private-use, surrogate or unassigned code point.
     """
     return 0 < len(text) <= most and all(
         char.isprintable() or unicodedata.category(char) == "Zs" for char in text
