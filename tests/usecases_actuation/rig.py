@@ -1,7 +1,8 @@
 """What every test of the actuation use cases stands on: Elm Cottage, and a double of every port.
 
-`Rig` wires the three services to the journaling doubles. The small builders below state what
-policy answers (the scripted policy knows no rules of its own) and what a client sends.
+`Rig` wires the three services to the journaling doubles, and the routines of Elm Cottage's
+policy.yaml to two of them. The small builders below state what policy answers (the scripted
+policy knows no rules of its own) and what a client sends.
 """
 
 from __future__ import annotations
@@ -152,8 +153,9 @@ class Rig:
             answers=AnswerMemory(clock, telemetry, capacity=self.answers_kept),
             limits=self.limits,
         )
-        self.control = ControlService(self.deps, self.lookup, routines=elm_policy().routines)
-        self.fast_path = FastPathService(self.deps, self.planner)
+        routines = elm_policy().routines
+        self.control = ControlService(self.deps, self.lookup, routines=routines)
+        self.fast_path = FastPathService(self.deps, self.planner, routines=routines)
 
     def approves(
         self,

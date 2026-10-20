@@ -25,10 +25,15 @@ clamps:
 # `house:act`, whatever its area, so read the script before you mark it. `about` (optional) says
 # in one line of at most 100 characters what the routine does: the description of `run_routine`
 # names every routine, with its `about`, so a client's language model learns them from the server.
-# At most 40 routines.
+# A sentence a node hears that names a routine WHOLE runs it at once, with no language model: its
+# id said as words ("good night" for `good_night`) or one of its `phrases` (optional, at most 8,
+# each one line of at most 60 characters). Case, spaces and every punctuation mark but an
+# apostrophe do not count, and no two routines may share a name. It is still `run_routine`: the
+# same tier, the same questions. At most 40 routines.
 routines:
   - id: goodnight
     about: lights out in every room and the heating turned down
+    phrases: [time for bed, "we're off to bed"]
     script: {domain: script, platform: script, unique_id: elm-goodnight}
     say: "Good night."
     key_alone: true

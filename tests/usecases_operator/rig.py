@@ -46,6 +46,7 @@ from haso_house.testing import (
     call_context,
     elm_clients,
     elm_cottage,
+    elm_policy,
     make_entity,
     operator_client,
 )
@@ -163,7 +164,7 @@ class Bench:
 
 
 def bench(*, synced: bool = True) -> Bench:
-    """Wire both services over the furnished house."""
+    """Wire both services over the furnished house, and Elm Cottage's routines to `explainer`."""
     clock = FakeClock()
     house = furnished(clock)
     link = FakeHaLink(house, clock)
@@ -178,8 +179,9 @@ def bench(*, synced: bool = True) -> Bench:
     diagnostics = UncheckedHa(link)
     operator = OperatorService(guard, view, clients, diagnostics, audit, clock, telemetry)
     explainer = ExplainService(
-        guard, view, clients, SimpleLookup(), planner, policy, ids, telemetry, clock
-    )
+        guard, view, clients, SimpleLookup(), planner, policy, ids, telemetry, clock,
+        routines=elm_policy().routines,
+    )  # fmt: skip
     return Bench(
         clock, house, link, view, clients, audit, guard, telemetry, policy, planner, ids,
         operator, explainer,

@@ -6,7 +6,7 @@ Neither service holds anything that could change the house.
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Iterable, Sequence
 from dataclasses import replace
 from datetime import timedelta
 
@@ -27,9 +27,13 @@ from haso_house.domain import (
     ListingRequest,
     LogbookEntry,
     ProposedAction,
+    ProposedWork,
     ReasonCode,
     RecorderWindow,
     ResolutionStatus,
+    Routine,
+    RoutineNames,
+    RoutineRun,
     Scope,
     StateSample,
     TailRequest,
@@ -76,7 +80,7 @@ voice node, so a long reply gives way after each batch, where a time limit can s
 type _Served = Row | ToolEnvelope
 """What one read produced: the detail of an `ok` answer, or the answer that takes its place."""
 type _Read = Callable[[Redactor], Awaitable[_Served]]
-type _Question = tuple[EntityAction, str | None]
+type _Question = tuple[ProposedWork, str | None]
 """What policy is asked about: the work, and the intent a sentence was recognised as."""
 
 
@@ -288,7 +292,10 @@ class ExplainService:
         ids: IdSource,
         telemetry: Telemetry,
         clock: Clock,
+        *,
+        routines: Iterable[Routine] = (),
     ) -> None:
+        """`routines` are policy.yaml's: a sentence that names one is explained as its run."""
         self._guard = guard
         self._house = house
         self._clients = clients
@@ -298,6 +305,7 @@ class ExplainService:
         self._ids = ids
         self._telemetry = telemetry
         self._clock = clock
+        self._names = RoutineNames.of(routines)
 
     async def explain(self, ctx: CallContext, request: ExplainRequest) -> ToolEnvelope:
         """Resolve or plan as the named client, then describe the decision. Evaluates only."""
@@ -308,7 +316,9 @@ class ExplainService:
         client = self._clients.get(request.client_id)
         if client is None:
             return ToolEnvelope.because(ReasonCode.UNKNOWN_CLIENT)
-        tool = EntryPoint.HANDLE_UTTERANCE if request.action is None else EntryPoint.ACT
+        # As on the fast path: a sentence that names a routine, whole, is its `run_routine`.
+        routine = self._names.named(request.utterance or "", client)
+        tool = _explained_as(request, routine)
         # Without it, the explanation for a stolen and suspended node would read "approved".
         # A rate limit is a matter of the moment and left out.
         admission = door_refusal(client, tool)
@@ -316,7 +326,7 @@ class ExplainService:
         with self._telemetry.bound(decision_id=decision_id):
             try:
                 snapshot = self._house.snapshot()
-                asking = self._question(request, client, snapshot, admission)
+                asking = self._question(request, client, snapshot, admission, routine)
                 question = await wait_at_most(self._clock, asking, READ_LIMIT_S)
             except (HouseError, TimeoutError) as error:
                 return _unavailable(error, ReasonCode.HOUSE_UNAVAILABLE)
@@ -337,6 +347,8 @@ class ExplainService:
             detail = explanation_row(explanation, admission)
             if intent is not None:
                 detail["intent"] = intent
+            if isinstance(work, RoutineRun):
+                detail["routine"] = work.routine
             return ToolEnvelope.ok(detail=detail)
 
     async def _question(
@@ -345,8 +357,11 @@ class ExplainService:
         client: Client,
         snapshot: HouseSnapshot,
         admission: ReasonCode | None,
+        routine: Routine | None,
     ) -> _Question | ToolEnvelope:
         """Resolve the action, or plan the sentence WITHOUT executing it, as `client` would."""
+        if routine is not None:  # named whole: nothing is planned for it, on the fast path either
+            return RoutineRun(routine.routine_id), None
         refused = None if admission is None else admission.value
         action = request.action
         if action is None:
@@ -365,3 +380,10 @@ class ExplainService:
         named = frozenset(action.targets.entity_ids)
         work = EntityAction(action.kind, resolution.entities, action.value, action.unit, named)
         return work, None
+
+
+def _explained_as(request: ExplainRequest, routine: Routine | None) -> EntryPoint:
+    """The tool whose call is explained: `run_routine` for a sentence that names a routine."""
+    if routine is not None:
+        return EntryPoint.RUN_ROUTINE
+    return EntryPoint.HANDLE_UTTERANCE if request.action is None else EntryPoint.ACT

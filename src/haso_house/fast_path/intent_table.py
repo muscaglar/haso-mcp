@@ -148,7 +148,8 @@ _ROWS = (
 INTENT_TABLE: Mapping[str, IntentRow] = MappingProxyType({row.intent: row for row in _ROWS})
 """Every intent the fast path plans, by Home Assistant's intent name. Anything else is a miss.
 
-No row names the `script` domain: a script runs only as a declared routine, never from a sentence.
+No row names the `script` domain: a script runs only as a declared routine, by `run_routine`. A
+sentence that names a routine, whole, becomes that call before any planner is asked.
 """
 
 

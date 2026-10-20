@@ -46,9 +46,9 @@ with `isError: false` for EVERY status:
 
 An absent optional field is OMITTED, never sent as `null` (a reader treats an explicit `null` as absent).
 Every `refused`, `unavailable` and `partial` envelope carries `say`; `run_routine` also speaks on `ok` (the
-routine's own sentence). The sentences are fixed per reason (`DEFAULT_SAY` in
-`src/haso_house/domain/envelope.py`), and two reasons are worded by their CAUSE, in fixed templates that
-hold whole numbers and never an entity, a name or an area:
+routine's own sentence), and so does a `handle_utterance` whose sentence named a routine (section 3.1). The
+sentences are fixed per reason (`DEFAULT_SAY` in `src/haso_house/domain/envelope.py`), and two reasons are
+worded by their CAUSE, in fixed templates that hold whole numbers and never an entity, a name or an area:
 
 | Reason | When | `say` |
 |---|---|---|
@@ -148,7 +148,8 @@ for every allow, confirm and never decision.
 
 What a tainted or unusable claim causes: `act`, `run_routine` and `undo` answer `refused / tainted_session`;
 `handle_utterance` does so only when `wake_word` is false, and only for a sentence it recognised (section
-3.1). `find`, `query`, `node_hello`, `outbox_ack` and resource reads are never refused for taint.
+3.1), except for a sentence that names a routine: that is `run_routine`'s call, refused as it is, wake word
+or not. `find`, `query`, `node_hello`, `outbox_ack` and resource reads are never refused for taint.
 `wake_word: false` or `media_playing: true` on a KEY_ALONE action adds a SOFT confirmation (section 5).
 
 **Calls outside a turn.** `node_hello`, `outbox_ack`, every resource read and `tools/list` are made by a
@@ -195,7 +196,8 @@ prompt and compare what each WOULD have done to the house.
   `detail.would_need`, because nobody is waiting for one.
 - `ok` carries `{"dry_run": true, "services": ["light.turn_on"], "would_change": [entity_id],
   "would_need"?: "soft" | "witness", "count"?: int, "clamped"?: {...}}`, plus `"intent"` on the fast path. For
-  `run_routine` it carries `"routine"` and no `would_change`: a routine's script is not the caller's to know.
+  `run_routine`, and for a sentence that names a routine, it carries `"routine"` and no `would_change`: a
+  routine's script is not the caller's to know.
 - It can only REDUCE what a call does, which is why a plain argument may carry it. A node's harness sets
   it; a model must never be able to (strip it from the schema a model sees). It READS the server's view of
   the session's taint and writes nothing to it, so replaying any number of recorded sessions, tainted ones
@@ -244,35 +246,53 @@ any tool is reached.
                 "dry_run": {"type": "boolean", "default": false, "description": "answer what WOULD happen and run nothing; set by the harness, never by a model"}}}
 ```
 
-Tier behaviour: RECOGNISE FIRST, without executing, then exactly as `act` on the resolved entities:
-policy, the taint rule included, is applied to the resulting plan. A tainted session is refused only when
-the turn had no wake word, and `refused / tainted_session` is answered only for a sentence that was
-recognised as an actionable house command: a sentence that is not is a silent `miss` whether or not the
-session is tainted (otherwise every follow-up sentence of a tainted session would be answered "Ask me again
-after the wake word"). A `text` that is blank once stripped is `invalid_arguments`; a sentence of more than
-12 words is a silent `miss / not_recognised`. Home Assistant knows a name only as it is written, so an
+**A sentence that names a routine** is not recognised: before anything else, a `text` that names a routine
+of policy.yaml WHOLE becomes that routine's `run_routine` call, for a client whose key opens that tool (any
+other client's sentence goes on as below, as every sentence does). A text names a routine by the routine's
+id said as words, every run of `_`, `.`, `+` and `-` a space (`good_night` is "good night"), or by one of
+its `phrases` (section 8). Both sides are compared after Unicode NFKC, case folding and `’` (U+2019) read as
+`'`, with every other punctuation mark and every space left out: "Goodnight." and "Good night!" name
+`good_night`, "good night everyone" names nothing, and `language` plays no part. From there the call IS that
+`run_routine` call, under this call's `idempotency_key` and the digest of its `text` and `language` (the
+same key with other words is still `idempotency_conflict`): admitted, charged and decided as `run_routine`
+(WITNESS unless the routine is `key_alone`; a soft confirmation when the turn had no wake word or media is
+playing; `refused / tainted_session` in a tainted session, after a wake word too, since a script is only
+ever turned on by `run_routine`), confirmed as `run_routine` is (the client retries this same
+`handle_utterance` call, as section 5 says), answered as `run_routine` is (`say` is the routine's own
+sentence, `detail` is `{"routine", "replayed"}` with no `intent`, a dry run as section 3 says), and audited
+as `run_routine`, its `tool_call` record holding the sentence's `text` (section 9). Home Assistant is not
+asked, and the 12-word limit below does not apply.
+
+Tier behaviour of every other sentence: RECOGNISE FIRST, without executing, then exactly as `act` on the
+resolved entities: policy, the taint rule included, is applied to the resulting plan. A tainted session is
+refused only when the turn had no wake word, and `refused / tainted_session` is answered only for a sentence
+that was recognised as an actionable house command: a sentence that is not is a silent `miss` whether or not
+the session is tainted (otherwise every follow-up sentence of a tainted session would be answered "Ask me
+again after the wake word"). A `text` that is blank once stripped is `invalid_arguments`; a sentence of more
+than 12 words is a silent `miss / not_recognised`. Home Assistant knows a name only as it is written, so an
 English sentence (`language` `en` or `en-...`) that it did NOT recognise, and did not take for a sentence
-trigger, is asked ONCE more with its words made singular as `act` makes them, keeping their letter case
-and punctuation ("Turn off the Lounge Lamps" as "Turn off the Lounge Lamp"); the plan comes from that
-second answer when it was recognised, else the first miss stands. A recognised sentence is never asked
-again, and neither is one that holds, as words, a name or alias of an entity or area that the singular
-would lose ("Garden Lights" beside a "Garden Light"). The second answer is held to more than the first,
-or the first miss stands: when the sentence names no place, every target must be in the caller's own
-room (never "one clear place" elsewhere: a client without an anchor still misses "turn on the lights"),
-and a target reached only by a one-word name ("lamps" for an entity aliased "Lamp") must have no other
-entity of its room holding that word in a name or alias ("Table Lamp", "Lounge Lamp Power"), since the
-plural may mean them all. While Home Assistant is down the answer is `unavailable`
-for ANY sentence, whatever was said, so a node should let that fall through to its language model like a
-miss instead of speaking it on every turn. `detail` as `act`, plus `"intent"` (the matched
-Home Assistant intent). Reasons: every reason of `act` except `no_match`, plus `not_recognised`. EVERY miss
-of this tool is answered `miss / not_recognised`, SILENT (no `say`): nothing recognised, not an actionable
-house command, nothing left after filtering, a target of a domain the fast path does not plan, targets that
-are neither in the caller's room nor in one single other area, or targets outside the caller's scopes. A
-planner knows no scopes, so its own reasons would tell a caller which names exist anywhere in the house;
-why a sentence missed stays in the `fast_path.planned` log event, in the DECISION audit record and in
-`policy_explain`. A plan is the whole of what the sentence meant, or there is no plan. A sentence that names no area ("turn on the lights") is only matched for
-a client whose `anchor` is configured (section 7); for other clients it is a silent miss and the client's
-language model calls `act` instead, where an absent area means the caller's own room.
+trigger, is asked ONCE more with its words made singular as `act` makes them, keeping their letter case and
+punctuation ("Turn off the Lounge Lamps" as "Turn off the Lounge Lamp"); the plan comes from that second
+answer when it was recognised, else the first miss stands. A recognised sentence is never asked again, and
+neither is one that holds, as words, a name or alias of an entity or area that the singular would lose
+("Garden Lights" beside a "Garden Light"). The second answer is held to more than the first, or the first
+miss stands: when the sentence names no place, every target must be in the caller's own room (never "one
+clear place" elsewhere: a client without an anchor still misses "turn on the lights"), and a target reached
+only by a one-word name ("lamps" for an entity aliased "Lamp") must have no other entity of its room holding
+that word in a name or alias ("Table Lamp", "Lounge Lamp Power"), since the plural may mean them all. While
+Home Assistant is down the answer is `unavailable` for ANY sentence, whatever was said, so a node should let
+that fall through to its language model like a miss instead of speaking it on every turn. `detail` as `act`,
+plus `"intent"` (the matched Home Assistant intent). Reasons: every reason of `act` except `no_match`, plus
+`not_recognised`, and those of `run_routine` for a sentence that names a routine. EVERY miss of this tool is
+answered `miss / not_recognised`, SILENT (no `say`): nothing recognised, not an actionable house command,
+nothing left after filtering, a target of a domain the fast path does not plan, targets that are neither in
+the caller's room nor in one single other area, or targets outside the caller's scopes. A planner knows no
+scopes, so its own reasons would tell a caller which names exist anywhere in the house; why a sentence
+missed stays in the `fast_path.planned` log event, in the DECISION audit record and in `policy_explain`. A
+plan is the whole of what the sentence meant, or there is no plan. A sentence that names no area ("turn on
+the lights") is only matched for a client whose `anchor` is configured (section 7); for other clients it is
+a silent miss and the client's language model calls `act` instead, where an absent area means the caller's
+own room.
 
 #### `act` — scope `house:act`
 
@@ -371,7 +391,8 @@ confirmation code, `house_unavailable`, `house_not_synced`, `execution_failed`, 
 ```
 
 Tier behaviour: WITNESS, unless policy.yaml marks the routine `key_alone: true`. Scripts are reachable ONLY
-this way; `act` never yields a script call. `detail`: `{"routine": str, "replayed": bool}`. `say` is the
+this way; `act` never yields a script call, and a sentence that names a routine reaches it as this call
+(`handle_utterance`, above). `detail`: `{"routine": str, "replayed": bool}`. `say` is the
 routine's own sentence. Reasons: as `act`, plus `unknown_routine`. Listed only when policy.yaml declares a
 routine (section 3.1).
 
@@ -610,7 +631,7 @@ or a coding assistant that looks after the house does not need it.
 | `logbook` | as `history` | `{"rows": [{"at", "name", "message", "entity_id"?}], "untrusted": true}` |
 | `system_log` | `{"limit"?: 1..200 (50)}` | `{"rows": [{"at", "level", "source", "message", "count"}], "untrusted": true}`. Home Assistant serves its system log to ADMINISTRATORS only: in `standalone` mode with a non-admin token this tool answers `unavailable / history_unavailable` |
 | `audit_tail` | `{"limit"?: 1..200 (50)}` | `{"rows": [audit record], "untrusted": true}` (section 9). Without the scope `operator:transcripts` a record that holds a `text` comes without it, as `{..., "text_digest", "text_withheld": true}`; with it, `text` is served masked. `session_id` is masked either way |
-| `policy_explain` | `{"client": str, "utterance"?: str, "language"?: str, "action"?: {"action", "targets", "value"?, "unit"?}}`, exactly one of `utterance` and `action` | `{"outcome", "tier", "reason", "confirmation", "services": [str], "verdicts": [{"entity_id", "tier", "rule", "rule_id"?, "clamp_id"?}], "adjustment"?: {"clamp_id", "requested", "applied"}, "policy_serial"}`. Shows the TRUE reason (`out_of_scope` included). Also `admission`: null, `client_suspended` or `scope_missing`, the refusal the named client would meet at the call guard (rate limits are not modelled), and `intent` for an utterance. A sentence that misses is `miss / not_recognised`, `not_actionable` or `no_match` with `detail: {"fast_path", "admission"}`; a blank or over-long utterance is `invalid_arguments`. Evaluates only; adds `unknown_client`. |
+| `policy_explain` | `{"client": str, "utterance"?: str, "language"?: str, "action"?: {"action", "targets", "value"?, "unit"?}}`, exactly one of `utterance` and `action` | `{"outcome", "tier", "reason", "confirmation", "services": [str], "verdicts": [{"entity_id", "tier", "rule", "rule_id"?, "clamp_id"?}], "adjustment"?: {"clamp_id", "requested", "applied"}, "policy_serial"}`. Shows the TRUE reason (`out_of_scope` included). Also `admission`: null, `client_suspended` or `scope_missing`, the refusal the named client would meet at the call guard (rate limits are not modelled), and `intent` for an utterance, or `routine` for one that names a routine whole, which is explained as that routine's `run_routine` call (section 3.1). A sentence that misses is `miss / not_recognised`, `not_actionable` or `no_match` with `detail: {"fast_path", "admission"}`; a blank or over-long utterance is `invalid_arguments`. Evaluates only; adds `unknown_client`. |
 
 **`rule`** in a verdict of `policy_explain` is which rule placed that entity (`VerdictRule` in
 `domain/decisions.py`), one of: `key_alone_area`, `key_alone_shared`, `key_alone_routine` (within the key's
@@ -767,7 +788,7 @@ as names to spell (`docs/ARCHITECTURE.md` section 12). A read is accounted like 
   3. Every other area that holds a listed entity: more actable entities first, then by name.
   4. The routines, only for a key that holds `house:act`, in policy.yaml's order, each SAID as its id with
      every run of `_`, `.`, `+` and `-` read as one space (`welcome_home` is `welcome home`). Never its
-     `about`, its script's name or its `say`.
+     `about`, its `phrases` (sentences, not names), its script's name or its `say`.
   5. The actable entities not named yet, by domain (`light`, `climate`, `cover`, `media_player`, `scene`,
      `vacuum`, `fan`, `switch`, `sensor`, `binary_sensor`, then any other domain alphabetically), by name
      within a domain.
@@ -1140,7 +1161,7 @@ clients:
 | `serial` | integer | increases with every edit; reported by `node_hello`, part of every policy hash |
 | `never[]` | `{id, domain?, device_classes?, label?, platform?, unique_id?}` | ADDITIONS to the NEVER list; every given criterion must hold; `unique_id` needs `platform`; pin one entity with all of `domain`, `platform` and `unique_id` |
 | `clamps[]` | `{id, action, min, max, stated_max?, entity?: {domain, platform, unique_id}}` | numeric bounds, in the unit of the action's value (percent for volume); `stated_max` applies when the server finds the number in the turn transcript. WITHOUT a clamp, `set_volume` and `set_temperature` need a witness |
-| `routines[]` | `{id, script: {domain, platform, unique_id}, say, key_alone?: false, about?}` | what `run_routine` offers; the ONLY scripts that can ever run. At most 40. `about` (optional) says in ONE line what the routine does: the description of `run_routine` names every routine with it (section 3.1). It changes nothing a request may do |
+| `routines[]` | `{id, script: {domain, platform, unique_id}, say, key_alone?: false, about?, phrases?: [str]}` | what `run_routine` offers; the ONLY scripts that can ever run. At most 40. `about` (optional) says in ONE line what the routine does: the description of `run_routine` names every routine with it (section 3.1). `phrases` (optional, at most 8) are sentences that run the routine from `handle_utterance` when one is said WHOLE, as its id said as words does (section 3.1): "time for bed" for `goodnight`. Neither changes anything a request may do |
 | `audited_scenes[]` | `{domain, platform, unique_id}` | scenes the owner has reviewed; any other scene is out of scope |
 | `soft_confirm` | `{when_no_wake_word: true, when_media_playing: true}` | soft confirmation triggers (a third one is `limits.many_without_witness: ask`, below) |
 | `challenge_ttl_s` | number, at most 60 | seconds a person has to confirm (default 45) |
@@ -1154,7 +1175,12 @@ symbol or space of any width, in any script (Unicode's general categories L, M, 
 else is refused: a line break or a line or paragraph separator (a YAML block scalar such as `>` keeps a
 line break at its end: write the line plain or quoted), a tab or other control character, a format
 character (a zero-width space or joiner, a soft hyphen, a direction mark) and a private-use, surrogate or
-unassigned code point. More than 40 routines is a load error: every one is named to a model.
+unassigned code point. More than 40 routines is a load error: every one is named to a model. Each of a
+routine's `phrases` is one line by the same rule, of 1 to 60 characters and holding a letter or a digit, and
+a routine has at most 8. No two routines may share a name: the id said as words or a phrase of one may not
+be, once compared as `handle_utterance` compares a sentence with it (section 3.1), the id or a phrase of
+another, since one sentence would name both. So `good_night` beside a `goodnight` is refused, and so is a
+phrase "Good night!" of a second routine; within one routine a repeat is only redundant.
 In `never[]`, `domain`, `platform`, `label` and every device class are lower-case `a-z 0-9 _`, as
 Home Assistant writes them. A clamp's `action` is `set_brightness`, `set_temperature`, `set_volume` or
 `set_position`; its bounds lie within 0..100 (percent) or -30..120 (temperature); there is at most one clamp
@@ -1202,6 +1228,7 @@ clamps:
 routines:
   - id: goodnight
     about: lights out in every room and the heating turned down
+    phrases: [time for bed, "we're off to bed"]
     script: {domain: script, platform: script, unique_id: elm-goodnight}
     say: "Good night."
     key_alone: true
@@ -1263,7 +1290,7 @@ does not know.
 | `item_id` | string | `announcement` |
 | `priority` | `normal` \| `high` | `announcement / queued`: as clients.yaml rates the helper |
 | `tainted`, `wake_word` | boolean | the SERVER's view of the session (what its taint ledger answered), or on `announcement / queued` whether the item is tainted; the client's wake-word claim |
-| `text`, `text_digest` | string | what a person said (an utterance, the words of a `notes_append`, the query of a `notes_search`, the id of a `notes_read`, `<list name>: <item>` of a `todo_add` or `todo_done`, the list's name of a `todo_list`) or, for `weather`, the `when` that was asked for, and its SHA-256, on the `tool_call` record |
+| `text`, `text_digest` | string | what a person said (an utterance, on the `run_routine` record too when it named a routine, the words of a `notes_append`, the query of a `notes_search`, the id of a `notes_read`, `<list name>: <item>` of a `todo_add` or `todo_done`, the list's name of a `todo_list`) or, for `weather`, the `when` that was asked for, and its SHA-256, on the `tool_call` record |
 
 | `kind` | `event` | Written by |
 |---|---|---|

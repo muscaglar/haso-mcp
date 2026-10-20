@@ -9,6 +9,7 @@ clamps:
 routines:
   - id: goodnight
     about: lights out in every room and the heating turned down
+    phrases: [time for bed, "we're off to bed"]
     script: {domain: script, platform: script, unique_id: elm-goodnight}
     say: "Good night."
     key_alone: true

@@ -150,6 +150,31 @@ def test_a_routine_may_say_in_one_line_of_any_language_what_it_does_and_need_not
     assert len(longest) == 100
 
 
+def test_a_routine_may_be_named_by_up_to_eight_phrases_of_any_language_and_need_not() -> None:
+    script = {"domain": "script", "platform": "script", "unique_id": "elm-goodnight"}
+    phrases = [
+        "time for bed",
+        "We\u2019re off to bed!",
+        "Gute Nacht",
+        "\u304a\u3084\u3059\u307f\u306a\u3055\u3044",
+        "lights out, everyone",
+        "Good night",  # its id said as words: within one routine a repeat is only redundant
+        "nap time 2",
+        "x" * 60,
+    ]
+    routines: list[dict[str, object]] = [
+        {"id": "goodnight", "script": script, "say": "Good night.", "phrases": phrases},
+        {"id": "siesta", "script": script, "say": "Sleep well.", "phrases": []},
+    ]
+
+    document = parse_policy({"serial": 2, "routines": routines})
+
+    assert document.routines == (
+        Routine(RoutineId("goodnight"), EntityRef(**script), "Good night.", phrases=tuple(phrases)),
+        Routine(RoutineId("siesta"), EntityRef(**script), "Sleep well."),
+    )
+
+
 @pytest.mark.parametrize(
     ("written", "limits"),
     [

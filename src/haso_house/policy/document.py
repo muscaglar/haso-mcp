@@ -23,6 +23,8 @@ from haso_house.domain import (
     HARD_WITNESS_MAX_ENTITIES,
     MAX_CHALLENGE_TTL_S,
     MAX_ROUTINE_ABOUT_LENGTH,
+    MAX_ROUTINE_PHRASE_LENGTH,
+    MAX_ROUTINE_PHRASES,
     MAX_ROUTINES,
     WEATHER_DOMAIN,
     ActionKind,
@@ -41,6 +43,8 @@ from haso_house.domain import (
     SoftConfirmPolicy,
     WeatherConfig,
     is_one_line,
+    is_routine_phrase,
+    routine_key,
 )
 from haso_house.ports import MAX_TOKEN_LENGTH, LogEvent, Telemetry
 
@@ -76,6 +80,10 @@ _PROBLEMS: Mapping[str, str] = MappingProxyType(
         "not_a_name": "must be a lower-case identifier of a-z 0-9 _ (not an entity id)",
         "not_an_id": f"must be 1 to {MAX_TOKEN_LENGTH} of A-Z a-z 0-9 . _ + -",
         "not_one_line": f"must be one printable line of 1 to {MAX_ROUTINE_ABOUT_LENGTH} characters",
+        "not_a_phrase": (
+            f"must be one printable line of 1 to {MAX_ROUTINE_PHRASE_LENGTH} characters,"
+            " with a letter or a digit"
+        ),
     }
 )
 """What is wrong, by the validator's error CODE. Its message and the input are never read."""
@@ -156,6 +164,8 @@ _Line = Annotated[
     _Text, _held_to(lambda text: is_one_line(text, MAX_ROUTINE_ABOUT_LENGTH), "not_one_line")
 ]
 """A routine's `about`: the description of `run_routine` shows it to a model, beside the id."""
+_Phrase = Annotated[_Text, _held_to(is_routine_phrase, "not_a_phrase")]
+"""A sentence that names a routine on the fast path, besides its id said as words."""
 
 
 class _Section(BaseModel):
@@ -241,6 +251,7 @@ class _RoutineSection(_Section):
     """One routine of `run_routine`: an audited script and the sentence that follows it.
 
     `about`, a line on what it does, is what the tool's description shows of it, beside the id.
+    `phrases` are sentences that run it on the fast path, as its id said as words does.
     """
 
     routine_id: _Id = Field(alias="id")
@@ -248,10 +259,21 @@ class _RoutineSection(_Section):
     say: _Text
     key_alone: bool = False
     about: _Line | None = None
+    phrases: list[_Phrase] = Field(default_factory=list[str])
 
     def to_routine(self, path: str) -> Routine:
+        if len(self.phrases) > MAX_ROUTINE_PHRASES:
+            most = f"must hold at most {MAX_ROUTINE_PHRASES} phrases"
+            raise PolicyDocumentError(f"{path}.phrases", most)
         script = self.script.to_ref(f"{path}.script", _S.SCRIPT_TURN_ON.domain)
-        return Routine(RoutineId(self.routine_id), script, self.say, self.key_alone, self.about)
+        return Routine(
+            RoutineId(self.routine_id),
+            script,
+            self.say,
+            self.key_alone,
+            self.about,
+            tuple(self.phrases),
+        )
 
 
 class _SoftConfirmSection(_Section):
@@ -330,12 +352,14 @@ class _PolicyFile(_Section):
         # The first clamp of a target is the one applied, so a second would be silently dead.
         targets = [(clamp.kind, clamp.entity) for clamp in clamps]
         _refuse_repeats("clamps", "", targets, "the target of ")
+        routines = tuple(r.to_routine(f"routines[{i}]") for i, r in enumerate(self.routines))
+        _refuse_shared_names(routines)
         scene = _S.SCENE_TURN_ON.domain
         return PolicyDocument(
             serial=self.serial,
             never=tuple(rule.to_rule(f"never[{i}]") for i, rule in enumerate(self.never)),
             clamps=clamps,
-            routines=tuple(r.to_routine(f"routines[{i}]") for i, r in enumerate(self.routines)),
+            routines=routines,
             audited_scenes=frozenset(
                 ref.to_ref(f"audited_scenes[{i}]", scene)
                 for i, ref in enumerate(self.audited_scenes)
@@ -405,3 +429,21 @@ def _refuse_repeats(section: str, field: str, values: Sequence[object], what: st
         if value in values[:index]:
             earlier = f"{section}[{values.index(value)}]{field}"
             raise PolicyDocumentError(f"{section}[{index}]{field}", f"repeats {what}{earlier}")
+
+
+def _refuse_shared_names(routines: Sequence[Routine]) -> None:
+    """Refuse a name two routines are said by, held to each other as a sentence is to them.
+
+    A sentence that names one routine must not name another: `good_night` and a phrase
+    "Goodnight" are one name (`routine_key`). Within one routine a repeat is only redundant.
+    """
+    said: dict[str, tuple[int, str]] = {}
+    for index, routine in enumerate(routines):
+        fields = [".id", *(f".phrases[{n}]" for n in range(len(routine.phrases)))]
+        for field, name in zip(fields, routine.names, strict=True):
+            key = routine_key(name)
+            first, where = said.setdefault(key, (index, field))
+            if key and first != index:
+                earlier = f"routines[{first}]{where}"
+                problem = f"repeats {earlier}, once case, punctuation and spaces are left out"
+                raise PolicyDocumentError(f"routines[{index}]{field}", problem)

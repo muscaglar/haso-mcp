@@ -21,6 +21,8 @@ from haso_house.domain import (
     PolicyExplanation,
     ProposedAction,
     ReasonCode,
+    RoutineId,
+    RoutineRun,
     TargetSelector,
     Tier,
     ToolEnvelope,
@@ -146,6 +148,24 @@ async def test_an_utterance_is_planned_with_its_language_and_then_explained() ->
     # The sentence is the transcript, so a clamp's "stated" bound is judged as it would be.
     assert proposal.claims == TurnClaims.attended(SENTENCE)
     assert detail_of(answer)["intent"] == "HassClimateSetTemperature"
+
+
+async def test_a_sentence_that_names_a_routine_is_explained_as_that_routines_run() -> None:
+    # As on the fast path itself: no sentence is planned, and `run_routine` is put to policy.
+    rig = bench()
+    rig.policy.explanations.append(WOULD_RUN)
+
+    answer = await rig.explainer.explain(
+        rig.ctx(EXPLAIN), ExplainRequest(KITCHEN, utterance="Time for bed!")
+    )
+
+    assert rig.planner.asked == []
+    proposal = asked_of(rig)
+    assert proposal.tool is EntryPoint.RUN_ROUTINE
+    assert proposal.work == RoutineRun(RoutineId("goodnight"))
+    detail = detail_of(answer)
+    assert (detail["routine"], detail["admission"]) == ("goodnight", None)
+    assert "intent" not in detail
 
 
 async def test_a_sentence_the_fast_path_would_miss_is_reported_in_detail() -> None:

@@ -8,6 +8,28 @@ a metric name) is marked **contract**.
 The first version, not released yet. Newest first; an entry marked **contract** adds to or changes what a
 client, an operator, a file or a log reader can rely on.
 
+- **contract** A sentence that names a routine of policy.yaml WHOLE runs it on the fast path, with no
+  language model in between. "Good night" said to a node was a silent `miss` of `handle_utterance`, then a
+  turn of the node's model, then `run_routine`: a second or two, and a model call, more than needed.
+  `handle_utterance` now looks first whether the whole sentence names a routine: by its id said as words
+  (every run of `_ . + -` a space: `good_night` is "good night") or by one of its new, optional `phrases`
+  (at most 8 a routine, each one printable line of 1 to 60 characters with a letter or a digit), compared
+  after Unicode NFKC and case folding, `’` read as `'`, with every other punctuation mark and every space
+  left out ("Goodnight." names `good_night`; "good night everyone" names nothing). For a client whose key
+  opens `run_routine` such a call IS that routine's `run_routine` from admission on, under the sentence's
+  own idempotency key and digest: charged, decided and confirmed as `run_routine`, so a script is still
+  turned on by `run_routine` alone; answered as it (the routine's `say`, `detail: {"routine", "replayed"}`,
+  no `intent`); audited as it, with the sentence as the `text` of its `tool_call` record. A key-alone
+  routine still asks for a yes without a wake word, a witness routine still waits for the button, and a
+  tainted session is refused one after a wake word too: unlike a sentence the house plans, a routine is
+  not exempt. Any other sentence, and every sentence of a client the door of `run_routine` turns away,
+  goes on as before. A policy.yaml in which two routines share a name or a phrase once compared so is
+  refused at load, naming the place; that includes two ids such as `good_night` and `goodnight`, which
+  loaded before. `fast_path.planned` and `haso_fast_path_total` gain the outcome `routine` (Home Assistant
+  was not asked; which routine is never logged). `policy_explain` explains such a sentence as that
+  `run_routine` call, with `routine` in its `detail`. `house://vocabulary` lists no phrase: a phrase is a
+  sentence, not a name. Elm Cottage's `goodnight` is also said as "time for bed" and "we're off to bed".
+  `docs/CONTRACTS.md` sections 1, 2, 3, 3.1, 3.2, 4, 8 and 9 and `docs/TELEMETRY.md` say so.
 - **contract** A name said in the English plural or singular finds the entity: "turn off the lounge lamps"
   for one called "Lounge Lamp" missed on both paths before, since Home Assistant's recogniser and the
   resolver both knew a name only as written. EXACT FIRST, and lenient only "a bit": `act` and

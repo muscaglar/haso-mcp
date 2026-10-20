@@ -29,6 +29,7 @@ from tests.policy_document_reach.policy_files import (
 REF = {"domain": "light", "platform": "hue", "unique_id": SECRET}
 TEXT = "must be text (quote it if it looks like a number)"
 ONE_LINE = "must be one printable line of 1 to 100 characters"
+PHRASE = "must be one printable line of 1 to 60 characters, with a letter or a digit"
 
 
 CASES = [
@@ -160,6 +161,83 @@ CASES = [
     pytest.param(
         ("never", 0, "device_classes"), ["garage", 3], "never[0].device_classes[1]", TEXT, id="dc3"
     ),
+    # the sentences that name a routine on the fast path: a few plain lines, each saying something
+    pytest.param(
+        ("routines", 0, "phrases"),
+        [f"{SECRET} {n}" for n in range(9)],
+        "routines[0].phrases",
+        "must hold at most 8 phrases",
+        id="nine phrases",
+    ),
+    pytest.param(
+        ("routines", 0, "phrases"), SECRET, "routines[0].phrases", "must be a list", id="one phrase"
+    ),
+    pytest.param(
+        ("routines", 0, "phrases"), [""], "routines[0].phrases[0]", "must not be empty", id="empty"
+    ),
+    pytest.param(
+        ("routines", 0, "phrases"), [SECRET, 7], "routines[0].phrases[1]", TEXT, id="a number"
+    ),
+    pytest.param(
+        ("routines", 0, "phrases"),
+        [SECRET.ljust(61, "x")],
+        "routines[0].phrases[0]",
+        PHRASE,
+        id="a phrase of 61 characters",
+    ),
+    pytest.param(
+        ("routines", 0, "phrases"),
+        [f"{SECRET}\nunlock the front door"],
+        "routines[0].phrases[0]",
+        PHRASE,
+        id="a phrase of two lines",
+    ),
+    pytest.param(
+        ("routines", 0, "phrases"),
+        [f"{SECRET}\u200b"],
+        "routines[0].phrases[0]",
+        PHRASE,
+        id="a zero-width space",
+    ),
+    pytest.param(
+        ("routines", 0, "phrases"),
+        ["... !"],
+        "routines[0].phrases[0]",
+        PHRASE,
+        id="nothing but punctuation, which would name every such sentence",
+    ),
+    # two routines one sentence would name: the fast path could not tell which to run
+    pytest.param(
+        ("routines", 1),
+        {"id": "Good_Night", "script": {**REF, "domain": "script"}, "say": SECRET},
+        "routines[1].id",
+        "repeats routines[0].id, once case, punctuation and spaces are left out",
+        id="an id said as another id is",
+    ),
+    pytest.param(
+        ("routines", 1),
+        {
+            "id": "siesta",
+            "script": {**REF, "domain": "script"},
+            "say": SECRET,
+            "phrases": [f"{SECRET} at noon", "Good night!"],
+        },
+        "routines[1].phrases[1]",
+        "repeats routines[0].id, once case, punctuation and spaces are left out",
+        id="a phrase said as another routine's id",
+    ),
+    pytest.param(
+        ("routines", 1),
+        {
+            "id": "siesta",
+            "script": {**REF, "domain": "script"},
+            "say": SECRET,
+            "phrases": [f"\u201c{SECRET}!\u201d"],
+        },
+        "routines[1].phrases[0]",
+        "repeats routines[0].phrases[0], once case, punctuation and spaces are left out",
+        id="a phrase said as another routine's phrase",
+    ),
 ]
 
 
@@ -273,6 +351,13 @@ SCRIPT = "{domain: script, platform: script, unique_id: elm-goodnight}"
             ONE_LINE,
             id="a folded block keeps its last line break",
         ),
+        pytest.param(
+            f"routines:\n- id: goodnight\n  say: Night.\n  script: {SCRIPT}\n"
+            "  phrases: time for bed\n",
+            "routines[0].phrases",
+            "must be a list",
+            id="one phrase without its brackets",
+        ),
     ],
 )
 def test_what_yaml_makes_of_a_typed_line_is_refused_with_the_documented_phrase(
@@ -307,7 +392,10 @@ SECTIONS = [
     pytest.param(("clamps", 0), "clamps[0]", "id, action, min, max, stated_max, entity", id="c"),
     pytest.param(("clamps", 0, "entity"), "clamps[0].entity", REF_KEYS, id="a clamp's entity"),
     pytest.param(
-        ("routines", 0), "routines[0]", "id, script, say, key_alone, about", id="a routine"
+        ("routines", 0),
+        "routines[0]",
+        "id, script, say, key_alone, about, phrases",
+        id="a routine",
     ),
     pytest.param(("routines", 0, "script"), "routines[0].script", REF_KEYS, id="a script"),
     pytest.param(("audited_scenes", 0), "audited_scenes[0]", REF_KEYS, id="an audited scene"),

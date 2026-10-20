@@ -232,7 +232,7 @@ class Container:
         )  # fmt: skip
         voice = VoiceServices(
             control=usecases.ControlService(deps, resolver, routines=policy.routines),
-            fast_path=usecases.FastPathService(deps, planner),
+            fast_path=usecases.FastPathService(deps, planner, routines=policy.routines),
             reads=reads,
             node=announcements,
             guard=guard,
@@ -240,8 +240,9 @@ class Container:
             weather=wire_weather(policy, link, model, guard, clock),
         )
         self.explain: ExplainUseCase = usecases.ExplainService(
-            guard, model, registry, resolver, planner, engine, ids, telemetry, clock
-        )
+            guard, model, registry, resolver, planner, engine, ids, telemetry, clock,
+            routines=policy.routines,
+        )  # fmt: skip
         operator = OperatorServices(
             usecases.OperatorService(
                 guard, model, registry, ha.OperatorHa(link), audit, clock, telemetry

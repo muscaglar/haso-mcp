@@ -1,7 +1,8 @@
 """The four actuating tools: `act`, `run_routine`, `undo` and the harness-only `handle_utterance`.
 
 Each only says how its request becomes proposed work on a snapshot. Whether it may run is decided
-on the path in `haso_house.usecases.actuation`.
+on the path in `haso_house.usecases.actuation`. A sentence that names a routine, whole, is that
+routine's `run_routine` from the first step on.
 """
 
 from __future__ import annotations
@@ -19,8 +20,11 @@ from haso_house.domain import (
     FastPathMiss,
     HouseSnapshot,
     ReasonCode,
+    RecognitionSource,
     ResolutionStatus,
     Routine,
+    RoutineId,
+    RoutineNames,
     RoutineRequest,
     RoutineRun,
     TargetSelector,
@@ -30,7 +34,15 @@ from haso_house.domain import (
     UtteranceRequest,
     args_digest,
 )
-from haso_house.ports import TargetLookup, UtterancePlanner
+from haso_house.ports import (
+    FastPathOutcome,
+    FastPathRetry,
+    LogEvent,
+    MetricName,
+    TargetLookup,
+    Telemetry,
+    UtterancePlanner,
+)
 from haso_house.usecases.actuation import ActuationDeps, ActuationPipeline
 from haso_house.usecases.answers import Proposed, nothing_there, too_many
 from haso_house.usecases.undo import UNDONE, UNDONE_WITHIN_BOUNDS
@@ -90,8 +102,7 @@ class ControlService:
 
         async def propose(snapshot: HouseSnapshot) -> Proposed | ToolEnvelope:
             del snapshot  # the policy engine resolves the routine's script on the snapshot itself
-            sentence = self._sentences.get(request.routine)
-            return Proposed(RoutineRun(request.routine), {"routine": request.routine}, sentence)
+            return _routine_run(request.routine, self._sentences.get(request.routine))
 
         return await self._pipeline.decide_and_act(
             ctx, ref, propose, confirmation, dry_run=request.dry_run
@@ -125,16 +136,28 @@ class ControlService:
 
 
 class FastPathService:
-    """Implements `FastPathUseCase`: recognise without executing, then exactly as `act`."""
+    """Implements `FastPathUseCase`: recognise without executing, then exactly as `act`.
 
-    def __init__(self, deps: ActuationDeps, planner: UtterancePlanner) -> None:
+    A sentence that names a routine of policy.yaml, whole, is not recognised: it is that
+    routine's `run_routine`, for a client whose key opens that tool.
+    """
+
+    def __init__(
+        self, deps: ActuationDeps, planner: UtterancePlanner, *, routines: Iterable[Routine] = ()
+    ) -> None:
+        """`routines` are policy.yaml's: a sentence that names one, whole, is its `run_routine`."""
         self._pipeline = ActuationPipeline(deps)
         self._planner = planner
+        self._telemetry = deps.telemetry
+        self._names = RoutineNames.of(routines)
 
     async def handle_utterance(
         self, ctx: CallContext, request: UtteranceRequest, confirmation: ConfirmationRound
     ) -> ToolOutcome:
         """Handle a sentence, or answer a silent `miss` so that the client falls through."""
+        named = self._names.named(request.text, ctx.client)
+        if named is not None:
+            return await self._run_routine(named, ctx, request, confirmation)
         ctx = replace(ctx, tool=EntryPoint.HANDLE_UTTERANCE)
         ref = ActuationRef(ctx.request_id, request.idempotency_key, request.digest)
 
@@ -152,3 +175,46 @@ class FastPathService:
         return await self._pipeline.decide_and_act(
             ctx, ref, propose, confirmation, text=request.text, dry_run=request.dry_run
         )
+
+    async def _run_routine(
+        self,
+        routine: Routine,
+        ctx: CallContext,
+        request: UtteranceRequest,
+        confirmation: ConfirmationRound,
+    ) -> ToolOutcome:
+        """The sentence named `routine`, whole: the call IS that routine's `run_routine`.
+
+        Admitted, decided, confirmed and audited as `run_routine`, the one tool that turns a
+        script on. It keeps the sentence's idempotency key and digest, and its words for the trail.
+        """
+        ctx = replace(ctx, tool=EntryPoint.RUN_ROUTINE)
+        ref = ActuationRef(ctx.request_id, request.idempotency_key, request.digest)
+
+        async def propose(snapshot: HouseSnapshot) -> Proposed | ToolEnvelope:
+            del snapshot  # as for `run_routine`: the policy engine looks the script up itself
+            _report_routine(self._telemetry)
+            return _routine_run(routine.routine_id, routine.say)
+
+        return await self._pipeline.decide_and_act(
+            ctx, ref, propose, confirmation, text=request.text, dry_run=request.dry_run
+        )
+
+
+def _routine_run(routine: RoutineId, say: str | None) -> Proposed:
+    """What running `routine` proposes: the routine, named in `detail`, and its `say` once done."""
+    return Proposed(RoutineRun(routine), {"routine": routine}, say)
+
+
+def _report_routine(telemetry: Telemetry) -> None:
+    """`fast_path.planned` for a sentence that named a routine. Which one is not said."""
+    telemetry.event(
+        LogEvent.FAST_PATH_PLANNED,
+        outcome=FastPathOutcome.ROUTINE,
+        source=RecognitionSource.NONE,  # Home Assistant was not asked
+        intent=None,
+        candidates=0,
+        kept=0,
+        retry=FastPathRetry.NOT_ASKED,
+    )
+    telemetry.count(MetricName.FAST_PATH, outcome=FastPathOutcome.ROUTINE)

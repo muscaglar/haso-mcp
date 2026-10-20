@@ -55,7 +55,8 @@ src/haso_house/
     services.py           HouseService: THE frozen table of (domain, service); ACTUATABLE_DOMAINS, SCOPE_DOMAINS;
                           SERVICE_DATA; ServiceCall; CallStatus, EntityOutcome, ExecutionReport
     policy.py             NeverRule, the built-in NEVER list, NEVER_SERVICE_DOMAINS; PolicyDocument, clamps,
-                          routines, KEY_ALONE_SERVICES, AuditedTargets
+                          routines, RoutineNames (the ONE rule for which routine a sentence names),
+                          KEY_ALONE_SERVICES, AuditedTargets
     challenges.py         server-observed evidence and proofs; Challenge, ConfirmedChallenge; confirmation rounds
     decisions.py          ApprovedAction, ActuationRef, ApprovalSeal, ApprovalMinter: only a policy engine can mint;
                           ProposedAction (EntityAction | RoutineRun), Decision, explanations, ReachEntry
@@ -129,7 +130,8 @@ src/haso_house/
   usecases/               application services; `from haso_house.usecases import X`
     admission.py          the CallGuard: admit, charge and conclude               [tests/admission_limits]
     actuation.py control.py   the one actuation path (a dry run stops on it); act, run_routine, undo,
-                          handle_utterance                                        [tests/usecases_actuation]
+                          handle_utterance, which makes a sentence that names a routine that routine's
+                          run_routine                                             [tests/usecases_actuation]
     answers.py            what the path ANSWERS (a run, a dry run, a refusal, THE "nothing there"), and
                           AnswerMemory: a call sent again is answered before it is decided [tests/usecases_actuation]
     undo.py               UndoMemory: each client's last action, five minutes; THE table of undoable kinds
@@ -465,8 +467,15 @@ and listens for changes. A meta-test stops it, and everything else outside `haso
 `handle_utterance` lets a node act on a plain sentence without a language model. It is harness-only:
 never declared to a model, never fed model output.
 
-1. Gate, auth, visibility, turn claims and `CallGuard.admit` exactly as `act`.
-2. Recognition comes FIRST. `UtterancePlanner.plan`: the recogniser asks Home Assistant what the sentence
+1. Gate, auth, visibility and turn claims exactly as `act`.
+2. A sentence that names a routine of policy.yaml WHOLE is not recognised at all. Its id said as words or
+   one of its `phrases` names it, compared by `routine_key` (case, punctuation other than `'`, and spaces
+   aside), and for a client whose key opens `run_routine` (`RoutineNames.named` in `domain/policy.py`) the
+   call becomes that routine's `run_routine`, from `CallGuard.admit` to the audit trail, under the
+   sentence's idempotency key and digest. A script is therefore still turned on by `run_routine` alone,
+   as `ApprovedAction` insists; a witness routine still waits for the button, and a tainted session is
+   refused one after a wake word too. Every other sentence goes on below, admitted exactly as `act`.
+3. Recognition comes FIRST. `UtterancePlanner.plan`: the recogniser asks Home Assistant what the sentence
    WOULD do, without executing it. The reply's targets are CANDIDATES: the matcher filters by name, area
    and domain only. Home Assistant matches a sentence that names no area ("turn on the lights") only when
    it is told which device heard it, so the planner passes the device of the client's `anchor` entity. A
@@ -478,7 +487,7 @@ never declared to a model, never fed model output.
    `_retry_kept`: with no place said, every target in the caller's own room (never one clear place
    elsewhere), and no target reached by a one-word name another entity of its room also holds
    (`may_mean_more`). A recognised sentence is never asked again. `fast_path.planned` says so in `retry`.
-3. The intent table carries, per intent, the filters the stock handler applies (required domains,
+4. The intent table carries, per intent, the filters the stock handler applies (required domains,
    supported features, states). Candidates are narrowed against the snapshot. Sentence triggers, timers and
    intents with no house target are `not_actionable`; nothing recognised is `not_recognised`; nothing left
    after filtering, a target of a domain the table does not plan, and targets that are neither in the
@@ -486,14 +495,15 @@ never declared to a model, never fed model output.
    meant, or there is no plan. Those are the PLANNER's outcomes (`fast_path.planned`, `policy_explain`). On
    the wire every miss is the same silent `miss / not_recognised`, in a tainted session too, so that the
    reason cannot tell a name that exists from one that does not; the client falls through to its model.
-4. The plan has explicit entities, so from here it is `act`: `ProposedAction`, policy, confirmation if
+5. The plan has explicit entities, so from here it is `act`: `ProposedAction`, policy, confirmation if
    needed, executor, VoiceHa. The ids policy checked are the ids that run, by construction.
-5. Taint is one of the rules policy applies to that plan, so it never comes before recognition:
+6. Taint is one of the rules policy applies to that plan, so it never comes before recognition:
    `refused / tainted_session` is answered only for a sentence that was recognised as an actionable house
    command, and ONLY when the turn had no wake word. Speech that followed a wake word went from the
    recogniser to the matcher with no model in between, so it cannot carry an injection. Were taint checked
    first, every follow-up sentence of a tainted session would be told to "ask me again after the wake
-   word", whatever it was about.
+   word", whatever it was about. A routine named by a sentence is no plan: it is `run_routine`'s call,
+   under `run_routine`'s rule (step 2).
 
 The server never asks Home Assistant to process or handle a sentence itself: that would execute with the
 server's credential and no policy.

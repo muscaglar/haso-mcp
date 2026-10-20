@@ -284,7 +284,10 @@ def elm_clients() -> ClientsDocument:
 
 
 def elm_policy() -> PolicyDocument:
-    """The policy.yaml of Elm Cottage: a NEVER pin, two clamps, two routines, the weather."""
+    """The policy.yaml of Elm Cottage: a NEVER pin, two clamps, two routines, the weather.
+
+    The key-alone `goodnight` is also said as two phrases: "time for bed", "we're off to bed".
+    """
     return PolicyDocument(
         serial=7,
         never=(
@@ -308,6 +311,7 @@ def elm_policy() -> PolicyDocument:
                 "Good night.",
                 key_alone=True,
                 about="lights out in every room and the heating turned down",
+                phrases=("time for bed", "we're off to bed"),
             ),
             Routine(RoutineId("welcome_home"), WELCOME_SCRIPT, "Welcome home."),
         ),

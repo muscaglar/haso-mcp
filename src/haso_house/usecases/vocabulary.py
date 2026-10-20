@@ -10,7 +10,6 @@ every ten minutes, never by a read: never what another client did, and never wha
 
 from __future__ import annotations
 
-import re
 import unicodedata
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
@@ -80,7 +79,6 @@ _IGNORABLE = (
 """Unicode's Default_Ignorable_Code_Point, which `unicodedata` does not name: what is drawn as
 nothing at all. Among them are letters (the Hangul fillers) and marks (the variation selectors),
 so neither category keeps them out of a phrase."""
-_ROUTINE_JOINS = re.compile(r"[_.+-]+")
 
 type _Called = tuple[str, ...]
 """What one thing goes by: its name, then its aliases."""
@@ -159,9 +157,10 @@ def spoken_phrase(text: str) -> str | None:
 def routine_words(routine: Routine) -> str | None:
     """How a routine is said: its id with each run of `_ . + -` a space ("welcome home").
 
-    Nothing else of the routine is said: not its `about`, its script's name or its `say`.
+    `Routine.words`, the very words that name it on the fast path. Nothing else of the routine
+    is said: not its `about`, its `phrases` (sentences, not names), its script's name or its `say`.
     """
-    return spoken_phrase(_ROUTINE_JOINS.sub(" ", routine.routine_id))
+    return spoken_phrase(routine.words)
 
 
 def vocabulary_lines(

@@ -23,6 +23,7 @@ from tests.e2e.harness import OPERATOR, Cottage, act, open_cottage, turn
 
 TRANSCRIPT = "open the lounge blind and turn on the big light please"
 SENTENCE = "switch the big kitchen light on would you"
+ROUTINE = "We're off to bed!"  # a phrase of the goodnight routine, said whole
 ANNOUNCEMENT = "The washing machine has finished."
 
 
@@ -76,11 +77,13 @@ async def test_one_act_is_one_span_tree_from_the_http_request_to_each_service_ca
 
 
 async def _a_day_at_the_cottage(cottage: Cottage) -> set[str]:
-    """Act, confirm, be refused, speak a sentence, search, explain and announce: every entry
-    point that is handed a person's words or a secret. Returns the secrets only this run knows."""
+    """Act, confirm, be refused, speak a sentence and a routine, search, explain and announce:
+    every entry point that is handed a person's words or a secret. Returns the secrets only this
+    run knows."""
     spoken = turn(transcript=TRANSCRIPT)
     blind = act("open", key="turn-2", ids=[Elm.lounge_blind])  # every call has a key of its own
     sentence = {"text": SENTENCE, "idempotency_key": "turn-3"}
+    bedtime = {"text": ROUTINE, "idempotency_key": "turn-4"}
     await cottage.call(KITCHEN_NODE_KEY, "act", act("turn_on", domain="light"), claims=spoken)
     first = await cottage.call(KITCHEN_NODE_KEY, "act", blind, claims=spoken)
     await cottage.retry_while_pressing(
@@ -88,6 +91,7 @@ async def _a_day_at_the_cottage(cottage: Cottage) -> set[str]:
     )
     await cottage.call(KITCHEN_NODE_KEY, "act", act("turn_on", ids=["lock.front_door"]))
     said = await cottage.call(KITCHEN_NODE_KEY, "handle_utterance", sentence, claims=spoken)
+    ran = await cottage.call(KITCHEN_NODE_KEY, "handle_utterance", bedtime, claims=spoken)
     found = await cottage.call(KITCHEN_NODE_KEY, "find", {"query": "ceiling"}, claims=spoken)
     explained = await cottage.call(
         LAPTOP_KEY,
@@ -95,7 +99,7 @@ async def _a_day_at_the_cottage(cottage: Cottage) -> set[str]:
         {"client": "kitchen-node", "utterance": SENTENCE},
         mount=OPERATOR,
     )
-    assert [said.outcome, found.outcome, explained.outcome] == [("ok", None)] * 3
+    assert [said.outcome, ran.outcome, found.outcome, explained.outcome] == [("ok", None)] * 4
     await cottage.say(ANNOUNCEMENT)
     outbox_uri = await cottage.outbox_uri(KITCHEN_NODE_KEY)
     await cottage.read(KITCHEN_NODE_KEY, outbox_uri)
@@ -109,7 +113,7 @@ async def test_no_field_attribute_or_label_of_a_whole_scenario_holds_anything_pe
         registries = cottage.house.registries()
         said = list(_everything_said(cottage.telemetry))
 
-    personal |= {TRANSCRIPT, SENTENCE, ANNOUNCEMENT}
+    personal |= {TRANSCRIPT, SENTENCE, ROUTINE, ANNOUNCEMENT}
     personal |= {KITCHEN_NODE_KEY, hashlib.sha256(KITCHEN_NODE_KEY.encode()).hexdigest()}
     personal |= {str(entity.entity_id) for entity in registries.entities}
     personal |= {entity.name for entity in registries.entities}

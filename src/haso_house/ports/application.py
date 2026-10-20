@@ -84,7 +84,10 @@ class FastPathUseCase(Protocol):
     async def handle_utterance(
         self, ctx: CallContext, request: UtteranceRequest, confirmation: ConfirmationRound
     ) -> ToolOutcome:
-        """Handle a sentence without a language model, or answer `miss` so the client falls back."""
+        """Handle a sentence without a language model, or answer `miss` so the client falls back.
+
+        A sentence that names a routine of policy.yaml, whole, is that routine's `run_routine`.
+        """
         ...
 
 

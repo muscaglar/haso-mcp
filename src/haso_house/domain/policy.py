@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import re
 import unicodedata
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
+from types import MappingProxyType
 
 from haso_house.domain.actions import (
     DEFAULT_KEY_ALONE_MAX_ENTITIES,
@@ -13,7 +16,9 @@ from haso_house.domain.actions import (
     HARD_WITNESS_MAX_ENTITIES,
     ActionKind,
 )
+from haso_house.domain.calls import EntryPoint, door_refusal
 from haso_house.domain.challenges import DEFAULT_CHALLENGE_TTL_S, MAX_CHALLENGE_TTL_S
+from haso_house.domain.clients import Client
 from haso_house.domain.entities import Entity, EntityRef
 from haso_house.domain.errors import InvalidValueError
 from haso_house.domain.ids import LabelId, RoutineId
@@ -222,6 +227,15 @@ even with the longest ids and `about` lines."""
 MAX_ROUTINE_ABOUT_LENGTH = 100
 """The most characters of a routine's `about`, the line `run_routine` shows beside its id."""
 
+MAX_ROUTINE_PHRASES = 8
+"""The most `phrases` one routine has: sentences that name it, besides its id said as words."""
+
+MAX_ROUTINE_PHRASE_LENGTH = 60
+"""The most characters of one phrase."""
+
+_ID_JOINS = re.compile(r"[_.+-]+")
+"""What joins the words of a routine id: each run of them is said as one space."""
+
 
 def is_one_line(text: str, most: int) -> bool:
     """Whether `text` is ONE printable line of 1 to `most` characters, in any script.
@@ -236,17 +250,44 @@ def is_one_line(text: str, most: int) -> bool:
     )
 
 
+def is_routine_phrase(text: str) -> bool:
+    """Whether `text` may be one of a routine's `phrases`.
+
+    ONE printable line (`is_one_line`) of 1 to `MAX_ROUTINE_PHRASE_LENGTH` characters that holds
+    a letter or a digit, so that something is left of it once `routine_key` has dropped the rest.
+    """
+    return is_one_line(text, MAX_ROUTINE_PHRASE_LENGTH) and any(char.isalnum() for char in text)
+
+
+def routine_key(text: str) -> str:
+    """What is compared when a sentence names a routine: `text` near enough to how it sounds.
+
+    In this order: Unicode NFKC, case folded, U+2019 read as `'`, then every punctuation mark
+    but `'` dropped and every space with it. "Goodnight.", "Good night!" and the id
+    `good_night` said as words all leave `goodnight`. Punctuation and spaces alone leave nothing.
+    """
+    normal = unicodedata.normalize("NFKC", text).casefold().replace("\u2019", "'")
+    return "".join(char for char in normal if not (char.isspace() or _is_punctuation(char)))
+
+
+def _is_punctuation(char: str) -> bool:
+    """Whether `char` is a punctuation mark (Unicode's categories P) other than `'`."""
+    return char != "'" and unicodedata.category(char)[0] == "P"
+
+
 @dataclass(frozen=True, slots=True)
 class Routine:
     """A named whole-house routine: one audited script, by rename-proof reference.
 
     `key_alone` is True only for a routine that is safe with no witness; the default is WITNESS.
     `about` is the owner's own line on what the routine does: the description of `run_routine`
-    shows it beside the id, and nothing else of the routine.
+    shows it beside the id, and nothing else of the routine. `phrases` are sentences that name it
+    on the fast path, besides its id said as words (`RoutineNames`).
 
     Raises:
         InvalidValueError: An `about` that is not one printable line of at most
-            `MAX_ROUTINE_ABOUT_LENGTH` characters.
+            `MAX_ROUTINE_ABOUT_LENGTH` characters, more than `MAX_ROUTINE_PHRASES` phrases, or a
+            phrase that is not `is_routine_phrase`.
     """
 
     routine_id: RoutineId
@@ -254,6 +295,7 @@ class Routine:
     say: str
     key_alone: bool = False
     about: str | None = None
+    phrases: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if self.about is not None and not is_one_line(self.about, MAX_ROUTINE_ABOUT_LENGTH):
@@ -261,6 +303,62 @@ class Routine:
                 f"routine {self.routine_id!r}: about must be one printable line of at most "
                 f"{MAX_ROUTINE_ABOUT_LENGTH} characters"
             )
+        phrases = self.phrases
+        if len(phrases) > MAX_ROUTINE_PHRASES or not all(map(is_routine_phrase, phrases)):
+            raise InvalidValueError(
+                f"routine {self.routine_id!r}: at most {MAX_ROUTINE_PHRASES} phrases, each one "
+                f"printable line of at most {MAX_ROUTINE_PHRASE_LENGTH} characters with a letter "
+                "or a digit"
+            )
+
+    @property
+    def words(self) -> str:
+        """Its id as it is said: each run of `_ . + -` a space (`welcome_home`: "welcome home")."""
+        return " ".join(_ID_JOINS.sub(" ", self.routine_id).split())
+
+    @property
+    def names(self) -> tuple[str, ...]:
+        """Every sentence that names it, as written: its id's `words`, then its `phrases`."""
+        return (self.words, *self.phrases)
+
+
+@dataclass(frozen=True, slots=True)
+class RoutineNames:
+    """Which routine a sentence names WHOLE: by its id said as words, or by one of its phrases.
+
+    A sentence and a name are compared by `routine_key`, so "Goodnight." names `good_night`.
+    Build it with `RoutineNames.of`, which refuses a name two routines share; the plain
+    constructor checks nothing.
+    """
+
+    by_key: Mapping[str, Routine]
+
+    @classmethod
+    def of(cls, routines: Iterable[Routine]) -> RoutineNames:
+        """Index `routines` by every name. One that leaves no key (an id of `_ . + -`) names none.
+
+        Raises:
+            InvalidValueError: Two routines share a name once keyed: a sentence would name both.
+        """
+        by_key: dict[str, Routine] = {}
+        for routine in routines:
+            for key in filter(None, map(routine_key, routine.names)):
+                if by_key.setdefault(key, routine).routine_id != routine.routine_id:
+                    raise InvalidValueError(
+                        f"routine {routine.routine_id!r} is named as another routine is"
+                    )
+        return cls(MappingProxyType(by_key))
+
+    def named(self, sentence: str, client: Client) -> Routine | None:
+        """The routine `sentence` names, when `client` may call `run_routine`; None otherwise.
+
+        For a client the door of `run_routine` turns away, no sentence names a routine: it goes
+        on as any other sentence does.
+        """
+        routine = self.by_key.get(routine_key(sentence))
+        if routine is None or door_refusal(client, EntryPoint.RUN_ROUTINE) is not None:
+            return None
+        return routine
 
 
 @dataclass(frozen=True, slots=True)
@@ -326,8 +424,8 @@ class PolicyDocument:
     `never` only adds to the built-in list; a scene outside `audited_scenes` is out of scope.
 
     Raises:
-        InvalidValueError: `challenge_ttl_s` outside (0, `MAX_CHALLENGE_TTL_S`] seconds, or more
-            than `MAX_ROUTINES` routines.
+        InvalidValueError: `challenge_ttl_s` outside (0, `MAX_CHALLENGE_TTL_S`] seconds, more
+            than `MAX_ROUTINES` routines, or two routines that share a name (`RoutineNames`).
     """
 
     serial: int
@@ -345,6 +443,7 @@ class PolicyDocument:
             raise InvalidValueError(f"challenge_ttl_s must be in (0, {MAX_CHALLENGE_TTL_S}]")
         if len(self.routines) > MAX_ROUTINES:
             raise InvalidValueError(f"at most {MAX_ROUTINES} routines")
+        RoutineNames.of(self.routines)  # a sentence must never name two routines
 
     def routine(self, routine_id: RoutineId) -> Routine | None:
         """Return the routine with this id, or None when the document declares none."""

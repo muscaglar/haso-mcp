@@ -204,6 +204,9 @@ class FastPathOutcome(StrEnum):
     """What the fast path made of a sentence."""
 
     PLANNED = "planned"
+    ROUTINE = "routine"
+    """The WHOLE sentence named a routine of policy.yaml: the call became its `run_routine`."""
+
     NOT_RECOGNISED = "not_recognised"
     NOT_ACTIONABLE = "not_actionable"
     NO_MATCH = "no_match"
@@ -213,7 +216,8 @@ class FastPathRetry(StrEnum):
     """Whether the fast path asked Home Assistant again with the sentence's words made singular."""
 
     NOT_ASKED = "not_asked"
-    """Recognised at once, or not English, too long, with no plural, or a name said exactly."""
+    """Recognised at once, or not English, too long, with no plural, a name said exactly, or a
+    routine named (Home Assistant was not asked at all)."""
 
     MISSED = "missed"
     """Asked again, and not recognised either, or what it planned may not stand: the first miss."""
