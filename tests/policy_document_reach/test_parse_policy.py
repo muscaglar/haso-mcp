@@ -25,6 +25,7 @@ from haso_house.domain import (
     PolicyDocument,
     Routine,
     RoutineId,
+    RoutineNames,
     SoftConfirmPolicy,
     WeatherConfig,
 )
@@ -173,6 +174,18 @@ def test_a_routine_may_be_named_by_up_to_eight_phrases_of_any_language_and_need_
         Routine(RoutineId("goodnight"), EntityRef(**script), "Good night.", phrases=tuple(phrases)),
         Routine(RoutineId("siesta"), EntityRef(**script), "Sleep well."),
     )
+
+
+def test_two_routines_whose_ids_say_no_word_both_load_and_no_sentence_names_either() -> None:
+    # An id of `_ . + -` alone is said as nothing, so it shares no name with another such id: the
+    # file is held to the rule `RoutineNames` keeps, which leaves both out.
+    script = {"domain": "script", "platform": "script", "unique_id": "elm-goodnight"}
+    routines = [{"id": routine_id, "script": script, "say": "Done."} for routine_id in ("_", "+.-")]
+
+    document = parse_policy({"serial": 2, "routines": routines})
+
+    assert [routine.routine_id for routine in document.routines] == ["_", "+.-"]
+    assert dict(RoutineNames.of(document.routines).by_key) == {}
 
 
 @pytest.mark.parametrize(

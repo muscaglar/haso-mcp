@@ -79,7 +79,8 @@ house, and by manual runs against one real Home Assistant. Not verified:
 - **A voice node.** Two voice clients have spoken to this server in front of a real Home Assistant: one on a
   laptop, in typed and spoken turns, and since 18 October 2026 one on a Raspberry Pi 5 of its own, beside
   the server on the same Pi, in spoken turns. Apart from those turns, the turn claims in `_meta`, both confirmation rounds, `node_hello`, the outbox resource
-  and `dry_run` have only been driven by the test-suite's own MCP client.
+  and `dry_run` have only been driven by the test-suite's own MCP client, and so has a sentence that names a
+  routine, which `handle_utterance` answers as `run_routine` (`docs/CONTRACTS.md`, `handle_utterance`).
 - **Real sockets.** The listener of `haso-mcp serve` and the WebSocket transport are covered only by the
   tests marked `live`, which are skipped by default (`pytest --run-live`) and have not been run.
 - **Deployment.** `deploy/systemd/haso-mcp.service` has run on a machine once: on 18 October 2026, as

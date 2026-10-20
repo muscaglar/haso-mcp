@@ -29,7 +29,8 @@ client, an operator, a file or a log reader can rely on.
   was not asked; which routine is never logged). `policy_explain` explains such a sentence as that
   `run_routine` call, with `routine` in its `detail`. `house://vocabulary` lists no phrase: a phrase is a
   sentence, not a name. Elm Cottage's `goodnight` is also said as "time for bed" and "we're off to bed".
-  `docs/CONTRACTS.md` sections 1, 2, 3, 3.1, 3.2, 4, 8 and 9 and `docs/TELEMETRY.md` say so.
+  `docs/CONTRACTS.md` sections 1, 2, 3, 3.1, 3.2, 3.3, 4, 8 and 9 and `docs/TELEMETRY.md` say so.
+  UNVERIFIED against a real voice node: only the test-suite's own MCP client has said a routine.
 - **contract** A name said in the English plural or singular finds the entity: "turn off the lounge lamps"
   for one called "Lounge Lamp" missed on both paths before, since Home Assistant's recogniser and the
   resolver both knew a name only as written. EXACT FIRST, and lenient only "a bit": `act` and

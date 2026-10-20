@@ -655,11 +655,12 @@ written, WHOEVER wrote it and WHENEVER. There is no trusted namespace. Nothing o
 
 **A read ends house control for the session.** Every `agenda`, `notes_search`, `notes_read` and `todo_list` answered
 `ok` marks the caller's session tainted in the SERVER's mirror (cause `household_read`), whatever the
-client claims afterwards, so a following `act`, `run_routine`, `undo` or wake-word-less `handle_utterance` of that
-session is `refused / tainted_session`. Taint is marked when a note is READ, not when it was written: mail
-stored yesterday taints the fresh session that reads it today. The three writes (`notes_append`,
-`todo_add`, `todo_done`) are refused with `tainted_session` once the session is tainted (a turn without a
-usable claim counts as tainted): a poisoned note or item cannot have itself copied, or an item ticked.
+client claims afterwards, so a following `act`, `run_routine` or `undo` of that session, and a
+`handle_utterance` without a wake word, or one that names a routine (section 3.1), is
+`refused / tainted_session`. Taint is marked when a note is READ, not when it was written: mail stored
+yesterday taints the fresh session that reads it today. The three writes (`notes_append`, `todo_add`,
+`todo_done`) are refused with `tainted_session` once the session is tainted (a turn without a usable claim
+counts as tainted): a poisoned note or item cannot have itself copied, or an item ticked.
 
 | Tool | Scope, bucket | Input | `detail` |
 |---|---|---|---|
