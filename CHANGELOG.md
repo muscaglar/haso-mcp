@@ -8,6 +8,16 @@ a metric name) is marked **contract**.
 The first version, not released yet. Newest first; an entry marked **contract** adds to or changes what a
 client, an operator, a file or a log reader can rely on.
 
+- **contract** A sentence that gives lights a colour or a white is planned on the fast path, as `set_light`.
+  Home Assistant's own `HassLightSet` with a `color` slot ("make the lounge lights red") or a `temperature`
+  slot in kelvin was `not_actionable` and went to the node's model; `handle_utterance` now plans it as
+  `set_light`, with the brightness it also says, under exactly the rules of `act`: each light sent what it can
+  take, a colour behind the button unless policy.yaml opens colours, a white inside its `set_color_temp`
+  clamp, and the answer saying what a light could not take. A colour this server does not know (black
+  included), or a temperature or brightness that is no number, is still a silent miss: a plan is the whole
+  sentence or nothing. A `HassLightSet` with a brightness alone is `set_brightness`, as before.
+  `docs/CONTRACTS.md` section 3.1 says so. UNVERIFIED against a real Home Assistant's recogniser: only the
+  scripted one has filled those two slots.
 - **contract** Lights get a colour and a warm or cool white, and a mood is one call per group of lights. `act`
   could switch and dim, and nothing more, so "set up something romantic" was out of a voice model's reach. The
   new action `set_light` takes a new argument, `light`, with any of `brightness` (percent), `color_temp` (kelvin,

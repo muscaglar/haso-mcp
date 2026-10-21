@@ -15,6 +15,7 @@ from haso_house.domain import (
     ClientKind,
     EntityId,
     EntityRef,
+    LightLook,
     ReasonCode,
     RecogniseSentence,
 )
@@ -275,3 +276,84 @@ async def test_a_sentence_whose_value_is_missing_or_not_a_finite_number_is_not_a
     assert missed(await rig.plan("make the kitchen ceiling nicer")).reason is (
         ReasonCode.NOT_ACTIONABLE
     )
+
+
+# ---------------------------------------------------------------- a look
+
+
+KITCHEN_TABLE = EntityId("light.kitchen_table")
+
+
+@pytest.mark.parametrize(
+    ("slots", "look"),
+    [
+        ({"color": "red"}, LightLook(color=(255, 0, 0))),
+        ({"color": "Turquoise", "brightness": "30"}, LightLook(30.0, color=(64, 224, 208))),
+        ({"temperature": "2700"}, LightLook(color_temp=2700.0)),
+        ({"temperature": "warm"}, LightLook(color_temp=2700.0)),
+        ({"temperature": "4000", "brightness": "50"}, LightLook(50.0, color_temp=4000.0)),
+    ],
+    ids=str,
+)
+async def test_a_light_given_a_colour_or_a_white_is_planned_as_set_light(
+    slots: dict[str, str], look: LightLook
+) -> None:
+    rig = build_rig()
+    rig.teach("make the kitchen table nice", heard("HassLightSet", KITCHEN_TABLE, **slots))
+
+    plan = planned(await rig.plan("make the kitchen table nice"))
+
+    assert (plan.intent, plan.kind, plan.look) == ("HassLightSet", ActionKind.SET_LIGHT, look)
+    assert (plan.value, plan.unit) == (None, None)
+    assert entity_ids(plan) == [KITCHEN_TABLE]
+
+
+@pytest.mark.parametrize(
+    "slots",
+    [
+        {"color": "black"},
+        {"color": "sunset"},
+        {"temperature": "hot"},
+        {"temperature": "nan"},
+        {"color": "red", "brightness": "bright"},
+    ],
+    ids=str,
+)
+async def test_a_look_with_a_slot_this_server_cannot_read_is_not_actionable(
+    slots: dict[str, str],
+) -> None:
+    # The whole sentence, or nothing: a colour that would be dropped is not "red without it".
+    rig = build_rig()
+    rig.teach("make the kitchen table nice", heard("HassLightSet", KITCHEN_TABLE, **slots))
+
+    assert missed(await rig.plan("make the kitchen table nice")).reason is (
+        ReasonCode.NOT_ACTIONABLE
+    )
+
+
+async def test_a_brightness_alone_is_still_planned_as_set_brightness() -> None:
+    rig = build_rig()
+    rig.teach("dim the kitchen table", heard("HassLightSet", KITCHEN_TABLE, brightness="20"))
+
+    plan = planned(await rig.plan("dim the kitchen table"))
+
+    assert (plan.kind, plan.value, plan.unit, plan.look) == (
+        ActionKind.SET_BRIGHTNESS,
+        20.0,
+        "%",
+        None,
+    )
+
+
+async def test_a_look_is_narrowed_and_placed_as_any_sentence_is() -> None:
+    # A colour for "the lights" from the kitchen: the kitchen's lights, never another room's.
+    rig = build_rig()
+    candidates = (KITCHEN_TABLE, Elm.kitchen_ceiling, LOUNGE_CEILING)
+    rig.teach(
+        "make the lights red", heard("HassLightSet", *candidates, color="red"), area_less=True
+    )
+
+    plan = planned(await rig.plan("make the lights red"))
+
+    assert entity_ids(plan) == [KITCHEN_TABLE, Elm.kitchen_ceiling]
+    assert plan.kind is ActionKind.SET_LIGHT

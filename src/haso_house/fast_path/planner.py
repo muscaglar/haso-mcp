@@ -7,9 +7,10 @@ from __future__ import annotations
 
 import math
 import re
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 
 from haso_house.domain import (
+    ActionKind,
     AreaId,
     Client,
     Entity,
@@ -17,11 +18,14 @@ from haso_house.domain import (
     FastPathMiss,
     FastPathPlan,
     HouseSnapshot,
+    LightLook,
     ReasonCode,
     Recognition,
     RecognitionSource,
+    color_named,
     entity_domain,
     folded,
+    kelvin_named,
     may_mean_more,
     singular_key,
     singular_sentence,
@@ -234,16 +238,19 @@ def _plan_from(
     intent = recognition.intent
     if not recognition.matched or intent is None:
         return FastPathMiss(ReasonCode.NOT_RECOGNISED)
-    row = row_for(intent, recognition.candidates)
+    row = row_for(intent, recognition.candidates, recognition.slots)
     if row is None:
         return FastPathMiss(ReasonCode.NOT_ACTIONABLE)
+    look = _look(recognition.slots) if row.kind is ActionKind.SET_LIGHT else None
     value = None if row.value_slot is None else _number(recognition.slots.get(row.value_slot))
-    if row.value_slot is not None and value is None:
+    if (row.value_slot is not None and value is None) or (
+        row.kind is ActionKind.SET_LIGHT and look is None
+    ):
         return FastPathMiss(ReasonCode.NOT_ACTIONABLE)
     entities = _targets(row, recognition, client, snapshot)
     if not entities:
         return FastPathMiss(ReasonCode.NO_MATCH)
-    return FastPathPlan(row.intent, row.kind, entities, value, row.unit)
+    return FastPathPlan(row.intent, row.kind, entities, value, row.unit, look)
 
 
 def _targets(
@@ -278,6 +285,28 @@ def _where_meant(area: AreaId | None, entities: tuple[Entity, ...]) -> tuple[Ent
     areas = {entity.area_id for entity in entities}
     one_clear_place = len(entities) == 1 or (len(areas) == 1 and None not in areas)
     return entities if one_clear_place else ()
+
+
+def _look(slots: Mapping[str, str]) -> LightLook | None:
+    """The look a sentence gave a light, from the slots Home Assistant filled.
+
+    None when one of them cannot be read: a colour of no name `color_named` knows, a temperature
+    or a brightness that is no number. A sentence is planned whole, or not at all.
+    """
+    said = {slot: slots[slot] for slot in ("brightness", "temperature", "color") if slot in slots}
+    brightness = _number(said.get("brightness"))
+    kelvin = _kelvin(said.get("temperature"))
+    color = None if "color" not in said else color_named(said["color"])
+    read = {"brightness": brightness, "temperature": kelvin, "color": color}
+    if any(read[slot] is None for slot in said):
+        return None
+    return LightLook(brightness, kelvin, color)
+
+
+def _kelvin(text: str | None) -> float | None:
+    """A colour temperature in kelvin as a slot holds it: a number, or warm, neutral or cool."""
+    named = None if text is None else kelvin_named(text)
+    return float(named) if named is not None else _number(text)
 
 
 def _number(text: str | None) -> float | None:

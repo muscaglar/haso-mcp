@@ -5,7 +5,7 @@ An intent without a row is not something the fast path acts on. Nothing here app
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from types import MappingProxyType
 
@@ -166,8 +166,23 @@ are its older names, kept in the table above for an owner's own sentences.
 """
 
 
-def row_for(intent: str, candidates: Sequence[EntityId]) -> IntentRow | None:
-    """Return the row that plans `intent` for these candidates; None when the intent has none."""
+LOOK_SLOTS = frozenset({"color", "temperature"})
+"""The slots of `HassLightSet` that give a light a colour or a white (kelvin)."""
+
+_LOOK_ROW = IntentRow("HassLightSet", ActionKind.SET_LIGHT, _LIGHT)
+"""What `HassLightSet` means with a colour or a white: `set_light`, with its brightness if any.
+
+Its stock handler sends what the light cannot show as well, for Home Assistant to drop or turn
+into something else; `set_light` sends each light what it can take, and says what one could not.
+"""
+
+
+def row_for(
+    intent: str, candidates: Sequence[EntityId], slots: Collection[str] = ()
+) -> IntentRow | None:
+    """Return the row that plans `intent` for these candidates and slots; None when none does."""
+    if intent == _LOOK_ROW.intent and not LOOK_SLOTS.isdisjoint(slots):
+        return _LOOK_ROW
     if candidates and all(entity_domain(candidate) == "cover" for candidate in candidates):
         return _COVER_ROWS.get(intent) or INTENT_TABLE.get(intent)
     return INTENT_TABLE.get(intent)

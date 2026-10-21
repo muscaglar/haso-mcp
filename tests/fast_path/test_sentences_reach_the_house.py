@@ -26,6 +26,7 @@ from tests.fast_path.rig import heard
 COOKING = EntityId("scene.kitchen_cooking")
 VACUUM = EntityId("vacuum.downstairs")
 PENDANT = EntityId("light.kitchen_pendant")
+TABLE = EntityId("light.kitchen_table")
 PLAY_PAUSE_VOLUME_AND_SKIP = 1 | 4 | 16 | 32 | 16384
 START_AND_RETURN = 16 | 8192
 
@@ -37,7 +38,7 @@ class Spoken:
     said: str
     heard: Recognition
     service: str
-    data: dict[str, float] = field(default_factory=dict[str, float])
+    data: dict[str, object] = field(default_factory=dict[str, object])
     while_it_is: str | None = None
 
     @property
@@ -60,6 +61,18 @@ ROWS = (
         heard("HassLightSet", Elm.kitchen_ceiling, brightness="40"),
         "light.turn_on",
         {"brightness_pct": 40.0},
+    ),
+    Spoken(
+        "make the kitchen table red",
+        heard("HassLightSet", TABLE, color="red"),
+        "light.turn_on",
+        {"rgb_color": (255, 0, 0)},
+    ),
+    Spoken(
+        "warm white in the kitchen at sixty percent",
+        heard("HassLightSet", Elm.kitchen_ceiling, temperature="2700", brightness="60"),
+        "light.turn_on",
+        {"brightness_pct": 60.0, "color_temp_kelvin": 2700},
     ),
     Spoken(
         "set the lounge to twenty and a half",

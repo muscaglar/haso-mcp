@@ -517,7 +517,9 @@ never declared to a model, never fed model output.
    elsewhere), and no target reached by a one-word name another entity of its room also holds
    (`may_mean_more`). A recognised sentence is never asked again. `fast_path.planned` says so in `retry`.
 4. The intent table carries, per intent, the filters the stock handler applies (required domains,
-   supported features, states). Candidates are narrowed against the snapshot. Sentence triggers, timers and
+   supported features, states). Candidates are narrowed against the snapshot. `HassLightSet` with a
+   `color` or a `temperature` slot is planned as `set_light` (`row_for`), whose look policy then sends
+   each light only what it can take; with a brightness alone it stays `set_brightness`. Sentence triggers, timers and
    intents with no house target are `not_actionable`; nothing recognised is `not_recognised`; nothing left
    after filtering, a target of a domain the table does not plan, and targets that are neither in the
    caller's room nor in one single other area are `no_match`: a plan is the whole of what the sentence

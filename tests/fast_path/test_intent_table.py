@@ -25,7 +25,7 @@ from haso_house.domain import (
     HouseService,
     HouseSnapshot,
 )
-from haso_house.fast_path import INTENT_TABLE, IntentRow, narrow
+from haso_house.fast_path import INTENT_TABLE, IntentRow, narrow, row_for
 from haso_house.testing import Elm, FakeClock, elm_snapshot, make_state
 
 MEDIA = frozenset({"media_player"})
@@ -151,3 +151,33 @@ def test_a_required_state_nobody_has_seen_cannot_be_shown_to_hold() -> None:
 
     assert narrow(INTENT_TABLE["HassSetVolume"], speaker, stateless) == ()
     assert narrow(any_state, speaker, stateless) == tuple(speaker), "no state filter, no state"
+
+
+# ---------------------------------------------------------------- a look
+
+
+@pytest.mark.parametrize(
+    ("slots", "kind"),
+    [
+        ({"brightness": "40"}, ActionKind.SET_BRIGHTNESS),
+        ({"color": "red"}, ActionKind.SET_LIGHT),
+        ({"temperature": "2700"}, ActionKind.SET_LIGHT),
+        ({"brightness": "40", "color": "red"}, ActionKind.SET_LIGHT),
+        ({}, ActionKind.SET_BRIGHTNESS),  # and then a miss: it has no value
+    ],
+    ids=str,
+)
+def test_a_light_set_with_a_colour_or_a_white_is_a_look_and_otherwise_a_brightness(
+    slots: dict[str, str], kind: ActionKind
+) -> None:
+    row = row_for("HassLightSet", (Elm.kitchen_ceiling,), slots)
+
+    assert row is not None
+    assert (row.kind, row.domains) == (kind, frozenset({"light"}))
+
+
+def test_a_colour_or_a_white_makes_no_other_intent_a_look() -> None:
+    row = row_for("HassTurnOn", (Elm.kitchen_ceiling,), {"color": "red"})
+
+    assert row is not None
+    assert row.kind is ActionKind.TURN_ON

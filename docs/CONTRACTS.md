@@ -285,8 +285,13 @@ clear place" elsewhere: a client without an anchor still misses "turn on the lig
 only by a one-word name ("lamps" for an entity aliased "Lamp") must have no other entity of its room holding
 that word in a name or alias ("Table Lamp", "Lounge Lamp Power"), since the plural may mean them all. While
 Home Assistant is down the answer is `unavailable` for ANY sentence, whatever was said, so a node should let
-that fall through to its language model like a miss instead of speaking it on every turn. `detail` as `act`,
-plus `"intent"` (the matched Home Assistant intent). Reasons: every reason of `act` except `no_match`, plus
+that fall through to its language model like a miss instead of speaking it on every turn. A `HassLightSet`
+sentence that gives lights a colour or a white (its `color` slot, a colour name; its `temperature` slot, in
+kelvin) plans `set_light` (`act`, below), with the brightness it also says, under exactly the rules of `act`:
+each light is sent what it can take, and the answer says what one could not. One whose colour this server
+does not know (black included), or whose temperature or brightness is no number, is a silent miss: a plan is
+the whole sentence or nothing. A `HassLightSet` with a brightness alone is `set_brightness`, as before.
+`detail` as `act`, plus `"intent"` (the matched Home Assistant intent). Reasons: every reason of `act` except `no_match`, plus
 `not_recognised`, and those of `run_routine` for a sentence that names a routine. EVERY miss of this tool is
 answered `miss / not_recognised`, SILENT (no `say`): nothing recognised, not an actionable house command,
 nothing left after filtering, a target of a domain the fast path does not plan, targets that are neither in

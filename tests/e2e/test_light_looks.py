@@ -11,8 +11,15 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import Any
 
-from haso_house.domain import AuditKind, EntityId, PolicyDocument
-from haso_house.testing import KITCHEN_NODE_KEY, LAPTOP_KEY, LOUNGE_NODE_KEY, Elm, elm_policy
+from haso_house.domain import AuditKind, EntityId, PolicyDocument, Recognition, RecognitionSource
+from haso_house.testing import (
+    KITCHEN_NODE_KEY,
+    LAPTOP_KEY,
+    LOUNGE_NODE_KEY,
+    Elm,
+    FakeHouse,
+    elm_policy,
+)
 from tests.e2e.harness import OPERATOR, Cottage, open_cottage, turn
 
 LAMP, SHELF, DIMMER = (
@@ -190,3 +197,51 @@ async def test_the_owner_sees_a_look_explained_light_by_light(cottage: Cottage) 
     assert answer.detail["left_out"] == {CEILING: ["color"], COUNTER: ["color"]}
     assert answer.detail["services"] == ["light.turn_on"]
     assert cottage.link.service_calls == ()
+
+
+# ------------------------------------------------------------------------------------------------
+# The fast path: Home Assistant's own light sentence with a colour or a white plans `set_light`.
+# ------------------------------------------------------------------------------------------------
+
+
+def _teach_the_red_kitchen(house: FakeHouse) -> None:
+    house.script_sentence(
+        "make the kitchen ceiling red",
+        Recognition(RecognitionSource.BUILTIN, "HassLightSet", {"color": "red"}, (CEILING,)),
+    )
+    house.script_sentence(
+        "make the kitchen table red",
+        Recognition(RecognitionSource.BUILTIN, "HassLightSet", {"color": "red"}, (TABLE,)),
+    )
+
+
+def _sentence(text: str, key: str = "turn-1") -> dict[str, Any]:
+    return {"text": text, "idempotency_key": key}
+
+
+async def test_a_sentence_that_gives_a_white_light_a_colour_says_what_it_could_not_do() -> None:
+    async with open_cottage(_teach_the_red_kitchen) as cottage:
+        answer = await cottage.call(
+            KITCHEN_NODE_KEY, "handle_utterance", _sentence("make the kitchen ceiling red")
+        )
+
+        assert answer.outcome == ("ok", None)
+        assert answer.envelope["say"] == "Done, but that light can't take the colour."
+        assert answer.detail["intent"] == "HassLightSet"
+        assert answer.detail["left_out"] == {CEILING: ["color"]}
+        assert cottage.state_of(CEILING) == "on"
+
+
+async def test_a_spoken_colour_meets_the_owners_word_as_a_called_one_does() -> None:
+    async with open_cottage(_teach_the_red_kitchen, policy=NO_COLOURS) as cottage:
+        said = _sentence("make the kitchen table red")
+
+        asked = await cottage.call(KITCHEN_NODE_KEY, "handle_utterance", said)
+        assert asked.outcome == ("needs_confirmation", "witness_required")
+
+        done = await cottage.retry_while_pressing(
+            KITCHEN_NODE_KEY, said, asked.state, Elm.kitchen_button, tool="handle_utterance"
+        )
+
+        assert done.outcome == ("ok", None)
+        assert attributes(cottage, TABLE)["rgb_color"] == [255, 0, 0]

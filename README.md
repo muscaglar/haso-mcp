@@ -130,7 +130,9 @@ house, and by manual runs against one real Home Assistant. Not verified:
   that `light.turn_on` takes `color_temp_kelvin` and `rgb_color` as they are sent, that a light reports
   `supported_color_modes`, `color_mode`, `color_temp_kelvin` and `rgb_color` as the in-memory house does (what
   each light is sent, and what `undo` puts back, are read from them), and that a colour-only light shows a
-  white it is given as its nearest colour. Only the test-suite's own client has asked for a look.
+  white it is given as its nearest colour. Only the test-suite's own client has asked for a look. On the
+  fast path, that a real recogniser answers "make the lounge lights red" or a sentence with a temperature
+  as `HassLightSet` with a `color` name or a `temperature` in kelvin, as the scripted one does.
 - **The vocabulary** (`house://vocabulary`: the names a key may say, most likely first, for a node's speech
   to text). UNVERIFIED against a real voice node's speech to text: whether the list helps it spell the
   house's names is unmeasured. A real Home Assistant's entity registry list does carry `hidden_by` (`user` or
