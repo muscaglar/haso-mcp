@@ -47,16 +47,20 @@ src/haso_house/
     calls.py              EntryPoint/EntryPointSpec catalogue, MOUNT_CLIENT_KINDS, door_refusal (the ONE door rule);
                           TurnClaims (_meta); CallContext
     envelope.py           reason codes, server-authored wording, ToolEnvelope and the contract version
-    actions.py            Tier, the entity caps' defaults (6, 12) and bounds (32, 64); ActionKind, TargetSelector (ALL_AREAS), ActRequest,
-                          RoutineRequest, UtteranceRequest; Recognition, FastPathPlan, FastPathMiss
+    actions.py            Tier, the entity caps' defaults (6, 12) and bounds (32, 64); ActionKind, ClampKind (the
+                          numbers a clamp bounds), TargetSelector (ALL_AREAS), ActRequest, RoutineRequest,
+                          UtteranceRequest; Recognition, FastPathPlan, FastPathMiss
+    lights.py             LightLook, what `set_light` asks a light to look like; the CSS colour names, the
+                          warmth words; `parts_taken`: what a light takes, by its `supported_color_modes`
     household.py          the household mount's vocabulary: AgendaRange, CalendarEvent (four fields and no
                           more), NotesSearchRequest, Note, NoteSource, TodoItem, TodoItemRequest, their
                           limits; `printable_line` and `open_todo_items`, which reduce somebody else's text
     services.py           HouseService: THE frozen table of (domain, service); ACTUATABLE_DOMAINS, SCOPE_DOMAINS;
-                          SERVICE_DATA; ServiceCall; CallStatus, EntityOutcome, ExecutionReport
+                          SERVICE_DATA (a colour is three whole numbers, frozen once checked); ServiceCall;
+                          CallStatus, EntityOutcome, ExecutionReport
     policy.py             NeverRule, the built-in NEVER list, NEVER_SERVICE_DOMAINS; PolicyDocument, clamps,
-                          routines, RoutineNames (the ONE rule for which routine a sentence names),
-                          KEY_ALONE_SERVICES, AuditedTargets
+                          routines, RoutineNames (the ONE rule for which routine a sentence names), the colour
+                          opt-in, KEY_ALONE_SERVICES, AuditedTargets
     challenges.py         server-observed evidence and proofs; Challenge, ConfirmedChallenge; confirmation rounds
     decisions.py          ApprovedAction, ActuationRef, ApprovalSeal, ApprovalMinter: only a policy engine can mint;
                           ProposedAction (EntityAction | RoutineRun), Decision, explanations, ReachEntry
@@ -117,9 +121,12 @@ src/haso_house/
   house_model.py          registry mirror, resync, no snapshot before first sync  [tests/house_model_resolver]
   resolver.py             TargetResolver: never truncates; a description means what the action acts on; a name
                           exactly, else by its English singular [tests/house_model_resolver]
-  service_table.py        ActionKind x domain -> HouseService + data (pure); finite_number [tests/policy_rules]
+  service_table.py        ActionKind x domain -> HouseService + data (pure); `plan_look`: a look for ONE light;
+                          finite_number                                           [tests/policy_rules]
   policy/                 the gate; `from haso_house.policy import X`
     rules.py              tier by count, clamps, stated_by_user, the policy hash (pure) [tests/policy_rules]
+    planning.py           what ONE target is sent, clamped, and what keeps it from the key alone: a number no
+                          clamp bounds, a colour the owner did not open (pure) [tests/policy_engine]
     wording.py            the confirmation prompt; a refusal worded by its cause  [tests/policy_engine]
     engine.py             tiers, decisions, the only minter                       [tests/policy_engine]
     document.py reach.py  policy.yaml parser; key-alone reach generator           [tests/policy_document_reach]
@@ -301,7 +308,10 @@ A kitchen node calls `act(action="turn_on", targets={"area": "lounge", "domain":
    frozen service table, the audited scenes and scripts, the blast-radius tier (more than
    `limits.key_alone_max_entities`, 6 by default, is WITNESS; a client's own `key_alone.max_entities` can
    lower that number for it, never raise it), labels and services that always need a witness, a missing
-   clamp (WITNESS), the taint rule, and the soft-confirmation triggers. Size and scope come first so that a
+   clamp (WITNESS), a colour policy.yaml did not open to the key alone (WITNESS), the taint rule, and the
+   soft-confirmation triggers. A `set_light` is planned light by light (`policy/planning.py`): each light is
+   sent only what its `supported_color_modes` can take, and those two rules judge what it is SENT, so a
+   colour a white light cannot show asks for nothing and is named back as left out. Size and scope come first so that a
    refusal can never name something the caller could not already see; all that size-first reveals is that
    a selector matched more entities than the cap somewhere in the house. WHAT is counted is what Home
    Assistant would act on: a group light is its members, each once, so a group named beside its own bulbs
@@ -603,7 +613,7 @@ explicit read-only allow-list so that a voice node may ask whether the front doo
 | Adversary | What they have | What stops them |
 |---|---|---|
 | **A manipulated model** on an honest node (prompt injection through a web page, a calendar entry, an announcement) | tool calls, in a session the node marks tainted | The node refuses tainted actuation; the server mirrors the taint and refuses too. Claims can only raise a tier. The fast path never sees model output. Reach is bounded by scope whatever the model asks for. |
-| **A compromised node or a stolen key** | a valid key; its taint claims and soft "yes" answers are worthless | **KEY_ALONE** bounds it to its own room plus a named shared set, six entities a request (the owner's `limits` can make that up to 32, and a speaker with no witness may answer its own "shall I go ahead?" for up to `witness_max_entities`: the same entities in fewer requests, never more of them), reversible services, values inside a CONFIGURED clamp, under a rate limit that stale confirmation states and malformed calls cannot get around: the generated `key_alone_reach` list is exactly what such a key can do, and reviewing it is the acceptance test. **WITNESS** needs evidence the server observes itself on a button the key cannot press, bound to one request, single use, with a deadline. **NEVER** is refused twice and mostly unrepresentable. It cannot probe what exists (out of scope looks like absent) and cannot fill the audit log to switch the house off (rotation, coalescing). Revocation is deleting one line of clients.yaml and takes seconds, pending confirmations included. |
+| **A compromised node or a stolen key** | a valid key; its taint claims and soft "yes" answers are worthless | **KEY_ALONE** bounds it to its own room plus a named shared set, six entities a request (the owner's `limits` can make that up to 32, and a speaker with no witness may answer its own "shall I go ahead?" for up to `witness_max_entities`: the same entities in fewer requests, never more of them), reversible services, values inside a CONFIGURED clamp (a light's colour temperature among them), a light's colour only where policy.yaml opens colours, under a rate limit that stale confirmation states and malformed calls cannot get around: the generated `key_alone_reach` list is exactly what such a key can do, and reviewing it is the acceptance test. **WITNESS** needs evidence the server observes itself on a button the key cannot press, bound to one request, single use, with a deadline. **NEVER** is refused twice and mostly unrepresentable. It cannot probe what exists (out of scope looks like absent) and cannot fill the audit log to switch the house off (rotation, coalescing). Revocation is deleting one line of clients.yaml and takes seconds, pending confirmations included. |
 | **A network attacker** without a key | packets | Loopback binding, by design; the pre-auth gate drops oversized and proxied requests before SDK parsing, pins `Host`, and backs off requests without a valid key (never the valid ones); keys are compared in constant time and only hashes are stored; every 401 and 403 is audited. |
 | **Text that arrives through the household mount** (a calendar invitation, a note, an email) | words in the model's context | Everything the mount returns says `untrusted: true`; a read that succeeds taints the session in the SERVER's mirror, so no actuation follows in it, whatever the node claims, and taint is marked when a note is READ, so yesterday's mail taints today's fresh session. An owner may switch that one rule off (household.yaml `reads_taint: false`): such text can then steer a model that goes on to act, within the key's reach and tiers as any model error is, and a session the node or an announcement tainted is still refused; the tools' descriptions say which rule holds. Mail becomes a note only from a listed sender the receiving provider vouches for (topmost `Authentication-Results`, DMARC aligned), as fenced data under a server-chosen name. The mount cannot send, fetch or write a calendar; `notes_append` writes one fixed file, and `todo_add` and `todo_done` add to and tick off the to-do lists household.yaml names, each in an untainted session only. A stolen voice key reads the listed calendars' titles, the notes folder and the listed to-do lists, can add items to those lists and tick them off (six writes a minute), and nothing else. |
 | **A manipulated operator agent** | an operator key | A separate mount with a disjoint tool registry, read-only, no executor in its object graph; results pass an attribute allow-list, are redacted, and mark third-party text as untrusted data; the history of people, device trackers, zones, alarm panels and phone-app sensors is not served, and what people said (the `text` of an audit record) is served as its digest only unless the key also holds `operator:transcripts` (a short sentence can still be guessed: the residual risks below). |

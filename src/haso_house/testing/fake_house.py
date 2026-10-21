@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from datetime import datetime
 
 from haso_house.domain import (
+    COLOR_MODES,
     Area,
     AreaId,
     CalendarEvent,
@@ -75,7 +76,10 @@ def state_after(service: HouseService, data: JsonObject, current: str, at: datet
 
 
 def attributes_after(data: JsonObject, current: JsonObject) -> dict[str, JsonValue]:
-    """Return the entity's attributes once service data has been applied to them."""
+    """Return the entity's attributes once service data has been applied to them.
+
+    A light that is sent a white or a colour reports it in the colour mode it shows it in.
+    """
     attributes = dict(current)
     for key, value in data.items():
         if key in _ATTRIBUTE_OF:
@@ -83,7 +87,20 @@ def attributes_after(data: JsonObject, current: JsonObject) -> dict[str, JsonVal
     percent = data.get("brightness_pct")
     if isinstance(percent, int | float):
         attributes["brightness"] = round(percent * _FULL_BRIGHTNESS / _PERCENT)
+    kelvin = data.get("color_temp_kelvin")
+    if isinstance(kelvin, int | float):
+        attributes |= {"color_mode": "color_temp", "color_temp_kelvin": kelvin}
+    color = data.get("rgb_color")
+    if isinstance(color, Sequence) and not isinstance(color, str):
+        attributes |= {"color_mode": _color_mode(current), "rgb_color": list(color)}
     return attributes
+
+
+def _color_mode(current: JsonObject) -> str:
+    """The colour mode a light shows a colour in: the first of its own, else `hs`."""
+    modes = current.get("supported_color_modes")
+    listed = modes if isinstance(modes, Sequence) and not isinstance(modes, str) else ()
+    return next((mode for mode in listed if isinstance(mode, str) and mode in COLOR_MODES), "hs")
 
 
 class FakeRecorder:

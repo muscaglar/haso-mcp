@@ -21,6 +21,7 @@ from haso_house.domain import (
     EntityVerdict,
     HouseService,
     HouseSnapshot,
+    LookPart,
     NumericClamp,
     PolicyDocument,
     PolicyExplanation,
@@ -34,8 +35,9 @@ from haso_house.domain import (
 from haso_house.policy import KeyAloneReach
 from haso_house.testing import ScriptedPolicy, SequentialIdSource
 
-type Question = tuple[str, str, ActionKind | None]
-"""(client id, entity id or routine id, action kind or None for a routine)."""
+type Question = tuple[str, str, ActionKind | LookPart | None]
+"""(client id, entity id or routine id, what is asked): an action kind; for `set_light`, which
+ONE part of a look it is asked with; None for a routine."""
 
 type Answers = dict[Question, PolicyExplanation]
 """What a test scripts: the answer to each question it cares about."""
@@ -51,6 +53,9 @@ def question_of(proposal: ProposedAction) -> Question:
     if isinstance(work, RoutineRun):
         return (proposal.client.client_id, work.routine, None)
     (entity,) = work.entities
+    if work.look is not None:  # asked about part by part: the question is named by its part
+        (part,) = work.look.parts
+        return (proposal.client.client_id, entity.entity_id, part)
     return (proposal.client.client_id, entity.entity_id, work.kind)
 
 
@@ -60,8 +65,12 @@ def within_reach(
     *services: HouseService,
     clamp: NumericClamp | None = None,
     soft: bool = False,
+    left_out: frozenset[LookPart] = frozenset(),
 ) -> PolicyExplanation:
-    """A KEY_ALONE answer: approved, or (with `soft`) allowed once the client itself says yes."""
+    """A KEY_ALONE answer: approved, or (with `soft`) allowed once the client itself says yes.
+
+    `left_out` is what the light could not take of a look it was asked about.
+    """
     return PolicyExplanation(
         outcome=DecisionOutcome.NEEDS_CONFIRMATION if soft else DecisionOutcome.APPROVED,
         tier=Tier.KEY_ALONE,
@@ -70,6 +79,7 @@ def within_reach(
         verdicts=(EntityVerdict(entity_id, Tier.KEY_ALONE, rule, clamp=clamp),),
         policy_serial=7,
         services=services,
+        left_out={entity_id: left_out} if left_out else {},
     )
 
 
@@ -81,7 +91,8 @@ def scripted(
 ) -> ScriptedPolicy:
     """Return a policy whose queue answers `answers` where asked and refuses everything else."""
     rehearsal = ScriptedPolicy()
-    most = len(clients) * (len(snapshot.entities) * len(ActionKind) + len(document.routines))
+    asked_per_entity = len(ActionKind) + 1  # `set_light` is asked about twice: a white, a colour
+    most = len(clients) * (len(snapshot.entities) * asked_per_entity + len(document.routines))
     rehearsal.explanations = [REFUSED] * most
     KeyAloneReach(rehearsal, SequentialIdSource()).generate(clients, document, snapshot)
     asked = [question_of(proposal) for proposal in rehearsal.explained]

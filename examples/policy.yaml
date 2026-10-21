@@ -13,12 +13,15 @@ serial: 7                       # raise with every edit; part of every policy ha
 never:
   - {id: elm.door_release, domain: light, platform: intercom, unique_id: elm-door-release}
 
-# Numeric bounds, in the unit of the action's value (percent for volume). A requested value is
-# brought inside min..max; `stated_max` applies when the SERVER finds the number in the words of
-# the turn. WITHOUT a clamp, set_volume and set_temperature need a witness.
+# Numeric bounds, in the unit of the number (percent for volume, kelvin for a white). A requested
+# value is brought inside min..max; `stated_max` applies when the SERVER finds the number in the
+# words of the turn. `action` names the number: set_brightness, set_temperature, set_volume,
+# set_position, or set_color_temp for the white `set_light` gives a light (1000 to 10000 kelvin).
+# WITHOUT a clamp, set_volume, set_temperature and a white of set_light need a witness.
 clamps:
   - {id: elm.heating, action: set_temperature, min: 16, max: 21, stated_max: 23}
   - {id: elm.volume, action: set_volume, min: 0, max: 40, stated_max: 60}
+  - {id: elm.white, action: set_color_temp, min: 2200, max: 6500}
 
 # What `run_routine` offers, and the ONLY scripts that can ever run. A routine needs a witness
 # unless `key_alone: true`; a key-alone routine is reachable by EVERY voice client with
@@ -92,3 +95,10 @@ weather:
 location:
   decimals: 2
   place: "Elmford, Westshire"
+
+# Whether a key alone may give a light a COLOUR (`set_light` with `color`). Without this key, or
+# with `key_alone: false`, a colour needs the confirm button: a light's colour can be a signal (a
+# lamp that turns red when the door is open), and a key that could recolour it could lie with it.
+# Say yes here, and label a light whose colour means something `haso_witness` in Home Assistant:
+# it then always needs the button. A white is a number, bounded by a set_color_temp clamp above.
+colors: {key_alone: true}

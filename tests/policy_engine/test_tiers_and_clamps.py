@@ -9,6 +9,7 @@ import pytest
 from haso_house.domain import (
     ActionKind,
     Approved,
+    ClampKind,
     Client,
     ConfirmationKind,
     DecisionOutcome,
@@ -362,7 +363,7 @@ def test_a_clamp_is_not_reported_for_a_question_or_a_refusal() -> None:
 
 def test_a_clamp_pinned_to_one_entity_wins_and_each_target_gets_its_own_call() -> None:
     nursery = make_entity("media_player.kitchen_radio", area="kitchen")
-    quiet = NumericClamp("elm.radio", K.SET_VOLUME, 0.0, 20.0, entity=nursery.ref)
+    quiet = NumericClamp("elm.radio", ClampKind.SET_VOLUME, 0.0, 20.0, entity=nursery.ref)
     document = replace(elm_policy(), clamps=(*elm_policy().clamps, quiet))
     bench = Bench.build(document, extra=[nursery])
     work = bench.act(K.SET_VOLUME, Elm.kitchen_speaker, nursery.entity_id, value=90.0)

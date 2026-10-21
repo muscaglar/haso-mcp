@@ -7,6 +7,7 @@ import pytest
 from haso_house.domain import (
     CLAMPED_KEY_ALONE_SERVICES,
     ActionKind,
+    ClampKind,
     ClientId,
     ConfirmationKind,
     DecisionOutcome,
@@ -14,6 +15,7 @@ from haso_house.domain import (
     EntityRef,
     EntityVerdict,
     HouseService,
+    LookPart,
     NumericClamp,
     PolicyDocument,
     PolicyExplanation,
@@ -24,7 +26,7 @@ from haso_house.domain import (
     Tier,
     VerdictRule,
 )
-from haso_house.policy import ReachError, render_reach
+from haso_house.policy import ANY_COLOR, ReachError, render_reach
 from haso_house.testing import Elm, FakeClock, elm_policy, elm_snapshot, kitchen_node, lounge_node
 from tests.policy_document_reach.reach_script import Answers, generate_with, within_reach
 
@@ -34,7 +36,7 @@ from tests.policy_document_reach.reach_script import Answers, generate_with, wit
 
 SNAPSHOT = elm_snapshot(FakeClock())
 DOCUMENT = elm_policy()
-HEATING, VOLUME = DOCUMENT.clamps
+HEATING, VOLUME, WHITE = DOCUMENT.clamps
 KITCHEN = kitchen_node()
 LOUNGE = lounge_node()
 KITCHEN_ID = ClientId("kitchen-node")
@@ -241,15 +243,15 @@ def test_bounds_are_the_clamp_of_the_verdict_and_only_a_volume_or_set_point_has_
 @pytest.mark.parametrize(
     ("clamp", "text"),
     [
-        (NumericClamp("plain", ActionKind.SET_VOLUME, 0.0, 40.0), "0..40"),
-        (NumericClamp("same", ActionKind.SET_VOLUME, 5.0, 40.0, stated_maximum=40.0), "5..40"),
+        (NumericClamp("plain", ClampKind.SET_VOLUME, 0.0, 40.0), "0..40"),
+        (NumericClamp("same", ClampKind.SET_VOLUME, 5.0, 40.0, stated_maximum=40.0), "5..40"),
         (
-            NumericClamp("fine", ActionKind.SET_VOLUME, 16.5, 21.25, stated_maximum=23.5),
+            NumericClamp("fine", ClampKind.SET_VOLUME, 16.5, 21.25, stated_maximum=23.5),
             "16.5..21.25, 23.5 when stated",
         ),
-        (NumericClamp("cold", ActionKind.SET_VOLUME, -5.0, 0.0), "-5..0"),
+        (NumericClamp("cold", ClampKind.SET_VOLUME, -5.0, 0.0), "-5..0"),
         (
-            NumericClamp("exact", ActionKind.SET_VOLUME, 16.123456789, 1234567.0),
+            NumericClamp("exact", ClampKind.SET_VOLUME, 16.123456789, 1234567.0),
             "16.123456789..1234567",
         ),
     ],
@@ -401,3 +403,48 @@ def test_entries_that_differ_only_in_bounds_or_routine_are_both_kept_in_a_fixed_
         "kitchen-node media_player.radio media_player.volume_set key_alone_area [0..40]",
         "kitchen-node media_player.radio media_player.volume_set key_alone_area [0..60]",
     ]
+
+
+# ------------------------------------------------------------------------------------------------
+# A look: a white is printed with its clamp, a colour as "any colour", and only what is sent.
+# ------------------------------------------------------------------------------------------------
+
+TABLE = EntityId("light.kitchen_table")
+WHITE_ASKED = (KITCHEN_ID, TABLE, LookPart.COLOR_TEMP)
+COLOUR_ASKED = (KITCHEN_ID, TABLE, LookPart.COLOR)
+LIGHT_ON = HouseService.LIGHT_TURN_ON
+
+
+def test_a_white_is_printed_with_its_clamp_and_a_colour_as_any_colour() -> None:
+    answers: Answers = {
+        WHITE_ASKED: within_reach(TABLE, AREA, LIGHT_ON, clamp=WHITE),
+        COLOUR_ASKED: within_reach(TABLE, AREA, LIGHT_ON),
+    }
+
+    entries, _ = generate_with(answers, (KITCHEN,), DOCUMENT, SNAPSHOT)
+
+    assert render_reach(entries) == (
+        "kitchen-node light.kitchen_table light.turn_on key_alone_area [2200..6500]\n"
+        f"kitchen-node light.kitchen_table light.turn_on key_alone_area [{ANY_COLOR}]\n"
+    )
+
+
+def test_a_part_the_light_could_not_take_is_no_reach_of_its_own() -> None:
+    # A white light asked for a colour is only switched on: what `turn_on` reaches already.
+    answers: Answers = {
+        WHITE_ASKED: within_reach(TABLE, AREA, LIGHT_ON, left_out=frozenset({LookPart.COLOR_TEMP})),
+        COLOUR_ASKED: within_reach(TABLE, AREA, LIGHT_ON, left_out=frozenset({LookPart.COLOR})),
+    }
+
+    entries, _ = generate_with(answers, (KITCHEN,), DOCUMENT, SNAPSHOT)
+
+    assert [(entry.service, entry.bounds) for entry in entries] == [(LIGHT_ON, None)]
+
+
+def test_a_white_within_reach_with_no_clamp_stops_the_generation() -> None:
+    # Without a clamp a white needs a witness, as a set-point does: an explainer that says
+    # otherwise has a hole in it, and a line without bounds would hide it.
+    with pytest.raises(ReachError, match="with no clamp"):
+        generate_with(
+            {WHITE_ASKED: within_reach(TABLE, AREA, LIGHT_ON)}, (KITCHEN,), DOCUMENT, SNAPSHOT
+        )

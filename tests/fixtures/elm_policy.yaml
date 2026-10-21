@@ -6,6 +6,7 @@ never:
 clamps:
   - {id: elm.heating, action: set_temperature, min: 16, max: 21, stated_max: 23}
   - {id: elm.volume, action: set_volume, min: 0, max: 40, stated_max: 60}
+  - {id: elm.white, action: set_color_temp, min: 2200, max: 6500}
 routines:
   - id: goodnight
     about: lights out in every room and the heating turned down
@@ -28,3 +29,4 @@ weather:
 location:
   decimals: 2
   place: "Elmford, Westshire"
+colors: {key_alone: true}

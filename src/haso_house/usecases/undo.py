@@ -13,6 +13,7 @@ from dataclasses import dataclass, replace
 from types import MappingProxyType
 
 from haso_house.domain import (
+    COLOR_MODES,
     REPLAY_WINDOW_S,
     ActionKind,
     ActuationRef,
@@ -24,7 +25,9 @@ from haso_house.domain import (
     ExecutionReport,
     HouseSnapshot,
     IdempotencyKey,
+    LightLook,
     ProposedWork,
+    rgb_of,
 )
 from haso_house.ports import Clock, LogEvent, Telemetry, UndoOutcome
 
@@ -38,16 +41,21 @@ UNDONE_WITHIN_BOUNDS = "I put it back as far as I'm allowed to."
 
 _FULL_BRIGHTNESS = 255
 _PERCENT = 100
+_PLAIN_MODES = frozenset({"onoff", "brightness", "white"})
 _DEAD = "unavailable"
 """Exactly this state: the device does not answer, so the call to it fails and changes nothing."""
 
 
 @dataclass(frozen=True, slots=True)
 class Restore:
-    """A state written as the action that leads to it: what `undo` asks for to bring it back."""
+    """A state written as the action that leads to it: what `undo` asks for to bring it back.
+
+    `look` is how a light looked, for a `set_light`: its brightness and its colour or white.
+    """
 
     kind: ActionKind
     value: float | None = None
+    look: LightLook | None = None
 
 
 type _Reader = Callable[[EntityState], Restore | None]
@@ -82,6 +90,30 @@ def _brightness(state: EntityState) -> Restore | None:
     return Restore(_K.TURN_OFF) if state.state == "off" else None
 
 
+def _look(state: EntityState) -> Restore | None:
+    """How a light looked, in the colour mode it was in: what puts a `set_light` back.
+
+    A colour or a white of a colour temperature that the state does not tell is no state at all,
+    and leaves the action `not_undoable`.
+    """
+    if state.state != "on":
+        return Restore(_K.TURN_OFF) if state.state == "off" else None
+    level = _number(state, "brightness")
+    brightness = None if level is None else float(round(level * _PERCENT / _FULL_BRIGHTNESS))
+    mode = state.attributes.get("color_mode")
+    if mode in _PLAIN_MODES:  # a light that shows no colour and no white of its own
+        return Restore(_K.TURN_ON) if brightness is None else Restore(_K.SET_BRIGHTNESS, brightness)
+    if mode == "color_temp":
+        kelvin = _number(state, "color_temp_kelvin")
+        look = None if kelvin is None else LightLook(brightness, color_temp=kelvin)
+    elif mode in COLOR_MODES:
+        color = rgb_of(state.attributes.get("rgb_color"))
+        look = None if color is None else LightLook(brightness, color=color)
+    else:  # lit, and not saying how: Home Assistant always does, so nothing is guessed
+        return None
+    return None if look is None else Restore(_K.SET_LIGHT, look=look)
+
+
 def _mute(state: EntityState) -> Restore | None:
     muted = state.attributes.get("is_volume_muted")
     return Restore(_K.MUTE if muted else _K.UNMUTE) if isinstance(muted, bool) else None
@@ -94,6 +126,7 @@ _READERS: Mapping[ActionKind, _Reader] = MappingProxyType(
         _K.TURN_ON: lambda state: _POWER.get(state.state),
         _K.TURN_OFF: lambda state: _POWER.get(state.state),
         _K.SET_BRIGHTNESS: _brightness,
+        _K.SET_LIGHT: _look,
         _K.SET_VOLUME: _level("volume_level", _K.SET_VOLUME, _PERCENT),
         _K.MUTE: _mute,
         _K.UNMUTE: _mute,
@@ -124,7 +157,8 @@ def prior_of(
     if not isinstance(work, EntityAction) or work.kind not in _READERS:
         return None
     reader = _READERS[work.kind]
-    asked = Restore(work.kind, work.value if isinstance(work.value, int | float) else None)
+    value = work.value if isinstance(work.value, int | float) else None
+    asked = Restore(work.kind, value, work.look)
     found: dict[EntityId, Restore] = {}
     for entity_id in entity_ids:
         state = snapshot.state(entity_id)

@@ -13,6 +13,7 @@ from haso_house.domain import (
     BUILT_IN_NEVER,
     SERVICE_DATA,
     ActionKind,
+    ClampKind,
     EntityId,
     EntityLimits,
     EntityRef,
@@ -115,7 +116,7 @@ def test_a_clamp_can_be_pinned_to_one_entity_and_need_not_have_a_stated_maximum(
     assert document.clamps == (
         NumericClamp(
             "elm.bedroom_heating",
-            ActionKind.SET_TEMPERATURE,
+            ClampKind.SET_TEMPERATURE,
             15.5,
             19.0,
             stated_maximum=None,
@@ -413,12 +414,14 @@ def test_the_policys_own_never_pin_is_what_blocks_the_door_release() -> None:
 # Clamps: a clamp that could never apply, or never as the owner meant it, is refused.
 #
 # The consumer of the document takes the FIRST clamp of a target, and the frozen service table
-# sends numbers for four actions only, each inside a fixed range. A clamp outside any of that would
+# sends five clampable numbers only, each inside a fixed range. A clamp outside any of that would
 # load, be counted in `policy.loaded`, and bound nothing.
 # ------------------------------------------------------------------------------------------------
 
 PERCENT = "must stay within 0..100, the range of its action"
 DEGREES = "must stay within -30..120, the range of its action"
+KELVIN = "must stay within 1000..10000, the range of its action"
+ONE_OF = "must be one of set_brightness, set_color_temp, set_position, set_temperature, set_volume"
 VOLUME = {"id": "elm.volume", "action": "set_volume", "min": 0, "max": 40, "stated_max": 60}
 BEDROOM = {"domain": "climate", "platform": "demo", "unique_id": "elm-bedroom-thermostat"}
 
@@ -442,7 +445,7 @@ def clamp_file(*clamps: dict[str, Any]) -> dict[str, object]:
             ("clamps", 0, "action"),
             SECRET,
             "clamps[0].action",
-            "is not an action of the `act` tool",
+            ONE_OF,
             id="unknown action",
         ),
         pytest.param(
@@ -478,8 +481,8 @@ def any_clamp(kind: ActionKind) -> dict[str, object]:
     "kind", [ActionKind.TURN_ON, ActionKind.MUTE, ActionKind.SET_HVAC_MODE], ids=str
 )
 def test_an_action_that_takes_no_number_cannot_be_clamped(kind: ActionKind) -> None:
-    # A switch, a toggle and a value that is a word: such a clamp could never apply. The four
-    # actions that CAN be clamped are each parsed at their widest, further down.
+    # A switch, a toggle and a value that is a word: such a clamp could never apply. The five
+    # numbers that CAN be clamped are each parsed at their widest, further down.
     error = refusal_of(any_clamp(kind))
 
     assert (error.path, error.problem) == (
@@ -511,7 +514,7 @@ BOGUS = {"id": "elm.one", "action": "set_loudness", "min": 0, "max": 20}
         pytest.param(
             (BOGUS, {**BOGUS, "id": "elm.two"}),
             "clamps[0].action",
-            "is not an action of the `act` tool",
+            ONE_OF,
             id="what is wrong with a clamp comes before the repeat it would also be",
         ),
     ],
@@ -552,6 +555,8 @@ def test_a_general_clamp_a_pinned_one_and_another_action_are_three_targets() -> 
             {"action": "set_volume", "min": 0, "max": 40, "stated_max": 1e9}, PERCENT, id="stated"
         ),
         pytest.param({"action": "set_temperature", "min": -31, "max": 21}, DEGREES, id="too cold"),
+        pytest.param({"action": "set_color_temp", "min": 900, "max": 6500}, KELVIN, id="candle"),
+        pytest.param({"action": "set_color_temp", "min": 20, "max": 65}, KELVIN, id="percent"),
     ],
 )
 def test_bounds_no_call_could_ever_carry_are_refused(clamp: dict[str, Any], problem: str) -> None:
@@ -565,15 +570,16 @@ def test_bounds_no_call_could_ever_carry_are_refused(clamp: dict[str, Any], prob
 @pytest.mark.parametrize(
     ("kind", "service", "data_key", "scale"),
     [
-        (ActionKind.SET_BRIGHTNESS, HouseService.LIGHT_TURN_ON, "brightness_pct", 1),
-        (ActionKind.SET_TEMPERATURE, HouseService.CLIMATE_SET_TEMPERATURE, "temperature", 1),
-        (ActionKind.SET_VOLUME, HouseService.MEDIA_VOLUME_SET, "volume_level", 100),
-        (ActionKind.SET_POSITION, HouseService.COVER_SET_POSITION, "position", 1),
+        (ClampKind.SET_BRIGHTNESS, HouseService.LIGHT_TURN_ON, "brightness_pct", 1),
+        (ClampKind.SET_TEMPERATURE, HouseService.CLIMATE_SET_TEMPERATURE, "temperature", 1),
+        (ClampKind.SET_VOLUME, HouseService.MEDIA_VOLUME_SET, "volume_level", 100),
+        (ClampKind.SET_POSITION, HouseService.COVER_SET_POSITION, "position", 1),
+        (ClampKind.SET_COLOR_TEMP, HouseService.LIGHT_TURN_ON, "color_temp_kelvin", 1),
     ],
-    ids=["brightness", "temperature", "volume", "position"],
+    ids=["brightness", "temperature", "volume", "position", "white"],
 )
 def test_the_widest_clamp_is_exactly_the_range_of_the_frozen_service_data(
-    kind: ActionKind, service: HouseService, data_key: str, scale: int
+    kind: ClampKind, service: HouseService, data_key: str, scale: int
 ) -> None:
     # A volume is a percentage for a person and a fraction for Home Assistant, hence the scale.
     field = SERVICE_DATA[service][data_key]
@@ -596,7 +602,7 @@ def test_the_widest_clamp_is_exactly_the_range_of_the_frozen_service_data(
 @pytest.mark.parametrize(
     ("file", "counts"),
     [
-        pytest.param(None, {"never_rules": 1, "clamps": 2, "routines": 2}, id="the example file"),
+        pytest.param(None, {"never_rules": 1, "clamps": 3, "routines": 2}, id="the example file"),
         # The counts are the document's own ADDITIONS, not the built-in NEVER list.
         pytest.param({"serial": 1}, {"never_rules": 0, "clamps": 0, "routines": 0}, id="empty"),
     ],
@@ -623,3 +629,43 @@ def test_a_refused_document_is_raised_to_the_caller_and_nothing_is_logged_here()
         PolicyDocumentParser(telemetry).parse({"serial": 1, "challenge_ttl_s": 600})
 
     assert telemetry.events == []
+
+
+# ------------------------------------------------------------------------------------------------
+# `colors`: a key alone gives a light a colour only where the owner said so.
+# ------------------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("file", "opened"),
+    [
+        pytest.param({"serial": 1}, False, id="a file that says nothing says no"),
+        pytest.param({"serial": 1, "colors": {}}, False, id="an empty section says no too"),
+        pytest.param({"serial": 1, "colors": {"key_alone": False}}, False, id="no"),
+        pytest.param({"serial": 1, "colors": {"key_alone": True}}, True, id="yes"),
+    ],
+)
+def test_colours_are_opened_to_a_key_only_by_saying_so(
+    file: dict[str, object], opened: bool
+) -> None:
+    assert parse_policy(file).colors_key_alone is opened
+
+
+@pytest.mark.parametrize("value", ["yes", 1, None, [True]], ids=["text", "one", "null", "list"])
+def test_the_word_for_colours_is_true_or_false_and_nothing_like_it(value: object) -> None:
+    error = refusal_of(broken(("colors", "key_alone"), value))
+
+    assert (error.path, error.problem) == ("colors.key_alone", "must be true or false")
+
+
+def test_a_white_may_be_clamped_for_one_light_by_its_reference() -> None:
+    lamp = {"domain": "light", "platform": "hue", "unique_id": "elm-lounge-lamp"}
+    white = {"id": "elm.lamp", "action": "set_color_temp", "min": 2000, "max": 3000, "entity": lamp}
+
+    (clamp,) = parse_policy(clamp_file(white)).clamps
+
+    assert clamp == NumericClamp(
+        "elm.lamp", ClampKind.SET_COLOR_TEMP, 2000.0, 3000.0, entity=EntityRef(**lamp)
+    )
+    pinned_wrong = {**white, "entity": {**lamp, "domain": "media_player"}}
+    assert refusal_of(clamp_file(pinned_wrong)).path == "clamps[0].entity.domain"

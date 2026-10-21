@@ -14,6 +14,7 @@ from hypothesis import strategies as st
 from haso_house.domain import (
     ActionKind,
     AreaId,
+    ClampKind,
     Client,
     ClientId,
     ClientKind,
@@ -107,17 +108,23 @@ def test_the_caps_the_owner_chose_move_both_boundaries(
 PROPERTY = settings(derandomize=True, database=None, deadline=None, max_examples=400)
 
 ELM_CLAMPS = elm_policy().clamps
-HEATING, VOLUME = ELM_CLAMPS
+HEATING, VOLUME, WHITE = ELM_CLAMPS
 LOUNGE_THERMOSTAT = make_entity("climate.lounge_thermostat", area="lounge")
 BEDROOM_THERMOSTAT = make_entity("climate.bedroom_thermostat", area="bedroom")
 KITCHEN_SPEAKER = make_entity("media_player.kitchen_speaker", area="kitchen")
+LOUNGE_LAMP = make_entity("light.lounge_lamp", area="lounge")
 BEDROOM_ONLY = NumericClamp(
-    "elm.bedroom_heating", ActionKind.SET_TEMPERATURE, 15.0, 19.0, entity=BEDROOM_THERMOSTAT.ref
+    "elm.bedroom_heating", ClampKind.SET_TEMPERATURE, 15.0, 19.0, entity=BEDROOM_THERMOSTAT.ref
 )
 
 
-LATER = NumericClamp("elm.heating_later", ActionKind.SET_TEMPERATURE, 10.0, 30.0)
-T, V, B = ActionKind.SET_TEMPERATURE, ActionKind.SET_VOLUME, ActionKind.SET_BRIGHTNESS
+LATER = NumericClamp("elm.heating_later", ClampKind.SET_TEMPERATURE, 10.0, 30.0)
+T, V, B, W = (
+    ClampKind.SET_TEMPERATURE,
+    ClampKind.SET_VOLUME,
+    ClampKind.SET_BRIGHTNESS,
+    ClampKind.SET_COLOR_TEMP,
+)
 
 
 @pytest.mark.parametrize(
@@ -132,15 +139,15 @@ T, V, B = ActionKind.SET_TEMPERATURE, ActionKind.SET_VOLUME, ActionKind.SET_BRIG
         pytest.param(T, LOUNGE_THERMOSTAT, (BEDROOM_ONLY,), None, id="only another's pin"),
         pytest.param(T, LOUNGE_THERMOSTAT, (), None, id="no clamp at all"),
         pytest.param(T, LOUNGE_THERMOSTAT, (VOLUME,), None, id="a clamp of another action"),
-        pytest.param(
-            ActionKind.SET_BRIGHTNESS, LOUNGE_THERMOSTAT, ELM_CLAMPS, None, id="unbounded"
-        ),
+        pytest.param(B, LOUNGE_THERMOSTAT, ELM_CLAMPS, None, id="unbounded"),
+        pytest.param(B, LOUNGE_LAMP, ELM_CLAMPS, None, id="a white bounds no brightness"),
+        pytest.param(W, LOUNGE_LAMP, ELM_CLAMPS, WHITE, id="a white of its own"),
         # The file parser refuses two clamps for one target; the type does not, so: the first.
         pytest.param(T, LOUNGE_THERMOSTAT, (HEATING, LATER), HEATING, id="the first of two equals"),
     ],
 )
 def test_the_clamp_of_a_target_is_the_one_pinned_to_it_or_else_the_general_one(
-    kind: ActionKind, entity: Entity, clamps: tuple[NumericClamp, ...], found: NumericClamp | None
+    kind: ClampKind, entity: Entity, clamps: tuple[NumericClamp, ...], found: NumericClamp | None
 ) -> None:
     assert clamp_for(kind, entity, clamps) is found
 
@@ -152,11 +159,11 @@ def test_a_pin_follows_the_rename_proof_reference_not_the_entity_id() -> None:
     same_id_other_device = make_entity("climate.bedroom_thermostat", unique_id="elm-replacement")
 
     assert renamed.ref == BEDROOM_THERMOSTAT.ref
-    assert clamp_for(ActionKind.SET_TEMPERATURE, renamed, (BEDROOM_ONLY,)) is BEDROOM_ONLY
-    assert clamp_for(ActionKind.SET_TEMPERATURE, same_id_other_device, (BEDROOM_ONLY,)) is None
+    assert clamp_for(ClampKind.SET_TEMPERATURE, renamed, (BEDROOM_ONLY,)) is BEDROOM_ONLY
+    assert clamp_for(ClampKind.SET_TEMPERATURE, same_id_other_device, (BEDROOM_ONLY,)) is None
 
 
-STRICT = NumericClamp("elm.strict", ActionKind.SET_TEMPERATURE, 16.0, 21.0)
+STRICT = NumericClamp("elm.strict", ClampKind.SET_TEMPERATURE, 16.0, 21.0)
 """Elm's heating clamp without its `stated_max`: what was said changes nothing."""
 
 
@@ -216,7 +223,7 @@ def test_a_clamped_number_is_always_inside_the_owners_bounds(
     value: float, transcript: str, pinned: bool
 ) -> None:
     ref = EntityRef("climate", "demo", "elm-lounge-thermostat") if pinned else None
-    clamp = NumericClamp("elm.any", ActionKind.SET_TEMPERATURE, 16.0, 21.0, 23.0, entity=ref)
+    clamp = NumericClamp("elm.any", ClampKind.SET_TEMPERATURE, 16.0, 21.0, 23.0, entity=ref)
 
     applied, adjustment = apply_clamp(value, clamp, transcript)
 

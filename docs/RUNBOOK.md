@@ -129,7 +129,8 @@ holds its answer for longer when devices are dead: 10 seconds for every four ent
 
 A key alone is deliberately worth little: its own room plus a small named set, six entities at a time
 (or the number you chose above),
-reversible services, numbers inside your clamps, and the routines you marked `key_alone: true` (any voice
+reversible services, numbers inside your clamps (a light's white among them), a light's colour if your
+policy.yaml says `colors: {key_alone: true}`, and the routines you marked `key_alone: true` (any voice
 key runs those, whatever its room). Anything wider needed a press of the confirm button, which the server
 observes through Home Assistant and a key cannot fake. Revoke first, investigate afterwards.
 
@@ -169,7 +170,9 @@ haso HASO_MCP_CLIENTS_FILE=/etc/haso-mcp/clients.before.yaml /opt/haso-mcp/bin/h
 ```
 
 One line per (entity, service), with the clamp that bounds a number and the routine that reaches a script:
-`kitchen-node light.kitchen_ceiling light.turn_on key_alone_area`. This is the upper bound of the harm
+`kitchen-node light.kitchen_ceiling light.turn_on key_alone_area`; a light whose white the key could set
+alone has a second such line with its clamp, `[2200..6500]`, and one whose colour it could set a third,
+`[any colour]`. This is the upper bound of the harm
 without a button press. If a line surprises you, the policy was too wide: fix it before step 4. A scope of
 `areas: all` prints one line per entity it covers TODAY, in every room; an entity that has no area is not
 among them.

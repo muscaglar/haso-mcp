@@ -57,6 +57,9 @@ SUPPORTED: list[tuple[ActionKind, str, float | str | None, HouseService, dict[st
 ]
 """The whole reviewed table, with a value each kind accepts. Anything else is unsupported."""
 
+LOOKED = {K.SET_LIGHT: "light"}
+"""The kind `plan_look` plans, light by light, and the one domain it means: never `plan_service`."""
+
 DATA_PAIRS = [(kind, domain) for kind, domain, _, _, data in SUPPORTED if data]
 """The rows that carry service data, which is where a range or a field name can be got wrong."""
 
@@ -68,7 +71,9 @@ PLAIN_PAIRS = [(kind, domain) for kind, domain, _, _, data in SUPPORTED if not d
 # The service table turns an action kind and a domain into one frozen service, or into nothing.
 # ------------------------------------------------------------------------------------------------
 
-VALUE_FOR_KIND = {kind: value for kind, _, value, _, _ in SUPPORTED}
+VALUE_FOR_KIND: dict[ActionKind, float | str | None] = {
+    kind: value for kind, _, value, _, _ in SUPPORTED
+}
 
 DOMAINS = sorted(
     {service.domain for service in HouseService}
@@ -96,33 +101,44 @@ def test_every_kind_and_domain_maps_into_the_frozen_table_or_to_nothing() -> Non
     supported: set[tuple[ActionKind, str]] = set()
     for kind in ActionKind:
         for domain in DOMAINS:
-            planned = plan_service(kind, domain, VALUE_FOR_KIND[kind], None)
+            planned = plan_service(kind, domain, VALUE_FOR_KIND.get(kind), None)
             if planned is not None:
                 assert isinstance(planned.service, HouseService)
                 assert planned.service.domain == domain
                 supported.add((kind, domain))
 
     assert supported == {(kind, domain) for kind, domain, _, _, _ in SUPPORTED}
-    assert {kind for kind, _ in supported} == set(ActionKind), "a kind no domain serves"
+    served = {kind for kind, _ in supported} | set(LOOKED)
+    assert served == set(ActionKind), "a kind no domain serves"
 
 
 def test_the_domains_a_described_request_can_mean_are_exactly_the_rows_of_its_kind() -> None:
     # The resolver counts and targets only entities of these domains: were the two to drift, a
     # lamp's sibling sensor would count towards the entity caps, or a real target be missed.
     for kind in ActionKind:
-        assert domains_of(kind) == {domain for row, domain, _, _, _ in SUPPORTED if row is kind}
+        rows = {domain for row, domain, _, _, _ in SUPPORTED if row is kind}
+        assert domains_of(kind) == rows | ({LOOKED[kind]} if kind in LOOKED else set())
     assert domains_of(K.TURN_ON) == {"light", "scene"}  # never a script, a switch or a sensor
+    assert domains_of(K.SET_LIGHT) == {"light"}
+
+
+def test_a_look_is_never_planned_as_one_value() -> None:
+    # A look is planned light by light, for what each light takes: `plan_look`, never this.
+    for domain in DOMAINS:
+        for value in (None, 40, "red"):
+            assert plan_service(K.SET_LIGHT, domain, value, None) is None
 
 
 def test_no_kind_lands_in_a_never_service_domain() -> None:
     for domain in sorted(NEVER_SERVICE_DOMAINS):
         for kind in ActionKind:
-            assert plan_service(kind, domain, VALUE_FOR_KIND[kind], None) is None, (kind, domain)
+            value = VALUE_FOR_KIND.get(kind)
+            assert plan_service(kind, domain, value, None) is None, (kind, domain)
 
 
 def test_act_can_never_yield_a_script_call() -> None:
     for kind in ActionKind:
-        assert plan_service(kind, "script", VALUE_FOR_KIND[kind], None) is None
+        assert plan_service(kind, "script", VALUE_FOR_KIND.get(kind), None) is None
 
 
 def test_the_domains_a_scope_may_name_are_exactly_the_ones_act_can_plan_a_service_for() -> None:
@@ -233,7 +249,7 @@ def test_a_value_sent_with_a_kind_that_takes_none_is_never_forwarded() -> None:
     assert planned == PlannedService(HouseService.LIGHT_TURN_ON, {})
 
 
-def test_a_service_that_grew_a_second_data_key_is_refused_rather_than_guessed(
+def test_a_service_that_grew_a_second_data_key_is_sent_only_the_key_its_row_names(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     widened = dict(SERVICE_DATA)
@@ -241,6 +257,19 @@ def test_a_service_that_grew_a_second_data_key_is_refused_rather_than_guessed(
         {"volume_level": DataField(0, 1), "announce": DataField(flag=True, required=False)}
     )
     monkeypatch.setattr(service_table, "SERVICE_DATA", widened)
+
+    assert plan_service(K.SET_VOLUME, "media_player", 40, None) == PlannedService(
+        S.MEDIA_VOLUME_SET, {"volume_level": 0.4}
+    )
+
+
+def test_a_row_whose_field_the_service_data_no_longer_lists_plans_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The two tables drift apart only into a refusal, never into a key Home Assistant reads.
+    renamed = dict(SERVICE_DATA)
+    renamed[S.MEDIA_VOLUME_SET] = MappingProxyType({"level": DataField(0, 1)})
+    monkeypatch.setattr(service_table, "SERVICE_DATA", renamed)
 
     assert plan_service(K.SET_VOLUME, "media_player", 40, None) is None
 

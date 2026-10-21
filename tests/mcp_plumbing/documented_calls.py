@@ -2,7 +2,8 @@
 
 Shared by the argument tests. The examples are the shapes of docs/CONTRACTS.md section 3 with
 every optional field present, at Elm Cottage. A tool with two shapes (`policy_explain` takes an
-action OR an utterance) has two calls, so that every published property is swept.
+action OR an utterance; `act` takes a `value` OR, with `set_light`, a `light`) has a call for
+each, so that every published property is swept.
 """
 
 from __future__ import annotations
@@ -118,9 +119,23 @@ EXPLAIN_AN_UTTERANCE: Arguments = {
 }
 """The other documented shape of `policy_explain`."""
 
+_LIGHT_THE_LOUNGE: Arguments = {
+    "action": "set_light",
+    "targets": {"area": "lounge", "domain": "light"},
+    "light": {"brightness": 30, "color_temp": "warm", "color": "darkorange"},
+}
+
+SET_A_LOOK: Arguments = {**_LIGHT_THE_LOUNGE, "idempotency_key": "turn-10", "dry_run": True}
+"""The other documented shape of `act`: a look, with every part of it."""
+
+EXPLAIN_A_LOOK: Arguments = {"client": "lounge-node", "action": _LIGHT_THE_LOUNGE}
+"""`policy_explain` of a look, so that its parts are swept inside an action too."""
+
 CALLS: tuple[tuple[str, EntryPoint, Arguments], ...] = (
     *((tool.value, tool, call) for tool, call in DOCUMENTED.items()),
     ("policy_explain-utterance", EntryPoint.POLICY_EXPLAIN, EXPLAIN_AN_UTTERANCE),
+    ("act-set_light", EntryPoint.ACT, SET_A_LOOK),
+    ("policy_explain-set_light", EntryPoint.POLICY_EXPLAIN, EXPLAIN_A_LOOK),
 )
 """Every documented call as (label, tool, arguments): what the sweeps run over."""
 

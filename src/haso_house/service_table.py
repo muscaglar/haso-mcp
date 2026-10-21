@@ -2,16 +2,18 @@
 
 Pure, and a security boundary: it answers only members of `HouseService`, never `script.turn_on`
 for an action, and builds data from `SERVICE_DATA` alone. It refuses rather than repairs: the
-clamps run BEFORE it.
+clamps run BEFORE it. A `set_light` is planned by `plan_look`, light by light, for what each light
+can take of the look.
 """
 
 from __future__ import annotations
 
 import math
 import unicodedata
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Container, Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
+from typing import NamedTuple
 
 from haso_house.domain import (
     HVAC_MODES,
@@ -21,6 +23,8 @@ from haso_house.domain import (
     HouseService,
     JsonObject,
     JsonValue,
+    LightLook,
+    LookPart,
     frozen_object,
 )
 
@@ -111,39 +115,63 @@ def _unmuted(_value: float | str | None, _unit: str | None) -> bool:
     return False
 
 
+class _Row(NamedTuple):
+    """One supported pair: an action kind and the service it means for that service's domain.
+
+    `reader` turns the value that was asked into the datum of `field`, Home Assistant's own name
+    for it; a row without a reader takes no value and forwards none.
+    """
+
+    kind: ActionKind
+    service: HouseService
+    reader: _Reader | None = None
+    field: str = ""
+
+
 _K = ActionKind
 _S = HouseService
 
-_ROWS: tuple[tuple[ActionKind, HouseService, _Reader | None], ...] = (
-    (_K.TURN_ON, _S.LIGHT_TURN_ON, None),
-    (_K.TURN_ON, _S.SCENE_TURN_ON, None),
-    (_K.TURN_OFF, _S.LIGHT_TURN_OFF, None),
-    (_K.SET_BRIGHTNESS, _S.LIGHT_TURN_ON, _percent),
-    (_K.SET_TEMPERATURE, _S.CLIMATE_SET_TEMPERATURE, _degrees),
-    (_K.SET_HVAC_MODE, _S.CLIMATE_SET_HVAC_MODE, _hvac_word),
-    (_K.SET_VOLUME, _S.MEDIA_VOLUME_SET, _percent_as_fraction),
-    (_K.MUTE, _S.MEDIA_VOLUME_MUTE, _muted),
-    (_K.UNMUTE, _S.MEDIA_VOLUME_MUTE, _unmuted),
-    (_K.MEDIA_PLAY, _S.MEDIA_PLAY, None),
-    (_K.MEDIA_PAUSE, _S.MEDIA_PAUSE, None),
-    (_K.MEDIA_STOP, _S.MEDIA_STOP, None),
-    (_K.MEDIA_NEXT, _S.MEDIA_NEXT, None),
-    (_K.MEDIA_PREVIOUS, _S.MEDIA_PREVIOUS, None),
-    (_K.OPEN, _S.COVER_OPEN, None),
-    (_K.CLOSE, _S.COVER_CLOSE, None),
-    (_K.STOP, _S.COVER_STOP, None),
-    (_K.SET_POSITION, _S.COVER_SET_POSITION, _percent),
-    (_K.START, _S.VACUUM_START, None),
-    (_K.RETURN_TO_BASE, _S.VACUUM_RETURN_TO_BASE, None),
+_ROWS: tuple[_Row, ...] = (
+    _Row(_K.TURN_ON, _S.LIGHT_TURN_ON),
+    _Row(_K.TURN_ON, _S.SCENE_TURN_ON),
+    _Row(_K.TURN_OFF, _S.LIGHT_TURN_OFF),
+    _Row(_K.SET_BRIGHTNESS, _S.LIGHT_TURN_ON, _percent, "brightness_pct"),
+    _Row(_K.SET_LIGHT, _S.LIGHT_TURN_ON),  # planned by `plan_look`, never by `plan_service`
+    _Row(_K.SET_TEMPERATURE, _S.CLIMATE_SET_TEMPERATURE, _degrees, "temperature"),
+    _Row(_K.SET_HVAC_MODE, _S.CLIMATE_SET_HVAC_MODE, _hvac_word, "hvac_mode"),
+    _Row(_K.SET_VOLUME, _S.MEDIA_VOLUME_SET, _percent_as_fraction, "volume_level"),
+    _Row(_K.MUTE, _S.MEDIA_VOLUME_MUTE, _muted, "is_volume_muted"),
+    _Row(_K.UNMUTE, _S.MEDIA_VOLUME_MUTE, _unmuted, "is_volume_muted"),
+    _Row(_K.MEDIA_PLAY, _S.MEDIA_PLAY),
+    _Row(_K.MEDIA_PAUSE, _S.MEDIA_PAUSE),
+    _Row(_K.MEDIA_STOP, _S.MEDIA_STOP),
+    _Row(_K.MEDIA_NEXT, _S.MEDIA_NEXT),
+    _Row(_K.MEDIA_PREVIOUS, _S.MEDIA_PREVIOUS),
+    _Row(_K.OPEN, _S.COVER_OPEN),
+    _Row(_K.CLOSE, _S.COVER_CLOSE),
+    _Row(_K.STOP, _S.COVER_STOP),
+    _Row(_K.SET_POSITION, _S.COVER_SET_POSITION, _percent, "position"),
+    _Row(_K.START, _S.VACUUM_START),
+    _Row(_K.RETURN_TO_BASE, _S.VACUUM_RETURN_TO_BASE),
 )
-"""Every supported pair, written as (kind, service, reader); the domain is the service's own.
+"""Every supported pair; the domain is the service's own. `SCRIPT_TURN_ON` has no row on purpose.
 
-A row without a reader takes no value and forwards none. `SCRIPT_TURN_ON` has no row on purpose.
+A field a row names that `SERVICE_DATA` does not list for its service plans NOTHING: the two can
+drift apart only into a refusal, and the pinned tables of the tests see it.
 """
 
-_TABLE: Mapping[tuple[ActionKind, str], tuple[HouseService, _Reader | None]] = MappingProxyType(
-    {(kind, service.domain): (service, reader) for kind, service, reader in _ROWS}
+_TABLE: Mapping[tuple[ActionKind, str], _Row] = MappingProxyType(
+    {(row.kind, row.service.domain): row for row in _ROWS}
 )
+
+_LOOK_FIELDS: Mapping[LookPart, str] = MappingProxyType(
+    {
+        LookPart.BRIGHTNESS: "brightness_pct",
+        LookPart.COLOR_TEMP: "color_temp_kelvin",
+        LookPart.COLOR: "rgb_color",
+    }
+)
+"""The field of `light.turn_on` each part of a look is sent in, in Home Assistant's own name."""
 
 
 def plan_service(
@@ -153,20 +181,47 @@ def plan_service(
 
     `domain` is the RESOLVED entity's. `value` is ALREADY clamped: a percentage, the house's own
     temperature unit, or a mode word. `unit` is checked, never converted. None means unsupported:
-    an unknown pair, a script, or a value or unit that does not fit.
+    an unknown pair, a script, a `set_light` (which `plan_look` plans), or a value or unit that
+    does not fit.
     """
-    service, reader = _TABLE.get((kind, domain), (None, None))
-    if service is None or service is HouseService.SCRIPT_TURN_ON:
+    row = _TABLE.get((kind, domain))
+    if row is None or row.service is HouseService.SCRIPT_TURN_ON or kind is ActionKind.SET_LIGHT:
         return None
-    fields = SERVICE_DATA[service]
+    fields = SERVICE_DATA[row.service]
     data: dict[str, JsonValue] = {}
-    if reader is not None:
-        datum = reader(value, unit)
-        key = _only_key(fields)
-        if datum is None or key is None:
+    if row.reader is not None:
+        datum = row.reader(value, unit)
+        if datum is None or row.field not in fields:
             return None
-        data[key] = datum
-    return PlannedService(service, data) if _fits(fields, data) else None
+        data[row.field] = datum
+    return PlannedService(row.service, data) if _fits(fields, data) else None
+
+
+def plan_look(look: LightLook, sent: Container[LookPart]) -> PlannedService | None:
+    """Return `light.turn_on` with the parts of `look` that are `sent`. Never raises.
+
+    The look is ALREADY clamped. EVERY part of it is held to its field, sent or not, so that a
+    look is not let through by the light that could not take it. None means unsupported: a
+    brightness outside 0..100, a colour temperature outside 1000..10000 kelvin. Home Assistant
+    takes ONE colour per call, so where both are to be sent the colour goes and the white stays.
+    """
+    service = HouseService.LIGHT_TURN_ON
+    fields = SERVICE_DATA[service]
+    asked: dict[LookPart, JsonValue] = {}
+    if look.brightness is not None:
+        asked[LookPart.BRIGHTNESS] = finite_number(look.brightness)
+    if look.color_temp is not None:
+        kelvin = finite_number(look.color_temp)
+        asked[LookPart.COLOR_TEMP] = None if kelvin is None else round(kelvin)
+    if look.color is not None:
+        asked[LookPart.COLOR] = look.color
+    whole = {_LOOK_FIELDS[part]: datum for part, datum in asked.items()}
+    if None in whole.values() or not set(whole) <= set(fields) or not _fits(fields, whole):
+        return None
+    sending = {part for part in asked if part in sent}
+    if LookPart.COLOR in sending:
+        sending.discard(LookPart.COLOR_TEMP)
+    return PlannedService(service, {_LOOK_FIELDS[part]: asked[part] for part in sending})
 
 
 def domains_of(kind: ActionKind) -> frozenset[str]:
@@ -180,13 +235,6 @@ def routine_service() -> HouseService:
     This is the only way `script.turn_on` leaves this module.
     """
     return HouseService.SCRIPT_TURN_ON
-
-
-def _only_key(fields: Mapping[str, DataField]) -> str | None:
-    # Home Assistant's field name comes from SERVICE_DATA, never from a literal here, so the two
-    # cannot drift apart. A service that grew a second key needs a decision, not a guess.
-    keys = tuple(fields)
-    return keys[0] if len(keys) == 1 else None
 
 
 def _fits(fields: Mapping[str, DataField], data: Mapping[str, JsonValue]) -> bool:

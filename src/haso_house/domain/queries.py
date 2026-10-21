@@ -11,10 +11,12 @@ from haso_house.domain.actions import (
     MAX_UTTERANCE_LENGTH,
     ActionKind,
     TargetSelector,
+    check_look,
 )
 from haso_house.domain.entities import Entity
 from haso_house.domain.errors import InvalidValueError
 from haso_house.domain.ids import AreaId, ClientId, EntityId, entity_domain
+from haso_house.domain.lights import LightLook
 
 # ------------------------------------------------------------------------------------------------
 # Target resolution and entity search: from what a person said to concrete entities.
@@ -337,12 +339,20 @@ class SystemLogEntry:
 
 @dataclass(frozen=True, slots=True)
 class ExplainedAction:
-    """The action half of a `policy_explain` question: what `act` takes, minus the key."""
+    """The action half of a `policy_explain` question: what `act` takes, minus the key.
+
+    Raises:
+        InvalidValueError: A look that does not fit the action, as for `act` (`check_look`).
+    """
 
     kind: ActionKind
     targets: TargetSelector
     value: float | str | None = None
     unit: str | None = None
+    look: LightLook | None = None
+
+    def __post_init__(self) -> None:
+        check_look(self.kind, self.value, self.unit, self.look)
 
 
 @dataclass(frozen=True, slots=True)

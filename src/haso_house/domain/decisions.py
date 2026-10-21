@@ -6,9 +6,11 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import InitVar, dataclass, field
 from datetime import datetime, timedelta
 from enum import StrEnum
+from types import MappingProxyType
 
 from haso_house.domain.actions import (
     HARD_KEY_ALONE_MAX_ENTITIES,
@@ -35,10 +37,12 @@ from haso_house.domain.ids import (
     DecisionId,
     EntityId,
     IdempotencyKey,
+    JsonValue,
     PolicyHash,
     RequestId,
     RoutineId,
 )
+from haso_house.domain.lights import LightLook, LookPart
 from haso_house.domain.policy import KEY_ALONE_SERVICES, NumericClamp
 from haso_house.domain.services import HouseService, ServiceCall
 
@@ -214,6 +218,7 @@ class EntityAction:
     """What `act` and the fast path propose: one kind of action on RESOLVED entities.
 
     `named_ids` are the ids the caller wrote out itself; ONLY these may be named back in a refusal.
+    `look` is what a `set_light` asks for; policy refuses a `set_light` without one.
     """
 
     kind: ActionKind
@@ -221,6 +226,7 @@ class EntityAction:
     value: float | str | None = None
     unit: str | None = None
     named_ids: frozenset[EntityId] = frozenset()
+    look: LightLook | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -262,15 +268,31 @@ class ValueAdjustment:
     applied: float
 
 
+type LeftOut = Mapping[EntityId, frozenset[LookPart]]
+"""Per target of a `set_light`, the parts of the look it cannot take; only targets with any."""
+
+NOTHING_LEFT_OUT: LeftOut = MappingProxyType({})
+
+
+def left_out_detail(left_out: LeftOut) -> dict[str, JsonValue]:
+    """`left_out` as an answer's `detail` holds it: each entity id, and its parts in order."""
+    return {
+        entity_id: sorted(part.value for part in parts)
+        for entity_id, parts in sorted(left_out.items())
+    }
+
+
 @dataclass(frozen=True, slots=True)
 class Approved:
     """Go ahead; `action` is ready for the executor.
 
     `adjustment` reports the first adjusted target in entity-id order; every call carries its own.
+    `left_out` says what of a look a light was not sent, because it cannot show it.
     """
 
     action: ApprovedAction
     adjustment: ValueAdjustment | None = None
+    left_out: LeftOut = NOTHING_LEFT_OUT
 
 
 @dataclass(frozen=True, slots=True)
@@ -339,6 +361,7 @@ class VerdictRule(StrEnum):
     WITNESS_LABEL = "witness_label"
     WITNESS_SERVICE = "witness_service"
     WITNESS_SCOPE = "witness_scope"
+    WITNESS_COLOR = "witness_color"
     NO_CLAMP = "no_clamp"
     KEY_ALONE_AREA = "key_alone_area"
     KEY_ALONE_SHARED = "key_alone_shared"
@@ -374,6 +397,7 @@ class PolicyExplanation:
     policy_serial: int
     services: tuple[HouseService, ...] = ()
     adjustment: ValueAdjustment | None = None
+    left_out: LeftOut = NOTHING_LEFT_OUT
 
 
 @dataclass(frozen=True, slots=True)

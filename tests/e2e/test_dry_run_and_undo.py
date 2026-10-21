@@ -328,8 +328,15 @@ CEILING = Elm.kitchen_ceiling
             THERMOSTAT,
             "temperature",
         ),
+        # The pendant was off: a colour given to it is taken back by switching it off again.
+        (
+            KITCHEN_NODE_KEY,
+            {**act("set_light", ids=[TABLE]), "light": {"color": "red"}},
+            TABLE,
+            None,
+        ),
     ],
-    ids=["brightness", "volume", "mute", "pause", "set-point"],
+    ids=["brightness", "volume", "mute", "pause", "set-point", "a look"],
 )
 async def test_every_undoable_kind_is_put_back_to_the_value_it_had_just_before(
     cottage: Cottage,

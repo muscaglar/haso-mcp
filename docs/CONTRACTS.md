@@ -18,7 +18,7 @@ Examples use a fictional house, Elm Cottage.
 | 5. The confirmation protocol | both rounds, what a challenge is bound to, what a press must be |
 | 6. Announcements | how the house speaks: a text helper, pulled |
 | 7. `clients.yaml` | keys, scopes, reach, the witness pin, RATE limits (`clients[].limits`) |
-| 8. `policy.yaml` | NEVER, clamps, routines, audited scenes, the weather entity, the location, the ENTITY caps (`limits`) |
+| 8. `policy.yaml` | NEVER, clamps, routines, audited scenes, the weather entity, the location, the ENTITY caps (`limits`), colours |
 | 9. The audit record | where the trail is, every field, what is never recorded |
 | 10. Server settings | every `HASO_MCP_*` variable and its default |
 | 11. Which failures are HTTP | 401, 403, 429 and the rest, against JSON-RPC errors and envelopes |
@@ -46,7 +46,9 @@ with `isError: false` for EVERY status:
 
 An absent optional field is OMITTED, never sent as `null` (a reader treats an explicit `null` as absent).
 Every `refused`, `unavailable` and `partial` envelope carries `say`; `run_routine` also speaks on `ok` (the
-routine's own sentence), and so does a `handle_utterance` whose sentence named a routine (section 3.1). The
+routine's own sentence), and so does a `handle_utterance` whose sentence named a routine (section 3.1), and
+an `act` or `handle_utterance` after which a light could not take all of a `set_light` ("Done, but 1 of those
+lights can't take the colour.", section 3.1). The
 sentences are fixed per reason (`DEFAULT_SAY` in `src/haso_house/domain/envelope.py`), and two reasons are
 worded by their CAUSE, in fixed templates that hold whole numbers and never an entity, a name or an area:
 
@@ -301,10 +303,10 @@ own room.
 ```json
 {"type": "object", "required": ["action", "targets", "idempotency_key"], "additionalProperties": false,
  "properties": {
-   "action": {"enum": ["turn_on", "turn_off", "set_brightness", "set_temperature", "set_hvac_mode",
-                       "set_volume", "mute", "unmute", "media_play", "media_pause", "media_stop",
-                       "media_next", "media_previous", "open", "close", "stop", "set_position",
-                       "start", "return_to_base"]},
+   "action": {"enum": ["turn_on", "turn_off", "set_brightness", "set_light", "set_temperature",
+                       "set_hvac_mode", "set_volume", "mute", "unmute", "media_play", "media_pause",
+                       "media_stop", "media_next", "media_previous", "open", "close", "stop",
+                       "set_position", "start", "return_to_base"]},
    "targets": {"type": "object", "additionalProperties": false, "minProperties": 1, "properties": {
      "entity_ids": {"type": "array", "maxItems": 64, "items": {"type": "string", "pattern": "^[a-z0-9_]+\\.[a-z0-9_]+$"}},
      "area": {"type": "string", "description": "an area name, alias or id; \"*\" means the whole house; absent means the caller's own room"},
@@ -312,9 +314,34 @@ own room.
      "name": {"type": "string", "description": "an entity's name or alias, in any case; when none is named exactly so, its English plural or singular matches too"}}},
    "value": {"type": ["number", "string"]},
    "unit": {"type": "string"},
+   "light": {"type": "object", "additionalProperties": false, "minProperties": 1, "description": "how the lights should look, with set_light only, which needs it; each light takes what it can, and the answer says what one could not", "properties": {
+     "brightness": {"type": "number", "description": "percent, 0 to 100"},
+     "color_temp": {"type": ["number", "string"], "description": "a white, in kelvin (2700 is warm, 6500 cool), or the word warm, neutral or cool; given with color, it is what a light that cannot show the colour takes instead"},
+     "color": {"type": "string", "description": "a colour: a CSS colour name such as red, orange or deepskyblue, or #rrggbb"}}},
    "idempotency_key": {"type": "string", "minLength": 1, "maxLength": 128},
    "dry_run": {"type": "boolean", "default": false, "description": "answer what WOULD happen and run nothing; set by the harness, never by a model"}}}
 ```
+
+**What `set_light` sends.** `set_light` sets how lights LOOK in one call, so that a mood of a room is one
+call per group of lights and not one per number: `light` holds any of `brightness` (percent), `color_temp`
+(a white of that colour temperature, in kelvin; also the words `warm` 2700, `neutral` 4000 and `cool` 6500,
+in any case) and `color` (a CSS colour name, as Home Assistant knows them, in any case and with any spacing:
+"Dark Orange" is `darkorange`; or `#rrggbb`; never black, which a light cannot show). It takes no `value` and
+no `unit`, `light` goes with no other action, and anything else in `light` is `invalid_arguments`, which
+never repeats what was written. Every light is switched on (`light.turn_on`) and sent only what its own
+`supported_color_modes` can take: a brightness in any mode but `onoff`; a colour only in a colour mode (`hs`,
+`xy`, `rgb`, `rgbw`, `rgbww`), never to a light that can only change its white, which Home Assistant would
+turn into a colour temperature no clamp bounded; a colour temperature in `color_temp` or in a colour mode,
+where Home Assistant shows the nearest colour. A light whose modes the mirror cannot read is sent the
+brightness alone, as `set_brightness` would be. Given BOTH a colour and a colour temperature, a light that
+shows colours takes the colour and one that can only change its white takes the colour temperature: "orange,
+and warm white where orange cannot be shown". What a light could not take is not sent and not refused: it
+is named in `detail.left_out` (the entity id and the parts it could not take, `["color", "color_temp"]`;
+a part the light was only ever given as the other's stand-in is not named), and the answer SAYS so in a fixed
+sentence that counts and never names: "Done, but that light can't take the colour.", "Done, but 2 of those
+lights can't take the colour temperature.", "Done, but those lights can't take all of that." Every part is
+still held to its range, sent or not, after the clamps: a brightness outside 0..100, or a colour temperature
+outside 1000..10000 kelvin that no clamp brought inside, is `unsupported_action` for the whole call.
 
 What `targets` means. Written-out `entity_ids` are taken as written, and so is a written-out `domain`:
 policy sees, and refuses, exactly what was asked for. A selector that only DESCRIBES (a `name`, an `area`
@@ -350,17 +377,17 @@ Tier behaviour, decided on RESOLVED entity ids:
 | - | more entities than `limits.witness_max_entities` of policy.yaml (12 by default), counted as section 8 says, or more WRITTEN-OUT ids than that | `refused / too_many_targets`; the resolver never truncates. Checked first. The schema's `maxItems` of 64 is only the highest cap any policy can state |
 | - | any target outside both of the client's scopes | `miss / no_match`, exactly as if it did not exist. Checked second. |
 | NEVER | any target on the NEVER list | `refused / never_tier`, for every client |
-| KEY_ALONE | every target in the client's own area or its named shared set, at most `limits.key_alone_max_entities` entities (6 by default; a client's own `key_alone.max_entities` can lower it), a key-alone service (lights, audited scenes, media transport and volume, climate set-point), and for volume and set-point a CONFIGURED clamp the value is brought inside | runs at once; or a SOFT confirmation when the turn had no wake word or media is playing |
+| KEY_ALONE | every target in the client's own area or its named shared set, at most `limits.key_alone_max_entities` entities (6 by default; a client's own `key_alone.max_entities` can lower it), a key-alone service (lights, audited scenes, media transport and volume, climate set-point), for volume, set-point and a light's colour temperature a CONFIGURED clamp the value is brought inside (`set_color_temp` for the white of `set_light`), and a colour only where policy.yaml says `colors: {key_alone: true}` | runs at once; or a SOFT confirmation when the turn had no wake word or media is playing |
 | KEY_ALONE, asked | every target key-alone as above, MORE of them than the key-alone cap and at most the witness cap (never more than 32), a client with NO witness set up, and `limits.many_without_witness: ask` (the default) | a SOFT confirmation that says how many ("That's 11 things at once. Shall I go ahead?"); after the yes it runs on the key alone and is audited like any soft-confirmed action. A client that HAS a witness is not asked: it needs the press, as below |
-| WITNESS | another area inside the witness scope, more entities than the key-alone cap and at most the witness cap (7 to 12 by default), covers, vacuum, climate mode, anything labelled `haso_witness`, and a volume or set-point for which policy.yaml has NO clamp | a WITNESS challenge; `witness_unavailable` when the client has no usable pinned witness, in words that say why (section 1). A spoken yes never opens this row, whatever `many_without_witness` says |
+| WITNESS | another area inside the witness scope, more entities than the key-alone cap and at most the witness cap (7 to 12 by default), covers, vacuum, climate mode, anything labelled `haso_witness`, a volume, set-point or colour temperature for which policy.yaml has NO clamp, and a colour a light would be sent where policy.yaml does not open colours to the key alone | a WITNESS challenge; `witness_unavailable` when the client has no usable pinned witness, in words that say why (section 1). A spoken yes never opens this row, whatever `many_without_witness` says |
 | - | a tainted session | `refused / tainted_session` ("ask me again after the wake word") |
 
 `detail`:
 
 | Status | Shape |
 |---|---|
-| `ok`, `partial` | `{"changed": [entity_id], "failed": [entity_id], "replayed": bool, "clamped"?: {"clamp_id": str, "requested": number, "applied": number}}` |
-| `ok` of a dry run | `{"dry_run": true, "services": [str], "would_change": [entity_id], "would_need"?: "soft" \| "witness", "count"?: int, "clamped"?: {...}}`; with `"witness"`, `would_change` is only what the caller named itself and `count` is how many would change (section 3, "Dry run") |
+| `ok`, `partial` | `{"changed": [entity_id], "failed": [entity_id], "replayed": bool, "clamped"?: {"clamp_id": str, "requested": number, "applied": number}, "left_out"?: {entity_id: ["brightness" \| "color_temp" \| "color"]}}`; `left_out` only for a `set_light` a light could not take all of, and then an `ok` says so (above) |
+| `ok` of a dry run | `{"dry_run": true, "services": [str], "would_change": [entity_id], "would_need"?: "soft" \| "witness", "count"?: int, "clamped"?: {...}, "left_out"?: {...}}`; with `"witness"`, `would_change` is only what the caller named itself and `count` is how many would change (section 3, "Dry run") |
 | `needs_confirmation` (only in the result `_meta` of a confirmation round, section 5) | `{"kind": "soft" \| "witness", "expires_in_s": whole seconds, never negative}` |
 | `refused / never_tier` | `{"blocked": [entity_id]}`: only ids the caller named itself; absent otherwise |
 | `refused / too_many_targets` | `{"limit": 12}`: the witness cap in force (not how many matched: that would count what the caller may not see) |
@@ -375,7 +402,8 @@ call may take 10 seconds: a slow hub's late answer is a success, and is remember
 
 `unit` is optional, and is checked, never converted: a spelling of percent goes with `set_brightness`,
 `set_volume` and `set_position`; a temperature unit goes with `set_temperature`, whose value is always in
-the house's own unit; a unit of another dimension is `unsupported_action`. An `act` that resolves to
+the house's own unit; a unit of another dimension is `unsupported_action`. `set_light` takes neither `value`
+nor `unit`: the units of `light` are its own (percent, kelvin). An `act` that resolves to
 nothing still writes a `decision` audit record (outcome `refused`, reason `no_match`, no entity ids).
 
 Reasons: `scope_missing`, `client_suspended`, `rate_limited`, `invalid_arguments`, `tainted_session`,
@@ -426,12 +454,16 @@ restart forgets it), so one client can never undo another's action.
   is a confirmation round (section 5); if a target has since left the caller's scope the answer is that of
   `act` (`miss / no_match`), if it is on the NEVER list `refused / never_tier` (naming nothing), in a
   tainted session `refused / tainted_session`.
-- Undoable: lights (on, off, brightness), media volume, mute, play and pause, a climate set-point, a cover
-  (`open`, `close`, `set_position`, put back to the position it had). NOT undoable, answered
+- Undoable: lights (on, off, brightness, and the look a `set_light` changed: put back as the light reported
+  it, a colour as `rgb_color`, a white as `color_temp_kelvin`, at its brightness; a light that was off is
+  switched off again), media volume, mute, play and pause, a climate set-point, a cover (`open`, `close`,
+  `set_position`, put back to the position it had). A colour or a white is put back through policy like
+  any look: it needs what a `set_light` needs. NOT undoable, answered
   `refused / not_undoable` ("I can't undo that."): a routine, a scene, `set_hvac_mode`, `media_stop`, a
   skipped track, `stop`, a vacuum; an action whose targets were in DIFFERENT states before (three lights at
   three brightnesses have no single inverse; lights that were simply all on, or all off, do); a target whose
-  state the mirror could not tell; a target that no longer exists.
+  state the mirror could not tell (a light that was lit and reported no colour mode, or a colour mode
+  without its colour); a target that no longer exists.
 - One level only. After an undo, after 5 minutes, after a restart, after an action that changed nothing,
   and for a client that has done nothing: `refused / nothing_to_undo` ("There is nothing to undo."). A
   dry run leaves nothing to undo, and neither does a call whose connection dropped while it ran.
@@ -670,11 +702,13 @@ or a coding assistant that looks after the house does not need it.
 | `logbook` | as `history` | `{"rows": [{"at", "name", "message", "entity_id"?}], "untrusted": true}` |
 | `system_log` | `{"limit"?: 1..200 (50)}` | `{"rows": [{"at", "level", "source", "message", "count"}], "untrusted": true}`. Home Assistant serves its system log to ADMINISTRATORS only: in `standalone` mode with a non-admin token this tool answers `unavailable / history_unavailable` |
 | `audit_tail` | `{"limit"?: 1..200 (50)}` | `{"rows": [audit record], "untrusted": true}` (section 9). Without the scope `operator:transcripts` a record that holds a `text` comes without it, as `{..., "text_digest", "text_withheld": true}`; with it, `text` is served masked. `session_id` is masked either way |
-| `policy_explain` | `{"client": str, "utterance"?: str, "language"?: str, "action"?: {"action", "targets", "value"?, "unit"?}}`, exactly one of `utterance` and `action` | `{"outcome", "tier", "reason", "confirmation", "services": [str], "verdicts": [{"entity_id", "tier", "rule", "rule_id"?, "clamp_id"?}], "adjustment"?: {"clamp_id", "requested", "applied"}, "policy_serial"}`. Shows the TRUE reason (`out_of_scope` included). Also `admission`: null, `client_suspended` or `scope_missing`, the refusal the named client would meet at the call guard (rate limits are not modelled), and `intent` for an utterance, or `routine` for one that names a routine whole, which is explained as that routine's `run_routine` call (section 3.1). A sentence that misses is `miss / not_recognised`, `not_actionable` or `no_match` with `detail: {"fast_path", "admission"}`; a blank or over-long utterance is `invalid_arguments`. Evaluates only; adds `unknown_client`. |
+| `policy_explain` | `{"client": str, "utterance"?: str, "language"?: str, "action"?: {"action", "targets", "value"?, "unit"?, "light"?}}`, exactly one of `utterance` and `action` | `{"outcome", "tier", "reason", "confirmation", "services": [str], "verdicts": [{"entity_id", "tier", "rule", "rule_id"?, "clamp_id"?}], "adjustment"?: {"clamp_id", "requested", "applied"}, "left_out"?: {entity_id: [part]}, "policy_serial"}`; `left_out` as `act` names it (section 3.1). Shows the TRUE reason (`out_of_scope` included). Also `admission`: null, `client_suspended` or `scope_missing`, the refusal the named client would meet at the call guard (rate limits are not modelled), and `intent` for an utterance, or `routine` for one that names a routine whole, which is explained as that routine's `run_routine` call (section 3.1). A sentence that misses is `miss / not_recognised`, `not_actionable` or `no_match` with `detail: {"fast_path", "admission"}`; a blank or over-long utterance is `invalid_arguments`. Evaluates only; adds `unknown_client`. |
 
 **`rule`** in a verdict of `policy_explain` is which rule placed that entity (`VerdictRule` in
 `domain/decisions.py`), one of: `key_alone_area`, `key_alone_shared`, `key_alone_routine` (within the key's
-own reach); `witness_scope`, `witness_service`, `witness_label`, `no_clamp` (it needs the button);
+own reach); `witness_scope`, `witness_service`, `witness_label`, `no_clamp` (a number, a light's colour
+temperature included, that no clamp bounds), `witness_color` (a colour that policy.yaml does not open to the
+key alone) (it needs the button);
 `out_of_scope`, `unaudited_scene`, `undeclared_script`, `never_rule`, `not_in_service_table` (it refuses the
 whole request). `haso-mcp reach` prints the first three. What an owner changes for each, and which no file
 changes: `docs/MAINTAINING.md` section 3.
@@ -1217,13 +1251,14 @@ clients:
 |---|---|---|
 | `serial` | integer | increases with every edit; reported by `node_hello`, part of every policy hash |
 | `never[]` | `{id, domain?, device_classes?, label?, platform?, unique_id?}` | ADDITIONS to the NEVER list; every given criterion must hold; `unique_id` needs `platform`; pin one entity with all of `domain`, `platform` and `unique_id` |
-| `clamps[]` | `{id, action, min, max, stated_max?, entity?: {domain, platform, unique_id}}` | numeric bounds, in the unit of the action's value (percent for volume); `stated_max` applies when the server finds the number in the turn transcript. WITHOUT a clamp, `set_volume` and `set_temperature` need a witness |
+| `clamps[]` | `{id, action, min, max, stated_max?, entity?: {domain, platform, unique_id}}` | numeric bounds, in the unit of the number (percent for volume, kelvin for a colour temperature); `stated_max` applies when the server finds the number in the turn transcript. `action` names the number by the action that sets it: `set_brightness` (every brightness, that of `set_light` too), `set_temperature`, `set_volume`, `set_position`, or `set_color_temp`, which is no action of `act` and bounds the colour temperature of `set_light`. WITHOUT a clamp, `set_volume`, `set_temperature` and a colour temperature need a witness |
 | `routines[]` | `{id, script: {domain, platform, unique_id}, say, key_alone?: false, about?, phrases?: [str]}` | what `run_routine` offers; the ONLY scripts that can ever run. At most 40. `about` (optional) says in ONE line what the routine does: the description of `run_routine` names every routine with it (section 3.1). `phrases` (optional, at most 8) are sentences that run the routine from `handle_utterance` when one is said WHOLE, as its id said as words does (section 3.1): "time for bed" for `goodnight`. Neither changes anything a request may do |
 | `audited_scenes[]` | `{domain, platform, unique_id}` | scenes the owner has reviewed; any other scene is out of scope |
 | `soft_confirm` | `{when_no_wake_word: true, when_media_playing: true}` | soft confirmation triggers (a third one is `limits.many_without_witness: ask`, below) |
 | `challenge_ttl_s` | number, at most 60 | seconds a person has to confirm (default 45) |
 | `weather` | `{entity: {domain: weather, platform, unique_id}, timezone?: UTC}` | optional. The ONE weather entity the `weather` tool reads (section 3.1); `domain` is always `weather`. `timezone` is an IANA zone (default `UTC`): "today" and "tomorrow" are whole days of it, so write the house's. ABSENT: the tool is not listed and answers as any unknown tool does. `haso-mcp lint` reports a reference that does not resolve to exactly one entity; until it does the tool answers `unavailable`. Part of every policy hash |
 | `location` | `{decimals?: 2, place?}` | optional. Switches the `location` tool on (section 3.1): where the house is, from Home Assistant's own configuration. `decimals` is how many decimal places of latitude and longitude leave the server: a whole number 0 to 5, default 2 (about a kilometre; 5 is about a metre). `place` is the owner's own words for where the house is (a district and a town, say: Home Assistant's own name for a home is often just `Home`), answered as written: ONE printable line of 1 to 100 characters, one space between words and none at either end. `location: {}` switches it on with both defaults; a bare `location:` (YAML's null) is a load error, since it may as well be keys commented out as the defaults meant. ABSENT: the tool is not listed and answers as any unknown tool does, and the server asks Home Assistant nothing about where the house is. Neither key changes what a request may do: they count through `serial` and are not part of the policy hash |
+| `colors` | `{key_alone: false}` | optional. Whether a key ALONE may give a light a colour (`set_light` with `color`). Absent, or `false`: a colour a light would be sent needs a witness (verdict rule `witness_color`), because a light's colour can be a signal (a lamp that turns red while the door is open) and a key that could recolour it could lie with it. Say `true`, and label a light whose colour means something `haso_witness` in Home Assistant: it then always needs the button. A colour temperature is a number, bounded by a `set_color_temp` clamp instead; a light that cannot show a colour is sent none and needs nothing. Counts through `serial` and the tier, as `clamps` do |
 | `limits` | `{key_alone_max_entities: 6, witness_max_entities: 12, many_without_witness: ask}` | how many entities ONE call may touch: on the key alone, and at all (more is `too_many_targets`). Part of every policy hash, as is a client's own `key_alone.max_entities` (section 7). Whole numbers; `key_alone_max_entities` is 1 to 32, `witness_max_entities` is at least `key_alone_max_entities` and at most 64. Anything else is a load error that names the key and the bound, and so is a file that raises `key_alone_max_entities` above 12 and leaves `witness_max_entities` unwritten: the witness cap never follows by itself. `many_without_witness` is `ask` (default) or `refuse`, and any other word is a load error: what a client with NO witness set up is answered when ONLY the count of a call asks for one. `ask`: a soft confirmation that says how many, and after a yes the call runs on the key alone (at most 32 entities, whatever the witness cap). `refuse`: `witness_unavailable`, in words that say how many would do. It concerns nothing else: a client that has a witness still needs the press, and a label, a witness-tier service, the witness scope or a missing clamp never take a spoken yes. A yes is the CLIENT's answer, so it stops a misheard sentence and a television, not a stolen key (`docs/RUNBOOK.md`) |
 
 The parser refuses a file that would load and then silently protect or bound nothing. Never, clamp and
@@ -1240,8 +1275,9 @@ be, once compared as `handle_utterance` compares a sentence with it (section 3.1
 another, since one sentence would name both. So `good_night` beside a `goodnight` is refused, and so is a
 phrase "Good night!" of a second routine; within one routine a repeat is only redundant.
 In `never[]`, `domain`, `platform`, `label` and every device class are lower-case `a-z 0-9 _`, as
-Home Assistant writes them. A clamp's `action` is `set_brightness`, `set_temperature`, `set_volume` or
-`set_position`; its bounds lie within 0..100 (percent) or -30..120 (temperature); there is at most one clamp
+Home Assistant writes them. A clamp's `action` is `set_brightness`, `set_temperature`, `set_volume`,
+`set_position` or `set_color_temp` (any other word is refused, naming these); its bounds lie within 0..100
+(percent), -30..120 (temperature) or 1000..10000 (kelvin); there is at most one clamp
 per action and entity, and a clamp pinned to one entity wins over the general one. A routine's script has
 domain `script`, an audited scene domain `scene`. An unknown key is an error, and no error repeats a value.
 
@@ -1271,7 +1307,9 @@ none of which belongs to a NEVER service domain (`NEVER_SERVICE_DOMAINS` in `dom
 `automation`, `lock`, `alarm_control_panel`, `button`, `siren`, `valve`, `camera`, `device_tracker`, and
 `zha`, `matter`, `zwave_js` and `mqtt`, which pair devices or publish arbitrary messages), and each pair
 only with the data keys listed for it
-(`brightness_pct`, `volume_level`, `is_volume_muted`, `temperature`, `hvac_mode`, `position`). `entity_id`,
+(`brightness_pct`, `color_temp_kelvin` and `rgb_color` for `light.turn_on`, each light only what it takes and
+never a colour and a colour temperature in one call; `volume_level`, `is_volume_muted`, `temperature`,
+`hvac_mode`, `position`). `entity_id`,
 `area_id`, `device_id`, `label_id` and `floor_id` are never accepted as data, because Home Assistant would
 read them as a wider target. Scripts and scenes are checked a second time in the lowest layer against the
 routines and audited scenes of this file.
@@ -1283,6 +1321,7 @@ never:
 clamps:
   - {id: elm.heating, action: set_temperature, min: 16, max: 21, stated_max: 23}
   - {id: elm.volume, action: set_volume, min: 0, max: 40, stated_max: 60}
+  - {id: elm.white, action: set_color_temp, min: 2200, max: 6500}
 routines:
   - id: goodnight
     about: lights out in every room and the heating turned down
@@ -1305,12 +1344,16 @@ weather:
 location:
   decimals: 2
   place: "Elmford, Westshire"
+colors: {key_alone: true}
 ```
 
 This is `tests/fixtures/elm_policy.yaml`; a meta-test keeps it equal to the Elm Cottage test double.
 
 `haso-mcp reach` generates `key_alone_reach`: every (client, entity, service) a key can use with NO witness,
-key-alone routines included, each numeric service with the clamp that bounds it. Reviewing that list is the
+key-alone routines included, each numeric service with the clamp that bounds it. `set_light` is asked about
+part by part: a light whose colour temperature a key reaches alone has a `light.turn_on` line with that
+clamp (`[2200..6500]`), and one whose colour it reaches a line `[any colour]`; a dimmer or a light that only
+switches has neither. Reviewing that list is the
 acceptance test for the tier model, and its summary (on standard error) says for each client how many of
 those entities ONE request may touch: the caps as that client meets them and, for a client with no witness
 set up, whether more is asked about (and how much a yes opens) or refused (a key-alone routine is house-wide: EVERY voice client with `house:act`

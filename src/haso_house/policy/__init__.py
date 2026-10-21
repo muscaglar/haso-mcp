@@ -6,9 +6,16 @@ do with no witness. Pure: no I/O, and time only from the injected clock.
 
 from haso_house.policy.document import PolicyDocumentError, PolicyDocumentParser, parse_policy
 from haso_house.policy.engine import PolicyEngine
-from haso_house.policy.reach import KeyAloneReach, ReachError, render_reach, request_caps
+from haso_house.policy.reach import (
+    ANY_COLOR,
+    KeyAloneReach,
+    ReachError,
+    render_reach,
+    request_caps,
+)
 
 __all__ = [
+    "ANY_COLOR",
     "KeyAloneReach",
     "PolicyDocumentError",
     "PolicyDocumentParser",

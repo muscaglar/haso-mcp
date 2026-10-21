@@ -31,6 +31,7 @@ from haso_house.domain import (
     MAX_ROUTINES,
     WEATHER_DOMAIN,
     ActionKind,
+    ClampKind,
     EntityLimits,
     EntityRef,
     HasoError,
@@ -57,20 +58,22 @@ _ROOT = "policy"
 _RESERVED_ID_PREFIX = "builtin."
 _UNKNOWN_KEY_CODES = ("extra_forbidden", "invalid_key")
 _S = HouseService
-_ACTIONS: Mapping[str, ActionKind] = MappingProxyType({kind.value: kind for kind in ActionKind})
-_CLAMPABLE: Mapping[ActionKind, tuple[str, float, float]] = MappingProxyType(
+_ACTIONS = frozenset(kind.value for kind in ActionKind)
+_CLAMPABLE: Mapping[ClampKind, tuple[str, float, float]] = MappingProxyType(
     {
-        ActionKind.SET_BRIGHTNESS: (_S.LIGHT_TURN_ON.domain, 0.0, 100.0),
-        ActionKind.SET_TEMPERATURE: (_S.CLIMATE_SET_TEMPERATURE.domain, -30.0, 120.0),
-        ActionKind.SET_VOLUME: (_S.MEDIA_VOLUME_SET.domain, 0.0, 100.0),
-        ActionKind.SET_POSITION: (_S.COVER_SET_POSITION.domain, 0.0, 100.0),
+        ClampKind.SET_BRIGHTNESS: (_S.LIGHT_TURN_ON.domain, 0.0, 100.0),
+        ClampKind.SET_TEMPERATURE: (_S.CLIMATE_SET_TEMPERATURE.domain, -30.0, 120.0),
+        ClampKind.SET_VOLUME: (_S.MEDIA_VOLUME_SET.domain, 0.0, 100.0),
+        ClampKind.SET_POSITION: (_S.COVER_SET_POSITION.domain, 0.0, 100.0),
+        ClampKind.SET_COLOR_TEMP: (_S.LIGHT_TURN_ON.domain, 1000.0, 10000.0),
     }
 )
-"""The actions that take a number: the domain of their targets and the widest range ever sent.
+"""The numbers a clamp bounds: the domain of their targets and the widest range ever sent.
 
-The range is in the unit of the action's value (percent for a volume); a test keeps it equal to
-`SERVICE_DATA`.
+The range is in the unit of the number (percent for a volume, kelvin for a colour temperature);
+a test keeps it equal to `SERVICE_DATA`.
 """
+_CLAMP_WORDS = ", ".join(sorted(kind.value for kind in ClampKind))
 _PROBLEMS: Mapping[str, str] = MappingProxyType(
     {
         "missing": "is required",
@@ -239,11 +242,11 @@ class _ClampSection(_Section):
     entity: _RefSection | None = None
 
     def to_clamp(self, path: str) -> NumericClamp:
-        kind = _ACTIONS.get(self.action)
-        if kind is None:
-            raise PolicyDocumentError(f"{path}.action", "is not an action of the `act` tool")
-        if kind not in _CLAMPABLE:
-            raise PolicyDocumentError(f"{path}.action", "is not an action that takes a number")
+        if self.action not in ClampKind:
+            if self.action in _ACTIONS:
+                raise PolicyDocumentError(f"{path}.action", "is not an action that takes a number")
+            raise PolicyDocumentError(f"{path}.action", f"must be one of {_CLAMP_WORDS}")
+        kind = ClampKind(self.action)
         domain, lowest, highest = _CLAMPABLE[kind]
         top = self.maximum if self.stated_maximum is None else self.stated_maximum
         if self.maximum < self.minimum:
@@ -320,6 +323,12 @@ class _LimitsSection(_Section):
         return EntityLimits(alone, most, ManyWithoutWitness(self.many_without_witness))
 
 
+class _ColorsSection(_Section):
+    """Whether a key alone may give a light a colour. A file that says nothing says no."""
+
+    key_alone: bool = False
+
+
 class _WeatherSection(_Section):
     """The ONE weather entity the `weather` tool reads, and the zone its days are days of."""
 
@@ -362,6 +371,7 @@ class _PolicyFile(_Section):
     limits: _LimitsSection = Field(default_factory=_LimitsSection)
     weather: _WeatherSection | None = None
     location: _LocationSection | None = None
+    colors: _ColorsSection = Field(default_factory=_ColorsSection)
 
     @field_validator("location", mode="before")
     @classmethod
@@ -406,6 +416,7 @@ class _PolicyFile(_Section):
             limits=self.limits.to_limits("limits"),
             weather=None if self.weather is None else self.weather.to_config("weather"),
             location=None if self.location is None else self.location.to_config("location"),
+            colors_key_alone=self.colors.key_alone,
         )
 
 
@@ -423,6 +434,7 @@ _SECTIONS: Mapping[tuple[str, ...], type[_Section]] = MappingProxyType(
         ("weather",): _WeatherSection,
         ("weather", "entity"): _RefSection,
         ("location",): _LocationSection,
+        ("colors",): _ColorsSection,
     }
 )
 """Which section sits where, by the key names on the way to it (list positions left out)."""

@@ -62,6 +62,11 @@ WITHIN_REACH_OF_A_KEY = frozenset(
 BOUNDED_BY_A_CLAMP = frozenset({_S.MEDIA_VOLUME_SET, _S.CLIMATE_SET_TEMPERATURE})
 """The two whose number only policy.yaml bounds: no clamp, no key-alone."""
 
+WHITE = "2200..6500"
+"""Elm's `set_color_temp` clamp, as a line prints it: the one bound of a light's white."""
+ANY_COLOUR = "any colour"
+"""How a line says that a key alone may give that light a colour (`colors: {key_alone: true}`)."""
+
 
 def _reach(
     core: Core, explainer: PolicyExplainer, document: PolicyDocument
@@ -101,6 +106,25 @@ async def test_the_reach_list_holds_what_its_reviewer_checked(core: Core) -> Non
     clamped = [entry for entry in entries if entry.service in BOUNDED_BY_A_CLAMP]
     assert {entry.service for entry in clamped} == BOUNDED_BY_A_CLAMP
     assert all(entry.bounds for entry in clamped)
+    # A light's white is listed WITH its clamp, for every light that can change its white; a
+    # colour is listed only for the three lights that can show one, never for a plain dimmer or
+    # a light that only switches.
+    whites = {(entry.client_id, entry.entity_id) for entry in in_a_room if entry.bounds == WHITE}
+    colours = {(e.client_id, e.entity_id) for e in in_a_room if e.bounds == ANY_COLOUR}
+    assert colours == {
+        (KITCHEN, "light.kitchen_table"),
+        (LOUNGE, "light.lounge_lamp"),
+        (LOUNGE, "light.lounge_shelf"),
+    }
+    assert whites == colours | {
+        (KITCHEN, "light.kitchen_ceiling"),
+        (KITCHEN, Elm.hallway_ceiling),
+    }
+    assert {entry.bounds for entry in in_a_room if entry.service is _S.LIGHT_TURN_ON} == {
+        None,
+        WHITE,
+        ANY_COLOUR,
+    }
     # Each node stays in its own room; the kitchen node has the shared hallway ceiling besides.
     elsewhere = {
         (entry.client_id, entry.entity_id)
@@ -145,3 +169,5 @@ async def test_without_clamps_no_volume_and_no_set_point_is_within_reach_of_a_ke
 
     assert entries, "lights and media transport stay within reach"
     assert not [entry for entry in entries if entry.service in BOUNDED_BY_A_CLAMP]
+    # Nor a light's white, which needs a clamp too, nor a colour, which the file did not open.
+    assert not [entry for entry in entries if entry.bounds is not None]

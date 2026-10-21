@@ -18,6 +18,7 @@ from haso_house.domain import (
     EntryPoint,
     HouseService,
     HouseSnapshot,
+    LookPart,
     Mount,
     PolicyExplanation,
     ProposedAction,
@@ -40,6 +41,7 @@ from tests.policy_document_reach.reach_script import generate_with, within_reach
 
 SNAPSHOT = elm_snapshot(FakeClock())
 DOCUMENT = elm_policy()
+_, _, WHITE = DOCUMENT.clamps
 KITCHEN = kitchen_node()
 EVERY_CLIENT = tuple(entry.client for entry in elm_clients().entries)
 ACTUATABLE_DOMAINS = {service.domain for service in HouseService}
@@ -73,19 +75,24 @@ def test_nothing_is_ever_evaluated_so_no_approval_can_exist() -> None:
 
 def test_every_entity_a_service_could_target_is_asked_about_with_every_action_kind() -> None:
     questions = _entity_questions(_asked_by_the_kitchen())
-    asked = {(work.entities[0].entity_id, work.kind) for _, work in questions}
+    asked = {(work.entities[0].entity_id, work.kind, work.look) for _, work in questions}
+    looks = {work.look for _, work in questions if work.kind is ActionKind.SET_LIGHT}
 
     expected = {
-        (entity.entity_id, kind)
+        (entity.entity_id, kind, look)
         for entity in SNAPSHOT.entities.values()
         if entity.domain in ACTUATABLE_DOMAINS
         for kind in ActionKind
+        for look in (looks if kind is ActionKind.SET_LIGHT else {None})
     }
     assert asked == expected
     assert len(questions) == len(expected), "a question was asked twice"
+    # A look is asked about part by part, so that a line says which part a key reaches alone.
+    parts = {look.parts for look in looks if look is not None}
+    assert parts == {frozenset({LookPart.COLOR_TEMP}), frozenset({LookPart.COLOR})}
     # The client's own scopes are NOT consulted first: the engine decides what is out of scope,
     # and a generator that filtered would hide the day the engine got it wrong.
-    about = {entity_id for entity_id, _ in asked}
+    about = {entity_id for entity_id, _, _ in asked}
     assert {Elm.lounge_lamp, Elm.door_release, Elm.garage_door, Elm.goodnight} <= about
     # What no service of the frozen table can target is not asked about at all.
     assert not {Elm.front_door, Elm.server_rack, Elm.kitchen_button} & about
@@ -204,7 +211,8 @@ def test_operators_automations_and_suspended_nodes_have_no_reach_whatever_the_en
             del snapshot
             work = proposal.work
             asked = Elm.goodnight if isinstance(work, RoutineRun) else work.entities[0].entity_id
-            return within_reach(asked, VerdictRule.KEY_ALONE_AREA, HouseService.LIGHT_TURN_ON)
+            rule, light_on = VerdictRule.KEY_ALONE_AREA, HouseService.LIGHT_TURN_ON
+            return within_reach(asked, rule, light_on, clamp=WHITE)  # a white bounded, at least
 
     generator = KeyAloneReach(ApprovesEverything(), SequentialIdSource())
 

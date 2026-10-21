@@ -20,6 +20,7 @@ from haso_house.domain.ids import (
     JsonValue,
     RoutineId,
 )
+from haso_house.domain.lights import LightLook
 
 # ------------------------------------------------------------------------------------------------
 # The three policy tiers and the hard limits that separate them.
@@ -99,6 +100,12 @@ class ActionKind(StrEnum):
     SET_BRIGHTNESS = "set_brightness"
     """Set a light's brightness; `value` is a percentage, 0 to 100."""
 
+    SET_LIGHT = "set_light"
+    """Set how a light looks, in ONE call: any of brightness, colour temperature and colour.
+
+    It takes a `LightLook` and no `value`; each light is sent what it can take of it.
+    """
+
     SET_TEMPERATURE = "set_temperature"
     """Set a thermostat's target; `value` is in the house's temperature unit."""
 
@@ -148,6 +155,32 @@ class ActionKind(StrEnum):
     """Send a vacuum cleaner back to its dock."""
 
 
+class ClampKind(StrEnum):
+    """The numbers a clamp of policy.yaml can bound, by the word its `action` key is written with.
+
+    Each is named for the action that sets it. `set_brightness` bounds every brightness, that of
+    `set_light` included; `set_color_temp` is no action of `act` and bounds the colour temperature
+    `set_light` sets, in kelvin.
+    """
+
+    SET_BRIGHTNESS = "set_brightness"
+    SET_TEMPERATURE = "set_temperature"
+    SET_VOLUME = "set_volume"
+    SET_POSITION = "set_position"
+    SET_COLOR_TEMP = "set_color_temp"
+
+
+CLAMPED_BY: Mapping[ActionKind, ClampKind] = MappingProxyType(
+    {
+        ActionKind.SET_BRIGHTNESS: ClampKind.SET_BRIGHTNESS,
+        ActionKind.SET_TEMPERATURE: ClampKind.SET_TEMPERATURE,
+        ActionKind.SET_VOLUME: ClampKind.SET_VOLUME,
+        ActionKind.SET_POSITION: ClampKind.SET_POSITION,
+    }
+)
+"""The clamp of each action that takes ONE number. `set_light` is bounded part by part."""
+
+
 def args_digest(arguments: JsonObject) -> ArgsDigest:
     """Hash a tool's arguments: SHA-256 over canonical JSON (sorted keys, no whitespace).
 
@@ -160,6 +193,25 @@ def args_digest(arguments: JsonObject) -> ArgsDigest:
 def _checked_key(key: IdempotencyKey) -> None:
     if not key or len(key) > MAX_IDEMPOTENCY_KEY_LENGTH:
         raise InvalidValueError("idempotency_key must be 1 to 128 characters")
+
+
+def check_look(
+    kind: ActionKind, value: float | str | None, unit: str | None, look: LightLook | None
+) -> None:
+    """Hold an action to its look: `set_light` takes one and nothing else, no other action any.
+
+    Raises:
+        InvalidValueError: A `set_light` without a look, or with a value or a unit; a look given
+            with any other action.
+    """
+    if kind is not ActionKind.SET_LIGHT:
+        if look is not None:
+            raise InvalidValueError("a look goes only with set_light")
+        return
+    if look is None:
+        raise InvalidValueError("set_light needs a look")
+    if value is not None or unit is not None:
+        raise InvalidValueError("set_light takes no value and no unit, only a look")
 
 
 @dataclass(frozen=True, slots=True)
@@ -209,10 +261,12 @@ class TargetSelector:
 class ActRequest:
     """The arguments of the `act` tool.
 
-    `value` is a number (brightness, temperature, volume, position) or an HVAC mode word.
+    `value` is a number (brightness, temperature, volume, position) or an HVAC mode word. `look`
+    is how `set_light` makes a light look (the `light` argument), and `set_light` takes no value.
 
     Raises:
-        InvalidValueError: An idempotency key that is empty or over 128 characters.
+        InvalidValueError: An idempotency key that is empty or over 128 characters, or a look that
+            does not fit the action (`check_look`).
     """
 
     kind: ActionKind
@@ -221,9 +275,11 @@ class ActRequest:
     value: float | str | None = None
     unit: str | None = None
     dry_run: bool = False
+    look: LightLook | None = None
 
     def __post_init__(self) -> None:
         _checked_key(self.idempotency_key)
+        check_look(self.kind, self.value, self.unit, self.look)
 
     @property
     def digest(self) -> ArgsDigest:
@@ -234,6 +290,8 @@ class ActRequest:
             "value": self.value,
             "unit": self.unit,
         }
+        if self.look is not None:  # absent, so that no digest of an older call ever moved
+            arguments["light"] = self.look.as_arguments()
         return args_digest(arguments)
 
 
@@ -331,6 +389,8 @@ class Recognition:
 class FastPathPlan:
     """A recognised sentence turned into a concrete request, ready for the policy engine.
 
+    `look` is what a sentence that gave a light a colour or a colour temperature asks for.
+
     Raises:
         InvalidValueError: No entity; a plan with nothing to act on is a `FastPathMiss`.
     """
@@ -340,6 +400,7 @@ class FastPathPlan:
     entities: tuple[Entity, ...]
     value: float | str | None = None
     unit: str | None = None
+    look: LightLook | None = None
 
     def __post_init__(self) -> None:
         if not self.entities:

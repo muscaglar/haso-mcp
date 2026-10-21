@@ -26,6 +26,8 @@ from haso_house.domain import (
     HasoError,
     HouseService,
     HouseSnapshot,
+    LightLook,
+    LookPart,
     ManyWithoutWitness,
     NumericClamp,
     PolicyDocument,
@@ -57,6 +59,13 @@ _PROBE_VALUES: Mapping[ActionKind, float | str] = MappingProxyType(
 The list prints a clamp's bounds, not the probe. A new `ActionKind` that takes a value needs a
 line here, or its reach would go unasked; the golden reach list is the net for that.
 """
+
+_PROBE_LOOKS: tuple[LightLook, ...] = (LightLook(color_temp=4000.0), LightLook(color=(255, 0, 0)))
+"""What `set_light` is asked with: a colour temperature, then a colour, one at a time, so that a
+line says which of the two a key reaches alone. Its brightness is `set_brightness`'s question."""
+
+ANY_COLOR = "any colour"
+"""The bounds a line prints for a light whose colour a key may set alone (`colors.key_alone`)."""
 
 
 class ReachError(HasoError):
@@ -98,13 +107,10 @@ class KeyAloneReach:
             entity = snapshot.entities[entity_id]
             if entity.domain not in ACTUATABLE_DOMAINS or entity.ref.platform == GROUP_PLATFORM:
                 continue  # a group is judged as its members, and each of them has its own lines
-            for kind in ActionKind:
-                work = EntityAction(
-                    kind, (entity,), _PROBE_VALUES.get(kind), named_ids=frozenset({entity_id})
-                )
+            for work in (probe for kind in ActionKind for probe in _probes(kind, entity)):
                 explanation = self._ask(client, EntryPoint.ACT, work, snapshot)
-                if _within_reach(explanation, client, f"{kind.value} on {entity_id}"):
-                    yield from _entity_entries(client, entity, explanation)
+                if _within_reach(explanation, client, f"{work.kind.value} on {entity_id}"):
+                    yield from _entity_entries(client, entity, explanation, work)
 
     def _routine_reach(
         self, client: Client, document: PolicyDocument, snapshot: HouseSnapshot
@@ -158,6 +164,16 @@ def request_caps(client: Client, limits: EntityLimits) -> str:
     return f"{alone}; {more} (no witness is set up)"
 
 
+def _probes(kind: ActionKind, entity: Entity) -> tuple[EntityAction, ...]:
+    """What `kind` is asked with on `entity`: one probe, or one per part of a look."""
+    named = frozenset({entity.entity_id})
+    if kind is ActionKind.SET_LIGHT:
+        return tuple(
+            EntityAction(kind, (entity,), named_ids=named, look=look) for look in _PROBE_LOOKS
+        )
+    return (EntityAction(kind, (entity,), _PROBE_VALUES.get(kind), named_ids=named),)
+
+
 def _admitted(client: Client, tool: EntryPointSpec) -> bool:
     # Admission stands in front of the engine, and the explainer knows nothing of it. The fast
     # path proposes the same work as `act` and is admitted exactly as `act` is.
@@ -180,15 +196,21 @@ def _within_reach(explanation: PolicyExplanation, client: Client, asked: str) ->
 
 
 def _entity_entries(
-    client: Client, entity: Entity, explanation: PolicyExplanation
+    client: Client, entity: Entity, explanation: PolicyExplanation, work: EntityAction
 ) -> Iterator[ReachEntry]:
     verdicts = (v for v in explanation.verdicts if v.entity_id == entity.entity_id)
     verdict = next(verdicts, None)
     if verdict is None:
         raise ReachError(f"{client.client_id} reaches {entity.entity_id}, and no verdict says why")
     bounds = None if verdict.clamp is None else _bounds_text(verdict.clamp)
+    # What of a look the light is SENT: what was asked, less what it could not take.
+    left_out = explanation.left_out.get(entity.entity_id, frozenset[LookPart]())
+    sent = frozenset[LookPart]() if work.look is None else work.look.parts - left_out
+    if LookPart.COLOR in sent:
+        bounds = ANY_COLOR
     for service in _services(client, entity.entity_id, explanation):
-        if bounds is None and service in CLAMPED_KEY_ALONE_SERVICES:
+        clamped = service in CLAMPED_KEY_ALONE_SERVICES or LookPart.COLOR_TEMP in sent
+        if bounds is None and clamped:
             raise ReachError(
                 f"{client.client_id} reaches {service.dotted} on {entity.entity_id} with no clamp"
             )

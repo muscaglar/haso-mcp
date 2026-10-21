@@ -30,7 +30,7 @@ and records one span, so the log of one `request_id` reads as this table. The re
 | Admission: suspension, scope, rate bucket, taint ledger; at the end, the TOOL_CALL audit record | `src/haso_house/usecases/admission.py`, `src/haso_house/taint.py`, `src/haso_house/ratelimit.py` | admitted, or a concluded refusal | `taint.raised`, `taint.claim.contradicted`, `ratelimit.limited`, and `tool.call.finished` for EVERY answered call; an abandoned one leaves `tool.call.abandoned` (`src/haso_mcp/auth.py`) | `haso_tool_calls_total`, `haso_tool_call_duration_seconds`, `haso_tool_refusals_total`, `haso_rate_limited_total` |
 | The one actuation path | `src/haso_house/usecases/control.py`, `src/haso_house/usecases/actuation.py` | a `ProposedAction` and an `ActuationRef`; binds `decision_id`, `challenge_id`; writes the DECISION audit record BEFORE anything runs | `audit.write.failed` when it gave up on a write; `undo.remembered` after a run: what `undo` could now put back | - |
 | Resolve the selector on one snapshot; never truncates. A described request (a name, a room) means what the action can act on: `domains_of` in `src/haso_house/service_table.py` | `src/haso_house/house_model.py`, `src/haso_house/resolver.py` | every matching `Entity` | `resolver.resolved` (debug) | span `resolver.resolve`; `haso_resolver_duration_seconds` |
-| Policy, in the order it runs: size; per target scope, NEVER, clamp, service table, audited scenes and scripts, tier; then taint, and the confirmation owed | `src/haso_house/policy/engine.py`, `src/haso_house/policy/rules.py`, `src/haso_house/service_table.py` | a `Decision`: `Approved` (the only way to an `ApprovedAction`), `NeedsConfirmation` or `Refused` | `policy.decision`, `policy.never.blocked`, `policy.clamped` | span `policy.evaluate`; `haso_policy_decisions_total`, `haso_never_blocks_total{layer="engine"}` |
+| Policy, in the order it runs: size; per target scope, NEVER, clamp, service table, audited scenes and scripts, tier; then taint, and the confirmation owed | `src/haso_house/policy/engine.py`, `src/haso_house/policy/planning.py`, `src/haso_house/policy/rules.py`, `src/haso_house/service_table.py` | a `Decision`: `Approved` (the only way to an `ApprovedAction`), `NeedsConfirmation` or `Refused` | `policy.decision`, `policy.never.blocked`, `policy.clamped` | span `policy.evaluate`; `haso_policy_decisions_total`, `haso_never_blocks_total{layer="engine"}` |
 | Confirmation, when owed: mint, long-poll, consume; evidence from Home Assistant only | `src/haso_house/challenges.py`, `src/haso_house/witness.py`, `src/haso_mcp/confirmation.py` | an input-required round to the client, later a `ConfirmedChallenge` | `challenge.*`, `witness.evidence.*`, `confirmation.requested`, `confirmation.state.rejected` | span `challenge.wait`; `haso_challenges_total`, `haso_witness_evidence_total` |
 | Execute: seal check, idempotency, one call per entity (the facade's 10 s limit, so a slow hub's late answer is a success; the executor's 11 s is a backstop; 35 s for the worst run; an `unavailable` target is a failed call and nothing is sent for it), shielded; the EXECUTION audit record | `src/haso_house/executor.py` | an `ExecutionReport` | `executor.finished`, `executor.call.failed`, `executor.idempotency.conflict`, `executor.forged_approval` | spans `executor.execute` > `executor.call`; `haso_executor_calls_total` |
 | Last line of defence: own NEVER and audited-target re-check, the frozen (domain, service) table | `src/haso_house/ha/facades.py` (`VoiceHa`), `src/haso_house/domain/services.py` | the one actuating request, `CallService` | `ha.voice.blocked` (should never fire) | `haso_never_blocks_total{layer="facade"}` |
@@ -137,8 +137,8 @@ tested in `tests/usecases_actuation/test_undo.py`.
 
 Decide first which of four things you mean.
 
-- **Something one house forbids or bounds:** no code. `never`, `clamps`, `routines` and `audited_scenes` in
-  policy.yaml (`docs/CONTRACTS.md` section 8, `examples/policy.yaml`).
+- **Something one house forbids or bounds:** no code. `never`, `clamps`, `routines`, `audited_scenes` and
+  `colors` in policy.yaml (`docs/CONTRACTS.md` section 8, `examples/policy.yaml`).
 - **Something NO house should allow:** a `NeverRule` in `BUILT_IN_NEVER`, or a domain in `NEVER_SERVICE_DOMAINS`, both
   in `src/haso_house/domain/policy.py`. The engine and `VoiceHa` share the resulting `NeverRules` object, so the rule
   is enforced twice with no further code. Test it in `tests/domain/test_never.py`.
@@ -147,7 +147,8 @@ Decide first which of four things you mean.
   else; its table is in `tests/domain/test_policy_rules_and_clients.py`. A new field of a scope is parsed in
   `src/haso_house/keys/document.py` and enters `policy_hash` (below).
 - **A new reason to raise a tier or to refuse:** `_settle` and `_judge` in `src/haso_house/policy/engine.py`, in the
-  order the table of section 1 gives; keep the order, it is part of the security design. A pure helper belongs in
+  order the table of section 1 gives; keep the order, it is part of the security design. What ONE target is sent,
+  and a number or a colour that keeps it from the key alone, is `plan_target` in `src/haso_house/policy/planning.py`. A pure helper belongs in
   `src/haso_house/policy/rules.py`; a new `VerdictRule` (`src/haso_house/domain/decisions.py`) names the rule in
   `policy_explain` and in the reach list, and gets a row in the table of rules in section 3. A new policy.yaml key
   is parsed in `src/haso_house/policy/document.py` into `PolicyDocument`.
@@ -163,8 +164,8 @@ change of it needs drops every pending challenge.
   both scopes, its own cap and its witness pin; of each resolved entity its id, reference, area, labels and device
   class; the tier; the calls.
 - **Left out on purpose:** a client's rate limits, anchor and `announce_from`, which change nothing a request may
-  do. `never`, `clamps`, `routines`, `audited_scenes`, `soft_confirm` and `challenge_ttl_s` count only through
-  `serial` and through the tier and the calls they lead to; `location` counts through `serial` alone, since
+  do. `never`, `clamps`, `routines`, `audited_scenes`, `colors`, `soft_confirm` and `challenge_ttl_s` count only
+  through `serial` and through the tier and the calls they lead to; `location` counts through `serial` alone, since
   no decision reads it.
 - **When the material changes** (a key enters it, leaves it or is written in another shape): raise `_FORMAT`, say so
   in `CHANGELOG.md`, update the pinned pair of format number and digest in
@@ -321,7 +322,8 @@ and what an owner changes to get another answer. "Code" means no file does it: `
 | `witness_scope` | is covered by the client's `witness_scope` only | clients.yaml: its area under `key_alone.areas`, or the entity under `key_alone.shared` |
 | `witness_service` | is asked for a service a key never does alone: a cover, the vacuum, the climate MODE; or a routine that is not `key_alone` | a routine: `key_alone: true` under policy.yaml `routines`, after reading its script. A service: code. The owner's way round it is such a routine |
 | `witness_label` | carries the label `haso_witness` | take the label off in Home Assistant (`examples/home-assistant/labels.md`) |
-| `no_clamp` | would get a volume or a set-point that no clamp bounds | policy.yaml `clamps` |
+| `no_clamp` | would get a volume, a set-point or a light's colour temperature that no clamp bounds | policy.yaml `clamps` (`set_color_temp` for a light's white) |
+| `witness_color` | would be sent a colour, and policy.yaml does not open colours to the key alone | policy.yaml `colors: {key_alone: true}`; a light whose colour must stay a button's: the label `haso_witness` |
 | `out_of_scope` | is in neither scope of the client, which is answered as if the entity did not exist | clients.yaml: `key_alone` or `witness_scope` |
 | `unaudited_scene` | is a scene the owner has not listed; refused as `out_of_scope` | policy.yaml `audited_scenes` |
 | `undeclared_script` | is a routine's script that policy.yaml does not declare, or no script at all | policy.yaml `routines` |

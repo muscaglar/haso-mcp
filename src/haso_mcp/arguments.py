@@ -47,6 +47,7 @@ from haso_house.domain import (
     HistoryRequest,
     IdempotencyKey,
     InvalidValueError,
+    LightLook,
     ListingKind,
     ListingRequest,
     NodeManifest,
@@ -64,13 +65,16 @@ from haso_house.domain import (
     UtteranceRequest,
     WeatherRequest,
     WeatherWhen,
+    color_named,
+    kelvin_named,
     parse_entity_id,
     printable_line,
 )
 
 _ROOT = "arguments"
-_ACTION_KEYS = ("action", "targets", "value", "unit")
+_ACTION_KEYS = ("action", "targets", "value", "unit", "light")
 _TARGET_KEYS = ("entity_ids", "area", "domain", "name")
+_LOOK_KEYS = ("brightness", "color_temp", "color")
 
 
 class _Fields:
@@ -150,11 +154,39 @@ class _Fields:
         value = self._raw[key]
         if isinstance(value, str):
             return value
-        if isinstance(value, int | float) and not isinstance(value, bool):
-            with contextlib.suppress(OverflowError):  # an integer too large for any float
-                if math.isfinite(value):
-                    return value
-        raise self._broken(key, "must be a finite number or a string")
+        amount = _finite(value)
+        if amount is None:
+            raise self._broken(key, "must be a finite number or a string")
+        return amount
+
+    def amount(self, key: str) -> float | None:
+        """Read an optional finite number."""
+        if not self.has(key):
+            return None
+        amount = _finite(self._raw[key])
+        if amount is None:
+            raise self._broken(key, "must be a finite number")
+        return amount
+
+    def kelvin(self, key: str) -> float | None:
+        """Read an optional colour temperature: a finite number of kelvin, or a word of `WARMTH`."""
+        value = self._raw.get(key)
+        named = kelvin_named(value) if isinstance(value, str) else None
+        if named is not None:
+            return float(named)
+        if isinstance(value, str):
+            raise self._broken(key, "must be kelvin, or one of: warm, neutral, cool")
+        return self.amount(key)
+
+    def color(self, key: str) -> tuple[int, int, int] | None:
+        """Read an optional colour: a CSS colour name or `#rrggbb`, never black."""
+        if not self.has(key):
+            return None
+        value = self._raw[key]
+        found = color_named(value) if isinstance(value, str) else None
+        if found is None:
+            raise self._broken(key, "must be a colour name such as red, or #rrggbb")
+        return found
 
     def entity_ids(self, key: str, most: int, *, least: int = 0) -> tuple[EntityId, ...]:
         """Read an array of `least..most` entity ids; with `least=0` it may be absent."""
@@ -189,6 +221,15 @@ def _span(least: int, most: int | None) -> str:
     return f"at least {least}" if most is None else f"{least} to {most}"
 
 
+def _finite(value: object) -> float | None:
+    """`value` when it is a finite number, else None: never a flag, text or NaN."""
+    if isinstance(value, int | float) and not isinstance(value, bool):
+        with contextlib.suppress(OverflowError):  # an integer too large for any float
+            if math.isfinite(value):
+                return value
+    return None
+
+
 def _entity_id(value: object, path: str) -> EntityId:
     # The domain's own refusal quotes the text it was given, so it is dropped, not re-raised.
     if isinstance(value, str):
@@ -216,16 +257,34 @@ def _selector(fields: _Fields, most: int) -> TargetSelector:
 
 
 def _action(fields: _Fields) -> ExplainedAction:
-    """Read `action`, `targets`, `value` and `unit`, which `act` and `policy_explain` share."""
+    """Read what `act` and `policy_explain` share: `action`, `targets`, `value`, `unit`, `light`."""
     targets = _selector(fields.child("targets", *_TARGET_KEYS), HARD_WITNESS_MAX_ENTITIES)
     if targets.is_empty:
         raise InvalidValueError(f"{fields.path}.targets must name at least one target")
+    kind = fields.choice("action", ActionKind)
     return ExplainedAction(
-        kind=fields.choice("action", ActionKind),
+        kind=kind,
         targets=targets,
         value=fields.amount_or_word("value"),
         unit=fields.optional_text("unit"),
+        look=_look(fields, kind),
     )
+
+
+def _look(fields: _Fields, kind: ActionKind) -> LightLook | None:
+    """Read `light`, which goes with `set_light` only; `set_light` takes no `value` or `unit`."""
+    if kind is not ActionKind.SET_LIGHT:
+        if fields.has("light"):
+            raise InvalidValueError(f"{fields.path}.light goes only with the action set_light")
+        return None
+    if fields.has("value") or fields.has("unit"):
+        raise InvalidValueError(f"{fields.path}.value and unit do not go with set_light: use light")
+    light = fields.child("light", *_LOOK_KEYS)
+    brightness, kelvin = light.amount("brightness"), light.kelvin("color_temp")
+    color = light.color("color")
+    if brightness is None and kelvin is None and color is None:
+        raise InvalidValueError(f"{light.path} must hold brightness, color_temp or color")
+    return LightLook(brightness, kelvin, color)
 
 
 def parse_handle_utterance(arguments: Mapping[str, object]) -> UtteranceRequest:
@@ -241,7 +300,9 @@ def parse_act(arguments: Mapping[str, object]) -> ActRequest:
     fields = _Fields(arguments, _ROOT, *_ACTION_KEYS, "idempotency_key", "dry_run")
     action = _action(fields)
     key, dry_run = _idempotency_key(fields), fields.flag("dry_run")
-    return ActRequest(action.kind, action.targets, key, action.value, action.unit, dry_run)
+    return ActRequest(
+        action.kind, action.targets, key, action.value, action.unit, dry_run, action.look
+    )
 
 
 def parse_run_routine(arguments: Mapping[str, object]) -> RoutineRequest:

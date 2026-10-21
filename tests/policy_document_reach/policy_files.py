@@ -57,6 +57,7 @@ def valid_file() -> dict[str, Any]:
             "timezone": "Europe/London",
         },
         "location": {"decimals": 3, "place": SECRET},
+        "colors": {"key_alone": True},
     }
 
 

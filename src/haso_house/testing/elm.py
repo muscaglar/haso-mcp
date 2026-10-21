@@ -9,15 +9,19 @@ A real device is never one entity. The kitchen counter light is a plug shown as 
 has a `switch` twin of the SAME name, a power sensor, a status sensor, a firmware `update` and a
 restart `button`; the lounge lamp has a sensor and an `update` too. No action can touch any of
 them, so they widen no reach: they are there for "the kitchen" to mean what it means at home.
+
+Its lights are lit as real ones are (`supported_color_modes`): colour lamps that also change their
+white, whites that only warm or cool, plain dimmers, a colour strip with no white of its own
+(the lounge shelf), and lights that only switch (the kitchen counter, the porch, the wardrobe).
 """
 
 from __future__ import annotations
 
 from haso_house.domain import (
-    ActionKind,
     AnnounceSource,
     Area,
     AreaId,
+    ClampKind,
     Client,
     ClientsDocument,
     EntityId,
@@ -93,13 +97,20 @@ _AREAS = (
     Area(AreaId("bedroom"), "Bedroom"),
 )
 
-_LIGHTS = {
-    "hallway": ("ceiling", "porch"),
-    "kitchen": ("ceiling", "counter", "table"),
-    "lounge": ("ceiling", "lamp", "shelf"),
-    "study": ("ceiling", "desk"),
-    "bedroom": ("ceiling", "lamp", "wardrobe"),
+COLOR_AND_WHITE = ("color_temp", "xy")
+WHITE = ("color_temp",)
+DIMMER = ("brightness",)
+COLOR_ONLY = ("hs",)
+ON_OFF = ("onoff",)
+
+_LIGHTS: dict[str, dict[str, tuple[str, ...]]] = {
+    "hallway": {"ceiling": WHITE, "porch": ON_OFF},
+    "kitchen": {"ceiling": WHITE, "counter": ON_OFF, "table": COLOR_AND_WHITE},
+    "lounge": {"ceiling": DIMMER, "lamp": COLOR_AND_WHITE, "shelf": COLOR_ONLY},
+    "study": {"ceiling": DIMMER, "desk": WHITE},
+    "bedroom": {"ceiling": WHITE, "lamp": COLOR_AND_WHITE, "wardrobe": ON_OFF},
 }
+"""Each room's lights, and the colour modes each is lit in, as Home Assistant reports them."""
 
 _MEDIA_PLAY_PAUSE_VOLUME = 1 | 4 | 16384
 _COVER_OPEN_CLOSE_POSITION = 1 | 2 | 4
@@ -111,9 +122,10 @@ def elm_cottage(clock: Clock) -> FakeHouse:
     house = FakeHouse(clock)
     for area in _AREAS:
         house.add_area(area)
-    for room, names in _LIGHTS.items():
-        for name in names:
-            house.add_entity(make_entity(f"light.{room}_{name}", area=room, platform="hue"))
+    for room, lights in _LIGHTS.items():
+        for name, modes in lights.items():
+            light = make_entity(f"light.{room}_{name}", area=room, platform="hue")
+            house.add_entity(light, "off", supported_color_modes=list(modes))
     _add_comfort(house)
     _add_never_and_witness(house)
     _add_siblings(house)
@@ -193,6 +205,7 @@ def _add_never_and_witness(house: FakeHouse) -> None:
             unique_id=DOOR_RELEASE.unique_id,
         ),
         "off",
+        supported_color_modes=list(ON_OFF),
     )
     for room, ref in (("kitchen", KITCHEN_BUTTON), ("lounge", LOUNGE_BUTTON)):
         add(
@@ -286,9 +299,10 @@ def elm_clients() -> ClientsDocument:
 
 
 def elm_policy() -> PolicyDocument:
-    """The policy.yaml of Elm Cottage: a NEVER pin, two clamps, two routines, weather, location.
+    """The policy.yaml of Elm Cottage: a NEVER pin, three clamps, two routines, weather, location.
 
     The key-alone `goodnight` is also said as two phrases: "time for bed", "we're off to bed".
+    A white is kept between 2200 and 6500 kelvin, and a key alone may give a light a colour.
     """
     return PolicyDocument(
         serial=7,
@@ -301,10 +315,9 @@ def elm_policy() -> PolicyDocument:
             ),
         ),
         clamps=(
-            NumericClamp(
-                "elm.heating", ActionKind.SET_TEMPERATURE, 16.0, 21.0, stated_maximum=23.0
-            ),
-            NumericClamp("elm.volume", ActionKind.SET_VOLUME, 0.0, 40.0, stated_maximum=60.0),
+            NumericClamp("elm.heating", ClampKind.SET_TEMPERATURE, 16.0, 21.0, stated_maximum=23.0),
+            NumericClamp("elm.volume", ClampKind.SET_VOLUME, 0.0, 40.0, stated_maximum=60.0),
+            NumericClamp("elm.white", ClampKind.SET_COLOR_TEMP, 2200.0, 6500.0),
         ),
         routines=(
             Routine(
@@ -320,4 +333,5 @@ def elm_policy() -> PolicyDocument:
         audited_scenes=frozenset({KITCHEN_COOKING_SCENE, LOUNGE_MOVIE_SCENE}),
         weather=ELM_WEATHER,
         location=ELM_LOCATION,
+        colors_key_alone=True,
     )

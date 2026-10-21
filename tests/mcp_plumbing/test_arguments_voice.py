@@ -17,6 +17,7 @@ from haso_house.domain import (
     FindRequest,
     IdempotencyKey,
     InvalidValueError,
+    LightLook,
     QueryKind,
     ReadQuery,
     TargetSelector,
@@ -144,3 +145,106 @@ def test_node_hello_caps_the_contract_numbers_a_node_may_name(field: str) -> Non
         with pytest.raises(InvalidValueError, match=rule) as refusal:
             parse_node_hello({"manifest": {**manifest, field: number}})
         assert len(str(refusal.value)) < 80
+
+
+# ------------------------------------------------------------------------------------------------
+# `set_light` and its `light`: the words a look may be given in, and what is refused.
+# ------------------------------------------------------------------------------------------------
+
+LOUNGE = {"area": "lounge"}
+
+
+def _set_light(**light: object) -> dict[str, object]:
+    return {"action": "set_light", "targets": LOUNGE, "light": light, "idempotency_key": "turn-10"}
+
+
+@pytest.mark.parametrize(
+    ("light", "look"),
+    [
+        ({"brightness": 30}, LightLook(brightness=30)),
+        ({"color_temp": 2700}, LightLook(color_temp=2700)),
+        ({"color_temp": "Warm"}, LightLook(color_temp=2700.0)),
+        ({"color_temp": "cool"}, LightLook(color_temp=6500.0)),
+        ({"color": "Dark Orange"}, LightLook(color=(255, 140, 0))),
+        ({"color": "#FF8C00", "brightness": 0}, LightLook(brightness=0, color=(255, 140, 0))),
+        (
+            {"brightness": 25.5, "color_temp": "neutral", "color": "red"},
+            LightLook(25.5, 4000.0, (255, 0, 0)),
+        ),
+    ],
+)
+def test_a_look_is_read_part_by_part_into_kelvin_and_red_green_blue(
+    light: dict[str, object], look: LightLook
+) -> None:
+    request = parse_act(_set_light(**light))
+
+    assert (request.kind, request.look) == (ActionKind.SET_LIGHT, look)
+    assert (request.value, request.unit) == (None, None)
+
+
+@pytest.mark.parametrize(
+    ("arguments", "rule"),
+    [
+        pytest.param(
+            {"action": "set_light", "targets": LOUNGE, "idempotency_key": "turn-10"},
+            "arguments.light is required",
+            id="set_light without a light",
+        ),
+        pytest.param(
+            {**_set_light(color="red"), "value": 40},
+            "arguments.value and unit do not go with set_light: use light",
+            id="and a value",
+        ),
+        pytest.param(
+            {**_set_light(color="red"), "action": "turn_on"},
+            "arguments.light goes only with the action set_light",
+            id="a light with another action",
+        ),
+        pytest.param(
+            _set_light(), "arguments.light must hold brightness, color_temp or color", id="empty"
+        ),
+        pytest.param(
+            _set_light(color="zzMARKERzz"),
+            "arguments.light.color must be a colour name such as red, or #rrggbb",
+            id="no colour",
+        ),
+        pytest.param(
+            _set_light(color="black"),
+            "arguments.light.color must be a colour name such as red, or #rrggbb",
+            id="black",
+        ),
+        pytest.param(
+            _set_light(color=[255, 0, 0]),
+            "arguments.light.color must be a colour name such as red, or #rrggbb",
+            id="a list",
+        ),
+        pytest.param(
+            _set_light(color_temp="zzMARKERzz"),
+            "arguments.light.color_temp must be kelvin, or one of: warm, neutral, cool",
+            id="no warmth",
+        ),
+        pytest.param(
+            _set_light(color_temp=float("nan")),
+            "arguments.light.color_temp must be a finite number",
+            id="nan",
+        ),
+        pytest.param(
+            _set_light(brightness="50"),
+            "arguments.light.brightness must be a finite number",
+            id="a number as text",
+        ),
+        pytest.param(
+            _set_light(colour="red"),
+            "arguments.light accepts only: brightness, color_temp, color",
+            id="a key of another spelling",
+        ),
+    ],
+)
+def test_a_look_that_is_not_one_is_refused_by_its_path_and_never_echoed(
+    arguments: dict[str, object], rule: str
+) -> None:
+    with pytest.raises(InvalidValueError) as refusal:
+        parse_act(arguments)
+
+    assert str(refusal.value) == rule
+    assert "zzMARKERzz" not in str(refusal.value)

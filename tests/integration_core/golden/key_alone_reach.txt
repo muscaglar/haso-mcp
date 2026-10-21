@@ -1,11 +1,15 @@
 kitchen-node light.hallway_ceiling light.turn_off key_alone_shared
 kitchen-node light.hallway_ceiling light.turn_on key_alone_shared
+kitchen-node light.hallway_ceiling light.turn_on key_alone_shared [2200..6500]
 kitchen-node light.kitchen_ceiling light.turn_off key_alone_area
 kitchen-node light.kitchen_ceiling light.turn_on key_alone_area
+kitchen-node light.kitchen_ceiling light.turn_on key_alone_area [2200..6500]
 kitchen-node light.kitchen_counter light.turn_off key_alone_area
 kitchen-node light.kitchen_counter light.turn_on key_alone_area
 kitchen-node light.kitchen_table light.turn_off key_alone_area
 kitchen-node light.kitchen_table light.turn_on key_alone_area
+kitchen-node light.kitchen_table light.turn_on key_alone_area [2200..6500]
+kitchen-node light.kitchen_table light.turn_on key_alone_area [any colour]
 kitchen-node media_player.kitchen_speaker media_player.media_next_track key_alone_area
 kitchen-node media_player.kitchen_speaker media_player.media_pause key_alone_area
 kitchen-node media_player.kitchen_speaker media_player.media_play key_alone_area
@@ -20,8 +24,12 @@ lounge-node light.lounge_ceiling light.turn_off key_alone_area
 lounge-node light.lounge_ceiling light.turn_on key_alone_area
 lounge-node light.lounge_lamp light.turn_off key_alone_area
 lounge-node light.lounge_lamp light.turn_on key_alone_area
+lounge-node light.lounge_lamp light.turn_on key_alone_area [2200..6500]
+lounge-node light.lounge_lamp light.turn_on key_alone_area [any colour]
 lounge-node light.lounge_shelf light.turn_off key_alone_area
 lounge-node light.lounge_shelf light.turn_on key_alone_area
+lounge-node light.lounge_shelf light.turn_on key_alone_area [2200..6500]
+lounge-node light.lounge_shelf light.turn_on key_alone_area [any colour]
 lounge-node media_player.lounge_tv media_player.media_next_track key_alone_area
 lounge-node media_player.lounge_tv media_player.media_pause key_alone_area
 lounge-node media_player.lounge_tv media_player.media_play key_alone_area

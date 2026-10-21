@@ -11,6 +11,7 @@ import asyncio
 from dataclasses import dataclass, field
 
 from haso_house.domain import (
+    NOTHING_LEFT_OUT,
     ActionKind,
     ActRequest,
     ApprovalMinter,
@@ -37,6 +38,7 @@ from haso_house.domain import (
     HouseSnapshot,
     IdempotencyKey,
     JsonObject,
+    LeftOut,
     NeedsConfirmation,
     PendingConfirmation,
     PolicyHash,
@@ -168,11 +170,13 @@ class Rig:
         data: JsonObject | None = None,
         adjustment: ValueAdjustment | None = None,
         decision_id: str = "scripted",
+        left_out: LeftOut = NOTHING_LEFT_OUT,
     ) -> Approved:
         """Script policy's next answer: go ahead, with one call of `service` on `entity_ids`.
 
         The real engine mints under the id of the decision it was asked for. A test that tells
         two actions apart (an action, and its undo) gives each approval a `decision_id`.
+        `left_out` is what of a look the lights could not take.
         """
         action = self.minter.mint(
             decision_id=DecisionId(decision_id),
@@ -185,7 +189,7 @@ class Rig:
             approved_at=self.clock.now(),
             proof=proof,
         )
-        decision = Approved(action, adjustment)
+        decision = Approved(action, adjustment, left_out)
         self.policy.decisions.append(decision)
         return decision
 

@@ -193,7 +193,7 @@ def parse(argv: Sequence[str] | None) -> argparse.Namespace:
     explain.add_argument("--client", required=True, help="the client id to evaluate as")
     asked = explain.add_mutually_exclusive_group(required=True)
     asked.add_argument("--utterance", help="a sentence, planned by the fast path first")
-    asked.add_argument("--action", type=json.loads, help="JSON: only action, targets, value, unit")
+    asked.add_argument("--action", type=json.loads, help="JSON: action, targets, value?, light?")
     insights = commands.choices["insights"]
     insights.add_argument("--since", type=_age, default="7d", help="how far back: 7d, 36h")
     insights.add_argument("--json", action="store_true", help="the same report as JSON")

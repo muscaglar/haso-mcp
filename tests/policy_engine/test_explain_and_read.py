@@ -19,13 +19,14 @@ from haso_house.domain import (
     EntityId,
     EntityVerdict,
     HouseService,
+    LightLook,
     PolicyExplanation,
     ReasonCode,
     Tier,
     ValueAdjustment,
     VerdictRule,
 )
-from haso_house.policy import KeyAloneReach
+from haso_house.policy import ANY_COLOR, KeyAloneReach
 from haso_house.testing import (
     Elm,
     SequentialIdSource,
@@ -54,7 +55,7 @@ from tests.policy_engine.bench import (
 # ------------------------------------------------------------------------------------------------
 
 K = ActionKind
-HEATING, VOLUME = elm_policy().clamps
+HEATING, VOLUME, WHITE = elm_policy().clamps
 COOKING_SCENE = EntityId("scene.kitchen_cooking")
 
 
@@ -318,8 +319,8 @@ def reach_of(client: Client, bench: Bench) -> dict[str, set[str]]:
     """Every service each entity gets from `client`'s key alone, asked one entity at a time."""
     reach: dict[str, set[str]] = {}
     for entity in bench.snapshot.entities.values():
-        for kind in ActionKind:
-            work = EntityAction(kind, (entity,), PROBE_VALUES.get(kind))
+        for asked, look in ((kind, look) for kind in ActionKind for look in _looks(kind)):
+            work = EntityAction(asked, (entity,), PROBE_VALUES.get(asked), look=look)
             decision = bench.evaluate(propose(client, work))
             if isinstance(decision, Approved):
                 for call in decision.action.calls:  # a group is called as its members
@@ -331,6 +332,13 @@ def reach_of(client: Client, bench: Bench) -> dict[str, set[str]]:
             (call,) = decision.action.calls
             reach.setdefault(call.entity_ids[0], set()).add(call.service.dotted)
     return reach
+
+
+def _looks(kind: ActionKind) -> tuple[LightLook | None, ...]:
+    """A white and a colour for `set_light`, asked one at a time; no look for any other kind."""
+    if kind is K.SET_LIGHT:
+        return (LightLook(color_temp=3000.0), LightLook(color=(255, 0, 0)))
+    return (None,)
 
 
 def test_the_reach_of_the_kitchen_nodes_key_is_its_room_the_shared_light_and_goodnight() -> None:
@@ -384,14 +392,18 @@ def test_the_generated_reach_list_is_line_for_line_what_evaluate_approves_alone(
     assert not {"light.kitchen_pair", safe.entity_id} & set(listed["kitchen-node"])
     for entry in entries:
         if entry.bounds is not None:  # the bounds printed are the ones `evaluate` applies
-            kind = (
-                K.SET_VOLUME
-                if entry.service is HouseService.MEDIA_VOLUME_SET
-                else K.SET_TEMPERATURE
-            )
-            work = bench.act(kind, entry.entity_id, value=99.0)
-            adjustment = approved(
-                bench.evaluate(propose(clients[entry.client_id], work))
-            ).adjustment
+            client = clients[entry.client_id]
+            if entry.bounds == ANY_COLOR:
+                red = bench.light(entry.entity_id, look=LightLook(color=(255, 0, 0)))
+                (call,) = approved(bench.evaluate(propose(client, red))).action.calls
+                assert call.data == {"rgb_color": (255, 0, 0)}
+                continue
+            if entry.service is HouseService.LIGHT_TURN_ON:
+                work = bench.light(entry.entity_id, look=LightLook(color_temp=99999.0))
+            elif entry.service is HouseService.MEDIA_VOLUME_SET:
+                work = bench.act(K.SET_VOLUME, entry.entity_id, value=99.0)
+            else:
+                work = bench.act(K.SET_TEMPERATURE, entry.entity_id, value=99.0)
+            adjustment = approved(bench.evaluate(propose(client, work))).adjustment
             assert adjustment is not None
-            assert f"..{adjustment.applied:g}," in entry.bounds
+            assert f"..{adjustment.applied:g}" in entry.bounds

@@ -14,7 +14,7 @@ from haso_house.domain.actions import (
     DEFAULT_WITNESS_MAX_ENTITIES,
     HARD_KEY_ALONE_MAX_ENTITIES,
     HARD_WITNESS_MAX_ENTITIES,
-    ActionKind,
+    ClampKind,
 )
 from haso_house.domain.calls import EntryPoint, door_refusal
 from haso_house.domain.challenges import DEFAULT_CHALLENGE_TTL_S, MAX_CHALLENGE_TTL_S
@@ -185,7 +185,8 @@ KEY_ALONE_SERVICES = frozenset(
 CLAMPED_KEY_ALONE_SERVICES = frozenset({_S.MEDIA_VOLUME_SET, _S.CLIMATE_SET_TEMPERATURE})
 """Key-alone services whose number is bounded only by a clamp of policy.yaml.
 
-With NO applicable clamp such a call needs a witness, so an empty policy file is safe.
+With NO applicable clamp such a call needs a witness, so an empty policy file is safe. A light's
+colour temperature is such a number too, inside `light.turn_on`: `set_color_temp` bounds it.
 """
 
 WITNESS_LABEL = LabelId("haso_witness")
@@ -196,19 +197,20 @@ WITNESS_LABEL = LabelId("haso_witness")
 class NumericClamp:
     """Bounds for a numeric value, applied server-side before anything is approved.
 
-    Bounds are in the unit of the ACTION's value (percent, the house's temperature unit).
+    Bounds are in the unit of the number (percent, the house's temperature unit, kelvin).
 
     Attributes:
         maximum: Highest value sent when the person did not say the number themselves.
         stated_maximum: Highest value when the transcript has the number; None means `maximum`.
         entity: Restrict the clamp to one entity; None applies it to every target of `kind`.
+        kind: Which number it bounds, written as the action that sets it (`ClampKind`).
 
     Raises:
         InvalidValueError: Not `minimum <= maximum <= stated_maximum`.
     """
 
     clamp_id: str
-    kind: ActionKind
+    kind: ClampKind
     minimum: float
     maximum: float
     stated_maximum: float | None = None
@@ -424,6 +426,7 @@ class PolicyDocument:
 
     `never` only adds to the built-in list; a scene outside `audited_scenes` is out of scope.
     `weather` and `location` each switch one read of the voice mount on, or leave it unlisted.
+    `colors_key_alone` (`colors: {key_alone: true}`) lets a key alone give a light a colour.
 
     Raises:
         InvalidValueError: `challenge_ttl_s` outside (0, `MAX_CHALLENGE_TTL_S`] seconds, more
@@ -440,6 +443,7 @@ class PolicyDocument:
     limits: EntityLimits = field(default_factory=EntityLimits)
     weather: WeatherConfig | None = None
     location: LocationConfig | None = None
+    colors_key_alone: bool = False
 
     def __post_init__(self) -> None:
         if not 0 < self.challenge_ttl_s <= MAX_CHALLENGE_TTL_S:

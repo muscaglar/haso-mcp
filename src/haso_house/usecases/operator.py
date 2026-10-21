@@ -370,7 +370,8 @@ class ExplainService:
             if isinstance(plan, FastPathMiss):
                 missed: Row = {"fast_path": plan.reason.value, "admission": refused}
                 return ToolEnvelope.because(plan.reason, detail=missed)
-            return EntityAction(plan.kind, plan.entities, plan.value, plan.unit), plan.intent
+            work = EntityAction(plan.kind, plan.entities, plan.value, plan.unit, look=plan.look)
+            return work, plan.intent
         resolution = self._lookup.resolve(action.targets, client, snapshot, kind=action.kind)
         if resolution.status is ResolutionStatus.EMPTY_SELECTOR:
             return ToolEnvelope.because(ReasonCode.INVALID_ARGUMENTS)
@@ -378,7 +379,9 @@ class ExplainService:
             unresolved: Row = {"resolution": resolution.status.value, "admission": refused}
             return ToolEnvelope.because(ReasonCode.NO_MATCH, detail=unresolved)
         named = frozenset(action.targets.entity_ids)
-        work = EntityAction(action.kind, resolution.entities, action.value, action.unit, named)
+        work = EntityAction(
+            action.kind, resolution.entities, action.value, action.unit, named, action.look
+        )
         return work, None
 
 

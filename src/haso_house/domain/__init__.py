@@ -6,6 +6,7 @@ THIS package, never from its modules.
 
 from haso_house.domain.actions import (
     ALL_AREAS,
+    CLAMPED_BY,
     DEFAULT_KEY_ALONE_MAX_ENTITIES,
     DEFAULT_LANGUAGE,
     DEFAULT_WITNESS_MAX_ENTITIES,
@@ -15,6 +16,7 @@ from haso_house.domain.actions import (
     MAX_UTTERANCE_LENGTH,
     ActionKind,
     ActRequest,
+    ClampKind,
     FastPathMiss,
     FastPathPlan,
     Recognition,
@@ -25,6 +27,7 @@ from haso_house.domain.actions import (
     UndoRequest,
     UtteranceRequest,
     args_digest,
+    check_look,
     strictest,
 )
 from haso_house.domain.audit import AuditEvent, AuditKind, AuditRecord, audit_text
@@ -90,6 +93,7 @@ from haso_house.domain.clients import (
     key_hash,
 )
 from haso_house.domain.decisions import (
+    NOTHING_LEFT_OUT,
     REPLAY_WINDOW_S,
     ActuationRef,
     ApprovalMinter,
@@ -100,6 +104,7 @@ from haso_house.domain.decisions import (
     DecisionOutcome,
     EntityAction,
     EntityVerdict,
+    LeftOut,
     NeedsConfirmation,
     PolicyExplanation,
     ProposedAction,
@@ -109,6 +114,7 @@ from haso_house.domain.decisions import (
     RoutineRun,
     ValueAdjustment,
     VerdictRule,
+    left_out_detail,
     outcome_of,
 )
 from haso_house.domain.entities import (
@@ -217,6 +223,19 @@ from haso_house.domain.ids import (
     entity_domain,
     frozen_object,
     parse_entity_id,
+)
+from haso_house.domain.lights import (
+    COLOR_MODES,
+    COLOR_NAMES,
+    SHADES,
+    WARMTH,
+    LightLook,
+    LookPart,
+    Rgb,
+    color_named,
+    kelvin_named,
+    parts_taken,
+    rgb_of,
 )
 from haso_house.domain.location import (
     DEFAULT_LOCATION_DECIMALS,
@@ -362,7 +381,11 @@ __all__ = [
     "DEFAULT_WITNESS_MAX_ENTITIES", "HARD_KEY_ALONE_MAX_ENTITIES", "HARD_WITNESS_MAX_ENTITIES",
     "MAX_IDEMPOTENCY_KEY_LENGTH", "MAX_UTTERANCE_LENGTH", "ActRequest", "ActionKind",
     "FastPathMiss", "FastPathPlan", "Recognition", "RecognitionSource", "RoutineRequest",
-    "TargetSelector", "Tier", "UndoRequest", "UtteranceRequest", "args_digest", "strictest",
+    "TargetSelector", "Tier", "UndoRequest", "UtteranceRequest", "args_digest", "check_look",
+    "strictest",
+    # how a light should look: brightness, colour temperature, colour
+    "COLOR_MODES", "COLOR_NAMES", "SHADES", "WARMTH", "LightLook", "LookPart", "Rgb",
+    "color_named", "kelvin_named", "parts_taken", "rgb_of",
     # the frozen service table and execution reports
     "ACTUATABLE_DOMAINS", "HVAC_MODES", "SCOPE_DOMAINS", "SERVICE_DATA", "TARGET_KEYS",
     "CallStatus", "DataField", "EntityOutcome", "ExecutionReport", "HouseService", "ServiceCall",
@@ -372,6 +395,7 @@ __all__ = [
     "NEVER_SERVICE_DOMAINS", "WITNESS_LABEL", "AuditedTargets", "EntityLimits",
     "ManyWithoutWitness", "NeverRule", "NeverRules", "NumericClamp", "PolicyDocument", "Routine",
     "RoutineNames", "SoftConfirmPolicy", "is_one_line", "is_routine_phrase", "routine_key",
+    "CLAMPED_BY", "ClampKind",
     # evidence, challenges and confirmation rounds
     "DEFAULT_CHALLENGE_TTL_S", "EVIDENCE_CLOCK_TOLERANCE_S", "LONG_POLL_S",
     "MAX_CHALLENGE_ROUNDS", "MAX_CHALLENGE_TTL_S", "PRESS_ONCE_MORE", "STATE_SEAL_TTL_S",
@@ -379,9 +403,9 @@ __all__ = [
     "ConfirmationRound", "ConfirmedChallenge", "DebouncedPress", "EventOrigin", "Evidence",
     "EvidenceKind", "PendingConfirmation", "SoftAnswer", "SoftConfirmation", "ToolOutcome",
     # approvals and decisions
-    "REPLAY_WINDOW_S", "ActuationRef", "ApprovalMinter", "ApprovalSeal", "Approved",
-    "ApprovedAction", "Decision", "DecisionOutcome", "EntityAction", "EntityVerdict",
-    "NeedsConfirmation",
+    "NOTHING_LEFT_OUT", "REPLAY_WINDOW_S", "ActuationRef", "ApprovalMinter", "ApprovalSeal",
+    "Approved", "ApprovedAction", "Decision", "DecisionOutcome", "EntityAction", "EntityVerdict",
+    "LeftOut", "NeedsConfirmation", "left_out_detail",
     "PolicyExplanation", "ProposedAction", "ProposedWork", "ReachEntry", "Refused",
     "RoutineRun", "ValueAdjustment", "VerdictRule", "outcome_of",
     # find, query and operator diagnostics

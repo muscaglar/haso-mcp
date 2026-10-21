@@ -85,7 +85,12 @@ class ControlService:
                 return nothing_there(ctx.tool)
             named = frozenset(request.targets.entity_ids)
             work = EntityAction(
-                request.kind, resolution.entities, request.value, request.unit, named_ids=named
+                request.kind,
+                resolution.entities,
+                request.value,
+                request.unit,
+                named_ids=named,
+                look=request.look,
             )
             return Proposed(work)
 
@@ -129,7 +134,8 @@ class ControlService:
             if resolution.status is not ResolutionStatus.MATCHED:
                 return ToolEnvelope.because(ReasonCode.NOT_UNDOABLE)  # a target is gone
             # No `named_ids`: the caller named nothing, so a refusal names nothing back.
-            work = EntityAction(last.restore.kind, resolution.entities, last.restore.value)
+            restore = last.restore
+            work = EntityAction(restore.kind, resolution.entities, restore.value, look=restore.look)
             return Proposed(work, say=UNDONE, say_if_clamped=UNDONE_WITHIN_BOUNDS)
 
         return await self._pipeline.decide_and_act(ctx, ref, propose, confirmation)
@@ -169,7 +175,7 @@ class FastPathService:
             if isinstance(plan, FastPathMiss):
                 return nothing_there(ctx.tool)  # WHY it missed stays in the planner's telemetry
             # No `named_ids`: the person described the targets, so a refusal must not name them.
-            work = EntityAction(plan.kind, plan.entities, plan.value, plan.unit)
+            work = EntityAction(plan.kind, plan.entities, plan.value, plan.unit, look=plan.look)
             return Proposed(work, {"intent": plan.intent})
 
         return await self._pipeline.decide_and_act(

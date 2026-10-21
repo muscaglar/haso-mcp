@@ -1,7 +1,8 @@
 """What an actuating call ANSWERS, and the memory of the answers already given.
 
 The envelope of a run, of a dry run and of a refusal is built here, so that "nothing there" and
-"too many" read the same whoever says them. `AnswerMemory` keeps the final answer of every call
+"too many" read the same whoever says them. A run in which a light could not take all of a look
+says so, in `detail.left_out` and in words. `AnswerMemory` keeps the final answer of every call
 in which something executed: the same call sent again is answered from it BEFORE anything is
 proposed, decided, asked or run (docs/CONTRACTS.md section 3).
 """
@@ -27,16 +28,25 @@ from haso_house.domain import (
     IdempotencyKey,
     JsonObject,
     JsonValue,
+    LeftOut,
+    LookPart,
     NeedsConfirmation,
     ProposedWork,
     ReasonCode,
     Refused,
     ToolEnvelope,
+    left_out_detail,
 )
 from haso_house.ports import Clock, LogEvent, MetricName, Telemetry
 
 MAX_REMEMBERED_ANSWERS = 256
 """Most answers the memory holds; the one not asked for the longest goes first."""
+
+_PART_WORDS = {
+    LookPart.BRIGHTNESS: "the brightness",
+    LookPart.COLOR_TEMP: "the colour temperature",
+    LookPart.COLOR: "the colour",
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -106,7 +116,7 @@ def would(
     if isinstance(decision, Approved):
         entity_ids, calls = decision.action.entity_ids, decision.action.calls
         services = tuple(dict.fromkeys(call.service for call in calls))
-        detail |= _clamped(decision)
+        detail |= _clamped(decision) | _left_out(decision)
     else:
         entity_ids, services = decision.entity_ids, decision.services
         detail["would_need"] = decision.kind.value
@@ -128,17 +138,43 @@ def _clamped(decision: Approved) -> dict[str, JsonValue]:
     return {"clamped": {**clamped, "applied": clamp.applied}}
 
 
+def _left_out(decision: Approved) -> dict[str, JsonValue]:
+    return {"left_out": left_out_detail(decision.left_out)} if decision.left_out else {}
+
+
+def say_left_out(left_out: LeftOut, targets: int) -> str:
+    """The words of a run in which a light could not take all of a look. Never a name.
+
+    `targets` is how many lights the run was for; `left_out` holds those that could not.
+    """
+    parts = frozenset[LookPart]().union(*left_out.values())
+    what = _PART_WORDS[next(iter(parts))] if len(parts) == 1 else "all of that"
+    if targets == 1:
+        who = "that light"
+    elif len(left_out) == targets:
+        who = "those lights"
+    else:
+        who = f"{len(left_out)} of those lights"
+    return f"Done, but {who} can't take {what}."
+
+
 def run_answer(report: ExecutionReport, proposed: Proposed, decision: Approved) -> ToolEnvelope:
-    """What work that ran came to: `ok`, `partial` with what failed, or nothing responded."""
+    """What work that ran came to: `ok`, `partial` with what failed, or nothing responded.
+
+    A complete run in which a light could not take all of a look is `ok` and SAYS so: the person
+    would otherwise not know why that one light stayed white.
+    """
     if report.is_total_failure:
         return ToolEnvelope.because(ReasonCode.EXECUTION_FAILED)
     detail: dict[str, JsonValue] = {"replayed": report.replayed, **proposed.detail}
     if isinstance(proposed.work, EntityAction):  # a routine's script is not the caller's to know
         detail |= {"changed": list(report.executed_ids), "failed": list(report.failed_ids)}
-    detail |= _clamped(decision)
+    detail |= _clamped(decision) | _left_out(decision)
     bounded = proposed.say_if_clamped if decision.adjustment is not None else None
     if report.is_complete and bounded is None:
-        return ToolEnvelope.ok(say=proposed.say, detail=detail)
+        targets = len(decision.action.entity_ids)
+        words = say_left_out(decision.left_out, targets) if decision.left_out else None
+        return ToolEnvelope.ok(say=proposed.say or words, detail=detail)
     say = bounded if report.is_complete else None  # None: the words of `some_calls_failed`
     return ToolEnvelope.because(ReasonCode.SOME_CALLS_FAILED, say=say, detail=detail)
 

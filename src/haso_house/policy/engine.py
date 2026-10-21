@@ -6,9 +6,11 @@ Targets arrive RESOLVED. The checks run in this order, which is part of the secu
 2. scope     a target outside the client's key-alone AND witness scopes is `out_of_scope`
 3. NEVER     a target on the NEVER list is `never_tier`, for every client
 4. services  the frozen service table, then the owner's audited scenes and scripts
-5. tier      count, scope, service, label or a missing clamp can need a WITNESS; nothing lowers
+5. tier      count, scope, service, label, a missing clamp or a colour the owner did not open
+             can need a WITNESS; nothing lowers
 6. taint     a tainted session is refused; what a client claims can only raise
-7. clamps    a number is brought inside the owner's bounds, BEFORE step 4 reads it
+7. clamps    a number is brought inside the owner's bounds, BEFORE step 4 reads it; a light is
+             planned for what it can take of a look (`planning.py`)
 8. confirm   the confirmation still owed, or whether the proof given is enough
 
 `explain` runs the same steps, mints nothing and logs nothing. No entity id is logged.
@@ -23,7 +25,6 @@ from datetime import datetime, timedelta
 from types import MappingProxyType
 
 from haso_house.domain import (
-    CLAMPED_KEY_ALONE_SERVICES,
     EVIDENCE_CLOCK_TOLERANCE_S,
     KEY_ALONE_SERVICES,
     MAX_CHALLENGE_TTL_S,
@@ -46,9 +47,10 @@ from haso_house.domain import (
     EventOrigin,
     HouseService,
     HouseSnapshot,
+    LeftOut,
+    LookPart,
     NeedsConfirmation,
     NeverRules,
-    NumericClamp,
     PolicyDocument,
     PolicyExplanation,
     ProposedAction,
@@ -67,10 +69,9 @@ from haso_house.domain import (
     outcome_of,
     strictest,
 )
+from haso_house.policy.planning import plan_target
 from haso_house.policy.rules import (
-    apply_clamp,
     asked_not_refused,
-    clamp_for,
     group_leaves,
     policy_hash,
     raised_by_count_alone,
@@ -86,7 +87,7 @@ from haso_house.ports import (
     Telemetry,
     TelemetryValue,
 )
-from haso_house.service_table import PlannedService, plan_service, routine_service
+from haso_house.service_table import PlannedService, routine_service
 
 _R = ReasonCode
 _V = VerdictRule
@@ -132,6 +133,7 @@ class _Target:
     verdict: EntityVerdict
     planned: PlannedService | None = None
     adjustment: ValueAdjustment | None = None
+    left_out: frozenset[LookPart] = frozenset()
 
 
 @dataclass(frozen=True, slots=True)
@@ -155,6 +157,7 @@ class _Allowed:
     adjustment: ValueAdjustment | None
     owed: ConfirmationKind | None
     many: bool = False  # asked about because of how MANY things: the question says the number
+    left_out: LeftOut = MappingProxyType({})
 
     @property
     def reason(self) -> ReasonCode | None:
@@ -257,6 +260,7 @@ class PolicyEngine:
             policy_serial=self.serial,
             services=tuple(dict.fromkeys(call.service for call in found.calls)),
             adjustment=found.adjustment,
+            left_out=found.left_out,
         )
 
     def _case(
@@ -314,11 +318,12 @@ class PolicyEngine:
             return _Stopped(objection, verdicts, tier, say=say)
         adjustment = next((t.adjustment for t in judged if t.adjustment is not None), None)
         owed = _owed(case, tier, self._document.soft_confirm, many)
-        return _Allowed(verdicts, tier, _calls(judged), adjustment, owed, many)
+        left = MappingProxyType({t.verdict.entity_id: t.left_out for t in judged if t.left_out})
+        return _Allowed(verdicts, tier, _calls(judged), adjustment, owed, many, left)
 
     def _judge(self, case: _Case, work: EntityAction, entity: Entity) -> _Target:
         """Steps 2 to 5, and the clamp, for one target of `act` or of the fast path."""
-        entity_id, value, adjustment = entity.entity_id, work.value, None
+        entity_id = entity.entity_id
         known = entity_id in case.snapshot.entities
         reach = _reach(case.proposal.client, entity, case.snapshot.areas) if known else None
         if reach is None:
@@ -326,18 +331,17 @@ class PolicyEngine:
         never = self._never.match(entity)
         if never is not None:
             return _Target(EntityVerdict(entity_id, Tier.NEVER, _V.NEVER_RULE, never.rule_id))
-        clamp = clamp_for(work.kind, entity, self._document.clamps)
-        if clamp is not None and isinstance(value, int | float):
-            value, adjustment = apply_clamp(value, clamp, case.proposal.claims.transcript)
-        planned = plan_service(work.kind, entity.domain, value, work.unit)
+        transcript = case.proposal.claims.transcript
+        plan = plan_target(work, entity, case.snapshot, self._document, transcript)
+        planned = plan.planned
         if planned is None:
             return _Target(EntityVerdict(entity_id, None, _V.NOT_IN_SERVICE_TABLE))
         if not self._audited.permits(planned.service, entity):
             return _Target(EntityVerdict(entity_id, None, _V.UNAUDITED_SCENE))
-        raised = _witness_rule(reach, planned.service, entity, clamp)
+        raised = _witness_rule(reach, planned.service, entity, plan.unbounded)
         tier = Tier.KEY_ALONE if raised is None else Tier.WITNESS
-        verdict = EntityVerdict(entity_id, tier, raised or reach, clamp=clamp)
-        return _Target(verdict, planned, adjustment)
+        verdict = EntityVerdict(entity_id, tier, raised or reach, clamp=plan.clamp)
+        return _Target(verdict, planned, plan.adjustment, plan.left_out)
 
     def _judge_script(self, tool: EntryPoint, routine_id: RoutineId, script: Entity) -> _Target:
         """Steps 3 to 5 for a routine's script: WITNESS unless the owner marked it key-alone."""
@@ -387,7 +391,7 @@ class PolicyEngine:
         )
         if found.adjustment is not None:
             self._telemetry.event(LogEvent.POLICY_CLAMPED, clamp_id=found.adjustment.clamp_id)
-        return Approved(action, found.adjustment)
+        return Approved(action, found.adjustment, found.left_out)
 
     def _report_never(self, entities: Sequence[Entity]) -> None:
         """Log every NEVER rule the targets fall under, whatever reason the refusal will name."""
@@ -412,19 +416,19 @@ def _reach(client: Client, entity: Entity, areas: Container[AreaId]) -> VerdictR
 
 
 def _witness_rule(
-    reach: VerdictRule, service: HouseService, entity: Entity, clamp: NumericClamp | None
+    reach: VerdictRule, service: HouseService, entity: Entity, unbounded: VerdictRule | None
 ) -> VerdictRule | None:
-    """Return the rule that makes one supported, in-scope target need a witness, if any does."""
+    """Return the rule that makes one supported, in-scope target need a witness, if any does.
+
+    `unbounded` is the planner's: a number no clamp bounds, a colour the owner did not open.
+    """
     if reach is _V.WITNESS_SCOPE:
         return reach
     if service not in KEY_ALONE_SERVICES:
         return _V.WITNESS_SERVICE
     if WITNESS_LABEL in entity.labels:
         return _V.WITNESS_LABEL
-    if service in CLAMPED_KEY_ALONE_SERVICES and clamp is None:
-        # NO CLAMP, NO KEY-ALONE: an empty policy file must not let a stolen key set 35 degrees.
-        return _V.NO_CLAMP
-    return None
+    return unbounded
 
 
 def _calls(judged: Sequence[_Target]) -> tuple[ServiceCall, ...]:

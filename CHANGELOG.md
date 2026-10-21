@@ -8,6 +8,33 @@ a metric name) is marked **contract**.
 The first version, not released yet. Newest first; an entry marked **contract** adds to or changes what a
 client, an operator, a file or a log reader can rely on.
 
+- **contract** Lights get a colour and a warm or cool white, and a mood is one call per group of lights. `act`
+  could switch and dim, and nothing more, so "set up something romantic" was out of a voice model's reach. The
+  new action `set_light` takes a new argument, `light`, with any of `brightness` (percent), `color_temp` (kelvin,
+  or `warm` 2700, `neutral` 4000, `cool` 6500) and `color` (a CSS colour name in any case and spacing, or
+  `#rrggbb`; never black); it takes no `value` or `unit`, and `light` goes with no other action. Each light is
+  switched on and sent only what its `supported_color_modes` can take: a colour only in a colour mode, never
+  to a light that can only change its white; a white in `color_temp` or a colour mode; a brightness in any mode
+  but `onoff`; the brightness alone where the modes cannot be read. Given a colour AND a white, colour lights
+  take the colour and white ones the white. What a light could not take is not refused: it is named in the new
+  `detail.left_out`, and the answer, `ok`, SAYS so in a fixed sentence that counts and never names ("Done, but
+  1 of those lights can't take the colour."). Every part is still held to its range, sent or not: a brightness
+  outside 0..100 or a white outside 1000..10000 kelvin is `unsupported_action`. Fail closed, as numbers are: a
+  white needs a clamp to run on the key alone (the new clamp action `set_color_temp`, which is no action of
+  `act`; a `set_brightness` clamp now bounds a look's brightness too), and a colour needs the new policy.yaml
+  key `colors: {key_alone: true}`; a file that says neither puts both behind the witness, with the existing
+  verdict rule `no_clamp` and the new one `witness_color`. A light that is SENT neither needs neither. NEVER,
+  scopes, labels, entity caps and taint hold a look as any action; a light labelled `haso_witness` keeps its
+  colour behind the button. `light.turn_on` may now carry `color_temp_kelvin` and `rgb_color` (never both in
+  one call); the frozen table is still nineteen pairs. `undo` puts back a light's colour or white as the light
+  reported it (`color_mode`), or switches it off again; a lit light that reported no mode is `not_undoable`.
+  `policy_explain` takes `light` and answers `left_out`; `haso-mcp reach` asks `set_light` part by part and
+  prints `[2200..6500]` beside a white a key reaches alone and `[any colour]` beside a colour, and refuses to
+  list a white with no clamp. A clamp's `action` that names no clampable number is now refused as "must be
+  one of set_brightness, set_color_temp, ...". Elm Cottage's lights report realistic colour modes, and its
+  policy opens colours and keeps a white between 2200 and 6500 kelvin, which adds 8 lines to the golden reach
+  list (12 to the all-lights one): reviewed line by line. `docs/CONTRACTS.md` sections 1, 3.1, 3.2 and 8 say
+  so. UNVERIFIED against a real Home Assistant and real lights: only the in-memory house has taken a look.
 - **contract** household.yaml takes `reads_taint`, true by default and a YAML boolean only. A household read
   that succeeds taints its session, which ends house control and the three household writes in that
   conversation; with `reads_taint: false` it leaves the session as it found it, at the owner's word. Only

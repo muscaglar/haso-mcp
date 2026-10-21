@@ -58,6 +58,15 @@ _NAME_MEANING = (
     "an entity's name or alias, in any case; when none is named exactly so, "
     "its English plural or singular matches too"
 )
+_LIGHT_MEANING = (
+    "how the lights should look, with set_light only, which needs it; each light takes what it "
+    "can, and the answer says what one could not"
+)
+_COLOR_TEMP_MEANING = (
+    "a white, in kelvin (2700 is warm, 6500 cool), or the word warm, neutral or cool; given "
+    "with color, it is what a light that cannot show the colour takes instead"
+)
+_COLOR_MEANING = "a colour: a CSS colour name such as red, orange or deepskyblue, or #rrggbb"
 
 
 def _closed(
@@ -106,11 +115,21 @@ _TARGETS = _closed(
     },
     minProperties=1,
 )
+_LIGHT = _closed(
+    {
+        "brightness": {"type": "number", "description": "percent, 0 to 100"},
+        "color_temp": {"type": ["number", "string"], "description": _COLOR_TEMP_MEANING},
+        "color": {"type": "string", "description": _COLOR_MEANING},
+    },
+    minProperties=1,
+    description=_LIGHT_MEANING,
+)
 _ACTION: Mapping[str, JsonValue] = {
     "action": {"enum": [kind.value for kind in ActionKind]},
     "targets": _TARGETS,
     "value": {"type": ["number", "string"]},
     "unit": _TEXT,
+    "light": _LIGHT,
 }
 _HISTORY = _closed(
     {"entity_ids": _entity_ids(MAX_HISTORY_ENTITIES, minItems=1), "period_hours": _HISTORY_PERIOD},
@@ -266,13 +285,15 @@ TOOL_DESCRIPTIONS: Mapping[EntryPoint, str] = MappingProxyType(
             "A `miss` is silent: hand the words to the language model instead."
         ),
         _E.ACT: (
-            "Do one thing to the house: switch or dim lights, set a temperature, a volume or a "
-            "cover position, control playback, start or dock a vacuum. Name the targets by "
-            "entity id, or describe them by area, domain and name; leave `area` out for the "
-            'caller\'s own room only, or write "*" for the whole house, all or nothing: too many '
-            "matches are `too_many_targets`, and otherwise one outside this key's scope makes "
-            "the whole call a `miss`. `value` carries the number or mode the action needs. "
-            "Speak the answer's `say` verbatim. `needs_confirmation` means: repeat the "
+            "Do one thing to the house: switch or dim lights, give them a colour or a warm or "
+            "cool white, set a temperature, a volume or a cover position, control playback, start "
+            "or dock a vacuum. Name the targets by entity id, or describe them by area, domain and "
+            'name; leave `area` out for the caller\'s own room only, or write "*" for the whole '
+            "house, all or nothing: too many matches are `too_many_targets`, and otherwise one "
+            "outside this key's scope makes the whole call a `miss`. `value` carries the number or "
+            "mode the action needs. `set_light` sets how lights look in ONE call: its `light` "
+            "holds any of brightness, color_temp and color, so a mood is one call per group of "
+            "lights. Speak the answer's `say` verbatim. `needs_confirmation` means: repeat the "
             "identical call."
         ),
         _E.RUN_ROUTINE: (

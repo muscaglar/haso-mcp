@@ -15,7 +15,7 @@ from collections.abc import Iterable, Iterator, Mapping, Sequence
 from types import MappingProxyType
 
 from haso_house.domain import (
-    ActionKind,
+    ClampKind,
     Client,
     Entity,
     EntityId,
@@ -120,9 +120,9 @@ def stated_by_user(value: float, transcript: str) -> bool:
 
 
 def clamp_for(
-    kind: ActionKind, entity: Entity, clamps: Sequence[NumericClamp]
+    kind: ClampKind, entity: Entity, clamps: Sequence[NumericClamp]
 ) -> NumericClamp | None:
-    """Return the clamp that bounds `kind` on `entity`, or None when the owner configured none.
+    """Return the clamp that bounds the number `kind` on `entity`, or None when there is none.
 
     A clamp pinned to the entity wins over a general one; among equals the first wins.
     """

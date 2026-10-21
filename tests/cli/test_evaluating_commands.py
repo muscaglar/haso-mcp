@@ -10,9 +10,9 @@ from typing import Any
 import pytest
 
 from haso_house.domain import (
-    ActionKind,
     AnnounceSource,
     AreaId,
+    ClampKind,
     ClientEntry,
     ClientsDocument,
     EntityId,
@@ -330,7 +330,7 @@ async def test_lint_names_the_file_and_the_entry_of_everything_the_house_does_no
         haso.policy,
         routines=(Routine(RoutineId("siesta"), script, "Sleep well."),),
         audited_scenes=frozenset({EntityRef("scene", "homeassistant", NOWHERE)}),
-        clamps=(NumericClamp("elm.one_speaker", ActionKind.SET_VOLUME, 0.0, 30.0, entity=gone),),
+        clamps=(NumericClamp("elm.one_speaker", ClampKind.SET_VOLUME, 0.0, 30.0, entity=gone),),
         never=(
             NeverRule("elm.gone", domain="light", platform="intercom", unique_id=NOWHERE),
             NeverRule("elm.no_fans", domain="fan"),  # pins no one entity: nothing to resolve

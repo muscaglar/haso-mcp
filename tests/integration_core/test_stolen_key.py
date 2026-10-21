@@ -25,6 +25,7 @@ from haso_house.domain import (
     ExecutionReport,
     HouseService,
     KeyAloneScope,
+    LightLook,
     ReasonCode,
     Refused,
     ServiceCall,
@@ -50,6 +51,10 @@ PROBE_VALUES: Mapping[ActionKind, float | str] = {
     ActionKind.SET_POSITION: 50.0,
 }
 """A value for the kinds that are meaningless without one; each lies inside Elm's clamps."""
+PROBE_LOOKS: Mapping[ActionKind, LightLook] = {
+    ActionKind.SET_LIGHT: LightLook(40.0, 3000.0, (255, 140, 0)),
+}
+"""A whole look for `set_light`: a brightness, a white inside Elm's clamp, and a colour."""
 
 
 async def _run_everything_approved(
@@ -57,7 +62,12 @@ async def _run_everything_approved(
 ) -> list[tuple[Approved, ExecutionReport]]:
     """Ask for every entity under every kind, and both routines; execute whatever is approved."""
     requests = [
-        core.act(kind, TargetSelector(entity_ids=(entity_id,)), PROBE_VALUES.get(kind))
+        core.act(
+            kind,
+            TargetSelector(entity_ids=(entity_id,)),
+            PROBE_VALUES.get(kind),
+            PROBE_LOOKS.get(kind),
+        )
         for entity_id in sorted(core.snapshot().entities)
         for kind in ActionKind
     ]

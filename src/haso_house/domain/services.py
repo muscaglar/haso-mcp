@@ -83,10 +83,11 @@ SCOPE_DOMAINS = ACTUATABLE_DOMAINS - {HouseService.SCRIPT_TURN_ON.domain}
 
 @dataclass(frozen=True, slots=True)
 class DataField:
-    """One data key a service accepts: a number in a range, a flag, or one of a few words.
+    """One data key a service accepts: a number in a range, a flag, one of a few words, or a list.
 
     The ranges are sanity bounds for every house; the owner's tighter bounds are policy clamps.
-    `low == high == 0` means the field is not a number.
+    `low == high == 0` means the field is not a number. With `size`, the value is a list of that
+    many WHOLE numbers, each inside the range (a colour's red, green and blue).
     """
 
     low: float = 0.0
@@ -94,6 +95,7 @@ class DataField:
     flag: bool = False
     words: frozenset[str] = frozenset()
     required: bool = True
+    size: int = 0
 
     def accepts(self, value: JsonValue) -> bool:
         """Whether `value` has this field's type and lies inside its range."""
@@ -101,15 +103,29 @@ class DataField:
             return isinstance(value, bool)
         if self.words:
             return isinstance(value, str) and value in self.words
+        if self.size:
+            return self._holds(value)
         if isinstance(value, bool) or not isinstance(value, int | float):
             return False
         return self.low <= value <= self.high
+
+    def _holds(self, value: JsonValue) -> bool:
+        if not isinstance(value, list | tuple) or len(value) != self.size:
+            return False
+        return all(
+            isinstance(item, int) and not isinstance(item, bool) and self.low <= item <= self.high
+            for item in value
+        )
 
 
 _S = HouseService
 _NO_DATA: Mapping[str, DataField] = MappingProxyType({})
 _WITH_DATA: Mapping[HouseService, Mapping[str, DataField]] = {
-    _S.LIGHT_TURN_ON: {"brightness_pct": DataField(0, 100, required=False)},
+    _S.LIGHT_TURN_ON: {
+        "brightness_pct": DataField(0, 100, required=False),
+        "color_temp_kelvin": DataField(1000, 10000, required=False),
+        "rgb_color": DataField(0, 255, required=False, size=3),
+    },
     _S.MEDIA_VOLUME_SET: {"volume_level": DataField(0, 1)},
     _S.MEDIA_VOLUME_MUTE: {"is_volume_muted": DataField(flag=True)},
     _S.CLIMATE_SET_TEMPERATURE: {"temperature": DataField(-30, 120)},
@@ -146,7 +162,7 @@ class ServiceCall:
             if entity_domain(parse_entity_id(entity_id)) != self.service.domain:
                 raise InvalidValueError(f"{self.service.dotted} cannot target another domain")
         _check_data(self.service, self.data)
-        object.__setattr__(self, "data", frozen_object(self.data))
+        object.__setattr__(self, "data", _frozen_data(self.data))
 
     def for_entity(self, entity_id: EntityId) -> ServiceCall:
         """Return the same call narrowed to one of its targets (the executor calls per entity).
@@ -157,6 +173,13 @@ class ServiceCall:
         if entity_id not in self.entity_ids:
             raise InvalidValueError("that entity is not a target of this call")
         return ServiceCall(self.service, (entity_id,), self.data)
+
+
+def _frozen_data(data: JsonObject) -> JsonObject:
+    # A list in the data (a colour) is copied into a tuple: what policy checked cannot change.
+    return frozen_object(
+        {key: tuple(value) if isinstance(value, list) else value for key, value in data.items()}
+    )
 
 
 def _check_data(service: HouseService, data: JsonObject) -> None:

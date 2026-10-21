@@ -383,9 +383,10 @@ SECTIONS = [
         (),
         "policy",
         "serial, never, clamps, routines, audited_scenes, soft_confirm, challenge_ttl_s, limits, "
-        "weather, location",
+        "weather, location, colors",
         id="the file itself",
     ),
+    pytest.param(("colors",), "colors", "key_alone", id="colors"),
     pytest.param(
         ("never", 0), "never[0]", "id, domain, device_classes, label, platform, unique_id", id="n"
     ),

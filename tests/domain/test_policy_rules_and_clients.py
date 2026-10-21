@@ -11,10 +11,10 @@ from haso_house.domain import (
     KEY_ALONE_SERVICES,
     KIND_SCOPES,
     REFUSED_WITNESS_PLATFORMS,
-    ActionKind,
     AnnounceSource,
     AreaId,
     AuditedTargets,
+    ClampKind,
     Client,
     ClientId,
     ClientKind,
@@ -107,10 +107,10 @@ def test_a_clamp_needs_minimum_then_maximum_then_stated_maximum(
     minimum: float, maximum: float, stated: float | None, ok: bool
 ) -> None:
     if ok:
-        NumericClamp("test.clamp", ActionKind.SET_TEMPERATURE, minimum, maximum, stated)
+        NumericClamp("test.clamp", ClampKind.SET_TEMPERATURE, minimum, maximum, stated)
     else:
         with pytest.raises(InvalidValueError):
-            NumericClamp("test.clamp", ActionKind.SET_TEMPERATURE, minimum, maximum, stated)
+            NumericClamp("test.clamp", ClampKind.SET_TEMPERATURE, minimum, maximum, stated)
 
 
 @pytest.mark.parametrize("ttl", [0.0, 60.5])

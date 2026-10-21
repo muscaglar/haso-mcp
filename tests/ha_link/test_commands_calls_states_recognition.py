@@ -44,6 +44,9 @@ def _values(spec: DataField) -> st.SearchStrategy[Any]:
         return st.booleans()
     if spec.words:
         return st.sampled_from(sorted(spec.words))
+    if spec.size:  # a colour: so many whole numbers inside the range
+        level = st.integers(min_value=int(spec.low), max_value=int(spec.high))
+        return st.lists(level, min_size=spec.size, max_size=spec.size)
     return st.floats(min_value=spec.low, max_value=spec.high, allow_nan=False)
 
 

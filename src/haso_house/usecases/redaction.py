@@ -26,6 +26,7 @@ from haso_house.domain import (
     PolicyExplanation,
     StateSample,
     SystemLogEntry,
+    left_out_detail,
 )
 
 type Row = dict[str, JsonValue]
@@ -233,6 +234,8 @@ def explanation_row(explanation: PolicyExplanation, admission: StrEnum | None) -
             "requested": adjustment.requested,
             "applied": adjustment.applied,
         }
+    if explanation.left_out:
+        detail["left_out"] = left_out_detail(explanation.left_out)
     return detail
 
 

@@ -34,6 +34,7 @@ from haso_house.domain import (
     Evidence,
     EvidenceKind,
     HouseSnapshot,
+    LightLook,
     NeedsConfirmation,
     NeverRules,
     PolicyDocument,
@@ -76,6 +77,15 @@ def light_group(object_id: str, *members: str, area: str = "kitchen") -> tuple[E
     return entity, EntityState(entity.entity_id, "on", ELM_EPOCH, ELM_EPOCH, listed)
 
 
+def lit_light(
+    object_id: str, *modes: str, area: str = "kitchen", labels: tuple[str, ...] = ()
+) -> tuple[Entity, EntityState]:
+    """A light Elm Cottage does not have, off, with the colour modes Home Assistant reports."""
+    entity = make_entity(f"light.{object_id}", area=area, platform="hue", labels=labels)
+    attributes = {"supported_color_modes": list(modes)}
+    return entity, EntityState(entity.entity_id, "off", ELM_EPOCH, ELM_EPOCH, attributes)
+
+
 def more_kitchen_lights(count: int) -> tuple[Entity, ...]:
     """Lights Elm Cottage does not have, so that the kitchen can cross the 6 and 12 limits."""
     return tuple(
@@ -106,7 +116,11 @@ class Bench:
         clock: FakeClock | None = None,
         telemetry: RecordingTelemetry | None = None,
     ) -> Bench:
-        """Furnish Elm Cottage with `extra` and `groups`, take `without` away, wire an engine."""
+        """Furnish Elm Cottage with `extra` and `groups`, take `without` away, wire an engine.
+
+        `groups` are entities with the state the mirror holds for them: a group's lists its
+        members, a light's its colour modes (`lit_light`).
+        """
         clock, telemetry = clock or FakeClock(), telemetry or RecordingTelemetry()
         grouped = list(groups)
         policy = elm_policy() if document is None else document
@@ -147,6 +161,10 @@ class Bench:
         given = frozenset(EntityId(entity_id) for entity_id in entity_ids)
         ids = given if named else frozenset[EntityId]()
         return EntityAction(kind, self.entities(*entity_ids), value, unit, named_ids=ids)
+
+    def light(self, *entity_ids: str, look: LightLook | None = None) -> EntityAction:
+        """What `act` proposes for `set_light` with `look` on these lights, described."""
+        return EntityAction(ActionKind.SET_LIGHT, self.entities(*entity_ids), look=look)
 
     def evaluate(
         self, proposal: ProposedAction, proof: ConfirmationProof | None = None

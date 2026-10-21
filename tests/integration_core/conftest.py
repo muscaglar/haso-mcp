@@ -51,6 +51,7 @@ from haso_house.domain import (
     ExecutionReport,
     HouseSnapshot,
     IdempotencyKey,
+    LightLook,
     NeedsConfirmation,
     NeverRules,
     PolicyDocument,
@@ -129,10 +130,15 @@ class Core:
         return state.state
 
     def act(
-        self, kind: ActionKind, targets: TargetSelector, value: float | str | None = None
+        self,
+        kind: ActionKind,
+        targets: TargetSelector,
+        value: float | str | None = None,
+        look: LightLook | None = None,
     ) -> ActRequest:
         """An `act` request with an idempotency key of its own, as a node's harness sends it."""
-        return ActRequest(kind, targets, IdempotencyKey(self.ids.new_id()), value)
+        key = IdempotencyKey(self.ids.new_id())
+        return ActRequest(kind, targets, key, value, look=look)
 
     def routine(self, routine_id: str) -> RoutineRequest:
         """A `run_routine` request with an idempotency key of its own."""
@@ -154,7 +160,9 @@ class Core:
             targets = request.targets
             found = self.resolver.resolve(targets, client, snapshot)
             named = frozenset(targets.entity_ids)
-            work = EntityAction(request.kind, found.entities, request.value, request.unit, named)
+            work = EntityAction(
+                request.kind, found.entities, request.value, request.unit, named, request.look
+            )
             tool = EntryPoint.ACT
         else:
             work, tool = RoutineRun(request.routine), EntryPoint.RUN_ROUTINE
