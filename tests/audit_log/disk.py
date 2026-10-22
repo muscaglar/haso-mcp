@@ -32,6 +32,7 @@ from haso_house.domain import (
     PolicyHash,
     ReasonCode,
     RequestId,
+    SceneId,
     SessionId,
     Tier,
 )
@@ -176,6 +177,7 @@ def complete_record() -> AuditRecord:
         evidence_kind=EvidenceKind.ENTITY_EDGE,
         evidence_entity=EntityId("binary_sensor.kitchen_confirm_button"),
         item_id=OutboxItemId("item-1"),
+        scene_id=SceneId("sc-1"),
         priority=OutboxPriority.HIGH,
         tainted=False,
         wake_word=True,

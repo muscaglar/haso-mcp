@@ -18,6 +18,7 @@ from haso_house.domain import (
     Challenge,
     ChallengeBinding,
     ChallengeId,
+    Client,
     ClientId,
     ConfirmationKind,
     ConfirmationRound,
@@ -36,6 +37,8 @@ from haso_house.domain import (
     PolicyHash,
     ReadQuery,
     RoutineRequest,
+    RunSceneRequest,
+    SaveSceneRequest,
     TailRequest,
     TodoItemRequest,
     ToolEnvelope,
@@ -68,10 +71,14 @@ class Script:
         replies: The scripted answer per method; an exception is raised instead of returned.
             An unscripted method answers a plain `ok`.
         asked: Every call, in order.
+        scene_names: The agent scenes each client may see, for the description of `run_scene`.
     """
 
     replies: dict[str, Reply] = field(default_factory=dict[str, Reply])
     asked: list[Asked] = field(default_factory=list[Asked])
+    scene_names: dict[ClientId, tuple[str, ...]] = field(
+        default_factory=dict[ClientId, tuple[str, ...]]
+    )
 
     def reply(self, asked: Asked) -> Reply:
         self.asked.append(asked)
@@ -156,6 +163,24 @@ class StubLocation:
 
     async def location(self, ctx: CallContext) -> ToolEnvelope:
         return self.script.envelope(Asked("location", ctx, None))
+
+
+@dataclass(frozen=True, slots=True)
+class StubScenes:
+    script: Script
+
+    async def run_scene(
+        self, ctx: CallContext, request: RunSceneRequest, confirmation: ConfirmationRound
+    ) -> ToolOutcome:
+        return self.script.outcome(Asked("run_scene", ctx, request, confirmation))
+
+    async def save_scene(
+        self, ctx: CallContext, request: SaveSceneRequest, confirmation: ConfirmationRound
+    ) -> ToolOutcome:
+        return self.script.outcome(Asked("save_scene", ctx, request, confirmation))
+
+    def names_for(self, client: Client) -> tuple[str, ...]:
+        return self.script.scene_names.get(client.client_id, ())
 
 
 @dataclass(frozen=True, slots=True)

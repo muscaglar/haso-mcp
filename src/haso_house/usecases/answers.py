@@ -34,6 +34,7 @@ from haso_house.domain import (
     ProposedWork,
     ReasonCode,
     Refused,
+    SceneRun,
     ToolEnvelope,
     left_out_detail,
 )
@@ -122,7 +123,7 @@ def would(
         detail["would_need"] = decision.kind.value
     detail["services"] = sorted(service.dotted for service in services)
     work = proposed.work
-    if isinstance(work, EntityAction):  # a routine's script is not the caller's to know
+    if isinstance(work, EntityAction | SceneRun):  # a routine's script is not the caller's
         if isinstance(decision, NeedsConfirmation) and decision.kind is ConfirmationKind.WITNESS:
             detail["count"] = len(entity_ids)
             entity_ids = tuple(i for i in entity_ids if i in work.named_ids)
@@ -167,7 +168,7 @@ def run_answer(report: ExecutionReport, proposed: Proposed, decision: Approved) 
     if report.is_total_failure:
         return ToolEnvelope.because(ReasonCode.EXECUTION_FAILED)
     detail: dict[str, JsonValue] = {"replayed": report.replayed, **proposed.detail}
-    if isinstance(proposed.work, EntityAction):  # a routine's script is not the caller's to know
+    if isinstance(proposed.work, EntityAction | SceneRun):  # a routine's script is not theirs
         detail |= {"changed": list(report.executed_ids), "failed": list(report.failed_ids)}
     detail |= _clamped(decision) | _left_out(decision)
     bounded = proposed.say_if_clamped if decision.adjustment is not None else None

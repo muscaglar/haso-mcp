@@ -64,6 +64,8 @@ class EntryPoint(StrEnum):
     ACT = "act"
     RUN_ROUTINE = "run_routine"
     UNDO = "undo"
+    RUN_SCENE = "run_scene"
+    SAVE_SCENE = "save_scene"
     FIND = "find"
     QUERY = "query"
     WEATHER = "weather"
@@ -122,6 +124,8 @@ _SPECS = (
     EntryPointSpec(_E.ACT, *_ACT, actuates=True),
     EntryPointSpec(_E.RUN_ROUTINE, *_ACT, actuates=True),
     EntryPointSpec(_E.UNDO, *_ACT, actuates=True),
+    EntryPointSpec(_E.RUN_SCENE, *_ACT, actuates=True),
+    EntryPointSpec(_E.SAVE_SCENE, *_ACT),  # keeps the lights' look; changes nothing of the house
     EntryPointSpec(_E.FIND, *_READ),
     EntryPointSpec(_E.QUERY, *_READ),
     EntryPointSpec(_E.WEATHER, *_READ),

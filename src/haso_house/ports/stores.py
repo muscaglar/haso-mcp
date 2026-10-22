@@ -1,4 +1,6 @@
-"""Storage ports: the audit trail, the outbox store and its cue, the key source, the queue.
+"""Storage ports: the audit trail, the outbox, the keys, the queue, and the agent scenes file.
+
+The cue that tells nodes their tool list changed stands beside the outbox's own cue.
 
 The ONE way a caller writes to the audit trail without hanging on it (`record_within`,
 `record_all_within`) lives beside its port.
@@ -11,6 +13,7 @@ from dataclasses import dataclass, replace
 from typing import Protocol
 
 from haso_house.domain import (
+    AgentScene,
     AnnouncementDraft,
     AuditKind,
     AuditRecord,
@@ -20,6 +23,7 @@ from haso_house.domain import (
     OutboxAck,
     OutboxItem,
     OutboxItemId,
+    SceneId,
 )
 from haso_house.ports.clock import Clock, wait_at_most
 from haso_house.ports.telemetry import LogEvent, Telemetry
@@ -303,4 +307,53 @@ class AnnouncementQueue(Protocol):
         Raises:
             OutboxStoreError: The removal could not be made durable.
         """
+        ...
+
+
+class SceneStoreError(HasoError):
+    """The agent scenes file could not be read or written, or holds what is no scenes file."""
+
+
+class AgentSceneStore(Protocol):
+    """The agent scenes the server keeps (`haso_house.scene_store.JsonSceneStore`), in one file.
+
+    The command line edits the same file, so every write reads it again first, under its lock:
+    a scene deleted meanwhile stays deleted. Every method raises `SceneStoreError` when the file
+    cannot be read or written, or is not a scenes file; nothing was written then.
+    """
+
+    async def fingerprint(self) -> str:
+        """Return a cheap token that changes whenever the file may have changed."""
+        ...
+
+    async def load(self) -> tuple[AgentScene, ...]:
+        """Return every scene, in the file's order; none when there is no file yet."""
+        ...
+
+    async def save(
+        self, scene: AgentScene, most: int
+    ) -> tuple[tuple[AgentScene, ...], AgentScene | None]:
+        """Keep `scene` in place of the one of its name; return every scene, and the one replaced.
+
+        The replaced scene's id stays the scene's id.
+
+        Raises:
+            SceneLimitError: It is a new scene and `most` are kept already; nothing was written.
+        """
+        ...
+
+    async def delete(self, scene_id: SceneId) -> tuple[tuple[AgentScene, ...], AgentScene | None]:
+        """Forget one scene; return every scene left, and the one forgotten (None: no such id)."""
+        ...
+
+
+class ToolsCue(Protocol):
+    """A hint to every node that listens: its tool list changed, so read `tools/list` again.
+
+    Payload-free and best-effort, as `OutboxCue` is: what `run_scene` names, after a scene was
+    saved or deleted.
+    """
+
+    async def tools_changed(self) -> None:
+        """Tell every node that listens to list the tools again. Never raises."""
         ...

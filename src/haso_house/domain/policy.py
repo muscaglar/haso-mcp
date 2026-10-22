@@ -198,6 +198,10 @@ MAX_ROUTINES = 40
 its description, schema included, stays under the length docs/CONTRACTS.md section 3.1 promises
 even with the longest ids and `about` lines."""
 
+HARD_MAX_AGENT_SCENES = 40
+"""The most agent scenes any policy.yaml may let the server keep: `run_scene` names each one to
+a model, so its description stays bounded as `run_routine`'s does."""
+
 MAX_ROUTINE_ABOUT_LENGTH = 100
 """The most characters of a routine's `about`, the line `run_routine` shows beside its id."""
 
@@ -398,10 +402,13 @@ class PolicyDocument:
     `never` only adds to the built-in list; a scene outside `audited_scenes` is out of scope.
     `weather` and `location` each switch one read of the voice mount on, or leave it unlisted.
     `colors_key_alone` (`colors: {key_alone: true}`) lets a key alone give a light a colour.
+    `max_agent_scenes` (`agent_scenes: {max_scenes: N}`) lets voice nodes keep up to N agent
+    scenes; None, a file that says nothing, keeps none, and the two scene tools are not listed.
 
     Raises:
         InvalidValueError: `challenge_ttl_s` outside (0, `MAX_CHALLENGE_TTL_S`] seconds, more
-            than `MAX_ROUTINES` routines, or two routines that share a name (`RoutineNames`).
+            than `MAX_ROUTINES` routines, two routines that share a name (`RoutineNames`), or a
+            `max_agent_scenes` outside 1..`HARD_MAX_AGENT_SCENES`.
     """
 
     serial: int
@@ -415,12 +422,16 @@ class PolicyDocument:
     weather: WeatherConfig | None = None
     location: LocationConfig | None = None
     colors_key_alone: bool = False
+    max_agent_scenes: int | None = None
 
     def __post_init__(self) -> None:
         if not 0 < self.challenge_ttl_s <= MAX_CHALLENGE_TTL_S:
             raise InvalidValueError(f"challenge_ttl_s must be in (0, {MAX_CHALLENGE_TTL_S}]")
         if len(self.routines) > MAX_ROUTINES:
             raise InvalidValueError(f"at most {MAX_ROUTINES} routines")
+        scenes = self.max_agent_scenes
+        if scenes is not None and not 1 <= scenes <= HARD_MAX_AGENT_SCENES:
+            raise InvalidValueError(f"max_agent_scenes must be 1 to {HARD_MAX_AGENT_SCENES}")
         RoutineNames.of(self.routines)  # a sentence must never name two routines
 
     def routine(self, routine_id: RoutineId) -> Routine | None:

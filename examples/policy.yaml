@@ -102,3 +102,12 @@ location:
 # Say yes here, and label a light whose colour means something `haso_witness` in Home Assistant:
 # it then always needs the button. A white is a number, bounded by a set_color_temp clamp above.
 colors: {key_alone: true}
+
+# AGENT SCENES: "save this as date night" to a speaker keeps how the lights of one room look, and
+# "date night" sets them so again. They are kept by this server in its own data directory, never
+# in Home Assistant (no scene, script or automation is created), and the owner lists and deletes
+# them with `haso-mcp scenes list` and `haso-mcp scenes delete` (docs/RUNBOOK.md section 13).
+# Every save asks the person first. A run is `act` on each light, under every rule above, so a
+# scene can do nothing its lights could not be told directly. Without this key the two tools do
+# not exist. `max_scenes`, 1 to 40, is how many the server keeps.
+agent_scenes: {max_scenes: 20}

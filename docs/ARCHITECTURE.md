@@ -51,6 +51,9 @@ src/haso_house/
                           numbers a clamp bounds), NumericClamp and `clamp_for` (which clamp bounds a number),
                           TargetSelector (ALL_AREAS), ActRequest, RoutineRequest, UtteranceRequest; Recognition,
                           FastPathPlan, FastPathMiss
+    agent_scenes.py       AgentScene and SceneLight, what a scene keeps; `seen_light`, how a light is kept, inside
+                          the clamps; the scenes file's wire form; `saved_beside` and `without`, the rules a store
+                          keeps; the two scene requests and the sentences of the two tools
     lights.py             LightLook, what `set_light` asks a light to look like; the CSS colour names, the
                           warmth words; `parts_taken`: what a light takes, by its `supported_color_modes`
     household.py          the household mount's vocabulary: AgendaRange, CalendarEvent (four fields and no
@@ -64,7 +67,8 @@ src/haso_house/
                           opt-in, KEY_ALONE_SERVICES, AuditedTargets
     challenges.py         server-observed evidence and proofs; Challenge, ConfirmedChallenge; confirmation rounds
     decisions.py          ApprovedAction, ActuationRef, ApprovalSeal, ApprovalMinter: only a policy engine can mint;
-                          ProposedAction (EntityAction | RoutineRun), Decision, explanations, ReachEntry
+                          ProposedAction (EntityAction | RoutineRun | SceneRun: an `act` per light of a scene),
+                          Decision, explanations, ReachEntry
     queries.py            find/resolve, the query tool's readings, the operator's diagnostic types
     ha_messages.py        the typed requests and events of the one HA connection
     weather.py            the weather read: WeatherWhen, the fixed condition vocabulary, and the ONLY shape a
@@ -84,8 +88,8 @@ src/haso_house/
                           ports ServiceCaller, SentenceRecogniser, RecorderReader, DiagnosticsReader, WitnessFeed,
                           WeatherReader, LocationReader
                           (and its base StateFeed: state changes only, all the announcement pull sees)
-    stores.py             AuditSink, OutboxStore, KeySource, OutboxCue, AnnouncementQueue; the ONE bounded audit
-                          write: record_within, AuditCoalescer + record_all_within
+    stores.py             AuditSink, OutboxStore, KeySource, OutboxCue, AnnouncementQueue, AgentSceneStore,
+                          ToolsCue; the ONE bounded audit write: record_within, AuditCoalescer + record_all_within
     actuation_path.py     HouseView, TargetLookup, PolicyDecider, PolicyExplainer, ActionRunner, UtterancePlanner;
                           ChallengeLedger (for use cases), EvidenceInbox (for the witness watcher); WitnessSource
     admission.py          ClientDirectory, TaintLedger, RateLimiter; CallGuard: admit, charge, conclude
@@ -131,6 +135,8 @@ src/haso_house/
     wording.py            the confirmation prompt; a refusal worded by its cause  [tests/policy_engine]
     engine.py             tiers, decisions, the only minter                       [tests/policy_engine]
     document.py reach.py  policy.yaml parser; key-alone reach generator           [tests/policy_document_reach]
+    problems.py           how a policy.yaml that cannot load is told: a path and a fixed phrase, never
+                          the file's words                                        [tests/policy_document_reach]
   fast_path/              from a sentence to a plan, executing nothing; `from haso_house.fast_path import X`
     intent_table.py       the built-in intents the fast path can plan, and their handlers' filters [tests/fast_path]
     planner.py            FastPathPlanner: recognise WITHOUT executing, narrow, settle where [tests/fast_path]
@@ -139,13 +145,18 @@ src/haso_house/
   audit.py                JSONL audit log with rotation; the offline read of it; NoAuditLog [tests/audit_log]
   insights.py             audit records -> the owner's weekly report, as text and JSON (pure) [tests/audit_log]
   outbox.py               Outbox + JSONL store                                    [tests/outbox]
+  scene_store.py          the agent scenes file, written whole under a lock; the commands' offline read and
+                          delete                                                  [tests/agent_scenes]
   keys/                   who may call; `from haso_house.keys import X`           [tests/keys]
     document.py registry.py   the clients.yaml parser; YamlKeySource, KeyRegistry, the expiry report, keygen
   usecases/               application services; `from haso_house.usecases import X`
     admission.py          the CallGuard: admit, charge and conclude               [tests/admission_limits]
     actuation.py control.py   the one actuation path (a dry run stops on it); act, run_routine, undo,
                           handle_utterance, which makes a sentence that names a routine that routine's
-                          run_routine                                             [tests/usecases_actuation]
+                          run_routine, and plans one that names a scene as its run [tests/usecases_actuation]
+    agent_scenes.py       AgentScenes, the scenes in force (read in the background, never by a request), who
+                          may see one; run_scene, and a scene's run on the fast path [tests/agent_scenes, tests/e2e]
+    scene_saving.py       save_scene: the question every save asks, and what a yes keeps [tests/usecases_actuation]
     answers.py            what the path ANSWERS (a run, a dry run, a refusal, THE "nothing there"), and
                           AnswerMemory: a call sent again is answered before it is decided [tests/usecases_actuation]
     undo.py               UndoMemory: each client's last action, five minutes; THE table of undoable kinds
@@ -169,8 +180,10 @@ src/haso_house/
     config.py testing.py  the household.yaml model and the credentials file; a fake of each port
 src/haso_mcp/
   envelope.py             ToolEnvelope <-> MCP structured content                 [tests/mcp_plumbing]
-  schemas.py              every tool's published JSON input schema and description; that of
-                          `run_routine` names the policy's routines               [tests/mcp_plumbing]
+  schemas.py              every tool's published JSON input schema                [tests/mcp_plumbing]
+  descriptions.py         what each tool says it is for: `run_routine` names the policy's routines,
+                          `run_scene` the caller's scenes, a household tool what `reads_taint` makes a
+                          read cost                                               [tests/mcp_plumbing]
   arguments.py            raw arguments -> domain requests, validated by US       [tests/mcp_plumbing]
   auth.py                 StaticKeyVerifier; MountDoor, what every mount does alike: the caller, tool visibility
                           and default-deny `open_call`, the `tool.call` span, crash and denial reports,
@@ -191,7 +204,9 @@ src/haso_mcp/
   app/weather.py          its weather corner: built only when policy.yaml names an entity [tests/e2e]
   app/location.py         its location corner: built only when policy.yaml has a `location` key [tests/e2e]
   app/vocabulary.py       its vocabulary corner: the policy's routines and scenes, the audit trail [tests/app]
-  app/cli.py              serve, keygen, policy-explain, reach, lint, insights    [tests/cli]
+  app/scenes.py           its agent scenes corner: built only when policy.yaml says `agent_scenes` [tests/e2e]
+  app/cli.py              serve, keygen, policy-explain, reach, lint, insights, scenes [tests/cli]
+  app/scene_commands.py   `scenes list` and `scenes delete`, offline, as the server's user [tests/cli]
 tests/fixtures/           elm_clients.yaml, elm_policy.yaml: the documented example files, frozen
 tests/integration_core/   the real engine, resolver, facades, executor, ledger together
 tests/e2e/                the real ASGI app, real keys, Elm Cottage
@@ -214,12 +229,12 @@ siblings and may not import each other.
         |
    confirmation | auth | gate | auth_journal
         |
-   envelope | schemas | arguments | config                                  haso_mcp
+   envelope | schemas | descriptions | arguments | config                   haso_mcp
   ------+---------------------------------------------------------------------------
    haso_house.usecases | household  use cases depend on PORTS only, never on a core module  haso_house
         |
    ha | policy | fast_path | telemetry | house_model | resolver | executor |
-   challenges | witness | taint | outbox | ratelimit | audit | insights | keys
+   challenges | witness | taint | outbox | ratelimit | audit | insights | keys | scene_store
         |
    service_table
         |
@@ -504,7 +519,9 @@ never declared to a model, never fed model output.
    call becomes that routine's `run_routine`, from `CallGuard.admit` to the audit trail, under the
    sentence's idempotency key and digest. A script is therefore still turned on by `run_routine` alone,
    as `ApprovedAction` insists; a witness routine still waits for the button, and a tainted session is
-   refused one after a wake word too. Every other sentence goes on below, admitted exactly as `act`.
+   refused one after a wake word too. A sentence that names an agent scene WHOLE, one the caller may see
+   (section 14), is not recognised either: it is PLANNED as that scene's run and goes on at step 5, still
+   as this tool's call. Every other sentence goes on below, admitted exactly as `act`.
 3. Recognition comes FIRST. `UtterancePlanner.plan`: the recogniser asks Home Assistant what the sentence
    WOULD do, without executing it. The reply's targets are CANDIDATES: the matcher filters by name, area
    and domain only. Home Assistant matches a sentence that names no area ("turn on the lights") only when
@@ -586,7 +603,7 @@ admin-equivalent by nature. The answer is advice to the owner and changes no dec
 
 ## 11. Scope of v0.1, and the roadmap
 
-In v0.1: the two mounts and their tools as listed in `docs/CONTRACTS.md` (dry run and `undo` included), the optional household mount
+In v0.1: the two mounts and their tools as listed in `docs/CONTRACTS.md` (dry run, `undo` and the optional agent scenes included), the optional household mount
 (calendar read, notes, mail ingest, to-do lists; section 12 below says what bounds it), the three tiers with soft and
 entity-edge witness confirmation, the NEVER list enforced twice, the fast path, the announcement outbox
 filled by PULL from text helpers (`announce_from`), per-client rate limits and mint cap, the JSONL audit log with rotation,
@@ -616,7 +633,7 @@ explicit read-only allow-list so that a voice node may ask whether the front doo
 | Adversary | What they have | What stops them |
 |---|---|---|
 | **A manipulated model** on an honest node (prompt injection through a web page, a calendar entry, an announcement) | tool calls, in a session the node marks tainted | The node refuses tainted actuation; the server mirrors the taint and refuses too. Claims can only raise a tier. The fast path never sees model output. Reach is bounded by scope whatever the model asks for. |
-| **A compromised node or a stolen key** | a valid key; its taint claims and soft "yes" answers are worthless | **KEY_ALONE** bounds it to its own room plus a named shared set, six entities a request (the owner's `limits` can make that up to 32, and a speaker with no witness may answer its own "shall I go ahead?" for up to `witness_max_entities`: the same entities in fewer requests, never more of them), reversible services, values inside a CONFIGURED clamp (a light's colour temperature among them), a light's colour only where policy.yaml opens colours, under a rate limit that stale confirmation states and malformed calls cannot get around: the generated `key_alone_reach` list is exactly what such a key can do, and reviewing it is the acceptance test. **WITNESS** needs evidence the server observes itself on a button the key cannot press, bound to one request, single use, with a deadline. **NEVER** is refused twice and mostly unrepresentable. It cannot probe what exists (out of scope looks like absent) and cannot fill the audit log to switch the house off (rotation, coalescing). Revocation is deleting one line of clients.yaml and takes seconds, pending confirmations included. |
+| **A compromised node or a stolen key** | a valid key; its taint claims and soft "yes" answers are worthless | **KEY_ALONE** bounds it to its own room plus a named shared set, six entities a request (the owner's `limits` can make that up to 32, and a speaker with no witness may answer its own "shall I go ahead?" for up to `witness_max_entities`: the same entities in fewer requests, never more of them), reversible services, values inside a CONFIGURED clamp (a light's colour temperature among them), a light's colour only where policy.yaml opens colours, under a rate limit that stale confirmation states and malformed calls cannot get around: the generated `key_alone_reach` list is exactly what such a key can do, and reviewing it is the acceptance test. **WITNESS** needs evidence the server observes itself on a button the key cannot press, bound to one request, single use, with a deadline. **NEVER** is refused twice and mostly unrepresentable. It cannot probe what exists (out of scope looks like absent) and cannot fill the audit log to switch the house off (rotation, coalescing). Revocation is deleting one line of clients.yaml and takes seconds, pending confirmations included. An agent scene adds no reach: its run is `act` on each of its lights, so a key runs no scene it could not run light by light. Such a key CAN keep new scenes (it answers its own question) and so plant a name a sentence later runs, in the room it already reaches; it reads the names of the scenes whose lights it may read, and deletes none: the owner lists and deletes them from the command line (section 14). |
 | **A network attacker** without a key | packets | Loopback binding, by design; the pre-auth gate drops oversized and proxied requests before SDK parsing, pins `Host`, and backs off requests without a valid key (never the valid ones); keys are compared in constant time and only hashes are stored; every 401 and 403 is audited. |
 | **Text that arrives through the household mount** (a calendar invitation, a note, an email) | words in the model's context | Everything the mount returns says `untrusted: true`; a read that succeeds taints the session in the SERVER's mirror, so no actuation follows in it, whatever the node claims, and taint is marked when a note is READ, so yesterday's mail taints today's fresh session. An owner may switch that one rule off (household.yaml `reads_taint: false`): such text can then steer a model that goes on to act, within the key's reach and tiers as any model error is, and a session the node or an announcement tainted is still refused; the tools' descriptions say which rule holds. Mail becomes a note only from a listed sender the receiving provider vouches for (topmost `Authentication-Results`, DMARC aligned), as fenced data under a server-chosen name. The mount cannot send, fetch or write a calendar; `notes_append` writes one fixed file, and `todo_add` and `todo_done` add to and tick off the to-do lists household.yaml names, each in an untainted session only. A stolen voice key reads the listed calendars' titles, the notes folder and the listed to-do lists, can add items to those lists and tick them off (six writes a minute), and nothing else. |
 | **A manipulated operator agent** | an operator key | A separate mount with a disjoint tool registry, read-only, no executor in its object graph; results pass an attribute allow-list, are redacted, and mark third-party text as untrusted data; the history of people, device trackers, zones, alarm panels and phone-app sensors is not served, and what people said (the `text` of an audit record) is served as its digest only unless the key also holds `operator:transcripts` (a short sentence can still be guessed: the residual risks below). |
@@ -662,10 +679,44 @@ against the same semantics. A test asserts that each double fits its port.
 | `LocationReader` | `HouseLocationReader` | the `FakeHouse`'s RAW configuration (`core_config`, Elm Cottage's with its directories and URLs), reduced by the domain's own `HouseLocation.of` as the real decoder reduces it; can be told to fail, and counts what it was asked |
 | `ClientDirectory` | `StaticClientDirectory` | VALID, EXPIRED, UNKNOWN; constant-time; `replace` imitates a reload |
 | `TaintLedger`, `RateLimiter`, `CallGuard` | `RecordingTaintLedger`, `OpenLimiter`, `RecordingCallGuard` | the monotone rule, and a `peek` that leaves no trace; buckets a test can empty; admit, charge, conclude recorded |
-| `AnnouncementQueue`, `OutboxCue` | `InMemoryAnnouncementQueue`, `RecordingOutboxCue` | ownership, order, expiry, depth; remembered cues |
+| `AnnouncementQueue`, `OutboxCue`, `ToolsCue` | `InMemoryAnnouncementQueue`, `RecordingOutboxCue` | ownership, order, expiry, depth; remembered cues, and how often the nodes were told to list their tools again |
+| `AgentSceneStore` | `InMemorySceneStore` | the scenes in a tuple, under the domain's own rules (`saved_beside`, `without`), the file's; `edit` does what the command line does; can be told to fail |
 | `AuditSink`, `OutboxStore`, `KeySource` | `InMemoryAuditSink`, `InMemoryOutboxStore`, `InMemoryKeySource` | each can be told to fail. (`NoAuditLog` of `haso_house.audit` is no double: it is the sink `lint`, `reach` and `policy-explain` run with, so that evaluating leaves nothing in the server's trail) |
 | `TodoHa`'s three requests | `FakeHouse.todo_lists` behind `FakeHaLink` | RAW rows per list, completed ones included, reduced by the domain's `open_todo_items` exactly as the real decoder does; `add_todo_item` and `complete_todo_item` do what the two services do. The to-do tools have no port and no fake of their own: their tests run on this house |
 | `CalendarSource`, `NotesStore`, `Mailbox` | `FakeCalendarSource`, `InMemoryNotes`, `ScriptedMailbox` | the household ports' doubles. They live in `haso_house.household.testing`, beside their ports, because `haso_house.testing` sits BELOW the household package in the layers; the same import contract and meta-test keep them out of production |
 
 The driving ports (`ports/application.py`) are stubbed by the adapter packages themselves: a stub there is three
 lines, and what it must return is the subject of those packages' tests.
+
+## 14. Agent scenes: where they live, and why they are not Home Assistant's
+
+"Save this as date night" keeps how the lights of ONE area look; "date night" later sets them so again.
+The scenes are PRESETS this server keeps itself, in one file of its own data directory
+(`scene_store.py`, `docs/CONTRACTS.md` section 13), and never scenes of Home Assistant:
+
+- **A voice node never creates or edits Home Assistant's scenes, scripts or automations.** That is the
+  owner's decision, and the reason is the one behind the frozen service table (section 7): a Home Assistant
+  scene can set ANYTHING, which is why only the scenes the owner has read (`audited_scenes`) can be turned on
+  at all. A scene a node could write would be an unreviewed script with the server's credential. No
+  service of the frozen table writes one, and none is added: the table is still nineteen pairs.
+- **A run is `act`, light by light.** What a scene keeps is no service call but, per light, whether it was on
+  and its brightness and colour or white. Running it proposes `SceneRun`: one `EntityAction` per light the
+  house still has, found by its rename-proof reference. The engine judges each part as it judges `act`
+  (scope, NEVER, labels, clamps, the colour opt-in, the service table), the tier is the strictest part's and
+  the count's, and the executor sends `light.turn_on` and `light.turn_off`. So a scene can never do what the
+  same lights could not be told directly, and it reaches nothing a key does not reach without it: the
+  reach list (`haso-mcp reach`), asked through `act`, stays complete.
+- **Saving is a question.** Every save asks first, through the soft confirmation of section 6, whatever the
+  turn; a tainted session cannot save, since an injected "keep this" would plant a name that a sentence
+  later runs. What is kept is read from the server's own mirror at the yes: the lights of one area that the
+  key may read, at most the key-alone cap of them, every number inside the owner's clamps.
+- **Who sees a scene.** A client is told of a scene (in `run_scene`'s description, its vocabulary, and on the
+  fast path) only when it may READ every light of it that the house still has: no oracle, as for any name. A
+  sentence that names a scene a node may not see goes on to Home Assistant, so another room's scene takes no
+  sentence away from a node.
+- **The owner audits and deletes.** The file is the server's user's alone; `haso-mcp scenes list` and
+  `haso-mcp scenes delete` read and edit it offline, with no language model in between, which is how a
+  house's own dashboard shows and deletes them. A voice key cannot delete one. The server reads the file at
+  start-up and whenever it changed, every 5 seconds (`AgentScenes.run`), and cues listening nodes to list
+  their tools again. Every save and delete is a `scene` audit record, and a run's DECISION names the scene;
+  all by the scene's id, never by its name, which is somebody's words.

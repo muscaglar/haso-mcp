@@ -60,6 +60,7 @@ from haso_house.ports import (
     UtterancePlanner,
     wait_at_most,
 )
+from haso_house.usecases.agent_scenes import SceneRuns, scene_run
 from haso_house.usecases.redaction import (
     Redactor,
     Row,
@@ -80,8 +81,9 @@ voice node, so a long reply gives way after each batch, where a time limit can s
 type _Served = Row | ToolEnvelope
 """What one read produced: the detail of an `ok` answer, or the answer that takes its place."""
 type _Read = Callable[[Redactor], Awaitable[_Served]]
-type _Question = tuple[ProposedWork, str | None]
-"""What policy is asked about: the work, and the intent a sentence was recognised as."""
+type _Question = tuple[ProposedWork, Row]
+"""What policy is asked about: the work, and what the answer adds of how it was found (the intent
+a sentence was recognised as, or the agent scene it named)."""
 
 
 async def _guarded(
@@ -294,8 +296,13 @@ class ExplainService:
         clock: Clock,
         *,
         routines: Iterable[Routine] = (),
+        scenes: SceneRuns | None = None,
     ) -> None:
-        """`routines` are policy.yaml's: a sentence that names one is explained as its run."""
+        """`routines` are policy.yaml's: a sentence that names one is explained as its run.
+
+        `scenes` are the agent scenes, None when policy keeps none: a sentence that names one
+        the client may see is explained as that scene's run, as the fast path plans it.
+        """
         self._guard = guard
         self._house = house
         self._clients = clients
@@ -306,6 +313,7 @@ class ExplainService:
         self._telemetry = telemetry
         self._clock = clock
         self._names = RoutineNames.of(routines)
+        self._scenes = scenes
 
     async def explain(self, ctx: CallContext, request: ExplainRequest) -> ToolEnvelope:
         """Resolve or plan as the named client, then describe the decision. Evaluates only."""
@@ -335,7 +343,7 @@ class ExplainService:
                 return ToolEnvelope.because(ReasonCode.INVALID_ARGUMENTS)
             if isinstance(question, ToolEnvelope):
                 return question
-            work, intent = question
+            work, found = question
             # A clean turn that began with a wake word: the answer shows the tier, not a taint.
             claims = TurnClaims.attended(request.utterance or "")
             proposal = ProposedAction(decision_id, client, tool, claims, False, work)
@@ -344,9 +352,7 @@ class ExplainService:
             self._telemetry.event(
                 LogEvent.OPERATOR_READ, rows=verdicts, redacted=0, transcripts=False
             )
-            detail = explanation_row(explanation, admission)
-            if intent is not None:
-                detail["intent"] = intent
+            detail = explanation_row(explanation, admission) | found
             if isinstance(work, RoutineRun):
                 detail["routine"] = work.routine
             return ToolEnvelope.ok(detail=detail)
@@ -361,17 +367,11 @@ class ExplainService:
     ) -> _Question | ToolEnvelope:
         """Resolve the action, or plan the sentence WITHOUT executing it, as `client` would."""
         if routine is not None:  # named whole: nothing is planned for it, on the fast path either
-            return RoutineRun(routine.routine_id), None
+            return RoutineRun(routine.routine_id), {}
         refused = None if admission is None else admission.value
         action = request.action
         if action is None:
-            text = request.utterance or ""
-            plan = await self._planner.plan(text, request.language, client, snapshot)
-            if isinstance(plan, FastPathMiss):
-                missed: Row = {"fast_path": plan.reason.value, "admission": refused}
-                return ToolEnvelope.because(plan.reason, detail=missed)
-            work = EntityAction(plan.kind, plan.entities, plan.value, plan.unit, look=plan.look)
-            return work, plan.intent
+            return await self._planned(request, client, snapshot, refused)
         resolution = self._lookup.resolve(action.targets, client, snapshot, kind=action.kind)
         if resolution.status is ResolutionStatus.EMPTY_SELECTOR:
             return ToolEnvelope.because(ReasonCode.INVALID_ARGUMENTS)
@@ -382,7 +382,24 @@ class ExplainService:
         work = EntityAction(
             action.kind, resolution.entities, action.value, action.unit, named, action.look
         )
-        return work, None
+        return work, {}
+
+    async def _planned(
+        self, request: ExplainRequest, client: Client, snapshot: HouseSnapshot, refused: str | None
+    ) -> _Question | ToolEnvelope:
+        """A sentence, as the fast path plans it: a scene it names, or what Home Assistant heard."""
+        text = request.utterance or ""
+        scenes = self._scenes
+        spoken = None if scenes is None else scenes.spoken_on(text, client, snapshot)
+        run = None if spoken is None else scene_run(spoken, snapshot)[0]
+        if spoken is not None and run is not None:  # named whole: Home Assistant is not asked
+            return run, {"scene": spoken.name}
+        plan = await self._planner.plan(text, request.language, client, snapshot)
+        if isinstance(plan, FastPathMiss):
+            missed: Row = {"fast_path": plan.reason.value, "admission": refused}
+            return ToolEnvelope.because(plan.reason, detail=missed)
+        work = EntityAction(plan.kind, plan.entities, plan.value, plan.unit, look=plan.look)
+        return work, {"intent": plan.intent}
 
 
 def _explained_as(request: ExplainRequest, routine: Routine | None) -> EntryPoint:

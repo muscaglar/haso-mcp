@@ -32,6 +32,13 @@ longitude rounded to the decimals the owner chose (two, about a kilometre, unles
 otherwise), the country and the time zone, for anything local a person asks about. Without the key the
 tool is not listed and the server asks Home Assistant nothing about where the house is.
 
+**Agent scenes**, when `policy.yaml` says `agent_scenes`: "save this as date night" keeps how the lights of
+one room look, after the speaker has asked "Shall I save the Lounge as date night?", and "date night" later
+sets them so again. The server keeps them itself, never as Home Assistant scenes (a voice node creates or
+edits no scene, script or automation of Home Assistant), and a run is `act` on each light under every rule
+of this page, so a scene can do nothing its lights could not be told directly. The owner lists and deletes
+them with `haso-mcp scenes`, offline, as a dashboard can.
+
 **Shopping and to-do lists** are Home Assistant's own to-do entities, and only the ones `household.yaml`
 names, each under the household's own word for it ("shopping"): `todo_list`, `todo_add` and `todo_done` on
 the household mount. A shared list is somebody else's text, so its items are served as untrusted data,
@@ -133,6 +140,11 @@ house, and by manual runs against one real Home Assistant. Not verified:
   white it is given as its nearest colour. Only the test-suite's own client has asked for a look. On the
   fast path, that a real recogniser answers "make the lounge lights red" or a sentence with a temperature
   as `HassLightSet` with a `color` name or a `temperature` in kelvin, as the scripted one does.
+- **Agent scenes** (`save_scene`, `run_scene`, `haso-mcp scenes`). UNVERIFIED against a real Home Assistant
+  and real lights: what a scene keeps is read from `brightness`, `color_mode`, `color_temp_kelvin` and
+  `rgb_color` as the in-memory house reports them, and a run sends what `set_light` sends. Only the
+  test-suite's own client has saved or run one; no voice node has asked "save this as date night" yet, nor
+  has a dashboard run the two commands as the service's user.
 - **The vocabulary** (`house://vocabulary`: the names a key may say, most likely first, for a node's speech
   to text). UNVERIFIED against a real voice node's speech to text: whether the list helps it spell the
   house's names is unmeasured. A real Home Assistant's entity registry list does carry `hidden_by` (`user` or
@@ -251,6 +263,7 @@ and read every line. A voice client connects to `http://127.0.0.1:8765/voice/mcp
 | `haso-mcp lint` | Reports references that do not resolve, and warns of covers that lack a device class, of a client whose `key_alone` says `areas: all` with no `domains`, of a client whose anchor the fast path ignores (another room, no area, no device), and of a notes directory its group or others can write. Its last line always sums up: `no problems found: 4 clients, 19 references checked, 1 cover without a device class`. Exit 1 when a reference does not resolve; a warning never changes the exit code; 2 when the files or Home Assistant cannot be read. |
 | `haso-mcp reach` | Prints everything each key can do with no witness, one line each, on standard output; then, on standard error, one line per client that counts the entities and services it reaches alone. |
 | `haso-mcp insights [--since 7d] [--json]` | Sums up the audit log, offline and read-only: requests per client and tool (one column per way a call ended, and a row adds up), refusals by reason (`out_of_scope` included, although the client heard a plain miss), how often each sentence the house did not recognise came up (by digest: the log does not keep the words of a miss), how the witness button is used, dry runs and undos, p50 and p95 of each tool's duration. `docs/RUNBOOK.md` section 7 says how to read it once a week. It takes no key: it reads the audit files directly, so only the service's user and root can run it. |
+| `haso-mcp scenes list [--json]`, `haso-mcp scenes delete ID` | The agent scenes, offline: every scene with its id, room, number of lights, when and by which speaker it was saved, as text or as JSON for a dashboard; and deleting one, which the server notices within 5 seconds and the audit trail records. Like `insights` it takes no key, reads `data_dir` and runs as the service's user (`docs/RUNBOOK.md` section 13). Exit 1: no scene has that id; 2: the file cannot be read or written. |
 | `haso-mcp policy-explain --client ID (--utterance TEXT \| --action JSON)` | Says what policy would answer, and why. Evaluates only; it cannot act. Exit 1 when the answer is a refusal, also for a client that is suspended or lacks the scope. |
 | `haso-mcp --config FILE COMMAND` | Names the optional YAML settings file; `HASO_MCP_*` variables override it. |
 
@@ -289,7 +302,7 @@ vulnerability), not in a public issue: [`SECURITY.md`](SECURITY.md) says what to
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | How it is put together and why; the request path; the threat model; the roadmap |
 | [`docs/CONTRACTS.md`](docs/CONTRACTS.md) | Everything a client, an operator or an automation can depend on: tools, envelopes, confirmation rounds, `clients.yaml`, `policy.yaml`, the audit record, settings |
 | [`docs/TELEMETRY.md`](docs/TELEMETRY.md) | Every log event, span and metric, and which deserve an alert |
-| [`docs/RUNBOOK.md`](docs/RUNBOOK.md) | Installing as a service; a node was stolen; the audit log cannot be written; key rotation; covers; the household mount |
+| [`docs/RUNBOOK.md`](docs/RUNBOOK.md) | Installing as a service; a node was stolen; the audit log cannot be written; key rotation; covers; the household mount; listing and deleting agent scenes |
 | [`docs/walkthrough.html`](docs/walkthrough.html) | The repository in one page, with diagrams: what a request passes before the house moves, where to open the code for a change, the files an owner edits, the audit trail, the checks, the known gaps. Open it in a browser; it loads nothing from the network, and a test holds every name on it to the code |
 | [`AGENTS.md`](AGENTS.md) | Read first by whoever changes the code, person or coding agent: the commands, the map, what to touch for each change, the gates CI enforces |
 | [`docs/MAINTAINING.md`](docs/MAINTAINING.md) | For whoever changes the code: the flow with file names, how to add things, where to look, the tests |

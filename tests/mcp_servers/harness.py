@@ -68,6 +68,7 @@ from tests.mcp_servers.stubs import (
     StubNotes,
     StubOperator,
     StubReads,
+    StubScenes,
     StubTodo,
     StubWeather,
 )
@@ -111,6 +112,8 @@ VALID: Mapping[EntryPoint, dict[str, Any]] = {
     EntryPoint.ACT: LIGHT_ON,
     EntryPoint.RUN_ROUTINE: {"routine": "goodnight", "idempotency_key": "turn-8"},
     EntryPoint.UNDO: {"idempotency_key": "turn-9"},
+    EntryPoint.RUN_SCENE: {"scene": "date night", "idempotency_key": "turn-10"},
+    EntryPoint.SAVE_SCENE: {"name": "date night"},
     EntryPoint.FIND: {"query": "ceiling", "limit": 3},
     EntryPoint.QUERY: {"kind": "state", "entity_ids": ["light.kitchen_ceiling"]},
     EntryPoint.WEATHER: {"when": "today"},
@@ -208,10 +211,12 @@ class Mounts:
         weather: bool = True,
         location: bool = True,
         reads_taint: bool = True,
+        scenes: bool = True,
     ) -> None:
         """`calendar`, `notes` and `todo` say which sources household.yaml configures and
         `reads_taint` what it says of reads; `routines` what policy.yaml declares, `weather`
-        whether it names a weather entity, `location` whether it has the `location` key."""
+        whether it names a weather entity, `location` whether it has the `location` key, `scenes`
+        whether it keeps agent scenes."""
         self.clock = FakeClock()
         self.telemetry = RecordingTelemetry()
         self.guard = RecordingCallGuard()
@@ -231,6 +236,7 @@ class Mounts:
             clients=self.directory,
             weather=StubWeather(script) if weather else None,
             location=StubLocation(script) if location else None,
+            scenes=StubScenes(script) if scenes else None,
         )
         operator = OperatorServices(
             StubOperator(script), StubExplain(script), guard, self.directory

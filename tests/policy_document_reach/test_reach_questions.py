@@ -185,12 +185,14 @@ def test_a_tool_on_a_mount_that_does_not_serve_the_clients_kind_is_not_asked_abo
 
 def test_asking_through_act_and_run_routine_covers_every_tool_that_can_change_the_house() -> None:
     # The fast path and `undo` propose the same entity actions as `act` (an undo only on targets
-    # its caller has just changed). The list stays complete only while both are admitted exactly
-    # as `act` is and no fifth actuating tool exists; the day either changes, this goes red and
-    # the generator has to learn the new question.
+    # its caller has just changed), and an agent scene's run proposes `act` of each of its lights,
+    # each part judged as that `act` (a scene a sentence names rides the fast path). The list
+    # stays complete only while all three are admitted exactly as `act` is and no sixth
+    # actuating tool exists; the day either changes, this goes red and the generator has to
+    # learn the new question.
     act = ENTRY_POINTS[EntryPoint.ACT]
 
-    for like_act in (EntryPoint.HANDLE_UTTERANCE, EntryPoint.UNDO):
+    for like_act in (EntryPoint.HANDLE_UTTERANCE, EntryPoint.UNDO, EntryPoint.RUN_SCENE):
         assert (ENTRY_POINTS[like_act].mount, ENTRY_POINTS[like_act].scope) == (
             act.mount,
             act.scope,
@@ -200,6 +202,7 @@ def test_asking_through_act_and_run_routine_covers_every_tool_that_can_change_th
         EntryPoint.RUN_ROUTINE,
         EntryPoint.HANDLE_UTTERANCE,
         EntryPoint.UNDO,
+        EntryPoint.RUN_SCENE,
     }
 
 

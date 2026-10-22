@@ -654,7 +654,54 @@ is, from the likeliest cause on:
 What helps a name that is in the list and still misheard is an alias in Home Assistant, written as people
 say it: an alias follows its name in the list.
 
-## 13. Anything else
+## 13. Agent scenes: list and delete them
+
+With `agent_scenes: {max_scenes: 20}` in `policy.yaml` a speaker can be told "save this as date night":
+it asks "Shall I save the Lounge as date night?", and on a yes keeps how the lights of that room look.
+"Date night", said later, sets them so again, under every rule a light is under when it is told directly
+(`docs/CONTRACTS.md` section 3.1). The scenes are this server's own, in `agent_scenes.json` of `data_dir`:
+Home Assistant never sees one, and no Home Assistant scene, script or automation is created. Without the
+key there are none, and the two tools are not listed. A speaker cannot delete a scene; you do, here.
+
+Both commands are offline, as `insights` is (section 7): they read the file of the REAL data directory as
+the service's user, take no key, and work with the server stopped. They do not go through the `haso`
+function of section 1, whose data directory is a throw-away:
+
+```sh
+# Every scene: its id, name, room, how many lights, when and by which speaker it was saved.
+sudo systemd-run --pipe --wait --collect --quiet -p User=haso-mcp \
+  -p EnvironmentFile=/etc/haso-mcp/haso-mcp.env \
+  -E HASO_MCP_MODE=standalone -E HASO_MCP_HA_TOKEN_FILE=/dev/null \
+  /opt/haso-mcp/bin/haso-mcp scenes list
+# The same as JSON, for a dashboard: {"scenes": [{"id", "name", "area", "lights", "saved_at", "saved_by"}]}
+#   ... haso-mcp scenes list --json
+# Delete one by the id the list shows. Exit 1: no scene has that id.
+#   ... haso-mcp scenes delete sc-6Qm2
+```
+
+A house's own dashboard runs exactly these, as the service's user, with no language model in between.
+Never as plain root: a scenes file root wrote is one the server cannot read (section 3 says how to hand a
+file back with `chown`).
+The running server notices a deletion within 5 seconds: from then on the scene is not run, not named to
+a model, and not spelt by a speaker's speech to text (`scenes.loaded` in the log, with how many are
+left). Every deletion is a `scene / deleted` record in the server's audit trail, by the scene's id; every
+save a `scene / saved` or `replaced` record, which names the speaker:
+
+```sh
+sudo jq -c 'select(.kind == "scene")' /var/lib/haso-mcp/audit.jsonl
+```
+
+A scene's NAME is in no audit record and no log line: it is somebody's words, kept in the scenes file
+alone. Whoever can run the commands above, the service's user and root, can read every name.
+
+**Something is wrong.** `scenes list` exits 2, or the log says `scenes.store.failed`: the file cannot be
+read or written. `error_type` `SceneStoreError` with `operation` `load` is a file that is no scenes file
+(damaged, or edited by hand): the server keeps the scenes it had and saves nothing new until it is
+repaired, so move it aside (`agent_scenes.json.bad`) to start with none. `put` is a save that failed:
+the disk (section 3 has the checks), or a hung one (`TimeoutError`). A speaker says "I can't keep any more
+scenes. Delete one first." when `max_scenes` are kept: delete one here, or raise the number and restart.
+
+## 14. Anything else
 
 `docs/TELEMETRY.md` section 3 lists the events worth an alert and why; `docs/MAINTAINING.md` section 3 says
 which log events, spans and metrics to read first for each symptom.

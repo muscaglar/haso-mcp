@@ -53,6 +53,13 @@ The other entry points share the first four stages and then differ:
   `_Call.answer` of `src/haso_house/usecases/actuation.py`, hands back the first answer. The log shows
   `tool.call.finished` with `replayed: true` and nothing between it and the admission: no `policy.decision`, no
   `challenge.*`, no `executor.*`. The memory is filled in `_carry_out`, beside `UndoMemory`.
+- Agent scenes (only with `agent_scenes` in policy.yaml; wired in `src/haso_mcp/app/scenes.py`): `save_scene` is
+  `src/haso_house/usecases/scene_saving.py`, which asks every time through the challenge ledger and keeps the
+  lights through `AgentScenes` (`scenes.saved`); `run_scene`, and a sentence that names a scene the caller may see
+  (`fast_path.planned` with `outcome: scene`), are `src/haso_house/usecases/agent_scenes.py`, which proposes a
+  `SceneRun` (`act` per light) to the actuation path above. `AgentScenes.run` reads the file
+  (`src/haso_house/scene_store.py`) in the background (`scenes.loaded`, `scenes.store.failed`); the commands are
+  `src/haso_mcp/app/scene_commands.py`.
 - `undo`: `ControlService.undo` in `src/haso_house/usecases/control.py` asks `UndoMemory`
   (`src/haso_house/usecases/undo.py`) what the caller's last action was, proposes its inverse as an ordinary
   `EntityAction`, and takes the actuation path above. Its records carry `undo_of`. After every run the memory logs
@@ -70,7 +77,7 @@ The other entry points share the first four stages and then differ:
   `src/haso_house/household/service.py`, where `HouseholdDesk` admits, watches the session's taint and concludes every
   call (`household.*`); a successful read taints the session in `src/haso_house/taint.py`, unless
   household.yaml says `reads_taint: false` (`HouseholdConfig` in `src/haso_house/household/config.py`), and
-  the tools' descriptions follow it (`household_descriptions` in `src/haso_mcp/schemas.py`).
+  the tools' descriptions follow it (`household_descriptions` in `src/haso_mcp/descriptions.py`).
 - The operator mount: `src/haso_mcp/operator_server.py`, `src/haso_house/usecases/operator.py`, and
   `src/haso_house/usecases/redaction.py`, which decides what may leave the server (`operator.read`).
 - In the background: `src/haso_house/ha/link.py` (`ha.link.*`), `src/haso_house/house_model.py` (`house.sync.*`,
@@ -108,8 +115,8 @@ example of a tool that reads ONE entity the owner names in policy.yaml (a house-
    audit do not trust what the adapter wrote), starts with `CallGuard.admit` and ends with `CallGuard.conclude`, and
    it sees ports only. A tool that CHANGES the house never grows a path of its own: build a `ProposedAction` and go
    through `usecases/actuation.py`, so that policy, confirmation, the executor and the audit records apply unchanged.
-6. The adapter: the schema and description in `src/haso_mcp/schemas.py`, a `parse_<tool>` in
-   `src/haso_mcp/arguments.py`, one row in `_routes` of `src/haso_mcp/voice_server.py`.
+6. The adapter: the schema in `src/haso_mcp/schemas.py`, the description in `src/haso_mcp/descriptions.py`, a
+   `parse_<tool>` in `src/haso_mcp/arguments.py`, one row in `_routes` of `src/haso_mcp/voice_server.py`.
 7. A method added to an existing use-case class (`ReadService`, `ControlService`) needs no wiring. A NEW class is
    built by a function in a file of its own, as `wire_weather` in `src/haso_mcp/app/weather.py` is, and
    `src/haso_mcp/app/container.py` only calls it: that module is close to the 500-line cap.
@@ -164,9 +171,9 @@ change of it needs drops every pending challenge.
   both scopes, its own cap and its witness pin; of each resolved entity its id, reference, area, labels and device
   class; the tier; the calls.
 - **Left out on purpose:** a client's rate limits, anchor and `announce_from`, which change nothing a request may
-  do. `never`, `clamps`, `routines`, `audited_scenes`, `colors`, `soft_confirm` and `challenge_ttl_s` count only
-  through `serial` and through the tier and the calls they lead to; `location` counts through `serial` alone, since
-  no decision reads it.
+  do. `never`, `clamps`, `routines`, `audited_scenes`, `colors`, `soft_confirm`, `challenge_ttl_s` and `agent_scenes`
+  count only through `serial` and through the tier and the calls they lead to; `location` counts through `serial`
+  alone, since no decision reads it.
 - **When the material changes** (a key enters it, leaves it or is written in another shape): raise `_FORMAT`, say so
   in `CHANGELOG.md`, update the pinned pair of format number and digest in
   `test_the_hash_of_a_known_decision_is_pinned` and give a new key its row in `WHAT_A_DECISION_DEPENDS_ON`, both in
@@ -301,6 +308,7 @@ sudo jq -c 'select(.request_id == "r-41")' /var/lib/haso-mcp/audit.jsonl
 | The button press does nothing | `witness.evidence.rejected` (`verdict`), `challenge.expired`, `challenge.refused`, `tool.call.abandoned`; `select(.challenge_id == ...)` joins a press to its challenge | `docs/CONTRACTS.md` section 5: LOCAL origin, `off` for 2 s before the press (the debounce), a `delayed_off`, clocks on NTP. `tool.call.abandoned` on every retry: the node's per-request timeout is below the 40 s that section requires. `verdict: debounced`: a press within 2 s of the button's last release; it confirms nothing, and the held round says "Press once more." once. A button whose `delayed_off` is still running is `on`: pressing it again makes NO edge, so after that sentence the person has to wait until it has fallen back to `off` |
 | Calls are slow | span tree `http.request` > `tool.call` > `executor.execute` > `executor.call` > `ha.request`; `haso_tool_call_duration_seconds`, `haso_ha_request_duration_seconds` | `ha.request.timed_out` names the request kind |
 | Announcements do not arrive | No `announce.*` line at all: the helper is not listed, or its reference does not resolve (`haso-mcp lint`). `announce.dropped` says why a change queued nothing (`reason`: `duplicate` means the automation never cleared the helper; `baseline`, `house_not_synced`, `rate_limited` with `ratelimit.limited`, `outbox_full`, `store_failed`); then `announce.pulled` (`clients`), `outbox.queued`, `outbox.delivered`; `haso_announcements_pulled_total`, `haso_outbox_depth` | `AnnouncementPull` in `src/haso_house/usecases/announcements.py`, then `src/haso_house/outbox.py`; `docs/RUNBOOK.md` section 9 |
+| An agent scene is not run, or not named, or a deleted one still is | `scenes.loaded` (`items`), `scenes.store.failed`; `fast_path.planned` with `outcome: scene`; the `decision` audit record of the run, by `scene_id` | a scene is SEEN only by a key that may read every light of it the house still has (`AgentScenes.visible` in `src/haso_house/usecases/agent_scenes.py`): another key's sentence goes to Home Assistant, its `run_scene` is `no_match`. A routine's name wins. A deletion from the command line lands within 5 s (`SCENES_RELOAD_S`); `docs/RUNBOOK.md` section 13 |
 | `ha.voice.blocked` or `executor.forged_approval` | these should be impossible: the engine and the lowest layer disagree | treat as a security bug; do not "fix" it by relaxing the facade |
 | Mail does not become notes | `household.mail.rejected` (`reason`), `household.mail.poll_failed` (`error_type` is the cause); `haso_household_mail_total` | `docs/RUNBOOK.md` section 6; the rules are `judge` in `src/haso_house/household/mail.py` |
 | `agenda` answers `unavailable` while the house is up, or misses a calendar | `household.agenda.read` (`unresolved`); `tool.call.finished` with `house_unavailable` | a listed calendar names no entity any more (an integration set up again gets new unique ids): `haso-mcp lint`, then fix `calendar.calendars` |
@@ -396,6 +404,7 @@ The roadmap is `docs/ARCHITECTURE.md` section 11. What a maintainer is most ofte
 | More than one worker | Challenges, session taint and rate limits are in-process state; there is deliberately no `workers` setting. |
 | Hot reload of policy.yaml | clients.yaml reloads because REVOCATION must take seconds. A policy change moves every pending confirmation's hash; v0.1 restarts instead. |
 | A tool that edits keys, policy or the registry | The server must not be able to widen its own reach; operators are read-only. |
+| A Home Assistant scene, script or automation written by a voice node; a voice or operator tool that deletes an agent scene | The owner's decision: a Home Assistant scene can set anything, which is why only reviewed ones run. An agent scene is a preset of this server's, run as `act` per light. Deleting one is the owner's, from the command line (`docs/RUNBOOK.md` section 13); the operator mount stays read-only. |
 | Undo of more than the last action, of a routine or a scene, or of targets that were in different states | One level, one inverse action, five minutes, in memory. A history, or several inverse actions under one confirmation, would need a second actuation path; the answer is `not_undoable` instead. |
 | A "raw service call" or "send this command" | The frozen `HouseService` table is what makes most of the NEVER list unrepresentable. A generic call would undo it. |
 | Asking Home Assistant to HANDLE a sentence | That would execute with the server's credential and no policy. The fast path only recognises. |

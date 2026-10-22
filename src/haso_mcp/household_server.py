@@ -27,8 +27,8 @@ from haso_house.ports import (
 )
 from haso_mcp import __version__, arguments
 from haso_mcp.auth import CrashedError, MountDoor, crash_result
+from haso_mcp.descriptions import household_descriptions
 from haso_mcp.envelope import to_call_result
-from haso_mcp.schemas import household_descriptions
 
 MOUNT = Mount.HOUSEHOLD
 SERVER_NAME = "haso-household"

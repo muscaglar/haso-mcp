@@ -11,18 +11,19 @@ Examples use a fictional house, Elm Cottage.
 | 1. The ToolEnvelope | what every answer looks like; the statuses and the reason codes |
 | 2. Turn claims | what a voice client says about the turn, and why it can only raise |
 | 3. Tools | idempotency, a call sent again, dry run, arguments |
-| 3.1 Mount `/voice/mcp` | `handle_utterance`, `act`, `run_routine`, `undo`, `find`, `query`, `weather`, `location`, `node_hello`, `outbox_ack`: each under a heading of its own, schema first |
+| 3.1 Mount `/voice/mcp` | `handle_utterance`, `act`, `run_routine`, `undo`, `run_scene`, `save_scene`, `find`, `query`, `weather`, `location`, `node_hello`, `outbox_ack`: each under a heading of its own, schema first |
 | 3.2 Mount `/operator/mcp` | `registry_list`, `entity_get`, `history`, `logbook`, `system_log`, `audit_tail`, `policy_explain`, and the values of its `rule` |
 | 3.3 Mount `/household/mcp` | `agenda`, `notes_search`, `notes_read`, `notes_append`, `todo_list`, `todo_add`, `todo_done` |
 | 4. Resources | the context documents, the vocabulary among them, and the outbox |
 | 5. The confirmation protocol | both rounds, what a challenge is bound to, what a press must be |
 | 6. Announcements | how the house speaks: a text helper, pulled |
 | 7. `clients.yaml` | keys, scopes, reach, the witness pin, RATE limits (`clients[].limits`) |
-| 8. `policy.yaml` | NEVER, clamps, routines, audited scenes, the weather entity, the location, the ENTITY caps (`limits`), colours |
+| 8. `policy.yaml` | NEVER, clamps, routines, audited scenes, the weather entity, the location, the ENTITY caps (`limits`), colours, agent scenes |
 | 9. The audit record | where the trail is, every field, what is never recorded |
 | 10. Server settings | every `HASO_MCP_*` variable and its default |
 | 11. Which failures are HTTP | 401, 403, 429 and the rest, against JSON-RPC errors and envelopes |
 | 12. `household.yaml` | calendars, notes, mail ingest, to-do lists |
+| 13. Agent scenes | the file the server keeps them in, and `haso-mcp scenes list` and `delete` |
 
 ## 1. The ToolEnvelope (`domain/envelope.py`)
 
@@ -48,14 +49,18 @@ An absent optional field is OMITTED, never sent as `null` (a reader treats an ex
 Every `refused`, `unavailable` and `partial` envelope carries `say`; `run_routine` also speaks on `ok` (the
 routine's own sentence), and so does a `handle_utterance` whose sentence named a routine (section 3.1), and
 an `act` or `handle_utterance` after which a light could not take all of a `set_light` ("Done, but 1 of those
-lights can't take the colour.", section 3.1). The
-sentences are fixed per reason (`DEFAULT_SAY` in `src/haso_house/domain/envelope.py`), and two reasons are
-worded by their CAUSE, in fixed templates that hold whole numbers and never an entity, a name or an area:
+lights can't take the colour.", section 3.1), and `save_scene` ("Saved."), and a run of an agent scene some of
+whose lights the house no longer has ("Done, but 1 of those lights isn't there any more.", section 3.1). The
+sentences are fixed per reason (`DEFAULT_SAY` in `src/haso_house/domain/envelope.py`), and three reasons are
+worded by their CAUSE, in fixed templates that hold whole numbers and never an entity, a name or an area, but
+for the question every `save_scene` asks, which names the area and the scene: it is what the person says yes to.
 
 | Reason | When | `say` |
 |---|---|---|
 | `soft_confirmation_required` | no wake word, or media is playing | "Shall I go ahead?" |
 | `soft_confirmation_required` | ONLY the count asks for a witness, the client has none set up, and policy.yaml says `many_without_witness: ask` (the default; section 8). Also when the wake word is missing as well: it is ONE question | "That's 11 things at once. Shall I go ahead?" |
+| `soft_confirmation_required` | `save_scene`, every time (section 3.1) | "Shall I save the Lounge as date night?"; for a name an agent scene already has, "Shall I replace date night with the Lounge as it is now?" |
+| `too_many_targets` | `save_scene`, for an area with more lights than one scene may keep: the key-alone cap the client meets | "That's more lights than one scene may keep, which is 6." |
 | `witness_unavailable` | a witness IS set up for the client and cannot be seen now (its entity does not resolve) | "That needs the confirm button, which I can't see now." |
 | `witness_unavailable` | no witness is set up, and ONLY the count asks for one: with `many_without_witness: refuse`, or for more than a yes can open | "That's 11 things at once. From here I can do up to 6 at a time." (the second number is what would do from here: the key-alone cap this client meets, or, where more is asked about, what a yes opens) |
 | `witness_unavailable` | no witness is set up, and anything ELSE asks for one: the label `haso_witness`, a witness-tier service or routine, the witness scope, a number no clamp bounds | "That one always needs a confirm button, and none is set up for this speaker." |
@@ -91,11 +96,11 @@ Each code belongs to exactly one status. A code may be added, never renamed or r
 
 | Status | Codes |
 |---|---|
-| `refused` (not allowed) | `scope_missing`, `client_suspended`, `rate_limited`, `tainted_session`, `never_tier`, `out_of_scope`, `too_many_targets` |
-| `refused` (unusable request) | `invalid_arguments`, `unsupported_action`, `unknown_routine`, `idempotency_conflict`, `contract_unsupported`, `outbox_item_unknown`, `unknown_client`, `nothing_to_undo`, `not_undoable` |
+| `refused` (not allowed) | `scope_missing`, `client_suspended`, `rate_limited`, `tainted_session`, `never_tier`, `out_of_scope`, `too_many_targets`, `too_many_scenes` |
+| `refused` (unusable request) | `invalid_arguments`, `unsupported_action`, `unknown_routine`, `idempotency_conflict`, `contract_unsupported`, `outbox_item_unknown`, `unknown_client`, `nothing_to_undo`, `not_undoable`, `name_taken` |
 | `refused` (confirmation failed) | `challenge_unknown`, `challenge_expired`, `challenge_mismatch`, `challenge_rounds_exceeded`, `challenge_mint_limited`, `confirmation_declined`, `confirmation_unsupported`, `policy_changed`, `witness_unavailable` |
 | `needs_confirmation` | `soft_confirmation_required`, `witness_required` |
-| `unavailable` | `house_unavailable`, `house_not_synced`, `execution_failed`, `history_unavailable`, `audit_unavailable` |
+| `unavailable` | `house_unavailable`, `house_not_synced`, `execution_failed`, `history_unavailable`, `audit_unavailable`, `store_unavailable` |
 | `partial` | `some_calls_failed` |
 | `miss` | `no_match`, `not_recognised`, `not_actionable` |
 
@@ -117,8 +122,8 @@ them apart. `rate_limited` carries `detail: {"retry_after_s": number}`.
 ## 2. Turn claims in request `_meta` (`domain/calls.py`)
 
 A voice client sends its description of the current turn with every tool call it makes INSIDE a turn
-(`handle_utterance`, `act`, `run_routine`, `undo`, `find`, `query`, `weather`, `location`), in the request
-`_meta` under the key **`io.github.voice-node/turn`**:
+(`handle_utterance`, `act`, `run_routine`, `undo`, `run_scene`, `save_scene`, `find`, `query`, `weather`,
+`location`), in the request `_meta` under the key **`io.github.voice-node/turn`**:
 
 ```json
 {"_meta": {"io.github.voice-node/turn": {
@@ -148,11 +153,11 @@ wake_word: false`** with no session. Unknown extra fields are ignored. A claim c
 from its key, never from a claim or an argument. There is no speaker field: the server ignores identity
 for every allow, confirm and never decision.
 
-What a tainted or unusable claim causes: `act`, `run_routine` and `undo` answer `refused / tainted_session`;
-`handle_utterance` does so only when `wake_word` is false, and only for a sentence it recognised (section
-3.1), except for a sentence that names a routine: that is `run_routine`'s call, refused as it is, wake word
-or not. `find`, `query`, `weather`, `location`, `node_hello`, `outbox_ack` and resource reads are never
-refused for taint.
+What a tainted or unusable claim causes: `act`, `run_routine`, `undo`, `run_scene` and `save_scene` answer
+`refused / tainted_session`; `handle_utterance` does so only when `wake_word` is false, and only for a
+sentence it recognised or that named an agent scene (section 3.1), except for a sentence that names a
+routine: that is `run_routine`'s call, refused as it is, wake word or not. `find`, `query`, `weather`,
+`location`, `node_hello`, `outbox_ack` and resource reads are never refused for taint.
 `wake_word: false` or `media_playing: true` on a KEY_ALONE action adds a SOFT confirmation (section 5).
 
 **Calls outside a turn.** `node_hello`, `outbox_ack`, every resource read and `tools/list` are made by a
@@ -168,7 +173,8 @@ by a model. The same client, key and arguments within 60 seconds return the stor
 (`detail.replayed: true`) and call nothing; the same key with other arguments is `idempotency_conflict`.
 The key is IDENTICAL in every round and retry of one call and differs between any two calls, across a
 restart of the node too; the server checks only its length. Only EXECUTED actions are stored: a refusal or
-a miss is evaluated again. `find`, `query`, `node_hello` and `outbox_ack` take no key.
+a miss is evaluated again. `save_scene`, which changes nothing of the house, `find`, `query`, `node_hello`
+and `outbox_ack` take no key.
 
 **A call sent again because its answer was lost** (the same client, key and arguments, NO `requestState`)
 is answered from an answer memory that is looked at right after admission (authentication, suspension,
@@ -187,7 +193,7 @@ client's identical key is its own. One case is still evaluated again: a call who
 its run went on has no final answer to store, so its repeat is decided afresh (and may be asked to
 confirm); the executor's own replay of that run still guarantees that nothing runs twice in the 60 seconds.
 
-**Dry run.** `act`, `run_routine` and `handle_utterance` take an optional boolean `dry_run` (default
+**Dry run.** `act`, `run_routine`, `run_scene` and `handle_utterance` take an optional boolean `dry_run` (default
 `false`). With `dry_run: true` the server does everything up to the point of acting (authenticate, scope,
 rate limit, resolve, recognise, policy, clamps) and then STOPS: nothing is sent to Home Assistant, no
 challenge is opened, no witness is asked for, nothing enters the idempotency cache, and nothing is left for
@@ -200,7 +206,8 @@ prompt and compare what each WOULD have done to the house.
 - `ok` carries `{"dry_run": true, "services": ["light.turn_on"], "would_change": [entity_id],
   "would_need"?: "soft" | "witness", "count"?: int, "clamped"?: {...}}`, plus `"intent"` on the fast path. For
   `run_routine`, and for a sentence that names a routine, it carries `"routine"` and no `would_change`: a
-  routine's script is not the caller's to know.
+  routine's script is not the caller's to know. For a scene's run it carries `"scene"` beside
+  `would_change`.
 - It can only REDUCE what a call does, which is why a plain argument may carry it. A node's harness sets
   it; a model must never be able to (strip it from the schema a model sees). It READS the server's view of
   the session's taint and writes nothing to it, so replaying any number of recorded sessions, tainted ones
@@ -236,9 +243,10 @@ Tools a key's scopes do not open are hidden from `tools/list` and answer "unknow
 least one routine, because a model that is shown the tool calls it, with a routine it made up. With
 `routines: []` it is not listed for any key, and a call to it is answered as any unknown tool is. Listed, its
 description names every routine of policy.yaml (`run_routine`, below), so no client has to. `weather`
-is listed only when policy.yaml has a `weather` key, and `location` only when it has a `location` key
-(section 8). A key of another kind than `voice`, and a suspended client, are turned away with HTTP 403
-before any tool is reached.
+is listed only when policy.yaml has a `weather` key, `location` only when it has a `location` key, and
+`run_scene` and `save_scene` only when it has an `agent_scenes` key (section 8); the description of
+`run_scene` names the agent scenes THIS caller may see. A key of another kind than `voice`, and a suspended
+client, are turned away with HTTP 403 before any tool is reached.
 
 #### `handle_utterance` — scope `house:act`, harness-only (never declare it to a model, never feed it model output)
 
@@ -266,6 +274,17 @@ ever turned on by `run_routine`), confirmed as `run_routine` is (the client retr
 sentence, `detail` is `{"routine", "replayed"}` with no `intent`, a dry run as section 3 says), and audited
 as `run_routine`, its `tool_call` record holding the sentence's `text` (section 9). Home Assistant is not
 asked, and the 12-word limit below does not apply.
+
+**A sentence that names an agent scene** WHOLE (`run_scene`, below), compared as a routine's name is, is not
+asked of Home Assistant either, when the caller may see that scene: it is PLANNED as that scene's run. Unlike
+a routine's, the call stays this tool's, from admission to its audit records, and it is decided as a
+sentence the house planned: after a wake word a tainted session does not refuse it, without one it is
+`refused / tainted_session`, and a scene with a light out of the caller's reach, or with none of its lights
+left, is the silent `miss / not_recognised` that every miss is. A routine's name is looked for first. A
+sentence that names a scene the caller may NOT see goes on below as any sentence does, so another room's
+scene takes nothing from a node. `detail` as `act`, plus `"scene"` (its name) and no `intent`. Its
+`tool_call` record keeps neither the words nor their digest: they are the scene's name, somebody's words,
+and the DECISION record names the scene by its id (section 9).
 
 Tier behaviour of every other sentence: RECOGNISE FIRST, without executing, then exactly as `act` on the
 resolved entities: policy, the taint rule included, is applied to the resulting plan. A tainted session is
@@ -487,6 +506,90 @@ when the action ran did not change, so it is left out of what is put back and th
 There is no `dry_run`. Reasons: as `act` (a `no_match` here
 means a target has left the caller's scope), plus `nothing_to_undo`, `not_undoable`.
 
+#### `run_scene` — scope `house:act`. Listed only when policy.yaml says `agent_scenes` (section 8)
+
+```json
+{"type": "object", "required": ["scene", "idempotency_key"], "additionalProperties": false,
+ "properties": {"scene": {"type": "string", "minLength": 1, "maxLength": 40, "description": "the name of a scene, as listed at the end of this tool's description"},
+                "idempotency_key": {"type": "string", "minLength": 1, "maxLength": 128},
+                "dry_run": {"type": "boolean", "default": false, "description": "answer what WOULD happen and run nothing; set by the harness, never by a model"}}}
+```
+
+An AGENT SCENE is how the lights of one area looked when a person had a voice node keep them (`save_scene`,
+below): a preset this server keeps in its own data directory (section 13), never one of Home Assistant's
+scenes. `scene` names one as a sentence names a routine (`handle_utterance`, above). Running it is `act` on
+each of its lights, decided on the actuation path exactly as `act` is: each light the house still has, found
+by its rename-proof reference, is one part (`turn_off` for a light that was off, `turn_on` for one that was
+lit and said no more, `set_light` with its look otherwise), and every part is held to scope, NEVER, the labels
+`haso_witness` and `critical_power`, the clamps, the colour opt-in and the service table as that `act`
+would be. The tier of the run is the strictest of its parts' and of its count, and nothing is trimmed: a
+scene can never do what its lights could not be told directly. What a light cannot take of its look is left
+out and said, as `act` says it. A soft confirmation when the turn had no wake word or media is playing; a
+witness where a part needs one ("Press the confirm button to set 4 things in the Lounge.", which names no
+scene); `refused / tainted_session` in a tainted session.
+
+A scene that is not kept, and one with any light out of the caller's reach, are both `miss / no_match`, byte
+for byte. A scene some of whose lights the house no longer has (removed from Home Assistant, or a reference
+two entities carry) runs on the lights that remain and SAYS so on `ok`: "Done, but 1 of those lights isn't
+there any more."; one with none of them left is `miss / no_match`. Not undoable: `undo` answers
+`not_undoable`, since its lights each went to a look of their own. `detail` as `act`, plus `"scene"` (its
+name) and `"gone"` (how many of its lights the house lost; absent when none). Reasons: as `act`.
+
+The description names, in quotes and in the order they were first saved, the scenes THIS caller may see: those
+the house still has a light of, every one of which the caller may READ (inside either of its scopes and on
+no NEVER list). It is built at every `tools/list`, and the server cues every listening node to list its
+tools again whenever the scenes change (section 4). The DECISION audit record names the scene by its id.
+
+#### `save_scene` — scope `house:act`. Listed only when policy.yaml says `agent_scenes` (section 8)
+
+```json
+{"type": "object", "required": ["name"], "additionalProperties": false,
+ "properties": {"name": {"type": "string", "minLength": 1, "maxLength": 40, "description": "what the person called the scene, in a few plain words"},
+                "area": {"type": "string", "description": "an area name, alias or id; absent means the caller's own room"}}}
+```
+
+"Save this as date night." Keeps how the lights of ONE area look, so that saying the name later sets them so
+again (`run_scene`, or the name said to `handle_utterance`). Nothing in the house changes, and no part of
+Home Assistant is created or edited: no scene, script or automation. What is kept is read from the server's
+own mirror at the moment the person says yes:
+
+- **The area:** the caller's own room, from its key, unless `area` names ONE area (its name, an alias or its
+  id, as `act` matches one). One the house does not know, more than one, and `*` are `miss / no_match`.
+- **Its lights:** the entities of domain `light` that stand in it, never a GROUP light (its members stand
+  there themselves), and only those the key may READ. An area with none, an area outside the key's reach
+  included, is `miss / no_match`. More of them than the key-alone cap the client meets (section 8, `limits`;
+  6 by default) is `refused / too_many_targets` with `detail.limit`: a scene keeps at most what a key moves
+  alone, and is never trimmed.
+- **Each light as Home Assistant reports it:** off; or on, with its brightness (in percent of 255) and, in the
+  colour mode it is in, a white (`color_temp_kelvin`) or a colour (`rgb_color`), as far as those are
+  reported. Every number is brought inside the owner's clamp of it (`set_brightness`, `set_color_temp`; a
+  pinned clamp wins) at its `max`, never its `stated_max` (nobody said the number), and inside what a light is
+  ever sent. A light that is `unavailable`, `unknown` or anything but `on` or `off` is left out; with none
+  left the answer is `unavailable / house_unavailable`.
+
+The name is made a phrase as the vocabulary makes a name one (section 4) and must keep the phrase rule, in at
+most 40 characters: anything else is `invalid_arguments`. Names compare as routines' do (section 8): one a
+routine is said by is `refused / name_taken`; one an agent scene already has REPLACES that scene, which keeps
+its id, once the question said so. A new scene while policy.yaml's `max_scenes` are kept is
+`refused / too_many_scenes`.
+
+EVERY save asks first, wake word or not: a soft confirmation round (section 5) whose prompt names the area
+and the scene, "Shall I save the Lounge as date night?", or "Shall I replace date night with the Lounge as
+it is now?". The challenge is bound as every challenge is, to the client, the tool, the digest of the
+arguments, the lights, and what the question named (the name, the area, the scene a yes replaces); only a yes
+keeps anything, and a no is `confirmation_declined`. At the yes the lights are read again: other lights or
+another scene to replace than the question named is `refused / policy_changed`, and the looks are taken as
+they are at that moment. A tainted session is `refused / tainted_session` in either round: an injected
+"keep this" must not become a name a sentence later runs. There is no `idempotency_key` and no `dry_run`.
+
+On `ok`: `say` "Saved.", `detail` `{"scene": name, "lights": n, "replaced": bool}`. A scenes file that cannot
+be written within 5 seconds is `unavailable / store_unavailable`, and nothing was kept. A voice key cannot
+delete a scene: the owner does, from the command line (section 13). Reasons: `scope_missing`,
+`client_suspended`, `rate_limited` (the `act_per_minute` bucket), `invalid_arguments`, `tainted_session`,
+`too_many_targets`, `too_many_scenes`, `name_taken`, `no_match`, every confirmation code,
+`house_unavailable`, `house_not_synced`, `store_unavailable`. Audited as a `scene` record, `saved` or
+`replaced`, with the scene's id and its lights, never its name (section 9).
+
 #### `find` — scope `house:read`
 
 ```json
@@ -707,7 +810,7 @@ or a coding assistant that looks after the house does not need it.
 | `logbook` | as `history` | `{"rows": [{"at", "name", "message", "entity_id"?}], "untrusted": true}` |
 | `system_log` | `{"limit"?: 1..200 (50)}` | `{"rows": [{"at", "level", "source", "message", "count"}], "untrusted": true}`. Home Assistant serves its system log to ADMINISTRATORS only: in `standalone` mode with a non-admin token this tool answers `unavailable / history_unavailable` |
 | `audit_tail` | `{"limit"?: 1..200 (50)}` | `{"rows": [audit record], "untrusted": true}` (section 9). Without the scope `operator:transcripts` a record that holds a `text` comes without it, as `{..., "text_digest", "text_withheld": true}`; with it, `text` is served masked. `session_id` is masked either way |
-| `policy_explain` | `{"client": str, "utterance"?: str, "language"?: str, "action"?: {"action", "targets", "value"?, "unit"?, "light"?}}`, exactly one of `utterance` and `action` | `{"outcome", "tier", "reason", "confirmation", "services": [str], "verdicts": [{"entity_id", "tier", "rule", "rule_id"?, "clamp_id"?}], "adjustment"?: {"clamp_id", "requested", "applied"}, "left_out"?: {entity_id: [part]}, "policy_serial"}`; `left_out` as `act` names it (section 3.1). Shows the TRUE reason (`out_of_scope` included). Also `admission`: null, `client_suspended` or `scope_missing`, the refusal the named client would meet at the call guard (rate limits are not modelled), and `intent` for an utterance, or `routine` for one that names a routine whole, which is explained as that routine's `run_routine` call (section 3.1). A sentence that misses is `miss / not_recognised`, `not_actionable` or `no_match` with `detail: {"fast_path", "admission"}`; a blank or over-long utterance is `invalid_arguments`. Evaluates only; adds `unknown_client`. |
+| `policy_explain` | `{"client": str, "utterance"?: str, "language"?: str, "action"?: {"action", "targets", "value"?, "unit"?, "light"?}}`, exactly one of `utterance` and `action` | `{"outcome", "tier", "reason", "confirmation", "services": [str], "verdicts": [{"entity_id", "tier", "rule", "rule_id"?, "clamp_id"?}], "adjustment"?: {"clamp_id", "requested", "applied"}, "left_out"?: {entity_id: [part]}, "policy_serial"}`; `left_out` as `act` names it (section 3.1). Shows the TRUE reason (`out_of_scope` included). Also `admission`: null, `client_suspended` or `scope_missing`, the refusal the named client would meet at the call guard (rate limits are not modelled), and `intent` for an utterance, or `routine` for one that names a routine whole, which is explained as that routine's `run_routine` call (section 3.1), or `scene` (its name) for one that names an agent scene the client may see, explained as that scene's run as the fast path plans it; only the running server's operator mount knows the scenes: the command `haso-mcp policy-explain` reads no scenes file. A sentence that misses is `miss / not_recognised`, `not_actionable` or `no_match` with `detail: {"fast_path", "admission"}`; a blank or over-long utterance is `invalid_arguments`. Evaluates only; adds `unknown_client`. |
 
 **`rule`** in a verdict of `policy_explain` is which rule placed that entity (`VerdictRule` in
 `domain/decisions.py`), one of: `key_alone_area`, `key_alone_shared`, `key_alone_routine` (within the key's
@@ -884,7 +987,9 @@ as names to spell (`docs/ARCHITECTURE.md` section 12). A read is accounted like 
   3. Every other area that holds a listed entity: more actable entities first, then by name.
   4. The routines, only for a key that holds `house:act`, in policy.yaml's order, each SAID as its id with
      every run of `_`, `.`, `+` and `-` read as one space (`welcome_home` is `welcome home`). Never its
-     `about`, its `phrases` (sentences, not names), its script's name or its `say`.
+     `about`, its `phrases` (sentences, not names), its script's name or its `say`. Then, for the same key,
+     the names of the agent scenes it may see (section 3.1, `run_scene`), in the order they were first
+     saved.
   5. The actable entities not named yet, by domain (`light`, `climate`, `cover`, `media_player`, `scene`,
      `vacuum`, `fan`, `switch`, `sensor`, `binary_sensor`, then any other domain alphabetically), by name
      within a domain.
@@ -938,6 +1043,10 @@ Contract 1 has NO relative `expires_in_s` and NO `kind` field: a node computes t
 as `skipped` any item whose `kind` is not `"announce"`.) Items are unexpired, `high` first, then oldest
 first, at most 32 per node. Delivery is AT LEAST ONCE: an item is returned by every read until it is
 acknowledged with `outbox_ack` or expires.
+
+**The tool list.** A stream that also asks for `tools_list_changed` is told, with no payload and on a best
+effort, whenever the agent scenes change (saved, replaced, deleted, or the scenes file changed on disk): the
+description of `run_scene` names them, so a node that keeps its tool list lists it again.
 
 **When to read.** On connect (after a successful hello), every 30 seconds, and when cued. The cue is a
 `ResourceUpdated` notification for exactly that URI on the node's `subscriptions/listen` stream; it is
@@ -1264,6 +1373,7 @@ clients:
 | `weather` | `{entity: {domain: weather, platform, unique_id}, timezone?: UTC}` | optional. The ONE weather entity the `weather` tool reads (section 3.1); `domain` is always `weather`. `timezone` is an IANA zone (default `UTC`): "today" and "tomorrow" are whole days of it, so write the house's. ABSENT: the tool is not listed and answers as any unknown tool does. `haso-mcp lint` reports a reference that does not resolve to exactly one entity; until it does the tool answers `unavailable`. Part of every policy hash |
 | `location` | `{decimals?: 2, place?}` | optional. Switches the `location` tool on (section 3.1): where the house is, from Home Assistant's own configuration. `decimals` is how many decimal places of latitude and longitude leave the server: a whole number 0 to 5, default 2 (about a kilometre; 5 is about a metre). `place` is the owner's own words for where the house is (a district and a town, say: Home Assistant's own name for a home is often just `Home`), answered as written: ONE printable line of 1 to 100 characters, one space between words and none at either end. `location: {}` switches it on with both defaults; a bare `location:` (YAML's null) is a load error, since it may as well be keys commented out as the defaults meant. ABSENT: the tool is not listed and answers as any unknown tool does, and the server asks Home Assistant nothing about where the house is. Neither key changes what a request may do: they count through `serial` and are not part of the policy hash |
 | `colors` | `{key_alone: false}` | optional. Whether a key ALONE may give a light a colour (`set_light` with `color`). Absent, or `false`: a colour a light would be sent needs a witness (verdict rule `witness_color`), because a light's colour can be a signal (a lamp that turns red while the door is open) and a key that could recolour it could lie with it. Say `true`, and label a light whose colour means something `haso_witness` in Home Assistant: it then always needs the button. A colour temperature is a number, bounded by a `set_color_temp` clamp instead; a light that cannot show a colour is sent none and needs nothing. Counts through `serial` and the tier, as `clamps` do |
+| `agent_scenes` | `{max_scenes: 20}` | optional. Lets voice nodes keep AGENT SCENES: how the lights of one area looked, kept under a name a person gives, by this server in its own data directory (section 13), never in Home Assistant. ABSENT, the default: `save_scene` and `run_scene` are not listed, no sentence names a scene, and the scenes file is never opened. `max_scenes` (required, a whole number from 1 to 40) is how many the server keeps at most: a new one beyond it is `too_many_scenes`. What a scene's run may do is decided light by light as `act` is, so the key gives a scene no reach of its own. Counts through `serial` |
 | `limits` | `{key_alone_max_entities: 6, witness_max_entities: 12, many_without_witness: ask}` | how many entities ONE call may touch: on the key alone, and at all (more is `too_many_targets`). Part of every policy hash, as is a client's own `key_alone.max_entities` (section 7). Whole numbers; `key_alone_max_entities` is 1 to 32, `witness_max_entities` is at least `key_alone_max_entities` and at most 64. Anything else is a load error that names the key and the bound, and so is a file that raises `key_alone_max_entities` above 12 and leaves `witness_max_entities` unwritten: the witness cap never follows by itself. `many_without_witness` is `ask` (default) or `refuse`, and any other word is a load error: what a client with NO witness set up is answered when ONLY the count of a call asks for one. `ask`: a soft confirmation that says how many, and after a yes the call runs on the key alone (at most 32 entities, whatever the witness cap). `refuse`: `witness_unavailable`, in words that say how many would do. It concerns nothing else: a client that has a witness still needs the press, and a label, a witness-tier service, the witness scope or a missing clamp never take a spoken yes. A yes is the CLIENT's answer, so it stops a misheard sentence and a television, not a stolen key (`docs/RUNBOOK.md`) |
 
 The parser refuses a file that would load and then silently protect or bound nothing. Never, clamp and
@@ -1273,7 +1383,8 @@ symbol or space of any width, in any script (Unicode's general categories L, M, 
 else is refused: a line break or a line or paragraph separator (a YAML block scalar such as `>` keeps a
 line break at its end: write the line plain or quoted), a tab or other control character, a format
 character (a zero-width space or joiner, a soft hyphen, a direction mark) and a private-use, surrogate or
-unassigned code point. More than 40 routines is a load error: every one is named to a model. Each of a
+unassigned code point. More than 40 routines is a load error: every one is named to a model, and so is an
+`agent_scenes` whose `max_scenes` is not a whole number from 1 to 40, or that holds any other key. Each of a
 routine's `phrases` is one line by the same rule, of 1 to 60 characters and holding a letter or a digit, and
 a routine has at most 8. No two routines may share a name: the id said as words or a phrase of one may not
 be, once compared as `handle_utterance` compares a sentence with it (section 3.1), the id or a phrase of
@@ -1350,6 +1461,7 @@ location:
   decimals: 2
   place: "Elmford, Westshire"
 colors: {key_alone: true}
+agent_scenes: {max_scenes: 20}
 ```
 
 This is `tests/fixtures/elm_policy.yaml`; a meta-test keeps it equal to the Elm Cottage test double.
@@ -1378,7 +1490,7 @@ does not know.
 | Field | Type | Present for |
 |---|---|---|
 | `at` | RFC 3339 UTC | always |
-| `kind` | `tool_call` \| `decision` \| `execution` \| `challenge` \| `announcement` \| `auth` \| `config` | always |
+| `kind` | `tool_call` \| `decision` \| `execution` \| `challenge` \| `announcement` \| `auth` \| `config` \| `scene` | always |
 | `event` | string | a closed set of words refining `kind` (table below) |
 | `count` | integer | how many identical events one record stands for (coalesced `auth` records and coalesced admission refusals) |
 | `request_id`, `client_id`, `client_kind`, `session_id`, `tool` | string | whatever is known |
@@ -1391,7 +1503,8 @@ does not know.
 | `dry_run` | boolean | `true` on the `decision` and the `tool_call` of a dry run, which no `execution` ever follows; absent otherwise |
 | `replayed` | boolean | `true` on the `tool_call` of a call that was answered with a result already given (`detail.replayed: true`, section 3); absent otherwise. A call answered from the answer memory leaves this record and no other |
 | `entity_ids` | string[] | targets (`decision`), entities that changed (`execution`), or the text helper an announcement was read from (`announcement / queued`) |
-| `entity_count` | integer | `decision`: how many entities were held against the caps of `limits` (section 8): a group is its members, each once, so it can differ from the length of `entity_ids`, which are the targets as ASKED for. Absent when nothing was put to policy |
+| `entity_count` | integer | `decision`: how many entities were held against the caps of `limits` (section 8): a group is its members, each once, so it can differ from the length of `entity_ids`, which are the targets as ASKED for. Absent when nothing was put to policy. `scene`: how many lights the scene holds |
+| `scene_id` | string | `scene`, and the `decision` of an agent scene's run: the scene's id (section 13), never its name |
 | `failed_ids` | string[] | `execution` |
 | `services` | string[] | dotted names from the frozen table: on an `execution`, and on a `decision` that was approved or that asked for a confirmation (a challenge nobody confirms leaves no other record of whether a cover was to open or to close). A refused `decision` has none |
 | `serial` | integer | `config`, `decision` |
@@ -1410,9 +1523,11 @@ does not know.
 | `announcement` | `queued`, `acked` | `queued`: the announcement pull, once per listing node, with `target_client_id`, `entity_ids` (the helper), `item_id`, `priority` and `tainted`, and NO `client_id`, `request_id` or `tool`, because no client asked. `acked`: the node's `outbox_ack` |
 | `auth` | `missing_key`, `unknown_key`, `expired_key`, `suspended`, `wrong_mount` | the gate, for every 401 and 403; at most one record per mount, event and recognised client a minute, with `count` and `mount`; `client_id` is set whenever the key was recognised |
 | `config` | `clients_loaded`, `policy_loaded` | the composition root of `serve` only, at start-up and on every reload, with `serial`. The evaluating commands (`lint`, `reach`, `policy-explain`) write no audit record of any kind |
+| `scene` | `saved`, `replaced`, `deleted` | `saved` and `replaced`: `save_scene`, once the scenes file holds it, with `client_id`, `tool`, `scene_id`, the lights' ids as `entity_ids` and their number as `entity_count`. `deleted`: `haso-mcp scenes delete`, with `scene_id` and `entity_count` and no `client_id`: whoever ran the command as the server's user. A run of a scene leaves the ordinary records of the actuation path, its `decision` naming the scene by `scene_id` |
 
 - **Never recorded:** a key, a key hash, a token, state attributes, announcement text, the `answer` of an
-  `outbox_ack`. A line holds the fields of the table above and nothing else, whatever the code hands
+  `outbox_ack`, the name of an agent scene (a sentence that named one keeps neither its `text` nor its
+  `text_digest`). A line holds the fields of the table above and nothing else, whatever the code hands
   over: the log has an allow-list of its own. It also drops `text` and `text_digest` from announcement,
   auth and config records, and from the acknowledgement and the outbox read.
 - **Retention of what a person said:** `text` is stored only when the call was handled or refused; for a
@@ -1462,7 +1577,7 @@ which is optional and named on the command line: `haso-mcp --config FILE COMMAND
 | `allowed_hosts` | `["127.0.0.1:*", "localhost:*"]` | `Host` values the gate accepts |
 | `max_body_bytes` | `65536` | the gate's body cap |
 | `policy_file`, `clients_file` | required | paths of policy.yaml and clients.yaml |
-| `data_dir` | required | where `audit.jsonl` and `outbox.jsonl` live, beside the empty advisory lock `.audit.jsonl.lock` (safe to delete while the server is stopped). Needs a filesystem with `flock`: Linux and macOS are supported |
+| `data_dir` | required | where `audit.jsonl` and `outbox.jsonl` live, beside the empty advisory lock `.audit.jsonl.lock` (safe to delete while the server is stopped), and with `agent_scenes` in policy.yaml `agent_scenes.json` and its lock (section 13). Needs a filesystem with `flock`: Linux and macOS are supported |
 | `audit_max_mb`, `audit_keep_files` | `50`, `5` | the audit log rotates at this size and keeps this many old files |
 | `clients_reload_s` | `5` | how often clients.yaml is checked for changes (also reloaded on SIGHUP) |
 | `persona_file`, `quirks_file` | optional | the text of the two owner-written resources |
@@ -1588,3 +1703,52 @@ todo:
     - {name: shopping, entity: {domain: todo, platform: shopping_list, unique_id: elm-shopping}}
     - {name: jobs, entity: {domain: todo, platform: local_todo, unique_id: elm-jobs}}
 ```
+
+## 13. Agent scenes: the file, and the commands that list and delete them (`haso_house/scene_store.py`)
+
+The agent scenes of `save_scene` and `run_scene` (section 3.1) are kept by this server in ONE file of
+`data_dir`, `agent_scenes.json`, mode 0600, beside its advisory lock `.agent_scenes.json.lock` and, for the
+instant it is written, `.agent_scenes.json.tmp`. They are no part of Home Assistant's configuration, and Home
+Assistant never sees one: a run sends `light.turn_on` and `light.turn_off`, light by light. The file is
+written WHOLE every time: a temporary file is flushed to the disk and renamed over the old one, and the
+directory is flushed, so that a power cut leaves the old file or the new one. `serve` and
+`haso-mcp scenes delete` take turns through the lock, and each reads the file again under it before it
+writes. A file that cannot be read in full (damaged, or edited into what is no scenes file) is used by
+nobody: the server keeps the scenes it had in force and refuses to save (`store_unavailable`) rather than
+write back less than it read, and the commands exit 2. The server reads the file when it starts and then
+whenever it changed, every 5 seconds: a scene deleted from the command line can no longer be named or run
+within 5 seconds, and the voice mount's listening nodes are told to list their tools again (section 4).
+
+```json
+{"format": 1, "scenes": [{"id": "sc-6Qm2", "name": "date night", "area": "lounge",
+  "saved_at": "2026-03-02T19:00:00+00:00", "saved_by": "lounge-node",
+  "lights": [{"entity": {"domain": "light", "platform": "hue", "unique_id": "elm-lounge-lamp"},
+              "on": true, "brightness": 30.0, "color": "#ff8c00"},
+             {"entity": {"domain": "light", "platform": "hue", "unique_id": "elm-lounge-ceiling"},
+              "on": false}]}]}
+```
+
+| Field | Rule |
+|---|---|
+| `format` | `1`. A file of another format is refused, never guessed at |
+| `id` | opaque, 1 to 64 of `A-Z a-z 0-9 _ -`, never first a `-`; minted at the first save, kept when the scene is replaced, and what `scenes delete` takes |
+| `name` | what the scene is called: ONE printable line of 1 to 40 characters with a letter. No two scenes share one, once compared as a sentence is compared with a routine's name (section 3.1) |
+| `area` | the id of the area whose lights it holds, as it stood when the scene was saved |
+| `saved_at`, `saved_by` | when it was saved, RFC 3339 with a UTC offset, and the client whose node saved it |
+| `lights` | 1 to 32 lights, each once, by rename-proof reference (`entity`): `on`, and for a lit one any of `brightness` (percent), `color_temp` (kelvin) and `color` (`#rrggbb`) |
+
+**The commands** are offline: they open the file of `data_dir` and ask Home Assistant nothing, so they work
+while the server is stopped. Like `insights` they run as the service's user (the file is that user's alone)
+and take no key; `docs/RUNBOOK.md` section 13 says how. Whoever can run them can read every scene's name and
+delete any scene: that is how a house's own dashboard lists and deletes them, with no language model in
+between.
+
+| Command | Standard output | Exit |
+|---|---|---|
+| `haso-mcp scenes list` | one line per scene: its id, name, area, how many lights, when and by which client it was saved | 0; 2 when the file cannot be read |
+| `haso-mcp scenes list --json` | `{"scenes": [{"id", "name", "area", "lights", "saved_at", "saved_by"}]}`, `lights` being how many, in the file's order; `{"scenes": []}` with no file | as above |
+| `haso-mcp scenes delete ID` | `deleted ID` | 0; 1 when no scene has that id; 2 when the file cannot be read or written |
+
+A deletion is a `scene / deleted` record in the server's audit trail (section 9), written by the command
+with the scene's id and how many lights it held. A record the command cannot write is said on standard
+error, and the deletion stands.

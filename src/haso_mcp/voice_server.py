@@ -14,7 +14,12 @@ from typing import Any
 
 from mcp import types
 from mcp.server import Server, ServerRequestContext
-from mcp.server.subscriptions import InMemorySubscriptionBus, ListenHandler, ResourceUpdated
+from mcp.server.subscriptions import (
+    InMemorySubscriptionBus,
+    ListenHandler,
+    ResourceUpdated,
+    ToolsListChanged,
+)
 from mcp.shared.exceptions import MCPError
 
 from haso_house.domain import (
@@ -47,14 +52,15 @@ from haso_house.ports import (
     NodeUseCase,
     ReadUseCase,
     ResourceRefusedError,
+    SceneUseCase,
     Telemetry,
     WeatherUseCase,
 )
 from haso_mcp import __version__, arguments
 from haso_mcp.auth import CrashedError, MountDoor, crash_result
 from haso_mcp.confirmation import read_round, state_boundary, to_input_required
+from haso_mcp.descriptions import tool_descriptions
 from haso_mcp.envelope import to_call_result
-from haso_mcp.schemas import tool_descriptions
 
 MOUNT = Mount.VOICE
 SERVER_NAME = "haso-voice"
@@ -96,10 +102,15 @@ class VoiceServices:
     """None unless policy.yaml names a weather entity: no route then, so the tool is not listed."""
     location: LocationUseCase | None = None
     """None unless policy.yaml has a `location` key: no route then, so the tool is not listed."""
+    scenes: SceneUseCase | None = None
+    """None unless policy.yaml says `agent_scenes`: no routes then, so neither tool is listed."""
 
 
 class BusOutboxCue:
-    """`OutboxCue` over the SDK's subscription bus: a payload-free "read your outbox again".
+    """`OutboxCue` and `ToolsCue` over the SDK's subscription bus, both payload-free.
+
+    "Read your outbox again" goes to whoever listens for that outbox, "list the tools again" to
+    every stream that asked for tool-list changes.
 
     The composition root owns the one cue: it calls `end_streams` after every reload of the
     clients document, and `close` before the HTTP server stops, or open streams hold the shutdown.
@@ -114,6 +125,10 @@ class BusOutboxCue:
     async def cue(self, outbox_uri: str) -> None:
         """Tell whoever listens for `outbox_uri` to fetch it again. Never raises, never waits."""
         await self._bus.publish(ResourceUpdated(uri=outbox_uri))
+
+    async def tools_changed(self) -> None:
+        """Tell every node that listens to list its tools again. Never raises, never waits."""
+        await self._bus.publish(ToolsListChanged())
 
     async def serve(
         self, node: ClientId, ctx: _Ctx, params: types.SubscriptionsListenRequestParams
@@ -158,10 +173,12 @@ def build_voice_server(
     `state_security`, and a ring the SDK refuses raises `ValueError`. `routines` are those of
     policy.yaml, in its order. With none, `run_routine` is not listed: a tool that can do nothing
     is not, and a model that is not shown it does not call it with a routine it made up. With
-    some, its description names each one, so that no client has to.
+    some, its description names each one, so that no client has to. `run_scene` names the agent
+    scenes each caller may see, at every `tools/list`.
     """
     routes = _routes(services)
     served = frozenset(routes) - (frozenset() if routines else {EntryPoint.RUN_ROUTINE})
+    scenes = services.scenes
     door = MountDoor(
         MOUNT,
         services.clients,
@@ -171,6 +188,9 @@ def build_voice_server(
         telemetry,
         served=served,
         descriptions=tool_descriptions(routines),
+        describe=None
+        if scenes is None
+        else lambda client: tool_descriptions(routines, scenes.names_for(client)),
     )
     mount = _VoiceMount(services, routes, door, cue)
     server: Server[Any] = Server(
@@ -216,6 +236,10 @@ def _routes(services: VoiceServices) -> Mapping[EntryPoint, _Route]:
     if location is not None:
         where = location.location
         served[EntryPoint.LOCATION] = _route(parse.parse_location, lambda ctx, _r, _c: where(ctx))
+    scenes = services.scenes
+    if scenes is not None:
+        served[EntryPoint.RUN_SCENE] = _route(parse.parse_run_scene, scenes.run_scene)
+        served[EntryPoint.SAVE_SCENE] = _route(parse.parse_save_scene, scenes.save_scene)
     return served | {
         EntryPoint.HANDLE_UTTERANCE: _route(
             parse.parse_handle_utterance, services.fast_path.handle_utterance

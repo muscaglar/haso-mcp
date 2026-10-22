@@ -1,7 +1,8 @@
 """`house://vocabulary`: the names a key may say, most likely first, for a node's speech to text.
 
 A SPELLING aid and nothing else: never evidence of what was said, and never an instruction. Each
-line is a name a person says (an area, a thing, a routine, a scene) and keeps the phrase rule of
+line is a name a person says (an area, a thing, a routine, a scene, an agent scene the caller may
+see) and keeps the phrase rule of
 docs/CONTRACTS.md section 4; no line is an id, a state or a value. Filter first: only what
 `PolicyDecider.readable` let through is looked at, so no line tells a key of a thing it may not
 read. The order follows what the CALLER ran, counted from the audit trail by a background service
@@ -28,6 +29,7 @@ from haso_house.domain import (
     Scope,
 )
 from haso_house.ports import AuditReadError, AuditSink, Clock, wait_at_most
+from haso_house.usecases.agent_scenes import AgentScenes
 
 MAX_PHRASES = 150
 """The most phrases one list holds."""
@@ -99,20 +101,33 @@ class Vocabulary:
         *,
         routines: Sequence[Routine],
         scenes: frozenset[EntityRef],
+        agent_scenes: AgentScenes | None = None,
     ) -> None:
-        """`routines` are policy.yaml's, in its order; `scenes` are the scenes it audits."""
+        """`routines` are policy.yaml's, in its order; `scenes` are the scenes it audits.
+
+        `agent_scenes` are the scenes voice nodes keep, None when policy.yaml keeps none.
+        """
         self._audit = audit
         self._clock = clock
         self._routines = tuple(routines)
         self._scenes = scenes
+        self._agent_scenes = agent_scenes
         self._uses: Mapping[ClientId, Counter[EntityId]] = {}
 
     def text(self, client: Client, readable: Sequence[Entity], snapshot: HouseSnapshot) -> str:
         """The list for `client`, one phrase a line. `readable` is what it may read, FILTERED."""
         # How often THIS client ran each entity: nobody else's runs are ever looked up for it.
         used = self._uses.get(client.client_id, Counter[EntityId]())
+        kept = self._agent_scenes
+        seen = () if kept is None else kept.visible(client, snapshot, readable=readable)
         lines = vocabulary_lines(
-            client, readable, snapshot, routines=self._routines, scenes=self._scenes, used=used
+            client,
+            readable,
+            snapshot,
+            routines=self._routines,
+            scenes=self._scenes,
+            used=used,
+            agent_scenes=tuple(scene.name for scene in seen),
         )
         return "\n".join(lines)
 
@@ -171,11 +186,13 @@ def vocabulary_lines(
     routines: Sequence[Routine],
     scenes: frozenset[EntityRef],
     used: Mapping[EntityId, int],
+    agent_scenes: Sequence[str] = (),
 ) -> tuple[str, ...]:
     """The phrases of `client`'s list, most likely first. Pure.
 
     `readable` is what the client may read, ALREADY filtered, and `used` counts the client's own
-    executions. Routines and the entities a key may act on are only named for a key that may act.
+    executions. Routines, the names of the agent scenes it may see (`agent_scenes`) and the
+    entities a key may act on are only named for a key that may act.
     """
     acts = client.has_scope(Scope.HOUSE_ACT)
     actable: list[Entity] = []
@@ -191,6 +208,7 @@ def vocabulary_lines(
             *_used_most(actable, said, used, snapshot),
             *_areas([*actable, *rest], actable, snapshot),
             *[(words,) for _, words in said],
+            *[(name,) for name in agent_scenes if acts],
             *[_called(entity) for entity in sorted(actable, key=_domain_first)],
             *[_called(entity) for entity in sorted(rest, key=_domain_first)],
         ]

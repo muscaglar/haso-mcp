@@ -2,7 +2,8 @@
 
 Each only says how its request becomes proposed work on a snapshot. Whether it may run is decided
 on the path in `haso_house.usecases.actuation`. A sentence that names a routine, whole, is that
-routine's `run_routine` from the first step on.
+routine's `run_routine` from the first step on; one that names an agent scene the speaker may see
+is planned as that scene's run (`haso_house.usecases.agent_scenes`).
 """
 
 from __future__ import annotations
@@ -44,6 +45,7 @@ from haso_house.ports import (
     UtterancePlanner,
 )
 from haso_house.usecases.actuation import ActuationDeps, ActuationPipeline
+from haso_house.usecases.agent_scenes import SceneRuns
 from haso_house.usecases.answers import Proposed, nothing_there, too_many
 from haso_house.usecases.undo import UNDONE, UNDONE_WITHIN_BOUNDS
 
@@ -145,17 +147,24 @@ class FastPathService:
     """Implements `FastPathUseCase`: recognise without executing, then exactly as `act`.
 
     A sentence that names a routine of policy.yaml, whole, is not recognised: it is that
-    routine's `run_routine`, for a client whose key opens that tool.
+    routine's `run_routine`, for a client whose key opens that tool. Nor is one that names an
+    agent scene the speaker may see: it is planned as that scene's run.
     """
 
     def __init__(
-        self, deps: ActuationDeps, planner: UtterancePlanner, *, routines: Iterable[Routine] = ()
+        self,
+        deps: ActuationDeps,
+        planner: UtterancePlanner,
+        *,
+        routines: Iterable[Routine] = (),
+        scenes: SceneRuns | None = None,
     ) -> None:
-        """`routines` are policy.yaml's: a sentence that names one, whole, is its `run_routine`."""
+        """`routines` are policy.yaml's; `scenes` the agent scenes, None when policy keeps none."""
         self._pipeline = ActuationPipeline(deps)
         self._planner = planner
         self._telemetry = deps.telemetry
         self._names = RoutineNames.of(routines)
+        self._scenes = scenes
 
     async def handle_utterance(
         self, ctx: CallContext, request: UtteranceRequest, confirmation: ConfirmationRound
@@ -164,6 +173,10 @@ class FastPathService:
         named = self._names.named(request.text, ctx.client)
         if named is not None:
             return await self._run_routine(named, ctx, request, confirmation)
+        scenes = self._scenes
+        scene = None if scenes is None else scenes.spoken(request.text, ctx.client)
+        if scenes is not None and scene is not None:  # before Home Assistant, as a routine is
+            return await scenes.run_spoken(scene, ctx, request, confirmation)
         ctx = replace(ctx, tool=EntryPoint.HANDLE_UTTERANCE)
         ref = ActuationRef(ctx.request_id, request.idempotency_key, request.digest)
 

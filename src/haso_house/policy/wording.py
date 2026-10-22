@@ -20,6 +20,7 @@ from haso_house.domain import (
     ProposedWork,
     ReasonCode,
     RoutineRun,
+    SceneRun,
     say_many_at_once,
     say_too_many_from_here,
 )
@@ -35,7 +36,8 @@ def prompt_for(
     """Say WHAT a confirmation will approve, so that a person can refuse the wrong request.
 
     `many`: the question is asked because of how MANY things the call touches (it then says the
-    number, whatever else would also have asked it). No entity id, name or script is spoken.
+    number, whatever else would also have asked it). No entity id, name or script is spoken, and
+    of a scene not its name: what is approved is set, so many things, in that room.
     """
     if owed is not ConfirmationKind.WITNESS:
         soft = DEFAULT_SAY[ReasonCode.SOFT_CONFIRMATION_REQUIRED]
@@ -48,7 +50,8 @@ def prompt_for(
         where = f" in {len(names)} rooms"
     else:
         where = f" in the {names[0]}" if names and len(rooms) == 1 else ""
-    count, action = len(entities), work.kind.value.replace("_", " ")
+    count = len(entities)
+    action = "set" if isinstance(work, SceneRun) else work.kind.value.replace("_", " ")
     things = "thing" if count == 1 else "things"
     return f"Press the confirm button to {action} {count} {things}{where}."
 

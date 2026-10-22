@@ -31,7 +31,11 @@ from haso_house.domain.challenges import (
 from haso_house.domain.clients import Client
 from haso_house.domain.entities import Entity
 from haso_house.domain.envelope import ReasonCode
-from haso_house.domain.errors import ForgedApprovalError, SealAlreadyClaimedError
+from haso_house.domain.errors import (
+    ForgedApprovalError,
+    InvalidValueError,
+    SealAlreadyClaimedError,
+)
 from haso_house.domain.ids import (
     ArgsDigest,
     ClientId,
@@ -42,6 +46,7 @@ from haso_house.domain.ids import (
     PolicyHash,
     RequestId,
     RoutineId,
+    SceneId,
 )
 from haso_house.domain.lights import LightLook, LookPart
 from haso_house.domain.policy import KEY_ALONE_SERVICES
@@ -229,6 +234,11 @@ class EntityAction:
     named_ids: frozenset[EntityId] = frozenset()
     look: LightLook | None = None
 
+    def part_for(self, entity_id: EntityId) -> EntityAction | None:
+        """The action that concerns `entity_id`: for one kind of action, this action itself."""
+        del entity_id
+        return self
+
 
 @dataclass(frozen=True, slots=True)
 class RoutineRun:
@@ -237,8 +247,43 @@ class RoutineRun:
     routine: RoutineId
 
 
-type ProposedWork = EntityAction | RoutineRun
-"""The two things a client can ask the house to do. Exhaustive: match on the classes."""
+@dataclass(frozen=True, slots=True)
+class SceneRun:
+    """What running an agent scene proposes: each of its lights to the look it was kept in.
+
+    Every part is an `EntityAction` of ONE light, which policy judges exactly as it judges `act`;
+    the strictest tier of the parts is the tier of the run, and nothing is trimmed. The caller
+    named a scene, not an entity, so a refusal names nothing back.
+
+    Raises:
+        InvalidValueError: No part, a part that is not of exactly one light, or a light twice.
+    """
+
+    scene: SceneId
+    parts: tuple[EntityAction, ...]
+
+    def __post_init__(self) -> None:
+        ids = [part.entities[0].entity_id for part in self.parts if len(part.entities) == 1]
+        if not ids or len(ids) != len(self.parts) or len(set(ids)) != len(ids):
+            raise InvalidValueError("a scene's run holds one action per light, each light once")
+
+    @property
+    def entities(self) -> tuple[Entity, ...]:
+        """The scene's lights, in the order of its parts."""
+        return tuple(part.entities[0] for part in self.parts)
+
+    @property
+    def named_ids(self) -> frozenset[EntityId]:
+        """None: whoever runs a scene names the scene, never one of its lights."""
+        return frozenset()
+
+    def part_for(self, entity_id: EntityId) -> EntityAction | None:
+        """The part that sets `entity_id`; None for a light that is no part of the scene."""
+        return next((p for p in self.parts if p.entities[0].entity_id == entity_id), None)
+
+
+type ProposedWork = EntityAction | RoutineRun | SceneRun
+"""The three things a client can ask the house to do. Exhaustive: match on the classes."""
 
 
 @dataclass(frozen=True, slots=True)

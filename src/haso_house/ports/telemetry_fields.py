@@ -133,7 +133,7 @@ class UnsyncCause(StrEnum):
 
 
 class StoreOperation(StrEnum):
-    """Which operation of the durable outbox store failed."""
+    """Which operation of a durable store failed: the outbox's, or the agent scenes file's."""
 
     LOAD = "load"
     PUT = "put"
@@ -206,6 +206,9 @@ class FastPathOutcome(StrEnum):
     PLANNED = "planned"
     ROUTINE = "routine"
     """The WHOLE sentence named a routine of policy.yaml: the call became its `run_routine`."""
+
+    SCENE = "scene"
+    """The WHOLE sentence named an agent scene the caller may see: it is planned as that run."""
 
     NOT_RECOGNISED = "not_recognised"
     NOT_ACTIONABLE = "not_actionable"
@@ -306,6 +309,7 @@ class ErrorEvent(StrEnum):
     OUTBOX_STORE_FAILED = "outbox.store.failed"
     AUDIT_WRITE_FAILED = "audit.write.failed"
     KEYS_LOAD_FAILED = "keys.load.failed"
+    SCENES_STORE_FAILED = "scenes.store.failed"
 
 
 # Every field NAME also declares what it may hold, so that `service` can never be handed an entity
@@ -373,8 +377,8 @@ _NUMBER_FIELDS = (
     "waited_ms",
 )  # fmt: skip
 _FLAG_FIELDS = (
-    "compatible", "confirmed", "dry_run", "is_admin", "is_owner", "replayed", "tainted", "tidied",
-    "transcripts", "truncated",
+    "compatible", "confirmed", "dry_run", "is_admin", "is_owner", "replaced", "replayed", "tainted",
+    "tidied", "transcripts", "truncated",
 )  # fmt: skip
 _TOKEN_FIELDS = (
     "clamp_id", "error_code", "error_type", "ha_version", "intent", "key_owner", "mode",

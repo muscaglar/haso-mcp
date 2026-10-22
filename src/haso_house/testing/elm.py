@@ -303,6 +303,7 @@ def elm_policy() -> PolicyDocument:
 
     The key-alone `goodnight` is also said as two phrases: "time for bed", "we're off to bed".
     A white is kept between 2200 and 6500 kelvin, and a key alone may give a light a colour.
+    Voice nodes may keep up to 20 agent scenes.
     """
     return PolicyDocument(
         serial=7,
@@ -334,4 +335,5 @@ def elm_policy() -> PolicyDocument:
         weather=ELM_WEATHER,
         location=ELM_LOCATION,
         colors_key_alone=True,
+        max_agent_scenes=20,
     )

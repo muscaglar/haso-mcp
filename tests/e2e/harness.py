@@ -46,6 +46,7 @@ from haso_house.testing import (
     InMemoryAuditSink,
     InMemoryKeySource,
     InMemoryOutboxStore,
+    InMemorySceneStore,
     RecordingTelemetry,
     SequentialIdSource,
     clients_document,
@@ -79,8 +80,11 @@ HELLO: dict[str, Any] = {
 }
 
 IN_A_TURN = frozenset(
-    {"act", "run_routine", "undo", "handle_utterance", "find", "query", "weather", "location"}
-)
+    {
+        "act", "run_routine", "undo", "handle_utterance", "find", "query", "weather", "location",
+        "run_scene", "save_scene",
+    }
+)  # fmt: skip
 """The tools a node calls inside a turn. Only these carry turn claims: a hello, an acknowledgement,
 a resource read and `tools/list` are made by the node's harness and carry none."""
 
@@ -165,6 +169,8 @@ class Cottage:
     household_file: Path | None = None
     mailbox: Mailbox | None = None
     outbox_store: InMemoryOutboxStore = field(default_factory=InMemoryOutboxStore)
+    scene_store: InMemorySceneStore = field(default_factory=InMemorySceneStore)
+    """What stands for the agent scenes file: a test edits it as `haso-mcp scenes delete` does."""
     outlived: FakeHouse | None = None
     """The house a server that is started AGAIN finds: `restarted` hands it over."""
     policy: PolicyDocument = field(default_factory=elm_policy)
@@ -185,6 +191,7 @@ class Cottage:
             key_source=self.keys,
             policy=self.policy,
             mailbox=self.mailbox,
+            scene_store=self.scene_store,
         )
         self.app = Container(_settings(self.household_file), overrides).app
 
@@ -359,14 +366,16 @@ async def open_cottage(
 async def restarted(stopped: Cottage) -> AsyncGenerator[Cottage]:
     """The server started again, as systemd does it, over everything that outlives a process.
 
-    That is the house, the time, clients.yaml, the audit trail and the outbox file. Challenges,
-    taint, the replay book and what `undo` remembers lived in the process that is gone.
+    That is the house, the time, clients.yaml, the audit trail, the outbox file and the scenes
+    file. Challenges, taint, the replay book and what `undo` remembers lived in the process that
+    is gone.
     """
     cottage = Cottage(
         stopped.keys,
         stopped.clock,
         audit=stopped.audit,
         outbox_store=stopped.outbox_store,
+        scene_store=stopped.scene_store,
         outlived=stopped.house,
     )
     async with _running(cottage):

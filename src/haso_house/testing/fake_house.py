@@ -293,6 +293,12 @@ class FakeHouse:
         self._states[new_entity_id] = replace(state, entity_id=new_entity_id)
         self._tell(RegistryChanged(RegistryKind.ENTITY, self._clock.now()))
 
+    def remove(self, entity_id: EntityId) -> None:
+        """Take an entity out of the registry, as deleting its device does, and fire the event."""
+        del self._entities[entity_id]
+        del self._states[entity_id]
+        self._tell(RegistryChanged(RegistryKind.ENTITY, self._clock.now()))
+
     def update_entity(self, entity: Entity) -> None:
         """Replace an entity's registry entry (a new area, new labels) and fire the event."""
         self._entities[entity.entity_id] = entity

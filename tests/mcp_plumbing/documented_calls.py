@@ -27,6 +27,8 @@ PARSERS: Mapping[EntryPoint, Parser] = {
     EntryPoint.ACT: arguments.parse_act,
     EntryPoint.RUN_ROUTINE: arguments.parse_run_routine,
     EntryPoint.UNDO: arguments.parse_undo,
+    EntryPoint.RUN_SCENE: arguments.parse_run_scene,
+    EntryPoint.SAVE_SCENE: arguments.parse_save_scene,
     EntryPoint.FIND: arguments.parse_find,
     EntryPoint.QUERY: arguments.parse_query,
     EntryPoint.WEATHER: arguments.parse_weather,
@@ -71,6 +73,8 @@ DOCUMENTED: Mapping[EntryPoint, Arguments] = {
     EntryPoint.ACT: {**_DIM_THE_KITCHEN, "idempotency_key": "turn-7", "dry_run": True},
     EntryPoint.RUN_ROUTINE: {"routine": "goodnight", "idempotency_key": "turn-8", "dry_run": True},
     EntryPoint.UNDO: {"idempotency_key": "turn-9"},
+    EntryPoint.RUN_SCENE: {"scene": "date night", "idempotency_key": "turn-11", "dry_run": True},
+    EntryPoint.SAVE_SCENE: {"name": "date night", "area": "lounge"},
     EntryPoint.FIND: {"query": "ceiling", "area": "kitchen", "domain": "light", "limit": 3},
     EntryPoint.QUERY: {
         "kind": "how_long_on",

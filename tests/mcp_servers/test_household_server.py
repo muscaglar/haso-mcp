@@ -18,7 +18,8 @@ from mcp.shared.exceptions import MCPError
 from haso_house.domain import EntryPoint, Mount, ReasonCode, Scope, ToolEnvelope, TurnClaims
 from haso_house.ports import LogEvent, MetricName, SpanName
 from haso_house.testing import KITCHEN_NODE_KEY, LOUNGE_NODE_KEY, kitchen_node
-from haso_mcp.schemas import TOOL_DESCRIPTIONS, TOOL_SCHEMAS, household_descriptions
+from haso_mcp.descriptions import TOOL_DESCRIPTIONS, household_descriptions
+from haso_mcp.schemas import TOOL_SCHEMAS
 from tests.mcp_plumbing.documented_calls import PARSERS
 from tests.mcp_servers.harness import (
     CLEAN_TURN,

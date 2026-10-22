@@ -20,3 +20,7 @@ class ForgedApprovalError(HasoError):
 
 class SealAlreadyClaimedError(HasoError):
     """The minting right of an `ApprovalSeal` was claimed a second time."""
+
+
+class SceneLimitError(HasoError):
+    """A new agent scene was to be saved while the server keeps as many as policy.yaml allows."""

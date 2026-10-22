@@ -35,6 +35,7 @@ def test_the_tools_that_actuate_are_pinned_and_all_need_house_act() -> None:
         EntryPoint.ACT,
         EntryPoint.RUN_ROUTINE,
         EntryPoint.UNDO,
+        EntryPoint.RUN_SCENE,
     }
     assert all(ENTRY_POINTS[name].scope is Scope.HOUSE_ACT for name in actuating)
     assert all(ENTRY_POINTS[name].bucket is RateBucket.HOUSE_ACT for name in actuating)

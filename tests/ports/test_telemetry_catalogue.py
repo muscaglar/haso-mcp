@@ -106,9 +106,9 @@ def test_the_worst_case_series_count_of_any_metric_stays_small() -> None:
         series = 1
         for kind in spec.labels.values():
             series *= clients if kind is str else 2 if kind is bool else len(list(kind))  # type: ignore[arg-type]  # an enum class is iterable
-        # The widest is refusals by tool and reason (26 entry points by 36 reasons), a product
+        # The widest is refusals by tool and reason (28 entry points by 39 reasons), a product
         # nobody ever sees in full: most tools can meet only a few of the reasons.
-        assert series <= 1_000, (metric, series)
+        assert series <= 1_100, (metric, series)
 
 
 def test_a_label_is_an_enum_a_flag_or_the_client_id_and_nothing_else_can_be_declared() -> None:

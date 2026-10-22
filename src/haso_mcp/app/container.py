@@ -43,6 +43,7 @@ from haso_house.keys import KeyRegistry, YamlKeySource
 from haso_house.outbox import JsonlOutboxStore, Outbox
 from haso_house.policy import PolicyDocumentError, PolicyDocumentParser, PolicyEngine
 from haso_house.ports import (
+    AgentSceneStore,
     AuditSink,
     Clock,
     ConfigSource,
@@ -75,6 +76,7 @@ from haso_house.witness import EntityEdgeWitness, WitnessWatcher
 from haso_mcp import __version__
 from haso_mcp.app.household import Household, HouseholdDeps, wire_household
 from haso_mcp.app.location import wire_location
+from haso_mcp.app.scenes import wire_scenes
 from haso_mcp.app.vocabulary import wire_vocabulary
 from haso_mcp.app.weather import wire_weather
 from haso_mcp.asgi import BackgroundServices, build_asgi_app, refuse_public_listener, serve
@@ -107,8 +109,8 @@ _Service = tuple[str, Callable[[], Coroutine[Any, Any, None]]]
 class Overrides:
     """Doubles for the outside world; None means the production implementation.
 
-    With `ha_link`, `audit`, `outbox_store`, `key_source` and `policy` all given, the container
-    touches no file and no network; `serve` lets `run` be exercised without a socket.
+    With `ha_link`, `audit`, `outbox_store`, `key_source`, `policy` and `scene_store` all given,
+    the container touches no file and no network; `serve` lets `run` be exercised without one.
     """
 
     ha_link: HaLink | None = None
@@ -123,6 +125,7 @@ class Overrides:
     policy: PolicyDocument | None = None
     serve: Serve | None = None
     mailbox: Mailbox | None = None
+    scene_store: AgentSceneStore | None = None
 
 
 _NO_OVERRIDES = Overrides()
@@ -170,7 +173,7 @@ class Container:
             )
         )
         self._start_failure: Exception | None = None
-        self._mailbox = overrides.mailbox
+        self._mailbox, self._scene_store = overrides.mailbox, overrides.scene_store
 
         link, services = overrides.ha_link, list[_Service]()
         if link is None:
@@ -186,7 +189,7 @@ class Container:
         """Wire the core, the use cases and the mounts."""
         clock, ids, telemetry = self._clock, self._ids, self._telemetry
         audit, registry, outbox = self._audit, self._registry, self._outbox
-        settings, policy = self._settings, self._policy
+        settings, policy, routines = self._settings, self._policy, self._policy.routines
 
         # The core around the one link. Engine and facade share the lists; the engine alone mints.
         never = NeverRules.with_additions(policy.never)
@@ -223,13 +226,15 @@ class Container:
         pull = usecases.AnnouncementPull(
             feed, model, registry, limiter, outbox, self._cue, audit, clock, telemetry
         )
-        vocabulary = wire_vocabulary(policy, audit, clock)
+        scenes = wire_scenes(policy, self._scene_store, settings.data_dir, deps, self._cue)
+        vocabulary = wire_vocabulary(policy, audit, clock, scenes)
         # In dependency order; shutdown cancels them newest first.
         self._to_run: list[_Service] = [
             *self.mirror,
             ("witness-watcher", watcher.run),
             ("announcement-pull", pull.run),
             ("vocabulary-counts", vocabulary.run),
+            *([] if scenes is None else [("agent-scenes", scenes.book.run)]),
             ("clients-watcher", self._watch_clients),
         ]
         reads = usecases.ReadService(
@@ -239,18 +244,19 @@ class Container:
             vocabulary=vocabulary,
         )  # fmt: skip
         voice = VoiceServices(
-            control=usecases.ControlService(deps, resolver, routines=policy.routines),
-            fast_path=usecases.FastPathService(deps, planner, routines=policy.routines),
+            control=usecases.ControlService(deps, resolver, routines=routines),
+            fast_path=usecases.FastPathService(deps, planner, routines=routines, scenes=scenes),
             reads=reads,
             node=announcements,
             guard=guard,
             clients=registry,
             weather=wire_weather(policy, link, model, guard, clock),
             location=wire_location(policy, link, guard, clock),
+            scenes=scenes,
         )
         self.explain: ExplainUseCase = usecases.ExplainService(
             guard, model, registry, resolver, planner, engine, ids, telemetry, clock,
-            routines=policy.routines,
+            routines=routines, scenes=scenes,
         )  # fmt: skip
         operator = OperatorServices(
             usecases.OperatorService(

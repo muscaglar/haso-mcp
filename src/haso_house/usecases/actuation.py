@@ -40,6 +40,7 @@ from haso_house.domain import (
     ProposedWork,
     ReasonCode,
     Refused,
+    SceneRun,
     SoftAnswer,
     ToolEnvelope,
     ToolOutcome,
@@ -383,9 +384,14 @@ def _differs(decision: Approved, closed: ConfirmedChallenge | None) -> bool:
 
 
 def _decision_record(base: AuditRecord, work: ProposedWork, decision: Decision) -> AuditRecord:
-    """The DECISION record. It keeps the TRUE reason, `out_of_scope` included."""
-    proposed = sorted(e.entity_id for e in work.entities) if isinstance(work, EntityAction) else []
-    record = replace(base, outcome=outcome_of(decision), entity_ids=tuple(proposed))
+    """The DECISION record. It keeps the TRUE reason, `out_of_scope` included.
+
+    Of a scene's run it names the scene, by its id: the name is somebody's words.
+    """
+    acted = isinstance(work, EntityAction | SceneRun)
+    proposed = sorted(e.entity_id for e in work.entities) if acted else []
+    scene = work.scene if isinstance(work, SceneRun) else None
+    record = replace(base, outcome=outcome_of(decision), entity_ids=tuple(proposed), scene_id=scene)
     if isinstance(decision, Refused):
         counted = decision.counted
         return replace(record, reason=decision.reason, tier=decision.tier, entity_count=counted)

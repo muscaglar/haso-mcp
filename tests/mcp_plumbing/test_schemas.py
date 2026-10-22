@@ -14,12 +14,8 @@ import pytest
 from haso_house.domain import MAX_ROUTINE_ABOUT_LENGTH, MAX_ROUTINES, EntryPoint, Mount, tools_of
 from haso_house.policy import parse_policy
 from haso_house.ports import MAX_TOKEN_LENGTH
-from haso_mcp.schemas import (
-    TOOL_DESCRIPTIONS,
-    TOOL_SCHEMAS,
-    household_descriptions,
-    tool_descriptions,
-)
+from haso_mcp.descriptions import TOOL_DESCRIPTIONS, household_descriptions, tool_descriptions
+from haso_mcp.schemas import TOOL_SCHEMAS
 from tests.mcp_plumbing.documented_calls import CALLS
 from tests.meta.source_scan import SRC, imported_modules
 
@@ -266,7 +262,8 @@ def test_the_operator_schemas_follow_the_documented_table() -> None:
 
 
 @pytest.mark.parametrize(
-    "module", ["schemas.py", "arguments.py", "config/models.py", "config/loader.py"]
+    "module",
+    ["schemas.py", "descriptions.py", "arguments.py", "config/models.py", "config/loader.py"],
 )
 def test_the_pure_half_of_the_adapter_imports_neither_the_sdk_nor_a_web_framework(
     module: str,

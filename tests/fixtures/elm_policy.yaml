@@ -30,3 +30,4 @@ location:
   decimals: 2
   place: "Elmford, Westshire"
 colors: {key_alone: true}
+agent_scenes: {max_scenes: 20}

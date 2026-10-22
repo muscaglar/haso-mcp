@@ -4,8 +4,9 @@ Parses policy.yaml, places a proposed action in a tier, mints approvals and list
 do with no witness. Pure: no I/O, and time only from the injected clock.
 """
 
-from haso_house.policy.document import PolicyDocumentError, PolicyDocumentParser, parse_policy
+from haso_house.policy.document import PolicyDocumentParser, parse_policy
 from haso_house.policy.engine import PolicyEngine
+from haso_house.policy.problems import PolicyDocumentError
 from haso_house.policy.reach import (
     ANY_COLOR,
     KeyAloneReach,

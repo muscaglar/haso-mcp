@@ -41,7 +41,7 @@ tests: a client's view in `tests/e2e/`, start-up and shutdown in `tests/app/`, t
 
 | Directory | Owns | Open first | Under `tests/` |
 |---|---|---|---|
-| `src/haso_house/` | single modules: executor, mirror, resolver, ledgers, audit, outbox | `executor.py` | see below |
+| `src/haso_house/` | modules: executor, mirror, resolver, ledgers, audit, outbox, scenes | `executor.py` | below |
 | `src/haso_house/domain/` | frozen values, enums, the NEVER list, the service table; no I/O | `calls.py` | `domain` |
 | `src/haso_house/ports/` | ports (`typing.Protocol`), the telemetry catalogue | `application.py` | `ports`, `clock` |
 | `src/haso_house/usecases/` | admit, ONE actuation path, reads, operator | `actuation.py`, `reads.py` | `usecases_*` |
@@ -58,11 +58,11 @@ tests: a client's view in `tests/e2e/`, start-up and shutdown in `tests/app/`, t
 | `src/haso_mcp/config/` | the settings model and its loader (`HASO_MCP_*`) | `models.py` | `routes_config` |
 
 One line per MODULE, each with its test directory: `docs/ARCHITECTURE.md` "3. Package map". The single modules are
-tested in `tests/executor`, `tests/house_model_resolver`, `tests/challenges_witness`, `tests/audit_log` and
-`tests/outbox`; `taint.py`, `ratelimit.py` and admission in `tests/admission_limits`; `service_table.py` in
-`tests/policy_rules`; `routes.py` in `tests/routes_config`. Across packages: `tests/integration_core` (the core wired,
-no protocol), `tests/e2e` (the real server), `tests/release_docs` (`examples/`, `deploy/`, CI), `tests/meta`,
-`tests/fixtures`.
+tested in `tests/executor`, `tests/house_model_resolver`, `tests/challenges_witness`, `tests/audit_log`, `tests/outbox`
+and `tests/agent_scenes` (with the scenes in force); `taint.py`, `ratelimit.py` and admission in
+`tests/admission_limits`; `service_table.py` in `tests/policy_rules`; `routes.py` in `tests/routes_config`. Across
+packages: `tests/integration_core` (the core wired, no protocol), `tests/e2e` (the real server), `tests/release_docs`
+(`examples/`, `deploy/`, CI), `tests/meta`, `tests/fixtures`.
 
 ## 4. How a request flows
 
@@ -92,13 +92,13 @@ A name a client, an operator or a dashboard can see is a contract: write the doc
   `docs/CONTRACTS.md` "3. Tools"; `EntryPoint` and `_SPECS` in `src/haso_house/domain/calls.py`; a frozen request
   dataclass in `src/haso_house/domain/`, exported in its `__all__`; a method in `src/haso_house/ports/application.py`;
   the use case (`CallGuard.admit` first, `CallGuard.conclude` last; a NEW use-case class is wired as `wire_weather`
-  in `src/haso_mcp/app/weather.py` is); `src/haso_mcp/schemas.py`, `src/haso_mcp/arguments.py`, `_routes` of the
-  mount's server. First to fail: `tests/mcp_plumbing/test_schemas.py` (the schema in CONTRACTS, word for word) and
-  `tests/meta/test_walkthrough.py` (the number of tools on `docs/walkthrough.html`). Then `PARSERS` and `DOCUMENTED`
-  of `tests/mcp_plumbing/documented_calls.py`, and search `tests/` for the sibling (`"find"`, `EntryPoint.FIND`): each
-  pinned list that names it needs yours, among them `tests/domain/test_entry_points_and_scopes.py`,
-  `tests/mcp_servers/test_tool_visibility.py`, `VALID` of `tests/mcp_servers/harness.py`, the stubs of
-  `tests/mcp_servers/stubs.py`, `IN_A_TURN` of `tests/e2e/harness.py`.
+  in `src/haso_mcp/app/weather.py` is); `src/haso_mcp/schemas.py`, `src/haso_mcp/descriptions.py`,
+  `src/haso_mcp/arguments.py`, `_routes` of the mount's server. First to fail: `tests/mcp_plumbing/test_schemas.py`
+  (the schema in CONTRACTS, word for word) and `tests/meta/test_walkthrough.py` (the number of tools on
+  `docs/walkthrough.html`). Then `PARSERS` and `DOCUMENTED` of `tests/mcp_plumbing/documented_calls.py`, and search
+  `tests/` for the sibling (`"find"`, `EntryPoint.FIND`): each pinned list that names it needs yours, among them
+  `tests/domain/test_entry_points_and_scopes.py`, `tests/mcp_servers/test_tool_visibility.py`, `VALID` of
+  `tests/mcp_servers/harness.py`, the stubs of `tests/mcp_servers/stubs.py`, `IN_A_TURN` of `tests/e2e/harness.py`.
 - **An operator diagnostic** (`docs/MAINTAINING.md` "An operator diagnostic"): EVERY value leaves through
   `src/haso_house/usecases/redaction.py`: `ATTRIBUTE_ALLOW_LIST`, no occupancy, third-party text marked untrusted.
 - **A log event, span or metric:** FIRST its row in `docs/TELEMETRY.md` "3. Log events", "4. Spans" or "5. Metrics"

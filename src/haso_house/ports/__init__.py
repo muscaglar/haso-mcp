@@ -34,6 +34,7 @@ from haso_house.ports.application import (
     OperatorUseCase,
     ReadUseCase,
     ResourceRefusedError,
+    SceneUseCase,
     TodoUseCase,
     WeatherUseCase,
 )
@@ -60,6 +61,7 @@ from haso_house.ports.ha import (
 )
 from haso_house.ports.stores import (
     AUDIT_WRITE_LIMIT_S,
+    AgentSceneStore,
     AnnouncementQueue,
     AuditCoalescer,
     AuditReadError,
@@ -73,6 +75,8 @@ from haso_house.ports.stores import (
     OutboxStore,
     OutboxStoreError,
     Outgoing,
+    SceneStoreError,
+    ToolsCue,
     record_all_within,
     record_within,
 )
@@ -161,7 +165,7 @@ __all__ = [
     # stores and the announcement queue; the bounded audit write and its coalescer
     "AnnouncementQueue", "AuditReadError", "AuditSink", "AuditWriteError", "KeySource",
     "KeySourceError", "OutboxAccessError", "OutboxCue", "OutboxFullError", "OutboxStore",
-    "OutboxStoreError",
+    "OutboxStoreError", "AgentSceneStore", "SceneStoreError", "ToolsCue",
     "AUDIT_WRITE_LIMIT_S", "AuditCoalescer", "Outgoing", "record_all_within", "record_within",
     # the actuation path, challenges and witnesses
     "ActionRunner", "ChallengeError", "ChallengeExpiredError", "ChallengeLedger",
@@ -173,5 +177,5 @@ __all__ = [
     # driving ports (one method per tool)
     "AgendaUseCase", "ControlUseCase", "ExplainUseCase", "FastPathUseCase", "LocationUseCase",
     "NodeUseCase", "NotesUseCase", "OperatorUseCase", "ReadUseCase", "ResourceRefusedError",
-    "TodoUseCase", "WeatherUseCase",
+    "SceneUseCase", "TodoUseCase", "WeatherUseCase",
 ]  # fmt: skip

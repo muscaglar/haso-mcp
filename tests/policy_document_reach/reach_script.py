@@ -17,6 +17,7 @@ from haso_house.domain import (
     Client,
     ConfirmationKind,
     DecisionOutcome,
+    EntityAction,
     EntityId,
     EntityVerdict,
     HouseService,
@@ -52,6 +53,7 @@ def question_of(proposal: ProposedAction) -> Question:
     work = proposal.work
     if isinstance(work, RoutineRun):
         return (proposal.client.client_id, work.routine, None)
+    assert isinstance(work, EntityAction), "the generator asks through act and run_routine only"
     (entity,) = work.entities
     if work.look is not None:  # asked about part by part: the question is named by its part
         (part,) = work.look.parts

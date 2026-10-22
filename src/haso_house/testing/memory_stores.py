@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from datetime import timedelta
 
 from haso_house.domain import (
     MAX_OUTBOX_DEPTH,
     OUTBOX_URI_PREFIX,
+    AgentScene,
     AnnouncementDraft,
     AuditKind,
     AuditRecord,
@@ -16,6 +18,9 @@ from haso_house.domain import (
     OutboxItem,
     OutboxItemId,
     OutboxPriority,
+    SceneId,
+    saved_beside,
+    without,
 )
 from haso_house.ports import (
     AuditReadError,
@@ -26,6 +31,7 @@ from haso_house.ports import (
     OutboxAccessError,
     OutboxFullError,
     OutboxStoreError,
+    SceneStoreError,
 )
 
 
@@ -188,11 +194,75 @@ class InMemoryAnnouncementQueue:
 
 
 class RecordingOutboxCue:
-    """An `OutboxCue` that keeps the cued URIs in `cues`, in order, and notifies nobody."""
+    """An `OutboxCue` and a `ToolsCue` that notify nobody.
+
+    Attributes:
+        cues: Every cued outbox URI, in order.
+        tools_cues: How many times every node was told to list its tools again.
+    """
 
     def __init__(self) -> None:
         self.cues: list[str] = []
+        self.tools_cues = 0
 
     async def cue(self, outbox_uri: str) -> None:
         """Remember that `outbox_uri` was cued."""
         self.cues.append(outbox_uri)
+
+    async def tools_changed(self) -> None:
+        """Count one "list your tools again"."""
+        self.tools_cues += 1
+
+
+class InMemorySceneStore:
+    """An `AgentSceneStore` in a tuple, under the rules the file keeps (`saved_beside`, `without`).
+
+    Attributes:
+        failing: While True, every method raises `SceneStoreError`.
+    """
+
+    def __init__(self, scenes: Iterable[AgentScene] = ()) -> None:
+        self._scenes = tuple(scenes)
+        self._edits = 0
+        self.failing = False
+
+    @property
+    def scenes(self) -> tuple[AgentScene, ...]:
+        """Every scene stored, in order: what the file would hold."""
+        return self._scenes
+
+    async def fingerprint(self) -> str:
+        """Return a token that changes with every write, as a file's mtime would."""
+        self._check()
+        return f"edit-{self._edits}"
+
+    async def load(self) -> tuple[AgentScene, ...]:
+        """Return every scene, in order."""
+        self._check()
+        return self._scenes
+
+    async def save(
+        self, scene: AgentScene, most: int
+    ) -> tuple[tuple[AgentScene, ...], AgentScene | None]:
+        """Keep `scene` in place of the one of its name; raises `SceneLimitError` when full."""
+        self._check()
+        kept, replaced = saved_beside(self._scenes, scene, most)
+        self.edit(kept)
+        return kept, replaced
+
+    async def delete(self, scene_id: SceneId) -> tuple[tuple[AgentScene, ...], AgentScene | None]:
+        """Forget one scene; return every scene left, and the one forgotten."""
+        self._check()
+        kept, gone = without(self._scenes, scene_id)
+        if gone is not None:
+            self.edit(kept)
+        return kept, gone
+
+    def edit(self, scenes: Iterable[AgentScene]) -> None:
+        """Replace every scene, as the command line or a hand edit of the file would."""
+        self._scenes = tuple(scenes)
+        self._edits += 1
+
+    def _check(self) -> None:
+        if self.failing:
+            raise SceneStoreError("the in-memory scene store was told to fail")

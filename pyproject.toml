@@ -180,9 +180,9 @@ layers = [
   "haso_mcp.asgi",
   "haso_mcp.voice_server | haso_mcp.operator_server | haso_mcp.household_server | haso_mcp.routes",
   "haso_mcp.confirmation | haso_mcp.auth | haso_mcp.gate | haso_mcp.auth_journal",
-  "haso_mcp.envelope | haso_mcp.schemas | haso_mcp.arguments | haso_mcp.config",
+  "haso_mcp.envelope | haso_mcp.schemas | haso_mcp.descriptions | haso_mcp.arguments | haso_mcp.config",
   "haso_house.usecases | haso_house.household",
-  "haso_house.ha | haso_house.policy | haso_house.fast_path | haso_house.telemetry | haso_house.house_model | haso_house.resolver | haso_house.executor | haso_house.challenges | haso_house.witness | haso_house.taint | haso_house.outbox | haso_house.ratelimit | haso_house.audit | haso_house.insights | haso_house.keys",
+  "haso_house.ha | haso_house.policy | haso_house.fast_path | haso_house.telemetry | haso_house.house_model | haso_house.resolver | haso_house.executor | haso_house.challenges | haso_house.witness | haso_house.taint | haso_house.outbox | haso_house.ratelimit | haso_house.audit | haso_house.insights | haso_house.keys | haso_house.scene_store",
   "haso_house.service_table",
   "haso_house.testing",
   "haso_house.clock",
@@ -208,6 +208,7 @@ forbidden_modules = [
   "haso_house.house_model", "haso_house.resolver", "haso_house.executor", "haso_house.challenges",
   "haso_house.witness", "haso_house.taint", "haso_house.outbox", "haso_house.ratelimit",
   "haso_house.audit", "haso_house.insights", "haso_house.keys", "haso_house.service_table",
+  "haso_house.scene_store",
 ]
 
 [[tool.importlinter.contracts]]
@@ -221,6 +222,7 @@ forbidden_modules = [
   "haso_house.house_model", "haso_house.resolver", "haso_house.executor", "haso_house.challenges",
   "haso_house.witness", "haso_house.taint", "haso_house.outbox", "haso_house.ratelimit",
   "haso_house.audit", "haso_house.insights", "haso_house.keys", "haso_house.service_table",
+  "haso_house.scene_store",
 ]
 ignore_imports = ["haso_mcp.app.** -> haso_house.**"]
 unmatched_ignore_imports_alerting = "none"

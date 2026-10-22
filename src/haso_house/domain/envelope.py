@@ -26,6 +26,7 @@ class ReasonCode(StrEnum):
     NEVER_TIER = "never_tier"
     OUT_OF_SCOPE = "out_of_scope"
     TOO_MANY_TARGETS = "too_many_targets"
+    TOO_MANY_SCENES = "too_many_scenes"
     # refused: the request itself is unusable
     INVALID_ARGUMENTS = "invalid_arguments"
     UNSUPPORTED_ACTION = "unsupported_action"
@@ -36,6 +37,7 @@ class ReasonCode(StrEnum):
     UNKNOWN_CLIENT = "unknown_client"
     NOTHING_TO_UNDO = "nothing_to_undo"
     NOT_UNDOABLE = "not_undoable"
+    NAME_TAKEN = "name_taken"
     # refused: a confirmation did not complete
     CHALLENGE_UNKNOWN = "challenge_unknown"
     CHALLENGE_EXPIRED = "challenge_expired"
@@ -55,6 +57,7 @@ class ReasonCode(StrEnum):
     EXECUTION_FAILED = "execution_failed"
     HISTORY_UNAVAILABLE = "history_unavailable"
     AUDIT_UNAVAILABLE = "audit_unavailable"
+    STORE_UNAVAILABLE = "store_unavailable"
     # partial
     SOME_CALLS_FAILED = "some_calls_failed"
     # miss: understood, but nothing in the house matched
@@ -81,6 +84,7 @@ DEFAULT_SAY: Mapping[ReasonCode, str] = MappingProxyType(
         ReasonCode.NEVER_TIER: "That's something I never control by voice.",
         ReasonCode.OUT_OF_SCOPE: _NOT_ALLOWED,
         ReasonCode.TOO_MANY_TARGETS: "That would change too many things at once. Try one room.",
+        ReasonCode.TOO_MANY_SCENES: "I can't keep any more scenes. Delete one first.",
         ReasonCode.INVALID_ARGUMENTS: "I didn't understand that request.",
         ReasonCode.UNSUPPORTED_ACTION: "That isn't something that device can do.",
         ReasonCode.UNKNOWN_ROUTINE: "I don't know that routine.",
@@ -90,6 +94,7 @@ DEFAULT_SAY: Mapping[ReasonCode, str] = MappingProxyType(
         ReasonCode.UNKNOWN_CLIENT: "I don't know that speaker.",
         ReasonCode.NOTHING_TO_UNDO: "There is nothing to undo.",
         ReasonCode.NOT_UNDOABLE: "I can't undo that.",
+        ReasonCode.NAME_TAKEN: "That name is taken by a routine. Choose another.",
         ReasonCode.CHALLENGE_UNKNOWN: _CONFIRM_FAILED,
         ReasonCode.CHALLENGE_EXPIRED: _CONFIRM_LATE,
         ReasonCode.CHALLENGE_MISMATCH: _CONFIRM_FAILED,
@@ -106,6 +111,7 @@ DEFAULT_SAY: Mapping[ReasonCode, str] = MappingProxyType(
         ReasonCode.EXECUTION_FAILED: "I tried, but it didn't respond.",
         ReasonCode.HISTORY_UNAVAILABLE: "I can't look that up right now.",
         ReasonCode.AUDIT_UNAVAILABLE: "I can't do that safely right now. Please try again shortly.",
+        ReasonCode.STORE_UNAVAILABLE: "I can't keep that right now. Please try again shortly.",
         ReasonCode.SOME_CALLS_FAILED: "I did some of that, but not everything responded.",
         ReasonCode.NO_MATCH: "I couldn't find anything like that.",
         ReasonCode.NOT_RECOGNISED: "",
@@ -171,6 +177,7 @@ _UNAVAILABLE = (
     _R.EXECUTION_FAILED,
     _R.HISTORY_UNAVAILABLE,
     _R.AUDIT_UNAVAILABLE,
+    _R.STORE_UNAVAILABLE,
 )
 _MISS = (_R.NO_MATCH, _R.NOT_RECOGNISED, _R.NOT_ACTIONABLE)
 _BY_STATUS = {

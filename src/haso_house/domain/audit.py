@@ -25,6 +25,7 @@ from haso_house.domain.ids import (
     OutboxItemId,
     PolicyHash,
     RequestId,
+    SceneId,
     SessionId,
 )
 from haso_house.domain.outbox import OutboxPriority
@@ -40,6 +41,8 @@ class AuditKind(StrEnum):
     ANNOUNCEMENT = "announcement"
     AUTH = "auth"
     CONFIG = "config"
+    SCENE = "scene"
+    """An agent scene was saved, replaced or deleted: what the server keeps, not the house."""
 
 
 class AuditEvent(StrEnum):
@@ -62,6 +65,10 @@ class AuditEvent(StrEnum):
     # config
     CLIENTS_LOADED = "clients_loaded"
     POLICY_LOADED = "policy_loaded"
+    # scene
+    SAVED = "saved"
+    REPLACED = "replaced"
+    DELETED = "deleted"
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -79,7 +86,10 @@ class AuditRecord:
         replayed: True on the TOOL_CALL of a call answered with a result already given.
         undo_of: On the DECISION and EXECUTION of an `undo`: the decision it reverses.
         entity_count: On a DECISION: how many entities were held against the caps (a group is
-            its members, each once), which `entity_ids`, the ids as ASKED for, does not say.
+            its members, each once), which `entity_ids`, the ids as ASKED for, does not say. On
+            a SCENE record: how many lights the scene holds.
+        scene_id: The agent scene a SCENE record, or the DECISION of a scene's run, is about:
+            its id, never its name, which is somebody's words.
         text: The utterance, stored only when `audit_text` says so; `text_digest` always is.
     """
 
@@ -113,6 +123,7 @@ class AuditRecord:
     evidence_kind: EvidenceKind | None = None
     evidence_entity: EntityId | None = None
     item_id: OutboxItemId | None = None
+    scene_id: SceneId | None = None
     priority: OutboxPriority | None = None
     tainted: bool | None = None
     wake_word: bool | None = None

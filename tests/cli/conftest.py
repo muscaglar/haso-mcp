@@ -59,6 +59,8 @@ class CommandLine:
     telemetry: RecordingTelemetry = field(default_factory=RecordingTelemetry)
     audit: InMemoryAuditSink = field(default_factory=InMemoryAuditSink)
     """The SERVER's audit trail, kept so that a test can see what a command left in it."""
+    audit_from_file: bool = False
+    """True leaves the audit trail to production: `root / "audit.jsonl"` is written for real."""
     house: FakeHouse = field(init=False)
     link: FakeHaLink = field(init=False)
     key_source: InMemoryKeySource = field(init=False)
@@ -92,7 +94,7 @@ class CommandLine:
             clock=self.clock,
             ids=SequentialIdSource(),
             telemetry=self.telemetry,
-            audit=self.audit,
+            audit=None if self.audit_from_file else self.audit,
             outbox_store=InMemoryOutboxStore(),
             key_source=None if self.clients_from_file else self.key_source,
             policy=None if self.policy_from_file else self.policy,

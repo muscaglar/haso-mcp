@@ -117,6 +117,9 @@ class LogEvent(StrEnum):
     HOUSEHOLD_MAIL_INGESTED = "household.mail.ingested"
     HOUSEHOLD_MAIL_REJECTED = "household.mail.rejected"
     HOUSEHOLD_MAIL_POLL_FAILED = "household.mail.poll_failed"
+    SCENES_LOADED = "scenes.loaded"
+    SCENES_SAVED = "scenes.saved"
+    SCENES_STORE_FAILED = "scenes.store.failed"
     TELEMETRY_EXPORT_FAILED = "telemetry.export.failed"
 
 
@@ -232,6 +235,9 @@ LOG_EVENTS: Mapping[LogEvent, LogEventSpec] = MappingProxyType(
         _E.HOUSEHOLD_MAIL_INGESTED: _info(),
         _E.HOUSEHOLD_MAIL_REJECTED: _warning("reason"),
         _E.HOUSEHOLD_MAIL_POLL_FAILED: _warning("error_type", "retry_in_s"),
+        _E.SCENES_LOADED: _info("items"),
+        _E.SCENES_SAVED: _info("entity_count", "replaced"),
+        _E.SCENES_STORE_FAILED: _error("operation", "error_type"),
         _E.TELEMETRY_EXPORT_FAILED: _warning("exporter", "error_type"),
     }
 )

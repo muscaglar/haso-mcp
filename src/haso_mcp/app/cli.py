@@ -1,4 +1,4 @@
-"""The `haso-mcp` command: `serve`, `keygen`, three that evaluate and cannot act, and `insights`.
+"""The `haso-mcp` command: `serve`, `keygen`, three that evaluate, `insights` and `scenes`.
 
 Exit codes: 0 clean (a `lint` warning does not change it), 1 `lint` or `policy-explain` found
 something refused, 2 nothing could be evaluated or served. A `HasoError` is one line on standard
@@ -72,6 +72,7 @@ from haso_house.telemetry import (
     configure_logging,
 )
 from haso_mcp.app.container import Container, Overrides
+from haso_mcp.app.scene_commands import configure_scenes, scenes_command
 from haso_mcp.arguments import parse_policy_explain
 from haso_mcp.asgi import BackgroundServices
 from haso_mcp.config import ConfigError, Settings, load_settings, report_config_error
@@ -125,6 +126,10 @@ class _Call:
     @property
     def ids(self) -> IdSource:
         return self.overrides.ids or RandomIdSource()
+
+    @property
+    def telemetry(self) -> Telemetry:
+        return self.overrides.telemetry or _start_up_telemetry()
 
     def settings(self) -> Settings:
         """The validated settings. Raises `ConfigError`."""
@@ -186,6 +191,7 @@ def parse(argv: Sequence[str] | None) -> argparse.Namespace:
         ("lint", _lint, "report references that do not resolve (exit 1); warn of wide reach"),
         ("policy-explain", _policy_explain, "say what policy would answer, and why"),
         ("insights", _insights, "sum up the audit log: asked, refused, missed, witnessed"),
+        ("scenes", scenes_command, "list or delete the agent scenes, offline: `scenes list`"),
     )
     for name, command, summary in described:
         commands.add_parser(name, help=summary).set_defaults(command=command)
@@ -197,6 +203,7 @@ def parse(argv: Sequence[str] | None) -> argparse.Namespace:
     insights = commands.choices["insights"]
     insights.add_argument("--since", type=_age, default="7d", help="how far back: 7d, 36h")
     insights.add_argument("--json", action="store_true", help="the same report as JSON")
+    configure_scenes(commands.choices["scenes"])
     return parser.parse_args(argv)
 
 

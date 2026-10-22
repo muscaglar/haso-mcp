@@ -32,6 +32,26 @@ from haso_house.domain.actions import (
     clamp_for,
     strictest,
 )
+from haso_house.domain.agent_scenes import (
+    LIGHT_DOMAIN,
+    MAX_SCENE_NAME_LENGTH,
+    SAVED,
+    SCENES_FORMAT,
+    AgentScene,
+    RunSceneRequest,
+    SaveSceneRequest,
+    SceneLight,
+    is_scene_name,
+    save_question,
+    saved_beside,
+    say_lights_gone,
+    say_too_many_lights,
+    scene_named,
+    scenes_from_wire,
+    scenes_to_wire,
+    seen_light,
+    without,
+)
 from haso_house.domain.audit import AuditEvent, AuditKind, AuditRecord, audit_text
 from haso_house.domain.calls import (
     ENTRY_POINTS,
@@ -114,6 +134,7 @@ from haso_house.domain.decisions import (
     ReachEntry,
     Refused,
     RoutineRun,
+    SceneRun,
     ValueAdjustment,
     VerdictRule,
     left_out_detail,
@@ -150,6 +171,7 @@ from haso_house.domain.errors import (
     ForgedApprovalError,
     HasoError,
     InvalidValueError,
+    SceneLimitError,
     SealAlreadyClaimedError,
 )
 from haso_house.domain.ha_messages import (
@@ -222,6 +244,7 @@ from haso_house.domain.ids import (
     PolicyHash,
     RequestId,
     RoutineId,
+    SceneId,
     SessionId,
     entity_domain,
     frozen_object,
@@ -270,6 +293,7 @@ from haso_house.domain.policy import (
     BUILT_IN_NEVER,
     CLAMPED_KEY_ALONE_SERVICES,
     CRITICAL_LABEL,
+    HARD_MAX_AGENT_SCENES,
     KEY_ALONE_SERVICES,
     MAX_ROUTINE_ABOUT_LENGTH,
     MAX_ROUTINE_PHRASE_LENGTH,
@@ -356,11 +380,13 @@ from haso_house.domain.weather import (
 
 __all__ = [
     # errors
-    "ForgedApprovalError", "HasoError", "InvalidValueError", "SealAlreadyClaimedError",
+    "ForgedApprovalError", "HasoError", "InvalidValueError", "SceneLimitError",
+    "SealAlreadyClaimedError",
     # identifiers and JSON values
     "EMPTY_OBJECT", "AreaId", "ArgsDigest", "ChallengeId", "ClientId", "DecisionId", "EntityId",
     "HaConnectionId", "IdempotencyKey", "JsonObject", "JsonValue", "KeyHash", "LabelId",
-    "OutboxItemId", "PolicyHash", "RequestId", "RoutineId", "SessionId", "entity_domain",
+    "OutboxItemId", "PolicyHash", "RequestId", "RoutineId", "SceneId", "SessionId",
+    "entity_domain",
     "frozen_object", "parse_entity_id",
     # entities and the snapshot
     "GROUP_PLATFORM", "UNAVAILABLE_STATES", "Area", "Entity", "EntityRef", "EntityState",
@@ -410,7 +436,7 @@ __all__ = [
     "Approved", "ApprovedAction", "Decision", "DecisionOutcome", "EntityAction", "EntityVerdict",
     "LeftOut", "NeedsConfirmation", "left_out_detail",
     "PolicyExplanation", "ProposedAction", "ProposedWork", "ReachEntry", "Refused",
-    "RoutineRun", "ValueAdjustment", "VerdictRule", "outcome_of",
+    "RoutineRun", "SceneRun", "ValueAdjustment", "VerdictRule", "outcome_of",
     # find, query and operator diagnostics
     "ATTRIBUTE_ALLOW_LIST", "DEFAULT_PERIOD_HOURS", "DEFAULT_RECORDER_ROWS", "DEFAULT_ROWS",
     "MAX_FIND_LIMIT", "MAX_HISTORY_ENTITIES", "MAX_HISTORY_HOURS", "MAX_LISTING_LIMIT",
@@ -449,4 +475,10 @@ __all__ = [
     "MAX_PLACE_LENGTH", "HouseLocation", "LocationConfig", "is_place",
     # audit records
     "AuditEvent", "AuditKind", "AuditRecord", "audit_text",
+    # agent scenes: the lights of one area as a voice node was told to keep them
+    "HARD_MAX_AGENT_SCENES", "LIGHT_DOMAIN", "MAX_SCENE_NAME_LENGTH", "SAVED", "SCENES_FORMAT",
+    "AgentScene", "RunSceneRequest", "SaveSceneRequest", "SceneLight", "is_scene_name",
+    "save_question",
+    "saved_beside", "say_lights_gone", "say_too_many_lights", "scene_named", "scenes_from_wire",
+    "scenes_to_wire", "seen_light", "without",
 ]  # fmt: skip

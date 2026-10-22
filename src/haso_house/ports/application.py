@@ -12,6 +12,7 @@ from haso_house.domain import (
     ActRequest,
     AgendaRange,
     CallContext,
+    Client,
     ConfirmationRound,
     ContextDocument,
     EntityId,
@@ -27,6 +28,8 @@ from haso_house.domain import (
     ReadQuery,
     ReasonCode,
     RoutineRequest,
+    RunSceneRequest,
+    SaveSceneRequest,
     TailRequest,
     TodoItemRequest,
     ToolEnvelope,
@@ -88,6 +91,32 @@ class FastPathUseCase(Protocol):
 
         A sentence that names a routine of policy.yaml, whole, is that routine's `run_routine`.
         """
+        ...
+
+
+class SceneUseCase(Protocol):
+    """Agent scenes (`haso_house.usecases.agent_scenes`). Scope `house:act`.
+
+    Wired, and its two tools listed, only when policy.yaml says `agent_scenes`.
+    """
+
+    async def save_scene(
+        self, ctx: CallContext, request: SaveSceneRequest, confirmation: ConfirmationRound
+    ) -> ToolOutcome:
+        """Keep how the lights of one area look now, under a name, once the person said yes.
+
+        Every save asks first, wake word or not; a tainted session is refused.
+        """
+        ...
+
+    async def run_scene(
+        self, ctx: CallContext, request: RunSceneRequest, confirmation: ConfirmationRound
+    ) -> ToolOutcome:
+        """Set each light of one scene as it was kept: `act` on each light, under policy."""
+        ...
+
+    def names_for(self, client: Client) -> tuple[str, ...]:
+        """The names of the scenes `client` may see, for the description of `run_scene`."""
         ...
 
 

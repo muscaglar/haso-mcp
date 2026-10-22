@@ -43,6 +43,10 @@ ChallengeId = NewType("ChallengeId", str)
 OutboxItemId = NewType("OutboxItemId", str)
 """One queued announcement."""
 
+SceneId = NewType("SceneId", str)
+"""One agent scene: minted when a scene is first saved, kept when it is replaced, and what the
+command line deletes it by. Opaque, and never what anybody called the scene."""
+
 IdempotencyKey = NewType("IdempotencyKey", str)
 """A client-chosen key that makes a repeated actuation request safe to re-send."""
 

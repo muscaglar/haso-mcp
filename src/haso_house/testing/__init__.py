@@ -72,6 +72,7 @@ from haso_house.testing.memory_stores import (
     InMemoryAuditSink,
     InMemoryKeySource,
     InMemoryOutboxStore,
+    InMemorySceneStore,
     RecordingOutboxCue,
 )
 from haso_house.testing.recording_telemetry import RecordingTelemetry
@@ -105,5 +106,5 @@ __all__ = [
     "OpenLimiter", "RecordingCallGuard", "RecordingTaintLedger", "StaticClientDirectory",
     # stores and the announcement queue
     "InMemoryAnnouncementQueue", "InMemoryAuditSink", "InMemoryKeySource",
-    "InMemoryOutboxStore", "RecordingOutboxCue",
+    "InMemoryOutboxStore", "InMemorySceneStore", "RecordingOutboxCue",
 ]  # fmt: skip

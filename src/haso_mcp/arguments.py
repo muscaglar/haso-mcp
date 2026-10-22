@@ -31,6 +31,7 @@ from haso_house.domain import (
     MAX_NOTE_QUERY_LENGTH,
     MAX_PERIOD_HOURS,
     MAX_QUERY_ENTITIES,
+    MAX_SCENE_NAME_LENGTH,
     MAX_TAIL_LIMIT,
     MAX_TODO_ITEM_LENGTH,
     MAX_TODO_LIST_NAME_LENGTH,
@@ -58,6 +59,8 @@ from haso_house.domain import (
     ReadQuery,
     RoutineId,
     RoutineRequest,
+    RunSceneRequest,
+    SaveSceneRequest,
     TailRequest,
     TargetSelector,
     TodoItemRequest,
@@ -310,6 +313,20 @@ def parse_run_routine(arguments: Mapping[str, object]) -> RoutineRequest:
     fields = _Fields(arguments, _ROOT, "routine", "idempotency_key", "dry_run")
     routine = RoutineId(fields.text("routine"))
     return RoutineRequest(routine, _idempotency_key(fields), fields.flag("dry_run"))
+
+
+def parse_run_scene(arguments: Mapping[str, object]) -> RunSceneRequest:
+    """Parse the arguments of `run_scene`. Whether a scene has that name is the use case's call."""
+    fields = _Fields(arguments, _ROOT, "scene", "idempotency_key", "dry_run")
+    scene = fields.text("scene", least=1, most=MAX_SCENE_NAME_LENGTH)
+    return RunSceneRequest(scene, _idempotency_key(fields), fields.flag("dry_run"))
+
+
+def parse_save_scene(arguments: Mapping[str, object]) -> SaveSceneRequest:
+    """Parse the arguments of `save_scene`: a name and an area, each the use case's to judge."""
+    fields = _Fields(arguments, _ROOT, "name", "area")
+    name = fields.text("name", least=1, most=MAX_SCENE_NAME_LENGTH)
+    return SaveSceneRequest(name, fields.optional_text("area"))
 
 
 def parse_undo(arguments: Mapping[str, object]) -> UndoRequest:

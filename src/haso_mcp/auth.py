@@ -49,7 +49,8 @@ from haso_house.ports import (
     Telemetry,
     crash_site,
 )
-from haso_mcp.schemas import TOOL_DESCRIPTIONS, input_schema
+from haso_mcp.descriptions import TOOL_DESCRIPTIONS
+from haso_mcp.schemas import input_schema
 
 MOUNT_SCOPE: Mapping[Mount, str] = MappingProxyType(
     {mount: f"mount:{mount.value}" for mount in Mount}
@@ -122,6 +123,9 @@ class MountDoor:
     """The tools this server object has a route for; None means all of the mount's catalogue."""
     descriptions: Mapping[EntryPoint, str] = TOOL_DESCRIPTIONS
     """What `tools/list` says each tool is for; the voice server's names its policy's routines."""
+    describe: Callable[[Client], Mapping[EntryPoint, str]] | None = None
+    """What `tools/list` says to ONE caller, where that differs by caller (the scenes it may see);
+    None: `descriptions`, for everyone."""
 
     async def middleware(self, ctx: _Ctx, call_next: CallNext) -> HandlerResult:
         """The outermost middleware: makes the message safe and binds who is calling.
@@ -140,13 +144,17 @@ class MountDoor:
 
     async def list_tools(self, ctx: _Ctx, params: object) -> types.ListToolsResult:
         """List the tools this caller's key opens, in catalogue order."""
+        client = self.caller()
+        told = self.descriptions
+        if self.describe is not None and client is not None:
+            told = self.describe(client)
         tools = [
             types.Tool(
                 name=spec.name.value,
-                description=self.descriptions[spec.name],
+                description=told[spec.name],
                 input_schema=input_schema(spec.name),
             )
-            for spec in self._visible(self.caller())
+            for spec in self._visible(client)
         ]
         return types.ListToolsResult(tools=tools)
 

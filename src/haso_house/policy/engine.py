@@ -274,13 +274,13 @@ class PolicyEngine:
             # Read as "tainted, no wake word, nothing said", whatever the claim's own flags say.
             proposal = replace(proposal, claims=TurnClaims.untrusted())
         work = proposal.work
-        if isinstance(work, EntityAction):
-            named = (snapshot.entity(e.entity_id) or e for e in work.entities)
-            entities = group_leaves(snapshot, named) or ()
-        else:  # a routine's one target is its script, which the engine looks up itself
+        if isinstance(work, RoutineRun):  # a routine's one target is its script, looked up here
             routine = self._document.routine(work.routine)
             script = None if routine is None else snapshot.by_ref(routine.script)
             entities = () if script is None else (script,)
+        else:  # an action, or a scene's: one part per light
+            named = (snapshot.entity(e.entity_id) or e for e in work.entities)
+            entities = group_leaves(snapshot, named) or ()
         return _Case(proposal, snapshot, entities, proof, self._clock.now())
 
     def _settle(self, case: _Case) -> _Stopped | _Allowed:
@@ -293,16 +293,16 @@ class PolicyEngine:
         by_count = tier_for_count(len(entities), caps)  # a group is its members, each once
         if by_count is None:
             return _Stopped(_R.TOO_MANY_TARGETS)
-        if isinstance(work, EntityAction):
-            judged = [self._judge(case, work, entity) for entity in entities]
-        else:
+        if isinstance(work, RoutineRun):
             judged = [self._judge_script(case.proposal.tool, work.routine, entities[0])]
+        else:  # a group in a scene's place stands for lights no part of it sets: out of scope
+            judged = [self._judge(case, work.part_for(e.entity_id), e) for e in entities]
         verdicts = tuple(target.verdict for target in judged)
         seen = {verdict.rule for verdict in verdicts}
         refusal = next((reason for rule, reason in _REFUSALS if rule in seen), None)
         if refusal is _R.NEVER_TIER:
             # ONLY ids the caller wrote out itself are named back: never a described target.
-            named = work.named_ids if isinstance(work, EntityAction) else frozenset[EntityId]()
+            named = frozenset[EntityId]() if isinstance(work, RoutineRun) else work.named_ids
             never = {v.entity_id for v in verdicts if v.tier is Tier.NEVER}
             return _Stopped(refusal, verdicts, Tier.NEVER, tuple(sorted(never & named)))
         if refusal is not None:
@@ -321,12 +321,12 @@ class PolicyEngine:
         left = MappingProxyType({t.verdict.entity_id: t.left_out for t in judged if t.left_out})
         return _Allowed(verdicts, tier, _calls(judged), adjustment, owed, many, left)
 
-    def _judge(self, case: _Case, work: EntityAction, entity: Entity) -> _Target:
-        """Steps 2 to 5, and the clamp, for one target of `act` or of the fast path."""
+    def _judge(self, case: _Case, work: EntityAction | None, entity: Entity) -> _Target:
+        """Steps 2 to 5, and the clamp, for one target of `act`, the fast path or a scene."""
         entity_id = entity.entity_id
         known = entity_id in case.snapshot.entities
         reach = _reach(case.proposal.client, entity, case.snapshot.areas) if known else None
-        if reach is None:
+        if reach is None or work is None:
             return _Target(EntityVerdict(entity_id, None, _V.OUT_OF_SCOPE))
         never = self._never.match(entity)
         if never is not None:

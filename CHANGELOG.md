@@ -8,6 +8,41 @@ a metric name) is marked **contract**.
 The first version, not released yet. Newest first; an entry marked **contract** adds to or changes what a
 client, an operator, a file or a log reader can rely on.
 
+- **contract** Agent scenes: "save this as date night" to a speaker keeps how the lights of one room look, and
+  "date night" later sets them so again. Opt-in with the new policy.yaml key `agent_scenes: {max_scenes: N}`
+  (1 to 40; absent, the default, keeps none and lists neither tool). They are PRESETS this server keeps in
+  `agent_scenes.json` of `data_dir`, written whole (a temporary file, flushed, renamed, the directory flushed)
+  under a lock it shares with the command line, and never Home Assistant scenes: a voice node still creates or
+  edits no scene, script or automation, and the frozen table is still nineteen pairs. The new tool
+  `save_scene` (`{name, area?}`, scope `house:act`) keeps the lights of ONE area, the caller's room unless it
+  names one: those the key may read, never a group, at most the key-alone cap of them (`too_many_targets`
+  otherwise), each as Home Assistant reports it (on or off, brightness, a white or a colour), every number
+  inside the owner's clamps. The name is made a phrase as the vocabulary makes one (`invalid_arguments` if it
+  cannot be, or is longer than 40), compared as routines' names are: a routine's is the new reason
+  `name_taken`, another scene's is REPLACED, keeping its id. EVERY save asks first, wake word or not ("Shall I
+  save the Lounge as date night?", "Shall I replace date night with the Lounge as it is now?"), as a soft
+  confirmation bound to the lights and to what the question named (`policy_changed` when they changed before
+  the yes); a tainted session is refused; a new scene beyond `max_scenes` is the new reason `too_many_scenes`,
+  a file that cannot be written the new reason `store_unavailable`. The new tool `run_scene`
+  (`{scene, idempotency_key, dry_run?}`) runs one by name, and a sentence that names WHOLE a scene the speaker
+  may see is planned as that run on the fast path, still as `handle_utterance` (a routine's name wins). A run
+  is the new proposed work `SceneRun`: `act` on each light the house still has, judged by the engine part by
+  part (scope, NEVER, labels, clamps, the colour opt-in), the strictest part's tier for the whole, so a scene
+  can never do what its lights could not be told directly; lights the house lost are said ("Done, but 1 of
+  those lights isn't there any more."), and a scene out of reach is `no_match` as an unknown one is. A client
+  SEES a scene (in `run_scene`'s description, in quotes; in `house://vocabulary`, after the routines; on the
+  fast path) only when it may read every light of it the house still has. The owner lists and deletes them,
+  offline and as the service's user, with the new commands `haso-mcp scenes list [--json]` and
+  `haso-mcp scenes delete ID`: what a house's dashboard runs, with no model in between; a voice key cannot
+  delete one. The server reads the file at start and whenever it changed (every 5 s), and tells listening
+  nodes to list their tools again (`notifications/tools/list_changed`). The audit record gains the kind
+  `scene` (events `saved`, `replaced`, `deleted`) and the field `scene_id`, also on the DECISION of a run; no
+  record or log line holds a scene's name, and a sentence that named one keeps neither its text nor its
+  digest. New log events `scenes.loaded`, `scenes.saved` and `scenes.store.failed` (error), the field
+  `replaced`, and the fast-path outcome `scene`. `policy_explain` explains a sentence that names a scene as
+  its run (`scene` in `detail`). `docs/CONTRACTS.md` sections 1, 2, 3, 3.1, 3.2, 4, 8, 9, 10 and the new 13,
+  `docs/TELEMETRY.md`, `docs/ARCHITECTURE.md` section 14 and `docs/RUNBOOK.md` section 13 say so. Elm
+  Cottage keeps up to 20. UNVERIFIED against a real Home Assistant, real lights and a real voice node.
 - **contract** A sentence that gives lights a colour or a white is planned on the fast path, as `set_light`.
   Home Assistant's own `HassLightSet` with a `color` slot ("make the lounge lights red") or a `temperature`
   slot in kelvin was `not_actionable` and went to the node's model; `handle_utterance` now plans it as

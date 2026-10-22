@@ -1,7 +1,7 @@
 """Turns the loaded content of policy.yaml into the domain's `PolicyDocument`.
 
 The schema is docs/CONTRACTS.md section 8. An error names a path and never quotes the file, so
-it is safe to log.
+it is safe to log: `problems` words it.
 """
 
 from __future__ import annotations
@@ -21,12 +21,11 @@ from haso_house.domain import (
     DEFAULT_LOCATION_DECIMALS,
     DEFAULT_WITNESS_MAX_ENTITIES,
     HARD_KEY_ALONE_MAX_ENTITIES,
+    HARD_MAX_AGENT_SCENES,
     HARD_WITNESS_MAX_ENTITIES,
     MAX_CHALLENGE_TTL_S,
     MAX_LOCATION_DECIMALS,
-    MAX_PLACE_LENGTH,
     MAX_ROUTINE_ABOUT_LENGTH,
-    MAX_ROUTINE_PHRASE_LENGTH,
     MAX_ROUTINE_PHRASES,
     MAX_ROUTINES,
     WEATHER_DOMAIN,
@@ -34,7 +33,6 @@ from haso_house.domain import (
     ClampKind,
     EntityLimits,
     EntityRef,
-    HasoError,
     HouseService,
     InvalidValueError,
     LabelId,
@@ -52,11 +50,10 @@ from haso_house.domain import (
     is_routine_phrase,
     routine_key,
 )
+from haso_house.policy.problems import ROOT, PolicyDocumentError, first_problem
 from haso_house.ports import MAX_TOKEN_LENGTH, LogEvent, Telemetry
 
-_ROOT = "policy"
 _RESERVED_ID_PREFIX = "builtin."
-_UNKNOWN_KEY_CODES = ("extra_forbidden", "invalid_key")
 _S = HouseService
 _ACTIONS = frozenset(kind.value for kind in ActionKind)
 _CLAMPABLE: Mapping[ClampKind, tuple[str, float, float]] = MappingProxyType(
@@ -74,45 +71,6 @@ The range is in the unit of the number (percent for a volume, kelvin for a colou
 a test keeps it equal to `SERVICE_DATA`.
 """
 _CLAMP_WORDS = ", ".join(sorted(kind.value for kind in ClampKind))
-_PROBLEMS: Mapping[str, str] = MappingProxyType(
-    {
-        "missing": "is required",
-        "model_type": "must be a mapping",
-        "list_type": "must be a list",
-        "string_type": "must be text (quote it if it looks like a number)",
-        "int_type": "must be a whole number",
-        "float_type": "must be a number",
-        "bool_type": "must be true or false",
-        "finite_number": "must be a finite number",
-        "string_too_short": "must not be empty",
-        "not_a_name": "must be a lower-case identifier of a-z 0-9 _ (not an entity id)",
-        "not_an_id": f"must be 1 to {MAX_TOKEN_LENGTH} of A-Z a-z 0-9 . _ + -",
-        "not_one_line": f"must be one printable line of 1 to {MAX_ROUTINE_ABOUT_LENGTH} characters",
-        "not_a_phrase": (
-            f"must be one printable line of 1 to {MAX_ROUTINE_PHRASE_LENGTH} characters,"
-            " with a letter or a digit"
-        ),
-        "not_a_place": (
-            f"must be one printable line of 1 to {MAX_PLACE_LENGTH} characters,"
-            " one space between words and none at either end"
-        ),
-        "bare_section": "must be a mapping: write `{}` to take the defaults, or leave the key out",
-    }
-)
-"""What is wrong, by the validator's error CODE. Its message and the input are never read."""
-
-
-class PolicyDocumentError(HasoError):
-    """policy.yaml is not a valid policy document.
-
-    The message is `<path>: <problem>` (`clamps[0].max: must not be below min`), made of known
-    key names, list positions and fixed phrases, never of what the file held: safe to log.
-    """
-
-    def __init__(self, path: str, problem: str) -> None:
-        super().__init__(f"{path}: {problem}")
-        self.path = path
-        self.problem = problem
 
 
 def parse_policy(raw: Mapping[str, object]) -> PolicyDocument:
@@ -123,11 +81,11 @@ def parse_policy(raw: Mapping[str, object]) -> PolicyDocument:
     try:
         return _validated(raw).to_document()
     except ValidationError as error:
-        problem = _first_problem(error)
+        problem = first_problem(error, _SECTIONS)
     except InvalidValueError:
         # Every invariant of the domain types is checked here first, with its path. This is the
         # net for one added there later: those messages quote ids, so it is replaced too.
-        problem = PolicyDocumentError(_ROOT, "breaks a rule of the policy model")
+        problem = PolicyDocumentError(ROOT, "breaks a rule of the policy model")
     # Raised OUTSIDE the handlers on purpose: both errors quote the input, and this way neither
     # is the cause or the context of what a caller may log.
     raise problem
@@ -329,6 +287,18 @@ class _ColorsSection(_Section):
     key_alone: bool = False
 
 
+class _AgentScenesSection(_Section):
+    """Voice nodes may keep agent scenes, and the server keeps at most `max_scenes` of them."""
+
+    max_scenes: int
+
+    def to_most(self, path: str) -> int:
+        if not 1 <= self.max_scenes <= HARD_MAX_AGENT_SCENES:
+            bound = f"must be 1 to {HARD_MAX_AGENT_SCENES}"
+            raise PolicyDocumentError(f"{path}.max_scenes", bound)
+        return self.max_scenes
+
+
 class _WeatherSection(_Section):
     """The ONE weather entity the `weather` tool reads, and the zone its days are days of."""
 
@@ -372,6 +342,7 @@ class _PolicyFile(_Section):
     weather: _WeatherSection | None = None
     location: _LocationSection | None = None
     colors: _ColorsSection = Field(default_factory=_ColorsSection)
+    agent_scenes: _AgentScenesSection | None = None
 
     @field_validator("location", mode="before")
     @classmethod
@@ -417,6 +388,9 @@ class _PolicyFile(_Section):
             weather=None if self.weather is None else self.weather.to_config("weather"),
             location=None if self.location is None else self.location.to_config("location"),
             colors_key_alone=self.colors.key_alone,
+            max_agent_scenes=None
+            if self.agent_scenes is None
+            else self.agent_scenes.to_most("agent_scenes"),
         )
 
 
@@ -435,6 +409,7 @@ _SECTIONS: Mapping[tuple[str, ...], type[_Section]] = MappingProxyType(
         ("weather", "entity"): _RefSection,
         ("location",): _LocationSection,
         ("colors",): _ColorsSection,
+        ("agent_scenes",): _AgentScenesSection,
     }
 )
 """Which section sits where, by the key names on the way to it (list positions left out)."""
@@ -445,32 +420,6 @@ def _validated(raw: object) -> _PolicyFile:
     # Whatever is not a mapping goes in as it is, and is refused at the root with a path.
     content = dict(cast("Mapping[object, object]", raw)) if isinstance(raw, Mapping) else raw
     return _PolicyFile.model_validate(content)
-
-
-def _first_problem(error: ValidationError) -> PolicyDocumentError:
-    details = error.errors(include_url=False, include_context=False, include_input=False)
-    # A misspelt key is usually WHY another key is missing, so an unknown key is reported first.
-    unknown = [detail for detail in details if detail["type"] in _UNKNOWN_KEY_CODES]
-    if unknown:
-        return _unknown_key(unknown[0]["loc"][:-1])
-    first = details[0]
-    return PolicyDocumentError(_path(first["loc"]), _PROBLEMS.get(first["type"], "is not valid"))
-
-
-def _unknown_key(section: Sequence[int | str]) -> PolicyDocumentError:
-    # The key is the file's own words and is never repeated, however much it looks like a key:
-    # a slip of indentation puts a unique id there. The keys the section DOES know are named.
-    problem = "has a key this file does not know"
-    model = _SECTIONS.get(tuple(part for part in section if isinstance(part, str)))
-    if model is not None:
-        known = ", ".join(field.alias or name for name, field in model.model_fields.items())
-        problem = f"{problem} (it knows: {known})"
-    return PolicyDocumentError(_path(section), problem)
-
-
-def _path(location: Sequence[int | str]) -> str:
-    parts = [f"[{part}]" if isinstance(part, int) else f".{part}" for part in location]
-    return "".join(parts).removeprefix(".") or _ROOT
 
 
 def _refuse_repeats(section: str, field: str, values: Sequence[object], what: str = "") -> None:

@@ -33,7 +33,8 @@ from haso_house.testing import (
     StaticClientDirectory,
     elm_clients,
 )
-from haso_mcp.schemas import TOOL_DESCRIPTIONS, TOOL_SCHEMAS, tool_descriptions
+from haso_mcp.descriptions import TOOL_DESCRIPTIONS, tool_descriptions
+from haso_mcp.schemas import TOOL_SCHEMAS
 from tests.mcp_servers.harness import (
     ELM_ROUTINES,
     KEY_OF,
