@@ -5,7 +5,8 @@ it; a read never waits for the disk. A scene is SEEN by a client, in the descrip
 `run_scene`, its vocabulary and on the fast path, when that client may read every light the house
 still has of it. Running one proposes `act` of each of its lights (`SceneRun`), and the actuation
 path decides it as it decides `act`: scope, NEVER, clamps, colours, labels, caps and taint. Saving
-one is `haso_house.usecases.scene_saving`.
+one is `haso_house.usecases.scene_saving`, and it replaces a scene of its name only where the
+client that saves may see that scene (`AgentScenes.replaceable`).
 """
 
 from __future__ import annotations
@@ -128,6 +129,17 @@ class AgentScenes:
             if found[scene.scene_id]
             and all(entity.entity_id in ids for entity in found[scene.scene_id])
         )
+
+    def replaceable(self, client: Client, snapshot: HouseSnapshot, scene: AgentScene) -> bool:
+        """Whether a save by `client` may take the place of `scene`, the one of the same name.
+
+        Only when `client` may see it, or when the house has none of its lights left (a scene that
+        sets nothing, seen by nobody). A key never overwrites a scene it may not see, so it cannot
+        take another room's scene away; it learns only that the name is taken.
+        """
+        if not present_lights(scene, refs_of(snapshot)):
+            return True
+        return bool(self.visible(client, snapshot, among=(scene,)))
 
     async def run(self) -> None:
         """Read the scenes file now and whenever it changed, until cancelled."""

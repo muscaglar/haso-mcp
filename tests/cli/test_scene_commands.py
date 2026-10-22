@@ -26,6 +26,7 @@ from tests.cli.conftest import CommandLine
 
 LAMP = EntityRef("light", "hue", "elm-lounge-lamp")
 CEILING = EntityRef("light", "hue", "elm-lounge-ceiling")
+MIB = 1024 * 1024
 
 
 def scene(name: str, scene_id: str, *lights: SceneLight) -> AgentScene:
@@ -162,3 +163,26 @@ async def test_without_a_double_the_deletion_goes_to_the_audit_file_of_data_dir(
         "entity_count": 2,
         "scene_id": "sc-1",
     }
+
+
+async def test_a_deletion_rotates_the_trail_at_the_servers_own_budget_and_keeps_its_files(
+    haso: CommandLine,
+) -> None:
+    # At its own defaults (50 MB, five files) the command would rotate a trail the server keeps
+    # longer, and delete the files the server keeps beyond the fifth.
+    write_scenes(haso.root, scene("date night", "sc-1"))
+    haso.audit_from_file = True
+    trail = haso.root / "audit.jsonl"
+    trail.write_bytes(b"{}\n" * (MIB // 3 + 1))  # just over 1 MiB of older lines
+    for number in range(1, 7):
+        (haso.root / f"audit.{number}.jsonl").write_bytes(b"{}\n")
+    budget = {"HASO_MCP_AUDIT_MAX_MB": "1", "HASO_MCP_AUDIT_KEEP_FILES": "7"}
+
+    ended = await haso("scenes", "delete", "sc-1", environ=haso.environ() | budget)
+
+    assert ended.code == 0
+    (line,) = trail.read_text(encoding="utf-8").splitlines()
+    assert json.loads(line)["event"] == "deleted"
+    assert (haso.root / "audit.1.jsonl").stat().st_size > MIB, "rotated at the server's 1 MB"
+    kept = sorted(path.name for path in haso.root.glob("audit.*.jsonl"))
+    assert kept == [f"audit.{number}.jsonl" for number in range(1, 8)], "and none deleted"

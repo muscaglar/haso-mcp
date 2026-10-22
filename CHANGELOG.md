@@ -8,6 +8,15 @@ a metric name) is marked **contract**.
 The first version, not released yet. Newest first; an entry marked **contract** adds to or changes what a
 client, an operator, a file or a log reader can rely on.
 
+- **contract** `save_scene` replaces a scene of the same name only when the caller may see it (it may read
+  every light of it the house still has), or when the house has none of its lights left. A name held by a
+  scene the caller may NOT see is `refused / name_taken`, and nobody is asked: before, the question "Shall I
+  replace cooking time with the Lounge as it is now?" told a key of a scene it may not see, and a yes
+  overwrote another room's scene, which that room's node then lost without a word. `name_taken` now says
+  "That name is taken. Choose another.", whatever holds the name.
+- `haso-mcp scenes delete` writes its `scene / deleted` record into a trail it rotates at the server's own
+  `audit_max_mb` and `audit_keep_files`. It used the defaults (50 MB, five files), so on a server that keeps
+  more, one deletion from a dashboard could rotate early and delete the older audit files the server keeps.
 - **contract** Agent scenes: "save this as date night" to a speaker keeps how the lights of one room look, and
   "date night" later sets them so again. Opt-in with the new policy.yaml key `agent_scenes: {max_scenes: N}`
   (1 to 40; absent, the default, keeps none and lists neither tool). They are PRESETS this server keeps in

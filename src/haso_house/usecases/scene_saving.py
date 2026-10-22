@@ -6,8 +6,9 @@ most the key-alone cap of them, each as Home Assistant reports it and every numb
 owner's clamps. EVERY save asks first ("Shall I save the Lounge as date night?"), however the turn
 began, through the soft-confirmation machinery of the actuation path: single use, bound to this
 client, tool and arguments, to the lights and to what the question named. A tainted session is
-refused. Nothing in the house changes; the scene goes to the server's own scenes file, and is
-recorded by its id, never by its name.
+refused. A name a routine is said by, or one a scene the caller may not see already has, is
+`name_taken`: a key replaces only a scene it may see. Nothing in the house changes; the scene goes
+to the server's own scenes file, and is recorded by its id, never by its name.
 """
 
 from __future__ import annotations
@@ -248,6 +249,8 @@ class SceneService(SceneRuns):
         if isinstance(told, ToolEnvelope):
             return told
         replacing = self._book.named(name)
+        if replacing is not None and not self._book.replaceable(client, snapshot, replacing):
+            return ToolEnvelope.because(ReasonCode.NAME_TAKEN)  # another room's: not this key's
         if replacing is None and len(self._book.scenes) >= self._book.most:
             return ToolEnvelope.because(ReasonCode.TOO_MANY_SCENES)
         scene = AgentScene(

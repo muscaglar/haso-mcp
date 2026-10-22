@@ -570,7 +570,10 @@ own mirror at the moment the person says yes:
 The name is made a phrase as the vocabulary makes a name one (section 4) and must keep the phrase rule, in at
 most 40 characters: anything else is `invalid_arguments`. Names compare as routines' do (section 8): one a
 routine is said by is `refused / name_taken`; one an agent scene already has REPLACES that scene, which keeps
-its id, once the question said so. A new scene while policy.yaml's `max_scenes` are kept is
+its id, once the question said so, but only a scene the caller may see (`run_scene`, below), or one none of
+whose lights the house has any more. A name held by a scene the caller may NOT see is `refused / name_taken`
+too, and nobody is asked: a key never overwrites another room's scene, and "That name is taken. Choose
+another." says nothing of what holds the name. A new scene while policy.yaml's `max_scenes` are kept is
 `refused / too_many_scenes`.
 
 EVERY save asks first, wake word or not: a soft confirmation round (section 5) whose prompt names the area
@@ -1750,5 +1753,6 @@ between.
 | `haso-mcp scenes delete ID` | `deleted ID` | 0; 1 when no scene has that id; 2 when the file cannot be read or written |
 
 A deletion is a `scene / deleted` record in the server's audit trail (section 9), written by the command
-with the scene's id and how many lights it held. A record the command cannot write is said on standard
+with the scene's id and how many lights it held, into a trail it rotates as `serve` does, at the server's own
+`audit_max_mb` and `audit_keep_files` (section 10). A record the command cannot write is said on standard
 error, and the deletion stands.

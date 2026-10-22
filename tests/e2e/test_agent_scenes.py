@@ -183,7 +183,7 @@ async def test_a_name_a_routine_is_said_by_is_taken(name: str) -> None:
         refused = await cottage.call(LOUNGE_NODE_KEY, "save_scene", {"name": name})
 
         assert refused.outcome == ("refused", "name_taken")
-        assert refused.envelope["say"] == "That name is taken by a routine. Choose another."
+        assert refused.envelope["say"] == "That name is taken. Choose another."
 
 
 @pytest.mark.parametrize("name", ["!!!", "1234", "a b c d e f g", "\N{CRESCENT MOON}", "x" * 41])

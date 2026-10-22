@@ -94,7 +94,7 @@ DEFAULT_SAY: Mapping[ReasonCode, str] = MappingProxyType(
         ReasonCode.UNKNOWN_CLIENT: "I don't know that speaker.",
         ReasonCode.NOTHING_TO_UNDO: "There is nothing to undo.",
         ReasonCode.NOT_UNDOABLE: "I can't undo that.",
-        ReasonCode.NAME_TAKEN: "That name is taken by a routine. Choose another.",
+        ReasonCode.NAME_TAKEN: "That name is taken. Choose another.",
         ReasonCode.CHALLENGE_UNKNOWN: _CONFIRM_FAILED,
         ReasonCode.CHALLENGE_EXPIRED: _CONFIRM_LATE,
         ReasonCode.CHALLENGE_MISMATCH: _CONFIRM_FAILED,

@@ -14,7 +14,6 @@ import argparse
 import json
 from collections.abc import Sequence
 from datetime import UTC
-from pathlib import Path
 from typing import Protocol, TextIO
 
 from haso_house.audit import AUDIT_FILE, JsonlAuditLog
@@ -32,6 +31,7 @@ from haso_mcp.app.container import Overrides
 from haso_mcp.config import Settings
 
 _NO_SUCH_SCENE = 1
+_MIB = 1024 * 1024
 
 
 class Invocation(Protocol):
@@ -83,8 +83,8 @@ def configure_scenes(parser: argparse.ArgumentParser) -> None:
 
 async def scenes_command(call: Invocation) -> int:
     """Carry out `scenes list` or `scenes delete`. A `SceneStoreError` rises to the caller."""
-    data_dir = call.settings().data_dir
-    path = data_dir / SCENES_FILE
+    settings = call.settings()
+    path = settings.data_dir / SCENES_FILE
     if call.args.action == "list":
         scenes = read_scenes(path)
         call.out.write(_as_json(scenes) if call.args.json else _as_text(scenes))
@@ -95,15 +95,23 @@ async def scenes_command(call: Invocation) -> int:
     if gone is None:
         call.err.write("haso-mcp: no agent scene has that id\n")
         return _NO_SUCH_SCENE
-    await _put_on_record(call, data_dir, gone)
+    await _put_on_record(call, settings, gone)
     call.out.write(f"deleted {gone.scene_id}\n")
     return 0
 
 
-async def _put_on_record(call: Invocation, data_dir: Path, gone: AgentScene) -> None:
-    """The deletion on the server's own trail, by the scene's id; never its name."""
+async def _put_on_record(call: Invocation, settings: Settings, gone: AgentScene) -> None:
+    """The deletion on the server's own trail, by the scene's id; never its name.
+
+    The trail is rotated at the server's own budget (`audit_max_mb`, `audit_keep_files`), as
+    `serve` rotates it: at the defaults instead, a deletion could delete history the server keeps.
+    """
     sink = call.overrides.audit or JsonlAuditLog(
-        data_dir / AUDIT_FILE, call.telemetry, clock=call.clock
+        settings.data_dir / AUDIT_FILE,
+        call.telemetry,
+        clock=call.clock,
+        max_bytes=settings.audit_max_mb * _MIB,
+        keep_files=settings.audit_keep_files,
     )
     record = AuditRecord(
         at=call.clock.now(),

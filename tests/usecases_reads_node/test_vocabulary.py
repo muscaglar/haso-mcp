@@ -572,6 +572,32 @@ def test_a_house_with_nothing_to_name_is_an_empty_list(acts: bool) -> None:
     assert lines == ()
 
 
+@pytest.mark.parametrize("acts", [True, False], ids=["acting", "reading"])
+def test_an_agent_scene_is_named_only_to_a_key_that_may_act(acts: bool) -> None:
+    # Which scenes a key may SEE is `AgentScenes.visible`; a key that cannot run one hears none.
+    node = voice_client("hall-node", area="hall")
+    node = node if acts else read_only(node)
+    nowhere = HouseSnapshot.build(
+        entities=(),
+        areas=(),
+        states=(),
+        synced_at=ELM_EPOCH,
+        connection_id=HaConnectionId("fake-connection-1"),
+    )
+
+    lines = vocabulary_lines(
+        node,
+        (),
+        nowhere,
+        routines=(),
+        scenes=frozenset(),
+        used={},
+        agent_scenes=("date night",),
+    )
+
+    assert lines == (("date night",) if acts else ())
+
+
 async def test_an_unreadable_trail_counts_nothing_until_the_next_count() -> None:
     rig = build_read_rig()
     rig.audit.records += ran(KITCHEN, "light.lounge_lamp", times=3)

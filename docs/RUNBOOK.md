@@ -661,7 +661,8 @@ it asks "Shall I save the Lounge as date night?", and on a yes keeps how the lig
 "Date night", said later, sets them so again, under every rule a light is under when it is told directly
 (`docs/CONTRACTS.md` section 3.1). The scenes are this server's own, in `agent_scenes.json` of `data_dir`:
 Home Assistant never sees one, and no Home Assistant scene, script or automation is created. Without the
-key there are none, and the two tools are not listed. A speaker cannot delete a scene; you do, here.
+key there are none, and the two tools are not listed. A speaker cannot delete a scene, nor replace one of a
+room its key cannot read; you delete them here.
 
 Both commands are offline, as `insights` is (section 7): they read the file of the REAL data directory as
 the service's user, take no key, and work with the server stopped. They do not go through the `haso`
