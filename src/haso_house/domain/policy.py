@@ -14,7 +14,7 @@ from haso_house.domain.actions import (
     DEFAULT_WITNESS_MAX_ENTITIES,
     HARD_KEY_ALONE_MAX_ENTITIES,
     HARD_WITNESS_MAX_ENTITIES,
-    ClampKind,
+    NumericClamp,
 )
 from haso_house.domain.calls import EntryPoint, door_refusal
 from haso_house.domain.challenges import DEFAULT_CHALLENGE_TTL_S, MAX_CHALLENGE_TTL_S
@@ -191,35 +191,6 @@ colour temperature is such a number too, inside `light.turn_on`: `set_color_temp
 
 WITNESS_LABEL = LabelId("haso_witness")
 """Entities carrying this label always need a witness, whatever their domain or area."""
-
-
-@dataclass(frozen=True, slots=True)
-class NumericClamp:
-    """Bounds for a numeric value, applied server-side before anything is approved.
-
-    Bounds are in the unit of the number (percent, the house's temperature unit, kelvin).
-
-    Attributes:
-        maximum: Highest value sent when the person did not say the number themselves.
-        stated_maximum: Highest value when the transcript has the number; None means `maximum`.
-        entity: Restrict the clamp to one entity; None applies it to every target of `kind`.
-        kind: Which number it bounds, written as the action that sets it (`ClampKind`).
-
-    Raises:
-        InvalidValueError: Not `minimum <= maximum <= stated_maximum`.
-    """
-
-    clamp_id: str
-    kind: ClampKind
-    minimum: float
-    maximum: float
-    stated_maximum: float | None = None
-    entity: EntityRef | None = None
-
-    def __post_init__(self) -> None:
-        top = self.maximum if self.stated_maximum is None else self.stated_maximum
-        if not self.minimum <= self.maximum <= top:
-            raise InvalidValueError(f"clamp {self.clamp_id!r}: need minimum <= maximum <= stated")
 
 
 MAX_ROUTINES = 40

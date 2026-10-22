@@ -26,9 +26,10 @@ from haso_house.domain import (
     PolicyDocument,
     ValueAdjustment,
     VerdictRule,
+    clamp_for,
     parts_taken,
 )
-from haso_house.policy.rules import apply_clamp, clamp_for
+from haso_house.policy.rules import apply_clamp
 from haso_house.service_table import PlannedService, plan_look, plan_service
 
 _MODES = "supported_color_modes"

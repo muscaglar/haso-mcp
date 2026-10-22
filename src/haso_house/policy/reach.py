@@ -13,6 +13,7 @@ from haso_house.domain import (
     ACTUATABLE_DOMAINS,
     CLAMPED_KEY_ALONE_SERVICES,
     ENTRY_POINTS,
+    GROUP_PLATFORM,
     ActionKind,
     Client,
     ConfirmationKind,
@@ -42,7 +43,6 @@ from haso_house.domain import (
     VerdictRule,
     serves,
 )
-from haso_house.policy.rules import GROUP_PLATFORM
 from haso_house.ports import IdSource, PolicyExplainer
 
 _PROBE_VALUES: Mapping[ActionKind, float | str] = MappingProxyType(

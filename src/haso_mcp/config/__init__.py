@@ -8,6 +8,7 @@ from haso_mcp.config.loader import (
     load_settings,
     load_yaml,
     read_ha_token,
+    read_owner_text,
     report_config_error,
     unreadable,
 )
@@ -19,6 +20,7 @@ __all__ = [
     "load_settings",
     "load_yaml",
     "read_ha_token",
+    "read_owner_text",
     "report_config_error",
     "unreadable",
 ]

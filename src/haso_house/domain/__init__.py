@@ -19,6 +19,7 @@ from haso_house.domain.actions import (
     ClampKind,
     FastPathMiss,
     FastPathPlan,
+    NumericClamp,
     Recognition,
     RecognitionSource,
     RoutineRequest,
@@ -28,6 +29,7 @@ from haso_house.domain.actions import (
     UtteranceRequest,
     args_digest,
     check_look,
+    clamp_for,
     strictest,
 )
 from haso_house.domain.audit import AuditEvent, AuditKind, AuditRecord, audit_text
@@ -118,6 +120,7 @@ from haso_house.domain.decisions import (
     outcome_of,
 )
 from haso_house.domain.entities import (
+    GROUP_PLATFORM,
     UNAVAILABLE_STATES,
     Area,
     Entity,
@@ -279,7 +282,6 @@ from haso_house.domain.policy import (
     ManyWithoutWitness,
     NeverRule,
     NeverRules,
-    NumericClamp,
     PolicyDocument,
     Routine,
     RoutineNames,
@@ -361,7 +363,8 @@ __all__ = [
     "OutboxItemId", "PolicyHash", "RequestId", "RoutineId", "SessionId", "entity_domain",
     "frozen_object", "parse_entity_id",
     # entities and the snapshot
-    "UNAVAILABLE_STATES", "Area", "Entity", "EntityRef", "EntityState", "HouseSnapshot",
+    "GROUP_PLATFORM", "UNAVAILABLE_STATES", "Area", "Entity", "EntityRef", "EntityState",
+    "HouseSnapshot",
     "folded", "may_mean_more", "singular_key", "singular_sentence",
     # clients, scopes and keys
     "ANNOUNCE_DOMAIN", "KIND_SCOPES", "MAX_ANNOUNCE_SOURCES", "MAX_KEYS_PER_CLIENT",
@@ -395,7 +398,7 @@ __all__ = [
     "NEVER_SERVICE_DOMAINS", "WITNESS_LABEL", "AuditedTargets", "EntityLimits",
     "ManyWithoutWitness", "NeverRule", "NeverRules", "NumericClamp", "PolicyDocument", "Routine",
     "RoutineNames", "SoftConfirmPolicy", "is_one_line", "is_routine_phrase", "routine_key",
-    "CLAMPED_BY", "ClampKind",
+    "CLAMPED_BY", "ClampKind", "clamp_for",
     # evidence, challenges and confirmation rounds
     "DEFAULT_CHALLENGE_TTL_S", "EVIDENCE_CLOCK_TOLERANCE_S", "LONG_POLL_S",
     "MAX_CHALLENGE_ROUNDS", "MAX_CHALLENGE_TTL_S", "PRESS_ONCE_MORE", "STATE_SEAL_TTL_S",

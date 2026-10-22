@@ -48,8 +48,9 @@ src/haso_house/
                           TurnClaims (_meta); CallContext
     envelope.py           reason codes, server-authored wording, ToolEnvelope and the contract version
     actions.py            Tier, the entity caps' defaults (6, 12) and bounds (32, 64); ActionKind, ClampKind (the
-                          numbers a clamp bounds), TargetSelector (ALL_AREAS), ActRequest, RoutineRequest,
-                          UtteranceRequest; Recognition, FastPathPlan, FastPathMiss
+                          numbers a clamp bounds), NumericClamp and `clamp_for` (which clamp bounds a number),
+                          TargetSelector (ALL_AREAS), ActRequest, RoutineRequest, UtteranceRequest; Recognition,
+                          FastPathPlan, FastPathMiss
     lights.py             LightLook, what `set_light` asks a light to look like; the CSS colour names, the
                           warmth words; `parts_taken`: what a light takes, by its `supported_color_modes`
     household.py          the household mount's vocabulary: AgendaRange, CalendarEvent (four fields and no

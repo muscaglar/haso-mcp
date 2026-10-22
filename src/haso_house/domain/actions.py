@@ -1,15 +1,18 @@
-"""What a client asks the house to do: tiers, action kinds, selectors, requests, recognition."""
+"""What a client asks the house to do: tiers, action kinds, selectors, requests, recognition.
+
+The clamps that bound an action's numbers live here too, beside the numbers they bound.
+"""
 
 from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
 from types import MappingProxyType
 
-from haso_house.domain.entities import Entity
+from haso_house.domain.entities import Entity, EntityRef
 from haso_house.domain.envelope import ReasonCode
 from haso_house.domain.errors import InvalidValueError
 from haso_house.domain.ids import (
@@ -179,6 +182,49 @@ CLAMPED_BY: Mapping[ActionKind, ClampKind] = MappingProxyType(
     }
 )
 """The clamp of each action that takes ONE number. `set_light` is bounded part by part."""
+
+
+@dataclass(frozen=True, slots=True)
+class NumericClamp:
+    """Bounds for a numeric value, applied server-side before anything is approved.
+
+    Bounds are in the unit of the number (percent, the house's temperature unit, kelvin).
+
+    Attributes:
+        maximum: Highest value sent when the person did not say the number themselves.
+        stated_maximum: Highest value when the transcript has the number; None means `maximum`.
+        entity: Restrict the clamp to one entity; None applies it to every target of `kind`.
+        kind: Which number it bounds, written as the action that sets it (`ClampKind`).
+
+    Raises:
+        InvalidValueError: Not `minimum <= maximum <= stated_maximum`.
+    """
+
+    clamp_id: str
+    kind: ClampKind
+    minimum: float
+    maximum: float
+    stated_maximum: float | None = None
+    entity: EntityRef | None = None
+
+    def __post_init__(self) -> None:
+        top = self.maximum if self.stated_maximum is None else self.stated_maximum
+        if not self.minimum <= self.maximum <= top:
+            raise InvalidValueError(f"clamp {self.clamp_id!r}: need minimum <= maximum <= stated")
+
+
+def clamp_for(
+    kind: ClampKind, entity: Entity, clamps: Sequence[NumericClamp]
+) -> NumericClamp | None:
+    """Return the clamp that bounds the number `kind` on `entity`, or None when there is none.
+
+    A clamp pinned to the entity wins over a general one; among equals the first wins.
+    """
+    applicable = [
+        clamp for clamp in clamps if clamp.kind == kind and clamp.entity in (None, entity.ref)
+    ]
+    pinned = next((clamp for clamp in applicable if clamp.entity is not None), None)
+    return pinned or next(iter(applicable), None)
 
 
 def args_digest(arguments: JsonObject) -> ArgsDigest:

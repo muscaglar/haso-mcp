@@ -22,6 +22,9 @@ from haso_house.domain.ids import (
 UNAVAILABLE_STATES = frozenset({"unavailable", "unknown"})
 """State strings that mean "the device is not answering", whatever its domain."""
 
+GROUP_PLATFORM = "group"
+"""Home Assistant's own group platform: its entity forwards every call to its members."""
+
 
 @dataclass(frozen=True, slots=True)
 class EntityRef:

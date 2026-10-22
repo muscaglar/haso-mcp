@@ -15,7 +15,7 @@ from collections.abc import Iterable, Iterator, Mapping, Sequence
 from types import MappingProxyType
 
 from haso_house.domain import (
-    ClampKind,
+    GROUP_PLATFORM,
     Client,
     Entity,
     EntityId,
@@ -69,9 +69,6 @@ def asked_not_refused(client: Client, caps: EntityLimits, count: int) -> bool:
     )
 
 
-GROUP_PLATFORM = "group"
-"""Home Assistant's own group platform: its entity forwards every call to its members."""
-
 _MAX_GROUP_WALK = 64
 
 
@@ -117,20 +114,6 @@ def stated_by_user(value: float, transcript: str) -> bool:
         math.isclose(found, asked, rel_tol=0.0, abs_tol=_TOLERANCE)
         for found in _numbers_in(transcript)
     )
-
-
-def clamp_for(
-    kind: ClampKind, entity: Entity, clamps: Sequence[NumericClamp]
-) -> NumericClamp | None:
-    """Return the clamp that bounds the number `kind` on `entity`, or None when there is none.
-
-    A clamp pinned to the entity wins over a general one; among equals the first wins.
-    """
-    applicable = [
-        clamp for clamp in clamps if clamp.kind == kind and clamp.entity in (None, entity.ref)
-    ]
-    pinned = next((clamp for clamp in applicable if clamp.entity is not None), None)
-    return pinned or next(iter(applicable), None)
 
 
 def apply_clamp(

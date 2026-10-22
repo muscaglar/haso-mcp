@@ -35,11 +35,11 @@ from haso_house.domain import (
     ValueAdjustment,
     WeatherConfig,
     WitnessScope,
+    clamp_for,
 )
 from haso_house.policy.rules import (
     _FORMAT,  # pyright: ignore[reportPrivateUsage]  # pinned beside the digest it belongs to
     apply_clamp,
-    clamp_for,
     policy_hash,
     stated_by_user,
     tier_for_count,

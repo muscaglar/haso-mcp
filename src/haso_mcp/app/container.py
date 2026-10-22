@@ -80,7 +80,14 @@ from haso_mcp.app.weather import wire_weather
 from haso_mcp.asgi import BackgroundServices, build_asgi_app, refuse_public_listener, serve
 from haso_mcp.auth import StaticKeyVerifier
 from haso_mcp.auth_journal import AuthJournal
-from haso_mcp.config import ConfigError, Settings, load_yaml, read_ha_token, unreadable
+from haso_mcp.config import (
+    ConfigError,
+    Settings,
+    load_yaml,
+    read_ha_token,
+    read_owner_text,
+    unreadable,
+)
 from haso_mcp.gate import GateSettings, PreAuthGate
 from haso_mcp.operator_server import OperatorServices, build_operator_server
 from haso_mcp.routes import build_routes
@@ -227,8 +234,8 @@ class Container:
         ]
         reads = usecases.ReadService(
             guard, model, resolver, engine, voice_ha, clock, telemetry,
-            persona=_owner_text("persona_file", settings.persona_file),
-            quirks=_owner_text("quirks_file", settings.quirks_file),
+            persona=read_owner_text("persona_file", settings.persona_file),
+            quirks=read_owner_text("quirks_file", settings.quirks_file),
             vocabulary=vocabulary,
         )  # fmt: skip
         voice = VoiceServices(
@@ -473,17 +480,6 @@ def _load_policy(path: Path, telemetry: Telemetry) -> PolicyDocument:
         told = f"policy file {path}: cannot be read as YAML, or a key is written twice{where}"
         failure = _config_error(ConfigSource.POLICY_FILE, told, error)
     raise failure  # out here, so that a YAML error, which quotes the file, is not chained to it
-
-
-def _owner_text(key: str, path: Path | None) -> str:
-    """The text of an owner-written resource; empty when the owner configured none."""
-    if path is None:
-        return ""
-    try:
-        return path.read_text(encoding="utf-8")
-    except (OSError, ValueError) as error:  # missing, another user's, or not UTF-8
-        failure = _config_error(ConfigSource.SETTINGS_FILE, f"{key} {path} cannot be read", error)
-    raise failure
 
 
 def _home_assistant_link(

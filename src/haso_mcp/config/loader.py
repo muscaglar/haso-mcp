@@ -145,6 +145,21 @@ def _parse_yaml(label: str, raw: bytes) -> object:
     raise failure
 
 
+def read_owner_text(key: str, path: Path | None) -> str:
+    """The text of an owner-written resource (`persona_file`, `quirks_file`); empty when unset.
+
+    Raises:
+        ConfigError: The file is missing, another user's, or not UTF-8. Never quoting it.
+    """
+    if path is None:
+        return ""
+    try:
+        return path.read_text(encoding="utf-8")
+    except (OSError, ValueError) as error:  # missing, another user's, or not UTF-8
+        told, kind = f"{key} {path} cannot be read", type(error).__name__
+    raise ConfigError(ConfigSource.SETTINGS_FILE, told, error_type=kind)  # out here: unchained
+
+
 def unreadable(error: OSError) -> str:
     """Why a configured file could not be opened: a typo in a path is said as what it is."""
     if isinstance(error, FileNotFoundError):

@@ -16,6 +16,7 @@ from haso_house.domain.actions import (
     HARD_KEY_ALONE_MAX_ENTITIES,
     HARD_WITNESS_MAX_ENTITIES,
     ActionKind,
+    NumericClamp,
     Tier,
 )
 from haso_house.domain.calls import EntryPoint, TurnClaims
@@ -43,7 +44,7 @@ from haso_house.domain.ids import (
     RoutineId,
 )
 from haso_house.domain.lights import LightLook, LookPart
-from haso_house.domain.policy import KEY_ALONE_SERVICES, NumericClamp
+from haso_house.domain.policy import KEY_ALONE_SERVICES
 from haso_house.domain.services import HouseService, ServiceCall
 
 # ------------------------------------------------------------------------------------------------
