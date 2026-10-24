@@ -56,6 +56,7 @@ def test_text_where_a_code_or_a_zone_belongs_is_dropped_where_the_reply_is_read(
         {"latitude": 49.98},
         elm_core_config() | {"longitude": HOSTILE},
         elm_core_config() | {"latitude": 1e308},
+        elm_core_config() | {"longitude": 10**400},
     ],
     ids=[
         "no result",
@@ -64,6 +65,7 @@ def test_text_where_a_code_or_a_zone_belongs_is_dropped_where_the_reply_is_read(
         "no longitude",
         "text for a longitude",
         "a latitude of no Earth",
+        "an integer too large for a float",
     ],
 )
 def test_a_reply_that_holds_no_location_is_loud_and_quotes_nothing(reply: Any) -> None:

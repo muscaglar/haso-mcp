@@ -10,7 +10,6 @@ has a field to travel in.
 
 from __future__ import annotations
 
-import math
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -72,7 +71,9 @@ def _degrees(config: Mapping[str, object], key: str, most: float) -> float:
     value = config.get(key)
     if isinstance(value, bool) or not isinstance(value, int | float):
         raise InvalidValueError(f"the configuration holds no {key}")
-    if not math.isfinite(value) or not -most <= value <= most:
+    # Bounded BEFORE anything makes a float of it: NaN and the infinities fail the comparison, and
+    # so does an integer too large for a float, which `float` would answer with OverflowError.
+    if not -most <= value <= most:
         raise InvalidValueError(f"the {key} is not one of the Earth")
     return float(value)
 

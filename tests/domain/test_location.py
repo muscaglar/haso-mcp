@@ -149,6 +149,9 @@ def test_every_shape_of_an_iana_zone_is_kept(zone: str) -> None:
         ("longitude", -180.5),
         ("longitude", float("inf")),
         ("longitude", [1.0]),
+        # JSON holds integers of any length: one too large for a float is no coordinate either.
+        pytest.param("latitude", 10**400, id="latitude-too-large-for-a-float"),
+        pytest.param("longitude", -(10**400), id="longitude-too-large-for-a-float"),
     ],
 )
 def test_without_coordinates_of_the_earth_the_house_knows_no_location(
