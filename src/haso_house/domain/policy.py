@@ -22,6 +22,7 @@ from haso_house.domain.clients import Client
 from haso_house.domain.entities import Entity, EntityRef
 from haso_house.domain.errors import InvalidValueError
 from haso_house.domain.ids import LabelId, RoutineId
+from haso_house.domain.location import LocationConfig
 from haso_house.domain.services import HouseService
 from haso_house.domain.weather import WeatherConfig
 
@@ -422,6 +423,7 @@ class PolicyDocument:
     """The parsed content of policy.yaml; `serial` increases with every edit.
 
     `never` only adds to the built-in list; a scene outside `audited_scenes` is out of scope.
+    `weather` and `location` each switch one read of the voice mount on, or leave it unlisted.
 
     Raises:
         InvalidValueError: `challenge_ttl_s` outside (0, `MAX_CHALLENGE_TTL_S`] seconds, more
@@ -437,6 +439,7 @@ class PolicyDocument:
     challenge_ttl_s: float = DEFAULT_CHALLENGE_TTL_S
     limits: EntityLimits = field(default_factory=EntityLimits)
     weather: WeatherConfig | None = None
+    location: LocationConfig | None = None
 
     def __post_init__(self) -> None:
         if not 0 < self.challenge_ttl_s <= MAX_CHALLENGE_TTL_S:

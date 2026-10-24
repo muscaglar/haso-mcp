@@ -20,6 +20,7 @@ from haso_house.domain import (
     EntityId,
     EntityState,
     FetchHistory,
+    FetchLocation,
     FetchLogbook,
     FetchRegistries,
     FetchState,
@@ -30,6 +31,7 @@ from haso_house.domain import (
     GetTodoItems,
     GetWeatherForecast,
     HaRequest,
+    HouseLocation,
     InvalidValueError,
     JsonObject,
     JsonValue,
@@ -219,6 +221,20 @@ def _calendar_events(
     return tuple(events)
 
 
+def _location(result: JsonValue) -> HouseLocation:
+    """Keep the location of Home Assistant's core configuration. Every other field is dropped HERE.
+
+    The configuration also names directories, the house's URLs and every loaded component: none
+    of it has a field in `HouseLocation`, so none of it can leave the server. A reply with no
+    usable coordinates is loud, since "the house is nowhere" would be a wrong answer.
+    """
+    config = as_object(result, "the configuration")
+    try:
+        return HouseLocation.of(config)
+    except InvalidValueError as error:  # its message names a field, never a value
+        raise HaDecodeError(str(error)) from None
+
+
 def _newest[RowT](rows: list[RowT], limit: int, at: Callable[[RowT], datetime]) -> tuple[RowT, ...]:
     return tuple(sorted(rows, key=at)[-limit:])
 
@@ -264,6 +280,7 @@ _DECODERS: Mapping[type[HaRequest[Any]], _Decoder] = MappingProxyType(
         FetchStatistics: lambda request, results: _statistics(request.window, results[0]),
         FetchLogbook: lambda request, results: _logbook(request.window, results[0]),
         FetchSystemLog: lambda _request, results: _system_log(results[0]),
+        FetchLocation: lambda _request, results: _location(results[0]),
         RecogniseSentence: _recognition,
         GetCalendarEvents: _calendar_events,
         GetWeatherForecast: weather.forecast_from,

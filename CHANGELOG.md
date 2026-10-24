@@ -8,6 +8,31 @@ a metric name) is marked **contract**.
 The first version, not released yet. Newest first; an entry marked **contract** adds to or changes what a
 client, an operator, a file or a log reader can rely on.
 
+- **contract** A read-only `location` tool on the voice mount says where the house is, from Home Assistant's
+  own configuration, for anything local a person asks about: what is on nearby, how far it is, when the sun
+  sets. The server knew no location at all before, and a house that does not ask still gets exactly that:
+  the tool is listed only with a new, optional `location` key in policy.yaml, and without it the server
+  asks Home Assistant nothing about where the house is. `location.decimals` (a whole number 0 to 5, default
+  2: about a kilometre) is how many decimal places of latitude and longitude leave the server;
+  `location.place` (optional) is the owner's own words for where the house is, ONE printable line of 1 to
+  100 characters with one space between words, answered as written, since Home Assistant's own name for a
+  home is often just "Home". Each call is one read of the WebSocket command `get_config` (5 s) through a
+  facade of its own, `LocationHa`, which takes nothing from anybody and is no service call; of the
+  configuration only the location is decoded (its directories, URLs and components are dropped where the
+  reply is read), and the coordinates are rounded before they leave the server. The answer is
+  `{"place"?, "location_name"?, "latitude", "longitude", "country"?, "time_zone"?}` with no `say`;
+  `location_name` only when it is not the default `Home`, `country` an ISO 3166-1 alpha-2 code and
+  `time_zone` an IANA name, each left out when unset or of another shape. The tool takes no argument (any
+  is `invalid_arguments`), needs `house:read`, is charged to the `read_per_minute` bucket and audited as a
+  `tool_call` record without `text`; it is the owner's data, so it taints no session and, a read, it is
+  never refused for taint. Home Assistant down, late, refusing, or answering no latitude and longitude is
+  `unavailable / house_unavailable`. Nothing is cached, and no coordinate reaches the audit trail or a log
+  line. `haso_ha_requests_total` and `haso_ha_request_duration_seconds` gain the request kind `location`.
+  Neither key enters the policy hash: they change nothing a request may do. Elm Cottage's policy has the
+  key. README.md, `docs/CONTRACTS.md` sections 2 (which now names `weather` too among the calls made
+  inside a turn), 3.1 and 8, the example policy.yaml, `docs/ARCHITECTURE.md` and `docs/RUNBOOK.md`
+  section 10 say what the server knows now, and when. UNVERIFIED against a real Home Assistant: the shape of the
+  `get_config` reply, and that a non-admin user is served it, are assumed.
 - **contract** A sentence that names a routine of policy.yaml WHOLE runs it on the fast path, with no
   language model in between. "Good night" said to a node was a silent `miss` of `handle_utterance`, then a
   turn of the node's model, then `run_routine`: a second or two, and a model call, more than needed.

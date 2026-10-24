@@ -14,6 +14,7 @@ from haso_house.domain import (
     HaRequest,
     HasoError,
     HouseEvent,
+    HouseLocation,
     LogbookEntry,
     NumericSummary,
     Recognition,
@@ -229,5 +230,21 @@ class WeatherReader(Protocol):
             HouseError: Any of the three that `HaLink.ask` raises; `HouseNotSyncedError` while
                 the mirror serves no snapshot; `HouseUnavailableError` when the reference
                 resolves to no weather entity, or to several.
+        """
+        ...
+
+
+class LocationReader(Protocol):
+    """Where the house is (`LocationHa`): Home Assistant's own configuration, and nothing else.
+
+    A caller asks and names nothing, so there is nothing a caller could aim.
+    """
+
+    async def location(self) -> HouseLocation:
+        """Return the location Home Assistant's core configuration holds, coordinates unrounded.
+
+        Raises:
+            HouseError: Any of the three that `HaLink.ask` raises; a configuration with no
+                usable latitude and longitude is `HaRequestFailedError("undecodable_reply")`.
         """
         ...

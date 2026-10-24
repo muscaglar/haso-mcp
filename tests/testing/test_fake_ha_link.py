@@ -20,6 +20,7 @@ from haso_house.domain import (
     CompleteTodoItem,
     EntityId,
     FetchHistory,
+    FetchLocation,
     FetchLogbook,
     FetchRegistries,
     FetchState,
@@ -40,7 +41,7 @@ from haso_house.domain import (
     TodoItem,
 )
 from haso_house.ports import HaLink, HaRequestFailedError
-from haso_house.testing import Elm, FakeClock, FakeHaLink, elm_cottage
+from haso_house.testing import ELM_LATITUDE, Elm, FakeClock, FakeHaLink, elm_cottage
 
 LIGHT_ON = ServiceCall(HouseService.LIGHT_TURN_ON, (Elm.kitchen_ceiling,))
 T = 5.0
@@ -84,6 +85,7 @@ async def test_every_request_the_domain_exports_is_answered_with_its_typed_reply
     recognition = await port.ask(RecogniseSentence("hello there", "en-GB"), timeout_s=T)
     events = await port.ask(GetCalendarEvents(calendar, AgendaWindow(*hour)), timeout_s=T)
     week = await port.ask(GetWeatherForecast(Elm.weather, ForecastKind.DAILY), timeout_s=T)
+    located = await port.ask(FetchLocation(), timeout_s=T)
     shopping = EntityId("todo.shopping")
     link.house.todo_lists[shopping] = [{"summary": "Bread", "uid": "b", "due": "2026-03-04"}]
     await port.ask(AddTodoItem(shopping, "Oat milk"), timeout_s=T)
@@ -94,8 +96,7 @@ async def test_every_request_the_domain_exports_is_answered_with_its_typed_reply
     # one it would surface as a KeyError inside whichever use-case test asks first.
     assert {type(request).__name__ for request in link.asked} == _requests_the_domain_exports()
     assert len(registries.entities) == len(states)
-    assert one is not None
-    assert one.state == "locked"
+    assert one is not None and one.state == "locked"
     assert missing is None
     assert [sample.state for sample in history] == ["20.5"]
     assert statistics[0].mean == 20.5
@@ -106,6 +107,17 @@ async def test_every_request_the_domain_exports_is_answered_with_its_typed_reply
     assert [day.condition for day in week][:3] == ["cloudy", "rainy", "partlycloudy"]
     assert len(week) == 7  # the house holds ten days RAW: reduced and capped as the decoder does
     assert still_open == (TodoItem("Oat milk", "item-1"),), "RAW rows, reduced as the decoder does"
+    assert (located.latitude, located.country) == (ELM_LATITUDE, "GB"), "RAW, reduced as decoded"
     for unknown in (AddTodoItem(EntityId("todo.attic"), "x"), CompleteTodoItem(shopping, "gone")):
         with pytest.raises(HaRequestFailedError):
             await port.ask(unknown, timeout_s=T)
+
+
+async def test_a_configuration_that_holds_no_location_fails_as_the_real_reply_does() -> None:
+    link, _, _ = _link()
+    link.house.core_config = {}  # what the real decoder cannot read either
+
+    with pytest.raises(HaRequestFailedError) as unreadable:
+        await link.ask(FetchLocation(), timeout_s=T)
+
+    assert unreadable.value.code == "undecodable_reply"

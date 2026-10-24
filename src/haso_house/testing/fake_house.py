@@ -184,7 +184,8 @@ class FakeHouse:
     `service_calls` lists every call it accepted, in order; `recorder` holds its history;
     `calendars` holds the events a test gave each calendar (the asked window is not applied);
     `forecasts` the RAW rows a weather entity's provider sends, per kind of forecast;
-    `todo_lists` the RAW rows of each to-do list, completed ones included.
+    `todo_lists` the RAW rows of each to-do list, completed ones included; `core_config` the RAW
+    answer of `get_config`, Home Assistant's own configuration (empty: no location is set).
     """
 
     def __init__(self, clock: Clock) -> None:
@@ -200,6 +201,7 @@ class FakeHouse:
         self.calendars: dict[EntityId, list[CalendarEvent]] = {}
         self.forecasts: dict[EntityId, dict[ForecastKind, JsonValue]] = {}
         self.todo_lists: dict[EntityId, list[dict[str, JsonValue]]] = {}
+        self.core_config: dict[str, JsonValue] = {}
 
     def add_area(self, area: Area) -> None:
         """Add a room. Silent: furnish the house before anyone subscribes."""

@@ -467,12 +467,13 @@ mirrors every state change, reads it and queues it for every voice node that lis
 What was in the helper while the server was down, restarting or reconnecting is never spoken afterwards: an
 announcement is for the moment, and a restart must not replay an old one.
 
-## 10. The weather
+## 10. The weather, and where the house is
 
-The `weather` tool reads Home Assistant's OWN weather entity. This server calls no weather service, knows
-no location and needs no key of any provider: whatever forecast your Home Assistant already has is what a
-speaker can be asked about ("what's the weather tomorrow?"). Without the `weather` key in `policy.yaml`
-the tool is not listed at all.
+The `weather` tool reads Home Assistant's OWN weather entity. This server calls no weather service and
+needs no key of any provider: whatever forecast your Home Assistant already has is what a speaker can be
+asked about ("what's the weather tomorrow?"). Without the `weather` key in `policy.yaml` the tool is not
+listed at all. Where the house is, for everything else local, is the `location` tool at the end of this
+section.
 
 1. **Give Home Assistant a weather entity**, if it has none (many installations get `weather.forecast_home`
    when they are set up). In the GUI: Settings -> Devices & services -> Add integration -> search
@@ -507,6 +508,40 @@ integration answers `weather.get_forecasts` in a shape this server does not know
 dropped; an envelope it cannot read is refused): that is a bug to report, with the output of step 1's
 Developer tools call, its entity id replaced by a made-up one (UNVERIFIED against a real Home
 Assistant: `README.md` "Status").
+
+### Where the house is: the `location` tool
+
+"What's on near here this weekend?", "how far is it to the coast?", "when does the sun set?". A language
+model can answer those only if it knows where the house is, and the house knows: Home Assistant holds the
+home's location, its country and its time zone in its own configuration (the Home zone, and the location
+Met.no was given in step 1). The `location` tool reads that configuration with the WebSocket command
+`get_config`, which every Home Assistant user may send (its own frontend does, for everybody), and
+nothing else. Without the `location` key in `policy.yaml` the tool is not listed and the server asks Home
+Assistant nothing about where the house is.
+
+1. **Check what Home Assistant holds.** Its settings show the Home zone on the map, the country and the
+   time zone. A home nobody named is called "Home"; the tool leaves that name out.
+2. **Write the key** in `policy.yaml`, raise `serial`, restart:
+
+   ```yaml
+   location:
+     decimals: 2                    # 0 to 5: how finely latitude and longitude leave the server
+     place: "Elmford, Westshire"    # optional: your own words for where the house is
+   ```
+
+   Two decimals is about a kilometre: enough for what is on nearby and when the sun sets, and no finer
+   than that. Five is about a metre, which no question about the area needs. `place` is answered as
+   written, one line of at most 100 characters: the district and the town a person would say, since
+   Home Assistant's own name for the home is often just "Home".
+3. **Check it.** A node lists `location` beside `weather`, under the same `read_per_minute` limit, and
+   reading it does not end house control: it is the owner's data. What it answers is in
+   `docs/CONTRACTS.md` section 3.1; neither the audit trail nor the log holds any of it.
+
+"The house isn't answering right now." while the other tools answer means that Home Assistant's
+configuration came back without a latitude and a longitude this server can read. That is a bug to report,
+with the fields `latitude`, `longitude`, `country`, `time_zone` and `location_name` of
+`config/.storage/core.config` as they are SHAPED, their values replaced by made-up ones (UNVERIFIED
+against a real Home Assistant: `README.md` "Status").
 
 ## 11. Shopping and to-do lists
 

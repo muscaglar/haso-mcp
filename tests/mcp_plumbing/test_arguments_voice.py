@@ -26,6 +26,7 @@ from haso_mcp.arguments import (
     parse_act,
     parse_find,
     parse_handle_utterance,
+    parse_location,
     parse_node_hello,
     parse_query,
     parse_run_routine,
@@ -104,6 +105,14 @@ def test_arguments_that_are_not_an_object_are_refused(not_an_object: object) -> 
 def test_find_reads_the_documented_shape_and_needs_no_argument_at_all() -> None:
     assert parse_find(documented(E.FIND)) == FindRequest("ceiling", "kitchen", "light", limit=3)
     assert parse_find({}) == FindRequest()
+
+
+def test_location_takes_no_argument_and_names_the_rule_but_never_the_key_it_was_sent() -> None:
+    assert parse_location({}) is None
+    for sent in ({"decimals": 5}, {"zzMARKERzz": True}):
+        with pytest.raises(InvalidValueError) as refusal:
+            parse_location(sent)
+        assert str(refusal.value) == "arguments accepts only: no key at all"
 
 
 def test_query_with_a_kind_alone_asks_about_the_callers_own_room_for_a_day() -> None:

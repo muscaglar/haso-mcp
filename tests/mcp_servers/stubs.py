@@ -151,6 +151,14 @@ class StubWeather:
 
 
 @dataclass(frozen=True, slots=True)
+class StubLocation:
+    script: Script
+
+    async def location(self, ctx: CallContext) -> ToolEnvelope:
+        return self.script.envelope(Asked("location", ctx, None))
+
+
+@dataclass(frozen=True, slots=True)
 class StubNode:
     script: Script
 

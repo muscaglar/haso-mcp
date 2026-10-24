@@ -13,6 +13,7 @@ from haso_house.domain import (
     EntityId,
     EntityState,
     FetchHistory,
+    FetchLocation,
     FetchLogbook,
     FetchRegistries,
     FetchState,
@@ -26,6 +27,8 @@ from haso_house.domain import (
     HaConnectionId,
     HaRequest,
     HouseEvent,
+    HouseLocation,
+    InvalidValueError,
     LinkDown,
     LinkDownReason,
     LinkUp,
@@ -87,6 +90,7 @@ class FakeHaLink:
             FetchStatistics: lambda request: house.recorder.statistics(request.window),
             FetchLogbook: lambda request: house.recorder.logbook(request.window),
             FetchSystemLog: lambda _: house.recorder.system_log(),
+            FetchLocation: self._location,
             RecogniseSentence: lambda request: house.recognise(request.text, request.device_id),
             GetCalendarEvents: lambda request: tuple(house.calendars.get(request.entity_id, ())),
             GetWeatherForecast: self._forecast,
@@ -204,6 +208,16 @@ class FakeHaLink:
         """The provider's RAW rows through the domain's own reduction, as the real decoder does."""
         rows = self.house.forecasts.get(request.entity_id, {}).get(request.forecast, [])
         return typed_forecast(rows, request.forecast)
+
+    def _location(self, _: FetchLocation) -> HouseLocation:
+        """The house's RAW configuration through the domain's own reduction, as the decoder does.
+
+        A configuration with no usable coordinates fails as it does on the real link.
+        """
+        try:
+            return HouseLocation.of(self.house.core_config)
+        except InvalidValueError as error:
+            raise HaRequestFailedError("undecodable_reply") from error
 
     def _call_service(self, request: CallService) -> None:
         self.house.carry_out(request.call)

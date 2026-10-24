@@ -42,6 +42,7 @@ from haso_house.ports import (
     ControlUseCase,
     FastPathUseCase,
     IdSource,
+    LocationUseCase,
     LogEvent,
     NodeUseCase,
     ReadUseCase,
@@ -93,6 +94,8 @@ class VoiceServices:
     clients: ClientDirectory
     weather: WeatherUseCase | None = None
     """None unless policy.yaml names a weather entity: no route then, so the tool is not listed."""
+    location: LocationUseCase | None = None
+    """None unless policy.yaml has a `location` key: no route then, so the tool is not listed."""
 
 
 class BusOutboxCue:
@@ -205,11 +208,14 @@ def _route[RequestT](
 
 def _routes(services: VoiceServices) -> Mapping[EntryPoint, _Route]:
     control, reads, node = services.control, services.reads, services.node
-    parse, weather = arguments, services.weather
+    parse, weather, location = arguments, services.weather, services.location
     served: dict[EntryPoint, _Route] = {}
     if weather is not None:  # a tool that can do nothing is not listed: no route, not served
         ask = weather.weather
         served[EntryPoint.WEATHER] = _route(parse.parse_weather, lambda ctx, r, _: ask(ctx, r))
+    if location is not None:
+        where = location.location
+        served[EntryPoint.LOCATION] = _route(parse.parse_location, lambda ctx, _r, _c: where(ctx))
     return served | {
         EntryPoint.HANDLE_UTTERANCE: _route(
             parse.parse_handle_utterance, services.fast_path.handle_utterance

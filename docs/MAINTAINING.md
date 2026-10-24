@@ -60,6 +60,9 @@ The other entry points share the first four stages and then differ:
 - `find`, `query`, the context resources: `src/haso_house/usecases/reads.py` (`reads.answered`, debug); what
   `house://vocabulary` names, and in which order: `src/haso_house/usecases/vocabulary.py`, whose
   `Vocabulary.run`, a background service, counts what each client ran; a read never waits for it.
+- `weather` and `location`: `src/haso_house/usecases/weather.py` and `src/haso_house/usecases/location.py`,
+  each over a read facade of its own (`WeatherHa`, `LocationHa`) and built only when policy.yaml has its
+  key (`src/haso_mcp/app/weather.py`, `src/haso_mcp/app/location.py`); neither looks at the taint ledger.
 - `node_hello`, the outbox: `src/haso_house/usecases/announcements.py`, `src/haso_house/outbox.py` (`node.hello`,
   `outbox.*`). An announcement is no request: `AnnouncementPull`, a background service in that use-case module,
   queues the NEW text of a helper listed under `announce_from` for each lister (`announce.pulled`, `announce.dropped`).
@@ -159,7 +162,8 @@ change of it needs drops every pending challenge.
   class; the tier; the calls.
 - **Left out on purpose:** a client's rate limits, anchor and `announce_from`, which change nothing a request may
   do. `never`, `clamps`, `routines`, `audited_scenes`, `soft_confirm` and `challenge_ttl_s` count only through
-  `serial` and through the tier and the calls they lead to.
+  `serial` and through the tier and the calls they lead to; `location` counts through `serial` alone, since
+  no decision reads it.
 - **When the material changes** (a key enters it, leaves it or is written in another shape): raise `_FORMAT`, say so
   in `CHANGELOG.md`, update the pinned pair of format number and digest in
   `test_the_hash_of_a_known_decision_is_pinned` and give a new key its row in `WHAT_A_DECISION_DEPENDS_ON`, both in

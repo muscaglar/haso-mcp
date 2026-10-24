@@ -18,6 +18,7 @@ from haso_house.domain import (
     EntityRef,
     HouseService,
     LabelId,
+    LocationConfig,
     ManyWithoutWitness,
     NeverRule,
     NeverRules,
@@ -33,6 +34,7 @@ from haso_house.policy import PolicyDocumentError, PolicyDocumentParser, parse_p
 from haso_house.ports import LogEvent, LogLevel
 from haso_house.testing import (
     DOOR_RELEASE,
+    ELM_LOCATION,
     ELM_WEATHER,
     Elm,
     FakeClock,
@@ -291,6 +293,44 @@ def test_a_weather_key_that_names_no_weather_entity_or_no_zone_is_refused_by_its
     written: object, path: str, problem: str
 ) -> None:
     error = refusal_of(broken(("weather",), written))
+
+    assert (error.path, error.problem) == (path, problem)
+
+
+def test_with_no_location_key_the_house_is_nowhere_and_with_one_two_decimals_unless_said() -> None:
+    assert parse_policy({"serial": 2}).location is None
+    assert parse_policy({"serial": 2, "location": {}}).location == LocationConfig(2, None)
+    written = {"decimals": 2, "place": "Elmford, Westshire"}
+    assert parse_policy({"serial": 2, "location": written}).location == ELM_LOCATION
+    assert parse_policy({"serial": 2, "location": {"decimals": 0}}).location == LocationConfig(0)
+
+
+PLACE_RULE = (
+    "must be one printable line of 1 to 100 characters, one space between words and none at "
+    "either end"
+)
+
+
+@pytest.mark.parametrize(
+    ("written", "path", "problem"),
+    [
+        ({"decimals": -1}, "location.decimals", "must be 0 to 5"),
+        ({"decimals": 6}, "location.decimals", "must be 0 to 5"),
+        ({"decimals": 2.5}, "location.decimals", "must be a whole number"),
+        ({"decimals": True}, "location.decimals", "must be a whole number"),
+        ({"decimals": "2"}, "location.decimals", "must be a whole number"),
+        ({"place": ""}, "location.place", "must not be empty"),
+        ({"place": f"{SECRET}\nand then some"}, "location.place", PLACE_RULE),
+        ({"place": f"  {SECRET}"}, "location.place", PLACE_RULE),
+        ({"place": SECRET * 10}, "location.place", PLACE_RULE),
+        ({"place": 7}, "location.place", "must be text (quote it if it looks like a number)"),
+        ("Elmford", "location", "must be a mapping"),
+    ],
+)
+def test_a_location_key_with_a_rounding_or_a_place_it_cannot_keep_is_refused_by_its_path(
+    written: object, path: str, problem: str
+) -> None:
+    error = refusal_of(broken(("location",), written))
 
     assert (error.path, error.problem) == (path, problem)
 

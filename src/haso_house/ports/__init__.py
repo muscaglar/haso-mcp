@@ -28,6 +28,7 @@ from haso_house.ports.application import (
     ControlUseCase,
     ExplainUseCase,
     FastPathUseCase,
+    LocationUseCase,
     NodeUseCase,
     NotesUseCase,
     OperatorUseCase,
@@ -46,6 +47,7 @@ from haso_house.ports.ha import (
     HouseError,
     HouseEventListener,
     HouseUnavailableError,
+    LocationReader,
     NeverTierError,
     RecorderReader,
     SentenceRecogniser,
@@ -154,8 +156,8 @@ __all__ = [
     # the Home Assistant link and the role ports
     "ActuationBlockedError", "DiagnosticsReader", "HaLink", "HaRequestFailedError",
     "HaRequestTimeoutError", "HouseError", "HouseEventListener", "HouseUnavailableError",
-    "NeverTierError", "RecorderReader", "SentenceRecogniser", "ServiceCaller", "StateFeed",
-    "UnauditedTargetError", "Unsubscribe", "WeatherReader", "WitnessFeed",
+    "LocationReader", "NeverTierError", "RecorderReader", "SentenceRecogniser", "ServiceCaller",
+    "StateFeed", "UnauditedTargetError", "Unsubscribe", "WeatherReader", "WitnessFeed",
     # stores and the announcement queue; the bounded audit write and its coalescer
     "AnnouncementQueue", "AuditReadError", "AuditSink", "AuditWriteError", "KeySource",
     "KeySourceError", "OutboxAccessError", "OutboxCue", "OutboxFullError", "OutboxStore",
@@ -169,7 +171,7 @@ __all__ = [
     # client state and admission
     "CallGuard", "ClientDirectory", "RateLimiter", "TaintLedger",
     # driving ports (one method per tool)
-    "AgendaUseCase", "ControlUseCase", "ExplainUseCase", "FastPathUseCase",
+    "AgendaUseCase", "ControlUseCase", "ExplainUseCase", "FastPathUseCase", "LocationUseCase",
     "NodeUseCase", "NotesUseCase", "OperatorUseCase", "ReadUseCase", "ResourceRefusedError",
     "TodoUseCase", "WeatherUseCase",
 ]  # fmt: skip

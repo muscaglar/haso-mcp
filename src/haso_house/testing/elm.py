@@ -39,6 +39,7 @@ from haso_house.testing.builders import (
     voice_client,
 )
 from haso_house.testing.fake_house import FakeHouse
+from haso_house.testing.location import ELM_LOCATION, add_location
 from haso_house.testing.weather import ELM_WEATHER, WEATHER_ENTITY, add_weather
 
 KITCHEN_NODE_KEY = "elm-kitchen-node-test-key"
@@ -117,6 +118,7 @@ def elm_cottage(clock: Clock) -> FakeHouse:
     _add_never_and_witness(house)
     _add_siblings(house)
     add_weather(house, clock)
+    add_location(house)
     return house
 
 
@@ -284,7 +286,7 @@ def elm_clients() -> ClientsDocument:
 
 
 def elm_policy() -> PolicyDocument:
-    """The policy.yaml of Elm Cottage: a NEVER pin, two clamps, two routines, the weather.
+    """The policy.yaml of Elm Cottage: a NEVER pin, two clamps, two routines, weather, location.
 
     The key-alone `goodnight` is also said as two phrases: "time for bed", "we're off to bed".
     """
@@ -317,4 +319,5 @@ def elm_policy() -> PolicyDocument:
         ),
         audited_scenes=frozenset({KITCHEN_COOKING_SCENE, LOUNGE_MOVIE_SCENE}),
         weather=ELM_WEATHER,
+        location=ELM_LOCATION,
     )

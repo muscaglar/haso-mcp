@@ -59,6 +59,14 @@ from haso_house.testing.fake_admission import (
 from haso_house.testing.fake_clock import ELM_EPOCH, FakeClock, SequentialIdSource
 from haso_house.testing.fake_ha_link import FakeHaLink, UncheckedHa
 from haso_house.testing.fake_house import FakeHouse
+from haso_house.testing.location import (
+    ELM_LATITUDE,
+    ELM_LOCATION,
+    ELM_LONGITUDE,
+    ELM_PLACE,
+    HouseLocationReader,
+    elm_core_config,
+)
 from haso_house.testing.memory_stores import (
     InMemoryAnnouncementQueue,
     InMemoryAuditSink,
@@ -83,12 +91,13 @@ __all__ = [
     "call_context", "clean_claims", "client_entry", "clients_document", "make_entity",
     "make_state", "operator_client", "voice_client",
     # Elm Cottage
-    "DOOR_RELEASE", "ELM_WEATHER", "GOODNIGHT_SCRIPT", "HALLWAY_CEILING", "HOUSE_NOTICE",
+    "DOOR_RELEASE", "ELM_LATITUDE", "ELM_LOCATION", "ELM_LONGITUDE", "ELM_PLACE",
+    "ELM_WEATHER", "GOODNIGHT_SCRIPT", "HALLWAY_CEILING", "HOUSE_NOTICE",
     "KITCHEN_BUTTON", "KITCHEN_COOKING_SCENE", "KITCHEN_NODE_KEY", "KITCHEN_NODE_NEXT_KEY",
     "KITCHEN_SPEAKER", "KITCHEN_SPEAKER_DEVICE", "LAPTOP_KEY", "LOUNGE_BUTTON",
     "LOUNGE_NODE_KEY", "RETIRED_NODE_KEY", "WEATHER_HOME", "WELCOME_SCRIPT", "Elm",
-    "HouseWeather", "elm_clients", "elm_cottage", "elm_policy", "elm_snapshot", "kitchen_node",
-    "lounge_node",
+    "HouseLocationReader", "HouseWeather", "elm_clients", "elm_core_config", "elm_cottage",
+    "elm_policy", "elm_snapshot", "kitchen_node", "lounge_node",
     # the actuation path
     "FakeChallengeLedger", "RecordingRunner", "ScriptedPlanner", "ScriptedPolicy",
     "ScriptedWitnessSource", "SimpleLookup", "StaticHouseView",

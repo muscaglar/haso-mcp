@@ -148,6 +148,7 @@ from haso_house.domain.ha_messages import (
     CallService,
     CompleteTodoItem,
     FetchHistory,
+    FetchLocation,
     FetchLogbook,
     FetchRegistries,
     FetchState,
@@ -216,6 +217,15 @@ from haso_house.domain.ids import (
     entity_domain,
     frozen_object,
     parse_entity_id,
+)
+from haso_house.domain.location import (
+    DEFAULT_LOCATION_DECIMALS,
+    DEFAULT_LOCATION_NAMES,
+    MAX_LOCATION_DECIMALS,
+    MAX_PLACE_LENGTH,
+    HouseLocation,
+    LocationConfig,
+    is_place,
 )
 from haso_house.domain.outbox import (
     MAX_ACK_ANSWER_LENGTH,
@@ -384,8 +394,9 @@ __all__ = [
     "Resolution", "ResolutionStatus", "StateSample", "SystemLogEntry", "SystemLogLevel",
     "TailRequest",
     # requests and events of the Home Assistant link
-    "AddTodoItem", "CallService", "CompleteTodoItem", "FetchHistory", "FetchLogbook",
-    "FetchRegistries", "FetchState", "FetchStates", "FetchStatistics", "FetchSystemLog",
+    "AddTodoItem", "CallService", "CompleteTodoItem", "FetchHistory", "FetchLocation",
+    "FetchLogbook", "FetchRegistries", "FetchState", "FetchStates", "FetchStatistics",
+    "FetchSystemLog",
     "GetCalendarEvents", "GetTodoItems", "GetWeatherForecast", "HaRequest",
     "HaRequestKind",
     "HouseEvent", "HouseRegistries", "LinkDown", "LinkDownReason", "LinkUp",
@@ -406,6 +417,9 @@ __all__ = [
     "MAX_DAILY_FORECASTS", "MAX_HOURLY_FORECASTS", "UNKNOWN_CONDITION", "WEATHER_CONDITIONS",
     "WEATHER_DOMAIN", "ForecastEntry", "ForecastKind", "WeatherConfig", "WeatherNow",
     "WeatherRequest", "WeatherUnits", "WeatherWhen", "typed_forecast",
+    # where the house is: the owner's rounding and words, and typed fields only
+    "DEFAULT_LOCATION_DECIMALS", "DEFAULT_LOCATION_NAMES", "MAX_LOCATION_DECIMALS",
+    "MAX_PLACE_LENGTH", "HouseLocation", "LocationConfig", "is_place",
     # audit records
     "AuditEvent", "AuditKind", "AuditRecord", "audit_text",
 ]  # fmt: skip

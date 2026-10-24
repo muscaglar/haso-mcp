@@ -64,6 +64,9 @@ src/haso_house/
     ha_messages.py        the typed requests and events of the one HA connection
     weather.py            the weather read: WeatherWhen, the fixed condition vocabulary, and the ONLY shape a
                           provider's data can take (`typed_forecast`: typed fields, no text)  [tests/domain]
+    location.py           where the house is: LocationConfig (the owner's decimals and words), HouseLocation
+                          (the ONLY shape Home Assistant's configuration takes here; rounded in `to_wire`)
+                          [tests/domain]
     outbox.py             announcements, node_hello, resource URIs
     audit.py              audit records and AuditEvent
   ports/                  small typing.Protocols, errors next to the port that raises them
@@ -74,7 +77,7 @@ src/haso_house/
     telemetry_fields.py   bounded label vocabularies; the value type of every field name
     ha.py                 HaLink: the ONE connection, every request carries its caller's time limit; the role
                           ports ServiceCaller, SentenceRecogniser, RecorderReader, DiagnosticsReader, WitnessFeed,
-                          WeatherReader
+                          WeatherReader, LocationReader
                           (and its base StateFeed: state changes only, all the announcement pull sees)
     stores.py             AuditSink, OutboxStore, KeySource, OutboxCue, AnnouncementQueue; the ONE bounded audit
                           write: record_within, AuditCoalescer + record_all_within
@@ -89,6 +92,8 @@ src/haso_house/
     fake_house.py fake_ha_link.py          the in-memory house; FakeHaLink over it, UncheckedHa
     fake_actuation_path.py fake_admission.py memory_stores.py   doubles of the collaborator and storage ports
     builders.py elm.py                     builders for domain values; the fictional house "Elm Cottage"
+    weather.py location.py                 Elm Cottage's weather and its place on the map; HouseWeather,
+                                           HouseLocationReader
   telemetry/              the production Telemetry; `from haso_house.telemetry import X`  [tests/telemetry]
     logging.py            structlog configuration, the redaction backstop, catalogue levels
     tracing.py metrics.py the tracer with fail-open OTLP export; one Prometheus instrument per catalogue metric
@@ -105,8 +110,9 @@ src/haso_house/
                           privileged its credential is                            [tests/ha_link]
     facades.py            VoiceHa: actuation + voice reads, own re-checks; OperatorHa: read-only diagnostics;
                           WitnessHa: state changes with origin; HouseholdHa: one calendar read; WeatherHa:
-                          one forecast read, of the entity policy.yaml names; TodoHa: read, add and
-                          complete on the to-do lists household.yaml names      [tests/ha_facades]
+                          one forecast read, of the entity policy.yaml names; LocationHa: one read of the
+                          configuration, of which the location is kept; TodoHa: read, add and complete on
+                          the to-do lists household.yaml names                  [tests/ha_facades]
   executor.py             ApprovedAction -> per-entity calls, 11 s backstop, shielded, audited [tests/executor]
   house_model.py          registry mirror, resync, no snapshot before first sync  [tests/house_model_resolver]
   resolver.py             TargetResolver: never truncates; a description means what the action acts on; a name
@@ -140,6 +146,8 @@ src/haso_house/
     vocabulary.py         house://vocabulary: the names a key may say, most likely first, for a node's
                           speech to text, in the order of the CALLER's own runs [tests/usecases_reads_node, tests/e2e]
     weather.py            weather: the mirror's state and one bounded forecast read [tests/usecases_reads_node]
+    location.py           location: one bounded read of where the house is, rounded on the way out
+                                                                                  [tests/usecases_reads_node]
     announcements.py      node_hello, the outbox, and the pull that fills it from text helpers [tests/usecases_reads_node]
     operator.py           operator diagnostics and policy_explain                 [tests/usecases_operator]
     redaction.py          what an operator result may carry out of the server     [tests/usecases_operator]
@@ -173,6 +181,7 @@ src/haso_mcp/
   app/container.py        the composition root                                    [tests/app]
   app/household.py        its household corner: household.yaml in, the wired mount out [tests/app]
   app/weather.py          its weather corner: built only when policy.yaml names an entity [tests/e2e]
+  app/location.py         its location corner: built only when policy.yaml has a `location` key [tests/e2e]
   app/vocabulary.py       its vocabulary corner: the policy's routines and scenes, the audit trail [tests/app]
   app/cli.py              serve, keygen, policy-explain, reach, lint, insights    [tests/cli]
 tests/fixtures/           elm_clients.yaml, elm_policy.yaml: the documented example files, frozen
@@ -393,7 +402,7 @@ evaluates again with the proof, and refuses with `policy_changed` if the entity 
 differ from what the challenge was bound to. A label added or an entity moved in the meantime therefore
 cancels the action.
 
-## 7. One HaLink, six facades, and why enforcement sits at the bottom
+## 7. One HaLink, seven facades, and why enforcement sits at the bottom
 
 In `supervisor` mode the server's credential is admin-equivalent: a single wrong service string could
 reach `hassio.host_shutdown`. A policy engine that is right almost always is not good enough for that, so
@@ -403,10 +412,11 @@ the last line of defence is structural and sits in the lowest layer:
                      HaLink   one connection, one credential, a CLOSED set of typed requests
                         |
         +---------------+----------------+
-     VoiceHa        OperatorHa       WitnessHa          HouseholdHa, WeatherHa, TodoHa
+     VoiceHa        OperatorHa       WitnessHa          HouseholdHa, WeatherHa, LocationHa, TodoHa
   ServiceCaller   DiagnosticsReader  WitnessFeed        one request each: GetCalendarEvents,
-                                     (StateFeed)        GetWeatherForecast; TodoHa three:
-                                                        GetTodoItems, AddTodoItem, CompleteTodoItem
+                                     (StateFeed)        GetWeatherForecast, FetchLocation; TodoHa
+                                                        three: GetTodoItems, AddTodoItem,
+                                                        CompleteTodoItem
   SentenceRecogniser
   RecorderReader
 ```
@@ -441,6 +451,14 @@ the last line of defence is structural and sits in the lowest layer:
   What the provider sent is reduced where it is decoded to the typed fields of `domain/weather.py`: a
   condition of a fixed vocabulary, numbers inside their ranges, a time the server wrote. There is no text
   field, so a forecast cannot carry a sentence to a client's language model, and the read does not taint.
+- `LocationHa` can build ONE request, `FetchLocation`: Home Assistant's own core configuration, read
+  with the WebSocket command `get_config`. It takes nothing from anybody, not even a kind, and it is
+  not a service call. The configuration also holds the house's directories, URLs and loaded
+  components; the decoder keeps the location alone (`HouseLocation` in `domain/location.py`: two
+  numbers, a country code, a zone's name, the home's name as one cut line) and drops the rest where
+  the reply is read. The coordinates are rounded to the decimals policy.yaml allows on their way out
+  of the use case, never before, so nothing upstream depends on an owner's choice. It is the owner's
+  data, so the read does not taint, and without policy.yaml's `location` key the facade is never built.
 - `TodoHa` is the one facade besides `VoiceHa` that WRITES, and it writes to-do lists only. It can build
   three requests (`GetTodoItems`, `AddTodoItem`, `CompleteTodoItem`), each of which refuses an entity id
   of another domain than `todo`. A caller says WHICH of the lists household.yaml names (any other
@@ -627,6 +645,7 @@ against the same semantics. A test asserts that each double fits its port.
 | `ChallengeLedger`, `EvidenceInbox` | `FakeChallengeLedger` | a small honest ledger: one pending per client, deadline, single use, proof handed out by the ledger |
 | `WitnessSource` | `ScriptedWitnessSource` | queued evidence |
 | `WeatherReader` | `HouseWeather` | one entity's RAW forecast rows from the `FakeHouse`, reduced by the domain's own `typed_forecast` as the real decoder reduces them; can be told to fail |
+| `LocationReader` | `HouseLocationReader` | the `FakeHouse`'s RAW configuration (`core_config`, Elm Cottage's with its directories and URLs), reduced by the domain's own `HouseLocation.of` as the real decoder reduces it; can be told to fail, and counts what it was asked |
 | `ClientDirectory` | `StaticClientDirectory` | VALID, EXPIRED, UNKNOWN; constant-time; `replace` imitates a reload |
 | `TaintLedger`, `RateLimiter`, `CallGuard` | `RecordingTaintLedger`, `OpenLimiter`, `RecordingCallGuard` | the monotone rule, and a `peek` that leaves no trace; buckets a test can empty; admit, charge, conclude recorded |
 | `AnnouncementQueue`, `OutboxCue` | `InMemoryAnnouncementQueue`, `RecordingOutboxCue` | ownership, order, expiry, depth; remembered cues |

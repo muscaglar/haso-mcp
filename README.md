@@ -23,8 +23,14 @@ and compared by what each WOULD have done to the house, with zero actuation. **U
 back what that client's last action changed, within five minutes, as an ordinary request under the same policy.
 
 **The weather** comes from Home Assistant's own weather entity, the one `policy.yaml` names: the server calls
-no weather service and knows no location. What a provider sent is untrusted, so the `weather` tool answers
-typed fields only (a condition of a fixed vocabulary, numbers inside their ranges), never a provider's text.
+no weather service of its own. What a provider sent is untrusted, so the `weather` tool answers typed
+fields only (a condition of a fixed vocabulary, numbers inside their ranges), never a provider's text.
+
+**Where the house is** comes from Home Assistant's own configuration, and only when `policy.yaml` has a
+`location` key: the `location` tool answers the owner's own words for the place, the latitude and
+longitude rounded to the decimals the owner chose (two, about a kilometre, unless the file says
+otherwise), the country and the time zone, for anything local a person asks about. Without the key the
+tool is not listed and the server asks Home Assistant nothing about where the house is.
 
 **Shopping and to-do lists** are Home Assistant's own to-do entities, and only the ones `household.yaml`
 names, each under the household's own word for it ("shopping"): `todo_list`, `todo_add` and `todo_done` on
@@ -107,6 +113,12 @@ house, and by manual runs against one real Home Assistant. Not verified:
   answers above all: it was written from the documented service and parsed defensively (rows that cannot
   be read are dropped, an envelope that cannot be read answers "I can't look that up right now."), and has
   only met the in-memory house. `docs/RUNBOOK.md` section 10 says what to report if a forecast stays empty.
+- **The `location` tool.** UNVERIFIED against a real Home Assistant: the reply of the WebSocket command
+  `get_config` is assumed to hold `latitude`, `longitude`, `country`, `time_zone` and `location_name` as
+  Home Assistant's core configuration names them, and to be served to a NON-admin user as to its own
+  frontend; it has only met the in-memory house. It is read defensively: a field of another shape is left
+  out, and a reply without a latitude and a longitude answers "The house isn't answering right now.".
+  `docs/RUNBOOK.md` section 10 says what to check if it does.
 - **The to-do tools** (`todo_list`, `todo_add`, `todo_done`). UNVERIFIED against a real Home Assistant:
   `todo.get_items`, `todo.add_item` and `todo.update_item` are imitated by the in-memory house. Assumed of
   `todo.get_items` with `return_response`: `{"response": {<entity id>: {"items": [{"summary", "uid",

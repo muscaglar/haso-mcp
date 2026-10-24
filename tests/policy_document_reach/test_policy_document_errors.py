@@ -383,7 +383,7 @@ SECTIONS = [
         (),
         "policy",
         "serial, never, clamps, routines, audited_scenes, soft_confirm, challenge_ttl_s, limits, "
-        "weather",
+        "weather, location",
         id="the file itself",
     ),
     pytest.param(
@@ -410,6 +410,7 @@ SECTIONS = [
     ),
     pytest.param(("weather",), "weather", "entity, timezone", id="the weather"),
     pytest.param(("weather", "entity"), "weather.entity", REF_KEYS, id="the weather entity"),
+    pytest.param(("location",), "location", "decimals, place", id="the location"),
 ]
 
 

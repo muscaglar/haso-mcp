@@ -86,7 +86,8 @@ class _Fields:
         self._raw = cast("Mapping[object, object]", raw)
         self.path = path
         if any(key not in allowed for key in self._raw):
-            raise InvalidValueError(f"{path} accepts only: {', '.join(allowed)}")
+            listed = ", ".join(allowed) or "no key at all"
+            raise InvalidValueError(f"{path} accepts only: {listed}")
 
     def has(self, key: str) -> bool:
         """Whether the client sent this field at all."""
@@ -281,6 +282,11 @@ def parse_query(arguments: Mapping[str, object]) -> ReadQuery:
 def parse_weather(arguments: Mapping[str, object]) -> WeatherRequest:
     """Parse the arguments of `weather`: the period, and nothing a caller could aim with."""
     return WeatherRequest(_Fields(arguments, _ROOT, "when").choice("when", WeatherWhen))
+
+
+def parse_location(arguments: Mapping[str, object]) -> None:
+    """Parse the arguments of `location`: there are none, and any key is refused."""
+    _Fields(arguments, _ROOT)
 
 
 def parse_node_hello(arguments: Mapping[str, object]) -> NodeManifest:

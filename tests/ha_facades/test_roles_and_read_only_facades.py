@@ -14,6 +14,7 @@ from haso_house.domain import (
     AgendaWindow,
     CallService,
     EntityId,
+    FetchLocation,
     FetchState,
     FetchSystemLog,
     HaRequest,
@@ -22,7 +23,7 @@ from haso_house.domain import (
     ServiceCall,
     StateChanged,
 )
-from haso_house.ha import HouseholdHa, OperatorHa, VoiceHa, WeatherHa, WitnessHa
+from haso_house.ha import HouseholdHa, LocationHa, OperatorHa, VoiceHa, WeatherHa, WitnessHa
 from haso_house.ports import (
     HaRequestFailedError,
     HouseError,
@@ -48,6 +49,8 @@ def test_each_facade_offers_its_role_and_not_one_method_more() -> None:
     assert _public_members(WitnessHa) == {"watch", "current_state"}
     assert _public_members(HouseholdHa) == {"calendar_events"}
     assert _public_members(WeatherHa) == {"forecast"}  # tests/ha_facades/test_weather_facade.py
+    assert _public_members(LocationHa) == {"location"}
+    assert list(inspect.signature(LocationHa.location).parameters) == ["self"], "nothing to aim"
 
 
 def _deaf_listener(event: StateChanged) -> None:
@@ -67,7 +70,7 @@ def _example_of(annotation: object, clock: FakeClock) -> object:
     raise AssertionError(f"give this test an example of {annotation!r}, then read what it proves")
 
 
-@pytest.mark.parametrize("facade", [OperatorHa, WitnessHa, HouseholdHa])
+@pytest.mark.parametrize("facade", [OperatorHa, WitnessHa, HouseholdHa, LocationHa])
 async def test_whatever_a_read_only_facade_is_asked_nothing_actuates_and_the_house_is_unchanged(
     facade: Callable[[FakeHaLink], object],
 ) -> None:
@@ -101,6 +104,7 @@ _ASKS: dict[type[HaRequest[Any]], _Ask] = {
     CallService: lambda rig: rig.voice.call_service(KITCHEN_ON),
     FetchSystemLog: lambda rig: OperatorHa(rig.link).system_log(),
     FetchState: lambda rig: WitnessHa(rig.link).current_state(Elm.kitchen_button),
+    FetchLocation: lambda rig: LocationHa(rig.link).location(),
 }
 
 
@@ -115,6 +119,7 @@ _ASKS: dict[type[HaRequest[Any]], _Ask] = {
         (CallService, "dropped"),
         (FetchSystemLog, "refused"),
         (FetchState, "down"),
+        (FetchLocation, "refused"),
     ],
 )
 async def test_a_link_failure_reaches_the_caller_unchanged_and_is_nobodys_alert(

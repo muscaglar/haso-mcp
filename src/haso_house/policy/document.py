@@ -18,10 +18,13 @@ from pydantic_core import PydanticCustomError
 from haso_house.domain import (
     DEFAULT_CHALLENGE_TTL_S,
     DEFAULT_KEY_ALONE_MAX_ENTITIES,
+    DEFAULT_LOCATION_DECIMALS,
     DEFAULT_WITNESS_MAX_ENTITIES,
     HARD_KEY_ALONE_MAX_ENTITIES,
     HARD_WITNESS_MAX_ENTITIES,
     MAX_CHALLENGE_TTL_S,
+    MAX_LOCATION_DECIMALS,
+    MAX_PLACE_LENGTH,
     MAX_ROUTINE_ABOUT_LENGTH,
     MAX_ROUTINE_PHRASE_LENGTH,
     MAX_ROUTINE_PHRASES,
@@ -34,6 +37,7 @@ from haso_house.domain import (
     HouseService,
     InvalidValueError,
     LabelId,
+    LocationConfig,
     ManyWithoutWitness,
     NeverRule,
     NumericClamp,
@@ -43,6 +47,7 @@ from haso_house.domain import (
     SoftConfirmPolicy,
     WeatherConfig,
     is_one_line,
+    is_place,
     is_routine_phrase,
     routine_key,
 )
@@ -83,6 +88,10 @@ _PROBLEMS: Mapping[str, str] = MappingProxyType(
         "not_a_phrase": (
             f"must be one printable line of 1 to {MAX_ROUTINE_PHRASE_LENGTH} characters,"
             " with a letter or a digit"
+        ),
+        "not_a_place": (
+            f"must be one printable line of 1 to {MAX_PLACE_LENGTH} characters,"
+            " one space between words and none at either end"
         ),
     }
 )
@@ -166,6 +175,8 @@ _Line = Annotated[
 """A routine's `about`: the description of `run_routine` shows it to a model, beside the id."""
 _Phrase = Annotated[_Text, _held_to(is_routine_phrase, "not_a_phrase")]
 """A sentence that names a routine on the fast path, besides its id said as words."""
+_Place = Annotated[_Text, _held_to(is_place, "not_a_place")]
+"""The owner's words for where the house is: the `location` tool answers them as written."""
 
 
 class _Section(BaseModel):
@@ -325,6 +336,18 @@ class _WeatherSection(_Section):
         raise zone  # out here: the lookup's own error repeats the name that was written
 
 
+class _LocationSection(_Section):
+    """How finely the `location` tool lets the coordinates out, and the owner's words for where."""
+
+    decimals: int = DEFAULT_LOCATION_DECIMALS
+    place: _Place | None = None
+
+    def to_config(self, path: str) -> LocationConfig:
+        if not 0 <= self.decimals <= MAX_LOCATION_DECIMALS:
+            raise PolicyDocumentError(f"{path}.decimals", f"must be 0 to {MAX_LOCATION_DECIMALS}")
+        return LocationConfig(self.decimals, self.place)
+
+
 class _PolicyFile(_Section):
     """The whole file, key for key as docs/CONTRACTS.md section 8 lists it."""
 
@@ -337,6 +360,7 @@ class _PolicyFile(_Section):
     challenge_ttl_s: float = DEFAULT_CHALLENGE_TTL_S
     limits: _LimitsSection = Field(default_factory=_LimitsSection)
     weather: _WeatherSection | None = None
+    location: _LocationSection | None = None
 
     def to_document(self) -> PolicyDocument:
         if not 0 < self.challenge_ttl_s <= MAX_CHALLENGE_TTL_S:
@@ -370,6 +394,7 @@ class _PolicyFile(_Section):
             challenge_ttl_s=float(self.challenge_ttl_s),
             limits=self.limits.to_limits("limits"),
             weather=None if self.weather is None else self.weather.to_config("weather"),
+            location=None if self.location is None else self.location.to_config("location"),
         )
 
 
@@ -386,6 +411,7 @@ _SECTIONS: Mapping[tuple[str, ...], type[_Section]] = MappingProxyType(
         ("limits",): _LimitsSection,
         ("weather",): _WeatherSection,
         ("weather", "entity"): _RefSection,
+        ("location",): _LocationSection,
     }
 )
 """Which section sits where, by the key names on the way to it (list positions left out)."""

@@ -178,6 +178,7 @@ _SCHEMAS: Mapping[EntryPoint, JsonObject] = {
         },
         "when",
     ),
+    _E.LOCATION: _closed({}),
     _E.NODE_HELLO: _closed(
         {
             "manifest": _closed(
@@ -302,6 +303,14 @@ TOOL_DESCRIPTIONS: Mapping[EntryPoint, str] = MappingProxyType(
             "(hour by hour), `tomorrow` or the `week` (today and the days after it, day by day) "
             "the forecast. It answers data and no sentence: word the answer yourself. Times are "
             "UTC."
+        ),
+        _E.LOCATION: (
+            "Where the house is, from Home Assistant's own configuration: the owner's words for "
+            "the place when there are some, its latitude and longitude (rounded, as the owner "
+            "chose), its country and its time zone. Ask it whenever an answer depends on where the "
+            "house is (events and places nearby, travel and distances, sunrise and sunset) rather "
+            "than asking the person. It takes no argument and answers data, no sentence: word the "
+            "answer yourself."
         ),
         _E.NODE_HELLO: (
             "Harness-only: a node introduces itself and learns the contract range the server "

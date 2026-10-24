@@ -11,14 +11,14 @@ Examples use a fictional house, Elm Cottage.
 | 1. The ToolEnvelope | what every answer looks like; the statuses and the reason codes |
 | 2. Turn claims | what a voice client says about the turn, and why it can only raise |
 | 3. Tools | idempotency, a call sent again, dry run, arguments |
-| 3.1 Mount `/voice/mcp` | `handle_utterance`, `act`, `run_routine`, `undo`, `find`, `query`, `weather`, `node_hello`, `outbox_ack`: each under a heading of its own, schema first |
+| 3.1 Mount `/voice/mcp` | `handle_utterance`, `act`, `run_routine`, `undo`, `find`, `query`, `weather`, `location`, `node_hello`, `outbox_ack`: each under a heading of its own, schema first |
 | 3.2 Mount `/operator/mcp` | `registry_list`, `entity_get`, `history`, `logbook`, `system_log`, `audit_tail`, `policy_explain`, and the values of its `rule` |
 | 3.3 Mount `/household/mcp` | `agenda`, `notes_search`, `notes_read`, `notes_append`, `todo_list`, `todo_add`, `todo_done` |
 | 4. Resources | the context documents, the vocabulary among them, and the outbox |
 | 5. The confirmation protocol | both rounds, what a challenge is bound to, what a press must be |
 | 6. Announcements | how the house speaks: a text helper, pulled |
 | 7. `clients.yaml` | keys, scopes, reach, the witness pin, RATE limits (`clients[].limits`) |
-| 8. `policy.yaml` | NEVER, clamps, routines, audited scenes, the weather entity, the ENTITY caps (`limits`) |
+| 8. `policy.yaml` | NEVER, clamps, routines, audited scenes, the weather entity, the location, the ENTITY caps (`limits`) |
 | 9. The audit record | where the trail is, every field, what is never recorded |
 | 10. Server settings | every `HASO_MCP_*` variable and its default |
 | 11. Which failures are HTTP | 401, 403, 429 and the rest, against JSON-RPC errors and envelopes |
@@ -115,8 +115,8 @@ them apart. `rate_limited` carries `detail: {"retry_after_s": number}`.
 ## 2. Turn claims in request `_meta` (`domain/calls.py`)
 
 A voice client sends its description of the current turn with every tool call it makes INSIDE a turn
-(`handle_utterance`, `act`, `run_routine`, `undo`, `find`, `query`), in the request `_meta` under the key
-**`io.github.voice-node/turn`**:
+(`handle_utterance`, `act`, `run_routine`, `undo`, `find`, `query`, `weather`, `location`), in the request
+`_meta` under the key **`io.github.voice-node/turn`**:
 
 ```json
 {"_meta": {"io.github.voice-node/turn": {
@@ -149,7 +149,8 @@ for every allow, confirm and never decision.
 What a tainted or unusable claim causes: `act`, `run_routine` and `undo` answer `refused / tainted_session`;
 `handle_utterance` does so only when `wake_word` is false, and only for a sentence it recognised (section
 3.1), except for a sentence that names a routine: that is `run_routine`'s call, refused as it is, wake word
-or not. `find`, `query`, `node_hello`, `outbox_ack` and resource reads are never refused for taint.
+or not. `find`, `query`, `weather`, `location`, `node_hello`, `outbox_ack` and resource reads are never
+refused for taint.
 `wake_word: false` or `media_playing: true` on a KEY_ALONE action adds a SOFT confirmation (section 5).
 
 **Calls outside a turn.** `node_hello`, `outbox_ack`, every resource read and `tools/list` are made by a
@@ -233,8 +234,9 @@ Tools a key's scopes do not open are hidden from `tools/list` and answer "unknow
 least one routine, because a model that is shown the tool calls it, with a routine it made up. With
 `routines: []` it is not listed for any key, and a call to it is answered as any unknown tool is. Listed, its
 description names every routine of policy.yaml (`run_routine`, below), so no client has to. `weather`
-is listed only when policy.yaml has a `weather` key (section 8). A key of another kind than `voice`, and a suspended client, are turned away with HTTP 403 before
-any tool is reached.
+is listed only when policy.yaml has a `weather` key, and `location` only when it has a `location` key
+(section 8). A key of another kind than `voice`, and a suspended client, are turned away with HTTP 403
+before any tool is reached.
 
 #### `handle_utterance` — scope `house:act`, harness-only (never declare it to a model, never feed it model output)
 
@@ -511,12 +513,14 @@ and `domain`. Reasons: as `find`, plus `history_unavailable`.
 ```
 
 The weather is Home Assistant's own weather entity, the ONE that policy.yaml names: the caller picks `when`
-and nothing else, and the server makes no call of its own to any weather service and knows no location. The
-current weather is read from the mirror; a forecast is read with Home Assistant's response-only service
-`weather.get_forecasts` (`hourly` for `today`, `daily` for `tomorrow` and `week`; none at all for `now`),
-bounded at 10 seconds. That service is a READ: it is not one of the nineteen pairs of the frozen service
-table, it never passes the executor, and the facade that sends it takes no domain, service or entity from
-anybody. No `say`: the client's language model words the answer. `detail`:
+and nothing else, and the server makes no call of its own to any weather service. Where the house is, the
+server knows only from Home Assistant's own configuration, and only when policy.yaml asks it to
+(`location`, below); this tool needs none of it. The current weather is read from the mirror; a forecast
+is read with Home Assistant's response-only service `weather.get_forecasts` (`hourly` for `today`, `daily`
+for `tomorrow` and `week`; none at all for `now`), bounded at 10 seconds. That service is a READ: it is not
+one of the nineteen pairs of the frozen service table, it never passes the executor, and the facade that
+sends it takes no domain, service or entity from anybody. No `say`: the client's language model words the
+answer. `detail`:
 
 ```json
 {"when": "tomorrow",
@@ -544,6 +548,41 @@ right now.") when the weather cannot be read now: the reference resolves to no e
 entity is `unavailable` or `unknown`, or the forecast call failed, timed out or answered something that is
 not a forecast. The `tool_call` audit record carries `when` under `text`; no weather data is written to the
 audit trail or to any log line.
+
+#### `location` — scope `house:read`. Listed only when policy.yaml has a `location` key (section 8)
+
+```json
+{"type": "object", "additionalProperties": false, "properties": {}}
+```
+
+Where the house is, as Home Assistant's own core configuration has it: the location the owner set for
+the home in Home Assistant, which its Home zone and its weather integrations use. The caller sends no
+argument, so there is nothing to aim. Each call is ONE read of that configuration, the WebSocket command
+`get_config`, bounded at 5 seconds: not a service call, not one of the nineteen pairs of the frozen
+service table, and never near the executor. Nothing is cached, so a location the owner moves in Home
+Assistant is the next answer. Of the configuration only the location is decoded: its directories, URLs,
+unit system and list of components are dropped where the reply is read. No `say`: the client's language
+model words the answer. `detail`:
+
+```json
+{"place": "Elmford, Westshire", "location_name": "Elm Cottage", "latitude": 49.99,
+ "longitude": -12.35, "country": "GB", "time_zone": "Europe/London"}
+```
+
+`place` is policy.yaml's `location.place`, the owner's own words, as written, and absent when there are
+none. `location_name` is the name Home Assistant gives the home, as one printable line cut to 100
+characters, and absent when it is empty or the default `Home` (in any case). `latitude` and `longitude`
+are degrees, rounded to policy.yaml's `location.decimals` places (2 by default: about a kilometre)
+BEFORE they leave the server; the precise coordinates are never sent, logged or audited. `country` is
+the ISO 3166-1 alpha-2 code and `time_zone` the IANA name Home Assistant holds, each absent when it is
+unset or not of that shape (a code of two capital letters; a name with no space in it). It is the
+owner's data, not a third party's, so this read does not taint the session, and, being a read, it is
+never refused for taint. Reasons: `scope_missing`, `client_suspended`, `rate_limited` (the
+`read_per_minute` bucket, as `query`), `invalid_arguments` (any argument at all), and
+`unavailable / house_unavailable` ("The house isn't answering right now.") when Home Assistant cannot
+be reached, does not answer within 5 seconds, refuses, or answers a configuration without a latitude
+and a longitude of the Earth. The `tool_call` audit record holds no `text`, and no part of the location
+is written to the audit trail or to any log line.
 
 #### `node_hello` — scope `node:self`, harness-only. Also the 30-second liveness heartbeat.
 
@@ -1167,6 +1206,7 @@ clients:
 | `soft_confirm` | `{when_no_wake_word: true, when_media_playing: true}` | soft confirmation triggers (a third one is `limits.many_without_witness: ask`, below) |
 | `challenge_ttl_s` | number, at most 60 | seconds a person has to confirm (default 45) |
 | `weather` | `{entity: {domain: weather, platform, unique_id}, timezone?: UTC}` | optional. The ONE weather entity the `weather` tool reads (section 3.1); `domain` is always `weather`. `timezone` is an IANA zone (default `UTC`): "today" and "tomorrow" are whole days of it, so write the house's. ABSENT: the tool is not listed and answers as any unknown tool does. `haso-mcp lint` reports a reference that does not resolve to exactly one entity; until it does the tool answers `unavailable`. Part of every policy hash |
+| `location` | `{decimals?: 2, place?}` | optional. Switches the `location` tool on (section 3.1): where the house is, from Home Assistant's own configuration. `decimals` is how many decimal places of latitude and longitude leave the server: a whole number 0 to 5, default 2 (about a kilometre; 5 is about a metre). `place` is the owner's own words for where the house is (a district and a town, say: Home Assistant's own name for a home is often just `Home`), answered as written: ONE printable line of 1 to 100 characters, one space between words and none at either end. ABSENT: the tool is not listed and answers as any unknown tool does, and the server asks Home Assistant nothing about where the house is. Neither key changes what a request may do: they count through `serial` and are not part of the policy hash |
 | `limits` | `{key_alone_max_entities: 6, witness_max_entities: 12, many_without_witness: ask}` | how many entities ONE call may touch: on the key alone, and at all (more is `too_many_targets`). Part of every policy hash, as is a client's own `key_alone.max_entities` (section 7). Whole numbers; `key_alone_max_entities` is 1 to 32, `witness_max_entities` is at least `key_alone_max_entities` and at most 64. Anything else is a load error that names the key and the bound, and so is a file that raises `key_alone_max_entities` above 12 and leaves `witness_max_entities` unwritten: the witness cap never follows by itself. `many_without_witness` is `ask` (default) or `refuse`, and any other word is a load error: what a client with NO witness set up is answered when ONLY the count of a call asks for one. `ask`: a soft confirmation that says how many, and after a yes the call runs on the key alone (at most 32 entities, whatever the witness cap). `refuse`: `witness_unavailable`, in words that say how many would do. It concerns nothing else: a client that has a witness still needs the press, and a label, a witness-tier service, the witness scope or a missing clamp never take a spoken yes. A yes is the CLIENT's answer, so it stops a misheard sentence and a television, not a stolen key (`docs/RUNBOOK.md`) |
 
 The parser refuses a file that would load and then silently protect or bound nothing. Never, clamp and
@@ -1245,6 +1285,9 @@ limits: {key_alone_max_entities: 6, witness_max_entities: 12, many_without_witne
 weather:
   entity: {domain: weather, platform: met, unique_id: elm-home}
   timezone: Europe/London
+location:
+  decimals: 2
+  place: "Elmford, Westshire"
 ```
 
 This is `tests/fixtures/elm_policy.yaml`; a meta-test keeps it equal to the Elm Cottage test double.

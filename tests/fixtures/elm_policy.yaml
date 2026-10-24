@@ -25,3 +25,6 @@ limits: {key_alone_max_entities: 6, witness_max_entities: 12, many_without_witne
 weather:
   entity: {domain: weather, platform: met, unique_id: elm-home}
   timezone: Europe/London
+location:
+  decimals: 2
+  place: "Elmford, Westshire"

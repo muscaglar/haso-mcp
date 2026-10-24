@@ -20,6 +20,7 @@ from haso_house.domain.household import (
     printable_line,
 )
 from haso_house.domain.ids import EntityId, HaConnectionId
+from haso_house.domain.location import HouseLocation
 from haso_house.domain.queries import (
     LogbookEntry,
     NumericSummary,
@@ -55,6 +56,7 @@ class HaRequestKind(StrEnum):
     TODO_ITEMS = "todo_items"
     TODO_ADD = "todo_add"
     TODO_COMPLETE = "todo_complete"
+    LOCATION = "location"
 
 
 @dataclass(frozen=True, slots=True)
@@ -137,6 +139,18 @@ class FetchSystemLog(HaRequest[tuple[SystemLogEntry, ...]]):
     """Load Home Assistant's system log (warnings and errors since it started), newest first."""
 
     kind: ClassVar[HaRequestKind] = HaRequestKind.SYSTEM_LOG
+
+
+@dataclass(frozen=True, slots=True)
+class FetchLocation(HaRequest[HouseLocation]):
+    """Load where the house is: Home Assistant's core configuration, reduced to the location.
+
+    A read of the configuration Home Assistant keeps for itself, not a service call. It takes
+    nothing from anybody; only `LocationHa` builds it, and of the reply only `HouseLocation`'s
+    fields survive decoding.
+    """
+
+    kind: ClassVar[HaRequestKind] = HaRequestKind.LOCATION
 
 
 @dataclass(frozen=True, slots=True)

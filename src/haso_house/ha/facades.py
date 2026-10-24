@@ -1,4 +1,4 @@
-"""VoiceHa, OperatorHa, WitnessHa, HouseholdHa, TodoHa, WeatherHa: narrow roles over one `HaLink`.
+"""VoiceHa, OperatorHa, WitnessHa, HouseholdHa, TodoHa, WeatherHa, LocationHa: roles over `HaLink`.
 
 Only `VoiceHa` builds `CallService`, the one request that changes the house, and it re-checks every
 target itself first; the role ports in `haso_house.ports` document each method's errors.
@@ -23,6 +23,7 @@ from haso_house.domain import (
     EntityRef,
     EntityState,
     FetchHistory,
+    FetchLocation,
     FetchLogbook,
     FetchState,
     FetchStatistics,
@@ -34,6 +35,7 @@ from haso_house.domain import (
     GetWeatherForecast,
     HaRequest,
     HouseEvent,
+    HouseLocation,
     HouseService,
     HouseSnapshot,
     InvalidValueError,
@@ -362,6 +364,23 @@ class WeatherHa:
             raise HouseUnavailableError("the weather reference names no one weather entity")
         request = GetWeatherForecast(found.entity_id, kind)
         return await self._link.ask(request, timeout_s=self._read_timeout_s)
+
+
+class LocationHa:
+    """`LocationReader`: where the house is, from Home Assistant's own core configuration.
+
+    It can build ONE request, `FetchLocation`, which takes nothing from anybody: no argument, no
+    entity, no domain, no service. The decoder keeps the location and drops the rest of the
+    configuration where the reply is read, so this facade has nothing else to hand over.
+    """
+
+    def __init__(self, link: HaLink, *, read_timeout_s: float = 5.0) -> None:
+        self._link = link
+        self._read_timeout_s = read_timeout_s
+
+    async def location(self) -> HouseLocation:
+        """Return the house's location as Home Assistant's configuration has it, unrounded."""
+        return await self._link.ask(FetchLocation(), timeout_s=self._read_timeout_s)
 
 
 class WitnessHa:

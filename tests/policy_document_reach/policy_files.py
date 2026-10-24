@@ -56,6 +56,7 @@ def valid_file() -> dict[str, Any]:
             "entity": {"domain": "weather", "platform": "met", "unique_id": SECRET},
             "timezone": "Europe/London",
         },
+        "location": {"decimals": 3, "place": SECRET},
     }
 
 

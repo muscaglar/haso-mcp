@@ -18,6 +18,7 @@ from haso_house.domain import (
     CallService,
     CompleteTodoItem,
     FetchHistory,
+    FetchLocation,
     FetchLogbook,
     FetchRegistries,
     FetchState,
@@ -48,6 +49,8 @@ ENTRIES_PER_FRAME = 200
 
 _FINE_STATISTICS_UP_TO = timedelta(hours=24)
 _STATE_DUMP: JsonObject = MappingProxyType({"type": "get_states"})
+_CORE_CONFIG: JsonObject = MappingProxyType({"type": "get_config"})
+"""Home Assistant's own configuration, of which the decoder keeps the location and no more."""
 _REGISTRY_FRAMES: tuple[JsonObject, ...] = (
     MappingProxyType({"type": "config/entity_registry/list"}),
     MappingProxyType({"type": "config/device_registry/list"}),
@@ -265,6 +268,7 @@ _ENCODERS: Mapping[type[HaRequest[Any]], _Encoder] = MappingProxyType(
         FetchStatistics: _statistics,
         FetchLogbook: _logbook,
         FetchSystemLog: lambda _: ({"type": "system_log/list"},),
+        FetchLocation: lambda _: (_CORE_CONFIG,),
         RecogniseSentence: _recognise,
         GetCalendarEvents: _calendar,
         GetWeatherForecast: _weather,

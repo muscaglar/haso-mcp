@@ -126,6 +126,17 @@ class WeatherUseCase(Protocol):
         ...
 
 
+class LocationUseCase(Protocol):
+    """Where the house is, for a voice client (`haso_house.usecases.location`). Scope `house:read`.
+
+    Wired, and its tool listed, only when policy.yaml has a `location` key.
+    """
+
+    async def location(self, ctx: CallContext) -> ToolEnvelope:
+        """Answer the owner's words for the place, the rounded coordinates, country and zone."""
+        ...
+
+
 class NodeUseCase(Protocol):
     """A node's housekeeping (`haso_house.usecases.announcements`). Scope `node:self`."""
 

@@ -63,6 +63,7 @@ from tests.mcp_servers.stubs import (
     StubControl,
     StubExplain,
     StubFastPath,
+    StubLocation,
     StubNode,
     StubNotes,
     StubOperator,
@@ -113,6 +114,7 @@ VALID: Mapping[EntryPoint, dict[str, Any]] = {
     EntryPoint.FIND: {"query": "ceiling", "limit": 3},
     EntryPoint.QUERY: {"kind": "state", "entity_ids": ["light.kitchen_ceiling"]},
     EntryPoint.WEATHER: {"when": "today"},
+    EntryPoint.LOCATION: {},
     EntryPoint.NODE_HELLO: {
         "manifest": {"name": "voice-node", "version": "0.1.0", "contract_min": 1, "contract_max": 1}
     },
@@ -204,9 +206,11 @@ class Mounts:
         todo: bool = True,
         routines: Sequence[Routine] = ELM_ROUTINES,
         weather: bool = True,
+        location: bool = True,
     ) -> None:
         """`calendar`, `notes` and `todo` say which sources household.yaml configures, `routines`
-        what policy.yaml declares, `weather` whether it names a weather entity."""
+        what policy.yaml declares, `weather` whether it names a weather entity, `location` whether
+        it has the `location` key."""
         self.clock = FakeClock()
         self.telemetry = RecordingTelemetry()
         self.guard = RecordingCallGuard()
@@ -225,6 +229,7 @@ class Mounts:
             guard=guard,
             clients=self.directory,
             weather=StubWeather(script) if weather else None,
+            location=StubLocation(script) if location else None,
         )
         operator = OperatorServices(
             StubOperator(script), StubExplain(script), guard, self.directory

@@ -46,7 +46,7 @@ tests: a client's view in `tests/e2e/`, start-up and shutdown in `tests/app/`, t
 | `src/haso_house/ports/` | ports (`typing.Protocol`), the telemetry catalogue | `application.py` | `ports`, `clock` |
 | `src/haso_house/usecases/` | admit, ONE actuation path, reads, operator | `actuation.py`, `reads.py` | `usecases_*` |
 | `src/haso_house/policy/` | the engine (the only minter), rules, policy.yaml, reach | `engine.py` | `policy_*` |
-| `src/haso_house/ha/` | the ONE Home Assistant connection, its six facades | `facades.py` | `ha_facades`, `ha_link` |
+| `src/haso_house/ha/` | the ONE Home Assistant connection, its seven facades | `facades.py` | `ha_facades`, `ha_link` |
 | `src/haso_house/ha/commands/` | the ONLY Home Assistant command strings | `requests.py` | `ha_link` |
 | `src/haso_house/fast_path/` | from a sentence to a plan, executing nothing | `planner.py` | `fast_path` |
 | `src/haso_house/keys/` | the clients.yaml parser, the key registry and its reload, keygen | `registry.py` | `keys` |

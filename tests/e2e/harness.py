@@ -79,7 +79,7 @@ HELLO: dict[str, Any] = {
 }
 
 IN_A_TURN = frozenset(
-    {"act", "run_routine", "undo", "handle_utterance", "find", "query", "weather"}
+    {"act", "run_routine", "undo", "handle_utterance", "find", "query", "weather", "location"}
 )
 """The tools a node calls inside a turn. Only these carry turn claims: a hello, an acknowledgement,
 a resource read and `tools/list` are made by the node's harness and carry none."""
