@@ -87,7 +87,8 @@ weather:
 # nothing about where the house is. `decimals` (0 to 5, default 2: about a kilometre) is how
 # finely the latitude and longitude leave the server. `place` (optional, one line of at most 100
 # characters) is your own words for where the house is, answered as written: Home Assistant's own
-# name for a home is often just "Home". Reading it taints no session: it is the owner's data.
+# name for a home is often just "Home". `location: {}` takes both defaults; a bare `location:`
+# with nothing under it is refused. Reading it taints no session: it is the owner's data.
 location:
   decimals: 2
   place: "Elmford, Westshire"

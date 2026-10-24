@@ -305,6 +305,17 @@ def test_with_no_location_key_the_house_is_nowhere_and_with_one_two_decimals_unl
     assert parse_policy({"serial": 2, "location": {"decimals": 0}}).location == LocationConfig(0)
 
 
+def test_a_bare_location_key_is_refused_with_how_to_take_the_defaults() -> None:
+    # YAML reads `location:` with nothing under it as null: "on, with the defaults" to one owner,
+    # its keys commented out to another. Read as absent, it left the tool off without a word.
+    error = refusal_of(broken(("location",), None))
+
+    assert (error.path, error.problem) == (
+        "location",
+        "must be a mapping: write `{}` to take the defaults, or leave the key out",
+    )
+
+
 PLACE_RULE = (
     "must be one printable line of 1 to 100 characters, one space between words and none at "
     "either end"

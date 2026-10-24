@@ -12,7 +12,7 @@ from collections.abc import Callable, Mapping, Sequence
 from types import MappingProxyType
 from typing import Annotated, LiteralString, cast
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationError
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationError, field_validator
 from pydantic_core import PydanticCustomError
 
 from haso_house.domain import (
@@ -93,6 +93,7 @@ _PROBLEMS: Mapping[str, str] = MappingProxyType(
             f"must be one printable line of 1 to {MAX_PLACE_LENGTH} characters,"
             " one space between words and none at either end"
         ),
+        "bare_section": "must be a mapping: write `{}` to take the defaults, or leave the key out",
     }
 )
 """What is wrong, by the validator's error CODE. Its message and the input are never read."""
@@ -361,6 +362,16 @@ class _PolicyFile(_Section):
     limits: _LimitsSection = Field(default_factory=_LimitsSection)
     weather: _WeatherSection | None = None
     location: _LocationSection | None = None
+
+    @field_validator("location", mode="before")
+    @classmethod
+    def _not_bare(cls, value: object) -> object:
+        # A bare `location:` is YAML's null. Every key under it is optional, so it may mean "on,
+        # with the defaults" as well as "its keys were commented out": read as either, it would
+        # switch the tool on or off unseen. Left OUT, the key is absent and this never runs.
+        if value is None:
+            raise PydanticCustomError("bare_section", "refused")  # only the code is ever read
+        return value
 
     def to_document(self) -> PolicyDocument:
         if not 0 < self.challenge_ttl_s <= MAX_CHALLENGE_TTL_S:

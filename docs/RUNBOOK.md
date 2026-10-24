@@ -547,7 +547,8 @@ Assistant nothing about where the house is.
    Two decimals is about a kilometre: enough for what is on nearby and when the sun sets, and no finer
    than that. Five is about a metre, which no question about the area needs. `place` is answered as
    written, one line of at most 100 characters: the district and the town a person would say, since
-   Home Assistant's own name for the home is often just "Home".
+   Home Assistant's own name for the home is often just "Home". Both keys are optional: `location: {}`
+   takes both defaults. A bare `location:` with nothing under it is refused, by `lint` and at start-up.
 3. **Check it.** A node lists `location` beside `weather`, under the same `read_per_minute` limit, and
    reading it does not end house control: it is the owner's data. What it answers is in
    `docs/CONTRACTS.md` section 3.1; neither the audit trail nor the log holds any of it.

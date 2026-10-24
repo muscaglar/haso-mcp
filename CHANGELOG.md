@@ -48,11 +48,13 @@ client, an operator, a file or a log reader can rely on.
   never refused for taint. Home Assistant down, late, refusing, or answering no latitude and longitude is
   `unavailable / house_unavailable`. Nothing is cached, and no coordinate reaches the audit trail or a log
   line. `haso_ha_requests_total` and `haso_ha_request_duration_seconds` gain the request kind `location`.
-  Neither key enters the policy hash: they change nothing a request may do. Elm Cottage's policy has the
-  key. README.md, `docs/CONTRACTS.md` sections 2 (which now names `weather` too among the calls made
-  inside a turn), 3.1 and 8, the example policy.yaml, `docs/ARCHITECTURE.md` and `docs/RUNBOOK.md`
-  section 10 say what the server knows now, and when. UNVERIFIED against a real Home Assistant: the shape of the
-  `get_config` reply, and that a non-admin user is served it, are assumed.
+  Neither key enters the policy hash: they change nothing a request may do. `location: {}` takes both
+  defaults; a bare `location:` (YAML's null) is a load error that says so, since it may as well be keys
+  commented out as the defaults meant, and read as absent it would leave the tool off without a word.
+  Elm Cottage's policy has the key. README.md, `docs/CONTRACTS.md` sections 2 (which now names `weather`
+  too among the calls made inside a turn), 3.1 and 8, the example policy.yaml, `docs/ARCHITECTURE.md` and
+  `docs/RUNBOOK.md` section 10 say what the server knows now, and when. UNVERIFIED against a real Home
+  Assistant: the shape of the `get_config` reply, and that a non-admin user is served it, are assumed.
 - **contract** A sentence that names a routine of policy.yaml WHOLE runs it on the fast path, with no
   language model in between. "Good night" said to a node was a silent `miss` of `handle_utterance`, then a
   turn of the node's model, then `run_routine`: a second or two, and a model call, more than needed.
