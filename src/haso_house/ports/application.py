@@ -209,7 +209,10 @@ class AgendaUseCase(Protocol):
     """`agenda` of the household mount (`haso_house.household`). Scope `household:read`."""
 
     async def agenda(self, ctx: CallContext, span: AgendaRange) -> ToolEnvelope:
-        """Return the events of the owner's listed calendars; a successful read taints."""
+        """Return the events of the owner's listed calendars.
+
+        A successful read taints the session, unless household.yaml says `reads_taint: false`.
+        """
         ...
 
 
@@ -217,7 +220,10 @@ class NotesUseCase(Protocol):
     """The notes tools of the household mount. Every note is untrusted text on every read."""
 
     async def notes_search(self, ctx: CallContext, request: NotesSearchRequest) -> ToolEnvelope:
-        """Return the notes that hold the query as a plain substring; taints the session."""
+        """Return the notes that hold the query as a plain substring.
+
+        A successful search taints the session, unless household.yaml says `reads_taint: false`.
+        """
         ...
 
     async def notes_read(self, ctx: CallContext, note_id: str) -> ToolEnvelope:
@@ -237,7 +243,10 @@ class TodoUseCase(Protocol):
     """
 
     async def todo_list(self, ctx: CallContext, list_name: str | None) -> ToolEnvelope:
-        """Return the open items of one list, summaries only; a successful read taints."""
+        """Return the open items of one list, summaries only.
+
+        A successful read taints the session, unless household.yaml says `reads_taint: false`.
+        """
         ...
 
     async def todo_add(self, ctx: CallContext, request: TodoItemRequest) -> ToolEnvelope:

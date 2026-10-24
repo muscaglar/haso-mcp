@@ -329,9 +329,12 @@ descriptions tell the model that reading does not end house control, so it does 
 would do. What that costs: whoever can write into a listed calendar (an invitation will do), a note, the
 mailbox or a shared list can then put words in front of a model that may go on to act, within the key's
 reach and tiers. A session the node itself marks tainted (it read a web page) or that heard a tainted
-announcement is still refused, with or without the setting. The node may keep its own rule as well: if
-house control still ends after a household read, look at the node's configuration, not this server's;
-`taint.raised` says which cause the server saw (`household_read` is this rule, `claimed` the node's).
+announcement is still refused, with or without the setting. The node keeps a rule of its own: a node that
+counts these tools as untrusted reads still ends house control after one of them, while the descriptions
+tell its model that reading does not. So change the node's configuration in the same step, and the two
+agree. If house control still ends after a household read, look at the node's configuration, not this
+server's; `taint.raised` says which cause the server saw (`household_read` is this rule, `claimed` the
+node's).
 
 **Mail is being rejected.** Read the reason first; it is all the server keeps of such a message:
 
@@ -586,16 +589,17 @@ reaches ONLY the lists `household.yaml` names; without its `todo` key the three 
    scopes `household:read` (to read a list) and `household:write` (to add and to tick off).
 
 **What to expect.** Whoever shares a list can write into it, so its items are handed to the language
-model as untrusted data, and READING a list ends house control and list writing for that conversation,
-exactly as reading a calendar or a note does: say the wake word again and ask afresh. Adding and ticking
-off do not. `todo_done` ticks an item only when exactly ONE open item has that name (case does not
-count); otherwise it says so and changes nothing. There is no delete, no rename and no due date. The
-audit trail holds the list's name and the dictated words of every call (`text`, withheld from an operator
-key without `operator:transcripts`); no log line holds either. If a list that Home Assistant shows stays
-"not answering" while `lint` is clean, the integration answers `todo.get_items` in a shape this server
-does not know: that is a bug to report, with the output of Developer tools -> Actions -> `todo.get_items`
-on the entity, the item texts and the entity id replaced by made-up ones (UNVERIFIED against a real
-Home Assistant: `README.md` "Status").
+model as untrusted data. By default READING a list ends house control and list writing for that
+conversation, exactly as reading a calendar or a note does: say the wake word again and ask afresh. With
+`reads_taint: false` in household.yaml it ends neither, and the tools tell the model so; change the node
+in the same step (section 6). Adding and ticking off end nothing either way. `todo_done` ticks an item
+only when exactly ONE open item has that name (case does not count); otherwise it says so and changes
+nothing. There is no delete, no rename and no due date. The audit trail holds the list's name and the
+dictated words of every call (`text`, withheld from an operator key without `operator:transcripts`); no
+log line holds either. If a list that Home Assistant shows stays "not answering" while `lint` is clean,
+the integration answers `todo.get_items` in a shape this server does not know: that is a bug to report,
+with the output of Developer tools -> Actions -> `todo.get_items` on the entity, the item texts and the
+entity id replaced by made-up ones (UNVERIFIED against a real Home Assistant: `README.md` "Status").
 
 ## 12. The names a node's speech to text is given
 

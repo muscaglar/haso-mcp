@@ -6,9 +6,9 @@
 # belong to a dedicated NON-admin user. UNVERIFIED against a real CalDAV calendar, a real mailbox
 # and Home Assistant's real to-do lists.
 #
-# Everything read through this mount is UNTRUSTED text and taints the session that reads it: no
-# house control follows in that conversation. A voice key needs the scopes `household:read` and
-# `household:write` in clients.yaml to see the tools.
+# Everything read through this mount is UNTRUSTED text, and by default it taints the session that
+# reads it: no house control follows in that conversation. A voice key needs the scopes
+# `household:read` and `household:write` in clients.yaml to see the tools.
 
 # `reads_taint: false` switches that off: a read then ends neither house control nor the household
 # writes in its conversation, and the tools say so to the model. Whoever can write into a listed

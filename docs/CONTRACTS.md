@@ -729,9 +729,13 @@ asked of Home Assistant. The to-do tools reach Home Assistant through a facade o
 takes WHICH configured list, the item text and, to complete, an item it read itself: `todo.get_items` (with
 `return_response`, open items only), `todo.add_item` and `todo.update_item` with the one status `completed`.
 These three are NOT among the nineteen pairs of the frozen service table and never pass the executor, the
-policy engine or a confirmation: what they can touch is a list the owner named, and nothing else. A client
-should treat `todo_list` as a read of untrusted content and refuse `todo_add` and `todo_done` itself in a
-conversation that has read any; the server makes both checks again, on its own mirror, whatever a client does.
+policy engine or a confirmation: what they can touch is a list the owner named, and nothing else. While
+household reads taint (household.yaml's `reads_taint`, the default), a client should treat `todo_list` as a
+read of untrusted content and refuse `todo_add` and `todo_done` itself in a conversation that has read any;
+the server makes both checks again, on its own mirror, whatever a client does. With `reads_taint: false` the
+server marks no household read, so a client that still counts one as untrusted content refuses what the
+server would do, while the tools' descriptions tell its model that reading ends nothing: configure such a
+client to match. Either way the server refuses both writes, on its own mirror, in a session tainted otherwise.
 UNVERIFIED against a real Home Assistant, the shape of the `todo.get_items` response above all (assumed:
 `{"response": {<entity id>: {"items": [{"summary", "uid", "status"}]}}}`; an envelope of another shape is
 `unavailable / house_unavailable`, a row of another shape is skipped).
