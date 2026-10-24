@@ -98,6 +98,19 @@ def test_where_household_reads_do_not_taint_no_tool_says_they_do_and_the_writes_
     }
 
 
+def test_where_household_reads_do_not_taint_no_write_is_said_to_be_refused_for_one_cause() -> None:
+    # The server still refuses these writes after the client's own claim (a web page it read), a
+    # tainted announcement, an unusable claim and a mirror that had to forget. A description that
+    # named one cause "only" would have a model promise what the server then refuses.
+    told = household_descriptions(reads_taint=False)
+
+    for tool in HOUSEHOLD_WRITES:
+        still_refuses = told[tool].split("does not stop it. ", 1)[1]
+        assert "only" not in still_refuses, tool.value
+        assert "a web page" in still_refuses and "an announcement" in still_refuses
+        assert "cannot tell" in still_refuses, "an unusable claim, a mirror that had to forget"
+
+
 def test_the_longest_routine_list_a_policy_can_declare_still_fits_one_declaration() -> None:
     # A client declares every tool to its model on every turn and may drop one that costs too
     # much: one known client drops a tool whose description and compact schema together pass

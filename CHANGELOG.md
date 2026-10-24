@@ -17,12 +17,17 @@ client, an operator, a file or a log reader can rely on.
   model which rule holds, so that what it refuses, it refuses for the server's reason: with the default
   their descriptions are as they were (a read "ends house control for this conversation"); with `false`,
   `agenda`, `notes_search` and `todo_list` say that reading does not end house control, and
-  `notes_append`, `todo_add` and `todo_done` that they are refused only once the conversation has read
-  untrusted content from elsewhere, such as a web page. A household.yaml without the key serves what it
-  served before. `docs/CONTRACTS.md` sections 3.3 and 12, README.md, `docs/ARCHITECTURE.md` sections 7
-  and 12, `docs/RUNBOOK.md` section 6, `docs/MAINTAINING.md` and the example household.yaml say so, and
-  what it costs: whoever can write into a listed calendar, a note, the mailbox or a shared list can then
-  put words in front of a model that goes on to act, within the key's reach and tiers.
+  `notes_append`, `todo_add` and `todo_done` that reading does not stop them and that they are still
+  refused once the conversation has taken in untrusted content from elsewhere, such as a web page or an
+  announcement, or when the house cannot tell whether it has: never that one cause alone refuses them. A
+  household.yaml without the key serves what it served before. A client that refused the to-do writes
+  itself after `todo_list`, as `docs/CONTRACTS.md` section 3.3 asked, is asked to only while household
+  reads taint, and to be configured to match when they do not. `docs/CONTRACTS.md` sections 3.3 and 12,
+  README.md, `docs/ARCHITECTURE.md` sections 7 and 12, `docs/RUNBOOK.md` sections 6 and 11 (change the node
+  in the same step), `docs/MAINTAINING.md`, `docs/TELEMETRY.md` (`taint.raised`), the walkthrough and the
+  example household.yaml say so, and what it costs: whoever can write into a listed calendar, a note, the
+  mailbox or a shared list can then put words in front of a model that goes on to act, within the key's
+  reach and tiers.
 - **contract** A read-only `location` tool on the voice mount says where the house is, from Home Assistant's
   own configuration, for anything local a person asks about: what is on nearby, how far it is, when the sun
   sets. The server knew no location at all before, and a house that does not ask still gets exactly that:

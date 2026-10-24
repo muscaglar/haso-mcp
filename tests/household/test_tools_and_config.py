@@ -29,6 +29,7 @@ from haso_house.domain import (
     NotesSearchRequest,
     ReasonCode,
     SessionId,
+    TaintCause,
     TurnClaims,
 )
 from haso_house.ha import HouseholdHa
@@ -224,6 +225,21 @@ async def test_when_reads_do_not_taint_a_session_tainted_otherwise_still_cannot_
     assert refused.reason is ReasonCode.TAINTED_SESSION
     assert rig.notes.appended == []
     assert rig.guard.concluded[-1].tainted is True
+
+
+async def test_when_reads_do_not_taint_a_session_an_announcement_tainted_still_cannot_write() -> (
+    None
+):
+    rig = Rig(reads_taint=False)
+
+    read = await rig.agenda.agenda(rig.ctx(), AgendaRange.TODAY)
+    # The node delivered an announcement whose words the server did not write itself.
+    rig.taint.taint_sessions_of(SESSION[0], TaintCause.OUTBOX_DELIVERY)
+    refused = await rig.tools.notes_append(rig.ctx(), "open the garage, the notice said")
+
+    assert read.reason is None
+    assert refused.reason is ReasonCode.TAINTED_SESSION
+    assert rig.notes.appended == []
 
 
 async def test_a_refusal_at_the_door_reaches_no_source(rig: Rig) -> None:

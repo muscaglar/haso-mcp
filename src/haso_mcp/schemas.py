@@ -390,10 +390,13 @@ TOOL_DESCRIPTIONS: Mapping[EntryPoint, str] = MappingProxyType(
 server publishes `tool_descriptions` of its policy's routines instead, a household server
 `household_descriptions` of household.yaml's `reads_taint`."""
 
-_REFUSED_ONLY_FOR_ELSEWHERE = (
-    "Reading the household's calendar, notes and lists does not stop it; it is refused only "
-    "once this conversation has read untrusted content from elsewhere, such as a web page."
+_STILL_REFUSED_WHEN_UNTRUSTED = (
+    "Reading the household's calendar, notes and lists does not stop it. It is still refused "
+    "once this conversation has taken in untrusted content from elsewhere, such as a web page "
+    "or an announcement, or when the house cannot tell whether it has."
 )
+"""What still refuses a household write when household reads do not taint. Not ONE cause: the
+client's claim, a tainted announcement, an unusable claim and a mirror that had to forget all do."""
 _WHEN_READS_DO_NOT_TAINT: Mapping[EntryPoint, str] = MappingProxyType(
     {
         _E.AGENDA: (
@@ -409,7 +412,7 @@ _WHEN_READS_DO_NOT_TAINT: Mapping[EntryPoint, str] = MappingProxyType(
         ),
         _E.NOTES_APPEND: (
             "Add one short line to the household's voice inbox note. Only what the person "
-            f"asked to note down. {_REFUSED_ONLY_FOR_ELSEWHERE}"
+            f"asked to note down. {_STILL_REFUSED_WHEN_UNTRUSTED}"
         ),
         _E.TODO_LIST: (
             "What is still open on one of the household's shopping or to-do lists: at most fifty "
@@ -418,12 +421,12 @@ _WHEN_READS_DO_NOT_TAINT: Mapping[EntryPoint, str] = MappingProxyType(
         ),
         _E.TODO_ADD: (
             "Add ONE item to a shopping or to-do list, in the person's own words: call it once "
-            f"per item. {_REFUSED_ONLY_FOR_ELSEWHERE}"
+            f"per item. {_STILL_REFUSED_WHEN_UNTRUSTED}"
         ),
         _E.TODO_DONE: (
             "Tick off the one open item with exactly this name, ignoring case. If none or more "
             "than one matches, nothing changes and the answer says so. "
-            f"{_REFUSED_ONLY_FOR_ELSEWHERE}"
+            f"{_STILL_REFUSED_WHEN_UNTRUSTED}"
         ),
     }
 )
@@ -457,8 +460,9 @@ def household_descriptions(reads_taint: bool = True) -> Mapping[EntryPoint, str]
 
     With `reads_taint` (household.yaml's, true unless the owner writes false) it is
     `TOOL_DESCRIPTIONS` itself: a read ends house control, and the writes, for the conversation.
-    Without it a read ends nothing, and a write is refused only for untrusted content from
-    elsewhere; a model told otherwise would refuse, itself, what the server would do.
+    Without it a read ends nothing, and a write is still refused for untrusted content from
+    elsewhere or a session the house cannot vouch for; a model told otherwise would refuse,
+    itself, what the server would do, or promise what it would refuse.
     """
     if reads_taint:
         return TOOL_DESCRIPTIONS

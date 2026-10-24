@@ -710,8 +710,9 @@ page it read), an unusable claim, an announcement (section 4) or a mirror that h
 the mount returns still says `"untrusted": true`, and the descriptions of the six tools that read or write
 say which of the two rules holds, so that a model neither refuses what the server would do nor promises
 what it would refuse: with the default they say that a read "ends house control for this conversation",
-without it that it does not, and that a write is refused only once the conversation has read untrusted
-content from elsewhere.
+without it that it does not, and that a write is still refused once the conversation has taken in
+untrusted content from elsewhere, such as a web page or an announcement, or when the house cannot tell
+whether it has (an unusable claim, a mirror that had to forget).
 
 | Tool | Scope, bucket | Input | `detail` |
 |---|---|---|---|
