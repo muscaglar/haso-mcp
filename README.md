@@ -35,8 +35,9 @@ tool is not listed and the server asks Home Assistant nothing about where the ho
 **Shopping and to-do lists** are Home Assistant's own to-do entities, and only the ones `household.yaml`
 names, each under the household's own word for it ("shopping"): `todo_list`, `todo_add` and `todo_done` on
 the household mount. A shared list is somebody else's text, so its items are served as untrusted data,
-reading them ends house control and list writing for that conversation, and the three services behind the
-tools stay outside the frozen table and the executor, on a narrow path of their own.
+reading them ends house control and list writing for that conversation (unless `household.yaml` says
+`reads_taint: false`, which the tools then tell the model), and the three services behind the tools stay
+outside the frozen table and the executor, on a narrow path of their own.
 
 **What it is not.** Not a voice assistant: it holds no language model and no audio. Not a replacement for
 Home Assistant's own users and permissions. Not a general Home Assistant API: a client can only reach the

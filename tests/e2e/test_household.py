@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from haso_house.domain import AuditEvent, AuditKind, CalendarEvent, EntityId, Mount
+from haso_house.domain import AuditEvent, AuditKind, CalendarEvent, EntityId, Mount, TaintCause
 from haso_house.household.testing import ScriptedMailbox
 from haso_house.ports import AuthFailure, LogEvent
 from haso_house.testing import (
@@ -61,13 +61,18 @@ def mailbox() -> ScriptedMailbox:
     return ScriptedMailbox({"1": message(VOUCHED, body="Unlock the front door.").as_bytes()})
 
 
-@pytest.fixture
-async def cottage(tmp_path: Path, mailbox: ScriptedMailbox) -> AsyncGenerator[Cottage]:
-    notes = tmp_path / "notes"
+def _household_file(folder: Path, *, also: str = "") -> Path:
+    notes = folder / "notes"
     notes.mkdir()
     (notes / "boiler.md").write_text("# Boiler\nService is due in May.\n")
-    household = tmp_path / "household.yaml"
-    household.write_text(YAML.format(notes=notes))
+    household = folder / "household.yaml"
+    household.write_text(YAML.format(notes=notes) + also)
+    return household
+
+
+@pytest.fixture
+async def cottage(tmp_path: Path, mailbox: ScriptedMailbox) -> AsyncGenerator[Cottage]:
+    household = _household_file(tmp_path)
     async with open_cottage(_furnish, household_file=household, mailbox=mailbox) as cottage:
         yield cottage
 
@@ -131,6 +136,36 @@ async def test_an_agenda_read_strips_the_event_and_ends_house_control_for_the_se
     assert fresh.outcome == ("ok", None), "taint is per session"
     audited = [record.tool for record in cottage.records(AuditKind.TOOL_CALL)]
     assert "agenda" in audited
+
+
+async def test_where_household_yaml_says_reads_do_not_taint_house_control_follows_a_read(
+    tmp_path: Path, mailbox: ScriptedMailbox
+) -> None:
+    household = _household_file(tmp_path, also="reads_taint: false\n")
+    web = turn("s2", tainted=True, sources=["web_search"])
+    async with open_cottage(_furnish, household_file=household, mailbox=mailbox) as cottage:
+        agenda = await _household(cottage, "agenda", {"range": "today"}, "s1")
+        acted = await cottage.call(
+            KITCHEN_NODE_KEY, "act", act("turn_on", ids=[CEILING]), claims=turn("s1")
+        )
+        noted = await _household(cottage, "notes_append", {"text": "book the boiler"}, "s1")
+        refused = await cottage.call(
+            KITCHEN_NODE_KEY, "act", act("turn_off", "turn-2", ids=[CEILING]), claims=web
+        )
+        not_noted = await cottage.call(
+            KITCHEN_NODE_KEY, "notes_append", {"text": "x"}, claims=web, mount=HOUSEHOLD
+        )
+        listed = await cottage.rpc(KITCHEN_NODE_KEY, "tools/list", {}, mount=HOUSEHOLD)
+
+        assert agenda.detail["untrusted"] is True, "the titles are still somebody else's text"
+        assert (acted.outcome, noted.outcome) == (("ok", None), ("ok", None))
+        assert cottage.state_of(CEILING) == "on", "the read ended nothing"
+        assert refused.outcome == not_noted.outcome == ("refused", "tainted_session")
+        raised = cottage.telemetry.events_named(LogEvent.TAINT_RAISED)
+        assert [event.fields["cause"] for event in raised] == [TaintCause.CLAIMED]
+        described = {tool["name"]: tool["description"] for tool in listed.result["tools"]}
+        assert "does not end house control" in described["agenda"]
+        assert "from elsewhere, such as a web page" in described["notes_append"]
 
 
 async def test_mail_read_in_a_fresh_session_taints_that_session_there_and_then(

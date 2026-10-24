@@ -2,7 +2,8 @@
 
 Every call goes through one `HouseholdDesk`: admitted, the turn's claims folded into the taint
 mirror, and concluded (audited). A successful READ taints the caller's session there and then,
-because calendar titles and notes are third-party text; a WRITE is refused once tainted.
+because calendar titles and notes are third-party text, unless household.yaml says
+`reads_taint: false`; a WRITE is refused once the session is tainted, by whatever tainted it.
 """
 
 from __future__ import annotations
@@ -50,10 +51,18 @@ class HouseholdDesk:
     """What every household call has in common: admit, watch the session's taint, conclude."""
 
     def __init__(
-        self, guard: CallGuard, taint: TaintLedger, clock: Clock, telemetry: Telemetry
+        self,
+        guard: CallGuard,
+        taint: TaintLedger,
+        clock: Clock,
+        telemetry: Telemetry,
+        *,
+        reads_taint: bool = True,
     ) -> None:
+        """`reads_taint` is household.yaml's: False leaves a session as a read found it."""
         self._guard = guard
         self._taint = taint
+        self._reads_taint = reads_taint
         self.clock = clock
         self.telemetry = telemetry
 
@@ -66,7 +75,11 @@ class HouseholdDesk:
         writes: bool = False,
         text: str | None = None,
     ) -> ToolEnvelope:
-        """Run `work` once admitted. A read that succeeds taints; a tainted write is refused."""
+        """Run `work` once admitted. A read that succeeds taints; a tainted write is refused.
+
+        A read taints only with `reads_taint`, the default. A write is refused in a session that
+        is tainted by anything at all: a read, the client's claim, an announcement.
+        """
         # The tool is fixed HERE: admission and audit must not trust what an adapter wrote.
         ctx = replace(ctx, tool=tool)
         started = self.clock.monotonic()
@@ -81,7 +94,7 @@ class HouseholdDesk:
                 envelope = await work()
             reads_ok = not writes and envelope.status is EnvelopeStatus.OK
             # Without a session id there is nothing to mark: such a turn counts as tainted anyway.
-            if reads_ok and session_id is not None:
+            if reads_ok and session_id is not None and self._reads_taint:
                 self._taint.taint_session(client_id, session_id, TaintCause.HOUSEHOLD_READ)
         return await self._guard.conclude(ctx, envelope, started, tainted=tainted, text=text)
 

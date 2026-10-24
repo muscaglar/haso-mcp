@@ -207,10 +207,11 @@ class Mounts:
         routines: Sequence[Routine] = ELM_ROUTINES,
         weather: bool = True,
         location: bool = True,
+        reads_taint: bool = True,
     ) -> None:
-        """`calendar`, `notes` and `todo` say which sources household.yaml configures, `routines`
-        what policy.yaml declares, `weather` whether it names a weather entity, `location` whether
-        it has the `location` key."""
+        """`calendar`, `notes` and `todo` say which sources household.yaml configures and
+        `reads_taint` what it says of reads; `routines` what policy.yaml declares, `weather`
+        whether it names a weather entity, `location` whether it has the `location` key."""
         self.clock = FakeClock()
         self.telemetry = RecordingTelemetry()
         self.guard = RecordingCallGuard()
@@ -251,7 +252,9 @@ class Mounts:
             guard=guard,
             clients=self.directory,
         )
-        self.household = build_household_server(household, self.clock, self.ids, self.telemetry)
+        self.household = build_household_server(
+            household, self.clock, self.ids, self.telemetry, reads_taint=reads_taint
+        )
 
     def server(self, mount: Mount) -> Server[Any]:
         servers = {Mount.VOICE: self.voice, Mount.OPERATOR: self.operator}

@@ -10,6 +10,12 @@
 # house control follows in that conversation. A voice key needs the scopes `household:read` and
 # `household:write` in clients.yaml to see the tools.
 
+# `reads_taint: false` switches that off: a read then ends neither house control nor the household
+# writes in its conversation, and the tools say so to the model. Whoever can write into a listed
+# calendar, a note, the mailbox or a shared list can then steer a conversation that goes on to act.
+# A session tainted by anything else (a web page the node read, an announcement) is still refused.
+reads_taint: true
+
 calendar:
   timezone: Europe/London       # "today" is a whole day of this zone
   calendars:                    # ONLY these are read; `haso-mcp lint` reports one that does not resolve

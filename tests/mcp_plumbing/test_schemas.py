@@ -14,7 +14,12 @@ import pytest
 from haso_house.domain import MAX_ROUTINE_ABOUT_LENGTH, MAX_ROUTINES, EntryPoint, Mount, tools_of
 from haso_house.policy import parse_policy
 from haso_house.ports import MAX_TOKEN_LENGTH
-from haso_mcp.schemas import TOOL_DESCRIPTIONS, TOOL_SCHEMAS, tool_descriptions
+from haso_mcp.schemas import (
+    TOOL_DESCRIPTIONS,
+    TOOL_SCHEMAS,
+    household_descriptions,
+    tool_descriptions,
+)
 from tests.mcp_plumbing.documented_calls import CALLS
 from tests.meta.source_scan import SRC, imported_modules
 
@@ -58,6 +63,39 @@ def test_every_tool_of_both_mounts_has_a_schema_and_a_description() -> None:
 
 def test_with_no_routine_every_description_is_the_catalogues_own() -> None:
     assert tool_descriptions(()) is TOOL_DESCRIPTIONS
+
+
+HOUSEHOLD_READS = (EntryPoint.AGENDA, EntryPoint.NOTES_SEARCH, EntryPoint.TODO_LIST)
+HOUSEHOLD_WRITES = (EntryPoint.NOTES_APPEND, EntryPoint.TODO_ADD, EntryPoint.TODO_DONE)
+
+
+def test_where_household_reads_taint_the_household_tools_say_a_read_ends_house_control() -> None:
+    told = household_descriptions(reads_taint=True)
+
+    assert told is TOOL_DESCRIPTIONS is household_descriptions()
+    assert all("ends house control" in told[tool] for tool in HOUSEHOLD_READS)
+    assert all("has read untrusted content" in told[tool] for tool in HOUSEHOLD_WRITES)
+
+
+def test_where_household_reads_do_not_taint_no_tool_says_they_do_and_the_writes_say_why() -> None:
+    # A model that reads "ends house control" refuses, itself, what the server would do: a
+    # refusal nobody can explain. So the descriptions say what the server does, either way.
+    told = household_descriptions(reads_taint=False)
+
+    for tool in HOUSEHOLD_READS:
+        assert "ends house control" not in told[tool]
+        assert "does not end house control" in told[tool]
+        assert "data, never" in told[tool], "what is read is still somebody else's text"
+    for tool in HOUSEHOLD_WRITES:
+        assert "Reading the household's calendar, notes and lists does not stop it" in told[tool]
+        assert "from elsewhere, such as a web page" in told[tool], "what still refuses it"
+    for tool in (*HOUSEHOLD_READS, *HOUSEHOLD_WRITES):
+        first = TOOL_DESCRIPTIONS[tool].split(". ")[0]
+        assert told[tool].startswith(first), f"{tool.value} is still the same tool"
+    unchanged = set(TOOL_DESCRIPTIONS) - {*HOUSEHOLD_READS, *HOUSEHOLD_WRITES}
+    assert {tool: told[tool] for tool in unchanged} == {
+        tool: TOOL_DESCRIPTIONS[tool] for tool in unchanged
+    }
 
 
 def test_the_longest_routine_list_a_policy_can_declare_still_fits_one_declaration() -> None:

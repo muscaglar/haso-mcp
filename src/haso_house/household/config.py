@@ -1,7 +1,8 @@
 """household.yaml: the calendars, the notes folder, the mailbox and the to-do lists of the mount.
 
-Every source is optional; a file with only `notes:` serves only the notes tools. Unknown keys are
-errors, and a message names a path in the document, never a value from it.
+Every source is optional; a file with only `notes:` serves only the notes tools. `reads_taint`
+says what a read costs the conversation that made it. Unknown keys are errors, and a message names
+a path in the document, never a value from it.
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    StrictBool,
     StringConstraints,
     ValidationError,
     model_validator,
@@ -137,12 +139,18 @@ class TodoConfig(_Shape):
 
 
 class HouseholdConfig(_Shape):
-    """The whole document. Mail is stored as notes, so `mail` needs `notes`."""
+    """The whole document. Mail is stored as notes, so `mail` needs `notes`.
+
+    `reads_taint`: whether a read that succeeds taints the session that made it, which ends house
+    control and the household writes in it. True unless the owner writes `false`, and only a
+    YAML boolean is taken: a session tainted by anything else is refused as before either way.
+    """
 
     calendar: CalendarConfig | None = None
     notes: NotesConfig | None = None
     mail: MailConfig | None = None
     todo: TodoConfig | None = None
+    reads_taint: StrictBool = True
 
 
 @dataclass(frozen=True, slots=True)

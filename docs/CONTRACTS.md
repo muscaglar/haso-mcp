@@ -692,14 +692,26 @@ turn claims of section 2.
 calendar titles, notes, stored mail and the items of a shared list are text a third party may have
 written, WHOEVER wrote it and WHENEVER. There is no trusted namespace. Nothing of it is ever put into `say`.
 
-**A read ends house control for the session.** Every `agenda`, `notes_search`, `notes_read` and `todo_list` answered
-`ok` marks the caller's session tainted in the SERVER's mirror (cause `household_read`), whatever the
-client claims afterwards, so a following `act`, `run_routine` or `undo` of that session, and a
-`handle_utterance` without a wake word, or one that names a routine (section 3.1), is
-`refused / tainted_session`. Taint is marked when a note is READ, not when it was written: mail stored
-yesterday taints the fresh session that reads it today. The three writes (`notes_append`, `todo_add`,
-`todo_done`) are refused with `tainted_session` once the session is tainted (a turn without a usable claim
-counts as tainted): a poisoned note or item cannot have itself copied, or an item ticked.
+**A read ends house control for the session, unless household.yaml says otherwise.** Every `agenda`,
+`notes_search`, `notes_read` and `todo_list` answered `ok` marks the caller's session tainted in the
+SERVER's mirror (cause `household_read`), whatever the client claims afterwards, so a following `act`,
+`run_routine` or `undo` of that session, and a `handle_utterance` without a wake word, or one that names a
+routine (section 3.1), is `refused / tainted_session`. Taint is marked when a note is READ, not when it was
+written: mail stored yesterday taints the fresh session that reads it today. The three writes
+(`notes_append`, `todo_add`, `todo_done`) are refused with `tainted_session` once the session is tainted
+(a turn without a usable claim counts as tainted): a poisoned note or item cannot have itself copied, or
+an item ticked.
+
+With `reads_taint: false` in household.yaml (section 12) the owner switches the first rule off, and only
+the first: a household read then marks nothing, so house control and the three writes go on after it in
+that session, and what the household's calendar, notes, mail and lists say can steer a model that goes on
+to act. A session tainted by anything ELSE is refused exactly as before: by the client's own claim (a web
+page it read), an unusable claim, an announcement (section 4) or a mirror that had to forget. Everything
+the mount returns still says `"untrusted": true`, and the descriptions of the six tools that read or write
+say which of the two rules holds, so that a model neither refuses what the server would do nor promises
+what it would refuse: with the default they say that a read "ends house control for this conversation",
+without it that it does not, and that a write is refused only once the conversation has read untrusted
+content from elsewhere.
 
 | Tool | Scope, bucket | Input | `detail` |
 |---|---|---|---|
@@ -1448,10 +1460,10 @@ two cases are answered 401, so a client should treat 401 and 403 alike.
 ## 12. `household.yaml` (`haso_house/household/config.py`)
 
 Named by the `household_file` setting and read once, at start-up. Each of the four sections is optional and
-switches its source on; `mail` needs `notes`. An unknown key is an error, a mapping key written twice is
-an error, `mail.rejected_folder` and the mailbox log-in must be ASCII, and so is a notes directory that does
-not exist or that the server's user cannot write, or a credentials file that is readable by group or
-others: the server does not start. A calendar reference that does not resolve to exactly one `calendar`
+switches its source on; `mail` needs `notes`. `reads_taint` says what a read costs the conversation. An
+unknown key is an error, a mapping key written twice is an error, `mail.rejected_folder` and the mailbox
+log-in must be ASCII, and so is a notes directory that does not exist or that the server's user cannot
+write, or a credentials file that is readable by group or others: the server does not start. A calendar reference that does not resolve to exactly one `calendar`
 entity, or a to-do reference that does not resolve to exactly one `todo` entity, is NOT served and is an
 error of `haso-mcp lint`.
 
@@ -1472,6 +1484,7 @@ behind it should not be able to administer the house.
 | `mail.poll_s` | `300` | 30..86400; a failed poll is retried with a doubling delay, one hour at most |
 | `todo.lists` | required, 1..8 | the ONLY to-do lists the to-do tools reach: `{entity: {domain: todo, platform, unique_id}, name}`. `entity` is a rename-proof reference whose domain must be `todo`. `name` is the owner's short word for the list, the only thing a caller picks a list by: 1..32 characters of `a-z`, `0-9`, space, `_` and `-`, starting with a letter or digit, and no two lists share one. Without the `todo` key the three tools are NOT LISTED and answer as any unknown tool |
 | `todo.default` | the first list | the `name` a call that gives no `list` is about; it must be one of the listed names |
+| `reads_taint` | `true` | whether a household read that succeeds taints the session that made it, which ends house control and the three household writes in that conversation (section 3.3). `false` leaves the session as the read found it; a session tainted otherwise is refused as before. A YAML boolean and nothing else: `no` and `false` are the same, `"no"` or `0` is an error |
 
 **Mail ingest** is a background service, not a tool: it never sends mail, never follows a link and never
 acts on what a message says. A message is ACCEPTED only when it is at most 256 KB (a message whose size the mailbox does not state
@@ -1504,6 +1517,7 @@ a note like any other: found by `notes_search`, read by `notes_read`, untrusted,
 
 ```yaml
 # Elm Cottage: examples/household.yaml
+reads_taint: true
 calendar:
   timezone: Europe/London
   calendars:

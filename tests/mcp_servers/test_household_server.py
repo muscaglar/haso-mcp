@@ -18,7 +18,7 @@ from mcp.shared.exceptions import MCPError
 from haso_house.domain import EntryPoint, Mount, ReasonCode, Scope, ToolEnvelope, TurnClaims
 from haso_house.ports import LogEvent, MetricName, SpanName
 from haso_house.testing import KITCHEN_NODE_KEY, LOUNGE_NODE_KEY, kitchen_node
-from haso_mcp.schemas import TOOL_DESCRIPTIONS, TOOL_SCHEMAS
+from haso_mcp.schemas import TOOL_DESCRIPTIONS, TOOL_SCHEMAS, household_descriptions
 from tests.mcp_plumbing.documented_calls import PARSERS
 from tests.mcp_servers.harness import (
     CLEAN_TURN,
@@ -166,6 +166,21 @@ async def test_only_the_tools_of_a_configured_source_are_listed_or_reachable(
     assert mounts.guard.admitted == [], "a tool that does not exist costs nothing"
     assert reachable.structured_content == ToolEnvelope.ok().to_wire()
     assert [asked.method for asked in mounts.script.asked] == [served[0].value]
+
+
+@pytest.mark.parametrize("reads_taint", [True, False])
+async def test_each_tool_is_described_as_what_household_yaml_makes_a_read_cost(
+    reads_taint: bool,
+) -> None:
+    mounts = Mounts(reads_taint=reads_taint)
+
+    async with mounts.connect(Mount.HOUSEHOLD, KITCHEN_NODE_KEY) as client:
+        described = {tool.name: tool.description for tool in (await client.list_tools()).tools}
+
+    told = household_descriptions(reads_taint)
+    assert described == {tool.value: told[tool] for tool in EVERYTHING}
+    agenda = described[EntryPoint.AGENDA.value] or ""
+    assert ("ends house control" in agenda) is reads_taint
 
 
 async def test_a_household_with_no_source_at_all_serves_no_tool() -> None:

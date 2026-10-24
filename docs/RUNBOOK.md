@@ -321,6 +321,18 @@ whatever a thief must not read, and revoke as in section 2: the mount asks the s
 read of a note is a TOOL_CALL audit record whose `text` is the query or the note id:
 `sudo jq -c 'select(.tool == "notes_read" or .tool == "notes_search")' /var/lib/haso-mcp/audit.jsonl`.
 
+**"It won't switch the light on after it read the calendar."** That is the default: a household read
+taints its conversation, so no house action and no household write follows in it; a new conversation
+starts clean. A household that would rather keep the conversation going writes `reads_taint: false`
+at the top of household.yaml and restarts. The server then marks nothing after a read, and the tools'
+descriptions tell the model that reading does not end house control, so it does not refuse what the server
+would do. What that costs: whoever can write into a listed calendar (an invitation will do), a note, the
+mailbox or a shared list can then put words in front of a model that may go on to act, within the key's
+reach and tiers. A session the node itself marks tainted (it read a web page) or that heard a tainted
+announcement is still refused, with or without the setting. The node may keep its own rule as well: if
+house control still ends after a household read, look at the node's configuration, not this server's;
+`taint.raised` says which cause the server saw (`household_read` is this rule, `claimed` the node's).
+
 **Mail is being rejected.** Read the reason first; it is all the server keeps of such a message:
 
 ```sh
@@ -382,7 +394,7 @@ not reach back that far. With no record at all it says on standard error which f
 | Paragraph | What it tells you | What to do |
 |---|---|---|
 | Requests per client and tool | who uses the house, and how their calls ended: one column per way a call ends (ok, partial, refused, asked to confirm, unavailable, miss), and a row adds up to `calls` | a client you do not recognise, or one that is busy at night: section 2. A high `unavailable` count means Home Assistant (or, for the notes tools, the notes directory) was down for those calls |
-| Refusals by reason | `rate_limited` in the hundreds is a node in a loop or a key in the wrong hands; `tainted_session` is people asking for actions after a calendar, notes or web question (by design); `never_tier` is somebody asking for a door; `out_of_scope` is a client asking for something outside its key's reach (the client itself was answered a plain miss, by design) | `haso-mcp policy-explain` says why one request is refused; `haso-mcp reach` shows a key's reach, and `key_alone` or `witness_scope` of clients.yaml widens it if it should reach |
+| Refusals by reason | `rate_limited` in the hundreds is a node in a loop or a key in the wrong hands; `tainted_session` is people asking for actions after a calendar, notes or web question (by design; after a calendar or notes question only while household.yaml's `reads_taint` is true); `never_tier` is somebody asking for a door; `out_of_scope` is a client asking for something outside its key's reach (the client itself was answered a plain miss, by design) | `haso-mcp policy-explain` says why one request is refused; `haso-mcp reach` shows a key's reach, and `key_alone` or `witness_scope` of clients.yaml widens it if it should reach |
 | Fast-path misses | sentences the house did not recognise, the most frequent first; each went on to the node's language model, which is slower. EVERY turn the fast path did not take is counted, questions and small talk included, so only some rows are house commands. A sentence the house understood and policy refused is not here but under Refusals | teach the house the ones that are: add an alias to the entity in Home Assistant, or a routine to policy.yaml, or a line to its `phrases`: a sentence that names a routine WHOLE runs it at once, as `run_routine` (`docs/CONTRACTS.md`, `handle_utterance`). A regular English plural (`-s`, `-es`, `-ies`) of a name written in the singular needs no alias: such a sentence is asked again in the singular, and `act` matches it too (`docs/CONTRACTS.md`, `act`). An irregular plural ("shelves", "children"), a one-word plural that other entities of the room also hold ("lamps"), and a singular said for a name written in the plural ("lounge blind" for "Lounge Blinds") still need an alias for the fast path |
 | Witness | what asked for a button press, how often one came, and how long people took (p50, p95) | asked for often and seldom given: the button is in the wrong place, or the thing belongs in a routine; a p95 near `challenge_ttl_s` of policy.yaml (45 s unless you set it) means people only just make the deadline |
 | Actions, dry runs | what really ran, how many of those were an `undo`, and how many calls only asked "what would happen" | many undos after one kind of request: the fast path or the model misunderstands it |
@@ -502,12 +514,12 @@ What leaves the server is typed and nothing else: a condition of Home Assistant'
 else is `unknown`), numbers inside fixed ranges, times the server wrote. No sentence of the weather
 provider (an attribution, an alert text) is ever passed on, so a forecast cannot talk to the language
 model, and asking for the weather does not end house control for the conversation as reading a calendar
-does. The exact shape is in `docs/CONTRACTS.md` section 3.1. If `now` answers and a forecast comes back
-EMPTY, or as "I can't look that up right now.", while Home Assistant's own weather card shows one, the
-integration answers `weather.get_forecasts` in a shape this server does not know (rows it cannot read are
-dropped; an envelope it cannot read is refused): that is a bug to report, with the output of step 1's
-Developer tools call, its entity id replaced by a made-up one (UNVERIFIED against a real Home
-Assistant: `README.md` "Status").
+does (while household.yaml's `reads_taint` is true, section 6). The exact shape is in `docs/CONTRACTS.md`
+section 3.1. If `now` answers and a forecast comes back EMPTY, or as "I can't look that up right now.",
+while Home Assistant's own weather card shows one, the integration answers `weather.get_forecasts` in a
+shape this server does not know (rows it cannot read are dropped; an envelope it cannot read is refused):
+that is a bug to report, with the output of step 1's Developer tools call, its entity id replaced by a
+made-up one (UNVERIFIED against a real Home Assistant: `README.md` "Status").
 
 ### Where the house is: the `location` tool
 

@@ -8,6 +8,21 @@ a metric name) is marked **contract**.
 The first version, not released yet. Newest first; an entry marked **contract** adds to or changes what a
 client, an operator, a file or a log reader can rely on.
 
+- **contract** household.yaml takes `reads_taint`, true by default and a YAML boolean only. A household read
+  that succeeds taints its session, which ends house control and the three household writes in that
+  conversation; with `reads_taint: false` it leaves the session as it found it, at the owner's word. Only
+  that rule changes: a session tainted by anything else (the client's own claim, as after a web page; an
+  unusable claim; an announcement; a mirror that had to forget) is refused exactly as before, and
+  everything the mount returns still says `"untrusted": true`. The six tools that read or write tell a
+  model which rule holds, so that what it refuses, it refuses for the server's reason: with the default
+  their descriptions are as they were (a read "ends house control for this conversation"); with `false`,
+  `agenda`, `notes_search` and `todo_list` say that reading does not end house control, and
+  `notes_append`, `todo_add` and `todo_done` that they are refused only once the conversation has read
+  untrusted content from elsewhere, such as a web page. A household.yaml without the key serves what it
+  served before. `docs/CONTRACTS.md` sections 3.3 and 12, README.md, `docs/ARCHITECTURE.md` sections 7
+  and 12, `docs/RUNBOOK.md` section 6, `docs/MAINTAINING.md` and the example household.yaml say so, and
+  what it costs: whoever can write into a listed calendar, a note, the mailbox or a shared list can then
+  put words in front of a model that goes on to act, within the key's reach and tiers.
 - **contract** A read-only `location` tool on the voice mount says where the house is, from Home Assistant's
   own configuration, for anything local a person asks about: what is on nearby, how far it is, when the sun
   sets. The server knew no location at all before, and a house that does not ask still gets exactly that:

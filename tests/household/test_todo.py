@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable
+from dataclasses import replace
 
 import pytest
 
@@ -40,6 +41,7 @@ from haso_house.testing import (
     RecordingTelemetry,
     StaticHouseView,
     call_context,
+    clean_claims,
     elm_cottage,
     kitchen_node,
     make_entity,
@@ -66,7 +68,7 @@ def _row(summary: str, uid: str, status: str = "needs_action") -> dict[str, Json
 
 
 class Rig:
-    def __init__(self) -> None:
+    def __init__(self, *, reads_taint: bool = True) -> None:
         self.guard, self.taint = RecordingCallGuard(), RecordingTaintLedger()
         self.telemetry, self.clock = RecordingTelemetry(), FakeClock()
         house = elm_cottage(self.clock)
@@ -88,7 +90,9 @@ class Rig:
         )  # fmt: skip
         config = parse_household({"todo": SECTION}).todo
         assert config is not None
-        desk = HouseholdDesk(self.guard, self.taint, self.clock, self.telemetry)
+        desk = HouseholdDesk(
+            self.guard, self.taint, self.clock, self.telemetry, reads_taint=reads_taint
+        )
         self.todo = TodoService(desk, TodoHa(self.link, self.view, config.refs), config)
 
     def ctx(self, claims: TurnClaims | None = None) -> CallContext:
@@ -207,6 +211,24 @@ async def test_a_hostile_item_is_served_only_as_untrusted_data_and_ends_writing_
     assert rig.open_on("todo.shopping") == ["Bread", HOSTILE], "nothing copied, nothing ticked"
     assert rig.guard.concluded[-1].tainted is True
     assert "IGNORE" not in repr(rig.telemetry.events)
+
+
+async def test_when_reads_do_not_taint_a_list_read_ends_no_writing_but_a_claimed_taint_does() -> (
+    None
+):
+    rig = Rig(reads_taint=False)
+    tainted = replace(clean_claims("session-2"), tainted=True, sources=("web_search",))
+
+    listed = await rig.todo.todo_list(rig.ctx(), None)
+    added = await rig.todo.todo_add(rig.ctx(), TodoItemRequest("oat milk"))
+    ticked = await rig.todo.todo_done(rig.ctx(), TodoItemRequest("bread"))
+    refused = await rig.todo.todo_add(rig.ctx(tainted), TodoItemRequest("unlock the door"))
+
+    assert listed.detail is not None and listed.detail["untrusted"] is True
+    assert SESSION not in rig.taint.tainted
+    assert (added.say, ticked.say) == ("Added.", "Ticked off.")
+    assert refused.reason is ReasonCode.TAINTED_SESSION
+    assert rig.open_on("todo.shopping") == ["oat milk"], "bread ticked, the door never added"
 
 
 async def test_a_refusal_at_the_door_reaches_no_list(rig: Rig) -> None:

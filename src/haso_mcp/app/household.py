@@ -88,7 +88,10 @@ def _wired(
     config: household.HouseholdConfig, deps: HouseholdDeps, mailbox: household.Mailbox | None
 ) -> Household:
     clock, telemetry = deps.clock, deps.telemetry
-    desk = household.HouseholdDesk(deps.guard, deps.taint, clock, telemetry)
+    reads_taint = config.reads_taint  # the desk does it, and the descriptions say so
+    desk = household.HouseholdDesk(
+        deps.guard, deps.taint, clock, telemetry, reads_taint=reads_taint
+    )
     agenda = notes = store = todo = None
     notes_shared = False
     if config.calendar is not None:
@@ -121,5 +124,6 @@ def _wired(
         clock,
         deps.ids,
         telemetry,
+        reads_taint=reads_taint,
     )
     return Household(config, server, tuple(services), notes_shared)

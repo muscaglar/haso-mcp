@@ -68,7 +68,9 @@ The other entry points share the first four stages and then differ:
   queues the NEW text of a helper listed under `announce_from` for each lister (`announce.pulled`, `announce.dropped`).
 - The household mount (only with a household.yaml): `src/haso_mcp/household_server.py`, then
   `src/haso_house/household/service.py`, where `HouseholdDesk` admits, watches the session's taint and concludes every
-  call (`household.*`); a successful read taints the session in `src/haso_house/taint.py`.
+  call (`household.*`); a successful read taints the session in `src/haso_house/taint.py`, unless
+  household.yaml says `reads_taint: false` (`HouseholdConfig` in `src/haso_house/household/config.py`), and
+  the tools' descriptions follow it (`household_descriptions` in `src/haso_mcp/schemas.py`).
 - The operator mount: `src/haso_mcp/operator_server.py`, `src/haso_house/usecases/operator.py`, and
   `src/haso_house/usecases/redaction.py`, which decides what may leave the server (`operator.read`).
 - In the background: `src/haso_house/ha/link.py` (`ha.link.*`), `src/haso_house/house_model.py` (`house.sync.*`,
@@ -244,7 +246,8 @@ in-memory house (`FakeHouse.todo_lists`), not a fake of its own.
 2. **Another tool:** the steps of "A tool", with `src/haso_mcp/household_server.py` as the server and a method on
    `AgendaService`, `NotesService` or `TodoService` that runs inside `HouseholdDesk.serve`. Keep the three rules the tests in
    `tests/household/` and `tests/e2e/test_household.py` hold the mount to: `detail` says `"untrusted": true`, a read
-   that succeeds taints the session, a write is refused once tainted.
+   that succeeds taints the session (with `reads_taint`, the default), a write is refused once tainted, by
+   whatever tainted it.
 3. **What Home Assistant is asked** goes through `HouseholdHa` (`src/haso_house/ha/facades.py`), which can emit ONE
    request, `GetCalendarEvents` (as `WeatherHa` can emit only `GetWeatherForecast`), or through `TodoHa`, which can
    emit three, on the to-do lists household.yaml names and nothing else. Fields are dropped where a reply is decoded
@@ -301,7 +304,7 @@ sudo jq -c 'select(.request_id == "r-41")' /var/lib/haso-mcp/audit.jsonl
 | Mail does not become notes | `household.mail.rejected` (`reason`), `household.mail.poll_failed` (`error_type` is the cause); `haso_household_mail_total` | `docs/RUNBOOK.md` section 6; the rules are `judge` in `src/haso_house/household/mail.py` |
 | `agenda` answers `unavailable` while the house is up, or misses a calendar | `household.agenda.read` (`unresolved`); `tool.call.finished` with `house_unavailable` | a listed calendar names no entity any more (an integration set up again gets new unique ids): `haso-mcp lint`, then fix `calendar.calendars` |
 | `notes_search`, `notes_read` or `notes_append` answers `unavailable` while the house is up | `tool.call.finished` with `tool` `notes_*` and `reason` `history_unavailable`; with mail on, `household.mail.poll_failed` with `error_type` `NotesError` as well | On these tools `history_unavailable` means the notes directory, not the recorder (`docs/CONTRACTS.md` section 3.3): `notes.directory` of household.yaml must exist, belong to the service's user and be writable, on a disk that is not full and answers within 5 s. The store is `src/haso_house/household/notes.py`; the tools log no cause of their own, and `insights` counts these calls in its `unavailable` column. A directory its group or others can WRITE is served, with the start-up warning `household.notes.shared_directory` (the mode is read in `src/haso_mcp/app/household.py`; `lint` says it too): `chmod go-w` it unless the share is meant. |
-| House control refused after a calendar or notes question | `taint.raised` with cause `household_read` | by design: a household read ends actuation for that session (`docs/CONTRACTS.md` section 3.3) |
+| House control refused after a calendar or notes question | `taint.raised` with cause `household_read` | by design: a household read ends actuation for that session (`docs/CONTRACTS.md` section 3.3), unless household.yaml says `reads_taint: false`. With that, a `tainted_session` after a household read has another cause: `taint.raised` names it (`claimed`: the node said its session read untrusted content, a web page, say) |
 | Traces or metrics stop | `telemetry.export.failed` | telemetry fails open: the work itself is unaffected |
 
 Set `HASO_MCP_LOG_FORMAT=console` and `HASO_MCP_LOG_LEVEL=debug` for a readable local run. `docs/TELEMETRY.md`

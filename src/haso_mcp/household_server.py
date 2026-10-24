@@ -28,6 +28,7 @@ from haso_house.ports import (
 from haso_mcp import __version__, arguments
 from haso_mcp.auth import CrashedError, MountDoor, crash_result
 from haso_mcp.envelope import to_call_result
+from haso_mcp.schemas import household_descriptions
 
 MOUNT = Mount.HOUSEHOLD
 SERVER_NAME = "haso-household"
@@ -48,12 +49,28 @@ class HouseholdServices:
 
 
 def build_household_server(
-    services: HouseholdServices, clock: Clock, ids: IdSource, telemetry: Telemetry
+    services: HouseholdServices,
+    clock: Clock,
+    ids: IdSource,
+    telemetry: Telemetry,
+    *,
+    reads_taint: bool = True,
 ) -> Server[Any]:
-    """Build the server object of the household mount. Build a fresh one per ASGI app."""
+    """Build the server object of the household mount. Build a fresh one per ASGI app.
+
+    `reads_taint` is household.yaml's: what the tools' descriptions say a read costs, which must
+    be what the desk behind them does.
+    """
     routes = _routes(services)
     door = MountDoor(
-        MOUNT, services.clients, services.guard, clock, ids, telemetry, served=frozenset(routes)
+        MOUNT,
+        services.clients,
+        services.guard,
+        clock,
+        ids,
+        telemetry,
+        served=frozenset(routes),
+        descriptions=household_descriptions(reads_taint),
     )
     mount = _HouseholdMount(routes, door)
     server: Server[Any] = Server(

@@ -3,7 +3,8 @@
 `calendar.py`, `notes.py` and `mail.py` each hold a port, its one real adapter and nothing else;
 `service.py` holds the calendar and notes tools, `todo.py` the three to-do tools over Home
 Assistant's lists, `config.py` the household.yaml model, `testing.py` the fakes. Everything this
-package returns is untrusted text, and reading it taints the caller's session.
+package returns is untrusted text, and reading it taints the caller's session unless household.yaml
+says `reads_taint: false`.
 """
 
 from haso_house.household.calendar import CalendarSource, HaCalendarSource, resolve_calendars
