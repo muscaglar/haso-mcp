@@ -72,14 +72,20 @@ def test_an_error_is_still_counted_when_its_log_line_could_not_be_written() -> N
     assert value_of(wired.metrics, "haso_error_events_total", event="keys.load.failed") == 1.0
 
 
-def test_a_span_processor_that_raises_on_end_does_not_stop_the_work() -> None:
+def test_a_span_processor_that_raises_on_end_does_not_stop_the_work(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # Since OpenTelemetry 1.46 the SDK catches a processor's exception and logs it itself, so it
+    # never reaches the facade: the work goes on, and the failure is said by the SDK's own logger.
     wired = wire(span_processors=[BreaksOnEnd()])
+    done: list[str] = []
 
     with wired.telemetry.span(SpanName.HOUSE_SYNC):
-        pass
+        done.append("synced")
 
-    assert value_of(wired.metrics, FAILURES, exporter="traces") == 1.0
-    assert [line["error_type"] for line in wired.lines_named(FAILED)] == ["RuntimeError"]
+    assert done == ["synced"]
+    said = [r for r in caplog.records if r.name.startswith("opentelemetry.sdk.trace")]
+    assert [record.levelname for record in said] == ["ERROR"]
 
 
 def test_a_span_that_cannot_take_an_attribute_does_not_stop_the_work() -> None:

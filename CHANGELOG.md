@@ -8,6 +8,11 @@ a metric name) is marked **contract**.
 The first version, not released yet. Newest first; an entry marked **contract** adds to or changes what a
 client, an operator, a file or a log reader can rely on.
 
+- Security: OpenTelemetry is raised to 1.46.1 in `uv.lock`, and `pyproject.toml` asks for 1.45.2 or later
+  (GHSA advisory: `opentelemetry-api` 1.45.1 and earlier parse a crafted `traceparent` in quadratic
+  time). haso-mcp was not reachable through it: the outermost middleware drops `traceparent`,
+  `tracestate` and `baggage` from `_meta` before the MCP SDK extracts trace context, and only after the
+  key check. Since 1.46 the SDK logs a span processor's exception itself instead of raising it.
 - The documents are rewritten in plain, shorter sentences, with lists for steps and cases; no rule, number
   or name changed. The README starts with what the server is for and a five-minute demo, and a new page,
   `docs/SECURITY-MODEL.md`, says on one page whom the server defends against and what it does not protect.
