@@ -51,6 +51,7 @@ from haso_house.domain import (
     TargetSelector,
 )
 from haso_house.ports import (
+    ChallengeBusyError,
     ChallengeExpiredError,
     ChallengeMismatchError,
     ChallengeRoundsExceededError,
@@ -294,8 +295,19 @@ class FakeChallengeLedger:
         self.waits: list[float] = []
 
     def issue(self, binding: ChallengeBinding, prompt: str) -> Challenge:
-        """Open a challenge; the client's previous one, if any, is superseded."""
-        for stale in [c for c in self.pending.values() if c.binding.client_id == binding.client_id]:
+        """Open a challenge; the client's previous one, if any, is superseded.
+
+        As the real book: a live WITNESS challenge of another session (or none) stays, and this
+        one raises `ChallengeBusyError`.
+        """
+        earlier = [c for c in self.pending.values() if c.binding.client_id == binding.client_id]
+        now = self._clock.now()
+        for open_one in earlier:
+            asked_in = open_one.binding.session_id
+            held = open_one.binding.kind is ConfirmationKind.WITNESS and open_one.deadline > now
+            if held and (asked_in is None or asked_in != binding.session_id):
+                raise ChallengeBusyError("a witness challenge is open")
+        for stale in earlier:
             self.cancel(stale.challenge_id)
         now = self._clock.now()
         challenge_id = ChallengeId(self._ids.new_id())

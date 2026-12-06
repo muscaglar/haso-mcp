@@ -57,6 +57,7 @@ from haso_house.domain import (
     seen_light,
 )
 from haso_house.ports import (
+    ChallengeBusyError,
     ChallengeError,
     HouseNotSyncedError,
     LogEvent,
@@ -158,8 +159,13 @@ class SceneService(SceneRuns):
             ConfirmationKind.SOFT,
             draft.light_ids,
             draft.asked,
+            ctx.claims.session_id,
         )
-        challenge = deps.challenges.issue(binding, draft.question)
+        try:
+            challenge = deps.challenges.issue(binding, draft.question)
+        except ChallengeBusyError as busy:  # another session's question waits for the button
+            deps.limiter.refund_mint(ctx.client)
+            return ToolEnvelope.because(busy.reason)
         with deps.telemetry.bound(challenge_id=challenge.challenge_id):
             await self._record(ctx, AuditEvent.MINTED, challenge_id=challenge.challenge_id)
         return PendingConfirmation.of(challenge, deps.clock.now())

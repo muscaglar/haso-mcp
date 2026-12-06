@@ -8,6 +8,12 @@ a metric name) is marked **contract**.
 The first version, not released yet. Newest first; an entry marked **contract** adds to or changes what a
 client, an operator, a file or a log reader can rely on.
 
+- **contract** Security: a live WITNESS challenge is replaced only by a request of the same session. Before,
+  the newest request of a client always won, so a second holder of the same key (a copy, or the rotation
+  twin) could send its own request while a person walked to the button, and the press confirmed that one
+  instead. Now any other request of that client, from another session or with no usable turn claim, is
+  `refused / challenge_mint_limited` until the press or the deadline (45 s by default). Changing one's mind
+  in the same conversation still replaces the question at once.
 - **contract** Security: the policy engine checks scope BEFORE size. A request with any target outside the
   caller's scopes, a group light's members included, is now `miss / no_match` before anything is counted;
   before, a group of twelve or more lights named beside one more id answered `too_many_targets` when that id

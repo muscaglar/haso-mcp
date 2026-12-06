@@ -32,6 +32,7 @@ from haso_house.domain import (
     SoftConfirmation,
 )
 from haso_house.ports import (
+    ChallengeBusyError,
     ChallengeError,
     ChallengeEvent,
     ChallengeExpiredError,
@@ -101,9 +102,19 @@ class ChallengeBook:
         self._pending: dict[ChallengeId, _Pending] = {}
 
     def issue(self, binding: ChallengeBinding, prompt: str) -> Challenge:
-        """Open a challenge for `binding`; the newest request of a client wins over its last."""
+        """Open a challenge for `binding`; the newest request of a client wins over its last.
+
+        Except over a live WITNESS challenge of another session (or of none): a person may be
+        walking to the button for THAT question, so it stays, and this one is refused.
+
+        Raises:
+            ChallengeBusyError: Such a WITNESS challenge is open. Nothing changes.
+        """
         self._note_expiries()
-        for entry in self._of_client(binding.client_id):
+        earlier = self._of_client(binding.client_id)
+        if any(self._held_against(entry, binding) for entry in earlier):
+            raise self._refusal(ChallengeBusyError("a witness challenge is open"), binding.kind)
+        for entry in earlier:
             self._drop(entry, ChallengeEvent.SUPERSEDED)
         now = self._clock.now()
         challenge_id = ChallengeId(self._ids.new_id())
@@ -281,6 +292,13 @@ class ChallengeBook:
         by_deadline = (entry.challenge.deadline - self._clock.now()).total_seconds()
         by_age = self._ttl_s - (self._clock.monotonic() - entry.minted_monotonic)
         return min(by_deadline, by_age)
+
+    def _held_against(self, entry: _Pending, binding: ChallengeBinding) -> bool:
+        """Whether `entry` is a live WITNESS challenge that `binding`'s request may not replace."""
+        if entry.kind is not ConfirmationKind.WITNESS or self._expired(entry):
+            return False
+        asked_in = entry.challenge.binding.session_id
+        return asked_in is None or asked_in != binding.session_id
 
     def _expired(self, entry: _Pending) -> bool:
         return self._seconds_left(entry) <= 0

@@ -29,6 +29,7 @@ from haso_house.domain import (
     HaConnectionId,
     HouseSnapshot,
     PolicyHash,
+    SessionId,
     StateChanged,
 )
 from haso_house.ports import EvidenceInbox, Unsubscribe, WitnessFeed, WitnessSource
@@ -58,6 +59,7 @@ from haso_house.witness import EntityEdgeWitness, WitnessWatcher
 KITCHEN = ClientId("kitchen-node")
 LOUNGE = ClientId("lounge-node")
 DIGEST = ArgsDigest("digest-1")
+SESSION = SessionId("kitchen-s1")
 PROMPT = "Press the kitchen button and I will open the lounge blind."
 SETTLE_S = 2.0
 """How long these tests let a button rest: the CONTRACT's debounce, whatever the code says."""
@@ -69,10 +71,11 @@ def binding(
     *,
     tool: EntryPoint = EntryPoint.ACT,
     digest: ArgsDigest = DIGEST,
+    session: SessionId | None = SESSION,
 ) -> ChallengeBinding:
-    """What a request to open the lounge blind is bound to."""
+    """What a request to open the lounge blind is bound to, asked in one kitchen conversation."""
     return ChallengeBinding(
-        client_id, tool, digest, kind, (Elm.lounge_blind,), PolicyHash("hash-1")
+        client_id, tool, digest, kind, (Elm.lounge_blind,), PolicyHash("hash-1"), session
     )
 
 

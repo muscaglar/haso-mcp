@@ -68,6 +68,7 @@ async def test_a_challenge_is_bound_to_client_tool_digest_kind_sorted_ids_and_po
         ConfirmationKind.WITNESS,
         (Elm.lounge_blind, Elm.lounge_lamp),
         HASH,
+        ctx().claims.session_id,
     )
     assert answer.challenge.prompt == "Press the button."
     assert rig.challenges.pending == {answer.challenge.challenge_id: answer.challenge}

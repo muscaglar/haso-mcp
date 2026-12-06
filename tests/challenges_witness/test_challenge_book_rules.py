@@ -21,9 +21,11 @@ from haso_house.domain import (
     EntryPoint,
     Evidence,
     InvalidValueError,
+    SessionId,
     SoftConfirmation,
 )
 from haso_house.ports import (
+    ChallengeBusyError,
     ChallengeExpiredError,
     ChallengeLedger,
     ChallengeMismatchError,
@@ -354,3 +356,55 @@ async def test_evidence_belongs_to_its_challenge_and_not_to_the_clients_next_one
     with pytest.raises(ChallengeMismatchError):
         desk.book.consume(next_request.challenge_id)
     assert not desk.book.offer(press_seen(next_request.minted_at)), "that press came before it"
+
+
+# ------------------------------------------ a press answers the question a person HEARD
+
+
+async def test_another_session_cannot_replace_an_open_witness_challenge() -> None:
+    desk = open_book()
+    heard = desk.book.issue(binding(WITNESS), PROMPT)
+
+    with pytest.raises(ChallengeBusyError):
+        other = binding(WITNESS, digest=ArgsDigest("other"), session=SessionId("other"))
+        desk.book.issue(other, PROMPT)
+    await desk.clock.advance(3)
+
+    assert desk.book.offer(press_seen(desk.clock.now()))  # the press goes where it was asked for
+    assert desk.book.consume(heard.challenge_id).challenge == heard
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [(None, SessionId("kitchen-s1")), (SessionId("kitchen-s1"), None)],
+    ids=["opened_with_no_session", "asked_with_no_session"],
+)
+def test_a_witness_challenge_without_a_session_on_either_side_is_never_replaced(
+    first: SessionId | None, second: SessionId | None
+) -> None:
+    desk = open_book()
+    desk.book.issue(binding(WITNESS, session=first), PROMPT)
+
+    with pytest.raises(ChallengeBusyError):
+        desk.book.issue(binding(WITNESS, session=second), PROMPT)
+
+
+def test_the_same_session_changes_its_mind_and_a_soft_question_is_never_held() -> None:
+    desk = open_book()
+    desk.book.issue(binding(WITNESS), PROMPT)
+    desk.book.issue(binding(WITNESS, digest=ArgsDigest("lamp instead")), PROMPT)  # same session
+    soft = desk.book.issue(binding(SOFT), PROMPT)
+
+    replaced = desk.book.issue(binding(WITNESS, session=SessionId("other")), PROMPT)
+
+    assert [c.challenge_id for c in [soft, replaced]] == ["challenge-3", "challenge-4"]
+
+
+async def test_an_expired_witness_challenge_holds_nothing() -> None:
+    desk = open_book(ttl_s=10.0)
+    desk.book.issue(binding(WITNESS), PROMPT)
+    await desk.clock.advance(11)
+
+    later = desk.book.issue(binding(WITNESS, session=SessionId("other")), PROMPT)
+
+    assert later.binding.session_id == "other"

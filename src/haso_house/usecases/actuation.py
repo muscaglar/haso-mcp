@@ -50,6 +50,7 @@ from haso_house.ports import (
     ActionRunner,
     AuditSink,
     CallGuard,
+    ChallengeBusyError,
     ChallengeError,
     ChallengeLedger,
     ClientDirectory,
@@ -276,9 +277,19 @@ class _Call:
             return ToolEnvelope.because(ReasonCode.CHALLENGE_MINT_LIMITED)
         who, digest, ids = ctx.client.client_id, self.ref.args_digest, set(decision.entity_ids)
         binding = ChallengeBinding(
-            who, ctx.tool, digest, decision.kind, tuple(sorted(ids)), decision.policy_hash
+            who,
+            ctx.tool,
+            digest,
+            decision.kind,
+            tuple(sorted(ids)),
+            decision.policy_hash,
+            ctx.claims.session_id,
         )
-        challenge = deps.challenges.issue(binding, decision.prompt)
+        try:
+            challenge = deps.challenges.issue(binding, decision.prompt)
+        except ChallengeBusyError as busy:  # another session's question waits for the button
+            deps.limiter.refund_mint(ctx.client)
+            return ToolEnvelope.because(busy.reason)
         with deps.telemetry.bound(challenge_id=challenge.challenge_id):
             await self._record_challenge(challenge.challenge_id, AuditEvent.MINTED)
         return PendingConfirmation.of(challenge, deps.clock.now())

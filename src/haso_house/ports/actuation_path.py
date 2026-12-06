@@ -219,6 +219,16 @@ class ChallengeRoundsExceededError(ChallengeError):
     reason = ReasonCode.CHALLENGE_ROUNDS_EXCEEDED
 
 
+class ChallengeBusyError(ChallengeError):
+    """The client has a WITNESS challenge open for ANOTHER session; nothing new is opened.
+
+    A press confirms the client's one open WITNESS challenge. Were another session allowed to
+    replace it, a second holder of the same key could have a person's press confirm its request.
+    """
+
+    reason = ReasonCode.CHALLENGE_MINT_LIMITED
+
+
 class ChallengeLedger(Protocol):
     """Pending confirmations, as the use cases see them (`haso_house.challenges.ChallengeBook`).
 
@@ -230,6 +240,10 @@ class ChallengeLedger(Protocol):
         """Mint a challenge with an unguessable id and the policy's time limit as its deadline.
 
         Any challenge the client still had pending is cancelled. Ask `RateLimiter.try_mint` first.
+
+        Raises:
+            ChallengeBusyError: The client has a live WITNESS challenge of another session, or of
+                none. It stays open, and nothing is minted.
         """
         ...
 

@@ -14,6 +14,7 @@ from haso_house.ports import LogEvent, MetricName
 from haso_house.testing import (
     ELM_EPOCH,
     KITCHEN_NODE_KEY,
+    KITCHEN_NODE_NEXT_KEY,
     LAPTOP_KEY,
     LOUNGE_NODE_KEY,
     Elm,
@@ -208,6 +209,27 @@ async def test_a_yes_cannot_be_spent_twice(cottage: Cottage) -> None:
         ("refused", "challenge_unknown"),
     ]
     assert len(cottage.link.service_calls) == 1
+
+
+async def test_a_second_holder_of_the_key_cannot_take_the_press_a_person_was_asked_for(
+    cottage: Cottage,
+) -> None:
+    # The person hears "press the button to open the lounge blind" and walks to it. A copy of
+    # the kitchen key (the rotation twin) asks for the lounge lamp in a conversation of its own.
+    lamp = act("turn_on", "stolen-1", ids=[Elm.lounge_lamp])
+    heard = await cottage.call(KITCHEN_NODE_KEY, "act", OPEN_BLIND, claims=turn("kitchen-s1"))
+
+    stolen = await cottage.call(KITCHEN_NODE_NEXT_KEY, "act", lamp, claims=turn("stolen-s1"))
+    answer = await cottage.retry_while_pressing(
+        KITCHEN_NODE_KEY, OPEN_BLIND, heard.state, Elm.kitchen_button, claims=turn("kitchen-s1")
+    )
+
+    assert stolen.outcome == ("refused", "challenge_mint_limited")
+    assert answer.outcome == ("ok", None)  # the press opened what the person was asked about
+    assert (cottage.state_of(Elm.lounge_blind), cottage.state_of(Elm.lounge_lamp)) == (
+        "open",
+        "off",
+    )
 
 
 # ------------------------------------------------------------------------------------ access

@@ -6,6 +6,7 @@ full path. Every port has a test double in `haso_house.testing`.
 
 from haso_house.ports.actuation_path import (
     ActionRunner,
+    ChallengeBusyError,
     ChallengeError,
     ChallengeExpiredError,
     ChallengeLedger,
@@ -168,7 +169,8 @@ __all__ = [
     "OutboxStoreError", "AgentSceneStore", "SceneStoreError", "ToolsCue",
     "AUDIT_WRITE_LIMIT_S", "AuditCoalescer", "Outgoing", "record_all_within", "record_within",
     # the actuation path, challenges and witnesses
-    "ActionRunner", "ChallengeError", "ChallengeExpiredError", "ChallengeLedger",
+    "ActionRunner", "ChallengeBusyError", "ChallengeError", "ChallengeExpiredError",
+    "ChallengeLedger",
     "ChallengeMismatchError", "ChallengeRoundsExceededError", "ChallengeUnknownError",
     "EvidenceInbox", "HouseNotSyncedError", "HouseView", "IdempotencyConflictError",
     "PolicyDecider", "PolicyExplainer", "TargetLookup", "UtterancePlanner", "WitnessSource",

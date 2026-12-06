@@ -10,7 +10,14 @@ from haso_house.domain.calls import EntryPoint
 from haso_house.domain.entities import EntityRef
 from haso_house.domain.envelope import EnvelopeStatus, ReasonCode, ToolEnvelope
 from haso_house.domain.errors import InvalidValueError
-from haso_house.domain.ids import ArgsDigest, ChallengeId, ClientId, EntityId, PolicyHash
+from haso_house.domain.ids import (
+    ArgsDigest,
+    ChallengeId,
+    ClientId,
+    EntityId,
+    PolicyHash,
+    SessionId,
+)
 
 # ------------------------------------------------------------------------------------------------
 # Proof that a confirmation happened: a soft answer from the client, or witnessed evidence.
@@ -129,6 +136,10 @@ class ChallengeBinding:
     kind: ConfirmationKind
     entity_ids: tuple[EntityId, ...]
     policy_hash: PolicyHash
+    session_id: SessionId | None = None
+    """The conversation that asked; None when its turn claim was unusable. While a WITNESS
+    challenge is open, only a request of the same session may replace it: a press answers the
+    question a person HEARD, which another holder of the key must not swap for its own."""
 
 
 @dataclass(frozen=True, slots=True)

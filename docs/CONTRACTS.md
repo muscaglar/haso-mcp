@@ -1218,7 +1218,11 @@ call, so a stale state is never a way around the limit.
 excluded), the resolved entity ids, the policy hash (`policy_hash` in an audit record: what the decision
 read of the client, of each entity and of policy.yaml, and what it produced), and an absolute deadline (45 s by default, never more
 than 60). **Single use:** it is consumed atomically the moment it is confirmed. **One pending per client:**
-a new mint cancels the old one. **Expiry:** the server's challenge ledger is the only authority; the seal's
+a new mint cancels the old one, except a WITNESS challenge that is still live: only a request of the SAME
+session (`session_id` of the turn claim) replaces that one. Any other request of that client, from another
+session or with no usable claim, is `refused / challenge_mint_limited` until the button is pressed or the
+challenge expires: a press confirms the question the person HEARD, which a second holder of the same key
+must not swap for its own. **Expiry:** the server's challenge ledger is the only authority; the seal's
 own lifetime, the client's clock and a re-sealed state cannot extend it, and an id the ledger does not hold
 is refused. **Rounds:** at most 8 retries. **Mints:** 6 UNCONFIRMED mints per 10 minutes per client by default (a
 confirmed challenge gives its place back, so a person who says yes, or presses, each time is never
@@ -1259,7 +1263,7 @@ re-resolves and re-evaluates on a fresh snapshot; if the entity ids or the polic
 | unknown, consumed, superseded or cancelled challenge | `refused / challenge_unknown` |
 | deadline passed | `refused / challenge_expired` |
 | other client, tool or arguments | `refused / challenge_mismatch` |
-| too many retries / too many mints | `refused / challenge_rounds_exceeded` / `challenge_mint_limited` |
+| too many retries / too many mints, or a live WITNESS challenge of another session | `refused / challenge_rounds_exceeded` / `challenge_mint_limited` |
 | the person said no | `refused / confirmation_declined` |
 | the client has no pinned witness, or it does not resolve | `refused / witness_unavailable` |
 | the client was removed or suspended while it waited, and a press confirmed | `refused / client_suspended` |
