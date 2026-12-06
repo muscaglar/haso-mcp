@@ -8,6 +8,10 @@ a metric name) is marked **contract**.
 The first version, not released yet. Newest first; an entry marked **contract** adds to or changes what a
 client, an operator, a file or a log reader can rely on.
 
+- **contract** The operator mount's attribute allow-list gains `rssi` and `signal_strength`, a device's Wi-Fi
+  or radio signal, so `entity_get` can say why a device drops off the network. A text value is masked as any
+  is; an IP or MAC address is still dropped, and a tracker, person or phone app's entity is still not served
+  at all, its signal included. The voice mount is unchanged: its reads carry no attributes.
 - **contract** Spoken forms: `find`, `query`, `weather` and `agenda` give each measured value, moment and length
   of time its WORDS beside it, in a new object `spoken` from the name of a field to that value said aloud, for a
   voice model to say as given instead of composing it (told `06:58`, a model said "seven minutes to seven").

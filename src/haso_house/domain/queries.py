@@ -227,11 +227,15 @@ ATTRIBUTE_ALLOW_LIST = frozenset(
         "media_title",
         "source",
         "battery_level",
+        "rssi",
+        "signal_strength",
     }
 )
 """State attributes an operator result may contain; everything else is dropped.
 
 An allow-list because integrations put tokens in attributes, and new ones keep appearing.
+`rssi` and `signal_strength` are a device's radio signal (dBm, or a word such as "good"): a tracker
+or a phone app's entity, whose signal would say who is at home, is not served at all (`is_served`).
 """
 
 THIRD_PARTY_ATTRIBUTES = frozenset({"media_title", "source"})

@@ -48,6 +48,14 @@ def test_an_allow_listed_name_keeps_plain_values_only() -> None:
     assert kept == {"is_volume_muted": False, "volume_level": 0.3, "supported_features": 0}
 
 
+def test_a_device_s_wifi_signal_is_kept_and_its_address_is_not() -> None:
+    kept = allowed_attributes(
+        {"rssi": -61, "signal_strength": "Good", "ip": "192.0.2.7", "mac": "00:00:5e:00:53:01"}
+    )
+
+    assert kept == {"rssi": -61, "signal_strength": "Good"}
+
+
 @pytest.mark.parametrize(
     ("state", "is_text"),
     [
