@@ -80,7 +80,8 @@ class HouseholdDesk:
         """Run `work` once admitted. A read that succeeds taints; a tainted write is refused.
 
         A read taints only with `reads_taint`, the default. A write is refused in a session that
-        is tainted by anything at all: a read, the client's claim, an announcement.
+        is tainted by anything at all: a read, the client's claim, an announcement. A read that
+        could not taint, for want of a usable turn claim to name its session, is refused too.
         """
         # The tool is fixed HERE: admission and audit must not trust what an adapter wrote.
         ctx = replace(ctx, tool=tool)
@@ -90,12 +91,13 @@ class HouseholdDesk:
         if envelope is None:
             client_id, session_id = ctx.client.client_id, ctx.claims.session_id
             tainted = self._taint.observe(client_id, ctx.claims)
-            if writes and tainted:
+            # Third-party text with no session to mark: no later `act` could know it was read.
+            unmarkable = not writes and self._reads_taint and session_id is None
+            if (writes and tainted) or unmarkable:
                 envelope = ToolEnvelope.because(ReasonCode.TAINTED_SESSION)
             else:
                 envelope = await work()
             reads_ok = not writes and envelope.status is EnvelopeStatus.OK
-            # Without a session id there is nothing to mark: such a turn counts as tainted anyway.
             if reads_ok and session_id is not None and self._reads_taint:
                 self._taint.taint_session(client_id, session_id, TaintCause.HOUSEHOLD_READ)
         return await self._guard.conclude(ctx, envelope, started, tainted=tainted, text=text)

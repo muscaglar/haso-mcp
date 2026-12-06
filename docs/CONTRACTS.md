@@ -898,7 +898,9 @@ routine (section 3.1), is `refused / tainted_session`. Taint is marked when a no
 written: mail stored yesterday taints the fresh session that reads it today. The three writes
 (`notes_append`, `todo_add`, `todo_done`) are refused with `tainted_session` once the session is tainted
 (a turn without a usable claim counts as tainted): a poisoned note or item cannot have itself copied, or
-an item ticked.
+an item ticked. A READ without a usable claim names no session the server could mark, so it is
+`refused / tainted_session` too and nothing is read: the text would otherwise reach a model whose next
+`act` the server could not tell from a clean one.
 
 With `reads_taint: false` in household.yaml (section 12) the owner switches the first rule off, and only
 the first: a household read then marks nothing, so house control and the three writes go on after it in

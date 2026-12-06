@@ -8,6 +8,11 @@ a metric name) is marked **contract**.
 The first version, not released yet. Newest first; an entry marked **contract** adds to or changes what a
 client, an operator, a file or a log reader can rely on.
 
+- **contract** Security: a household read (`agenda`, `notes_search`, `notes_read`, `todo_list`) that carries
+  no usable turn claim is `refused / tainted_session` while household.yaml's `reads_taint` is on, the
+  default. Before, it was answered and tainted nothing, since there was no session to mark, so a client that
+  left out `_meta` put third-party text in front of a model whose next `act` looked clean. voice-node sends
+  the claim with every call, so it is not affected.
 - **contract** Security: a live WITNESS challenge is replaced only by a request of the same session. Before,
   the newest request of a client always won, so a second holder of the same key (a copy, or the rotation
   twin) could send its own request while a person walked to the button, and the press confirmed that one
