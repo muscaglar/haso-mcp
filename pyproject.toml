@@ -14,14 +14,16 @@ classifiers = [
   "Typing :: Typed",
 ]
 dependencies = [
-  # Capped: haso_mcp imports SDK internals and leans on its bearer, scope, Origin and state-seal
-  # checks. Before raising it, run tests/e2e on the new major and read its auth changelog.
-  "mcp>=2.2,<3",
+  # Capped to the minor version tested: haso_mcp imports SDK internals and leans on its bearer,
+  # scope, Origin and state-seal checks. Before raising it, run tests/e2e on the new version and read its
+  # auth changelog; uv.lock pins the exact versions CI and a deployment install.
+  "mcp>=2.3,<2.4",
   "pydantic>=2.9",
   "pyyaml>=6.0",
   "structlog>=25.1",
   "websockets>=15.0",
   "starlette>=0.47",
+  "httpx2>=2.10",
   "uvicorn>=0.34",
   "opentelemetry-api>=1.30",
   "opentelemetry-sdk>=1.30",
@@ -33,6 +35,7 @@ otlp = ["opentelemetry-exporter-otlp-proto-http>=1.30"]
 
 [project.scripts]
 haso-mcp = "haso_mcp.app.cli:main"
+haso-mcp-demo = "haso_demo:main"
 
 [project.urls]
 Repository = "https://github.com/muscaglar/haso-mcp"
@@ -57,7 +60,7 @@ requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/haso_house", "src/haso_mcp"]
+packages = ["src/haso_house", "src/haso_mcp", "src/haso_demo"]
 
 # ---------------------------------------------------------------- ruff
 [tool.ruff]
@@ -168,7 +171,7 @@ exclude_also = [
 # The layers are drawn in docs/ARCHITECTURE.md. Rules that imports alone cannot express (who may CALL
 # what, where command strings may live) are meta-tests in tests/meta.
 [tool.importlinter]
-root_packages = ["haso_house", "haso_mcp"]
+root_packages = ["haso_house", "haso_mcp", "haso_demo"]
 include_external_packages = true
 
 [[tool.importlinter.contracts]]
@@ -247,6 +250,13 @@ name = "Nothing but tests imports haso_house.testing or the household fakes"
 type = "forbidden"
 source_modules = ["haso_house.*", "haso_mcp"]
 forbidden_modules = ["haso_house.testing", "haso_house.household.testing"]
+
+[[tool.importlinter.contracts]]
+id = "nothing-imports-the-demo"
+name = "haso_demo sits on top: the server never imports the demo, which may use the test doubles"
+type = "forbidden"
+source_modules = ["haso_house", "haso_mcp"]
+forbidden_modules = ["haso_demo"]
 
 [[tool.importlinter.contracts]]
 id = "packages-are-imported-whole"

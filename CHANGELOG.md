@@ -8,6 +8,11 @@ a metric name) is marked **contract**.
 The first version, not released yet. Newest first; an entry marked **contract** adds to or changes what a
 client, an operator, a file or a log reader can rely on.
 
+- A demo with no Home Assistant: `haso-mcp-demo tour` walks through the rules (a key alone, a WITNESS action
+  confirmed by a button, NEVER, taint, no existence oracle, the read-only operator mount, the audit trail)
+  in a few seconds, against Elm Cottage, the fictional test house, behind the real server.
+  `haso-mcp-demo serve` serves that house on 127.0.0.1 for an MCP client of your own. It is the package
+  `haso_demo`, which nothing in the server imports (a new import contract, `nothing-imports-the-demo`).
 - `uv.lock` is committed, and CI installs with `uv sync --locked`, so every run uses the versions that
   were tested; `docs/RUNBOOK.md` installs a server from it with `pip install --require-hashes`. The MCP
   SDK is capped to the minor version tested (`mcp>=2.3,<2.4`): haso-mcp leans on its bearer, scope and

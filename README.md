@@ -162,9 +162,9 @@ house, and by manual runs against one real Home Assistant. Not verified:
 - **CI, Linux, other versions.** What this file vouches for is a local run of the five checks: macOS,
   Python 3.13, the dependency versions installed that day. `.github/workflows/ci.yml` runs them on Linux,
   on Python 3.12 for a push to `main` and a pull request, on 3.12 and 3.13 once a week; no result of it
-  is recorded here, so read the repository's Actions page before relying on Linux or on Python 3.12. No
-  lock file is committed: each run resolves the newest versions `pyproject.toml` allows, and its lower
-  bounds are untried.
+  is recorded here, so read the repository's Actions page before relying on Linux or on Python 3.12. `uv.lock`
+  pins the exact versions CI installs and that were tested; the lower bounds of `pyproject.toml` are
+  untried.
 - **Review.** `tests/integration_core/golden/key_alone_reach.txt` is held still by a test, but only a
   person reading it line by line can say it is RIGHT, and that reading is the acceptance test of the tier
   model. Nobody outside the project has reviewed the code for security.

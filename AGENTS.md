@@ -24,7 +24,7 @@ OWNER edits for each wish: `docs/walkthrough.html`.
 | `uv run ruff check .` | lint: docstrings, complexity, banned time APIs, no print, no relative import |
 | `uv run ruff format --check .` | formatting, line length 100; `uv run ruff format .` fixes it |
 | `uv run pyright` | strict, over src/ and tests/ |
-| `uv run lint-imports` | the 7 import contracts of pyproject.toml |
+| `uv run lint-imports` | the 8 import contracts of pyproject.toml |
 | `uv run pytest --cov --cov-report=term-missing` | all of tests/, with the 90 % branch-coverage floor |
 | `uv run pytest tests/policy_engine -q` | ONE directory, in seconds; `path::name` runs one test |
 | `uv run pytest tests/e2e -q` | the REAL server (gate, keys, policy, SDK) in memory, no Home Assistant |
@@ -33,9 +33,8 @@ OWNER edits for each wish: `docs/walkthrough.html`.
 Run your module's test directory first (the last column of section 3: the directories are GROUPINGS, not mirrors of the
 module path), then `tests/meta`, and `make check` once at the end.
 
-There is NO demo mode: `haso-mcp serve`, `haso-mcp lint`, `haso-mcp reach` and `haso-mcp policy-explain` need a real
-Home Assistant, `haso-mcp insights` the settings and an audit log, `haso-mcp keygen` nothing. Without a house, the
-tests: a client's view in `tests/e2e/`, start-up and shutdown in `tests/app/`, the commands in `tests/cli/`.
+Without a house: `uv run haso-mcp-demo tour` (or `serve`), Elm Cottage behind the real server; a client's view in
+`tests/e2e/`, start-up and shutdown in `tests/app/`. Every `haso-mcp` command but `keygen` and `insights` needs one.
 
 ## 3. The map
 
@@ -56,6 +55,7 @@ tests: a client's view in `tests/e2e/`, start-up and shutdown in `tests/app/`, t
 | `src/haso_mcp/` | the adapter: gate, auth, arguments, a server per mount | `voice_server.py` | `mcp_*`, `http_gate` |
 | `src/haso_mcp/app/` | the ONE composition root, and the `haso-mcp` command | `container.py` | `app`, `cli` |
 | `src/haso_mcp/config/` | the settings model and its loader (`HASO_MCP_*`) | `models.py` | `routes_config` |
+| `src/haso_demo/` | the demo command: Elm Cottage behind the real server, and a tour | `tour.py` | `demo` |
 
 One line per MODULE, each with its test directory: `docs/ARCHITECTURE.md` "3. Package map". The single modules are
 tested in `tests/executor`, `tests/house_model_resolver`, `tests/challenges_witness`, `tests/audit_log`, `tests/outbox`
@@ -148,12 +148,12 @@ A name a client, an operator or a dashboard can see is a contract: write the doc
 ## 6. The gates that will fail you
 
 - **500-line modules** (a file must read alone): `tests/meta/test_repository_rules.py::test_source_files_stay_small`
-  says "split these modules". `src/haso_mcp/app/container.py`, `src/haso_mcp/app/cli.py` and
-  `src/haso_house/policy/engine.py` are CLOSE to the cap: what you add there goes into a module of its own.
+  says "split these modules"; what you add to a long module goes into a module of its own.
 - **Import contracts:** `layers`, `core-is-transport-agnostic`, `usecases-see-ports-only`, `adapter-sees-ports-only`,
-  `vendor-libraries-stay-in-their-adapter`, `test-doubles-stay-out-of-production`, `packages-are-imported-whole`.
-  `lint-imports` prints BROKEN and the import: depend on a port and wire the class under `src/haso_mcp/app/`; a new
-  top-level module needs a place in `layers`. What imports cannot express: `tests/meta/test_architecture_rules.py`.
+  `vendor-libraries-stay-in-their-adapter`, `test-doubles-stay-out-of-production`, `nothing-imports-the-demo`,
+  `packages-are-imported-whole`. `lint-imports` prints BROKEN and the import: depend on a port and wire the class
+  under `src/haso_mcp/app/`; a new top-level module needs a place in `layers`. What imports cannot express:
+  `tests/meta/test_architecture_rules.py`.
 - **Telemetry catalogue:** `TelemetryContractError` in a test is an undeclared name, field or type: section 5.
 - **Banned time APIs** (tests run on virtual time): ruff TID251 on `time.time`, `time.monotonic`, `time.sleep`,
   `asyncio.sleep`, `datetime.now`, in tests too. Take a `Clock` (`src/haso_house/ports/clock.py`: `now`, `sleep`,

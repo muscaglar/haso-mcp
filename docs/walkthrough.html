@@ -179,7 +179,7 @@ figure.diagram svg a { color: inherit; }
       <ul class="facts-inline">
         <li><b data-count="tools">26</b> tools on <b data-count="mounts">3</b> mounts</li>
         <li><b data-count="services">19</b> (domain, service) pairs an action on the house can emit</li>
-        <li><b data-count="import-contracts">7</b> import contracts</li>
+        <li><b data-count="import-contracts">8</b> import contracts</li>
         <li><b data-count="checks">5</b> checks before a commit</li>
       </ul>
 
@@ -567,7 +567,7 @@ figure.diagram svg a { color: inherit; }
       </figure>
 
       <div class="prose">
-        <p>The seven import contracts: <code>layers</code>, <code>core-is-transport-agnostic</code>, <code>usecases-see-ports-only</code>, <code>adapter-sees-ports-only</code>, <code>vendor-libraries-stay-in-their-adapter</code> (<code>websockets</code> only in <code>haso_house.ha</code>; structlog, OpenTelemetry and Prometheus only in <code>haso_house.telemetry</code>), <code>test-doubles-stay-out-of-production</code> and <code>packages-are-imported-whole</code>. When <code>lint-imports</code> prints BROKEN, depend on a port and wire the concrete class in <code data-path="src/haso_mcp/app/container.py">src/haso_mcp/app/container.py</code>.</p>
+        <p>The eight import contracts: <code>layers</code>, <code>core-is-transport-agnostic</code>, <code>usecases-see-ports-only</code>, <code>adapter-sees-ports-only</code>, <code>vendor-libraries-stay-in-their-adapter</code> (<code>websockets</code> only in <code>haso_house.ha</code>; structlog, OpenTelemetry and Prometheus only in <code>haso_house.telemetry</code>), <code>test-doubles-stay-out-of-production</code>, <code>nothing-imports-the-demo</code> and <code>packages-are-imported-whole</code>. When <code>lint-imports</code> prints BROKEN, depend on a port and wire the concrete class in <code data-path="src/haso_mcp/app/container.py">src/haso_mcp/app/container.py</code>.</p>
         <p>Rules that imports cannot express are AST tests in <code data-path="tests/meta/test_architecture_rules.py">tests/meta/test_architecture_rules.py</code>: Home Assistant command strings only in <code>haso_house.ha.commands</code>; <code>.call_service(</code> called only from the executor and <code>haso_house.ha</code>; <code>.mint(</code> reachable only from the policy engine and the container; witnessed <code>Evidence</code> constructed only in <code>haso_house.witness</code>.</p>
         <p>Ports are structural. An implementation does not import its port; a test in the implementing package assigns the object to a variable of the port's type and pyright checks the fit. Every port has one shared double in <code data-path="src/haso_house/testing">src/haso_house/testing</code>. Extend the shared one; do not write a private fake.</p>
       </div>
@@ -987,7 +987,7 @@ no problems found: 4 clients, 19 references checked, 1 cover without a device cl
           <tr><td><code>ruff check .</code></td><td>Lint: docstrings on everything public, complexity at most 10, no print, no relative import, and the banned time APIs (<code>time.time</code>, <code>asyncio.sleep</code>, <code>datetime.now</code>): take a <code>Clock</code></td><td>-</td></tr>
           <tr><td><code>ruff format --check .</code></td><td>Formatting, line length 100; <code>ruff format .</code> fixes it</td><td>-</td></tr>
           <tr><td><code>pyright</code></td><td>Strict types over <code data-path="src">src</code> and <code data-path="tests">tests</code></td><td>about 5 s</td></tr>
-          <tr><td><code>lint-imports</code></td><td>The 7 import contracts of <code data-path="pyproject.toml">pyproject.toml</code></td><td>-</td></tr>
+          <tr><td><code>lint-imports</code></td><td>The 8 import contracts of <code data-path="pyproject.toml">pyproject.toml</code></td><td>-</td></tr>
           <tr><td><code>pytest --cov --cov-report=term-missing</code></td><td>All of <code data-path="tests">tests</code>, with the 90 % branch-coverage floor</td><td>the longest of the five</td></tr>
           <tr><td><code>uv run pytest tests/policy_engine -q</code></td><td>One directory; <code>path::name</code> runs one test. <code>--cov</code> is no default, so a partial run never trips the coverage floor.</td><td>1 to 3 s</td></tr>
         </tbody>
