@@ -84,8 +84,14 @@ async def test_a_key_narrowed_to_lights_cannot_tell_a_hidden_thing_from_an_absen
     players = await cottage.call(
         LOUNGE_NODE_KEY, "find", {"domain": "media_player"}, claims=LOUNGE_TURN
     )
+    searches = [
+        await cottage.call(LOUNGE_NODE_KEY, "find", {"query": said}, claims=LOUNGE_TURN)
+        for said in ("lounge tv", "no such tv")
+    ]
     lights = await cottage.call(LOUNGE_NODE_KEY, "find", {"domain": "light"}, claims=LOUNGE_TURN)
-    assert players.outcome == ("miss", "no_match")
+    assert players.outcome == ("ok", None)
+    assert players.detail == {"entities": [], "total": 0, "truncated": False}
+    assert searches[0].body == searches[1].body == players.body
     assert lights.detail["total"] == 13  # every ordinary light of the house; not the door release
     assert cottage.link.service_calls == ()
 

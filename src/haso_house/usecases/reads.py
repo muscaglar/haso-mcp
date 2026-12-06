@@ -137,8 +137,8 @@ class ReadService:
         readable = self._policy.readable(client, _by_id(snapshot.entities.values()), snapshot)
         result = self._lookup.find(request, client, readable, snapshot)
         self._log(len(result.hits), ReadSource.MIRROR)
-        if not result.hits:
-            return ToolEnvelope.because(ReasonCode.NO_MATCH)
+        # Nothing found is an ANSWER, with no words: the model searches again or says so itself. A
+        # `no_match` would be spoken at once, before the model's own answer (a node speaks a `say`).
         said = _Said(self._spoken, self._clock.now())
         listed: list[JsonValue] = [_listing(entity, snapshot, said) for entity in result.hits]
         detail = {"entities": listed, "total": result.total, "truncated": result.truncated}

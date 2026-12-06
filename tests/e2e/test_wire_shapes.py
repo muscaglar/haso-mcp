@@ -26,6 +26,11 @@ NOT_FOUND = {
     "say": "I couldn't find anything like that.",
     "reason": "no_match",
 }
+NOTHING_FOUND: dict[str, Any] = {
+    "contract": 1,
+    "status": "ok",  # and no `say`: the model, which may search again, words the answer
+    "detail": {"entities": [], "total": 0, "truncated": False},
+}
 YES_OR_NO_FORM = {
     "type": "object",
     "properties": {"confirm": {"type": "boolean"}},
@@ -57,15 +62,18 @@ async def test_a_hello_with_the_agreed_manifest_is_answered_with_the_four_fields
     assert outbox_uri.startswith("house://outbox/")
 
 
-async def test_a_miss_is_spoken_whether_it_comes_from_act_or_from_find(cottage: Cottage) -> None:
+async def test_an_act_on_nothing_is_spoken_and_a_find_of_nothing_is_an_empty_answer(
+    cottage: Cottage,
+) -> None:
     nothing_to_act_on = await cottage.call(
         KITCHEN_NODE_KEY, "act", act("turn_on", ids=["light.no_such_lamp"])
     )
-    nothing_found = await cottage.call(KITCHEN_NODE_KEY, "find", {"query": "garage"})
+    hidden = await cottage.call(KITCHEN_NODE_KEY, "find", {"query": "garage"})
+    absent = await cottage.call(KITCHEN_NODE_KEY, "find", {"query": "no such garage"})
 
-    # The garage door exists, but this key may not read it: the same words, and no more.
     assert envelope_on_the_wire(nothing_to_act_on) == NOT_FOUND
-    assert envelope_on_the_wire(nothing_found) == NOT_FOUND
+    # The garage door exists, but this key may not read it: no words, and nothing to tell it by.
+    assert envelope_on_the_wire(hidden) == envelope_on_the_wire(absent) == NOTHING_FOUND
 
 
 async def test_a_witness_round_carries_its_prompt_in_the_results_meta(cottage: Cottage) -> None:

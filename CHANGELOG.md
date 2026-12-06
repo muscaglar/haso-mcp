@@ -8,6 +8,13 @@ a metric name) is marked **contract**.
 The first version, not released yet. Newest first; an entry marked **contract** adds to or changes what a
 client, an operator, a file or a log reader can rely on.
 
+- **contract** `find` answers a search that matches nothing with `ok`, no `say` and `{"entities": [],
+  "total": 0, "truncated": false}`, instead of `miss / no_match` and "I couldn't find anything like that.": a
+  node speaks a `say` at once, so a speaker said that line and then, once its model had searched again, the
+  answer. `no_match` stays for `act` and `query`. What the key may not read still looks exactly like what
+  does not exist. And `find` leaves the filler words `my`, `your`, `our`, `the`, `a`, `this`, `that`, `of`
+  and `host` out of the words it must find, so "your IP address" finds an "IP Address" sensor; a name that
+  holds one of them still matches as it was said.
 - **contract** The operator mount's attribute allow-list gains `rssi` and `signal_strength`, a device's Wi-Fi
   or radio signal, so `entity_get` can say why a device drops off the network. A text value is masked as any
   is; an IP or MAC address is still dropped, and a tracker, person or phone app's entity is still not served

@@ -41,7 +41,7 @@ with `isError: false` for EVERY status:
 |---|---|---|
 | `contract` | integer | The contract version the envelope was written for. Currently `1`. |
 | `status` | string | One of the six values below. A client can switch on it. |
-| `say` | string, optional | Server-authored text a voice client may speak VERBATIM. Absent means stay SILENT: a complete success says nothing, and neither does any `miss` of `handle_utterance` (the words go on to the client's language model). A `no_match` of `act`, `find` or `query` is spoken. |
+| `say` | string, optional | Server-authored text a voice client may speak VERBATIM. Absent means stay SILENT: a complete success says nothing, and neither does any `miss` of `handle_utterance` (the words go on to the client's language model). A `no_match` of `act` or `query` is spoken; `find` has none: nothing found is `ok` with no entities, and silent. |
 | `detail` | object, optional | Opaque data for the client's language model. Shapes per tool are in section 3. Client code never branches on it. |
 | `reason` | string, optional | A stable machine code. Present for every status except `ok`. |
 
@@ -642,11 +642,18 @@ alias: equal to it, starting with it, holding it, or else every word somewhere i
 its domain. Only an entity the query matches in none of these ways is scored again with the English
 singular of both sides (as `act` makes it, above; any part of a name, so "lamps" finds "Table Lamp"), and
 ranked below EVERY entity the query matched as it was said: "lights" lists "Under Cabinet Lights" before
-a "Light", and "lounge lamps" still finds "Lounge Lamp".
+a "Light", and "lounge lamps" still finds "Lounge Lamp". When it looks for every word, the search leaves
+out the filler words `my`, `your`, `our`, `the`, `a`, `this`, `that`, `of` and `host` (`FILLER_WORDS` in
+`resolver.py`), so "your IP address" finds what "IP address" finds; a name that holds one still matches
+as it was said, and a query of nothing but filler words is looked for whole.
+**Nothing found is an answer, not a refusal:** `ok`, no `say`, `detail` `{"entities": [], "total": 0,
+"truncated": false}`. A node speaks a `say` at once, so a `no_match` was heard before the model, which
+may search again, gave its own answer. Something the key may not read is as absent as ever: the same
+empty answer, byte for byte.
 `detail`: `{"entities": [{"entity_id", "name", "area", "domain", "state", "spoken"?: {"state"}}], "total": integer,
 "truncated": bool}`; `spoken.state` says a state that is a reading in a unit, a moment, a day or a time of day
 ("Spoken forms", section 3).
-Reasons: `scope_missing`, `client_suspended`, `rate_limited`, `invalid_arguments`, `no_match`,
+Reasons: `scope_missing`, `client_suspended`, `rate_limited`, `invalid_arguments`,
 `house_unavailable`, `house_not_synced`.
 
 #### `query` — scope `house:read`

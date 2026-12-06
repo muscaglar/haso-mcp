@@ -57,3 +57,16 @@ async def test_an_entity_without_an_area_or_a_state_is_listed_with_nulls() -> No
             "state": None,
         }
     ]
+
+
+async def test_nothing_found_is_an_empty_answer_with_no_words() -> None:
+    rig = build_read_rig()
+
+    envelope = await rig.service.find(FIND, FindRequest(query="no such thing"))
+
+    # A `say` would be spoken at once, before the model, which may search again, answers.
+    assert envelope.to_wire() == {
+        "contract": 1,
+        "status": "ok",
+        "detail": {"entities": [], "total": 0, "truncated": False},
+    }

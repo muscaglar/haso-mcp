@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
@@ -15,7 +16,7 @@ from haso_house.domain import (
     HaConnectionId,
     HouseSnapshot,
 )
-from haso_house.resolver import TargetResolver
+from haso_house.resolver import FILLER_WORDS, TargetResolver
 from haso_house.testing import (
     ELM_EPOCH,
     Elm,
@@ -112,6 +113,49 @@ def test_the_words_of_a_query_may_be_the_room_or_the_kind_of_thing() -> None:
         Elm.kitchen_speaker
     ]
     assert _find(FindRequest(query="kitchen sauna"), EVERYTHING).total == 0
+
+
+ADDRESSED = _house(
+    make_entity("sensor.speaker_ip_address", area=None, name="Speaker IP Address"),
+    make_entity("sensor.speaker_version", area=None, name="Speaker Version"),
+    make_entity("light.over_the_door", area="study", name="Light Over The Door"),
+    make_entity("light.study_ceiling", area="study", name="Ceiling"),
+)
+
+
+@pytest.mark.parametrize("word", sorted(FILLER_WORDS))
+def test_a_filler_word_is_left_out_of_the_words_a_search_must_find(word: str) -> None:
+    found = _find(
+        FindRequest(query=f"{word} IP address"), tuple(ADDRESSED.entities.values()), ADDRESSED
+    )
+
+    assert _ids(found) == ["sensor.speaker_ip_address"]
+
+
+def test_your_ip_address_finds_the_ip_address_and_every_other_word_still_counts() -> None:
+    everything = tuple(ADDRESSED.entities.values())
+
+    assert _ids(_find(FindRequest(query="your IP address"), everything, ADDRESSED)) == [
+        "sensor.speaker_ip_address"
+    ]
+    assert _find(FindRequest(query="your MAC address"), everything, ADDRESSED).total == 0
+
+
+def test_a_name_that_holds_a_filler_word_still_matches_as_it_was_said() -> None:
+    everything = tuple(ADDRESSED.entities.values())
+
+    assert _ids(_find(FindRequest(query="light over the door"), everything, ADDRESSED)) == [
+        "light.over_the_door"
+    ]
+    assert _ids(_find(FindRequest(query="the door"), everything, ADDRESSED)) == [
+        "light.over_the_door"
+    ]
+
+
+def test_a_query_of_nothing_but_filler_words_is_looked_for_whole() -> None:
+    found = _find(FindRequest(query="the"), tuple(ADDRESSED.entities.values()), ADDRESSED)
+
+    assert _ids(found) == ["light.over_the_door"], "not everything, as an empty query would be"
 
 
 def test_equal_matches_list_the_callers_own_room_first() -> None:

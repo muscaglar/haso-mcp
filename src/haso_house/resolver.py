@@ -45,6 +45,13 @@ _WITHIN = 2
 _WORDS = 1
 """Every word of the query appears somewhere in the entity's names, area or domain."""
 
+FILLER_WORDS = frozenset({"my", "your", "our", "the", "a", "this", "that", "of", "host"})
+"""Words a search leaves out when it looks for every word: "your IP address" is "IP address".
+
+Only there: a name that holds one of them still matches exactly, by its start or within. A query of
+nothing but these words is looked for whole.
+"""
+
 _NO_MATCH = 0
 
 _STRICT = _EXACT
@@ -237,7 +244,9 @@ def _level(query: str, names: Sequence[str], described: str) -> int:
         return _PREFIX
     if any(query in name for name in names):
         return _WITHIN
-    return _WORDS if all(word in described for word in query.split()) else _NO_MATCH
+    words = query.split()
+    words = [word for word in words if word not in FILLER_WORDS] or words
+    return _WORDS if all(word in described for word in words) else _NO_MATCH
 
 
 def _names_of(entity: Entity) -> tuple[str, ...]:
