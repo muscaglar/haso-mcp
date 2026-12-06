@@ -526,6 +526,7 @@ figure.diagram svg a { color: inherit; }
           <tr><td><code data-path="src/haso_mcp">src/haso_mcp</code></td><td>The adapter: the gate, authentication, argument parsing, one server object per mount.</td><td><code data-path="src/haso_mcp/voice_server.py">voice_server.py</code></td><td><code data-path="tests/mcp_plumbing">tests/mcp_plumbing</code>, <code data-path="tests/mcp_servers">tests/mcp_servers</code>, <code data-path="tests/http_gate">tests/http_gate</code></td></tr>
           <tr><td><code data-path="src/haso_mcp/app">src/haso_mcp/app</code></td><td>The one composition root, and the <code>haso-mcp</code> command.</td><td><code data-path="src/haso_mcp/app/container.py">container.py</code></td><td><code data-path="tests/app">tests/app</code>, <code data-path="tests/cli">tests/cli</code></td></tr>
           <tr><td><code data-path="src/haso_mcp/config">src/haso_mcp/config</code></td><td>The settings model and its loader (<code>HASO_MCP_*</code>).</td><td><code data-path="src/haso_mcp/config/models.py">models.py</code></td><td><code data-path="tests/routes_config">tests/routes_config</code></td></tr>
+          <tr><td><code data-path="src/haso_demo">src/haso_demo</code></td><td>The demo command, <code>haso-mcp-demo</code>: Elm Cottage behind the real server, and a tour of the rules. Nothing in the server imports it.</td><td><code data-path="src/haso_demo/tour.py">tour.py</code></td><td><code data-path="tests/demo">tests/demo</code></td></tr>
         </tbody>
       </table></div>
 
@@ -784,7 +785,7 @@ todo:
       <span class="eyebrow">What keeps it safe</span>
       <h2>The safety model</h2>
       <div class="prose">
-        <p>The design follows from one assumption: a client can be wrong (a language model that read a poisoned web page) or hostile (a stolen node), and the server bounds the harm either can do. It denies by default. A scope, a tier and a frozen table each have to say yes, and the lowest layer checks again on its own.</p>
+        <p>The design follows from one assumption: a client can be wrong (a language model that read a poisoned web page) or hostile (a stolen node), and the server bounds the harm either can do. It denies by default. A scope, a tier and a frozen table each have to say yes, and the lowest layer checks again on its own. The same model on one page of text, with what it does not protect: <code data-path="docs/SECURITY-MODEL.md">docs/SECURITY-MODEL.md</code>.</p>
       </div>
       <div class="cols">
         <div><span class="pill pill--ok">key alone</span><p>The client's own area plus a small named shared set, at most 6 entities unless policy.yaml says otherwise (<code data-key="policy:limits.key_alone_max_entities">key_alone_max_entities</code>), reversible services only: lights, scenes the owner has read, media transport, and a volume, a heating set-point or a light's white inside a configured clamp; a light's colour where the owner opened colours. Also the routines the owner marked key-alone. It takes the key, and a soft yes when the turn had no wake word or media is playing. The same yes is asked for more entities than the cap, from a speaker with no confirm button set up, when the number is the only thing in the way (<code data-key="policy:limits.many_without_witness">many_without_witness: ask</code>).</p></div>
@@ -1008,7 +1009,7 @@ no problems found: 4 clients, 19 references checked, 1 cover without a device cl
       <span class="eyebrow">From a checkout to a served house</span>
       <h2>Running it</h2>
       <div class="prose">
-        <p>You need Python 3.12 or newer, a Home Assistant you can reach, and a long-lived access token of a dedicated non-admin Home Assistant user. No Home Assistant at hand: <code>uv sync --all-groups</code>, then <code>uv run pytest tests/e2e -q</code> drives the real server against the in-memory Elm Cottage, and <code data-cli="keygen">haso-mcp keygen</code> needs no settings at all.</p>
+        <p>You need Python 3.12 or newer, a Home Assistant you can reach, and a long-lived access token of a dedicated non-admin Home Assistant user. No Home Assistant at hand: <code>uv sync --all-groups</code>, then <code>uv run haso-mcp-demo tour</code> walks through the rules against the in-memory Elm Cottage in a few seconds, <code>uv run haso-mcp-demo serve</code> serves that house to an MCP client of your own, <code>uv run pytest tests/e2e -q</code> drives the real server from a client's side, and <code data-cli="keygen">haso-mcp keygen</code> needs no settings at all.</p>
       </div>
       <ol class="stages">
         <li class="stage"><div>

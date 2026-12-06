@@ -8,6 +8,9 @@ a metric name) is marked **contract**.
 The first version, not released yet. Newest first; an entry marked **contract** adds to or changes what a
 client, an operator, a file or a log reader can rely on.
 
+- The documents are rewritten in plain, shorter sentences, with lists for steps and cases; no rule, number
+  or name changed. The README starts with what the server is for and a five-minute demo, and a new page,
+  `docs/SECURITY-MODEL.md`, says on one page whom the server defends against and what it does not protect.
 - A demo with no Home Assistant: `haso-mcp-demo tour` walks through the rules (a key alone, a WITNESS action
   confirmed by a button, NEVER, taint, no existence oracle, the read-only operator mount, the audit trail)
   in a few seconds, against Elm Cottage, the fictional test house, behind the real server.

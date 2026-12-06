@@ -1,26 +1,30 @@
 # Telemetry catalogue (v0.1)
 
-Every log event, span and metric that haso-mcp emits is listed here, and nowhere else. The same catalogue
-exists as code in `haso_house/ports/telemetry.py` (events and spans), `telemetry_metrics.py` and
-`telemetry_fields.py` (label vocabularies and field types); `tests/meta/test_telemetry_doc.py` fails when this
-file and that code disagree.
-Adding a name means adding it in both places, with a `CHANGELOG.md` line marked **contract**, in this order:
+This document lists every log event, span and metric that haso-mcp emits, and nowhere else lists them. The same
+catalogue exists as code:
 
-1. Its row here, in section 3, 4 or 5: exactly five cells, field names back-quoted or `-`, the level word as the
-   code has it. A `|` inside a cell silently drops the row from what the test reads.
+- `haso_house/ports/telemetry.py`: the events and spans;
+- `telemetry_metrics.py` and `telemetry_fields.py`: the label vocabularies and field types.
+
+`tests/meta/test_telemetry_doc.py` fails when this file and that code disagree.
+
+To add a name, add it in both places, with a `CHANGELOG.md` line marked **contract**, in this order:
+
+1. Its row here, in section 3, 4 or 5. A row has exactly five cells. Field names are back-quoted, or `-` for none.
+   The level word is spelt as the code has it. A `|` inside a cell silently drops the row from what the test reads.
 2. `src/haso_house/ports/telemetry.py`: the `LogEvent` member AND its `LOG_EVENTS` entry (`_debug`, `_info`,
-   `_warning` or `_error` sets the level), or the `SpanName` member and its `SPANS` entry; a metric in
+   `_warning` or `_error` sets the level), or the `SpanName` member and its `SPANS` entry. A metric goes in
    `src/haso_house/ports/telemetry_metrics.py`.
-3. `src/haso_house/ports/telemetry_fields.py`: an `ErrorEvent` member for an error-level event; for a new field
-   name a `FIELD_TYPES` entry, and its row under "Field and attribute types" below.
-4. By hand, no test asks: "Events worth an alert" below.
-5. `tests/ports/test_telemetry_catalogue.py` holds the code's side together; in your own test, assert the emission
+3. `src/haso_house/ports/telemetry_fields.py`: an `ErrorEvent` member for an error-level event. For a new field
+   name, a `FIELD_TYPES` entry, and its row under "Field and attribute types" below.
+4. By hand, since no test asks: "Events worth an alert" below.
+5. `tests/ports/test_telemetry_catalogue.py` holds the code's side together. In your own test, assert the emission
    with `RecordingTelemetry`.
 
 ## 1. How code emits
 
 Code never imports a logging, tracing or metrics library. It receives the `Telemetry` port
-(`haso_house/ports/telemetry.py`) through its constructor and calls six methods:
+(`haso_house/ports/telemetry.py`) through its constructor, and calls six methods:
 
 | Method | Use |
 |---|---|
@@ -31,19 +35,21 @@ Code never imports a logging, tracing or metrics library. It receives the `Telem
 | `gauge(MetricName.X, value, **labels)` | Set a gauge. |
 | `bound(**context)` | Bind context identifiers for the enclosed block. |
 
-Two implementations exist. `haso_house.telemetry.facade` is the production one: structlog (JSON lines in
-production, key-value in development), OpenTelemetry and Prometheus. It **fails open** and is time-bounded,
-because telemetry must never break the work it observes. `haso_house.testing.RecordingTelemetry` is the
-test double, and it is **strict**: an undeclared field, attribute, label or context key, a field or label
-VALUE of the wrong type, or the wrong instrument raises `TelemetryContractError`. Every test uses
-it, so a slip against this catalogue fails a test instead of shipping. If a stage can fail silently,
-that is a missing test.
+Two implementations exist:
+
+- **`haso_house.telemetry.facade`** is the production one: structlog (JSON lines in production, key-value in
+  development), OpenTelemetry and Prometheus. It **fails open** and is time-bounded, because telemetry must never
+  break the work it observes.
+- **`haso_house.testing.RecordingTelemetry`** is the test double, and it is **strict**. It raises
+  `TelemetryContractError` for an undeclared field, attribute, label or context key; for a field or label VALUE of
+  the wrong type; or for the wrong instrument. Every test uses it, so a slip against this catalogue fails a test
+  instead of shipping. If a stage can fail silently, that is a missing test.
 
 ## 2. Context identifiers, bound once
 
-These seven identifiers are bound with `Telemetry.bound` where they become known and are inherited by
-every log line and span below that point, across `await` and into tasks started from there. They are never
-passed again as a field or an attribute (a test enforces that).
+Context identifiers say which request, client or decision a line belongs to. These seven are bound with
+`Telemetry.bound` where they become known. Every log line and span below that point inherits them, across `await`
+and into tasks started from there. They are never passed again as a field or an attribute (a test enforces that).
 
 | Key | Bound by | Where |
 |---|---|---|
@@ -55,18 +61,18 @@ passed again as a field or an attribute (a test enforces that).
 | `challenge_id` | `challenges.py`, `usecases/actuation.py` | By the challenge book around its own `challenge.minted` and `challenge.expired` (the id exists only then); by the use case around the minted audit record and every retry round of that challenge; by the book again around its verdict on a press it judged against a pending WITNESS challenge (`witness.evidence.accepted`, and `witness.evidence.rejected` with `outside_window`), because the watcher knows whose press it was and never which challenge it answers. |
 | `ha_connection_id` | `ha/link.py` | Around each connection's receive loop AND inside every `ask()`: a request runs in its caller's task, which never saw the connection being made. |
 
-`challenge.expired` and `outbox.expired` are housekeeping lines: they are written outside any request's
-context, so they never borrow the identifiers of the caller that happened to find them.
+`challenge.expired` and `outbox.expired` are housekeeping lines. They are written outside any request's context, so
+they never borrow the identifiers of the caller that happened to find them.
 
-Metrics do not inherit log context, so the identifiers that matter for aggregation (`tool`, `client_kind`)
-appear on metrics as explicit labels. No metric names a client: `/metrics` needs no key, so it says what
-happened and never WHO did it. Which client did something is in the log, where it is bound as `client_id`.
+Metrics do not inherit log context. So the identifiers that matter for aggregation (`tool`, `client_kind`) appear on
+metrics as explicit labels. No metric names a client: `/metrics` needs no key, so it says what happened and never
+WHO did it. Which client did something is in the log, where it is bound as `client_id`.
 
 ## 3. Log events
 
-Levels follow `docs/ENGINEERING.md` section 6: `debug` for developers, `info` for an operator's timeline,
-`warning` for something degraded that recovered, `error` for something that failed and needs a human. An
-event has exactly one level; if two are needed, there are two events. "Emitted by" names the module, under `src/haso_house/` or `src/haso_mcp/`.
+Each row is one event. Levels follow `docs/ENGINEERING.md` section 6 (`debug`, `info`, `warning`, `error`). An event
+has exactly one level; if two are needed, there are two events. "Emitted by" names the module, under
+`src/haso_house/` or `src/haso_mcp/`.
 
 | Event | Level | Fields | Emitted by | Meaning |
 |---|---|---|---|---|
@@ -158,12 +164,14 @@ event has exactly one level; if two are needed, there are two events. "Emitted b
 
 ### Field and attribute types
 
-A name is not enough: a field called `service` could still be handed an entity id, and one called
-`reason` a sentence. So every field and span-attribute NAME also declares what it may hold, in
-`telemetry_fields.FIELD_TYPES`, and the recording double refuses anything else. One name has one meaning
-wherever it appears, which is why a few list more than one enum. A **token** is a string of at most 64
-characters without white space (an exception class name, a rule id, a version): long enough for those,
-too strict for a sentence. `None` is always allowed.
+A name is not enough: a field called `service` could still be handed an entity id, and one called `reason` a
+sentence. So every field and span-attribute NAME also declares what it may hold, in `telemetry_fields.FIELD_TYPES`.
+The recording double refuses anything else.
+
+- One name has one meaning wherever it appears. That is why a few names list more than one enum.
+- A **token** is a string of at most 64 characters without white space (an exception class name, a rule id, a
+  version). That is long enough for those, and too strict for a sentence.
+- `None` is always allowed.
 
 | Name | May hold |
 |---|---|
@@ -253,15 +261,23 @@ too strict for a sentence. `None` is always allowed.
 | `waited_ms` | number |
 | `where` | token |
 
-`error_type` is an exception class name and `error_code` is Home Assistant's short error code or one of
-this server's own (`codec_refused_request`, `undecodable_reply`, `entity_unavailable`); neither is
-ever a message. `where` is `module:function:line`, the innermost frame of this project's own code the
-exception passed through (of any code when none was ours), cut to a token: a location, never a value. `rule_id` and `clamp_id` are the stable ids from the NEVER list and from policy.yaml.
-`services` and `mounts` list dotted service names and mount names. `intent` is a Home Assistant intent
-name. `node_name` and `node_version` are the only client-supplied strings that are logged; `NodeManifest`
-restricts them to letters, digits and `._+-`. `key_owner` is a client id.
+What some of these names hold:
+
+- `error_type` is an exception class name. It is never a message.
+- `error_code` is Home Assistant's short error code, or one of this server's own (`codec_refused_request`,
+  `undecodable_reply`, `entity_unavailable`). It is never a message.
+- `where` is `module:function:line`: the innermost frame of this project's own code that the exception passed
+  through (of any code when none was ours), cut to a token. It is a location, never a value.
+- `rule_id` and `clamp_id` are the stable ids from the NEVER list and from policy.yaml.
+- `services` and `mounts` list dotted service names and mount names.
+- `intent` is a Home Assistant intent name.
+- `node_name` and `node_version` are the only client-supplied strings that are logged. `NodeManifest` restricts them
+  to letters, digits and `._+-`.
+- `key_owner` is a client id.
 
 ### Events worth an alert
+
+These events deserve a page or a look when they appear.
 
 | Event | Why |
 |---|---|
@@ -282,16 +298,16 @@ restricts them to letters, digits and `._+-`. `key_owner` is a client id.
 | `outbox.store.failed` | Announcements are not durable, or are being lost. |
 | `scenes.store.failed` | Agent scenes cannot be saved, or a deletion on the command line is not taken in: look at the scenes file in `data_dir` (`docs/RUNBOOK.md` section 13). |
 
-Every `error`-level event is counted in `haso_error_events_total{event}`, so each row above that is an
-error can page from `/metrics` without a log pipeline (section 5 has the rules).
+Every `error`-level event is counted in `haso_error_events_total{event}`. So each row above that is an error can page
+from `/metrics` without a log pipeline (section 5 has the rules).
 
 ## 4. Spans
 
-Every unit of work a user would notice is a span. The MCP SDK emits its own server span per JSON-RPC message
-(tracer `mcp-python-sdk`, name `tools/call <tool>`); our `tool.call` span nests inside it, so a trace reads
-`http.request` > `tools/call act` > `tool.call` > `policy.evaluate` / `executor.execute` > `executor.call` >
-`ha.request`. Spans carry the bound context as attributes in addition to the ones below, and their
-attribute values are typed by the same table as log fields.
+Every unit of work a user would notice is a span. The MCP SDK emits its own server span per JSON-RPC message (tracer
+`mcp-python-sdk`, name `tools/call <tool>`). Our `tool.call` span nests inside it, so a trace reads `http.request` >
+`tools/call act` > `tool.call` > `policy.evaluate` / `executor.execute` > `executor.call` > `ha.request`. Spans carry
+the bound context as attributes, in addition to the ones below. Their attribute values are typed by the same table
+as log fields.
 
 | Span | Attributes | Parent | Emitted by | Covers |
 |---|---|---|---|---|
@@ -309,8 +325,8 @@ attribute values are typed by the same table as log fields.
 
 ## 5. Metrics
 
-Every decision is a counter and every wait is a histogram. Names are Prometheus names; durations are in
-seconds; counters end in `_total`. `/metrics` serves them in the Prometheus text format.
+Every decision is a counter, and every wait is a histogram. Names are Prometheus names. Durations are in seconds.
+Counters end in `_total`. `/metrics` serves them in the Prometheus text format.
 
 | Metric | Type | Unit | Labels (value type) | Emitted by |
 |---|---|---|---|---|
@@ -356,39 +372,53 @@ seconds; counters end in `_total`. `/metrics` serves them in the Prometheus text
 
 ### Label cardinality is bounded by construction
 
-A label value is a member of a closed enum or a bool, and nothing else can be one: the catalogue declares
-each label's **type**, `MetricSpec` refuses any other type, and the recording double refuses a value of the
-wrong type. An entity id, an area, a client's name, a routine name, a sentence or an error message
-therefore has no way to become a label. A test asserts that no metric can exceed 1,100 series in the worst case: the widest is refusals by
-tool and reason, a product nobody sees in full.
-A `None` label value is exported as `none` (the tier of a request refused before it was placed in one;
-`haso_http_requests_total{status_class="none"}` counts requests that ended without any answer, a caller
-that hung up among them); a `HouseService` is exported as its dotted name (`light.turn_on`), the spelling
-of `services` and of the audit record.
+A label value is a member of a closed enum or a bool, and nothing else can be one:
 
-Notes on single metrics. `haso_tool_calls_total` counts dry runs like any other call (they are admitted, charged
-and answered); `haso_policy_decisions_total{dry_run="true"}` says how many of the decisions ran nothing, and
-`haso_executor_calls_total` counts only what really reached the house. `haso_house_syncs_total{result="superseded"}` counts loads that the house or the
-connection overtook: they are dropped, and the load that follows reports `ok` or `failed`.
-`haso_house_snapshot_age_seconds` is the age of the last COMPLETE load, served or not; it is written when a
-snapshot is asked for, when a sync finishes and when a reload fails, so it moves with traffic and retries, not
-on a timer. `haso_house_entities == 0` is the unsynced signal. `haso_key_days_until_expiry` is the days until
-the FIRST client loses access: for each client, the days its longest-lived key has left, and of those the
-smallest; `+Inf` when no client has a key that can expire. `haso_outbox_depth` counts the unexpired items
-waiting for every client together (at most 32 a client).
+- the catalogue declares each label's **type**;
+- `MetricSpec` refuses any other type;
+- the recording double refuses a value of the wrong type.
 
-**Not on `/metrics`, on purpose.** Confirmations and button presses are not counted: when they happen says
-when people are at home, and `/metrics` answers anyone on the machine. Their log events
-(`challenge.*`, `witness.evidence.*`) and the span `challenge.wait` say all of it, to whoever reads the log. `haso_error_events_total` adds one for every `error`-level
-log line, whoever wrote it, under the event's name (`ErrorEvent` is exactly the `error` rows of section 3).
-Every series exists at zero from start-up, so `increase(haso_error_events_total[5m]) > 0` also catches the
-FIRST occurrence of an event. `keys.load.failed` is written, and so counted, only once an hour while a failure
-lasts: alert on it with a longer window, `increase(haso_error_events_total{event="keys.load.failed"}[65m]) > 0`.
+So an entity id, an area, a client's name, a routine name, a sentence or an error message has no way to become a
+label. A test asserts that no metric can exceed 1,100 series in the worst case. The widest is refusals by tool and
+reason, a product nobody sees in full.
+
+How two kinds of value are exported:
+
+- A `None` label value is exported as `none`. Examples: the tier of a request refused before it was placed in one;
+  `haso_http_requests_total{status_class="none"}`, which counts requests that ended without any answer, a caller that
+  hung up among them.
+- A `HouseService` is exported as its dotted name (`light.turn_on`), the spelling of `services` and of the audit
+  record.
+
+### Notes on single metrics
+
+- `haso_tool_calls_total` counts dry runs like any other call: they are admitted, charged and answered.
+  `haso_policy_decisions_total{dry_run="true"}` says how many of the decisions ran nothing.
+  `haso_executor_calls_total` counts only what really reached the house.
+- `haso_house_syncs_total{result="superseded"}` counts loads that the house or the connection overtook. They are
+  dropped, and the load that follows reports `ok` or `failed`.
+- `haso_house_snapshot_age_seconds` is the age of the last COMPLETE load, served or not. It is written when a
+  snapshot is asked for, when a sync finishes and when a reload fails. So it moves with traffic and retries, not on
+  a timer.
+- `haso_house_entities == 0` is the unsynced signal.
+- `haso_key_days_until_expiry` is the days until the FIRST client loses access. For each client, take the days its
+  longest-lived key has left; the gauge is the smallest of those. It is `+Inf` when no client has a key that can
+  expire.
+- `haso_outbox_depth` counts the unexpired items waiting for every client together (at most 32 a client).
+- `haso_error_events_total` adds one for every `error`-level log line, whoever wrote it, under the event's name.
+  `ErrorEvent` is exactly the `error` rows of section 3. Every series exists at zero from start-up, so
+  `increase(haso_error_events_total[5m]) > 0` also catches the FIRST occurrence of an event.
+- `keys.load.failed` is written, and so counted, only once an hour while a failure lasts. Alert on it with a longer
+  window: `increase(haso_error_events_total{event="keys.load.failed"}[65m]) > 0`.
+
+**Not on `/metrics`, on purpose.** Confirmations and button presses are not counted. When they happen says when
+people are at home, and `/metrics` answers anyone on the machine. Their log events (`challenge.*`,
+`witness.evidence.*`) and the span `challenge.wait` say all of it, to whoever reads the log.
 
 ### Conditions no error event reports
 
-`increase(haso_error_events_total[5m]) > 0` pages for everything that is logged at `error`. These four
-are not, and each means the house cannot be controlled or the server is blind:
+`increase(haso_error_events_total[5m]) > 0` pages for everything that is logged at `error`. These four conditions are
+not logged at `error`. Each means the house cannot be controlled, or the server is blind:
 
 | Rule | Means |
 |---|---|
@@ -397,28 +427,30 @@ are not, and each means the house cannot be controlled or the server is blind:
 | `haso_key_days_until_expiry < 14` | Some client's longest-lived key is about to expire: the threshold of the warning `keys.expiring`, whose `key_owner` names the client. A key that never expires reads `+Inf` and never matches. |
 | `increase(haso_telemetry_export_failures_total[15m]) > 0` | Telemetry export is failing (a warning only). The series does not exist before the first failure, so this rule fires from the second failed batch of an outage. |
 
-Do not write `increase()` rules on other labelled counters. Only `haso_error_events_total` has its series
-created at zero, so elsewhere the first occurrence is invisible. `ha.voice.blocked` (the facade NEVER
-block) and `audit.write.failed` are error events and are already covered by the rule above.
+Do not write `increase()` rules on other labelled counters. Only `haso_error_events_total` has its series created at
+zero, so elsewhere the first occurrence is invisible. `ha.voice.blocked` (the facade NEVER block) and
+`audit.write.failed` are error events, and are already covered by the rule above.
 
-Histogram buckets (seconds), set by the telemetry package, for every histogram:
+Every histogram uses the same buckets, in seconds, set by the telemetry package:
 `0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10`.
 
 ## 6. Redaction rules
 
-1. **Never emitted, at any level:** an API key or its hash, the Home Assistant token, an `Authorization`
-   header, a sealed `request_state`, an outbox URI or its token, audio.
+These rules say what may never leave the server through telemetry. The typed field table of section 3 is how rule 2
+is ENFORCED rather than hoped for.
+
+1. **Never emitted, at any level:** an API key or its hash, the Home Assistant token, an `Authorization` header, a
+   sealed `request_state`, an outbox URI or its token, audio.
 2. **Never emitted as a field, attribute or label:** an entity id, an area or entity name, what a person said
-   (`transcript`, utterance text), what a third party wrote (announcement text, logbook and system-log
-   messages, Home Assistant error messages), state attributes. Entity ids live in the **audit log**, which
-   exists for that purpose and is not telemetry. Counts (`entity_count`, `matched`, `items`) are emitted
-   instead. The typed field table above is how this rule is ENFORCED rather than hoped for.
-3. **Personal content** is never logged, at any level; what was said is in the audit log
-   (`docs/CONTRACTS.md`, the audit record).
-4. The structlog **redaction processor** is a backstop, not a licence. It drops any key named `authorization`,
-   `token`, `key`, `secret`, `password`, `request_state`, `transcript`, `text` or `say`, and replaces any string
-   value longer than 256 characters with its length (`<300 characters>`, `<640 bytes>`). The same rule is
-   applied to span attributes before they reach OpenTelemetry.
-5. Exception messages are not logged; `error_type` carries the class name and the crash events carry
-   `where`, the `module:function:line` of the innermost frame of our own code. A library's traceback is
-   kept on its own `debug` records only.
+   (`transcript`, utterance text), what a third party wrote (announcement text, logbook and system-log messages,
+   Home Assistant error messages), state attributes. Counts (`entity_count`, `matched`, `items`) are emitted
+   instead. Entity ids live in the **audit log**, which exists for that purpose and is not telemetry.
+3. **Personal content** is never logged, at any level. What was said is in the audit log (`docs/CONTRACTS.md`, the
+   audit record).
+4. **The structlog redaction processor** is a backstop, not a licence. It drops any key named `authorization`,
+   `token`, `key`, `secret`, `password`, `request_state`, `transcript`, `text` or `say`. It replaces any string
+   value longer than 256 characters with its length (`<300 characters>`, `<640 bytes>`). The same rule is applied
+   to span attributes before they reach OpenTelemetry.
+5. **Exception messages are not logged.** `error_type` carries the class name. The crash events carry `where`, the
+   `module:function:line` of the innermost frame of our own code. A library's traceback is kept on its own `debug`
+   records only.
