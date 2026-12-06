@@ -335,9 +335,9 @@ A kitchen node calls `act(action="turn_on", targets={"area": "lounge", "domain":
    clamp (WITNESS), a colour policy.yaml did not open to the key alone (WITNESS), the taint rule, and the
    soft-confirmation triggers. A `set_light` is planned light by light (`policy/planning.py`): each light is
    sent only what its `supported_color_modes` can take, and those two rules judge what it is SENT, so a
-   colour a white light cannot show asks for nothing and is named back as left out. Size and scope come first so that a
-   refusal can never name something the caller could not already see; all that size-first reveals is that
-   a selector matched more entities than the cap somewhere in the house. WHAT is counted is what Home
+   colour a white light cannot show asks for nothing and is named back as left out. Scope comes first, then size, so that a
+   refusal can never depend on something the caller could not already see: counted first, a group of
+   twelve lights beside one more id would tell whether that id exists. WHAT is counted is what Home
    Assistant would act on: a group light is its members, each once, so a group named beside its own bulbs
    adds nothing; scope, NEVER, labels and clamps are still judged on every member. The two caps are the
    owner's blast-radius choice and nothing else: they change how many entities ONE request may touch, never

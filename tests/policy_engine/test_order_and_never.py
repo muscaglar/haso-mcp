@@ -34,10 +34,10 @@ from tests.policy_engine.bench import (
 # ------------------------------------------------------------------------------------------------
 # The order of the checks: a refusal can never name what the caller could not already see.
 #
-# Size is checked first and scope second, so `never_tier` is only ever answered for targets INSIDE
-# the caller's scopes, and it names only the ids the caller had written out itself. What size-first
-# does tell a caller is that its selector matched more than 12 entities; the test of that order is
-# the one to change if the owner ever wants scope judged first.
+# Scope is checked first and size second, so no answer depends on anything outside the caller's
+# scopes: counted first, a group of twelve lights and one more id would say whether that id exists.
+# `never_tier` is only ever answered for targets INSIDE the scopes, and it names only the ids the
+# caller had written out itself.
 # ------------------------------------------------------------------------------------------------
 
 K = ActionKind
@@ -56,10 +56,22 @@ def test_more_than_twelve_targets_is_refused_and_nothing_is_trimmed() -> None:
     assert (decision.tier, decision.blocked) == (None, ())
 
 
-def test_size_is_checked_before_scope_and_before_the_never_list() -> None:
-    spots = more_kitchen_lights(8)
+def test_scope_is_checked_before_size() -> None:
+    spots = more_kitchen_lights(9)
     bench = Bench.build(extra=spots)
-    targets = (*KITCHEN_LIGHTS, *(spot.entity_id for spot in spots), BEDROOM_LAMP, Elm.front_door)
+    targets = (*KITCHEN_LIGHTS, *(spot.entity_id for spot in spots), BEDROOM_LAMP)
+    work = bench.act(K.TURN_ON, *targets, named=True)
+
+    decision = refused(bench.evaluate(propose(kitchen_node(), work)))
+
+    assert len(targets) == 13
+    assert (decision.reason, decision.blocked) == (ReasonCode.OUT_OF_SCOPE, ())
+
+
+def test_size_is_checked_before_the_never_list() -> None:
+    spots = more_kitchen_lights(9)
+    bench = Bench.build(extra=spots)
+    targets = (*KITCHEN_LIGHTS, *(spot.entity_id for spot in spots), Elm.front_door)
     work = bench.act(K.TURN_ON, *targets, named=True)
 
     decision = refused(bench.evaluate(propose(kitchen_node(), work)))

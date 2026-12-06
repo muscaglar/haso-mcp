@@ -8,6 +8,13 @@ a metric name) is marked **contract**.
 The first version, not released yet. Newest first; an entry marked **contract** adds to or changes what a
 client, an operator, a file or a log reader can rely on.
 
+- **contract** Security: the policy engine checks scope BEFORE size. A request with any target outside the
+  caller's scopes, a group light's members included, is now `miss / no_match` before anything is counted;
+  before, a group of twelve or more lights named beside one more id answered `too_many_targets` when that id
+  existed and `no_match` when it did not, which told a key what exists outside its reach. A selector that
+  matches more than the cap OUTSIDE the scope ("every light", from a node that reaches one room) is now
+  `no_match` too, not `too_many_targets`. Inside the scope nothing changes. `policy-explain` still shows
+  every target's verdict.
 - **contract** `find` answers a search that matches nothing with `ok`, no `say` and `{"entities": [],
   "total": 0, "truncated": false}`, instead of `miss / no_match` and "I couldn't find anything like that.": a
   node speaks a `say` at once, so a speaker said that line and then, once its model had searched again, the

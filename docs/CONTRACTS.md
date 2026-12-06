@@ -108,13 +108,13 @@ Each code belongs to exactly one status. A code may be added, never renamed or r
 EXACTLY like one that does not exist: `miss / no_match`, byte for byte (on the fast path: the silent
 `miss / not_recognised` that EVERY miss of `handle_utterance` gets). `out_of_scope` is therefore never
 sent to a voice client; it appears in the audit trail and in `policy_explain`, where an operator needs the
-true reason. The engine checks size first, then scope, then the NEVER list, so `never_tier` can only be
-answered for a target INSIDE the caller's scopes, and it names only entity ids the caller wrote out itself:
-a NEVER entity reached through a description ("the hallway lights") is refused without being named.
-Checking size first reveals one thing and nothing else: that a selector matched more entities than the
-policy's cap (12 by default) somewhere in the house (`too_many_targets` instead of `no_match`). It never
-says which, or how many. Ids a caller WROTE OUT are held against the same cap before the house is asked at
-all, existing or not, so that a list padded with one foreign id cannot tell whether that id exists.
+true reason. The engine checks scope first, then size, then the NEVER list. So no answer depends on
+anything outside the caller's scopes: a request with ANY target beyond them, a group's members included,
+is `miss / no_match` before anything is counted. `never_tier` can only be answered for a target INSIDE
+the caller's scopes, and it names only entity ids the caller wrote out itself: a NEVER entity reached
+through a description ("the hallway lights") is refused without being named. Ids a caller WROTE OUT are
+held against the cap before the house is asked at all, existing or not, so that a list padded with one
+foreign id cannot tell whether that id exists.
 The fast-path answers are identical byte for byte, but the work behind them is not: a sentence that was
 planned costs one more fsync'd DECISION write than one that was not recognised, so timing can still tell
 them apart. `rate_limited` carries `detail: {"retry_after_s": number}`.

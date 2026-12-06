@@ -309,11 +309,19 @@ async def test_the_whole_room_is_put_back_by_one_undo() -> None:
         assert {cottage.state_of(light) for light in LIGHTS} == {"on"}
 
 
+def _a_crowded_lounge(house: FakeHouse) -> None:
+    """The real lounge and six more spots: seventeen lights, over both caps."""
+    _a_real_lounge(house)
+    for number in range(7, 13):
+        house.add_entity(make_entity(f"light.lounge_spot_{number}", area="lounge", platform="hue"))
+
+
 @pytest.mark.parametrize(("policy", "limit"), [(elm_policy(), 12), (ROOMY, 16)])
 async def test_too_many_names_the_cap_in_force(policy: PolicyDocument, limit: int) -> None:
-    async with open_cottage(_a_real_lounge, policy=policy) as cottage:
+    # The room the key reaches: lights beyond it would be `no_match`, before anything is counted.
+    async with open_cottage(_a_crowded_lounge, policy=policy) as cottage:
         house = await cottage.call(
-            LOUNGE_NODE_KEY, "act", act("turn_off", area="*", domain="light")
+            LOUNGE_NODE_KEY, "act", act("turn_off", area="lounge", domain="light")
         )
 
         assert house.outcome == ("refused", "too_many_targets")

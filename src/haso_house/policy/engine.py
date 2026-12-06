@@ -1,9 +1,11 @@
 """The policy engine: places a proposed action in a tier, decides, and alone mints approvals.
 
-Targets arrive RESOLVED. The checks run in this order, which is part of the security design:
+Targets arrive RESOLVED, a group as its members. The checks run in this order, which is part of
+the security design. Scope comes first, so that no answer depends on anything outside it: counted
+first, a group's members would tell whether an entity the caller cannot see exists.
 
-1. size      more targets than the policy's cap (12) is `too_many_targets`; nothing is trimmed
-2. scope     a target outside the client's key-alone AND witness scopes is `out_of_scope`
+1. scope     a target outside the client's key-alone AND witness scopes is `out_of_scope`
+2. size      more targets than the policy's cap (12) is `too_many_targets`; nothing is trimmed
 3. NEVER     a target on the NEVER list is `never_tier`, for every client
 4. services  the frozen service table, then the owner's audited scenes and scripts
 5. tier      count, scope, service, label, a missing clamp or a colour the owner did not open
@@ -19,20 +21,16 @@ Targets arrive RESOLVED. The checks run in this order, which is part of the secu
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Container, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
-from datetime import datetime, timedelta
+from datetime import datetime
 from types import MappingProxyType
 
 from haso_house.domain import (
-    EVIDENCE_CLOCK_TOLERANCE_S,
-    KEY_ALONE_SERVICES,
-    MAX_CHALLENGE_TTL_S,
     WITNESS_LABEL,
     ActuationRef,
     ApprovalMinter,
     Approved,
-    AreaId,
     AuditedTargets,
     Client,
     ConfirmationKind,
@@ -44,8 +42,6 @@ from haso_house.domain import (
     EntityId,
     EntityVerdict,
     EntryPoint,
-    EventOrigin,
-    HouseService,
     HouseSnapshot,
     LeftOut,
     LookPart,
@@ -59,16 +55,15 @@ from haso_house.domain import (
     RoutineId,
     RoutineRun,
     ServiceCall,
-    SoftConfirmation,
     SoftConfirmPolicy,
     Tier,
     TurnClaims,
     ValueAdjustment,
     VerdictRule,
-    covers,
     outcome_of,
     strictest,
 )
+from haso_house.policy.checks import proof_is_enough, reach_of, witness_rule
 from haso_house.policy.planning import plan_target
 from haso_house.policy.rules import (
     asked_not_refused,
@@ -91,11 +86,6 @@ from haso_house.service_table import PlannedService, routine_service
 
 _R = ReasonCode
 _V = VerdictRule
-
-_MAX_PROOF_AGE = timedelta(seconds=MAX_CHALLENGE_TTL_S)
-"""A proof older than one challenge lifetime proves nothing about THIS request."""
-
-_CLOCK_TOLERANCE = timedelta(seconds=EVIDENCE_CLOCK_TOLERANCE_S)
 
 _REFUSALS: tuple[tuple[VerdictRule, ReasonCode], ...] = (
     (_V.OUT_OF_SCOPE, _R.OUT_OF_SCOPE),
@@ -235,7 +225,7 @@ class PolicyEngine:
         """Return, in order, the entities `client` may READ: inside a scope and not NEVER."""
         areas = snapshot.areas
         return tuple(
-            e for e in entities if _reach(client, e, areas) and self._never.match(e) is None
+            e for e in entities if reach_of(client, e, areas) and self._never.match(e) is None
         )
 
     def explain(self, proposal: ProposedAction, snapshot: HouseSnapshot) -> PolicyExplanation:
@@ -289,16 +279,18 @@ class PolicyEngine:
         if not entities:  # nothing to act on: no target, or no such routine or script
             is_routine = isinstance(work, RoutineRun)
             return _Stopped(_R.UNKNOWN_ROUTINE if is_routine else _R.OUT_OF_SCOPE)
-        caps = self._document.limits.lowered_to(case.proposal.client.key_alone.max_entities)
-        by_count = tier_for_count(len(entities), caps)  # a group is its members, each once
-        if by_count is None:
-            return _Stopped(_R.TOO_MANY_TARGETS)
         if isinstance(work, RoutineRun):
             judged = [self._judge_script(case.proposal.tool, work.routine, entities[0])]
         else:  # a group in a scene's place stands for lights no part of it sets: out of scope
             judged = [self._judge(case, work.part_for(e.entity_id), e) for e in entities]
         verdicts = tuple(target.verdict for target in judged)
         seen = {verdict.rule for verdict in verdicts}
+        caps = self._document.limits.lowered_to(case.proposal.client.key_alone.max_entities)
+        by_count = tier_for_count(len(entities), caps)  # a group is its members, each once
+        # Scope, THEN size: counted first, a group's members would tell what lies beyond the scope.
+        if _V.OUT_OF_SCOPE in seen or by_count is None:
+            beyond = _V.OUT_OF_SCOPE in seen
+            return _Stopped(_R.OUT_OF_SCOPE, verdicts) if beyond else _Stopped(_R.TOO_MANY_TARGETS)
         refusal = next((reason for rule, reason in _REFUSALS if rule in seen), None)
         if refusal is _R.NEVER_TIER:
             # ONLY ids the caller wrote out itself are named back: never a described target.
@@ -325,7 +317,7 @@ class PolicyEngine:
         """Steps 2 to 5, and the clamp, for one target of `act`, the fast path or a scene."""
         entity_id = entity.entity_id
         known = entity_id in case.snapshot.entities
-        reach = _reach(case.proposal.client, entity, case.snapshot.areas) if known else None
+        reach = reach_of(case.proposal.client, entity, case.snapshot.areas) if known else None
         if reach is None or work is None:
             return _Target(EntityVerdict(entity_id, None, _V.OUT_OF_SCOPE))
         never = self._never.match(entity)
@@ -338,7 +330,7 @@ class PolicyEngine:
             return _Target(EntityVerdict(entity_id, None, _V.NOT_IN_SERVICE_TABLE))
         if not self._audited.permits(planned.service, entity):
             return _Target(EntityVerdict(entity_id, None, _V.UNAUDITED_SCENE))
-        raised = _witness_rule(reach, planned.service, entity, plan.unbounded)
+        raised = witness_rule(reach, planned.service, entity, plan.unbounded)
         tier = Tier.KEY_ALONE if raised is None else Tier.WITNESS
         verdict = EntityVerdict(entity_id, tier, raised or reach, clamp=plan.clamp)
         return _Target(verdict, planned, plan.adjustment, plan.left_out)
@@ -402,35 +394,6 @@ class PolicyEngine:
             self._telemetry.count(MetricName.NEVER_BLOCKS, layer=PolicyLayer.ENGINE)
 
 
-def _reach(client: Client, entity: Entity, areas: Container[AreaId]) -> VerdictRule | None:
-    """Return the scope that puts `entity` within the client's reach. None denies: the default.
-
-    `covers` decides; this only names the scope, for the verdict and the reach list.
-    """
-    if covers(client.key_alone, entity, areas):
-        pinned = entity.ref in client.key_alone.shared
-        return _V.KEY_ALONE_SHARED if pinned else _V.KEY_ALONE_AREA
-    if covers(client.witness_scope, entity, areas):
-        return _V.WITNESS_SCOPE
-    return None
-
-
-def _witness_rule(
-    reach: VerdictRule, service: HouseService, entity: Entity, unbounded: VerdictRule | None
-) -> VerdictRule | None:
-    """Return the rule that makes one supported, in-scope target need a witness, if any does.
-
-    `unbounded` is the planner's: a number no clamp bounds, a colour the owner did not open.
-    """
-    if reach is _V.WITNESS_SCOPE:
-        return reach
-    if service not in KEY_ALONE_SERVICES:
-        return _V.WITNESS_SERVICE
-    if WITNESS_LABEL in entity.labels:
-        return _V.WITNESS_LABEL
-    return unbounded
-
-
 def _calls(judged: Sequence[_Target]) -> tuple[ServiceCall, ...]:
     """One call per service and data, with explicit ids in order: what was checked is what runs."""
     groups: dict[tuple[object, ...], tuple[PlannedService, list[EntityId]]] = {}
@@ -453,7 +416,7 @@ def _objection(case: _Case, tier: Tier) -> ReasonCode | None:
     pin = proposal.client.witness_pin
     if tier is Tier.WITNESS and (pin is None or case.snapshot.by_ref(pin) is None):
         return _R.WITNESS_UNAVAILABLE
-    if case.proof is not None and not _is_enough(case.proof, proposal.client, tier, case.now):
+    if case.proof is not None and not proof_is_enough(case.proof, proposal.client, tier, case.now):
         return _R.CHALLENGE_MISMATCH
     return None
 
@@ -468,24 +431,3 @@ def _owed(case: _Case, tier: Tier, soft: SoftConfirmPolicy, many: bool) -> Confi
     unattended = soft.when_no_wake_word and not claims.wake_word
     over_media = soft.when_media_playing and claims.media_playing
     return ConfirmationKind.SOFT if unattended or over_media or many else None
-
-
-def _is_enough(proof: ConfirmationProof, client: Client, tier: Tier, now: datetime) -> bool:
-    """Whether `proof` is fresh, strong enough for `tier`, and bound to this client and its pin."""
-    if isinstance(proof, SoftConfirmation):
-        # A client's own yes never opens the WITNESS tier.
-        return tier is Tier.KEY_ALONE and _is_fresh(proof.accepted_at, now)
-    return (
-        proof.client_id == client.client_id
-        and proof.witness == client.witness_pin
-        and proof.origin is EventOrigin.LOCAL
-        and _is_fresh(proof.observed_at, now, ahead=_CLOCK_TOLERANCE)
-    )
-
-
-def _is_fresh(stamped: datetime, now: datetime, *, ahead: timedelta = timedelta(0)) -> bool:
-    """Whether a proof's time is zoned, at most `ahead` of `now` and one challenge lifetime old.
-
-    Never wider than `ApprovedAction`'s own bounds, or minting would raise inside `evaluate`.
-    """
-    return stamped.utcoffset() is not None and -ahead <= now - stamped <= _MAX_PROOF_AGE

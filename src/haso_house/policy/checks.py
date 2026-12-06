@@ -1,0 +1,84 @@
+"""Pure checks the policy engine makes of one target and of one confirmation proof.
+
+No I/O, no clock and no telemetry: each takes everything it judges as an argument.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Container
+from datetime import datetime, timedelta
+
+from haso_house.domain import (
+    EVIDENCE_CLOCK_TOLERANCE_S,
+    KEY_ALONE_SERVICES,
+    MAX_CHALLENGE_TTL_S,
+    WITNESS_LABEL,
+    AreaId,
+    Client,
+    ConfirmationProof,
+    Entity,
+    EventOrigin,
+    HouseService,
+    SoftConfirmation,
+    Tier,
+    VerdictRule,
+    covers,
+)
+
+_V = VerdictRule
+
+MAX_PROOF_AGE = timedelta(seconds=MAX_CHALLENGE_TTL_S)
+"""A proof older than one challenge lifetime proves nothing about THIS request."""
+
+CLOCK_TOLERANCE = timedelta(seconds=EVIDENCE_CLOCK_TOLERANCE_S)
+"""How far ahead of the server's clock a press may be stamped by Home Assistant's."""
+
+
+def reach_of(client: Client, entity: Entity, areas: Container[AreaId]) -> VerdictRule | None:
+    """The scope that puts `entity` within the client's reach. None denies: the default.
+
+    `covers` decides; this only names the scope, for the verdict and the reach list.
+    """
+    if covers(client.key_alone, entity, areas):
+        pinned = entity.ref in client.key_alone.shared
+        return _V.KEY_ALONE_SHARED if pinned else _V.KEY_ALONE_AREA
+    if covers(client.witness_scope, entity, areas):
+        return _V.WITNESS_SCOPE
+    return None
+
+
+def witness_rule(
+    reach: VerdictRule, service: HouseService, entity: Entity, unbounded: VerdictRule | None
+) -> VerdictRule | None:
+    """The rule that makes one supported, in-scope target need a witness, if any does.
+
+    `unbounded` is the planner's: a number no clamp bounds, a colour the owner did not open.
+    """
+    if reach is _V.WITNESS_SCOPE:
+        return reach
+    if service not in KEY_ALONE_SERVICES:
+        return _V.WITNESS_SERVICE
+    if WITNESS_LABEL in entity.labels:
+        return _V.WITNESS_LABEL
+    return unbounded
+
+
+def proof_is_enough(proof: ConfirmationProof, client: Client, tier: Tier, now: datetime) -> bool:
+    """Whether `proof` is fresh, strong enough for `tier`, and bound to this client and its pin."""
+    if isinstance(proof, SoftConfirmation):
+        # A client's own yes never opens the WITNESS tier.
+        return tier is Tier.KEY_ALONE and _is_fresh(proof.accepted_at, now)
+    return (
+        proof.client_id == client.client_id
+        and proof.witness == client.witness_pin
+        and proof.origin is EventOrigin.LOCAL
+        and _is_fresh(proof.observed_at, now, ahead=CLOCK_TOLERANCE)
+    )
+
+
+def _is_fresh(stamped: datetime, now: datetime, *, ahead: timedelta = timedelta(0)) -> bool:
+    """Whether a proof's time is zoned, at most `ahead` of `now` and one challenge lifetime old.
+
+    Never wider than `ApprovedAction`'s own bounds, or minting would raise inside `evaluate`.
+    """
+    return stamped.utcoffset() is not None and -ahead <= now - stamped <= MAX_PROOF_AGE

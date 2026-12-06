@@ -17,10 +17,21 @@ from haso_house.testing import (
     LAPTOP_KEY,
     LOUNGE_NODE_KEY,
     Elm,
+    FakeHouse,
     client_entry,
     lounge_node,
+    make_entity,
 )
-from tests.e2e.harness import OPERATOR, VOICE, Answer, Cottage, act, edited_clients, turn
+from tests.e2e.harness import (
+    OPERATOR,
+    VOICE,
+    Answer,
+    Cottage,
+    act,
+    edited_clients,
+    open_cottage,
+    turn,
+)
 
 OPEN_BLIND = act("open", ids=[Elm.lounge_blind])
 LOUNGE_TURN = turn("lounge-s1")
@@ -40,6 +51,29 @@ async def test_out_of_scope_and_nonexistent_get_byte_identical_answers(cottage: 
     assert exists.outcome == ("miss", "no_match")
     assert exists.envelope["say"]  # a node speaks a miss; without words it would go silent
     assert exists.body == does_not.body
+
+
+async def test_a_group_padded_with_one_id_cannot_tell_whether_that_id_exists() -> None:
+    # A group of every light holds more than the cap. Counted before scope, a stranger beside it
+    # was `too_many_targets` when it existed and `no_match` when it did not.
+    def every_light_grouped(house: FakeHouse) -> None:
+        lights = [s.entity_id for s in house.states() if s.entity_id.startswith("light.")]
+        group = make_entity("light.lounge_everything", area="lounge", platform="group")
+        house.add_entity(group, entity_id=lights)
+
+    async with open_cottage(every_light_grouped) as cottage:
+        answers = [
+            await cottage.call(
+                LOUNGE_NODE_KEY,
+                "act",
+                act("turn_on", f"probe-{n}", ids=["light.lounge_everything", probe]),
+                claims=LOUNGE_TURN,
+            )
+            for n, probe in enumerate([Elm.server_rack, "switch.no_such_rack"])
+        ]
+
+    assert [answer.outcome for answer in answers] == [("miss", "no_match")] * 2
+    assert answers[0].body == answers[1].body
 
 
 async def test_a_never_entity_reached_through_a_description_is_not_named(cottage: Cottage) -> None:

@@ -67,7 +67,8 @@ async def test_a_group_in_the_key_alone_area_is_called_and_audited_as_its_member
     [
         ("light.kitchen_nested", ("ok", None)),  # three lights, through a group in a group
         ("light.kitchen_loop", ("ok", None)),  # a group that lists itself is its other members
-        ("light.kitchen_everything", ("refused", "too_many_targets")),
+        # Members beyond the key's reach make the group out of scope, before it is counted.
+        ("light.kitchen_everything", ("miss", "no_match")),
         ("light.kitchen_and_door", ("refused", "never_tier")),
         ("light.kitchen_and_lounge", ("needs_confirmation", "witness_required")),
         ("light.kitchen_and_gone", ("miss", "no_match")),  # a member the mirror does not know
