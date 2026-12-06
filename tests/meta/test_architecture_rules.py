@@ -157,7 +157,7 @@ def test_only_the_policy_engine_and_the_composition_root_can_reach_a_minter() ->
     allowed = (
         "haso_house.domain.decisions",
         "haso_house.policy",
-        "haso_mcp.app.container",
+        "haso_mcp.app.core",
         "haso_house.testing",
     )
 

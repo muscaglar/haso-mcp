@@ -30,6 +30,8 @@ from haso_house.ports import ConfigSource, LogEvent
 from haso_house.telemetry import OtlpExtraMissingError
 from haso_house.testing import elm_policy
 from haso_mcp.app import container as container_module
+from haso_mcp.app import core as core_module
+from haso_mcp.app import startup as startup_module
 from haso_mcp.app.container import Container, Overrides
 from haso_mcp.asgi import NonLoopbackBindError
 from haso_mcp.config import ConfigError
@@ -43,7 +45,13 @@ class Spy:
     """Stands in for one name of the container module; remembers each call and its result."""
 
     def __init__(self, monkeypatch: pytest.MonkeyPatch, name: str) -> None:
-        places = (container_module, container_module.ha, container_module.usecases)
+        places = (
+            container_module,
+            core_module,
+            startup_module,
+            container_module.ha,
+            container_module.usecases,
+        )
         owner = next(place for place in places if hasattr(place, name))
         self._real: Callable[..., Any] = getattr(owner, name)
         self.calls: list[tuple[tuple[Any, ...], dict[str, Any], Any]] = []
@@ -135,7 +143,7 @@ def test_the_gate_and_both_verifiers_ask_the_same_registry(
     assert all(call[0][0] is the_registry for call in verifier.calls)
 
 
-def test_only_the_container_claims_a_minter_in_production() -> None:
+def test_only_the_security_core_claims_a_minter_in_production() -> None:
     claimants = [
         str(path.relative_to(SRC))
         for path in sorted(SRC.rglob("*.py"))
@@ -146,7 +154,7 @@ def test_only_the_container_claims_a_minter_in_production() -> None:
         and "testing" not in path.parts
     ]
 
-    assert claimants == ["haso_mcp/app/container.py"]
+    assert claimants == ["haso_mcp/app/core.py"]
 
 
 @pytest.fixture
@@ -269,7 +277,7 @@ def test_a_setting_the_server_cannot_use_is_a_config_error_not_a_traceback(
     def no_exporter(**_settings: object) -> None:
         raise OtlpExtraMissingError
 
-    monkeypatch.setattr(container_module, "build_tracer", no_exporter)
+    monkeypatch.setattr(startup_module, "build_tracer", no_exporter)
     (tmp_path / "quirks.txt").write_bytes(b"\xff\xfe not UTF-8")
     faults: dict[str, Any] = {
         "persona_file": {"persona_file": tmp_path / "no-such-persona.txt"},

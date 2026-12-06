@@ -56,7 +56,7 @@ from haso_house.ports import (
     Telemetry,
     WeatherUseCase,
 )
-from haso_mcp import __version__, arguments
+from haso_mcp import arguments
 from haso_mcp.auth import CrashedError, MountDoor, crash_result
 from haso_mcp.confirmation import read_round, state_boundary, to_input_required
 from haso_mcp.descriptions import tool_descriptions
@@ -193,18 +193,15 @@ def build_voice_server(
         else lambda client: tool_descriptions(routines, scenes.names_for(client)),
     )
     mount = _VoiceMount(services, routes, door, cue)
-    server: Server[Any] = Server(
+    server = door.server(
         SERVER_NAME,
-        version=__version__,
-        on_list_tools=door.list_tools,
-        on_call_tool=mount.call_tool,
+        mount.call_tool,
         on_list_resources=mount.list_resources,
         on_read_resource=mount.read_resource,
         on_subscriptions_listen=mount.listen,
     )
-    # Outermost first: ours, the SDK's own span, the state boundary. Without the boundary a
-    # handler would see, and trust, whatever `requestState` a client cared to send.
-    server.middleware.insert(0, door.middleware)
+    # Outermost first: the door's, the SDK's own span, the state boundary. Without the boundary
+    # a handler would see, and trust, whatever `requestState` a client cared to send.
     server.middleware.append(state_boundary(telemetry, audience=server.name, keys=state_keys))
     return server
 

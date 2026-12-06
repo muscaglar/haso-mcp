@@ -29,7 +29,7 @@ from haso_house.ports import (
     OperatorUseCase,
     Telemetry,
 )
-from haso_mcp import __version__, arguments
+from haso_mcp import arguments
 from haso_mcp.auth import CrashedError, MountDoor, crash_result
 from haso_mcp.envelope import to_call_result
 
@@ -57,14 +57,7 @@ def build_operator_server(
     """Build the server object of the operator mount. Build a fresh one per ASGI app."""
     door = MountDoor(MOUNT, services.clients, services.guard, clock, ids, telemetry)
     mount = _OperatorMount(_routes(services), door)
-    server: Server[Any] = Server(
-        SERVER_NAME,
-        version=__version__,
-        on_list_tools=door.list_tools,
-        on_call_tool=mount.call_tool,
-    )
-    server.middleware.insert(0, door.middleware)  # outermost: ahead of the SDK's own span
-    return server
+    return door.server(SERVER_NAME, mount.call_tool)
 
 
 def _route[RequestT](

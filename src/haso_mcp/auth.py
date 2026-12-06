@@ -15,6 +15,7 @@ from types import MappingProxyType
 from typing import Any
 
 from mcp import types
+from mcp.server import Server
 from mcp.server.auth.middleware.auth_context import get_access_token
 from mcp.server.auth.provider import AccessToken
 from mcp.server.context import CallNext, HandlerResult, ServerRequestContext
@@ -49,6 +50,7 @@ from haso_house.ports import (
     Telemetry,
     crash_site,
 )
+from haso_mcp import __version__
 from haso_mcp.descriptions import TOOL_DESCRIPTIONS
 from haso_mcp.schemas import input_schema
 
@@ -126,6 +128,22 @@ class MountDoor:
     describe: Callable[[Client], Mapping[EntryPoint, str]] | None = None
     """What `tools/list` says to ONE caller, where that differs by caller (the scenes it may see);
     None: `descriptions`, for everyone."""
+
+    def server(self, name: str, call_tool: Any, **handlers: Any) -> Server[Any]:
+        """Build the SDK server object of this mount, with this door's middleware outermost.
+
+        `call_tool` is the mount's tool router; `handlers` are any further SDK handlers (the voice
+        mount's resources and subscriptions).
+        """
+        server: Server[Any] = Server(
+            name,
+            version=__version__,
+            on_list_tools=self.list_tools,
+            on_call_tool=call_tool,
+            **handlers,
+        )
+        server.middleware.insert(0, self.middleware)  # outermost: ahead of the SDK's own span
+        return server
 
     async def middleware(self, ctx: _Ctx, call_next: CallNext) -> HandlerResult:
         """The outermost middleware: makes the message safe and binds who is calling.

@@ -1,7 +1,10 @@
 """The composition root: the only module that knows every concrete class.
 
-Security rests on sharing one `ApprovalSeal` (its only minter goes to the policy engine), one
-`NeverRules` and `AuditedTargets`, and one `KeyRegistry` between everything that checks them.
+It builds the server in three steps, each in a module of its own:
+
+1. `startup`: load what can fail (the policy, the audit log, the data directory, the link).
+2. `core`: build the security core, the objects every decision goes through.
+3. Here: hand each use case the narrowest role it needs, then build the three mounts.
 """
 
 from __future__ import annotations
@@ -9,39 +12,28 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import functools
-import os
 import secrets
 import signal
 from collections.abc import AsyncGenerator, Awaitable, Callable, Coroutine
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any
 
-import yaml
 from starlette.types import ASGIApp
 
 from haso_house import ha, usecases
-from haso_house.audit import AUDIT_FILE, JsonlAuditLog
-from haso_house.challenges import ChallengeBook
 from haso_house.clock import RandomIdSource, SystemClock
 from haso_house.domain import (
     CONTRACT_VERSION,
-    ApprovalSeal,
-    AuditedTargets,
     AuditEvent,
     AuditKind,
     AuditRecord,
     Mount,
-    NeverRules,
     PolicyDocument,
 )
-from haso_house.executor import Executor
 from haso_house.fast_path import FastPathPlanner
-from haso_house.house_model import HouseModel
 from haso_house.household import Mailbox
 from haso_house.keys import KeyRegistry, YamlKeySource
 from haso_house.outbox import JsonlOutboxStore, Outbox
-from haso_house.policy import PolicyDocumentError, PolicyDocumentParser, PolicyEngine
 from haso_house.ports import (
     AgentSceneStore,
     AuditSink,
@@ -62,40 +54,32 @@ from haso_house.ports import (
     wait_at_most,
 )
 from haso_house.ratelimit import TokenBucketLimiter
-from haso_house.resolver import TargetResolver
 from haso_house.taint import SessionTaint
-from haso_house.telemetry import (
-    ExportFailures,
-    OtlpExtraMissingError,
-    PrometheusMetrics,
-    TelemetryFacade,
-    build_tracer,
-    configure_logging,
-)
-from haso_house.witness import EntityEdgeWitness, WitnessWatcher
 from haso_mcp import __version__
+from haso_mcp.app.core import SecurityCore
 from haso_mcp.app.household import Household, HouseholdDeps, wire_household
 from haso_mcp.app.location import wire_location
 from haso_mcp.app.reads import wire_reads, wire_spoken
 from haso_mcp.app.scenes import wire_scenes
+from haso_mcp.app.startup import (
+    build_telemetry,
+    config_error,
+    data_file,
+    home_assistant_link,
+    load_policy,
+    open_audit_log,
+)
 from haso_mcp.app.vocabulary import wire_vocabulary
 from haso_mcp.app.weather import wire_weather
 from haso_mcp.asgi import BackgroundServices, build_asgi_app, refuse_public_listener, serve
 from haso_mcp.auth import StaticKeyVerifier
 from haso_mcp.auth_journal import AuthJournal
-from haso_mcp.config import (
-    ConfigError,
-    Settings,
-    load_yaml,
-    read_ha_token,
-    unreadable,
-)
+from haso_mcp.config import Settings
 from haso_mcp.gate import GateSettings, PreAuthGate
 from haso_mcp.operator_server import OperatorServices, build_operator_server
 from haso_mcp.routes import build_routes
 from haso_mcp.voice_server import BusOutboxCue, VoiceServices, build_voice_server
 
-_SERVICE_NAME = "haso-mcp"
 _URI_SECRET_BYTES = 32
 
 Serve = Callable[[ASGIApp], Awaitable[None]]
@@ -145,16 +129,19 @@ class Container:
         self._settings = settings
         # Logging first: the SDK configures the root logger itself when a server object is
         # built before anybody else did, and its handler would print unredacted records.
-        telemetry, metrics_page = _telemetry_of(settings, overrides)
+        if overrides.telemetry is not None:  # a double keeps no Prometheus registry: empty page
+            telemetry, metrics_page = overrides.telemetry, bytes
+        else:
+            telemetry, metrics_page = build_telemetry(settings)
         self._telemetry = telemetry
         self._clock = clock = overrides.clock or SystemClock()
         self._ids = ids = overrides.ids or RandomIdSource()
-        self._policy = overrides.policy or _load_policy(settings.policy_file, telemetry)
-        self._audit = audit = overrides.audit or _audit_log(settings, clock, telemetry)
+        self._policy = overrides.policy or load_policy(settings.policy_file, telemetry)
+        self._audit = audit = overrides.audit or open_audit_log(settings, clock, telemetry)
         self._jsonl_outbox: JsonlOutboxStore | None = None
         store = overrides.outbox_store
         if store is None:
-            store = self._jsonl_outbox = JsonlOutboxStore(_data_file(settings, "outbox.jsonl"))
+            store = self._jsonl_outbox = JsonlOutboxStore(data_file(settings, "outbox.jsonl"))
         self._outbox = Outbox(
             store, clock, ids, telemetry, uri_secret=secrets.token_bytes(_URI_SECRET_BYTES)
         )
@@ -177,7 +164,7 @@ class Container:
 
         link, services = overrides.ha_link, list[_Service]()
         if link is None:
-            link = real_link = _home_assistant_link(
+            link = real_link = home_assistant_link(
                 settings, overrides.transport or ha.WebsocketsTransport(), clock, ids, telemetry
             )
             services.append(("link", real_link.run))
@@ -191,21 +178,9 @@ class Container:
         audit, registry, outbox = self._audit, self._registry, self._outbox
         settings, policy, routines = self._settings, self._policy, self._policy.routines
 
-        # The core around the one link. Engine and facade share the lists; the engine alone mints.
-        never = NeverRules.with_additions(policy.never)
-        audited = AuditedTargets.of(policy)
-        seal = ApprovalSeal()
-        model = HouseModel(link, clock, telemetry)
-        resolver = TargetResolver(clock, telemetry)
-        engine = PolicyEngine(policy, never, audited, seal.claim_minter(), clock, telemetry)
-        voice_ha = ha.VoiceHa(link, model, never, audited, telemetry, clock=clock)
-        self._executor = executor = Executor(voice_ha, seal, audit, clock, telemetry)
-        book = ChallengeBook(clock, ids, telemetry, ttl_s=policy.challenge_ttl_s)
-        # The watcher gets the book as an inbox: it only offers evidence. The pull only watches.
-        feed = ha.WitnessHa(link)
-        watcher = WitnessWatcher(
-            feed, [EntityEdgeWitness(feed, telemetry)], book, registry, model, telemetry
-        )
+        core = SecurityCore.build(link, policy, registry, audit, clock, ids, telemetry)
+        model, resolver, engine, voice_ha = core.model, core.resolver, core.engine, core.voice_ha
+        self._executor = core.executor
         # What `cli` borrows to evaluate. They read and describe; the executor stays private.
         self.policy, self.clients, self.house, self.link = policy, registry, model, link
         self.explainer: PolicyExplainer = engine
@@ -216,22 +191,22 @@ class Container:
         self._guard = guard = usecases.Admission(limiter, audit, clock, telemetry)
         planner = FastPathPlanner(voice_ha, telemetry)
         deps = usecases.ActuationDeps(
-            guard, taint, registry, model, engine, executor, book, limiter, audit, clock, ids,
-            telemetry, usecases.UndoMemory(clock, telemetry),
+            guard, taint, registry, model, engine, core.executor, core.book, limiter, audit,
+            clock, ids, telemetry, usecases.UndoMemory(clock, telemetry),
             usecases.AnswerMemory(clock, telemetry), policy.limits,
         )  # fmt: skip
         announcements = usecases.AnnouncementService(
             guard, engine, outbox, taint, audit, clock, telemetry
         )
         pull = usecases.AnnouncementPull(
-            feed, model, registry, limiter, outbox, self._cue, audit, clock, telemetry
+            core.feed, model, registry, limiter, outbox, self._cue, audit, clock, telemetry
         )
         scenes = wire_scenes(policy, self._scene_store, settings.data_dir, deps, self._cue)
         vocabulary = wire_vocabulary(policy, audit, clock, scenes)
         # In dependency order; shutdown cancels them newest first.
         self._to_run: list[_Service] = [
             *self.mirror,
-            ("witness-watcher", watcher.run),
+            ("witness-watcher", core.watcher.run),
             ("announcement-pull", pull.run),
             ("vocabulary-counts", vocabulary.run),
             *([] if scenes is None else [("agent-scenes", scenes.book.run)]),
@@ -361,7 +336,7 @@ class Container:
             ours = isinstance(error, OutboxStoreError)
             source = ConfigSource.SETTINGS_FILE if ours else ConfigSource.CLIENTS_FILE
             told = f"data_dir: {error}" if ours else str(error)
-            raise _config_error(source, told, error) from None
+            raise config_error(source, told, error) from None
         store = self._jsonl_outbox
         if store is not None and (store.unreadable_lines or store.compaction_failed):
             self._telemetry.event(
@@ -421,80 +396,3 @@ class Container:
             at=self._clock.now(), kind=AuditKind.CONFIG, event=event, serial=serial
         )
         await record_within(self._audit, record, self._clock, self._telemetry)
-
-
-def _config_error(source: ConfigSource, told: str, error: Exception) -> ConfigError:
-    """A start-up failure as one line and the error's class. Never chain it: `error` may quote."""
-    return ConfigError(source, told, error_type=type(error).__name__)
-
-
-def _telemetry_of(
-    settings: Settings, overrides: Overrides
-) -> tuple[Telemetry, Callable[[], bytes]]:
-    """The telemetry, logging configured first, and what renders the `/metrics` page."""
-    if overrides.telemetry is not None:
-        return overrides.telemetry, bytes  # a double keeps no Prometheus registry: an empty page
-    logger = configure_logging(log_format=settings.log_format, level=settings.log_level)
-    metrics = PrometheusMetrics()
-    try:
-        tracer = build_tracer(
-            service_name=_SERVICE_NAME,
-            otlp_endpoint=settings.otlp_endpoint,
-            on_export_failure=ExportFailures(logger, metrics).span_export_failed,
-        )
-    except OtlpExtraMissingError as error:  # its message names the extra to install
-        raise _config_error(ConfigSource.SETTINGS_FILE, str(error), error) from None
-    return TelemetryFacade(logger, tracer, metrics), metrics.render
-
-
-def _data_file(settings: Settings, name: str) -> Path:
-    """A file in `data_dir`, which must be writable now or every actuation would fail closed.
-
-    Raises `ConfigError` otherwise.
-    """
-    if not os.access(settings.data_dir, os.W_OK | os.X_OK):
-        told = f"data_dir {settings.data_dir} is missing or cannot be written"
-        missing = not settings.data_dir.is_dir()
-        raise _config_error(
-            ConfigSource.SETTINGS_FILE, told, FileNotFoundError() if missing else PermissionError()
-        )
-    return settings.data_dir / name
-
-
-def _audit_log(settings: Settings, clock: Clock, telemetry: Telemetry) -> JsonlAuditLog:
-    return JsonlAuditLog(
-        _data_file(settings, AUDIT_FILE),
-        telemetry,
-        clock=clock,
-        max_bytes=settings.audit_max_mb * 1024 * 1024,
-        keep_files=settings.audit_keep_files,
-    )
-
-
-def _load_policy(path: Path, telemetry: Telemetry) -> PolicyDocument:
-    """Read and parse policy.yaml. A failure names the file and the place, never a value."""
-    try:
-        return PolicyDocumentParser(telemetry).parse(load_yaml(path.read_bytes()))
-    except PolicyDocumentError as error:
-        failure = _config_error(ConfigSource.POLICY_FILE, f"policy file {path}: {error}", error)
-    except OSError as error:  # a typo in the path, a directory, another user's: no YAML fault
-        told = f"policy file {path}: {unreadable(error)}"
-        failure = _config_error(ConfigSource.POLICY_FILE, told, error)
-    except (ValueError, RecursionError, yaml.YAMLError) as error:
-        mark = getattr(error, "problem_mark", None)  # a line number is said, the line never
-        where = f" (near line {mark.line + 1})" if mark else ""
-        told = f"policy file {path}: cannot be read as YAML, or a key is written twice{where}"
-        failure = _config_error(ConfigSource.POLICY_FILE, told, error)
-    raise failure  # out here, so that a YAML error, which quotes the file, is not chained to it
-
-
-def _home_assistant_link(
-    settings: Settings, transport: ha.WsTransport, clock: Clock, ids: IdSource, telemetry: Telemetry
-) -> ha.WsHaLink:
-    """The one connection to Home Assistant. The credential goes to the link and nowhere else."""
-    link_settings = ha.LinkSettings(
-        mode=settings.mode,
-        url=settings.ha_url or "",
-        token=read_ha_token(settings, os.environ),
-    )
-    return ha.WsHaLink(link_settings, transport, clock, ids, telemetry)

@@ -21,7 +21,6 @@ from haso_house.domain import (
     FastPathMiss,
     HouseSnapshot,
     ReasonCode,
-    RecognitionSource,
     ResolutionStatus,
     Routine,
     RoutineId,
@@ -37,16 +36,13 @@ from haso_house.domain import (
 )
 from haso_house.ports import (
     FastPathOutcome,
-    FastPathRetry,
-    LogEvent,
-    MetricName,
     TargetLookup,
-    Telemetry,
     UtterancePlanner,
 )
 from haso_house.usecases.actuation import ActuationDeps, ActuationPipeline
 from haso_house.usecases.agent_scenes import SceneRuns
 from haso_house.usecases.answers import Proposed, nothing_there, too_many
+from haso_house.usecases.named_plans import report_named_plan
 from haso_house.usecases.undo import UNDONE, UNDONE_WITHIN_BOUNDS
 
 
@@ -212,7 +208,7 @@ class FastPathService:
 
         async def propose(snapshot: HouseSnapshot) -> Proposed | ToolEnvelope:
             del snapshot  # as for `run_routine`: the policy engine looks the script up itself
-            _report_routine(self._telemetry)
+            report_named_plan(self._telemetry, FastPathOutcome.ROUTINE)
             return _routine_run(routine.routine_id, routine.say)
 
         return await self._pipeline.decide_and_act(
@@ -223,17 +219,3 @@ class FastPathService:
 def _routine_run(routine: RoutineId, say: str | None) -> Proposed:
     """What running `routine` proposes: the routine, named in `detail`, and its `say` once done."""
     return Proposed(RoutineRun(routine), {"routine": routine}, say)
-
-
-def _report_routine(telemetry: Telemetry) -> None:
-    """`fast_path.planned` for a sentence that named a routine. Which one is not said."""
-    telemetry.event(
-        LogEvent.FAST_PATH_PLANNED,
-        outcome=FastPathOutcome.ROUTINE,
-        source=RecognitionSource.NONE,  # Home Assistant was not asked
-        intent=None,
-        candidates=0,
-        kept=0,
-        retry=FastPathRetry.NOT_ASKED,
-    )
-    telemetry.count(MetricName.FAST_PATH, outcome=FastPathOutcome.ROUTINE)

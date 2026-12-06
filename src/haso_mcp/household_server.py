@@ -25,7 +25,7 @@ from haso_house.ports import (
     Telemetry,
     TodoUseCase,
 )
-from haso_mcp import __version__, arguments
+from haso_mcp import arguments
 from haso_mcp.auth import CrashedError, MountDoor, crash_result
 from haso_mcp.descriptions import household_descriptions
 from haso_mcp.envelope import to_call_result
@@ -73,14 +73,7 @@ def build_household_server(
         descriptions=household_descriptions(reads_taint),
     )
     mount = _HouseholdMount(routes, door)
-    server: Server[Any] = Server(
-        SERVER_NAME,
-        version=__version__,
-        on_list_tools=door.list_tools,
-        on_call_tool=mount.call_tool,
-    )
-    server.middleware.insert(0, door.middleware)  # outermost: ahead of the SDK's own span
-    return server
+    return door.server(SERVER_NAME, mount.call_tool)
 
 
 def _routes(services: HouseholdServices) -> Mapping[EntryPoint, _Route]:

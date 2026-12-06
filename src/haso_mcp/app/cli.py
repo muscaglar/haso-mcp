@@ -19,12 +19,11 @@ from collections.abc import (
     AsyncGenerator,
     Callable,
     Coroutine,
-    Iterable,
     Iterator,
     Mapping,
     Sequence,
 )
-from dataclasses import astuple, dataclass, replace
+from dataclasses import dataclass, replace
 from datetime import timedelta
 from pathlib import Path
 from typing import Any, TextIO
@@ -38,7 +37,6 @@ from haso_house.domain import (
     ClientKind,
     DecisionOutcome,
     EntityLimits,
-    EntityRef,
     EntryPoint,
     EnvelopeStatus,
     HasoError,
@@ -46,14 +44,12 @@ from haso_house.domain import (
     HouseSnapshot,
     LinkDown,
     LinkDownReason,
-    PolicyDocument,
     ReachEntry,
     RequestId,
     Scope,
     ToolEnvelope,
     TurnClaims,
 )
-from haso_house.household import resolve_calendars
 from haso_house.insights import render_json, render_text, summarise
 from haso_house.keys import generate_key
 from haso_house.policy import KeyAloneReach, render_reach, request_caps
@@ -72,6 +68,7 @@ from haso_house.telemetry import (
     configure_logging,
 )
 from haso_mcp.app.container import Container, Overrides
+from haso_mcp.app.lint import LintReport, counted
 from haso_mcp.app.scene_commands import configure_scenes, scenes_command
 from haso_mcp.arguments import parse_policy_explain
 from haso_mcp.asgi import BackgroundServices
@@ -94,13 +91,6 @@ _REFUSED_BY_HOME_ASSISTANT = (
 )
 _CHECK_THE_ADDRESS = "check ha_url, the network and the certificate"
 """Both name the setting to look at and never its value."""
-
-_SHARED_NOTES = (
-    "warning: notes.directory of household.yaml can be written by its group or by others, and "
-    "whoever writes there puts text in front of the language model: `chmod go-w` it unless "
-    "that is meant"
-)
-"""What `lint` says where the server logs `household.notes.shared_directory`."""
 
 _CLI_OPERATOR = Client(
     ClientId("haso-mcp-cli"), ClientKind.OPERATOR, frozenset({Scope.OPERATOR_READ})
@@ -254,14 +244,10 @@ def _reach_summary(
     """One line per client: how much of the house its key alone gets to, and how much AT ONCE."""
     for client in clients:
         mine = [entry for entry in entries if entry.client_id == client.client_id]
-        entities = _counted(len({entry.entity_id for entry in mine}), "entity", "entities")
-        services = _counted(len({entry.service for entry in mine}), "service")
+        entities = counted(len({entry.entity_id for entry in mine}), "entity", "entities")
+        services = counted(len({entry.service for entry in mine}), "service")
         line = f"{client.client_id}: with no witness it reaches {entities} through {services}"
         yield f"{line}, {request_caps(client, limits)}" if mine else line
-
-
-def _counted(count: int, noun: str, plural: str | None = None) -> str:
-    return f"{count} {noun if count == 1 else plural or noun + 's'}"
 
 
 async def _policy_explain(call: _Call) -> int:
@@ -299,37 +285,16 @@ async def _lint(call: _Call) -> int:
     settings = call.settings()
     container = call.evaluating(settings)
     async with _mirrored(container, call.clock) as snapshot:
-        clients = container.clients.everyone()
-        checks = [
-            *_located(settings.clients_file, _client_checks(clients, snapshot)),
-            *_located(settings.policy_file, _policy_checks(container.policy, snapshot)),
-            *_located(settings.household_file, _household_checks(container, snapshot)),
-        ]
-        errors = [problem for problem in checks if problem]
-        covers = sorted(
-            f"warning: {entity.entity_id}: a cover with no device class is treated as NEVER "
-            "until you give it one (in Home Assistant: Show as blind, shade, curtain, ...)"
-            for entity in snapshot.entities.values()
-            if entity.domain == "cover" and entity.device_class is None
+        report = LintReport.of(
+            settings,
+            container.clients.everyone(),
+            container.policy,
+            container.household,
+            container.house,
+            snapshot,
         )
-        wide = sorted(
-            f"warning: client {client.client_id}: key_alone says `areas: all` with no `domains`, "
-            "the widest reach a key alone can have; `haso-mcp reach` lists it"
-            for client in clients
-            if client.key_alone.all_areas and client.key_alone.domains is None
-        )
-        anchors = sorted(_anchor_warnings(clients, snapshot))
-        household = container.household
-        notes = [_SHARED_NOTES] if household is not None and household.notes_shared else []
-        summary = (
-            f"{_counted(len(errors), 'problem') if errors else 'no problems'} found: "
-            f"{_counted(len(clients), 'client')}, {_counted(len(checks), 'reference')} checked, "
-            f"{_counted(len(covers), 'cover')} without a device class"
-        )
-        call.out.writelines(
-            f"{line}\n" for line in [*errors, *covers, *wide, *anchors, *notes, summary]
-        )
-        return EXIT_FINDINGS if errors else EXIT_OK
+        call.out.writelines(f"{line}\n" for line in report.lines())
+        return EXIT_FINDINGS if report.errors else EXIT_OK
 
 
 async def _insights(call: _Call) -> int:
@@ -398,100 +363,3 @@ async def _first_snapshot(
             raise HouseUnavailableError(_REFUSED_BY_HOME_ASSISTANT)
         await clock.sleep(_SYNC_POLL_S)
     return container.house.snapshot()
-
-
-# ------------------------------------------------------------------------ what `lint` looks for
-
-
-def _located(where: object, checks: Iterable[str | None]) -> Iterator[str | None]:
-    return (problem and f"{where}: {problem}" for problem in checks)
-
-
-def _client_checks(clients: Sequence[Client], snapshot: HouseSnapshot) -> Iterator[str | None]:
-    """One answer per thing clients.yaml names: None when the house has it, else what is wrong.
-
-    Never a key or a hash.
-    """
-    for client in clients:
-        entry = f"client {client.client_id}:"
-        references = [
-            ("witness", client.witness_pin),
-            ("anchor", client.anchor),
-            *(("key_alone.shared", ref) for ref in sorted(client.key_alone.shared, key=astuple)),
-            *(("announce_from", source.entity) for source in client.announce_from),
-        ]
-        for field, ref in references:
-            if ref is not None:
-                yield _resolved(f"{entry} {field}", ref, snapshot)
-        areas = [
-            ("area", client.area),
-            *(("key_alone.areas", area) for area in sorted(client.key_alone.areas)),
-            *(("witness_scope.areas", area) for area in sorted(client.witness_scope.areas)),
-        ]
-        for field, area in areas:
-            if area is not None:
-                missing = f"{entry} {field} {area} is not an area of the house"
-                yield None if area in snapshot.areas else missing
-
-
-def _anchor_warnings(clients: Sequence[Client], snapshot: HouseSnapshot) -> Iterator[str]:
-    """An anchor that resolves, and that the fast path ignores all the same.
-
-    The planner's rule: it must stand in the client's own `area`, and belong to a device.
-    """
-    for client in clients:
-        anchor = None if client.anchor is None else snapshot.by_ref(client.anchor)
-        if anchor is None:  # none, or one that does not resolve, which `_client_checks` says
-            continue
-        if client.area is None:
-            why = "the client has no `area`"
-        elif anchor.area_id != client.area:
-            why = f"it stands in {anchor.area_id or 'no area'}, not in {client.area}"
-        elif anchor.device_id is None:
-            why = "it has no device"
-        else:
-            continue
-        yield (
-            f"warning: client {client.client_id}: anchor {anchor.entity_id} is ignored: {why}; "
-            "a sentence that names no area will miss on the fast path"
-        )
-
-
-def _policy_checks(policy: PolicyDocument, snapshot: HouseSnapshot) -> Iterator[str | None]:
-    """The same for what policy.yaml names, each problem under its rule's id."""
-    references = [
-        *((f"routine {routine.routine_id}: script", routine.script) for routine in policy.routines),
-        *(("audited_scenes:", scene) for scene in sorted(policy.audited_scenes, key=astuple)),
-        *((f"clamp {clamp.clamp_id}: entity", clamp.entity) for clamp in policy.clamps),
-        ("weather: entity", None if policy.weather is None else policy.weather.entity),
-    ]
-    for field, ref in references:
-        if ref is not None:
-            yield _resolved(field, ref, snapshot)
-    for rule in policy.never:
-        if rule.unique_id is not None:
-            pins = any(rule.matches(entity) for entity in snapshot.entities.values())
-            nothing = f"never {rule.rule_id}: pins no entity of the house, so it protects nothing"
-            yield None if pins else nothing
-
-
-def _household_checks(container: Container, snapshot: HouseSnapshot) -> Iterator[str | None]:
-    """The same for what household.yaml names: a calendar or list the house lacks is not served."""
-    config = None if container.household is None else container.household.config
-    if config is not None and config.calendar is not None:
-        listed = config.calendar.calendars
-        _, missing = resolve_calendars(listed, container.house)
-        for ref in listed:
-            yield _unresolved("calendar", ref) if ref in missing else None
-    if config is not None and config.todo is not None:
-        for todo in config.todo.lists:
-            yield _resolved(f"todo list {todo.name}:", todo.entity, snapshot)
-
-
-def _resolved(field: str, ref: EntityRef, snapshot: HouseSnapshot) -> str | None:
-    return None if snapshot.by_ref(ref) is not None else _unresolved(field, ref)
-
-
-def _unresolved(field: str, ref: EntityRef) -> str:
-    named = f"{ref.domain}/{ref.platform}/{ref.unique_id}"
-    return f"{field} {named} does not resolve to exactly one entity"

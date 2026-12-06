@@ -20,6 +20,7 @@ from starlette.types import ASGIApp
 
 from haso_house.ports import LogEvent
 from haso_mcp.app import container as container_module
+from haso_mcp.app import startup as startup_module
 from haso_mcp.voice_server import BusOutboxCue
 from tests.app.harness import Elm, Running, calls_of
 from tests.ha_link.scripted_transport import ScriptedTransport
@@ -75,14 +76,14 @@ async def test_the_real_telemetry_serves_the_metrics_and_takes_the_level_and_the
     elm: Elm, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     # With a telemetry double the page is empty by design, so only this test scrapes a real one.
-    real_tracer = container_module.build_tracer
+    real_tracer = startup_module.build_tracer
     exported_to: list[str | None] = []
 
     def no_exporter(*, otlp_endpoint: str | None, **settings: Any) -> object:
         exported_to.append(otlp_endpoint)  # noted, and built without: nothing leaves this machine
         return real_tracer(otlp_endpoint=None, **settings)
 
-    monkeypatch.setattr(container_module, "build_tracer", no_exporter)
+    monkeypatch.setattr(startup_module, "build_tracer", no_exporter)
     the_real_telemetry = dataclasses.replace(elm.overrides(), telemetry=None)
     container = elm.container(
         tmp_path, the_real_telemetry, log_level="debug", otlp_endpoint="http://127.0.0.1:4318"

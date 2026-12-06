@@ -27,7 +27,6 @@ from haso_house.domain import (
     EntityRef,
     EntryPoint,
     HouseSnapshot,
-    RecognitionSource,
     RunSceneRequest,
     SceneRun,
     ToolEnvelope,
@@ -40,11 +39,9 @@ from haso_house.ports import (
     AgentSceneStore,
     Clock,
     FastPathOutcome,
-    FastPathRetry,
     HouseNotSyncedError,
     HouseView,
     LogEvent,
-    MetricName,
     PolicyDecider,
     SceneStoreError,
     StoreOperation,
@@ -54,6 +51,7 @@ from haso_house.ports import (
 )
 from haso_house.usecases.actuation import ActuationDeps, ActuationPipeline
 from haso_house.usecases.answers import Proposed, nothing_there
+from haso_house.usecases.named_plans import report_named_plan
 
 SCENES_RELOAD_S = 5.0
 """How often the scenes file is looked at for a change, such as a scene the command line deleted."""
@@ -311,7 +309,7 @@ class SceneRuns:
         ref = ActuationRef(ctx.request_id, request.idempotency_key, request.digest)
 
         async def propose(snapshot: HouseSnapshot) -> Proposed | ToolEnvelope:
-            _report_scene(self._telemetry)
+            report_named_plan(self._telemetry, FastPathOutcome.SCENE)
             named = self._book.named(scene.name)  # it may have been deleted since
             return nothing_there(ctx.tool) if named is None else _proposed(named, snapshot, ctx)
 
@@ -337,17 +335,3 @@ def _proposed(
         return nothing_there(ctx.tool)
     detail = {"scene": scene.name, **({"gone": gone} if gone else {})}
     return Proposed(run, detail, say_lights_gone(gone) if gone else None)
-
-
-def _report_scene(telemetry: Telemetry) -> None:
-    """`fast_path.planned` for a sentence that named a scene. Which one is not said."""
-    telemetry.event(
-        LogEvent.FAST_PATH_PLANNED,
-        outcome=FastPathOutcome.SCENE,
-        source=RecognitionSource.NONE,  # Home Assistant was not asked
-        intent=None,
-        candidates=0,
-        kept=0,
-        retry=FastPathRetry.NOT_ASKED,
-    )
-    telemetry.count(MetricName.FAST_PATH, outcome=FastPathOutcome.SCENE)
