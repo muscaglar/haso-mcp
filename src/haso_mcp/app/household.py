@@ -17,6 +17,7 @@ import yaml
 from mcp.server import Server
 
 from haso_house import ha, household
+from haso_house.domain import SpokenForms
 from haso_house.ports import (
     CallGuard,
     ClientDirectory,
@@ -44,6 +45,7 @@ class HouseholdDeps:
     clock: Clock
     ids: IdSource
     telemetry: Telemetry
+    spoken: SpokenForms
 
 
 @dataclass(frozen=True, slots=True)
@@ -98,7 +100,8 @@ def _wired(
         source = household.HaCalendarSource(
             ha.HouseholdHa(deps.link), deps.house, config.calendar.calendars
         )
-        agenda = household.AgendaService(desk, source, config.calendar.timezone)
+        zone = config.calendar.timezone  # the calendar's days and times are said in its zone
+        agenda = household.AgendaService(desk, source, zone, spoken=deps.spoken)
     if config.notes is not None:
         directory = config.notes.directory
         if not directory.is_dir() or not os.access(directory, os.W_OK | os.X_OK):

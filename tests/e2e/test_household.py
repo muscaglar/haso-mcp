@@ -131,7 +131,9 @@ async def test_an_agenda_read_strips_the_event_and_ends_house_control_for_the_se
 
     assert before.outcome == ("ok", None)
     assert agenda.detail["untrusted"] is True and len(agenda.detail["events"]) == 1
-    assert set(agenda.detail["events"][0]) == {"start", "end", "all_day", "summary"}
+    event = agenda.detail["events"][0]
+    assert set(event) == {"start", "end", "all_day", "summary", "spoken"}
+    assert event["spoken"] == {"start": "today"}, "all day: its first day, and no end a day late"
     assert after.outcome == ("refused", "tainted_session"), "the server's mirror, not the claim"
     assert fresh.outcome == ("ok", None), "taint is per session"
     audited = [record.tool for record in cottage.records(AuditKind.TOOL_CALL)]

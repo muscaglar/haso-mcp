@@ -59,6 +59,7 @@ def valid_file() -> dict[str, Any]:
         "location": {"decimals": 3, "place": SECRET},
         "colors": {"key_alone": True},
         "agent_scenes": {"max_scenes": 12},
+        "spoken": {"language": "en-GB", "timezone": "Europe/London"},
     }
 
 

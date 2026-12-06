@@ -274,3 +274,16 @@ def test_the_pure_half_of_the_adapter_imports_neither_the_sdk_nor_a_web_framewor
     roots = {name.partition(".")[0] for name in imported_modules(source)}
 
     assert not roots & {"mcp", "mcp_types", "starlette", "sse_starlette", "uvicorn", "httpx2"}
+
+
+SPOKEN_READS = (EntryPoint.FIND, EntryPoint.QUERY, EntryPoint.WEATHER, EntryPoint.AGENDA)
+
+
+@pytest.mark.parametrize("reads_taint", [True, False])
+def test_every_read_whose_values_have_words_tells_the_model_to_say_those_words(
+    reads_taint: bool,
+) -> None:
+    told = household_descriptions(reads_taint=reads_taint)
+
+    assert all("words under `spoken`" in told[tool] for tool in SPOKEN_READS)
+    assert not any("`spoken`" in told[tool] for tool in set(told) - set(SPOKEN_READS))

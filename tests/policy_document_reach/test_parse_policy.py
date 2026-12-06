@@ -29,6 +29,8 @@ from haso_house.domain import (
     RoutineId,
     RoutineNames,
     SoftConfirmPolicy,
+    SpokenConfig,
+    SpokenLanguage,
     WeatherConfig,
 )
 from haso_house.policy import PolicyDocumentError, PolicyDocumentParser, parse_policy
@@ -315,6 +317,45 @@ def test_a_bare_location_key_is_refused_with_how_to_take_the_defaults() -> None:
         "location",
         "must be a mapping: write `{}` to take the defaults, or leave the key out",
     )
+
+
+def test_spoken_forms_are_british_english_unless_said_and_their_zone_only_where_written() -> None:
+    assert parse_policy({"serial": 2}).spoken == SpokenConfig(SpokenLanguage.EN_GB, None)
+    assert parse_policy({"serial": 2, "spoken": {}}).spoken == SpokenConfig()
+    written = {"language": "en-GB", "timezone": "Europe/London"}
+    assert parse_policy({"serial": 2, "spoken": written}).spoken == elm_policy().spoken
+    off = parse_policy({"serial": 2, "spoken": {"language": "none"}}).spoken
+    assert off == SpokenConfig(language=None)
+
+
+@pytest.mark.parametrize(
+    ("written", "path", "problem"),
+    [
+        ({"language": "en-US"}, "spoken.language", "must be `en-GB` or `none`"),
+        ({"language": SECRET}, "spoken.language", "must be `en-GB` or `none`"),
+        # YAML 1.1 reads a bare `off` as false: no language, and not the word for none either.
+        (
+            {"language": False},
+            "spoken.language",
+            "must be text (quote it if it looks like a number)",
+        ),
+        ({"timezone": SECRET}, "spoken.timezone", "must be an IANA time zone"),
+        ({"timezone": f"../{SECRET}"}, "spoken.timezone", "must be an IANA time zone"),
+        ({"timezone": ""}, "spoken.timezone", "must not be empty"),
+        (
+            None,
+            "spoken",
+            "must be a mapping: write `{}` to take the defaults, or leave the key out",
+        ),
+        ("en-GB", "spoken", "must be a mapping"),
+    ],
+)
+def test_a_spoken_key_with_a_language_or_a_zone_it_cannot_say_is_refused_by_its_path(
+    written: object, path: str, problem: str
+) -> None:
+    error = refusal_of(broken(("spoken",), written))
+
+    assert (error.path, error.problem) == (path, problem)
 
 
 PLACE_RULE = (

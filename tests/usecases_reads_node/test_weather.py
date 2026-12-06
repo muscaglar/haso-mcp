@@ -10,16 +10,20 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import pytest
 
 from haso_house.domain import (
+    SPOKEN_OFF,
     EntityRef,
     EntryPoint,
     EnvelopeStatus,
     HaConnectionId,
     HouseSnapshot,
     ReasonCode,
+    SpokenConfig,
+    SpokenForms,
     ToolEnvelope,
     WeatherConfig,
     WeatherRequest,
@@ -32,6 +36,7 @@ from haso_house.ports import (
 )
 from haso_house.testing import (
     ELM_WEATHER,
+    Elm,
     FakeClock,
     FakeHouse,
     HouseWeather,
@@ -78,7 +83,7 @@ def _snapshot(house: FakeHouse, clock: FakeClock) -> HouseSnapshot:
     )
 
 
-def rig(config: WeatherConfig = ELM_WEATHER) -> Rig:
+def rig(config: WeatherConfig = ELM_WEATHER, spoken: SpokenForms = SPOKEN_OFF) -> Rig:
     clock = FakeClock()
     house = elm_cottage(clock)
     view, guard, reader = (
@@ -86,9 +91,8 @@ def rig(config: WeatherConfig = ELM_WEATHER) -> Rig:
         RecordingCallGuard(),
         HouseWeather(house),
     )
-    return Rig(
-        clock, house, view, guard, reader, WeatherService(guard, view, reader, config, clock)
-    )
+    service = WeatherService(guard, view, reader, config, clock, spoken=spoken)
+    return Rig(clock, house, view, guard, reader, service)
 
 
 def _times(envelope: ToolEnvelope) -> list[str]:
@@ -142,6 +146,43 @@ async def test_late_in_the_evening_today_is_short_and_never_reaches_into_tomorro
     envelope = await at.ask(WeatherWhen.TODAY)
 
     assert _times(envelope) == ["2026-03-02T23:00:00+00:00"]
+
+
+async def test_spoken_forms_say_each_number_and_each_hour_in_the_weathers_own_zone() -> None:
+    # The forms come in London's zone; the weather's days and hours are those of ITS zone, which
+    # is New York's here: 08:00 UTC is three in the morning there.
+    london = SpokenForms.of(SpokenConfig(), ZoneInfo("Europe/London"))
+    at = rig(replace(ELM_WEATHER, timezone="America/New_York"), spoken=london)
+
+    envelope = await at.ask(WeatherWhen.TODAY)
+
+    detail: Any = envelope.detail
+    assert detail["now"] == NOW | {
+        "spoken": {
+            "temperature": "eight and a half degrees",
+            "humidity": "eighty-one per cent",
+            "wind_speed": "fourteen kilometres an hour",
+        }
+    }
+    assert detail["forecast"][0]["spoken"] == {
+        "time": "today at three o'clock in the morning",
+        "temperature": "nine and a half degrees",
+        "precipitation": "zero millimetres",
+        "precipitation_probability": "zero per cent",
+        "wind_speed": "twelve kilometres an hour",
+    }
+    assert detail["units"] == UNITS, "the units are as they were: the words are beside them"
+
+
+async def test_a_number_in_a_unit_the_entity_does_not_report_is_not_said() -> None:
+    at = rig(spoken=SpokenForms.of(SpokenConfig(), ZoneInfo("Europe/London")))
+    at.house.set_state(Elm.weather, "cloudy", temperature_unit="K", wind_speed_unit="furlongs")
+    at.resync()
+
+    envelope = await at.ask(WeatherWhen.NOW)
+
+    detail: Any = envelope.detail
+    assert detail["now"]["spoken"] == {"humidity": "eighty-one per cent"}
 
 
 @pytest.mark.parametrize(

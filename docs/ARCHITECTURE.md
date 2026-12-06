@@ -76,6 +76,12 @@ src/haso_house/
     location.py           where the house is: LocationConfig (the owner's decimals and words), HouseLocation
                           (the ONLY shape Home Assistant's configuration takes here; rounded in `to_wire`)
                           [tests/domain]
+    spoken.py             spoken forms: SpokenLanguage, SpokenConfig (policy.yaml's `spoken`), and Wording,
+                          what a language must say: a reading, a duration, a time of day, a day [tests/domain]
+    spoken_en_gb.py       British English: THE one place the words are chosen ("two minutes to seven in the
+                          morning", "twenty-one and a half degrees"); another language is a module beside it
+    spoken_forms.py       SpokenForms: WHEN words are given (off, no zone, an unknown unit: none), a state's
+                          text read as a number, moment, day or time; WORDINGS; `with_spoken` [tests/domain]
     outbox.py             announcements, node_hello, resource URIs
     audit.py              audit records and AuditEvent
   ports/                  small typing.Protocols, errors next to the port that raises them
@@ -202,6 +208,8 @@ src/haso_mcp/
   app/container.py        the composition root                                    [tests/app]
   app/household.py        its household corner: household.yaml in, the wired mount out [tests/app]
   app/weather.py          its weather corner: built only when policy.yaml names an entity [tests/e2e]
+  app/reads.py            its reads corner: `find`, `query` and the context documents, and `wire_spoken`, the
+                          language and time zone of every spoken form             [tests/app]
   app/location.py         its location corner: built only when policy.yaml has a `location` key [tests/e2e]
   app/vocabulary.py       its vocabulary corner: the policy's routines and scenes, the audit trail [tests/app]
   app/scenes.py           its agent scenes corner: built only when policy.yaml says `agent_scenes` [tests/e2e]

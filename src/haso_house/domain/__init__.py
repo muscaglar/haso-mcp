@@ -362,6 +362,8 @@ from haso_house.domain.services import (
     HouseService,
     ServiceCall,
 )
+from haso_house.domain.spoken import NO_SPOKEN_LANGUAGE, SpokenConfig, SpokenLanguage, Wording
+from haso_house.domain.spoken_forms import SPOKEN_OFF, WORDINGS, SpokenForms, with_spoken
 from haso_house.domain.weather import (
     MAX_DAILY_FORECASTS,
     MAX_HOURLY_FORECASTS,
@@ -470,6 +472,9 @@ __all__ = [
     "MAX_DAILY_FORECASTS", "MAX_HOURLY_FORECASTS", "UNKNOWN_CONDITION", "WEATHER_CONDITIONS",
     "WEATHER_DOMAIN", "ForecastEntry", "ForecastKind", "WeatherConfig", "WeatherNow",
     "WeatherRequest", "WeatherUnits", "WeatherWhen", "typed_forecast",
+    # spoken forms: the words a model reads out beside a reading, a duration or a time
+    "NO_SPOKEN_LANGUAGE", "SPOKEN_OFF", "WORDINGS", "SpokenConfig", "SpokenForms",
+    "SpokenLanguage", "Wording", "with_spoken",
     # where the house is: the owner's rounding and words, and typed fields only
     "DEFAULT_LOCATION_DECIMALS", "DEFAULT_LOCATION_NAMES", "MAX_LOCATION_DECIMALS",
     "MAX_PLACE_LENGTH", "HouseLocation", "LocationConfig", "is_place",

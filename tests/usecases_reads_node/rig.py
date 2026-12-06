@@ -13,6 +13,7 @@ from collections.abc import AsyncGenerator, Sequence
 from dataclasses import dataclass
 
 from haso_house.domain import (
+    SPOKEN_OFF,
     ActionKind,
     AnnouncementDraft,
     CallContext,
@@ -30,6 +31,7 @@ from haso_house.domain import (
     OutboxItem,
     RecorderWindow,
     Resolution,
+    SpokenForms,
     StateSample,
     TargetSelector,
 )
@@ -157,11 +159,14 @@ class ReadRig:
 
 
 def build_read_rig(
-    recorder: RecorderReader | None = None, audit: InMemoryAuditSink | None = None
+    recorder: RecorderReader | None = None,
+    audit: InMemoryAuditSink | None = None,
+    spoken: SpokenForms = SPOKEN_OFF,
 ) -> ReadRig:
     """Build a read service over Elm Cottage.
 
-    `recorder` replaces the one over the fake link, `audit` the empty trail the vocabulary counts.
+    `recorder` replaces the one over the fake link, `audit` the empty trail the vocabulary counts,
+    `spoken` the words beside a row's values (none, unless a test is about them).
     """
     clock = FakeClock()
     house = elm_cottage(clock)
@@ -179,7 +184,7 @@ def build_read_rig(
     vocabulary = Vocabulary(audit, clock, routines=elm.routines, scenes=elm.audited_scenes)
     service = ReadService(
         guard, view, lookup, policy, reader, clock, telemetry,
-        persona=PERSONA, quirks=QUIRKS, vocabulary=vocabulary,
+        persona=PERSONA, quirks=QUIRKS, vocabulary=vocabulary, spoken=spoken,
     )  # fmt: skip
     rig = ReadRig(
         service, guard, view, lookup, policy, house, link, clock, telemetry, reader, audit,

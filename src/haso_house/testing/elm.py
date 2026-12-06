@@ -33,6 +33,8 @@ from haso_house.domain import (
     PolicyDocument,
     Routine,
     RoutineId,
+    SpokenConfig,
+    SpokenLanguage,
 )
 from haso_house.ports import Clock
 from haso_house.testing.builders import (
@@ -303,7 +305,8 @@ def elm_policy() -> PolicyDocument:
 
     The key-alone `goodnight` is also said as two phrases: "time for bed", "we're off to bed".
     A white is kept between 2200 and 6500 kelvin, and a key alone may give a light a colour.
-    Voice nodes may keep up to 20 agent scenes.
+    Voice nodes may keep up to 20 agent scenes, and its spoken forms are British English, said
+    in London's time.
     """
     return PolicyDocument(
         serial=7,
@@ -336,4 +339,5 @@ def elm_policy() -> PolicyDocument:
         location=ELM_LOCATION,
         colors_key_alone=True,
         max_agent_scenes=20,
+        spoken=SpokenConfig(SpokenLanguage.EN_GB, "Europe/London"),
     )

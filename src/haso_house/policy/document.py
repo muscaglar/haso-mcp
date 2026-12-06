@@ -28,6 +28,7 @@ from haso_house.domain import (
     MAX_ROUTINE_ABOUT_LENGTH,
     MAX_ROUTINE_PHRASES,
     MAX_ROUTINES,
+    NO_SPOKEN_LANGUAGE,
     WEATHER_DOMAIN,
     ActionKind,
     ClampKind,
@@ -44,6 +45,8 @@ from haso_house.domain import (
     Routine,
     RoutineId,
     SoftConfirmPolicy,
+    SpokenConfig,
+    SpokenLanguage,
     WeatherConfig,
     is_one_line,
     is_place,
@@ -299,6 +302,16 @@ class _AgentScenesSection(_Section):
         return self.max_scenes
 
 
+def _known_zone(name: str, path: str) -> str:
+    try:
+        zoneinfo.ZoneInfo(name)
+    except (zoneinfo.ZoneInfoNotFoundError, ValueError, OSError):
+        zone = PolicyDocumentError(path, "must be an IANA time zone")
+    else:
+        return name
+    raise zone  # out here: the lookup's own error repeats the name that was written
+
+
 class _WeatherSection(_Section):
     """The ONE weather entity the `weather` tool reads, and the zone its days are days of."""
 
@@ -307,13 +320,23 @@ class _WeatherSection(_Section):
 
     def to_config(self, path: str) -> WeatherConfig:
         entity = self.entity.to_ref(f"{path}.entity", WEATHER_DOMAIN)
-        try:
-            zoneinfo.ZoneInfo(self.timezone)
-        except (zoneinfo.ZoneInfoNotFoundError, ValueError, OSError):
-            zone = PolicyDocumentError(f"{path}.timezone", "must be an IANA time zone")
-        else:
-            return WeatherConfig(entity, self.timezone)
-        raise zone  # out here: the lookup's own error repeats the name that was written
+        return WeatherConfig(entity, _known_zone(self.timezone, f"{path}.timezone"))
+
+
+class _SpokenSection(_Section):
+    """The language of the words beside a read's values (or `none`), and the house's zone."""
+
+    language: _Text = SpokenLanguage.EN_GB.value
+    timezone: _Text | None = None
+
+    def to_config(self, path: str) -> SpokenConfig:
+        languages = [language.value for language in SpokenLanguage]
+        if self.language not in [*languages, NO_SPOKEN_LANGUAGE]:
+            words = " or ".join(f"`{word}`" for word in [*languages, NO_SPOKEN_LANGUAGE])
+            raise PolicyDocumentError(f"{path}.language", f"must be {words}")
+        language = None if self.language == NO_SPOKEN_LANGUAGE else SpokenLanguage(self.language)
+        zone = None if self.timezone is None else _known_zone(self.timezone, f"{path}.timezone")
+        return SpokenConfig(language, zone)
 
 
 class _LocationSection(_Section):
@@ -343,13 +366,15 @@ class _PolicyFile(_Section):
     location: _LocationSection | None = None
     colors: _ColorsSection = Field(default_factory=_ColorsSection)
     agent_scenes: _AgentScenesSection | None = None
+    spoken: _SpokenSection = Field(default_factory=_SpokenSection)
 
-    @field_validator("location", mode="before")
+    @field_validator("location", "spoken", mode="before")
     @classmethod
     def _not_bare(cls, value: object) -> object:
-        # A bare `location:` is YAML's null. Every key under it is optional, so it may mean "on,
-        # with the defaults" as well as "its keys were commented out": read as either, it would
-        # switch the tool on or off unseen. Left OUT, the key is absent and this never runs.
+        # A bare `location:` or `spoken:` is YAML's null. Every key under it is optional, so it
+        # may mean "on, with the defaults" as well as "its keys were commented out": read as
+        # either, it would switch a part on or off unseen. Left OUT, the key is absent and this
+        # never runs.
         if value is None:
             raise PydanticCustomError("bare_section", "refused")  # only the code is ever read
         return value
@@ -391,6 +416,7 @@ class _PolicyFile(_Section):
             max_agent_scenes=None
             if self.agent_scenes is None
             else self.agent_scenes.to_most("agent_scenes"),
+            spoken=self.spoken.to_config("spoken"),
         )
 
 
@@ -410,6 +436,7 @@ _SECTIONS: Mapping[tuple[str, ...], type[_Section]] = MappingProxyType(
         ("location",): _LocationSection,
         ("colors",): _ColorsSection,
         ("agent_scenes",): _AgentScenesSection,
+        ("spoken",): _SpokenSection,
     }
 )
 """Which section sits where, by the key names on the way to it (list positions left out)."""

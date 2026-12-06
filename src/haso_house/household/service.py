@@ -24,8 +24,10 @@ from haso_house.domain import (
     JsonValue,
     NotesSearchRequest,
     ReasonCode,
+    SpokenForms,
     TaintCause,
     ToolEnvelope,
+    with_spoken,
 )
 from haso_house.household.calendar import CalendarSource
 from haso_house.household.notes import NotesError, NotesStore
@@ -111,16 +113,21 @@ def agenda_window(span: AgendaRange, now: datetime, zone: ZoneInfo) -> AgendaWin
 class AgendaService:
     """Implements `AgendaUseCase` over one `CalendarSource`. There are no calendar writes."""
 
-    def __init__(self, desk: HouseholdDesk, calendar: CalendarSource, timezone: str) -> None:
+    def __init__(
+        self, desk: HouseholdDesk, calendar: CalendarSource, timezone: str, *, spoken: SpokenForms
+    ) -> None:
+        """`spoken` words when each event starts and ends, in the calendar's own `timezone`."""
         self._desk = desk
         self._calendar = calendar
         self._zone = ZoneInfo(timezone)
+        self._spoken = spoken.in_zone(self._zone)
 
     async def agenda(self, ctx: CallContext, span: AgendaRange) -> ToolEnvelope:
         """Answer with start, end, all_day and a cut summary per event, and nothing else."""
 
         async def read() -> ToolEnvelope:
-            window = agenda_window(span, self._desk.clock.now(), self._zone)
+            now = self._desk.clock.now()
+            window = agenda_window(span, now, self._zone)
             try:
                 agenda = await self._calendar.events(window)
             except HouseNotSyncedError:
@@ -132,12 +139,24 @@ class AgendaService:
                 items=len(agenda.events),
                 unresolved=agenda.unresolved,
             )
-            listed: list[JsonValue] = [asdict(event) for event in agenda.events]
+            listed: list[JsonValue] = [self._said(asdict(event), now) for event in agenda.events]
             return ToolEnvelope.ok(
                 detail={"untrusted": True, "range": span.value, "events": listed}
             )
 
         return await self._desk.serve(ctx, EntryPoint.AGENDA, read)
+
+    def _said(self, event: dict[str, JsonValue], now: datetime) -> dict[str, JsonValue]:
+        """The event with the words of its start, and of its end unless it lasts all day.
+
+        An all-day event's `end` is the day AFTER its last, as calendars keep it: said, it would
+        be a day too late, so only its first day is worded.
+        """
+        start, end = str(event["start"]), str(event["end"])
+        words = {"start": self._spoken.when(start, now)}
+        if not event["all_day"]:
+            words["end"] = self._spoken.when(end, now)
+        return with_spoken(event, words)
 
 
 class NotesService:

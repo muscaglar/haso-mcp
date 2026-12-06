@@ -111,3 +111,11 @@ colors: {key_alone: true}
 # scene can do nothing its lights could not be told directly. Without this key the two tools do
 # not exist. `max_scenes`, 1 to 40, is how many the server keeps.
 agent_scenes: {max_scenes: 20}
+
+# SPOKEN FORMS: a read's numbers and times come with the words a voice model should say for them,
+# beside the value and never instead of it ("spoken": {"temperature": "eight and a half degrees"}),
+# because a model told 06:58 says "seven minutes to seven". `language` is en-GB (the default; the
+# only one so far) or `none`, which leaves every answer as it was. `timezone` is the IANA zone a
+# time or a day is said in; without it, that of `weather` above, and with neither no time or day
+# is put into words. Leave the whole key out for British English in the weather's zone.
+spoken: {language: en-GB, timezone: Europe/London}

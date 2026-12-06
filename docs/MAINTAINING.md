@@ -66,7 +66,9 @@ The other entry points share the first four stages and then differ:
   what it made of it (`undo.remembered`), which is what a later `undo` answers from.
 - `find`, `query`, the context resources: `src/haso_house/usecases/reads.py` (`reads.answered`, debug); what
   `house://vocabulary` names, and in which order: `src/haso_house/usecases/vocabulary.py`, whose
-  `Vocabulary.run`, a background service, counts what each client ran; a read never waits for it.
+  `Vocabulary.run`, a background service, counts what each client ran; a read never waits for it. A row's
+  `spoken` words come from `SpokenForms` (`src/haso_house/domain/spoken_forms.py`), handed in by
+  `wire_spoken` in `src/haso_mcp/app/reads.py`, which the weather read and the agenda share.
 - `weather` and `location`: `src/haso_house/usecases/weather.py` and `src/haso_house/usecases/location.py`,
   each over a read facade of its own (`WeatherHa`, `LocationHa`) and built only when policy.yaml has its
   key (`src/haso_mcp/app/weather.py`, `src/haso_mcp/app/location.py`); neither looks at the taint ledger.
@@ -172,8 +174,8 @@ change of it needs drops every pending challenge.
   class; the tier; the calls.
 - **Left out on purpose:** a client's rate limits, anchor and `announce_from`, which change nothing a request may
   do. `never`, `clamps`, `routines`, `audited_scenes`, `colors`, `soft_confirm`, `challenge_ttl_s` and `agent_scenes`
-  count only through `serial` and through the tier and the calls they lead to; `location` counts through `serial`
-  alone, since no decision reads it.
+  count only through `serial` and through the tier and the calls they lead to; `location` and `spoken` count
+  through `serial` alone, since no decision reads them.
 - **When the material changes** (a key enters it, leaves it or is written in another shape): raise `_FORMAT`, say so
   in `CHANGELOG.md`, update the pinned pair of format number and digest in
   `test_the_hash_of_a_known_decision_is_pinned` and give a new key its row in `WHAT_A_DECISION_DEPENDS_ON`, both in
@@ -274,6 +276,23 @@ fill it in `summarise`, give it a paragraph in `render_text` (`--json` follows b
 holds: a new fact is first a field of `AuditRecord` (`src/haso_house/domain/audit.py`, `docs/CONTRACTS.md` section 9,
 a **contract** line), as `duration_ms` was. The command (`_insights` in `src/haso_mcp/app/cli.py`) reads the files
 with `read_audit_since` of `src/haso_house/audit.py`; it builds no container and never asks Home Assistant.
+
+### A spoken form, a unit or a language
+
+The words a model reads out beside a value (`docs/CONTRACTS.md` "Spoken forms") are chosen in ONE module per
+language; the use cases only say WHICH field of a row a value is and hand it over.
+
+1. **A unit** Home Assistant writes (`lx`, `kWh`): its row in `_UNITS` of `src/haso_house/domain/spoken_en_gb.py`,
+   singular, plural and the decimals said; a unit of time goes in `_DURATION_UNITS` of `spoken_forms.py` instead.
+   A unit no table knows is said not at all, never guessed. A row in the table of `tests/domain/test_spoken.py`.
+2. **A field of a read** that should get words: the use case adds it to the words it hands `with_spoken`
+   (`src/haso_house/usecases/reads.py`, `weather.py`, `src/haso_house/household/service.py`). Words are worded
+   from what the SERVER typed (a number, a time it parsed), never from third-party text. The tool's description
+   says to say them (`_SAY_SPOKEN` in `src/haso_mcp/descriptions.py`), and its `detail` in `docs/CONTRACTS.md`
+   section 3 names the field.
+3. **A language:** a module beside `spoken_en_gb.py` that implements `Wording` (`spoken.py`), a value of
+   `SpokenLanguage`, its line in `WORDINGS`, and the table of `tests/domain/test_spoken.py` again, in its words.
+   policy.yaml's `spoken.language` then accepts it (`docs/CONTRACTS.md` section 8).
 
 ## 3. Where to look when something breaks
 

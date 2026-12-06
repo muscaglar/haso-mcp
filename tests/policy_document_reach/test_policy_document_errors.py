@@ -383,7 +383,7 @@ SECTIONS = [
         (),
         "policy",
         "serial, never, clamps, routines, audited_scenes, soft_confirm, challenge_ttl_s, limits, "
-        "weather, location, colors, agent_scenes",
+        "weather, location, colors, agent_scenes, spoken",
         id="the file itself",
     ),
     pytest.param(("colors",), "colors", "key_alone", id="colors"),
@@ -413,6 +413,7 @@ SECTIONS = [
     pytest.param(("weather",), "weather", "entity, timezone", id="the weather"),
     pytest.param(("weather", "entity"), "weather.entity", REF_KEYS, id="the weather entity"),
     pytest.param(("location",), "location", "decimals, place", id="the location"),
+    pytest.param(("spoken",), "spoken", "language, timezone", id="the spoken forms"),
 ]
 
 

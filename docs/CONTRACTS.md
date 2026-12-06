@@ -10,7 +10,7 @@ Examples use a fictional house, Elm Cottage.
 |---|---|
 | 1. The ToolEnvelope | what every answer looks like; the statuses and the reason codes |
 | 2. Turn claims | what a voice client says about the turn, and why it can only raise |
-| 3. Tools | idempotency, a call sent again, dry run, arguments |
+| 3. Tools | idempotency, a call sent again, dry run, arguments, spoken forms |
 | 3.1 Mount `/voice/mcp` | `handle_utterance`, `act`, `run_routine`, `undo`, `run_scene`, `save_scene`, `find`, `query`, `weather`, `location`, `node_hello`, `outbox_ack`: each under a heading of its own, schema first |
 | 3.2 Mount `/operator/mcp` | `registry_list`, `entity_get`, `history`, `logbook`, `system_log`, `audit_tail`, `policy_explain`, and the values of its `rule` |
 | 3.3 Mount `/household/mcp` | `agenda`, `notes_search`, `notes_read`, `notes_append`, `todo_list`, `todo_add`, `todo_done` |
@@ -18,7 +18,7 @@ Examples use a fictional house, Elm Cottage.
 | 5. The confirmation protocol | both rounds, what a challenge is bound to, what a press must be |
 | 6. Announcements | how the house speaks: a text helper, pulled |
 | 7. `clients.yaml` | keys, scopes, reach, the witness pin, RATE limits (`clients[].limits`) |
-| 8. `policy.yaml` | NEVER, clamps, routines, audited scenes, the weather entity, the location, the ENTITY caps (`limits`), colours, agent scenes |
+| 8. `policy.yaml` | NEVER, clamps, routines, audited scenes, the weather entity, the location, the ENTITY caps (`limits`), colours, agent scenes, spoken forms |
 | 9. The audit record | where the trail is, every field, what is never recorded |
 | 10. Server settings | every `HASO_MCP_*` variable and its default |
 | 11. Which failures are HTTP | 401, 403, 429 and the rest, against JSON-RPC errors and envelopes |
@@ -235,6 +235,37 @@ against it and would raise on the first additive field. No schema uses the `x-mc
 argument value, and no part of a transcript, is ever mirrored into an `Mcp-Param-*` request header. The
 server ignores every request `_meta` key it does not know, and answers `application/json` or
 `text/event-stream` as the SDK decides.
+
+### Spoken forms
+
+A read whose `detail` holds a measured value, a moment or a length of time gives each such
+value its WORDS beside it, for a voice client's language model to say as given instead of composing them (a
+model told `06:58` says "seven minutes to seven"). The words are an object `spoken` in the same JSON object as
+the values, from the NAME of a field beside it to that value said aloud: `{"state": "20.3", "unit": "°C",
+"spoken": {"state": "twenty and a half degrees"}}`. No value, and no other field, changes: a client that knows
+nothing of `spoken` reads what it always did. `spoken` is OMITTED when none of the object's values has words,
+and so is a field of it whose value has none. It is text for the client's language model to read out; it is
+NOT `say` (server-authored text a client speaks itself) and never takes its place. The tools that carry it are
+`find`, `query`, `weather` (section 3.1) and `agenda` (section 3.3); each says so in its description.
+
+What is said, in British English (`en-GB`, policy.yaml's `spoken`, section 8; the only language so far):
+
+| Value | Said | Examples |
+|---|---|---|
+| a temperature, `°C` or `°F` | to the half degree (`°F`: the whole degree), "minus" below zero; Celsius is plain "degrees" | 21.3 °C "twenty-one and a half degrees"; -0.4 °C "minus half a degree"; 70.4 °F "seventy degrees Fahrenheit" |
+| a share, `%` | a whole number, "per cent" | 48.5 "forty-nine per cent" |
+| power, energy and other readings in a unit of a fixed table (`W`, `kW`, `Wh`, `kWh`, `V`, `A`, `lx`, `ppm`, `µg/m³`, `hPa`, `mbar`, `dB`, `km/h`, `mph`, `m/s`, `kn`, `ft/s`, `mm`, `cm`, `in`, `kg`, `L`, `m³`) | British numbers, in the decimals the unit is said in (`kW`, `kWh`, `A`, `m/s`, `mm`, `in`, `kg`, `L`, `m³`: one; the rest: none), the unit in the singular for exactly one | 1250 W "one thousand two hundred and fifty watts"; 0.5 kWh "nought point five kilowatt hours"; 105 W "one hundred and five watts" |
+| a reading in a unit of time (`s`, `min`, `h`, `d`), and `how_long_on`'s `seconds` | seconds under a minute, minutes under an hour, hours and minutes under a day (a quarter, a half and three quarters by name), then days and hours | 5400 s "an hour and a half"; 8100 s "two and a quarter hours"; 4020 s "an hour and seven minutes"; 0 "no time at all" |
+| a time of day | as a clock is read aloud: past the hour up to half past, "to" the next hour after; "quarter" and "half"; "minutes" unless the number is a multiple of five; then "in the morning" (before 12), "in the afternoon" (12 to 17), "in the evening" (17 to 22), "at night"; twelve is "midday" or "midnight", which take no part of the day ("ten to midday", "five past midnight"), and 12:01 to 12:30 are "past twelve in the afternoon". Seconds are left out, as a clock shows them | 06:58 "two minutes to seven in the morning"; 16:45 "quarter to five in the afternoon"; 22:00 "ten o'clock at night" |
+| a day | "today", "yesterday", "tomorrow", else its weekday and date, and the year when it is not this one | "Sunday the sixth of December"; "Friday the first of January twenty twenty-seven" |
+| a moment (a day and a time) | the day, "at", the time, in the house's time zone | "tomorrow at two minutes to seven in the morning" |
+
+A number with no unit, or in a unit the table does not hold, gets no words (none is guessed), nor does one that
+is not finite or is a billion or more. A time or a day is said only in a time zone the owner wrote (section 8):
+policy.yaml's `spoken.timezone`, else its `weather.timezone`; with neither, no time or day gets words, since a
+time said in the wrong zone is worse than none. A `weather` answer says its times in `weather.timezone`, an
+`agenda` its events in `calendar.timezone` (section 12), the zones their days are days of. "today" is the day of
+the call in that zone. With `spoken: {language: none}` no answer carries `spoken` at all.
 
 ### 3.1 Mount `/voice/mcp`
 
@@ -612,7 +643,9 @@ its domain. Only an entity the query matches in none of these ways is scored aga
 singular of both sides (as `act` makes it, above; any part of a name, so "lamps" finds "Table Lamp"), and
 ranked below EVERY entity the query matched as it was said: "lights" lists "Under Cabinet Lights" before
 a "Light", and "lounge lamps" still finds "Lounge Lamp".
-`detail`: `{"entities": [{"entity_id", "name", "area", "domain", "state"}], "total": integer, "truncated": bool}`.
+`detail`: `{"entities": [{"entity_id", "name", "area", "domain", "state", "spoken"?: {"state"}}], "total": integer,
+"truncated": bool}`; `spoken.state` says a state that is a reading in a unit, a moment, a day or a time of day
+("Spoken forms", section 3).
 Reasons: `scope_missing`, `client_suspended`, `rate_limited`, `invalid_arguments`, `no_match`,
 `house_unavailable`, `house_not_synced`.
 
@@ -630,13 +663,15 @@ Reasons: `scope_missing`, `client_suspended`, `rate_limited`, `invalid_arguments
 
 | `kind` | Row | Answered from |
 |---|---|---|
-| `state` | `{"entity_id", "name", "state", "unit"?}` | the mirror |
-| `last_changed` | `{"entity_id", "name", "state", "last_changed"}` | the mirror |
-| `when_was` | `{"entity_id", "name", "state", "at": timestamp \| null}` | history |
-| `how_long_on` | `{"entity_id", "name", "state", "seconds"}` | history |
-| `min_max_avg` | `{"entity_id", "name", "min", "max", "mean", "unit"?}` | statistics |
+| `state` | `{"entity_id", "name", "state", "unit"?, "spoken"?: {"state"}}` | the mirror |
+| `last_changed` | `{"entity_id", "name", "state", "last_changed", "spoken"?: {"last_changed"}}` | the mirror |
+| `when_was` | `{"entity_id", "name", "state", "at": timestamp \| null, "spoken"?: {"at"}}` | history |
+| `how_long_on` | `{"entity_id", "name", "state", "seconds", "spoken"?: {"seconds"}}` | history |
+| `min_max_avg` | `{"entity_id", "name", "min", "max", "mean", "unit"?, "spoken"?: {"min", "max", "mean"}}` | statistics |
 | `summary` | `{"domain", "counts": {state: integer}}` | the mirror |
 
+`spoken` holds the words of the fields it names ("Spoken forms", section 3): a state that is a reading in a
+unit, a moment, a day or a time of day; a moment; a duration; a figure in its unit. `summary` has none.
 One answer lists at most 8 entities: for every kind but `summary` the first 8 by entity id are kept, however
 many a description matches; `summary` counts everything the key may read and is never cut. A recorder read
 returns at most 500 rows (the newest). `detail.truncated: true` says when either cut something; a client
@@ -667,11 +702,22 @@ answer. `detail`:
 
 ```json
 {"when": "tomorrow",
- "now": {"condition": "cloudy", "temperature": 8.4, "humidity": 81, "wind_speed": 14.2},
+ "now": {"condition": "cloudy", "temperature": 8.4, "humidity": 81, "wind_speed": 14.2,
+         "spoken": {"temperature": "eight and a half degrees", "humidity": "eighty-one per cent",
+                    "wind_speed": "fourteen kilometres an hour"}},
  "units": {"temperature": "°C", "wind_speed": "km/h", "precipitation": "mm"},
  "forecast": [{"time": "2026-03-04T12:00:00+00:00", "condition": "rainy", "high": 9.3, "low": 3.1,
-               "precipitation": 1.4, "precipitation_probability": 60, "wind_speed": 18.0}]}
+               "precipitation": 1.4, "precipitation_probability": 60, "wind_speed": 18.0,
+               "spoken": {"time": "tomorrow", "high": "nine and a half degrees", "low": "three degrees",
+                          "precipitation": "one point four millimetres",
+                          "precipitation_probability": "sixty per cent",
+                          "wind_speed": "eighteen kilometres an hour"}}]}
 ```
+
+`spoken` ("Spoken forms", section 3) says each number in the entity's unit for it (a share in per cent), and
+nothing for a unit the entity does not report; an hourly entry's `time` as a moment ("today at three o'clock in
+the afternoon"), a daily one's as its day; all in `weather.timezone`. It is worded by the server from the typed
+fields alone, so it carries no word of the provider's.
 
 `forecast` is absent for `now`. An hourly entry (`today`) has `temperature` where a daily one has `high` and
 `low`. `time` is UTC; the days are whole days of `weather.timezone` (section 8): `today` is what is left of
@@ -861,7 +907,7 @@ whether it has (an unusable claim, a mirror that had to forget).
 
 | Tool | Scope, bucket | Input | `detail` |
 |---|---|---|---|
-| `agenda` | `household:read`, the `read_per_minute` bucket | `{"range": "today" \| "tomorrow" \| "week"}`, whole days of `calendar.timezone` | `{"untrusted": true, "range", "events": [{"start", "end", "all_day", "summary"}]}`: at most 20 events, oldest first, of the LISTED calendars only; `summary` is one printable line (control and invisible characters are dropped) cut to 120 characters. Description, location, attendees, links and organiser are dropped where the reply is decoded. There are no calendar writes |
+| `agenda` | `household:read`, the `read_per_minute` bucket | `{"range": "today" \| "tomorrow" \| "week"}`, whole days of `calendar.timezone` | `{"untrusted": true, "range", "events": [{"start", "end", "all_day", "summary", "spoken"?: {"start", "end"?}}]}`: `spoken` says when the event starts and ends, in `calendar.timezone` ("Spoken forms", section 3), and an all-day event only its first day (its `end` is the day after its last); the server words it from the times it parsed, never from the event's text; at most 20 events, oldest first, of the LISTED calendars only; `summary` is one printable line (control and invisible characters are dropped) cut to 120 characters. Description, location, attendees, links and organiser are dropped where the reply is decoded. There are no calendar writes |
 | `notes_search` | `household:read`, `read_per_minute` | `{"query": 1..80 characters, "limit"?: 1..5 (5)}`. A case-insensitive SUBSTRING, never a pattern | `{"untrusted": true, "notes": [{"note_id", "title", "source"}]}`; nothing found is `miss / no_match`. Scans at most 2,000 files and 20 MB: the folder's own notes in name order, then `mail/` newest first; `"truncated": true` in `detail` when a cap cut the scan, on a miss too (the key is absent otherwise) |
 | `notes_read` | `household:read`, `read_per_minute` | `{"note_id": 1..200 characters}`, an opaque id a search answered | `{"untrusted": true, "note_id", "source": "voice" \| "email" \| "file", "body", "truncated"}`; the body is cut to 2,000 characters. ANY id that does not resolve to a regular `.md` file inside the notes directory (`..`, an absolute path, a symlink out, a hidden file, another suffix) is `miss / no_match`, exactly like a note that does not exist. The file is then opened from the directory down with no symlink followed at any step, so a file or folder swapped for a symlink AFTER that check is `unavailable / history_unavailable`, never another file's text |
 | `notes_append` | `household:write`, the `household_write_per_minute` bucket | `{"text": 1..500 characters, not blank}` | none; `say` is "Noted.". Appends `- <date> <time> <text>` to the ONE file `voice-inbox.md`; control characters and line breaks are removed; the client never names a file |
@@ -1376,6 +1422,7 @@ clients:
 | `weather` | `{entity: {domain: weather, platform, unique_id}, timezone?: UTC}` | optional. The ONE weather entity the `weather` tool reads (section 3.1); `domain` is always `weather`. `timezone` is an IANA zone (default `UTC`): "today" and "tomorrow" are whole days of it, so write the house's. ABSENT: the tool is not listed and answers as any unknown tool does. `haso-mcp lint` reports a reference that does not resolve to exactly one entity; until it does the tool answers `unavailable`. Part of every policy hash |
 | `location` | `{decimals?: 2, place?}` | optional. Switches the `location` tool on (section 3.1): where the house is, from Home Assistant's own configuration. `decimals` is how many decimal places of latitude and longitude leave the server: a whole number 0 to 5, default 2 (about a kilometre; 5 is about a metre). `place` is the owner's own words for where the house is (a district and a town, say: Home Assistant's own name for a home is often just `Home`), answered as written: ONE printable line of 1 to 100 characters, one space between words and none at either end. `location: {}` switches it on with both defaults; a bare `location:` (YAML's null) is a load error, since it may as well be keys commented out as the defaults meant. ABSENT: the tool is not listed and answers as any unknown tool does, and the server asks Home Assistant nothing about where the house is. Neither key changes what a request may do: they count through `serial` and are not part of the policy hash |
 | `colors` | `{key_alone: false}` | optional. Whether a key ALONE may give a light a colour (`set_light` with `color`). Absent, or `false`: a colour a light would be sent needs a witness (verdict rule `witness_color`), because a light's colour can be a signal (a lamp that turns red while the door is open) and a key that could recolour it could lie with it. Say `true`, and label a light whose colour means something `haso_witness` in Home Assistant: it then always needs the button. A colour temperature is a number, bounded by a `set_color_temp` clamp instead; a light that cannot show a colour is sent none and needs nothing. Counts through `serial` and the tier, as `clamps` do |
+| `spoken` | `{language?: en-GB, timezone?}` | optional. The words a read's values carry beside them for a voice model to say ("Spoken forms", section 3). `language` is `en-GB` (the default, and the only language so far) or `none`, which leaves every answer without `spoken`; any other word is a load error, and so is a bare `off`, which YAML reads as false. `timezone` is the IANA zone a time or a day is said in; unwritten, `weather.timezone` when there is a `weather` key, and with neither no time or day is put into words. ABSENT: British English, in the weather's zone. A bare `spoken:` (YAML's null) is a load error, as for `location`. Changes nothing a request may do: it counts through `serial` and is not part of the policy hash |
 | `agent_scenes` | `{max_scenes: 20}` | optional. Lets voice nodes keep AGENT SCENES: how the lights of one area looked, kept under a name a person gives, by this server in its own data directory (section 13), never in Home Assistant. ABSENT, the default: `save_scene` and `run_scene` are not listed, no sentence names a scene, and the scenes file is never opened. `max_scenes` (required, a whole number from 1 to 40) is how many the server keeps at most: a new one beyond it is `too_many_scenes`. What a scene's run may do is decided light by light as `act` is, so the key gives a scene no reach of its own. Counts through `serial` |
 | `limits` | `{key_alone_max_entities: 6, witness_max_entities: 12, many_without_witness: ask}` | how many entities ONE call may touch: on the key alone, and at all (more is `too_many_targets`). Part of every policy hash, as is a client's own `key_alone.max_entities` (section 7). Whole numbers; `key_alone_max_entities` is 1 to 32, `witness_max_entities` is at least `key_alone_max_entities` and at most 64. Anything else is a load error that names the key and the bound, and so is a file that raises `key_alone_max_entities` above 12 and leaves `witness_max_entities` unwritten: the witness cap never follows by itself. `many_without_witness` is `ask` (default) or `refuse`, and any other word is a load error: what a client with NO witness set up is answered when ONLY the count of a call asks for one. `ask`: a soft confirmation that says how many, and after a yes the call runs on the key alone (at most 32 entities, whatever the witness cap). `refuse`: `witness_unavailable`, in words that say how many would do. It concerns nothing else: a client that has a witness still needs the press, and a label, a witness-tier service, the witness scope or a missing clamp never take a spoken yes. A yes is the CLIENT's answer, so it stops a misheard sentence and a television, not a stolen key (`docs/RUNBOOK.md`) |
 
@@ -1465,6 +1512,7 @@ location:
   place: "Elmford, Westshire"
 colors: {key_alone: true}
 agent_scenes: {max_scenes: 20}
+spoken: {language: en-GB, timezone: Europe/London}
 ```
 
 This is `tests/fixtures/elm_policy.yaml`; a meta-test keeps it equal to the Elm Cottage test double.

@@ -76,6 +76,7 @@ from haso_house.witness import EntityEdgeWitness, WitnessWatcher
 from haso_mcp import __version__
 from haso_mcp.app.household import Household, HouseholdDeps, wire_household
 from haso_mcp.app.location import wire_location
+from haso_mcp.app.reads import wire_reads, wire_spoken
 from haso_mcp.app.scenes import wire_scenes
 from haso_mcp.app.vocabulary import wire_vocabulary
 from haso_mcp.app.weather import wire_weather
@@ -87,7 +88,6 @@ from haso_mcp.config import (
     Settings,
     load_yaml,
     read_ha_token,
-    read_owner_text,
     unreadable,
 )
 from haso_mcp.gate import GateSettings, PreAuthGate
@@ -237,12 +237,10 @@ class Container:
             *([] if scenes is None else [("agent-scenes", scenes.book.run)]),
             ("clients-watcher", self._watch_clients),
         ]
-        reads = usecases.ReadService(
-            guard, model, resolver, engine, voice_ha, clock, telemetry,
-            persona=read_owner_text("persona_file", settings.persona_file),
-            quirks=read_owner_text("quirks_file", settings.quirks_file),
-            vocabulary=vocabulary,
-        )  # fmt: skip
+        spoken = wire_spoken(policy)  # the words beside a read's values, and their time zone
+        reads = wire_reads(
+            guard, model, resolver, engine, voice_ha, clock, telemetry, settings, vocabulary, spoken
+        )
         voice = VoiceServices(
             control=usecases.ControlService(deps, resolver, routines=routines),
             fast_path=usecases.FastPathService(deps, planner, routines=routines, scenes=scenes),
@@ -250,7 +248,7 @@ class Container:
             node=announcements,
             guard=guard,
             clients=registry,
-            weather=wire_weather(policy, link, model, guard, clock),
+            weather=wire_weather(policy, link, model, guard, clock, spoken),
             location=wire_location(policy, link, guard, clock),
             scenes=scenes,
         )
@@ -270,7 +268,9 @@ class Container:
         # The household mount, ONLY when the owner configured one. This is its one place.
         self.household: Household | None = None
         if settings.household_file is not None:
-            shared = HouseholdDeps(link, model, guard, taint, registry, clock, ids, telemetry)
+            shared = HouseholdDeps(
+                link, model, guard, taint, registry, clock, ids, telemetry, spoken
+            )
             self.household = wire_household(settings.household_file, shared, self._mailbox)
             self._to_run.extend(self.household.services)
         self._mounts = [m for m in Mount if m is not Mount.HOUSEHOLD or self.household]

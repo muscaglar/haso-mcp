@@ -14,6 +14,7 @@ from dataclasses import replace
 import pytest
 
 from haso_house.domain import (
+    SPOKEN_OFF,
     AreaId,
     EntityId,
     EntryPoint,
@@ -157,7 +158,7 @@ def _over_the_real_resolver(rig: ReadRig) -> ReadService:
     lookup = TargetResolver(rig.clock, rig.telemetry)
     return ReadService(
         rig.guard, rig.view, lookup, rig.policy, rig.recorder, rig.clock, rig.telemetry,
-        persona=PERSONA, quirks=QUIRKS, vocabulary=rig.vocabulary,
+        persona=PERSONA, quirks=QUIRKS, vocabulary=rig.vocabulary, spoken=SPOKEN_OFF,
     )  # fmt: skip
 
 

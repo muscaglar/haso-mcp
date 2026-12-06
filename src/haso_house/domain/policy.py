@@ -24,6 +24,7 @@ from haso_house.domain.errors import InvalidValueError
 from haso_house.domain.ids import LabelId, RoutineId
 from haso_house.domain.location import LocationConfig
 from haso_house.domain.services import HouseService
+from haso_house.domain.spoken import SpokenConfig
 from haso_house.domain.weather import WeatherConfig
 
 # ------------------------------------------------------------------------------------------------
@@ -404,6 +405,7 @@ class PolicyDocument:
     `colors_key_alone` (`colors: {key_alone: true}`) lets a key alone give a light a colour.
     `max_agent_scenes` (`agent_scenes: {max_scenes: N}`) lets voice nodes keep up to N agent
     scenes; None, a file that says nothing, keeps none, and the two scene tools are not listed.
+    `spoken` is the language and time zone of the words read results carry beside their values.
 
     Raises:
         InvalidValueError: `challenge_ttl_s` outside (0, `MAX_CHALLENGE_TTL_S`] seconds, more
@@ -423,6 +425,7 @@ class PolicyDocument:
     location: LocationConfig | None = None
     colors_key_alone: bool = False
     max_agent_scenes: int | None = None
+    spoken: SpokenConfig = field(default_factory=SpokenConfig)
 
     def __post_init__(self) -> None:
         if not 0 < self.challenge_ttl_s <= MAX_CHALLENGE_TTL_S:

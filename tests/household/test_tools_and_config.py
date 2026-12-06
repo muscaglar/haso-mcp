@@ -9,12 +9,14 @@ from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 from zoneinfo import ZoneInfo
 
 import pytest
 
 from haso_house.domain import (
     MAX_AGENDA_EVENTS,
+    SPOKEN_OFF,
     AgendaRange,
     CalendarEvent,
     CallContext,
@@ -29,6 +31,8 @@ from haso_house.domain import (
     NotesSearchRequest,
     ReasonCode,
     SessionId,
+    SpokenConfig,
+    SpokenForms,
     TaintCause,
     TurnClaims,
 )
@@ -78,7 +82,7 @@ class Rig:
         self.desk = HouseholdDesk(
             self.guard, self.taint, self.clock, self.telemetry, reads_taint=reads_taint
         )
-        self.agenda = AgendaService(self.desk, self.calendar, "Europe/London")
+        self.agenda = AgendaService(self.desk, self.calendar, "Europe/London", spoken=SPOKEN_OFF)
         self.tools = NotesService(self.desk, self.notes)
 
     def ctx(self, claims: TurnClaims | None = None) -> CallContext:
@@ -118,6 +122,32 @@ async def test_agenda_is_unavailable_and_taints_nothing_when_the_house_is_down(r
     answer = await rig.agenda.agenda(rig.ctx(), AgendaRange.WEEK)
 
     assert answer.reason is ReasonCode.HOUSE_UNAVAILABLE and not rig.taint.tainted
+
+
+async def test_an_events_start_and_end_are_said_in_the_calendars_zone_beside_them() -> None:
+    # The spoken forms come in UTC; the calendar's zone is New York's, five hours behind.
+    rig = Rig()
+    spoken = SpokenForms.of(SpokenConfig(), UTC)
+    agenda = AgendaService(rig.desk, rig.calendar, "America/New_York", spoken=spoken)
+    bins = CalendarEvent("2026-03-03", "2026-03-04", True, "Bins")
+    rig.calendar.found = (DENTIST, bins)
+
+    answer = await agenda.agenda(rig.ctx(), AgendaRange.WEEK)
+
+    detail: Any = answer.detail
+    dentist, all_day = detail["events"]
+    assert dentist == {
+        "start": DENTIST.start,
+        "end": DENTIST.end,
+        "all_day": False,
+        "summary": "Dentist",
+        "spoken": {
+            "start": "today at five o'clock in the morning",
+            "end": "today at half past five in the morning",
+        },
+    }
+    # A calendar ends an all-day event on the day AFTER it: only its own day is said.
+    assert all_day["spoken"] == {"start": "tomorrow"}
 
 
 def test_a_range_is_whole_days_of_the_households_time_zone() -> None:
@@ -378,7 +408,8 @@ async def test_a_calendar_that_cannot_be_read_is_never_answered_with_half_a_day(
     link, view, clock = _two_calendars()
     rig = Rig(clock)
     both = [FAMILY, EntityRef("calendar", "caldav", "elm-work")]
-    agenda = AgendaService(rig.desk, HaCalendarSource(HouseholdHa(link), view, both), "UTC")
+    source = HaCalendarSource(HouseholdHa(link), view, both)
+    agenda = AgendaService(rig.desk, source, "UTC", spoken=SPOKEN_OFF)
     breaks(link, view)
 
     asking = asyncio.ensure_future(agenda.agenda(rig.ctx(), AgendaRange.TODAY))

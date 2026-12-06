@@ -8,6 +8,20 @@ a metric name) is marked **contract**.
 The first version, not released yet. Newest first; an entry marked **contract** adds to or changes what a
 client, an operator, a file or a log reader can rely on.
 
+- **contract** Spoken forms: `find`, `query`, `weather` and `agenda` give each measured value, moment and length
+  of time its WORDS beside it, in a new object `spoken` from the name of a field to that value said aloud, for a
+  voice model to say as given instead of composing it (told `06:58`, a model said "seven minutes to seven").
+  British English: "twenty-one and a half degrees" (to the half degree), "forty-eight per cent", "one thousand
+  two hundred and fifty watts", "an hour and a half", "two minutes to seven in the morning", "midday", "tomorrow
+  at ten past midnight", "Sunday the sixth of December". No value or other field changes, and `spoken` is left
+  out where nothing has words: a number with no unit or a unit the table does not know, and a time or day while
+  the house's time zone is unknown. The words of a language live in one module
+  (`src/haso_house/domain/spoken_en_gb.py`). New optional policy.yaml key `spoken: {language, timezone}`:
+  `language` is `en-GB` (the default) or `none` (no `spoken` anywhere); `timezone` is the zone times and days are
+  said in, by default `weather.timezone`, and with neither no time or day is worded. A forecast says its times in
+  `weather.timezone`, the agenda its events in `calendar.timezone`. The descriptions of the four tools now end
+  "Where a value has words under `spoken` beside it, say it in those words." Counts through `serial`, not part
+  of the policy hash.
 - **contract** `save_scene` replaces a scene of the same name only when the caller may see it (it may read
   every light of it the house still has), or when the house has none of its lights left. A name held by a
   scene the caller may NOT see is `refused / name_taken`, and nobody is asked: before, the question "Shall I

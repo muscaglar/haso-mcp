@@ -32,6 +32,12 @@ longitude rounded to the decimals the owner chose (two, about a kilometre, unles
 otherwise), the country and the time zone, for anything local a person asks about. Without the key the
 tool is not listed and the server asks Home Assistant nothing about where the house is.
 
+**Spoken forms.** A language model told `06:58` says "seven minutes to seven". So `find`, `query`, `weather`
+and `agenda` keep every value as it is and add its words beside it, for the model to say as given:
+`"spoken": {"temperature": "eight and a half degrees"}`, "two minutes to seven in the morning", "an hour and
+a half", "Sunday the sixth of December". British English, in the house's time zone (`policy.yaml`'s `spoken`,
+or its weather's zone); `spoken: {language: none}` switches them off.
+
 **Agent scenes**, when `policy.yaml` says `agent_scenes`: "save this as date night" keeps how the lights of
 one room look, after the speaker has asked "Shall I save the Lounge as date night?", and "date night" later
 sets them so again. The server keeps them itself, never as Home Assistant scenes (a voice node creates or

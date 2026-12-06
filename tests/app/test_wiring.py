@@ -14,6 +14,7 @@ import logging
 from collections.abc import Callable, Generator
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -23,6 +24,7 @@ from haso_house.domain import (
     AuditedTargets,
     Mount,
     SealAlreadyClaimedError,
+    SpokenForms,
 )
 from haso_house.ports import ConfigSource, LogEvent
 from haso_house.telemetry import OtlpExtraMissingError
@@ -297,7 +299,9 @@ def test_the_owner_written_texts_and_the_vocabulary_reach_the_read_use_case(
     Container(settings, elm.overrides())
 
     (trail, clock), told, vocabulary = vocabularies.only
+    spoken = reads.only[1].pop("spoken")
     assert reads.only[1] == {"persona": "Speak plainly.", "quirks": "", "vocabulary": vocabulary}
+    assert spoken == SpokenForms.of(elm_policy().spoken, ZoneInfo("Europe/London"))
     agent_scenes = told.pop("agent_scenes")
     assert told == {"routines": elm_policy().routines, "scenes": elm_policy().audited_scenes}
     assert agent_scenes.most == 20, "the agent scenes Elm's policy keeps, names included"
