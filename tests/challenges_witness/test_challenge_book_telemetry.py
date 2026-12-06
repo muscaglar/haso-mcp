@@ -18,10 +18,8 @@ from haso_house.ports import (
     ChallengeError,
     ChallengeEvent,
     EvidenceVerdict,
-    LabelValue,
     LogEvent,
     LogLevel,
-    MetricName,
 )
 from haso_house.testing import Elm
 from tests.challenges_witness.rig import (
@@ -40,9 +38,10 @@ SOFT = ConfirmationKind.SOFT
 WITNESS = ConfirmationKind.WITNESS
 
 
-def _counted(desk: Desk, event: ChallengeEvent, **labels: LabelValue) -> float:
-    """How often `event` was counted; without a `kind` label, for every kind together."""
-    return desk.telemetry.total(MetricName.CHALLENGES, event=event, **labels)
+def _counted(desk: Desk, event: ChallengeEvent, kind: ConfirmationKind | None = None) -> int:
+    """How often `event` was logged; without a `kind`, for every kind together."""
+    lines = desk.telemetry.events_named(LogEvent(f"challenge.{event.value}"))
+    return sum(1 for line in lines if kind is None or line.fields["kind"] is kind)
 
 
 def _only(desk: Desk, event: LogEvent) -> dict[str, object]:
@@ -147,10 +146,8 @@ async def test_every_refusal_is_a_warning_with_its_reason_code() -> None:
         ReasonCode.CHALLENGE_EXPIRED,
     ]
     assert all(line.level is LogLevel.WARNING for line in refusals)
+    # A refusal's line carries its reason and no kind, so only the total can be told apart.
     assert _counted(desk, ChallengeEvent.REFUSED) == 5
-    assert _counted(desk, ChallengeEvent.REFUSED, kind=WITNESS) == 3
-    assert _counted(desk, ChallengeEvent.REFUSED, kind=SOFT) == 1
-    assert _counted(desk, ChallengeEvent.REFUSED, kind=None) == 1, "an unknown id has no kind"
 
 
 async def test_every_offer_gets_exactly_one_verdict() -> None:
@@ -172,8 +169,8 @@ async def test_every_offer_gets_exactly_one_verdict() -> None:
     ]
     assert [line.context.get("challenge_id") for line in rejected] == [None, challenge.challenge_id]
     assert all(line.level is LogLevel.WARNING for line in rejected)
-    assert desk.telemetry.total(MetricName.WITNESS_EVIDENCE) == 3
-    assert desk.telemetry.total(MetricName.WITNESS_EVIDENCE, verdict=EvidenceVerdict.ACCEPTED) == 1
+    assert desk.telemetry.evidence_verdicts() == 3
+    assert desk.telemetry.evidence_verdicts(EvidenceVerdict.ACCEPTED) == 1
 
 
 async def test_nothing_the_book_emits_carries_an_id_an_entity_or_the_prompt() -> None:

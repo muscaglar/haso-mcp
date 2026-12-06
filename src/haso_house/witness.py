@@ -29,7 +29,6 @@ from haso_house.ports import (
     HouseNotSyncedError,
     HouseView,
     LogEvent,
-    MetricName,
     Telemetry,
     WitnessFeed,
     WitnessSource,
@@ -240,4 +239,3 @@ def _report_rejected(
     telemetry: Telemetry, kind: EvidenceKind | None, verdict: EvidenceVerdict
 ) -> None:
     telemetry.event(LogEvent.WITNESS_EVIDENCE_REJECTED, evidence_kind=kind, verdict=verdict)
-    telemetry.count(MetricName.WITNESS_EVIDENCE, verdict=verdict)

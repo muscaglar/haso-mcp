@@ -231,7 +231,8 @@ async def test_a_file_written_by_hand_carries_a_key_from_keygen_to_its_expiry_an
 
 
 # ------------------------------------------------------------------------------------------------
-# Expiry reporting: a gauge per client, and a warning before a client's last key runs out.
+# Expiry reporting: one gauge, the soonest client's, and a warning per client before its last
+# key runs out. The gauge names no client: `/metrics` needs no key; the warning says which.
 # ------------------------------------------------------------------------------------------------
 
 DAYS_LEFT = MetricName.KEY_DAYS_UNTIL_EXPIRY
@@ -291,7 +292,7 @@ async def test_a_load_reports_the_days_the_longest_lived_key_has_left_and_warns_
 
     _, _, _, telemetry = await loaded(clients_document(kitchen_expiring_in(*days)))
 
-    assert telemetry.last(DAYS_LEFT, client_id="kitchen-node") == gauge
+    assert telemetry.last(DAYS_LEFT) == gauge
     assert warnings_of(telemetry) == [("kitchen-node", left) for left in warned]
 
 
@@ -305,12 +306,12 @@ async def test_the_poll_keeps_the_gauge_current_and_repeats_the_warning_once_a_d
 
     await clock.advance(43_200 - 15)  # half a day after the load
     await registry.reload_if_changed()
-    assert telemetry.last(DAYS_LEFT, client_id="kitchen-node") == 9.5
+    assert telemetry.last(DAYS_LEFT) == 9.5
     assert warnings_of(telemetry) == [("kitchen-node", 10.0)]
 
     await clock.advance(43_200)
     await registry.reload_if_changed()
-    assert telemetry.last(DAYS_LEFT, client_id="kitchen-node") == 9.0
+    assert telemetry.last(DAYS_LEFT) == 9.0
     assert warnings_of(telemetry) == [("kitchen-node", 10.0), ("kitchen-node", 9.0)]
 
 
@@ -334,19 +335,34 @@ async def test_a_reload_warns_again_at_once() -> None:
     assert warnings_of(telemetry) == [("kitchen-node", 10.0), ("kitchen-node", 10.0)]
 
 
-async def test_a_client_that_left_the_document_stops_reporting_a_finite_figure() -> None:
-    # Its last gauge value would otherwise stand forever and keep an expiry alert firing.
+async def test_the_gauge_is_the_soonest_of_every_clients_longest_lived_key() -> None:
+    lounge = client_entry(lounge_node(), "lounge-key", not_after=ELM_EPOCH + in_days(40))
+
+    _, _, _, telemetry = await loaded(clients_document(kitchen_expiring_in(3, 200), lounge))
+
+    assert telemetry.last(DAYS_LEFT) == 40.0, "the kitchen has 200 days, the lounge 40"
+    assert warnings_of(telemetry) == []
+
+
+async def test_with_no_client_at_all_nothing_can_expire() -> None:
+    _, _, _, telemetry = await loaded(clients_document())
+
+    assert telemetry.last(DAYS_LEFT) == math.inf
+
+
+async def test_a_client_that_left_the_document_no_longer_holds_the_gauge_down() -> None:
+    # Its figure would otherwise stand forever and keep an expiry alert firing.
     lounge = client_entry(lounge_node(), "lounge-key")
     registry, source, _, telemetry = await loaded(clients_document(kitchen_expiring_in(3), lounge))
-    assert telemetry.last(DAYS_LEFT, client_id="kitchen-node") == 3.0
+    assert telemetry.last(DAYS_LEFT) == 3.0
 
     source.replace(clients_document(lounge, serial=2))
     await registry.reload()
     gauges_after_the_reload = len(telemetry.metrics)
     await registry.reload_if_changed()
 
-    assert telemetry.last(DAYS_LEFT, client_id="kitchen-node") == math.inf
-    assert len(telemetry.metrics) == gauges_after_the_reload + 1  # the lounge alone, from now on
+    assert telemetry.last(DAYS_LEFT) == math.inf, "the lounge's key never expires"
+    assert len(telemetry.metrics) == gauges_after_the_reload + 1  # one gauge, whatever the clients
 
 
 async def test_a_failing_poll_still_keeps_the_gauge_current() -> None:
@@ -356,4 +372,4 @@ async def test_a_failing_poll_still_keeps_the_gauge_current() -> None:
     await clock.advance(86_400)
     assert await registry.reload_if_changed() is False
 
-    assert telemetry.last(DAYS_LEFT, client_id="kitchen-node") == 9.0
+    assert telemetry.last(DAYS_LEFT) == 9.0

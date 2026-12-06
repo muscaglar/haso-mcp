@@ -32,7 +32,6 @@ from haso_house.ports import (
     ChallengeRoundsExceededError,
     ChallengeUnknownError,
     EvidenceVerdict,
-    MetricName,
 )
 from haso_house.testing import FakeClock, RecordingTelemetry, SequentialIdSource
 from tests.challenges_witness.rig import (
@@ -210,8 +209,8 @@ def test_the_rounds_a_confirmation_took_are_handed_on() -> None:
 # ------------------------------------------------------------------------------------------------
 
 
-def _verdicts(desk: Desk, verdict: EvidenceVerdict) -> float:
-    return desk.telemetry.total(MetricName.WITNESS_EVIDENCE, verdict=verdict)
+def _verdicts(desk: Desk, verdict: EvidenceVerdict) -> int:
+    return desk.telemetry.evidence_verdicts(verdict)
 
 
 def test_consume_takes_no_proof_from_its_caller() -> None:

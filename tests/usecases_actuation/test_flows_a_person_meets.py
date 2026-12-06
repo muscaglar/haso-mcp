@@ -22,7 +22,7 @@ from haso_house.domain import (
     Recognition,
     RecognitionSource,
 )
-from haso_house.ports import EvidenceVerdict, HaRequestFailedError, MetricName
+from haso_house.ports import EvidenceVerdict, HaRequestFailedError
 from haso_house.testing import (
     KITCHEN_NODE_KEY,
     LOUNGE_NODE_KEY,
@@ -370,7 +370,7 @@ async def _let_go(cottage: Cottage, after_s: float) -> None:
 
 
 def _debounced(cottage: Cottage) -> float:
-    return cottage.telemetry.total(MetricName.WITNESS_EVIDENCE, verdict=EvidenceVerdict.DEBOUNCED)
+    return cottage.telemetry.evidence_verdicts(EvidenceVerdict.DEBOUNCED)
 
 
 async def test_two_witness_actions_with_presses_three_seconds_apart_are_each_confirmed() -> None:

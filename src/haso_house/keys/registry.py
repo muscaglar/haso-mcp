@@ -104,30 +104,29 @@ class YamlKeySource:
 
 
 class _ExpiryReport:
-    """Says how long each client can still authenticate: a gauge each, a warning near the end.
+    """Says how long the clients can still authenticate: one gauge, a warning per client.
 
-    The figure is in days, to the client's LONGEST-lived key; infinite when nothing can expire
-    and, so that no stale figure keeps an alert firing, for a client that left the document.
+    A client's figure is in days, to its LONGEST-lived key, and infinite when nothing can expire.
+    The gauge is the SOONEST of them, so `/metrics`, which needs no key, names no client; the
+    warning in the log says which client it is.
     """
 
     def __init__(self, clock: Clock, telemetry: Telemetry) -> None:
         self._clock = clock
         self._telemetry = telemetry
-        self._published: set[ClientId] = set()
         self._warned_at = -math.inf
 
     def publish(self, document: ClientsDocument, *, loaded: bool) -> None:
-        """Set every gauge; warn after a load and otherwise once every `WARNING_REPEAT_S`."""
+        """Set the gauge; warn after a load and otherwise once every `WARNING_REPEAT_S`."""
         now, tick = self._clock.now(), self._clock.monotonic()
         warn = loaded or tick - self._warned_at >= WARNING_REPEAT_S
         self._warned_at = tick if warn else self._warned_at
-        days = dict.fromkeys(self._published, math.inf)
-        days.update({entry.client.client_id: _days_left(entry, now) for entry in document.entries})
+        days = {entry.client.client_id: _days_left(entry, now) for entry in document.entries}
+        soonest = min(days.values(), default=math.inf)
+        self._telemetry.gauge(MetricName.KEY_DAYS_UNTIL_EXPIRY, soonest)
         for client_id, left in days.items():
-            self._telemetry.gauge(MetricName.KEY_DAYS_UNTIL_EXPIRY, left, client_id=client_id)
             if warn and left <= EXPIRY_WARNING_DAYS:
                 self._telemetry.event(LogEvent.KEYS_EXPIRING, key_owner=client_id, days_left=left)
-        self._published = {entry.client.client_id for entry in document.entries}
 
 
 def _days_left(entry: ClientEntry, now: datetime) -> float:

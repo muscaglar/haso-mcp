@@ -58,8 +58,9 @@ passed again as a field or an attribute (a test enforces that).
 `challenge.expired` and `outbox.expired` are housekeeping lines: they are written outside any request's
 context, so they never borrow the identifiers of the caller that happened to find them.
 
-Metrics do not inherit log context, so the identifiers that matter for aggregation (`tool`, `client_kind`,
-`client_id`) appear on metrics as explicit labels.
+Metrics do not inherit log context, so the identifiers that matter for aggregation (`tool`, `client_kind`)
+appear on metrics as explicit labels. No metric names a client: `/metrics` needs no key, so it says what
+happened and never WHO did it. Which client did something is in the log, where it is bound as `client_id`.
 
 ## 3. Log events
 
@@ -328,9 +329,6 @@ seconds; counters end in `_total`. `/metrics` serves them in the Prometheus text
 | `haso_executor_calls_total` | counter | 1 | `service` (HouseService), `status` (CallStatus) | `executor.py` |
 | `haso_executor_duration_seconds` | histogram | s | - | `executor.py` |
 | `haso_idempotent_replays_total` | counter | 1 | - | `executor.py`, `usecases/answers.py` |
-| `haso_challenges_total` | counter | 1 | `kind` (ConfirmationKind), `event` (ChallengeEvent) | `challenges.py` |
-| `haso_challenge_wait_seconds` | histogram | s | `kind` (ConfirmationKind), `outcome` (WaitOutcome) | `challenges.py` |
-| `haso_witness_evidence_total` | counter | 1 | `verdict` (EvidenceVerdict) | `challenges.py`, `witness.py` |
 | `haso_taint_raised_total` | counter | 1 | `cause` (TaintCause) | `taint.py` |
 | `haso_taint_contradictions_total` | counter | 1 | - | `taint.py` |
 | `haso_rate_limited_total` | counter | 1 | `bucket` (RateBucket), `client_kind` (ClientKind) | `ratelimit.py` |
@@ -344,12 +342,12 @@ seconds; counters end in `_total`. `/metrics` serves them in the Prometheus text
 | `haso_house_syncs_total` | counter | 1 | `result` (SyncResult) | `house_model.py` |
 | `haso_announcements_pulled_total` | counter | 1 | `outcome` (AnnounceOutcome) | `usecases/announcements.py` |
 | `haso_outbox_items_total` | counter | 1 | `event` (OutboxEvent) | `outbox.py` |
-| `haso_outbox_depth` | gauge | 1 | `client_id` (client id) | `outbox.py` |
+| `haso_outbox_depth` | gauge | 1 | - | `outbox.py` |
 | `haso_audit_records_total` | counter | 1 | `kind` (AuditKind) | `audit.py` |
 | `haso_audit_write_failures_total` | counter | 1 | - | `audit.py` and every caller of `record_within` |
 | `haso_audit_write_duration_seconds` | histogram | s | - | `audit.py` |
-| `haso_key_days_until_expiry` | gauge | d | `client_id` (client id) | `keys/registry.py` |
-| `haso_node_hellos_total` | counter | 1 | `client_id` (client id), `compatible` (bool) | `usecases/announcements.py` |
+| `haso_key_days_until_expiry` | gauge | d | - | `keys/registry.py` |
+| `haso_node_hellos_total` | counter | 1 | `compatible` (bool) | `usecases/announcements.py` |
 | `haso_household_mail_total` | counter | 1 | `verdict` (MailVerdict) | `household/mail.py` |
 | `haso_household_mail_poll_failures_total` | counter | 1 | - | `household/mail.py` |
 | `haso_telemetry_export_failures_total` | counter | 1 | `exporter` (Exporter) | `telemetry/facade.py` |
@@ -358,11 +356,10 @@ seconds; counters end in `_total`. `/metrics` serves them in the Prometheus text
 
 ### Label cardinality is bounded by construction
 
-A label value is a member of a closed enum, a bool, or a client id, and nothing else can be one: the
-catalogue declares each label's **type**, `MetricSpec` refuses a free-string label other than `client_id`,
-and the recording double refuses a value of the wrong type. An entity id, an area, a routine name, a
-sentence or an error message therefore has no way to become a label. `client_id` is bounded by
-clients.yaml (a handful of entries). A test asserts that no metric can exceed 1,100 series in the worst case: the widest is refusals by
+A label value is a member of a closed enum or a bool, and nothing else can be one: the catalogue declares
+each label's **type**, `MetricSpec` refuses any other type, and the recording double refuses a value of the
+wrong type. An entity id, an area, a client's name, a routine name, a sentence or an error message
+therefore has no way to become a label. A test asserts that no metric can exceed 1,100 series in the worst case: the widest is refusals by
 tool and reason, a product nobody sees in full.
 A `None` label value is exported as `none` (the tier of a request refused before it was placed in one;
 `haso_http_requests_total{status_class="none"}` counts requests that ended without any answer, a caller
@@ -376,8 +373,13 @@ connection overtook: they are dropped, and the load that follows reports `ok` or
 `haso_house_snapshot_age_seconds` is the age of the last COMPLETE load, served or not; it is written when a
 snapshot is asked for, when a sync finishes and when a reload fails, so it moves with traffic and retries, not
 on a timer. `haso_house_entities == 0` is the unsynced signal. `haso_key_days_until_expiry` is the days until
-a client's longest-lived key expires, and `+Inf` when nothing of the client can expire. `haso_outbox_depth`
-counts unexpired items only and never exceeds 32. `haso_error_events_total` adds one for every `error`-level
+the FIRST client loses access: for each client, the days its longest-lived key has left, and of those the
+smallest; `+Inf` when no client has a key that can expire. `haso_outbox_depth` counts the unexpired items
+waiting for every client together (at most 32 a client).
+
+**Not on `/metrics`, on purpose.** Confirmations and button presses are not counted: when they happen says
+when people are at home, and `/metrics` answers anyone on the machine. Their log events
+(`challenge.*`, `witness.evidence.*`) and the span `challenge.wait` say all of it, to whoever reads the log. `haso_error_events_total` adds one for every `error`-level
 log line, whoever wrote it, under the event's name (`ErrorEvent` is exactly the `error` rows of section 3).
 Every series exists at zero from start-up, so `increase(haso_error_events_total[5m]) > 0` also catches the
 FIRST occurrence of an event. `keys.load.failed` is written, and so counted, only once an hour while a failure
@@ -392,16 +394,15 @@ are not, and each means the house cannot be controlled or the server is blind:
 |---|---|
 | `haso_ha_link_up == 0` for 2m | Home Assistant is unreachable. Only the warning `ha.link.down` is logged, and the house cannot be controlled. |
 | `haso_house_entities == 0` for 2m | The mirror is unsynced. Every tool answers `unavailable`. |
-| `haso_key_days_until_expiry < 14` | A client's longest-lived key is about to expire: the threshold of the warning `keys.expiring`. A key that never expires reads `+Inf` and never matches. Keep the `client_id` label so the alert names the node. |
+| `haso_key_days_until_expiry < 14` | Some client's longest-lived key is about to expire: the threshold of the warning `keys.expiring`, whose `key_owner` names the client. A key that never expires reads `+Inf` and never matches. |
 | `increase(haso_telemetry_export_failures_total[15m]) > 0` | Telemetry export is failing (a warning only). The series does not exist before the first failure, so this rule fires from the second failed batch of an outage. |
 
 Do not write `increase()` rules on other labelled counters. Only `haso_error_events_total` has its series
 created at zero, so elsewhere the first occurrence is invisible. `ha.voice.blocked` (the facade NEVER
 block) and `audit.write.failed` are error events and are already covered by the rule above.
 
-Histogram buckets (seconds), set by the telemetry package: request and tool durations
-`0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10`; `haso_challenge_wait_seconds`
-`1, 2, 5, 10, 20, 30, 45, 60`.
+Histogram buckets (seconds), set by the telemetry package, for every histogram:
+`0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10`.
 
 ## 6. Redaction rules
 

@@ -32,7 +32,7 @@ from haso_house.domain import (
     TargetSelector,
     Tier,
 )
-from haso_house.ports import ChallengeMismatchError, LogEvent, MetricName
+from haso_house.ports import ChallengeMismatchError, LogEvent
 from haso_house.testing import KITCHEN_BUTTON, Elm, approved_action, kitchen_node
 from haso_house.witness import MIN_SETTLE_S
 from tests.integration_core.conftest import Core, lounge_node_with_a_button
@@ -105,7 +105,7 @@ async def test_nothing_the_kitchen_key_can_do_alone_presses_its_own_witness(core
     assert {Elm.kitchen_ceiling, Elm.kitchen_speaker, Elm.hallway_ceiling, Elm.goodnight} <= touched
     assert all(report.is_complete for _, report in ran)
     assert core.state(Elm.kitchen_button) == "off"
-    assert core.telemetry.total(MetricName.WITNESS_EVIDENCE) == 0  # no press was even examined
+    assert core.telemetry.evidence_verdicts() == 0  # no press was even examined
     assert await core.book.wait_for_evidence(challenge.challenge_id, 0.0) is False
     with pytest.raises(ChallengeMismatchError):
         core.book.consume(challenge.challenge_id)

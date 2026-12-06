@@ -15,6 +15,7 @@ from types import MappingProxyType
 from haso_house.ports import (
     LOG_EVENTS,
     ErrorEvent,
+    EvidenceVerdict,
     LabelValue,
     LogEvent,
     LogLevel,
@@ -139,6 +140,14 @@ class RecordingTelemetry:
     def spans_named(self, name: SpanName) -> list[RecordedSpan]:
         """Return the recorded spans with this name, in the order they were opened."""
         return [span for span in self.spans if span.name is name]
+
+    def evidence_verdicts(self, verdict: EvidenceVerdict | None = None) -> int:
+        """How many presses were judged, from the log: all of them, or those of one verdict."""
+        accepted = self.events_named(LogEvent.WITNESS_EVIDENCE_ACCEPTED)
+        rejected = self.events_named(LogEvent.WITNESS_EVIDENCE_REJECTED)
+        judged = [EvidenceVerdict.ACCEPTED] * len(accepted)
+        judged += [EvidenceVerdict(event.fields["verdict"]) for event in rejected]
+        return len(judged) if verdict is None else judged.count(verdict)
 
     def total(self, metric: MetricName, **labels: LabelValue) -> float:
         """Sum the recorded values of `metric` whose labels include all of `labels`."""

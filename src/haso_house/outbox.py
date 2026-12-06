@@ -186,7 +186,7 @@ class Outbox:
             stored = await self._store_call(StoreOperation.LOAD, self._store.load())
             self._items = {item.item_id: replace(item, tainted=True) for item in stored}
             await self._sweep()
-            self._report_depth({item.client_id for item in self._items.values()})
+            self._report_depth()
 
     def uri_for(self, client_id: ClientId) -> str:
         """Return the client's outbox URI: unguessable, stable for the life of the process."""
@@ -226,7 +226,7 @@ class Outbox:
                 ttl_s=draft.ttl_s,
             )
             self._count(OutboxEvent.QUEUED, 1)
-            self._report_depth({item.client_id})
+            self._report_depth()
             return item
 
     async def read(self, uri: str, reader: ClientId) -> tuple[OutboxItem, ...]:
@@ -264,7 +264,7 @@ class Outbox:
             self._forget(item)
             self._telemetry.event(LogEvent.OUTBOX_ACKED, result=ack.result)
             self._count(OutboxEvent.ACKED, 1)
-            self._report_depth({reader})
+            self._report_depth()
             return item
 
     def _waiting(self, client_id: ClientId, now: datetime) -> list[OutboxItem]:
@@ -292,7 +292,7 @@ class Outbox:
             expired = LogEvent.OUTBOX_EXPIRED
             contextvars.Context().run(self._telemetry.event, expired, items=len(gone))
             self._count(OutboxEvent.EXPIRED, len(gone))
-            self._report_depth({item.client_id for item in gone})
+            self._report_depth()
 
     def _forget(self, item: OutboxItem) -> None:
         del self._items[item.item_id]
@@ -301,11 +301,12 @@ class Outbox:
     def _count(self, event: OutboxEvent, items: int) -> None:
         self._telemetry.count(MetricName.OUTBOX_ITEMS, items, event=event)
 
-    def _report_depth(self, client_ids: set[ClientId]) -> None:
+    def _report_depth(self) -> None:
+        """Set the gauge to what waits for every client together: whose it is, it never says."""
         now = self._clock.now()
-        for client_id in sorted(client_ids):
-            depth = len(self._waiting(client_id, now))
-            self._telemetry.gauge(MetricName.OUTBOX_DEPTH, depth, client_id=client_id)
+        clients = {item.client_id for item in self._items.values()}
+        depth = sum(len(self._waiting(client_id, now)) for client_id in clients)
+        self._telemetry.gauge(MetricName.OUTBOX_DEPTH, depth)
 
     async def _store_call[T](self, op: StoreOperation, work: Awaitable[T]) -> T:
         try:

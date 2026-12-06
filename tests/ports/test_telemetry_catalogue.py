@@ -6,6 +6,7 @@ import re
 from collections.abc import Callable
 from enum import Enum
 from types import FunctionType
+from typing import cast
 
 import pytest
 
@@ -18,6 +19,8 @@ from haso_house.ports import (
     SPANS,
     ErrorEvent,
     Flag,
+    LabelType,
+    LabelValue,
     LogEvent,
     LogLevel,
     MetricKind,
@@ -100,23 +103,36 @@ def test_bound_context_is_never_passed_again_as_a_log_field_or_span_attribute() 
 
 
 def test_the_worst_case_series_count_of_any_metric_stays_small() -> None:
-    clients = 16
-
     for metric, spec in METRICS.items():
         series = 1
         for kind in spec.labels.values():
-            series *= clients if kind is str else 2 if kind is bool else len(list(kind))  # type: ignore[arg-type]  # an enum class is iterable
+            series *= 2 if kind is bool else len(list(kind))  # type: ignore[arg-type]  # an enum class is iterable
         # The widest is refusals by tool and reason (28 entry points by 39 reasons), a product
         # nobody ever sees in full: most tools can meet only a few of the reasons.
         assert series <= 1_100, (metric, series)
 
 
-def test_a_label_is_an_enum_a_flag_or_the_client_id_and_nothing_else_can_be_declared() -> None:
-    with pytest.raises(InvalidValueError):
-        MetricSpec(MetricKind.COUNTER, "1", {"entity_id": str})
-    with pytest.raises(InvalidValueError):
-        MetricSpec(MetricKind.COUNTER, "1", {"client_id": str, "room": str})
-    MetricSpec(MetricKind.COUNTER, "1", {"client_id": str, "tool": EntryPoint, "dry_run": bool})
+def test_no_metric_names_a_client() -> None:
+    # /metrics needs no key: a label that says WHO did something would tell it to anyone.
+    for metric, spec in METRICS.items():
+        assert "client_id" not in spec.labels, metric
+
+
+@pytest.mark.parametrize(
+    "labels",
+    [{"entity_id": str}, {"client_id": str}, {"tool": EntryPoint, "count": int}],
+)
+def test_a_label_that_is_neither_an_enum_nor_a_flag_cannot_be_declared(
+    labels: dict[str, LabelType],
+) -> None:
+    with pytest.raises(InvalidValueError, match="a label must be an enum or a bool"):
+        MetricSpec(MetricKind.COUNTER, "1", labels)
+
+
+def test_a_label_may_be_an_enum_or_a_flag() -> None:
+    spec = MetricSpec(MetricKind.COUNTER, "1", {"tool": EntryPoint, "dry_run": bool})
+
+    assert dict(spec.labels) == {"tool": EntryPoint, "dry_run": bool}
 
 
 @pytest.mark.parametrize(
@@ -127,10 +143,9 @@ def test_a_label_is_an_enum_a_flag_or_the_client_id_and_nothing_else_can_be_decl
         (False, "false"),
         (EntryPoint.ACT, "act"),
         (HouseService.COVER_SET_POSITION, "cover.set_cover_position"),
-        ("kitchen-node", "kitchen-node"),
     ],
 )
-def test_label_values_are_rendered_predictably(value: Enum | bool | str | None, text: str) -> None:
+def test_label_values_are_rendered_predictably(value: Enum | bool | None, text: str) -> None:
     assert label_text(value) == text
 
 
@@ -194,9 +209,14 @@ def test_checks_refuse_what_is_not() -> None:
     with pytest.raises(TelemetryContractError):
         check_metric(MetricName.NEVER_BLOCKS, MetricKind.GAUGE, {"layer": PolicyLayer.FACADE})
     with pytest.raises(TelemetryContractError):
-        check_metric(MetricName.NEVER_BLOCKS, MetricKind.COUNTER, {"layer": "facade"})
+        check_metric(MetricName.NEVER_BLOCKS, MetricKind.COUNTER, _untyped({"layer": "facade"}))
     with pytest.raises(TelemetryContractError):
         check_metric(MetricName.NEVER_BLOCKS, MetricKind.COUNTER, {})
+
+
+def _untyped(labels: dict[str, object]) -> dict[str, LabelValue]:
+    """Labels a typed caller could not write: what a check exists to refuse at run time."""
+    return cast("dict[str, LabelValue]", labels)
 
 
 def _raises() -> None:

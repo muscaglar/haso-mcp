@@ -29,7 +29,6 @@ from haso_house.ports import (
 _DURATION_BUCKETS = (0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0)
 _OTHER_BUCKETS: Mapping[MetricName, tuple[float, ...]] = {
     # A person walking to a button is slower than any request.
-    MetricName.CHALLENGE_WAIT: (1.0, 2.0, 5.0, 10.0, 20.0, 30.0, 45.0, 60.0),
 }
 
 

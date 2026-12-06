@@ -189,11 +189,12 @@ def _items(rig: Rig, event: OutboxEvent) -> float:
     return rig.telemetry.total(MetricName.OUTBOX_ITEMS, event=event)
 
 
-def _depth(rig: Rig, client_id: str) -> float | None:
-    return rig.telemetry.last(MetricName.OUTBOX_DEPTH, client_id=client_id)
+def _depth(rig: Rig) -> float | None:
+    """The one depth gauge: what waits for every client together, naming none of them."""
+    return rig.telemetry.last(MetricName.OUTBOX_DEPTH)
 
 
-async def test_queueing_is_logged_counted_and_moves_the_targets_depth() -> None:
+async def test_queueing_is_logged_counted_and_raises_the_total_depth() -> None:
     rig = build_rig()
 
     with rig.telemetry.bound(client_id=KITCHEN):
@@ -206,8 +207,11 @@ async def test_queueing_is_logged_counted_and_moves_the_targets_depth() -> None:
     ]
     assert rig.telemetry.events[0].context == {"client_id": KITCHEN}, "bound once, never re-passed"
     assert _items(rig, OutboxEvent.QUEUED) == 2
-    assert _depth(rig, KITCHEN) == 2
-    assert _depth(rig, LOUNGE) is None, "the depth is the TARGET's alone"
+    assert _depth(rig) == 2
+
+    await rig.outbox.enqueue(draft("For the lounge.", target=LOUNGE))
+
+    assert _depth(rig) == 3, "the depth is every client's together"
 
 
 async def test_a_node_is_given_its_items_again_until_it_acknowledges_and_each_counts_once() -> None:
@@ -243,7 +247,7 @@ async def test_an_acknowledgement_is_logged_with_its_result_and_lowers_the_depth
         {"result": AckResult.FAILED},
     ]
     assert _items(rig, OutboxEvent.ACKED) == 2
-    assert _depth(rig, KITCHEN) == 0
+    assert _depth(rig) == 0
 
 
 async def test_expiry_is_logged_once_with_a_count_and_brings_the_depth_back() -> None:
@@ -259,7 +263,7 @@ async def test_expiry_is_logged_once_with_a_count_and_brings_the_depth_back() ->
 
     assert _fields(rig, LogEvent.OUTBOX_EXPIRED) == [{"items": 4}]
     assert _items(rig, OutboxEvent.EXPIRED) == 4
-    assert (_depth(rig, KITCHEN), _depth(rig, LOUNGE)) == (1, 0)
+    assert _depth(rig) == 1, "only the long-lived one is left"
 
 
 async def test_expiry_is_housekeeping_and_does_not_borrow_the_identifiers_of_whoever_found_it() -> (

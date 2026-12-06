@@ -25,7 +25,6 @@ from haso_house.ports import (
     ChallengeMismatchError,
     EvidenceVerdict,
     LogEvent,
-    MetricName,
     SpanName,
     WaitOutcome,
 )
@@ -57,8 +56,8 @@ class Cottage:
     book: ChallengeBook
     watch: Watch
 
-    def verdicts(self, verdict: EvidenceVerdict) -> float:
-        return self.room.telemetry.total(MetricName.WITNESS_EVIDENCE, verdict=verdict)
+    def verdicts(self, verdict: EvidenceVerdict) -> int:
+        return self.room.telemetry.evidence_verdicts(verdict)
 
 
 def cottage() -> Cottage:
@@ -185,7 +184,7 @@ async def test_every_press_gets_exactly_one_verdict() -> None:
     assert home.verdicts(EvidenceVerdict.NO_PENDING_CHALLENGE) == 1
     assert home.verdicts(EvidenceVerdict.DEBOUNCED) == 1
     assert home.verdicts(EvidenceVerdict.ACCEPTED) == 1
-    assert room.telemetry.total(MetricName.WITNESS_EVIDENCE) == 3
+    assert room.telemetry.evidence_verdicts() == 3
 
 
 # ------------------------------------------------------------------------------------------------

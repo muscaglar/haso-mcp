@@ -15,7 +15,6 @@ from haso_house.ports import (
     ChallengeUnknownError,
     EvidenceVerdict,
     LogEvent,
-    MetricName,
     SpanName,
     WaitOutcome,
 )
@@ -62,14 +61,11 @@ def _stepped_desk() -> tuple[Desk, SteppedClock]:
 
 
 def _expiries(desk: Desk) -> list[dict[str, object]]:
-    lines = desk.telemetry.events_named(LogEvent.CHALLENGE_EXPIRED)
-    counted = desk.telemetry.total(MetricName.CHALLENGES, event=ChallengeEvent.EXPIRED)
-    assert counted == len(lines), "every expiry line has its count, and the other way round"
-    return [dict(line.fields) for line in lines]
+    return [dict(line.fields) for line in desk.telemetry.events_named(LogEvent.CHALLENGE_EXPIRED)]
 
 
-def _counted(desk: Desk, event: ChallengeEvent) -> float:
-    return desk.telemetry.total(MetricName.CHALLENGES, event=event)
+def _counted(desk: Desk, event: ChallengeEvent) -> int:
+    return len(desk.telemetry.events_named(LogEvent(f"challenge.{event.value}")))
 
 
 def _another_mint(desk: Desk) -> None:
@@ -208,10 +204,7 @@ async def test_an_expired_challenge_that_lingers_can_do_nothing_any_more() -> No
     with pytest.raises(ChallengeExpiredError):
         desk.book.consume(challenge_id)
 
-    rejected = desk.telemetry.total(
-        MetricName.WITNESS_EVIDENCE, verdict=EvidenceVerdict.OUTSIDE_WINDOW
-    )
-    assert rejected == 1
+    assert desk.telemetry.evidence_verdicts(EvidenceVerdict.OUTSIDE_WINDOW) == 1
 
 
 # ------------------------------------------------------------------------------------------------
@@ -267,10 +260,7 @@ async def test_a_press_made_in_time_but_handed_in_after_the_time_limit_proves_no
 
     assert not desk.book.offer(in_time), "the request is 45 seconds old: its time is up"
 
-    outside = desk.telemetry.total(
-        MetricName.WITNESS_EVIDENCE, verdict=EvidenceVerdict.OUTSIDE_WINDOW
-    )
-    assert outside == 1
+    assert desk.telemetry.evidence_verdicts(EvidenceVerdict.OUTSIDE_WINDOW) == 1
 
 
 # ------------------------------------------------------------------------------------------------
@@ -278,9 +268,14 @@ async def test_a_press_made_in_time_but_handed_in_after_the_time_limit_proves_no
 # ------------------------------------------------------------------------------------------------
 
 
+def _ended(desk: Desk) -> list[dict[str, object]]:
+    """The attributes of every finished wait, each with the outcome it ended on."""
+    spans = desk.telemetry.spans_named(SpanName.CHALLENGE_WAIT)
+    return [dict(span.attributes) for span in spans if span.finished]
+
+
 def _waits(desk: Desk, outcome: WaitOutcome) -> int:
-    recorded = [m for m in desk.telemetry.metrics if m.metric is MetricName.CHALLENGE_WAIT]
-    return sum(1 for m in recorded if m.labels["outcome"] == outcome.value)
+    return sum(1 for attributes in _ended(desk) if attributes.get("outcome") is outcome)
 
 
 async def test_waiting_returns_at_once_when_the_evidence_is_already_there() -> None:
@@ -307,7 +302,7 @@ async def test_waiting_wakes_the_moment_evidence_arrives_mid_wait() -> None:
 
     assert await finished(waiting) is True, "it did not sleep out its ten seconds"
     assert desk.clock.sleepers == 0
-    assert desk.telemetry.last(MetricName.CHALLENGE_WAIT, outcome=WaitOutcome.EVIDENCE) == 4.0
+    assert _ended(desk) == [{"kind": WITNESS, "outcome": WaitOutcome.EVIDENCE}]
 
 
 async def test_waiting_gives_up_after_its_time_limit() -> None:
@@ -320,7 +315,7 @@ async def test_waiting_gives_up_after_its_time_limit() -> None:
     await desk.clock.advance(1)
 
     assert await finished(waiting) is False
-    assert desk.telemetry.last(MetricName.CHALLENGE_WAIT, outcome=WaitOutcome.TIMEOUT) == 10.0
+    assert _ended(desk) == [{"kind": WITNESS, "outcome": WaitOutcome.TIMEOUT}]
 
 
 @pytest.mark.parametrize("stepped_s", WALL_CLOCKS)
@@ -336,7 +331,7 @@ async def test_waiting_never_runs_past_the_time_limit(stepped_s: float) -> None:
     await clock.advance(1)
 
     assert await finished(waiting) is False, "five of its 45 seconds were left, so it waited five"
-    assert desk.telemetry.last(MetricName.CHALLENGE_WAIT, outcome=WaitOutcome.TIMEOUT) == 5.0
+    assert _ended(desk) == [{"kind": WITNESS, "outcome": WaitOutcome.TIMEOUT}]
 
 
 @pytest.mark.parametrize("stepped_s", WALL_CLOCKS)
@@ -360,7 +355,7 @@ async def test_waiting_for_a_challenge_the_book_does_not_hold_returns_false_at_o
     assert await answer_at_once(desk.book, desk.clock, ChallengeId("never-issued")) is False
 
     assert desk.clock.sleepers == 0
-    assert desk.telemetry.last(MetricName.CHALLENGE_WAIT, kind=None, outcome=WaitOutcome.GONE) == 0
+    assert _ended(desk) == [{"kind": None, "outcome": WaitOutcome.GONE}]
 
 
 async def test_a_waiter_is_released_when_its_challenge_leaves_the_book() -> None:
@@ -397,7 +392,9 @@ async def test_cancelling_a_waiter_leaves_nothing_behind() -> None:
 
     assert desk.clock.sleepers == 0
     assert asyncio.all_tasks() == {asyncio.current_task()}
-    assert not [m for m in desk.telemetry.metrics if m.metric is MetricName.CHALLENGE_WAIT]
+    cancelled = desk.telemetry.spans_named(SpanName.CHALLENGE_WAIT)
+    assert len(cancelled) == 1 and cancelled[0].finished
+    assert "outcome" not in cancelled[0].attributes, "a cancelled wait ended on no outcome"
     desk.book.offer(press_seen(desk.clock.now()))
     assert await answer_at_once(desk.book, desk.clock, challenge.challenge_id) is True
 

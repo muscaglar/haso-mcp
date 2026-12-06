@@ -1,7 +1,8 @@
 """The catalogue of metrics. Mirrors docs/TELEMETRY.md; a meta-test keeps them equal.
 
-A label's values must be an enum, a `bool`, or a `str` for `client_id` alone (bounded by
-clients.yaml), so that an entity id or a sentence can never become a label.
+A label's values must be an enum or a `bool`, so that an entity id, a sentence or a client's name
+can never become a label. `/metrics` needs no key, so nothing here says WHO did something, and
+nothing counts confirmations or button presses, whose timing tells when people are at home.
 """
 
 from __future__ import annotations
@@ -15,7 +16,6 @@ from haso_house.domain import (
     AuditKind,
     CallStatus,
     ClientKind,
-    ConfirmationKind,
     DecisionOutcome,
     EntryPoint,
     EnvelopeStatus,
@@ -32,9 +32,7 @@ from haso_house.domain import (
 from haso_house.ports.telemetry_fields import (
     AnnounceOutcome,
     AuthFailure,
-    ChallengeEvent,
     ErrorEvent,
-    EvidenceVerdict,
     Exporter,
     FastPathOutcome,
     GateRule,
@@ -46,13 +44,11 @@ from haso_house.ports.telemetry_fields import (
     StatusClass,
     SyncResult,
     TelemetryContractError,
-    WaitOutcome,
 )
 
-type LabelType = type[Enum] | type[bool] | type[str]
-type LabelValue = Enum | bool | str | None
+type LabelType = type[Enum] | type[bool]
+type LabelValue = Enum | bool | None
 
-CLIENT_ID_LABEL = "client_id"
 _NO_LABELS: Mapping[str, LabelType] = MappingProxyType({})
 
 
@@ -69,7 +65,7 @@ class MetricSpec:
     """One metric: its instrument, unit and labels.
 
     Raises:
-        InvalidValueError: A `str`-typed label other than `client_id`.
+        InvalidValueError: A label whose type is neither an enum nor `bool`.
     """
 
     kind: MetricKind
@@ -77,9 +73,14 @@ class MetricSpec:
     labels: Mapping[str, LabelType] = field(default=_NO_LABELS)
 
     def __post_init__(self) -> None:
-        free = [name for name, kind in self.labels.items() if kind is str]
-        if free not in ([], [CLIENT_ID_LABEL]):
-            raise InvalidValueError(f"only {CLIENT_ID_LABEL} may be a free string label: {free}")
+        free = [name for name, kind in self.labels.items() if not _is_label_type(kind)]
+        if free:
+            raise InvalidValueError(f"a label must be an enum or a bool: {free}")
+
+
+def _is_label_type(kind: object) -> bool:
+    """Whether `kind` may type a label: a bool or an enum, never free text. Checked at run time."""
+    return kind is bool or (isinstance(kind, type) and issubclass(kind, Enum))
 
 
 class MetricName(StrEnum):
@@ -100,9 +101,6 @@ class MetricName(StrEnum):
     EXECUTOR_CALLS = "haso_executor_calls_total"
     EXECUTOR_DURATION = "haso_executor_duration_seconds"
     IDEMPOTENT_REPLAYS = "haso_idempotent_replays_total"
-    CHALLENGES = "haso_challenges_total"
-    CHALLENGE_WAIT = "haso_challenge_wait_seconds"
-    WITNESS_EVIDENCE = "haso_witness_evidence_total"
     TAINT_RAISED = "haso_taint_raised_total"
     TAINT_CONTRADICTIONS = "haso_taint_contradictions_total"
     RATE_LIMITED = "haso_rate_limited_total"
@@ -163,9 +161,6 @@ METRICS: Mapping[MetricName, MetricSpec] = MappingProxyType(
         _M.EXECUTOR_CALLS: _counter(service=HouseService, status=CallStatus),
         _M.EXECUTOR_DURATION: _seconds(),
         _M.IDEMPOTENT_REPLAYS: _counter(),
-        _M.CHALLENGES: _counter(kind=ConfirmationKind, event=ChallengeEvent),
-        _M.CHALLENGE_WAIT: _seconds(kind=ConfirmationKind, outcome=WaitOutcome),
-        _M.WITNESS_EVIDENCE: _counter(verdict=EvidenceVerdict),
         _M.TAINT_RAISED: _counter(cause=TaintCause),
         _M.TAINT_CONTRADICTIONS: _counter(),
         _M.RATE_LIMITED: _counter(bucket=RateBucket, client_kind=ClientKind),
@@ -179,12 +174,12 @@ METRICS: Mapping[MetricName, MetricSpec] = MappingProxyType(
         _M.HOUSE_SYNCS: _counter(result=SyncResult),
         _M.ANNOUNCEMENTS_PULLED: _counter(outcome=AnnounceOutcome),
         _M.OUTBOX_ITEMS: _counter(event=OutboxEvent),
-        _M.OUTBOX_DEPTH: _gauge("1", client_id=str),
+        _M.OUTBOX_DEPTH: _gauge("1"),
         _M.AUDIT_RECORDS: _counter(kind=AuditKind),
         _M.AUDIT_WRITE_FAILURES: _counter(),
         _M.AUDIT_WRITE_DURATION: _seconds(),
-        _M.KEY_DAYS_UNTIL_EXPIRY: _gauge("d", client_id=str),
-        _M.NODE_HELLOS: _counter(client_id=str, compatible=bool),
+        _M.KEY_DAYS_UNTIL_EXPIRY: _gauge("d"),
+        _M.NODE_HELLOS: _counter(compatible=bool),
         _M.HOUSEHOLD_MAIL: _counter(verdict=MailVerdict),
         _M.HOUSEHOLD_MAIL_POLL_FAILURES: _counter(),
         _M.TELEMETRY_EXPORT_FAILURES: _counter(exporter=Exporter),
@@ -208,9 +203,7 @@ def label_text(value: LabelValue) -> str:
         return "true" if value else "false"
     if isinstance(value, HouseService):
         return value.dotted
-    if isinstance(value, Enum):
-        return value.value if isinstance(value, StrEnum) else value.name.lower()
-    return value
+    return value.value if isinstance(value, StrEnum) else value.name.lower()
 
 
 def check_metric(metric: MetricName, kind: MetricKind, given: Mapping[str, LabelValue]) -> None:

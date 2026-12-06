@@ -116,7 +116,7 @@ class AnnouncementService:
             contract_max=manifest.contract_max,
             compatible=compatible,
         )
-        self._telemetry.count(MetricName.NODE_HELLOS, client_id=client_id, compatible=compatible)
+        self._telemetry.count(MetricName.NODE_HELLOS, compatible=compatible)
         if not compatible:
             return ToolEnvelope.because(ReasonCode.CONTRACT_UNSUPPORTED)
         # The outbox is the CALLER's, named by its key and by nothing the node sent.

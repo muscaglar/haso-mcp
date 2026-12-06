@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import math
-from enum import Enum
 
 import pytest
 from prometheus_client.parser import text_string_to_metric_families
@@ -15,13 +14,10 @@ from tests.telemetry.wiring import scrape, value_of
 
 # docs/TELEMETRY.md section 5, in seconds
 _DURATIONS = (0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10)
-_DOCUMENTED_BUCKETS = {MetricName.CHALLENGE_WAIT: (1, 2, 5, 10, 20, 30, 45, 60)}
 
 
 def _some_value(kind: LabelType) -> LabelValue:
-    if issubclass(kind, Enum):
-        return next(iter(kind))
-    return True if kind is bool else "kitchen-node"
+    return True if kind is bool else next(iter(kind))
 
 
 def _touch(metrics: PrometheusMetrics, metric: MetricName) -> None:
@@ -59,7 +55,7 @@ def test_every_error_event_is_scraped_at_zero_before_it_first_happens() -> None:
     )
 
 
-def test_histograms_use_the_documented_buckets() -> None:
+def test_every_histogram_uses_the_documented_durations() -> None:
     metrics = PrometheusMetrics()
     histograms = [metric for metric, spec in METRICS.items() if spec.kind is MetricKind.HISTOGRAM]
     for metric in histograms:
@@ -67,11 +63,10 @@ def test_histograms_use_the_documented_buckets() -> None:
 
     scraped = scrape(metrics)
 
-    assert MetricName.CHALLENGE_WAIT in histograms, "the one histogram with buckets of its own"
+    assert histograms
     for metric in histograms:
         edges = [s.labels["le"] for s in scraped if s.name == metric.value + "_bucket"]
-        documented = [*_DOCUMENTED_BUCKETS.get(metric, _DURATIONS), math.inf]
-        assert [float(edge) for edge in edges] == documented, metric
+        assert [float(edge) for edge in edges] == [*_DURATIONS, math.inf], metric
 
 
 @pytest.mark.parametrize("amount", [-1.0, math.nan, math.inf])
@@ -100,10 +95,9 @@ def test_a_histogram_takes_finite_values_only(value: float) -> None:
 
 def test_a_gauge_may_be_infinite_but_never_nan() -> None:
     metrics = PrometheusMetrics()
-    never_expires = {"client_id": "kitchen-node"}
 
-    metrics.gauge(MetricName.KEY_DAYS_UNTIL_EXPIRY, math.inf, never_expires)
+    metrics.gauge(MetricName.KEY_DAYS_UNTIL_EXPIRY, math.inf, {})  # nothing ever expires
     with pytest.raises(MetricUsageError, match="NaN"):
-        metrics.gauge(MetricName.KEY_DAYS_UNTIL_EXPIRY, math.nan, never_expires)
+        metrics.gauge(MetricName.KEY_DAYS_UNTIL_EXPIRY, math.nan, {})
 
-    assert value_of(metrics, "haso_key_days_until_expiry", client_id="kitchen-node") == math.inf
+    assert value_of(metrics, "haso_key_days_until_expiry") == math.inf

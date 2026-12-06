@@ -43,7 +43,6 @@ from haso_house.ports import (
     EvidenceVerdict,
     IdSource,
     LogEvent,
-    MetricName,
     SpanName,
     Telemetry,
     TelemetryValue,
@@ -152,7 +151,6 @@ class ChallengeBook:
 
     async def wait_for_evidence(self, challenge_id: ChallengeId, timeout_s: float) -> bool:
         """Wait up to `timeout_s`, and never past the deadline, for evidence to be accepted."""
-        started = self._clock.monotonic()
         entry = self._pending.get(challenge_id)
         kind = entry.kind if entry is not None else None
         with self._telemetry.span(SpanName.CHALLENGE_WAIT, kind=kind) as span:
@@ -166,8 +164,6 @@ class ChallengeBook:
             outcome = outcome or WaitOutcome.TIMEOUT
             span.set(outcome=outcome)
         self._note_expiries()  # a wait that ran into the deadline is where an expiry shows first
-        waited_s = self._clock.monotonic() - started
-        self._telemetry.observe(MetricName.CHALLENGE_WAIT, waited_s, kind=kind, outcome=outcome)
         return outcome is WaitOutcome.EVIDENCE
 
     def consume(self, challenge_id: ChallengeId) -> ConfirmedChallenge:
@@ -330,14 +326,12 @@ class ChallengeBook:
     def _step(
         self, event: ChallengeEvent, kind: ConfirmationKind, **fields: TelemetryValue
     ) -> None:
-        """Record a step in a challenge's life: the log line `challenge.<step>` and its counter."""
+        """Record a step in a challenge's life: the log line `challenge.<step>`."""
         self._telemetry.event(LogEvent(f"challenge.{event.value}"), kind=kind, **fields)
-        self._telemetry.count(MetricName.CHALLENGES, kind=kind, event=event)
 
     def _refusal[E: ChallengeError](self, error: E, kind: ConfirmationKind | None) -> E:
         """Record a refusal and hand `error` back to be raised; `kind` is None for an unknown id."""
         self._telemetry.event(LogEvent.CHALLENGE_REFUSED, reason=error.reason)
-        self._telemetry.count(MetricName.CHALLENGES, kind=kind, event=ChallengeEvent.REFUSED)
         return error
 
     def _report_verdict(self, evidence: Evidence, verdict: EvidenceVerdict) -> None:
@@ -347,4 +341,3 @@ class ChallengeBook:
         else:
             rejected = LogEvent.WITNESS_EVIDENCE_REJECTED
             self._telemetry.event(rejected, evidence_kind=evidence.kind, verdict=verdict)
-        self._telemetry.count(MetricName.WITNESS_EVIDENCE, verdict=verdict)

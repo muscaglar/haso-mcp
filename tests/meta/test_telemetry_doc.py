@@ -75,8 +75,7 @@ def test_the_documented_metrics_are_exactly_the_ones_in_the_code() -> None:
         assert unit == spec.unit, metric
         assert _names(labels) == set(spec.labels), metric
         for label, label_type in spec.labels.items():
-            expected = "client id" if label_type is str else label_type.__name__
-            assert f"`{label}` ({expected})" in labels, (metric, label)
+            assert f"`{label}` ({label_type.__name__})" in labels, (metric, label)
         assert emitter, metric
 
 

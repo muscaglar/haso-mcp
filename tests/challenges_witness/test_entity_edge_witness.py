@@ -22,7 +22,6 @@ from haso_house.ports import (
     HaRequestFailedError,
     LogEvent,
     LogLevel,
-    MetricName,
 )
 from haso_house.testing import KITCHEN_BUTTON, Elm, make_entity, voice_client
 from tests.challenges_witness.rig import KITCHEN, Kitchen, finished, kitchen
@@ -43,8 +42,8 @@ def _assert_rejected_as(room: Kitchen, verdict: EvidenceVerdict) -> None:
     assert line.fields == {"evidence_kind": EvidenceKind.ENTITY_EDGE, "verdict": verdict}
     assert line.level is LogLevel.WARNING
     assert dict(line.context) == {"client_id": KITCHEN}, "the pin's owner: whose button it was"
-    assert room.telemetry.total(MetricName.WITNESS_EVIDENCE) == 1
-    assert room.telemetry.total(MetricName.WITNESS_EVIDENCE, verdict=verdict) == 1
+    assert room.telemetry.evidence_verdicts() == 1
+    assert room.telemetry.evidence_verdicts(verdict) == 1
 
 
 async def _press_again_after(room: Kitchen, seconds: float) -> StateChanged:

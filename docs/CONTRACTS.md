@@ -1239,8 +1239,8 @@ contact bounce, a chattering wireless button and a held one, and no longer ignor
 action and asks for the next a few seconds later; because an edge must follow the mint and serves one
 challenge only, a press made for one challenge can never confirm another. An edge that ONLY the debounce
 rejects (every other rule holds, and it fell inside the window of that client's open challenge) confirms
-nothing and leaves the challenge open: the person is told "Press once more.", once (above). It is counted
-as `haso_witness_evidence_total{verdict="debounced"}`. An edge that fails any other rule is never
+nothing and leaves the challenge open: the person is told "Press once more.", once (above). It is logged
+as `witness.evidence.rejected` with `verdict` `debounced`. An edge that fails any other rule is never
 answered with that sentence. An event that
 Home Assistant dates more than 1 second ahead of the server's clock is refused by all three layers: a
 house clock that runs ahead would otherwise let a press made just before the request count. Keep both

@@ -8,6 +8,18 @@ a metric name) is marked **contract**.
 The first version, not released yet. Newest first; an entry marked **contract** adds to or changes what a
 client, an operator, a file or a log reader can rely on.
 
+- `uv.lock` is committed, and CI installs with `uv sync --locked`, so every run uses the versions that
+  were tested; `docs/RUNBOOK.md` installs a server from it with `pip install --require-hashes`. The MCP
+  SDK is capped to the minor version tested (`mcp>=2.3,<2.4`): haso-mcp leans on its bearer, scope and
+  state-seal checks.
+- **contract** Security: `/metrics`, which needs no key, no longer names clients or counts confirmations.
+  `haso_challenges_total`, `haso_challenge_wait_seconds` and `haso_witness_evidence_total` are gone: when
+  people confirm or press a button says when they are at home, and their log events (`challenge.*`,
+  `witness.evidence.*`) and the span `challenge.wait` keep all of it. `haso_outbox_depth` is the total for
+  every client together, `haso_key_days_until_expiry` the soonest of every client's figure (the warning
+  `keys.expiring` still names the client), and `haso_node_hellos_total` lost its `client_id` label. A metric
+  label can now only be an enum or a bool. An alert or dashboard that read a removed series or the
+  `client_id` label needs changing.
 - **contract** Security: a household read (`agenda`, `notes_search`, `notes_read`, `todo_list`) that carries
   no usable turn claim is `refused / tainted_session` while household.yaml's `reads_taint` is on, the
   default. Before, it was answered and tainted nothing, since there was no session to mark, so a client that

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from haso_house.domain import EntryPoint, EnvelopeStatus, NodeManifest, ReasonCode, say_for
 from haso_house.ports import LogEvent, LogLevel, MetricName
-from tests.usecases_reads_node.rig import KITCHEN, as_kitchen, build_node_rig
+from tests.usecases_reads_node.rig import as_kitchen, build_node_rig
 
 HELLO = as_kitchen(EntryPoint.NODE_HELLO)
 CURRENT = NodeManifest("voice-node", "0.1.0", contract_min=1, contract_max=1)
@@ -57,6 +57,6 @@ async def test_every_admitted_hello_is_a_heartbeat_in_the_log_and_in_the_metrics
         "compatible": False,
     }
     total = rig.telemetry.total
-    assert total(MetricName.NODE_HELLOS, client_id=KITCHEN, compatible=True) == 2
-    assert total(MetricName.NODE_HELLOS, client_id=KITCHEN, compatible=False) == 1
+    assert total(MetricName.NODE_HELLOS, compatible=True) == 2
+    assert total(MetricName.NODE_HELLOS, compatible=False) == 1
     assert total(MetricName.NODE_HELLOS) == 3

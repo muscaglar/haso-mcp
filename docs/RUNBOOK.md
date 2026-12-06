@@ -22,9 +22,12 @@ The tests check the unit and these steps as text.
 # The service user: no login, no home directory.
 sudo useradd --system --no-create-home --shell /usr/sbin/nologin haso-mcp
 
-# The program, in its own virtual environment (run from a checkout of this repository).
+# The program, in its own virtual environment (run from a checkout of this repository). The
+# dependencies are the exact versions of uv.lock, each checked against its hash.
+uv export --frozen --no-dev --no-emit-project --output-file /tmp/haso-mcp-requirements.txt
 sudo python3 -m venv /opt/haso-mcp
-sudo /opt/haso-mcp/bin/pip install .
+sudo /opt/haso-mcp/bin/pip install --require-hashes -r /tmp/haso-mcp-requirements.txt
+sudo /opt/haso-mcp/bin/pip install --no-deps .
 
 # Configuration: root-owned, readable by the service, writable by root only. Start from the examples.
 sudo install -d -m 0750 -o root -g haso-mcp /etc/haso-mcp
@@ -245,16 +248,17 @@ action stood and only its record is missing. Reads keep working either way.
 ## 4. A key is about to expire
 
 `keys.expiring` (warning; `key_owner`, `days_left`) is logged after every load of `clients.yaml`, and once a
-day, when a client's longest-lived key has 14 days or less; `haso_key_days_until_expiry{client_id}` is the
-same number as a gauge (`+Inf` when nothing of the client can expire). An expired key is answered 401 and
+day, when a client's longest-lived key has 14 days or less; `haso_key_days_until_expiry` is the smallest of those
+numbers over all clients, as a gauge (`+Inf` when nothing can expire). The gauge names no client: the
+warning's `key_owner` does. An expired key is answered 401 and
 leaves `auth` / `expired_key` audit records that name its owner.
 
 Rotate without downtime; a client may hold two keys at once for exactly this:
 
 1. `haso-mcp keygen`, and add the new `sha256` as a SECOND entry under the client's `keys`. Raise `serial`,
    reload, and check for `keys.loaded`.
-2. Move the node to the new key and watch it say hello: `node.hello` in the log, or
-   `haso_node_hellos_total{client_id="kitchen-node"}` rising.
+2. Move the node to the new key and watch it say hello: `node.hello` in the log, with the node's
+   `client_id`.
 3. Remove the old entry (or give it a `not_after` a few days ahead), raise `serial`, reload.
 
 `not_after` is an ISO 8601 timestamp WITH a UTC offset, such as `"2027-01-01T00:00:00+00:00"`; only an

@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 
 from haso_house.domain import ClientsDocument, EntityId, EvidenceKind, FetchState
-from haso_house.ports import EvidenceVerdict, LogEvent, LogLevel, MetricName
+from haso_house.ports import EvidenceVerdict, LogEvent, LogLevel
 from haso_house.testing import Elm, ScriptedWitnessSource
 from haso_house.witness import EVENT_BACKLOG_LIMIT
 from tests.challenges_witness.rig import (
@@ -151,8 +151,8 @@ NOBODYS_BUTTON = EntityId("binary_sensor.lounge_confirm_button")
 """A button like the kitchen's, in the same domain, that no client is pinned to."""
 
 
-def _unconfirmed(room: Kitchen) -> float:
-    return room.telemetry.total(MetricName.WITNESS_EVIDENCE, verdict=EvidenceVerdict.UNCONFIRMED)
+def _unconfirmed(room: Kitchen) -> int:
+    return room.telemetry.evidence_verdicts(EvidenceVerdict.UNCONFIRMED)
 
 
 def _rejections(room: Kitchen) -> list[dict[str, object]]:
