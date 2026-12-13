@@ -72,9 +72,10 @@ Every action lands in exactly one tier, chosen by the policy engine from the ent
 - Everything it returns is marked `untrusted: true`.
 - A successful read taints the conversation on the server's side. A read that carries no conversation
   id is refused, because there would be nothing to taint.
-- A tainted conversation cannot write either, so a poisoned entry cannot have itself sent to a phone.
-  `send_to_phone` reaches only the people household.yaml lists, and the server writes any link it
-  carries, to Apple Maps or Google Maps: a model cannot put a link of its own on a phone.
+- A tainted conversation cannot write either, so a poisoned entry cannot have itself sent to a phone
+  or said aloud in another room. `send_to_phone` reaches only the people household.yaml lists, and the
+  server writes any link it carries, to Apple Maps or Google Maps: a model cannot put a link of its own
+  on a phone. `say_in_room` starts only the ONE script household.yaml names, in a room it lists.
 
 **A manipulated operator tool.**
 - The operator mount is a separate server with its own tool list. It is read-only and has no path to
@@ -115,6 +116,12 @@ These are stated, not hidden:
   a phone's day in under an hour and a half. The phone then gets none of the house's other
   notifications until midnight UTC, critical alerts aside. Home Assistant only logs the relay's
   refusal, so the server still answers that the note was sent.
+- A stolen key with `household:write` can have the owner's speech script say its own words in a room
+  household.yaml lists, within the same six writes a minute. Whatever the script does, such a key can
+  have it done, so the script should do nothing but speak.
+- With `reads_taint: false` in household.yaml, the owner's choice, a household read taints nothing.
+  What a calendar, a note, an email or a shared list says can then steer a model that goes on to act,
+  or to write, send or say something, within the key's reach and tiers.
 - With `ws://` to Home Assistant on another machine, the token crosses the network unencrypted. The
   server refuses to start like that unless `ha_allow_cleartext` is set, and then warns at every start.
 - Nobody outside the project has reviewed the code for security yet.
