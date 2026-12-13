@@ -624,6 +624,9 @@ What to expect:
 
 - The node is told "Said it in the Kitchen." once the script has STARTED. Nobody can tell from here whether
   anybody heard it.
+- When Home Assistant answers late, or the connection drops while it is asked, the node is told "The house
+  isn't answering right now.", and the sentence may have been said all the same. Ask in that room before
+  asking again, or it may be said twice.
 - In a conversation that has read anything untrusted (a note, a calendar, a list, while household reads
   taint, the default), it is refused, so a poisoned note cannot have itself said aloud. Say the wake word
   again and ask afresh.

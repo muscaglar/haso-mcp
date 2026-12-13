@@ -118,7 +118,7 @@ class SpeechService:
                 await self._ha.speak(room, request.text)
             except HouseNotSyncedError:
                 return ToolEnvelope.because(ReasonCode.HOUSE_NOT_SYNCED)
-            except HouseError:  # down, late, refused, or the reference names no one script
+            except HouseError:  # down, refused, no one script; or late, when it may have been said
                 return ToolEnvelope.because(ReasonCode.HOUSE_UNAVAILABLE)
             self._desk.telemetry.event(LogEvent.HOUSEHOLD_SPEECH_STARTED)
             return ToolEnvelope.ok(say=f"Said it in the {room}.")

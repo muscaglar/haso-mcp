@@ -30,7 +30,8 @@ _TO_A_PHONE = (
 _SAY_ELSEWHERE = (
     "Have the house say one short sentence aloud in another room, on that room's speaker: only "
     "when the person asks for it, in their words. The answer says the house was asked, never "
-    "that anybody heard it."
+    "that anybody heard it. When the house does not answer, it may have said it all the same: "
+    "send it again only if the person asks."
 )
 """What `say_in_room` is for, whatever a read costs; household.yaml's rooms are named after it."""
 

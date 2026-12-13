@@ -20,7 +20,9 @@ client, an operator, a file or a log reader can rely on.
   control or a zero-width character. A household write: scope `household:write`, the
   `household_write_per_minute` bucket, refused with `tainted_session` BEFORE anything leaves once the
   session is tainted, so a poisoned note or list item cannot have itself said aloud; it answers "Said it
-  in the <Room>." when the script has started, never that anybody heard. Home Assistant is sent one NEW
+  in the <Room>." when the script has started, never that anybody heard. A start whose answer is late, or
+  whose connection drops, answers `unavailable / house_unavailable` and may have been said all the same:
+  it takes no idempotency key, so a client does not repeat it unasked. Home Assistant is sent one NEW
   request (kind `speech`, `StartSpeechScript` in `domain/ha_messages.py` with the rest of the closed set):
   `script.turn_on` on the configured script with `variables: {room, message}` only, the room as
   household.yaml spells it, without waiting; it goes through a NEW facade, `SpeechHa`, which holds the

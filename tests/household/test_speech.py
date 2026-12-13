@@ -267,6 +267,24 @@ async def test_a_script_that_hangs_is_given_up_on_within_the_facades_limit(rig: 
     assert answer.reason is ReasonCode.HOUSE_UNAVAILABLE
 
 
+async def test_a_start_answered_too_late_is_unavailable_and_may_have_been_said_all_the_same(
+    rig: Rig,
+) -> None:
+    # Home Assistant started the script and only its answer was late, so the sentence was said. A
+    # household write takes no idempotency key: the contract says a client never repeats it unasked.
+    rig.link.answer_late(StartSpeechScript, 30.0)
+
+    asking = asyncio.ensure_future(
+        rig.speech.say_in_room(rig.ctx(), SayInRoomRequest("Snug", SAID))
+    )
+    await rig.clock.advance(10.0)
+    answer = await asyncio.wait_for(asking, WAIT_S)
+
+    assert (answer.status, answer.reason) == ("unavailable", ReasonCode.HOUSE_UNAVAILABLE)
+    assert rig.house.script_runs == [(SPEAKER, {"room": "Snug", "message": SAID})]
+    assert rig.telemetry.events_named(LogEvent.HOUSEHOLD_SPEECH_STARTED) == [], "not known"
+
+
 # ------------------------------------------------------------------------------- one clean line
 
 
