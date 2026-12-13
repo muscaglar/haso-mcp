@@ -351,7 +351,9 @@ def _where_material(scope: KeyAloneScope | WitnessScope) -> JsonValue:
 
 def _entity_material(entity: Entity) -> JsonValue:
     # What scope, tier and the NEVER list read. The device class is here because a cover that
-    # loses its class becomes an entry cover. Names, aliases and features decide nothing.
+    # loses its class becomes an entry cover. Names and aliases decide nothing. Features decide
+    # only through what they plan (a player that cannot mute is muted by a clamped volume), and
+    # the calls and the tier they lead to are hashed beside this.
     return {
         "id": entity.entity_id,
         "ref": _ref_material(entity.ref),
