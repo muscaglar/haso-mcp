@@ -1481,10 +1481,14 @@ Alice's phone, `maps: apple`, for `{"person": "alice", "text": "Dinner is at sev
 
 ```json
 {"type": "call_service", "domain": "notify", "service": "mobile_app_alice_phone",
- "service_data": {"message": "Dinner is at seven.", "title": "Old Mill, Elm Lane",
-  "data": {"url": "https://maps.apple.com/directions?destination=Old%20Mill%2C%20Elm%20Lane&mode=walking",
-           "clickAction": "https://maps.apple.com/directions?destination=Old%20Mill%2C%20Elm%20Lane&mode=walking",
-           "group": "haso", "tag": "haso-route-d50bf37d52b6"}}}
+ "service_data": {
+   "message": "Dinner is at seven.",
+   "title": "Old Mill, Elm Lane",
+   "data": {
+     "url": "https://maps.apple.com/directions?destination=Old%20Mill%2C%20Elm%20Lane&mode=walking",
+     "clickAction": "https://maps.apple.com/directions?destination=Old%20Mill%2C%20Elm%20Lane&mode=walking",
+     "group": "haso",
+     "tag": "haso-route-d50bf37d52b6"}}}
 ```
 
 UNVERIFIED against a real phone, and against a real Home Assistant's notify actions. What is assumed: the

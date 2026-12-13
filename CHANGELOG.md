@@ -11,16 +11,15 @@ client, an operator, a file or a log reader can rely on.
 - **contract** A new household tool, `send_to_phone`, puts a short note on the phone of a person
   household.yaml lists under a new optional section, `phones` (`people`: a `name`, the phone's `notify`
   action, which must be the Companion app's `mobile_app_<device>`, and `maps`: `apple` or `google`).
-  Without the section the tool does not exist; with it, the
-  tool's description names the people, and a name it does not list is `miss / no_match` with the names
-  in `detail.people`. With a `destination` the note carries a directions link that the SERVER writes, to
-  Apple Maps or Google Maps, with no start, so the maps app starts from where the phone is. That link goes
-  in `data` twice, as `url` for iOS and as `clickAction` for Android, because each app opens only its own
-  key on a tap. No argument takes a URL or Companion app data, and `mode` needs a `destination`. It is
-  sent as the Companion app's legacy per-phone action `notify.<notify>`, a service call outside the
-  frozen table, through a facade of its own (`PhoneHa`). It is a household write: scope
-  `household:write`, the `household_write_per_minute` bucket, refused in a tainted session before
-  anything leaves, and audited with no text. Nothing of the
+  Without the section the tool does not exist; with it, the tool's description names the people, and a
+  name it does not list is `miss / no_match` with the names in `detail.people`. With a `destination` the
+  note carries a directions link that the SERVER writes, to Apple Maps or Google Maps, with no start, so
+  the maps app starts from where the phone is. That link goes in `data` twice, as `url` for iOS and as
+  `clickAction` for Android, because each app opens only its own key on a tap. No argument takes a URL or
+  Companion app data, and `mode` needs a `destination`. It is sent as the Companion app's legacy
+  per-phone action `notify.<notify>`, a service call outside the frozen table, through a facade of its
+  own (`PhoneHa`). It is a household write: scope `household:write`, the `household_write_per_minute`
+  bucket, refused in a tainted session before anything leaves, and audited with no text. Nothing of the
   note, the person or the phone reaches the audit trail, a log line, a span or a metric; a new log event,
   `household.phone.sent`, has no field. A note whose link or push would be too long is
   `refused / invalid_arguments` with words of its own ("That's too long to send to a phone."), never cut,

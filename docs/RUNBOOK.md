@@ -1051,7 +1051,8 @@ Apple Maps or Google Maps, from wherever the phone is. Without the `phones` key 
 3. **Name the person in `household.yaml`** (section 6 sets that file up), and restart.
    - `name` is what a person says ("send it to Alice"). Each name once, ignoring case; at most eight.
    - `notify` is the action WITHOUT `notify.`: `mobile_app_`, then lower-case letters, digits and `_`.
-     Nothing else starts: `notify` on its own would reach every phone, and another notifier is no phone.
+     With any other action the server does not start: `notify` on its own would reach every phone, and
+     another notifier is not a phone.
    - `maps` is `apple` (the default) or `google`: the app a destination opens in.
 
    ```yaml
