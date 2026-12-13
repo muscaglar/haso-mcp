@@ -110,6 +110,11 @@ These are stated, not hidden:
 - A note `send_to_phone` sends leaves the house: Home Assistant hands it to Apple's or Google's push
   service. A stolen key with `household:write` can put its own words on a listed person's phone, six
   writes a minute, and they look like the household's own.
+- Home Assistant's push relay delivers at most 500 notifications a day to each phone, and the count
+  starts again at midnight UTC. At six writes a minute, a stolen key or a client stuck in a loop uses up
+  a phone's day in under an hour and a half. The phone then gets none of the house's other
+  notifications until midnight UTC, critical alerts aside. Home Assistant only logs the relay's
+  refusal, so the server still answers that the note was sent.
 - With `ws://` to Home Assistant on another machine, the token crosses the network unencrypted. The
   server refuses to start like that unless `ha_allow_cleartext` is set, and then warns at every start.
 - Nobody outside the project has reviewed the code for security yet.

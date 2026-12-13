@@ -1015,7 +1015,9 @@ gives the short answer. The longer rows are explained below it.
     Apple's or Google's push service.
 - A stolen voice key reads the listed calendars' titles, the notes folder and the listed to-do lists. It
   can add items to those lists and tick them off, and put its own words on a listed phone (six writes a
-  minute in all). Nothing else.
+  minute in all). Nothing else. At that rate its notes use up, in under an hour and a half, the 500 a
+  day that Home Assistant's push relay delivers to one phone, which then misses the house's other
+  notifications until midnight UTC.
 
 **A manipulated operator agent**, in detail.
 

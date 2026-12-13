@@ -1472,7 +1472,9 @@ the message, of the title and of `data` written as compact JSON. Nothing is sent
   replaces the first on the phone. Nothing else is ever in `data`: no `push`, `apns_headers`, `actions`,
   `action_data`, `shortcut` or `command`.
 - The note LEAVES the house. Home Assistant hands it to its push relay, which hands it to Apple's or
-  Google's push service.
+  Google's push service. The relay delivers at most 500 notifications a day to each phone (critical
+  alerts aside; the count starts again at midnight UTC), and Home Assistant only logs a push the relay
+  refuses. Such a note is still answered as sent.
 
 Alice's phone, `maps: apple`, for `{"person": "alice", "text": "Dinner is at seven.", "destination":
 "Old Mill, Elm Lane", "mode": "walking"}`:

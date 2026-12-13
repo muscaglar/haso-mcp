@@ -488,6 +488,9 @@ to-do item, reach a phone household.yaml does not list, or put a link of its own
 - Keep out of the notes directory and off those lists whatever a thief must not read.
 - A note on a phone can look like the household's own: list only the people who expect notes from the
   house.
+- Do not wait to revoke it. At six a minute its notes use up, in under an hour and a half, the 500 a day
+  that Home Assistant's push relay delivers to a phone. That phone then misses the house's other
+  notifications, critical alerts aside, until midnight UTC (section 14).
 - Revoke as in section 2: the mount asks the same clients.yaml.
 - Every read of a note is a TOOL_CALL audit record whose `text` is the query or the note id:
 
@@ -1067,6 +1070,11 @@ Apple Maps or Google Maps, from wherever the phone is. Without the `phones` key 
 
 - The note leaves the house: Home Assistant hands it to Apple's or Google's push service, which delivers it
   to the phone. Keep out of it what must not leave.
+- Home Assistant's push relay delivers at most 500 notifications a day to each phone, those of your own
+  automations included. Critical alerts do not count, and the count starts again at midnight UTC. Past it
+  the phone gets nothing more that day, and Home Assistant only logs the relay's refusal, so the server
+  still answers "Sent to Alice's phone.". Six notes a minute use up a phone's day in under an hour and a
+  half: suspend a key you think stolen (section 2).
 - The server writes the link itself, from the destination alone: `https://maps.apple.com/directions?...`
   or `https://www.google.com/maps/dir/?api=1&...`. A model cannot put a link of its own on a phone. No
   start is ever sent: the maps app starts from where the phone is.
