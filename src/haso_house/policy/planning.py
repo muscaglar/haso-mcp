@@ -5,8 +5,8 @@ owner's clamp BEFORE the service table reads it. A `set_light` is planned part b
 the light can take (`parts_taken`): its brightness under a `set_brightness` clamp, its colour
 temperature under a `set_color_temp` clamp, its colour only where policy.yaml opens colours to the
 key alone. A media player that cannot mute (`mutes_by_volume`) is muted with a volume of 0 and
-unmuted with the volume the server remembers it had, each planned as `set_volume` is. Pure: no
-I/O, no clock, no telemetry.
+unmuted with the volume the server remembers it had, each planned as `set_volume` is; with no
+volume remembered, its `unmute` plans nothing for it. Pure: no I/O, no clock, no telemetry.
 """
 
 from __future__ import annotations
@@ -46,14 +46,15 @@ class TargetPlan:
     """One target's planned call, with what the engine's later steps read of it.
 
     Attributes:
-        planned: None when there is nothing to send it: the request is refused, for `refused`.
+        planned: None when there is nothing to send it, for `refused`.
         adjustment: What a clamp changed of a number this target is sent.
         clamp: The clamp the verdict names: of the colour temperature sent, else of the number.
         unbounded: Why the key alone is not enough for what is sent: `no_clamp` for a number no
             clamp bounds where one must, `witness_color` for a colour policy.yaml did not open.
         left_out: The parts of a look this light cannot take, and is not sent.
-        refused: Why nothing is planned: the service table has nothing for it, or (`volume_unknown`)
-            the server remembers no volume to unmute a player that cannot mute with.
+        refused: Why nothing is planned: the service table has nothing for it, which refuses the
+            request; or (`volume_unknown`) the server remembers no volume to unmute a player that
+            cannot mute with, which leaves that player out.
     """
 
     planned: PlannedService | None

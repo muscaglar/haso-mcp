@@ -298,7 +298,8 @@ class ProposedAction:
         session_tainted: The SERVER's own view of the session, from the taint mirror.
         dry_run: Nothing will run whatever is decided. Reported, and read by NO rule.
         volumes_before_mute: The SERVER's memory, in percent, of the volume each media player that
-            cannot mute had before the server muted it: what an `unmute` of it sets back.
+            cannot mute had before the server muted it: what an `unmute` of it sets back. An
+            `undo` of a mute brings the volumes it read itself, which come first.
     """
 
     decision_id: DecisionId
@@ -340,18 +341,22 @@ class Approved:
 
     `adjustment` reports the first adjusted target in entity-id order; every call carries its own.
     `left_out` says what of a look a light was not sent, because it cannot show it.
+    `volume_unknown` names, sorted, the players that cannot mute an `unmute` sends nothing: the
+    server remembers no volume to set back. They are in no call, so `action` does not name them.
     """
 
     action: ApprovedAction
     adjustment: ValueAdjustment | None = None
     left_out: LeftOut = NOTHING_LEFT_OUT
+    volume_unknown: tuple[EntityId, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
 class NeedsConfirmation:
     """Allowed, but only once confirmed; the caller mints a challenge bound to these values.
 
-    `entity_ids` are sorted; `prompt` is the server-authored sentence the client speaks;
+    `entity_ids` are sorted: the targets that would be SENT something, as the approval after the
+    confirmation names them; `prompt` is the server-authored sentence the client speaks;
     `services` names what would be called, for a dry run's answer.
     """
 

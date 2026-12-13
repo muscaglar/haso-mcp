@@ -134,7 +134,13 @@ class ControlService:
             # No `named_ids`: the caller named nothing, so a refusal names nothing back.
             restore = last.restore
             work = EntityAction(restore.kind, resolution.entities, restore.value, look=restore.look)
-            return Proposed(work, say=UNDONE, say_if_clamped=UNDONE_WITHIN_BOUNDS)
+            # A mute of players that cannot mute is put back with the volumes IT found.
+            return Proposed(
+                work,
+                say=UNDONE,
+                say_if_clamped=UNDONE_WITHIN_BOUNDS,
+                volumes_before_mute=last.volumes,
+            )
 
         return await self._pipeline.decide_and_act(ctx, ref, propose, confirmation)
 

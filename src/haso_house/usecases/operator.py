@@ -6,7 +6,7 @@ Neither service holds anything that could change the house.
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable, Iterable, Sequence
+from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from dataclasses import replace
 from datetime import timedelta
 
@@ -317,7 +317,7 @@ class ExplainService:
         self._clock = clock
         self._names = RoutineNames.of(routines)
         self._scenes = scenes
-        self._muted = MutedVolumes() if muted is None else muted  # none: one nothing fills
+        self._muted = muted
 
     async def explain(self, ctx: CallContext, request: ExplainRequest) -> ToolEnvelope:
         """Resolve or plan as the named client, then describe the decision. Evaluates only."""
@@ -350,7 +350,8 @@ class ExplainService:
             work, found = question
             # A clean turn that began with a wake word: the answer shows the tier, not a taint.
             claims = TurnClaims.attended(request.utterance or "")
-            volumes = self._muted.remembered()
+            muted = self._muted
+            volumes: Mapping[EntityId, float] = {} if muted is None else muted.remembered()
             proposal = ProposedAction(
                 decision_id, client, tool, claims, False, work, volumes_before_mute=volumes
             )

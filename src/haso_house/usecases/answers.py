@@ -2,15 +2,18 @@
 
 The envelope of a run, of a dry run and of a refusal is built here, so that "nothing there" and
 "too many" read the same whoever says them. A run in which a light could not take all of a look
-says so, in `detail.left_out` and in words. `AnswerMemory` keeps the final answer of every call
-in which something executed: the same call sent again is answered from it BEFORE anything is
-proposed, decided, asked or run (docs/CONTRACTS.md section 3).
+says so, in `detail.left_out` and in words; so does an `unmute` that left out a player whose
+volume nobody remembers, in `detail.volume_unknown`. `AnswerMemory` keeps the final answer of
+every call in which something executed: the same call sent again is answered from it BEFORE
+anything is proposed, decided, asked or run (docs/CONTRACTS.md section 3).
 """
 
 from __future__ import annotations
 
 from collections import OrderedDict
+from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
+from types import MappingProxyType
 
 from haso_house.domain import (
     EMPTY_OBJECT,
@@ -22,6 +25,7 @@ from haso_house.domain import (
     ConfirmationKind,
     Decision,
     EntityAction,
+    EntityId,
     EntityLimits,
     EntryPoint,
     ExecutionReport,
@@ -56,13 +60,16 @@ class Proposed:
 
     `detail` is merged into the `detail` of a run; `say` is spoken after a COMPLETE success only.
     `say_if_clamped` replaces it, as a `partial` answer, when a clamp changed the value: `undo`
-    promises the OLD value, so a bounded one is not "Undone.".
+    promises the OLD value, so a bounded one is not "Undone.". `volumes_before_mute` is what an
+    `undo` of a mute read itself of the players that cannot mute: the volumes, in percent, its
+    `unmute` sets back, whatever another client did to the server's memory of them since.
     """
 
     work: ProposedWork
     detail: JsonObject = field(default=EMPTY_OBJECT)
     say: str | None = None
     say_if_clamped: str | None = None
+    volumes_before_mute: Mapping[EntityId, float] = field(default=MappingProxyType({}))
 
 
 def nothing_there(tool: EntryPoint) -> ToolEnvelope:
@@ -117,7 +124,7 @@ def would(
     if isinstance(decision, Approved):
         entity_ids, calls = decision.action.entity_ids, decision.action.calls
         services = tuple(dict.fromkeys(call.service for call in calls))
-        detail |= _clamped(decision) | _left_out(decision)
+        detail |= _clamped(decision) | _left_out(decision) | _volume_unknown(decision)
     else:
         entity_ids, services = decision.entity_ids, decision.services
         detail["would_need"] = decision.kind.value
@@ -143,6 +150,21 @@ def _left_out(decision: Approved) -> dict[str, JsonValue]:
     return {"left_out": left_out_detail(decision.left_out)} if decision.left_out else {}
 
 
+def _volume_unknown(decision: Approved) -> dict[str, JsonValue]:
+    unknown = decision.volume_unknown
+    return {"volume_unknown": list[JsonValue](unknown)} if unknown else {}
+
+
+def say_volume_unknown(count: int) -> str:
+    """The words of an `unmute` that left out `count` players: no volume of theirs is known.
+
+    Never a name. A request left with nothing to send is refused instead (`volume_unknown`), so
+    there was always at least one other target.
+    """
+    who = "one of them was" if count == 1 else f"{count} of them were"
+    return f"Done, but I don't know what volume {who} at. Tell me a volume."
+
+
 def say_left_out(left_out: LeftOut, targets: int) -> str:
     """The words of a run in which a light could not take all of a look. Never a name.
 
@@ -163,21 +185,29 @@ def run_answer(report: ExecutionReport, proposed: Proposed, decision: Approved) 
     """What work that ran came to: `ok`, `partial` with what failed, or nothing responded.
 
     A complete run in which a light could not take all of a look is `ok` and SAYS so: the person
-    would otherwise not know why that one light stayed white.
+    would otherwise not know why that one light stayed white. So is one that left out a player
+    whose volume nobody remembers: it may still be silent.
     """
     if report.is_total_failure:
         return ToolEnvelope.because(ReasonCode.EXECUTION_FAILED)
     detail: dict[str, JsonValue] = {"replayed": report.replayed, **proposed.detail}
     if isinstance(proposed.work, EntityAction | SceneRun):  # a routine's script is not theirs
         detail |= {"changed": list(report.executed_ids), "failed": list(report.failed_ids)}
-    detail |= _clamped(decision) | _left_out(decision)
+    detail |= _clamped(decision) | _left_out(decision) | _volume_unknown(decision)
     bounded = proposed.say_if_clamped if decision.adjustment is not None else None
     if report.is_complete and bounded is None:
-        targets = len(decision.action.entity_ids)
-        words = say_left_out(decision.left_out, targets) if decision.left_out else None
-        return ToolEnvelope.ok(say=proposed.say or words, detail=detail)
+        return ToolEnvelope.ok(say=proposed.say or _words(decision), detail=detail)
     say = bounded if report.is_complete else None  # None: the words of `some_calls_failed`
     return ToolEnvelope.because(ReasonCode.SOME_CALLS_FAILED, say=say, detail=detail)
+
+
+def _words(decision: Approved) -> str | None:
+    """What a complete run says of what it left out; None: nothing was, and it is silent."""
+    if decision.left_out:
+        return say_left_out(decision.left_out, len(decision.action.entity_ids))
+    if decision.volume_unknown:
+        return say_volume_unknown(len(decision.volume_unknown))
+    return None
 
 
 @dataclass(frozen=True, slots=True)

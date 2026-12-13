@@ -190,7 +190,7 @@ class Container:
         taint = SessionTaint(clock, telemetry)
         self._guard = guard = usecases.Admission(limiter, audit, clock, telemetry)
         planner = FastPathPlanner(voice_ha, telemetry)
-        muted = usecases.MutedVolumes()  # what `unmute` sets back, which `policy_explain` reads
+        muted = usecases.MutedVolumes(telemetry)  # what `unmute` sets back; `policy_explain` too
         deps = usecases.ActuationDeps(
             guard, taint, registry, model, engine, core.executor, core.book, limiter, audit,
             clock, ids, telemetry, usecases.UndoMemory(clock, telemetry),

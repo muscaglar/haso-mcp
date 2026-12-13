@@ -111,6 +111,7 @@ from haso_house.ports.telemetry_fields import (
     Flag,
     GateRule,
     MailVerdict,
+    MutingOutcome,
     Number,
     OutboxEvent,
     PolicyLayer,
@@ -154,9 +155,9 @@ __all__ = [
     # telemetry: label vocabularies and field types
     "FIELD_TYPES", "MAX_TOKEN_LENGTH", "AnnounceOutcome", "AuthFailure", "ChallengeEvent",
     "ConfigSource", "ContextKey", "ErrorEvent", "EvidenceVerdict", "Exporter",
-    "FastPathOutcome", "FastPathRetry", "Flag", "GateRule", "MailVerdict", "Number", "OutboxEvent",
-    "PolicyLayer", "ReadSource", "RequestResult", "StateRejection", "StatusClass",
-    "StoreOperation", "SyncResult", "TelemetryContractError", "Token", "TokenList",
+    "FastPathOutcome", "FastPathRetry", "Flag", "GateRule", "MailVerdict", "MutingOutcome",
+    "Number", "OutboxEvent", "PolicyLayer", "ReadSource", "RequestResult", "StateRejection",
+    "StatusClass", "StoreOperation", "SyncResult", "TelemetryContractError", "Token", "TokenList",
     "UndoOutcome", "UnsyncCause", "WaitOutcome", "Whole", "check_values", "crash_site", "fits",
     # the Home Assistant link and the role ports
     "ActuationBlockedError", "DiagnosticsReader", "HaLink", "HaRequestFailedError",

@@ -1,14 +1,16 @@
 """What `unmute` sets back on a player that cannot mute: `MutedVolumes`, and its place on the path.
 
 Policy plans a mute of such a player as a volume of 0 (tests/policy_engine/test_mute_by_volume.py);
-the memory keeps the volume it had just before, which the next proposal carries to policy. The
-same through the real server, Home Assistant's side included: tests/e2e/test_mute_by_volume.py.
+the memory keeps the volume it had just before, which the next proposal carries to policy, and
+says what it made of each run (`muting.remembered`). The same through the real server, Home
+Assistant's side included: tests/e2e/test_mute_by_volume.py.
 """
 
 from __future__ import annotations
 
 import asyncio
 import math
+from collections.abc import Mapping
 
 import pytest
 
@@ -35,9 +37,11 @@ from haso_house.domain import (
     TargetSelector,
     Tier,
 )
+from haso_house.ports import LogEvent, MutingOutcome
 from haso_house.testing import (
     ELM_EPOCH,
     Elm,
+    RecordingTelemetry,
     actuation_ref,
     approval_authority,
     kitchen_node,
@@ -52,6 +56,7 @@ SPEAKER = Elm.lounge_speaker
 OTHER = EntityId("media_player.study_speaker")
 SET, MUTE = HouseService.MEDIA_VOLUME_SET, HouseService.MEDIA_VOLUME_MUTE
 _K = ActionKind
+_M = MutingOutcome
 
 
 def house(**volumes: JsonValue) -> HouseSnapshot:
@@ -106,10 +111,25 @@ def ran(
     *ids: EntityId,
     level: float = 0.0,
     accepted: tuple[EntityId, ...] | None = None,
-) -> None:
-    """A run of `asked` that sent `ids` the volume `level`; every call accepted unless said."""
+) -> Mapping[EntityId, float]:
+    """A run of `asked` that sent `ids` the volume `level`; every call accepted unless said.
+
+    Returns what the memory says this run kept.
+    """
     action = approved((SET, ids, level))
-    memory.after_run(asked, action, snapshot, ids if accepted is None else accepted)
+    return memory.after_run(asked, action, snapshot, ids if accepted is None else accepted)
+
+
+def fresh() -> tuple[MutedVolumes, RecordingTelemetry]:
+    """An empty memory, and the telemetry it says what it made of each run to."""
+    telemetry = RecordingTelemetry()
+    return MutedVolumes(telemetry), telemetry
+
+
+def said(telemetry: RecordingTelemetry) -> list[tuple[object, object]]:
+    """Each `muting.remembered` line, oldest first: its outcome and how many players had it."""
+    lines = telemetry.events_named(LogEvent.MUTING_REMEMBERED)
+    return [(line.fields["outcome"], line.fields["entity_count"]) for line in lines]
 
 
 # ------------------------------------------------------------------------------------ the volume
@@ -143,17 +163,19 @@ def test_a_volume_is_read_in_percent_as_set_volume_takes_it(
 
 
 def test_a_mute_keeps_the_volume_each_player_had_just_before() -> None:
-    memory = MutedVolumes()
+    memory, telemetry = fresh()
 
     before = house(lounge_speaker=0.25, study_speaker=0.5)
 
-    ran(memory, work(_K.MUTE, SPEAKER, OTHER), before, SPEAKER, OTHER)
+    kept = ran(memory, work(_K.MUTE, SPEAKER, OTHER), before, SPEAKER, OTHER)
 
     assert memory.remembered() == {SPEAKER: 25.0, OTHER: 50.0}
+    assert kept == {SPEAKER: 25.0, OTHER: 50.0}  # what an undo of this mute sets back
+    assert said(telemetry) == [(_M.KEPT, 2)]
 
 
 def test_what_policy_is_given_is_a_copy_that_never_moves() -> None:
-    memory = MutedVolumes()
+    memory, _ = fresh()
     ran(memory, work(_K.MUTE, SPEAKER), house(lounge_speaker=0.25), SPEAKER)
     given = memory.remembered()
 
@@ -166,22 +188,25 @@ def test_what_policy_is_given_is_a_copy_that_never_moves() -> None:
 
 
 def test_a_mute_of_a_player_at_0_already_keeps_what_was_kept() -> None:
-    memory = MutedVolumes()
+    memory, telemetry = fresh()
     ran(memory, work(_K.MUTE, SPEAKER), house(lounge_speaker=0.25), SPEAKER)
 
-    ran(memory, work(_K.MUTE, SPEAKER), house(lounge_speaker=0.0), SPEAKER)
+    kept = ran(memory, work(_K.MUTE, SPEAKER), house(lounge_speaker=0.0), SPEAKER)
 
     assert memory.remembered() == {SPEAKER: 25.0}
+    assert kept == {}  # this mute changed nothing: nothing for its undo to set back
+    assert said(telemetry) == [(_M.KEPT, 1), (_M.ALREADY_MUTED, 1)]
 
 
 @pytest.mark.parametrize("snapshot", [house(lounge_speaker=None), house()])
 def test_a_mute_of_a_player_whose_volume_is_unknown_forgets_it(snapshot: HouseSnapshot) -> None:
-    memory = MutedVolumes()
+    memory, telemetry = fresh()
     ran(memory, work(_K.MUTE, SPEAKER), house(lounge_speaker=0.25), SPEAKER)
 
-    ran(memory, work(_K.MUTE, SPEAKER), snapshot, SPEAKER)
+    kept = ran(memory, work(_K.MUTE, SPEAKER), snapshot, SPEAKER)
 
-    assert memory.remembered() == {}
+    assert memory.remembered() == kept == {}
+    assert said(telemetry) == [(_M.KEPT, 1), (_M.NO_VOLUME, 1)]
 
 
 @pytest.mark.parametrize(
@@ -194,17 +219,28 @@ def test_a_mute_of_a_player_whose_volume_is_unknown_forgets_it(snapshot: HouseSn
     ids=["unmute", "set_volume", "another"],
 )
 def test_any_other_volume_this_server_sets_forgets_it(asked: ProposedWork) -> None:
-    memory = MutedVolumes()
+    memory, telemetry = fresh()
     before = house(lounge_speaker=0.25, study_speaker=0.5)
     ran(memory, work(_K.MUTE, SPEAKER, OTHER), before, SPEAKER, OTHER)
 
-    ran(memory, asked, house(lounge_speaker=0.0), SPEAKER, level=0.25)
+    kept = ran(memory, asked, house(lounge_speaker=0.0), SPEAKER, level=0.25)
 
     assert memory.remembered() == {OTHER: 50.0}
+    assert kept == {}
+    assert said(telemetry) == [(_M.KEPT, 2), (_M.FORGOTTEN, 1)]
+
+
+def test_a_volume_sent_to_a_player_of_which_nothing_was_kept_says_nothing() -> None:
+    memory, telemetry = fresh()
+
+    ran(memory, work(_K.SET_VOLUME, SPEAKER), house(lounge_speaker=0.3), SPEAKER, level=0.2)
+
+    assert memory.remembered() == {}
+    assert said(telemetry) == []
 
 
 def test_only_a_player_whose_call_was_accepted_changes() -> None:
-    memory = MutedVolumes()
+    memory, telemetry = fresh()
     before = house(lounge_speaker=0.25, study_speaker=0.5)
     ran(memory, work(_K.MUTE, OTHER), before, OTHER)
 
@@ -212,10 +248,11 @@ def test_only_a_player_whose_call_was_accepted_changes() -> None:
     ran(memory, work(_K.UNMUTE, OTHER), house(study_speaker=0.0), OTHER, level=0.5, accepted=())
 
     assert memory.remembered() == {OTHER: 50.0}
+    assert said(telemetry) == [(_M.KEPT, 1)]  # the runs whose calls failed changed nothing
 
 
 def test_a_player_that_can_mute_is_sent_volume_mute_and_nothing_is_kept() -> None:
-    memory = MutedVolumes()
+    memory, _ = fresh()
     action = approved((MUTE, (Elm.kitchen_speaker,), True), (SET, (SPEAKER,), 0.0))
 
     memory.after_run(
@@ -229,13 +266,14 @@ def test_a_player_that_can_mute_is_sent_volume_mute_and_nothing_is_kept() -> Non
 
 
 def test_it_keeps_64_players_and_drops_the_one_muted_longest_ago() -> None:
-    memory = MutedVolumes()
+    memory, telemetry = fresh()
     players = [EntityId(f"media_player.speaker_{n}") for n in range(MAX_MUTED_VOLUMES + 1)]
     levels = {f"speaker_{n}": 0.5 for n in range(MAX_MUTED_VOLUMES + 1)}
     first, second, *_ = players
     for player in players[:MAX_MUTED_VOLUMES]:
         ran(memory, work(_K.MUTE, player), house(**levels), player)
     ran(memory, work(_K.MUTE, first), house(**levels), first)  # muted again: the newest now
+    assert _M.DROPPED not in {outcome for outcome, _ in said(telemetry)}
 
     ran(memory, work(_K.MUTE, players[-1]), house(**levels), players[-1])
 
@@ -244,6 +282,26 @@ def test_it_keeps_64_players_and_drops_the_one_muted_longest_ago() -> None:
     assert len(kept) == 64
     assert first in kept
     assert second not in kept
+    assert said(telemetry)[-2:] == [(_M.KEPT, 1), (_M.DROPPED, 1)]
+
+
+def test_a_run_says_each_of_its_outcomes_once_in_a_fixed_order() -> None:
+    memory, telemetry = fresh()
+    third = EntityId("media_player.porch_speaker")
+    ran(memory, work(_K.MUTE, OTHER), house(study_speaker=0.5), OTHER)
+    before = house(lounge_speaker=None, study_speaker=0.0, porch_speaker=0.4)
+
+    kept = ran(memory, work(_K.MUTE, SPEAKER, OTHER, third), before, SPEAKER, OTHER, third)
+
+    assert kept == {third: 40.0}
+    assert memory.remembered() == {OTHER: 50.0, third: 40.0}
+    # Never an entity id: an outcome, and how many players had it.
+    assert said(telemetry) == [
+        (_M.KEPT, 1),
+        (_M.KEPT, 1),
+        (_M.ALREADY_MUTED, 1),
+        (_M.NO_VOLUME, 1),
+    ]
 
 
 # ------------------------------------------------------------------------- on the actuation path

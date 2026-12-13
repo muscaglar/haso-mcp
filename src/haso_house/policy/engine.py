@@ -13,7 +13,8 @@ first, a group's members would tell whether an entity the caller cannot see exis
 6. taint     a tainted session is refused; what a client claims can only raise
 7. clamps    a number is brought inside the owner's bounds, BEFORE step 4 reads it; a light is
              planned for what it can take of a look, a player that cannot mute muted by its
-             volume (`planning.py`)
+             volume (`planning.py`). Such a player whose volume no one remembers is sent nothing
+             by an `unmute`, which is refused (`volume_unknown`) only when nothing else is left
 8. confirm   the confirmation still owed, or whether the proof given is enough; a routine with
              its own question (`ask`) owes one on every run, in its words
 
@@ -96,10 +97,11 @@ _REFUSALS: tuple[tuple[VerdictRule, ReasonCode], ...] = (
     (_V.UNAUDITED_SCENE, _R.OUT_OF_SCOPE),
     (_V.UNDECLARED_SCRIPT, _R.UNKNOWN_ROUTINE),
     (_V.NOT_IN_SERVICE_TABLE, _R.UNSUPPORTED_ACTION),
-    (_V.VOLUME_UNKNOWN, _R.VOLUME_UNKNOWN),
 )
 """The verdicts that refuse a WHOLE request, in the order they are looked for across its targets.
-Scope precedes NEVER, so a NEVER refusal only ever concerns what the caller may already see."""
+Scope precedes NEVER, so a NEVER refusal only ever concerns what the caller may already see.
+
+`volume_unknown` is not one of them: that target is sent nothing, and the others go ahead."""
 
 _ASKED: Mapping[ConfirmationKind, ReasonCode] = MappingProxyType(
     {
@@ -153,6 +155,7 @@ class _Allowed:
     many: bool = False  # asked about because of how MANY things: the question says the number
     left_out: LeftOut = MappingProxyType({})
     question: str | None = None  # the routine's own (`ask`): asked on every run, in its words
+    volume_unknown: tuple[EntityId, ...] = ()  # players an `unmute` sends nothing
 
     @property
     def reason(self) -> ReasonCode | None:
@@ -297,6 +300,10 @@ class PolicyEngine:
             beyond = _V.OUT_OF_SCOPE in seen
             return _Stopped(_R.OUT_OF_SCOPE, verdicts) if beyond else _Stopped(_R.TOO_MANY_TARGETS)
         refusal = next((reason for rule, reason in _REFUSALS if rule in seen), None)
+        if refusal is None and all(target.planned is None for target in judged):
+            # Every target is a player that cannot mute, asked to `unmute`, whose volume nobody
+            # remembers: there is nothing to send at all.
+            refusal = _R.VOLUME_UNKNOWN
         if refusal is _R.NEVER_TIER:
             # ONLY ids the caller wrote out itself are named back: never a described target.
             named = frozenset[EntityId]() if isinstance(work, RoutineRun) else work.named_ids
@@ -317,7 +324,10 @@ class PolicyEngine:
         question = self._question(work)  # it ADDS a confirmation: it never lowers the tier
         owed = _owed(case, tier, self._document.soft_confirm, many or question is not None)
         left = MappingProxyType({t.verdict.entity_id: t.left_out for t in judged if t.left_out})
-        return _Allowed(verdicts, tier, _calls(judged), adjustment, owed, many, left, question)
+        unknown = tuple(sorted(v.entity_id for v in verdicts if v.rule is _V.VOLUME_UNKNOWN))
+        return _Allowed(
+            verdicts, tier, _calls(judged), adjustment, owed, many, left, question, unknown
+        )
 
     def _question(self, work: ProposedWork) -> str | None:
         """The owner's question before every run of a routine (`ask`), when `work` runs one."""
@@ -378,10 +388,14 @@ class PolicyEngine:
             self.serial, client, case.entities, tier, calls, policy.limits, policy.weather
         )
         if owed is not None:
-            ids = tuple(entity.entity_id for entity in case.entities)
+            # What the confirmation approves: the targets that are SENT something, the ids an
+            # approval after it will carry, so that the retry finds what was bound.
+            sent = {entity_id for call in calls for entity_id in call.entity_ids}
+            entities = tuple(e for e in case.entities if e.entity_id in sent)
+            ids = tuple(sorted(sent))
             services = tuple(dict.fromkeys(call.service for call in calls))
             work, many, question = proposal.work, found.many, found.question
-            prompt = prompt_for(work, case.entities, case.snapshot, owed, many, question)
+            prompt = prompt_for(work, entities, case.snapshot, owed, many, question)
             return NeedsConfirmation(decision_id, owed, tier, ids, digest, prompt, services)
         action = self._minter.mint(
             decision_id=decision_id,
@@ -396,7 +410,7 @@ class PolicyEngine:
         )
         if found.adjustment is not None:
             self._telemetry.event(LogEvent.POLICY_CLAMPED, clamp_id=found.adjustment.clamp_id)
-        return Approved(action, found.adjustment, found.left_out)
+        return Approved(action, found.adjustment, found.left_out, found.volume_unknown)
 
     def _report_never(self, entities: Sequence[Entity]) -> None:
         """Log every NEVER rule the targets fall under, whatever reason the refusal will name."""

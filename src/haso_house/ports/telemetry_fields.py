@@ -249,6 +249,25 @@ class UndoOutcome(StrEnum):
     """The caller hung up while its run went on, so what was remembered is no longer the last."""
 
 
+class MutingOutcome(StrEnum):
+    """What the memory of volumes made of players that cannot mute, sent a volume by one run."""
+
+    KEPT = "kept"
+    """A `mute` kept the volume each had just before: what an `unmute` sets back."""
+
+    ALREADY_MUTED = "already_muted"
+    """A `mute` found them at 0 already: the volume kept before stays."""
+
+    NO_VOLUME = "no_volume"
+    """A `mute` found no volume in the mirror: none is kept, and what was kept is forgotten."""
+
+    FORGOTTEN = "forgotten"
+    """Another volume this server sent them (an `unmute`, a `set_volume`) forgot what was kept."""
+
+    DROPPED = "dropped"
+    """The memory was full, so the players muted longest ago were dropped."""
+
+
 class OutboxEvent(StrEnum):
     """What happened to an announcement."""
 
@@ -393,7 +412,7 @@ _ENUM_FIELDS: Mapping[str, tuple[type[Enum], ...]] = {
     "kind": (ConfirmationKind, AuditKind, QueryKind),
     "mount": (Mount,),
     "operation": (StoreOperation,),
-    "outcome": (DecisionOutcome, FastPathOutcome, WaitOutcome, UndoOutcome),
+    "outcome": (DecisionOutcome, FastPathOutcome, WaitOutcome, UndoOutcome, MutingOutcome),
     "priority": (OutboxPriority,),
     "reason": (ReasonCode, MailVerdict, AnnounceOutcome),
     "request": (HaRequestKind,),

@@ -12,19 +12,25 @@ client, an operator, a file or a log reader can rely on.
   volume (VOLUME_SET) but does not say VOLUME_MUTE. Home Assistant's Apple TV integration is one case: on
   a HomePod or an Apple TV, `volume_mute` fails. On such a player, `mute` is `media_player.volume_set` to
   0, and the server remembers the volume the player had just before. `unmute` sets that volume back and
-  forgets it. When no volume is remembered, `unmute` is `refused / volume_unknown`, a new reason that says
-  "I don't know what volume it was at. Tell me a volume.". That happens when the server never muted the
-  player, when it has restarted since, or when the volume was unknown at the mute. One such player refuses
-  the whole request, because a request is done whole or not at all. The server remembers 64 players, in
-  memory only, and drops the oldest. Such a `mute` and `unmute` are decided as `set_volume` is: a key
-  alone needs a `set_volume` clamp, else the witness (`no_clamp`). The clamp also bounds the volume set
-  back, and its `stated_maximum` never applies to it. A player that can mute still gets `volume_mute`, so
-  one request over a room may send both services. `undo` puts back such a `mute` with an `unmute`, and
-  such an `unmute` with a `mute` or the old volume. No service was added: `volume_set` was already in the
-  table. `policy_explain` on the operator mount reads the same memory; `haso-mcp policy-explain` has
-  none. `docs/CONTRACTS.md` sections 1, 3.1, 3.2 and 8 say all this. In Elm Cottage the kitchen speaker
-  now says VOLUME_MUTE, and a new lounge speaker cannot mute. The golden reach list gains six lines for it,
-  each checked by hand, and none of them is `volume_mute`. The new reason raises the test ceiling on
+  forgets it. No volume is remembered when the server never muted the player, has restarted since, or
+  found no volume at the mute. Then `unmute` sends that player nothing, and the other targets go ahead:
+  the answer names it in `detail.volume_unknown`, new in the `ok` and `partial` shapes and in a dry run,
+  and says "Done, but I don't know what volume one of them was at. Tell me a volume.". With nothing else
+  left to send, the request is `refused / volume_unknown`, a new reason that says "I don't know what volume
+  it was at. Tell me a volume.". A confirmation asks only about the targets that are sent something. The
+  verdict rule `volume_unknown` is new too. The server remembers 64 players, in memory only, and drops the
+  oldest; a new log event, `muting.remembered` (`outcome`, `entity_count`), says what each run did to that
+  memory, and never names a player. Such a `mute` and `unmute` are decided as `set_volume` is: a key alone
+  needs a `set_volume` clamp, else the witness (`no_clamp`). The clamp also bounds the volume set back, and
+  its `stated_maximum` never applies to it. A player that can mute still gets `volume_mute`, so one request
+  over a room may send both services. `undo` puts back such a `mute` with an `unmute` of the volume it
+  read itself before the mute, as for `set_volume`, even after another client has unmuted the player; it
+  puts back such an `unmute` with a `mute` or the old volume. No service was added: `volume_set` was
+  already in the table. `policy_explain` on the operator mount reads the same memory;
+  `haso-mcp policy-explain` has none. `docs/CONTRACTS.md` sections 1, 3.1, 3.2 and 8 and
+  `docs/TELEMETRY.md` section 3 say all this. In Elm Cottage the kitchen speaker now says VOLUME_MUTE,
+  and a new lounge speaker cannot mute. The golden reach list gains six lines for it, each checked by
+  hand, and none of them is `volume_mute`. The new reason raises the test ceiling on
   `haso_tool_refusals_total` series from 1,100 to 1,120. UNVERIFIED against a real Home Assistant and a
   real HomePod or Apple TV: only the in-memory house has been muted this way.
 - **contract** A routine of policy.yaml may carry `ask`: a question the server asks before EVERY run of it,

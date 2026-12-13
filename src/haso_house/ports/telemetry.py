@@ -78,6 +78,7 @@ class LogEvent(StrEnum):
     EXECUTOR_FORGED_APPROVAL = "executor.forged_approval"
     FAST_PATH_PLANNED = "fast_path.planned"
     UNDO_REMEMBERED = "undo.remembered"
+    MUTING_REMEMBERED = "muting.remembered"
     CHALLENGE_MINTED = "challenge.minted"
     CHALLENGE_SUPERSEDED = "challenge.superseded"
     CHALLENGE_REFUSED = "challenge.refused"
@@ -194,6 +195,7 @@ LOG_EVENTS: Mapping[LogEvent, LogEventSpec] = MappingProxyType(
         _E.EXECUTOR_FORGED_APPROVAL: _error(),
         _E.FAST_PATH_PLANNED: _info("outcome", "source", "intent", "candidates", "kept", "retry"),
         _E.UNDO_REMEMBERED: _info("outcome", "entity_count"),
+        _E.MUTING_REMEMBERED: _info("outcome", "entity_count"),
         _E.CHALLENGE_MINTED: _info("kind", "entity_count", "ttl_s"),
         _E.CHALLENGE_SUPERSEDED: _info("kind"),
         _E.CHALLENGE_REFUSED: _warning("reason"),

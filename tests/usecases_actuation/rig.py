@@ -155,7 +155,7 @@ class Rig:
             undo=UndoMemory(clock, telemetry),
             answers=AnswerMemory(clock, telemetry, capacity=self.answers_kept),
             limits=self.limits,
-            muted=MutedVolumes(),
+            muted=MutedVolumes(telemetry),
         )
         routines = elm_policy().routines
         self.control = ControlService(self.deps, self.lookup, routines=routines)
@@ -173,12 +173,14 @@ class Rig:
         adjustment: ValueAdjustment | None = None,
         decision_id: str = "scripted",
         left_out: LeftOut = NOTHING_LEFT_OUT,
+        volume_unknown: tuple[EntityId, ...] = (),
     ) -> Approved:
         """Script policy's next answer: go ahead, with one call of `service` on `entity_ids`.
 
         The real engine mints under the id of the decision it was asked for. A test that tells
         two actions apart (an action, and its undo) gives each approval a `decision_id`.
-        `left_out` is what of a look the lights could not take.
+        `left_out` is what of a look the lights could not take; `volume_unknown` the players
+        that cannot mute an `unmute` sends nothing.
         """
         action = self.minter.mint(
             decision_id=DecisionId(decision_id),
@@ -191,7 +193,7 @@ class Rig:
             approved_at=self.clock.now(),
             proof=proof,
         )
-        decision = Approved(action, adjustment, left_out)
+        decision = Approved(action, adjustment, left_out, volume_unknown)
         self.policy.decisions.append(decision)
         return decision
 

@@ -118,6 +118,7 @@ has exactly one level; if two are needed, there are two events. "Emitted by" nam
 | `executor.forged_approval` | error | - | `executor.py` | An action not covered by the executor's seal was refused. |
 | `fast_path.planned` | info | `candidates`, `intent`, `kept`, `outcome`, `retry`, `source` | `fast_path/planner.py`, `usecases/control.py` | The fast path planned or missed a sentence. `retry` says whether Home Assistant was asked a second time, with the words of an English sentence it did not recognise made singular ("the lounge lamps" as "the lounge lamp"), and whether that second answer was the one planned from (`used`) or the first miss stood (`missed`: not recognised either, or its plan was not one the plural may mean, `docs/CONTRACTS.md` `handle_utterance`); `source`, `intent` and `candidates` are of the answer planned from. Outcome `routine`: the WHOLE sentence named a routine of policy.yaml, so the call is that routine's `run_routine` from here on (its metrics, its decision and its audit records say `run_routine`; the log context keeps the tool the node called), and Home Assistant was not asked: `source` `none`, no `intent`, `candidates` and `kept` 0, `retry` `not_asked`, and no `fast_path.plan` span. Which routine is not logged. Outcome `scene`: the WHOLE sentence named an agent scene the caller may see, and is planned as that scene's run, still as `handle_utterance`; Home Assistant was not asked, as for a routine. Which scene is not logged. Neither sentence is ever logged. |
 | `undo.remembered` | info | `entity_count`, `outcome` | `usecases/undo.py` | What the undo memory made of a run that just ended, which is what a later `undo` of that client answers from. `entity_count` is how many entities the run found in another state than the one asked for (0 where that is not known); never an id. `remembered`: an `undo` would put those back. `unchanged`: every target was as asked already, so there is `nothing_to_undo`. `not_undoable`: the action kind has no row in the undo table, or a target's state did not tell. `mixed_states`: the targets were in different states before, so no single inverse exists (`not_undoable` too). `undone`: the run was an `undo`, and the action it reversed cannot be undone again. `forgotten`: the caller hung up while its run went on, so there is `nothing_to_undo`. A replay and a run in which every call failed change nothing and log nothing. |
+| `muting.remembered` | info | `entity_count`, `outcome` | `usecases/muting.py` | What the memory of volumes made of a run that sent a volume to players that cannot mute (`docs/CONTRACTS.md` section 3.1, `act`): what a later `unmute` of them sets back. One line per outcome the run had; `entity_count` is how many players had it, never an id. `kept`: a `mute` kept the volume each had just before. `already_muted`: a `mute` found them at 0 already, so the volume kept before stays. `no_volume`: a `mute` found no volume in the mirror (a player in standby says none), so none is kept and what was kept is forgotten. `forgotten`: another volume this server sent them (an `unmute`, a `set_volume`, an `undo`) forgot what was kept. `dropped`: 64 players were kept already, so the one muted longest ago was dropped. A replay, a dry run and a player that can mute log nothing; a restart forgets every volume and logs nothing. |
 | `challenge.minted` | info | `entity_count`, `kind`, `ttl_s` | `challenges.py` | A confirmation challenge was opened. |
 | `challenge.superseded` | info | `kind` | `challenges.py` | A newer request cancelled a pending challenge. |
 | `challenge.refused` | warning | `reason` | `challenges.py` | A retry was refused (unknown, expired, mismatch, rounds). |
@@ -224,7 +225,7 @@ The recording double refuses anything else.
 | `node_name` | token |
 | `node_version` | token |
 | `operation` | `StoreOperation` |
-| `outcome` | `DecisionOutcome` or `FastPathOutcome` or `WaitOutcome` or `UndoOutcome` |
+| `outcome` | `DecisionOutcome` or `FastPathOutcome` or `WaitOutcome` or `UndoOutcome` or `MutingOutcome` |
 | `policy_serial` | integer |
 | `priority` | `OutboxPriority` |
 | `reason` | `ReasonCode` or `MailVerdict` or `AnnounceOutcome` |
@@ -379,7 +380,7 @@ A label value is a member of a closed enum or a bool, and nothing else can be on
 - the recording double refuses a value of the wrong type.
 
 So an entity id, an area, a client's name, a routine name, a sentence or an error message has no way to become a
-label. A test asserts that no metric can exceed 1,100 series in the worst case. The widest is refusals by tool and
+label. A test asserts that no metric can exceed 1,120 series in the worst case. The widest is refusals by tool and
 reason, a product nobody sees in full.
 
 How two kinds of value are exported:

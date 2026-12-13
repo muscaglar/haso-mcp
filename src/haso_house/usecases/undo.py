@@ -205,15 +205,23 @@ def prior_of(
     return found
 
 
+_NO_VOLUMES: Mapping[EntityId, float] = MappingProxyType({})
+
+
 @dataclass(frozen=True, slots=True)
 class Undoable:
-    """A client's last executed action, as `undo` sees it. `restore` None: it cannot be undone."""
+    """A client's last executed action, as `undo` sees it. `restore` None: it cannot be undone.
+
+    `volumes` are those a `mute` of players that cannot mute found, in percent: what its inverse,
+    an `unmute`, sets back, as the undo of a `set_volume` sets back the volume it found.
+    """
 
     decision_id: DecisionId
     entity_ids: tuple[EntityId, ...]
     restore: Restore | None
     forget_at: float
     undone_by: IdempotencyKey | None = None
+    volumes: Mapping[EntityId, float] = _NO_VOLUMES
 
 
 class UndoMemory:
@@ -236,12 +244,14 @@ class UndoMemory:
         prior: Mapping[EntityId, Restore] | None,
         *,
         dispatched: float,
+        volumes: Mapping[EntityId, float] = _NO_VOLUMES,
     ) -> None:
         """Make the run that just ended the client's last action; `prior` is `prior_of` it.
 
         A replay, and a run in which no call was accepted, leave what was remembered: nothing
         ran, and a replay's snapshot is no "before". `dispatched` is the monotonic time just
         before the executor was asked, which is never later than its replay window began.
+        `volumes` are those the run's `mute` found, as `MutedVolumes.after_run` kept them.
         """
         if report.replayed or not report.executed_ids:
             if not report.replayed:
@@ -272,7 +282,8 @@ class UndoMemory:
         remembered = outcome is UndoOutcome.REMEMBERED
         restore, ids = (states.pop(), tuple(kept)) if remembered else (None, ())
         forget_at = self._clock.monotonic() + UNDO_WINDOW_S
-        self._last[client_id] = Undoable(report.decision_id, ids, restore, forget_at)
+        found = MappingProxyType({e: v for e, v in volumes.items() if e in ids})
+        self._last[client_id] = Undoable(report.decision_id, ids, restore, forget_at, volumes=found)
 
     def last(self, client_id: ClientId, key: IdempotencyKey) -> Undoable | None:
         """What an `undo` under `key` reverses; None when there is nothing (left) to undo."""

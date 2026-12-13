@@ -53,6 +53,10 @@ KITCHEN_AIRPLAY = make_entity(
 )
 """A player that cannot mute in the kitchen node's own room, which Elm Cottage does not have."""
 AIRPLAY = KITCHEN_AIRPLAY.entity_id
+LOUNGE_AIRPLAY = make_entity(
+    "media_player.lounge_airplay", area="lounge", platform="apple_tv", supported_features=4
+)
+"""A second player that cannot mute in the lounge, beside the speaker."""
 
 type Sent = dict[tuple[EntityId, ...], tuple[HouseService, dict[str, JsonValue]]]
 
@@ -128,14 +132,58 @@ def test_an_unmute_with_no_volume_remembered_is_refused_with_words_that_ask_for_
     )
 
 
-def test_one_player_with_no_volume_known_refuses_the_unmute_of_its_whole_area() -> None:
-    # A request is done whole or not at all: the TV is not unmuted on its own either.
+def test_a_player_with_no_volume_known_is_left_out_and_the_rest_of_the_area_is_unmuted() -> None:
+    # As a light that cannot take a colour is sent the rest: the TV is unmuted, the speaker named.
     bench = Bench.build()
+    unmute = propose(lounge_node(), bench.act(K.UNMUTE, SPEAKER, TV))
 
-    decision = refused(bench.evaluate(propose(lounge_node(), bench.act(K.UNMUTE, SPEAKER, TV))))
+    decision = approved(bench.evaluate(unmute))
 
-    assert decision.reason is ReasonCode.VOLUME_UNKNOWN
-    assert decision.counted == 2
+    assert sent(decision) == {(TV,): muted(False)}
+    assert decision.action.entity_ids == (TV,)
+    assert decision.volume_unknown == (SPEAKER,)
+    explained = bench.engine.explain(unmute, bench.snapshot)
+    assert (explained.outcome, explained.services) == (
+        DecisionOutcome.APPROVED,
+        (HouseService.MEDIA_VOLUME_MUTE,),
+    )
+    rules = {verdict.entity_id: (verdict.tier, verdict.rule) for verdict in explained.verdicts}
+    assert rules[SPEAKER] == (None, VerdictRule.VOLUME_UNKNOWN)
+
+
+def test_an_unmute_that_leaves_nothing_to_send_is_refused() -> None:
+    bench = Bench.build(extra=[LOUNGE_AIRPLAY])
+    unmute = propose(lounge_node(), bench.act(K.UNMUTE, SPEAKER, LOUNGE_AIRPLAY.entity_id))
+
+    decision = refused(bench.evaluate(unmute))
+    one_known = approved(bench.evaluate(remembering(unmute, {SPEAKER: 25.0})))
+
+    assert (decision.reason, decision.counted) == (ReasonCode.VOLUME_UNKNOWN, 2)
+    assert sent(one_known) == {(SPEAKER,): volume(0.25)}
+    assert one_known.volume_unknown == (LOUNGE_AIRPLAY.entity_id,)
+
+
+def test_a_player_an_unmute_sends_nothing_raises_no_tier_and_is_in_no_question() -> None:
+    # The lounge is the kitchen node's witness scope; the kitchen is its own.
+    bench = Bench.build(extra=[KITCHEN_AIRPLAY])
+    with_tv = propose(kitchen_node(), bench.act(K.UNMUTE, SPEAKER, TV))
+    with_airplay = propose(kitchen_node(), bench.act(K.UNMUTE, SPEAKER, AIRPLAY))
+    airplay_known = {AIRPLAY: 30.0}
+
+    question = asked(bench.evaluate(with_tv))
+    alone = approved(bench.evaluate(remembering(with_airplay, airplay_known)))
+    both = asked(bench.evaluate(remembering(with_tv, {SPEAKER: 25.0})))
+
+    # The press approves what the approval after it will carry: the TV alone, so the retry finds
+    # what the challenge was bound to.
+    assert (question.kind, question.entity_ids) == (ConfirmationKind.WITNESS, (TV,))
+    assert question.services == (HouseService.MEDIA_VOLUME_MUTE,)
+    assert question.prompt == "Press the confirm button to unmute 1 thing in the Lounge."
+    assert both.entity_ids == (SPEAKER, TV)
+    assert both.prompt == "Press the confirm button to unmute 2 things in the Lounge."
+    # Sent nothing, the speaker in the witness scope asks for no press.
+    assert (alone.action.tier, alone.action.entity_ids) == (Tier.KEY_ALONE, (AIRPLAY,))
+    assert alone.volume_unknown == (SPEAKER,)
 
 
 def test_a_target_the_service_table_has_nothing_for_is_refused_first() -> None:

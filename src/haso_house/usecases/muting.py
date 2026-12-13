@@ -3,15 +3,16 @@
 Such a player (`mutes_by_volume`) is muted with a volume of 0, so its own state no longer says
 how loud it was. The server keeps that volume here, read from the mirror just before the mute
 ran, and every proposal carries what is kept to policy (`ProposedAction.volumes_before_mute`),
-which plans the `unmute` with it or refuses it as `volume_unknown`. In memory only: a restart
-forgets every volume (docs/CONTRACTS.md section 3.1, `act`).
+which plans the `unmute` with it, or sends that player nothing (`volume_unknown`). In memory
+only: a restart forgets every volume (docs/CONTRACTS.md section 3.1, `act`). What it made of a
+run is logged (`muting.remembered`: an outcome and a count, never an entity id).
 """
 
 from __future__ import annotations
 
 import math
-from collections import OrderedDict
-from collections.abc import Iterable, Mapping
+from collections import Counter, OrderedDict
+from collections.abc import Iterable, Iterator, Mapping
 from types import MappingProxyType
 
 from haso_house.domain import (
@@ -24,11 +25,13 @@ from haso_house.domain import (
     HouseSnapshot,
     ProposedWork,
 )
+from haso_house.ports import LogEvent, MutingOutcome, Telemetry
 
 MAX_MUTED_VOLUMES = 64
 """Most players whose volume is kept; the one muted longest ago is dropped first."""
 
 _PERCENT = 100
+_M = MutingOutcome
 
 
 def volume_percent(state: EntityState) -> float | None:
@@ -47,7 +50,8 @@ def volume_percent(state: EntityState) -> float | None:
 class MutedVolumes:
     """The volume each player that cannot mute had just before this server last muted it."""
 
-    def __init__(self, capacity: int = MAX_MUTED_VOLUMES) -> None:
+    def __init__(self, telemetry: Telemetry, capacity: int = MAX_MUTED_VOLUMES) -> None:
+        self._telemetry = telemetry
         self._capacity = capacity
         self._volumes: OrderedDict[EntityId, float] = OrderedDict()
 
@@ -61,31 +65,53 @@ class MutedVolumes:
         action: ApprovedAction,
         snapshot: HouseSnapshot,
         ran: Iterable[EntityId],
-    ) -> None:
+    ) -> Mapping[EntityId, float]:
         """Keep or forget the volume of each player the run that just ended sent a volume.
 
         `snapshot` is the one the run was decided on, so its volumes are those of just before;
         `ran` are the targets whose call was accepted. A `mute` keeps the volume a player had.
         One that was at 0 already keeps what was kept; one whose volume is unknown forgets it.
         Any other volume this server sets on a player forgets it: an `unmute`, a `set_volume`.
+        Returns the volumes this run kept: what an `undo` of this very mute sets back.
         """
-        accepted = frozenset(ran)
         muting = isinstance(work, EntityAction) and work.kind is ActionKind.MUTE
-        for call in action.calls:
-            if call.service is not HouseService.MEDIA_VOLUME_SET:
-                continue  # a player that CAN mute is sent `volume_mute`, which keeps its volume
-            for entity_id in (e for e in call.entity_ids if e in accepted):
-                state = snapshot.state(entity_id)
-                before = volume_percent(state) if muting and state is not None else None
-                if muting and before == 0:
-                    continue  # muted already: what was kept is still the volume it was at
-                self._keep(entity_id, before)
-
-    def _keep(self, entity_id: EntityId, volume: float | None) -> None:
-        """Make `volume` what an `unmute` sets back; None forgets. The oldest goes past capacity."""
-        self._volumes.pop(entity_id, None)
-        if volume is None:
-            return
-        self._volumes[entity_id] = volume
+        kept: dict[EntityId, float] = {}
+        tally = Counter[MutingOutcome]()
+        for entity_id in _sent_a_volume(action, frozenset(ran)):
+            if not muting:  # another volume: what was kept is no longer what it was at
+                if self._volumes.pop(entity_id, None) is not None:
+                    tally[_M.FORGOTTEN] += 1
+                continue
+            state = snapshot.state(entity_id)
+            before = None if state is None else volume_percent(state)
+            if before == 0:
+                tally[_M.ALREADY_MUTED] += 1  # muted already: what was kept is still its volume
+                continue
+            self._volumes.pop(entity_id, None)  # the newest now, or forgotten
+            if before is None:
+                tally[_M.NO_VOLUME] += 1
+            else:
+                self._volumes[entity_id] = kept[entity_id] = before
+                tally[_M.KEPT] += 1
         while len(self._volumes) > self._capacity:
             self._volumes.popitem(last=False)
+            tally[_M.DROPPED] += 1
+        for outcome in MutingOutcome:  # one line per outcome the run had, in a fixed order
+            if tally[outcome]:
+                self._say(outcome, tally[outcome])
+        return MappingProxyType(kept)
+
+    def _say(self, outcome: MutingOutcome, entity_count: int) -> None:
+        self._telemetry.event(
+            LogEvent.MUTING_REMEMBERED, outcome=outcome, entity_count=entity_count
+        )
+
+
+def _sent_a_volume(action: ApprovedAction, accepted: frozenset[EntityId]) -> Iterator[EntityId]:
+    """The accepted targets of the action's `volume_set` calls.
+
+    A player that CAN mute is sent `volume_mute`, which leaves its volume as it was.
+    """
+    for call in action.calls:
+        if call.service is HouseService.MEDIA_VOLUME_SET:
+            yield from (entity_id for entity_id in call.entity_ids if entity_id in accepted)

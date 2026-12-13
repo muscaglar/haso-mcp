@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, replace
+from types import MappingProxyType
 
 from haso_house.domain import (
     LONG_POLL_S,
@@ -199,6 +200,8 @@ class _Call:
             )
             if isinstance(proposal, ToolEnvelope):
                 return await self._nothing_proposed(proposal, base, confirmed=closed is not None)
+            # What an `unmute` sets back: the server's memory, under what an `undo` read itself.
+            volumes = {**deps.muted.remembered(), **proposal.volumes_before_mute}
             asked = ProposedAction(
                 decision_id,
                 ctx.client,
@@ -207,7 +210,7 @@ class _Call:
                 self.tainted,
                 proposal.work,
                 dry_run=self.dry_run,
-                volumes_before_mute=deps.muted.remembered(),
+                volumes_before_mute=MappingProxyType(volumes),
             )
             proof = None if closed is None else closed.proof
             decision = deps.policy.evaluate(asked, self.ref, snapshot, proof)
@@ -270,10 +273,12 @@ class _Call:
             # A volume, though, is taken as sent: what an `unmute` sets back is not the caller's.
             self.deps.muted.after_run(work, action, snapshot, action.entity_ids)
             raise
-        self.deps.undo.after_run(client_id, self.ref, report, prior, dispatched=dispatched)
         # A replay ran nothing now, and its snapshot is no "before".
         ran = () if report.replayed else report.executed_ids
-        self.deps.muted.after_run(work, action, snapshot, ran)
+        kept = self.deps.muted.after_run(work, action, snapshot, ran)
+        self.deps.undo.after_run(
+            client_id, self.ref, report, prior, dispatched=dispatched, volumes=kept
+        )
         answer = run_answer(report, proposed, decision)
         return self.deps.answers.keep(client_id, self.ref, report, answer, dispatched)
 

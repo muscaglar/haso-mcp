@@ -646,8 +646,8 @@ or more.
 
 | Status | Shape |
 |---|---|
-| `ok`, `partial` | `{"changed": [entity_id], "failed": [entity_id], "replayed": bool, "clamped"?: {"clamp_id": str, "requested": number, "applied": number}, "left_out"?: {entity_id: ["brightness" \| "color_temp" \| "color"]}}`; `left_out` only for a `set_light` a light could not take all of, and then an `ok` says so (above) |
-| `ok` of a dry run | `{"dry_run": true, "services": [str], "would_change": [entity_id], "would_need"?: "soft" \| "witness", "count"?: int, "clamped"?: {...}, "left_out"?: {...}}`; with `"witness"`, `would_change` is only what the caller named itself and `count` is how many would change (section 3, "Dry run") |
+| `ok`, `partial` | `{"changed": [entity_id], "failed": [entity_id], "replayed": bool, "clamped"?: {"clamp_id": str, "requested": number, "applied": number}, "left_out"?: {entity_id: ["brightness" \| "color_temp" \| "color"]}, "volume_unknown"?: [entity_id]}`; `left_out` only for a `set_light` a light could not take all of, `volume_unknown` only for an `unmute` that sent a player that cannot mute nothing, and then an `ok` says so (above) |
+| `ok` of a dry run | `{"dry_run": true, "services": [str], "would_change": [entity_id], "would_need"?: "soft" \| "witness", "count"?: int, "clamped"?: {...}, "left_out"?: {...}, "volume_unknown"?: [...]}`; with `"witness"`, `would_change` is only what the caller named itself and `count` is how many would change (section 3, "Dry run") |
 | `needs_confirmation` (only in the result `_meta` of a confirmation round, section 5) | `{"kind": "soft" \| "witness", "expires_in_s": whole seconds, never negative}` |
 | `refused / never_tier` | `{"blocked": [entity_id]}`: only ids the caller named itself; absent otherwise |
 | `refused / too_many_targets` | `{"limit": 12}`: the witness cap in force (not how many matched: that would count what the caller may not see) |
@@ -679,13 +679,19 @@ a HomePod or an Apple TV alike. For a `media_player` that sets `VOLUME_SET` (4) 
 - `mute` is `media_player.volume_set` with `volume_level` 0. The server remembers the volume the player
   had just before, as its mirror showed it.
 - `unmute` sets that volume back, and forgets it.
-- With no volume remembered, `unmute` is `refused / volume_unknown`: "I don't know what volume it was at.
-  Tell me a volume." It is refused whole, like any refusal of a target: an area's `unmute` that holds such
-  a player does nothing at all. `set_volume` with a number is the way out.
+- With no volume remembered, `unmute` sends that player nothing, and the other targets go ahead:
+  - The answer names it in `detail.volume_unknown`, and says so: "Done, but I don't know what volume one
+    of them was at. Tell me a volume." ("2 of them were", for two). It is not in `detail.changed`.
+  - When that leaves nothing to send at all (such a player was the only target, or all of them were such
+    players), the request is `refused / volume_unknown`: "I don't know what volume it was at. Tell me a
+    volume."
+  - `set_volume` with a number sets it, as ever.
 - Both are decided exactly as `set_volume` is. The key alone needs a `set_volume` clamp (else the witness,
   `no_clamp`), and the clamps bound the volume set back as well. It is a number nobody said, so a clamp's
   `stated_maximum` never applies to it.
 - Every other player keeps `media_player.volume_mute`. One `act` over an area may send both services.
+- A player an `unmute` sends nothing raises no tier and is in no confirmation: the question, and what its
+  `yes` or press approves, are the targets that are sent something. It still counts toward the caps.
 
 What is remembered:
 
@@ -694,9 +700,11 @@ What is remembered:
   remembered. A `mute` of a player at 0 already keeps it.
 - Any other volume this server sets on the player forgets it: `set_volume`, `unmute`, or an `undo` that
   puts a volume back.
+- What the memory made of each run is logged as `muting.remembered` (`docs/TELEMETRY.md` section 3).
 
 `policy_explain` on the operator mount reads the same memory. The command `haso-mcp policy-explain` is a
-process of its own: it remembers no volume, and explains such an `unmute` as `volume_unknown`.
+process of its own: it remembers no volume, so it gives such a player of an `unmute` the rule
+`volume_unknown`.
 
 An `act` that resolves to nothing still writes a `decision` audit record: outcome `refused`, reason
 `no_match`, no entity ids.
@@ -781,9 +789,10 @@ client since.
   it: a colour as `rgb_color`, a white as `color_temp_kelvin`, at its brightness. A light that was off is
   switched off again.
 - media volume, mute, play and pause. A `mute` of a player that cannot mute (`act`, above) is put back by
-  `unmute`, which sets the volume it had again. So a muted area that held both kinds of player, or two
-  such players at two volumes, is put back by one `unmute`. An `unmute` of one is put back by `mute`
-  where it was at 0, else by `set_volume`;
+  `unmute`, which sets the volume it had again: the volume `undo` read itself before the mute, as it does
+  for `set_volume`, even when another client has unmuted that player since. So a muted area that held
+  both kinds of player, or two such players at two volumes, is put back by one `unmute`. An `unmute` of
+  one is put back by `mute` where it was at 0, else by `set_volume`;
 - a climate set-point;
 - a cover (`open`, `close`, `set_position`), put back to the position it had.
 
@@ -1326,8 +1335,8 @@ it.
 - Only the running server's operator mount knows the scenes. The command `haso-mcp policy-explain` reads no
   scenes file.
 - Only the running server's operator mount knows the volumes an `unmute` sets back (`act`, section 3.1). The
-  command `haso-mcp policy-explain` knows none, so it explains the `unmute` of a player that cannot mute as
-  `volume_unknown`.
+  command `haso-mcp policy-explain` knows none, so it gives a player that cannot mute, in an `unmute`, the
+  rule `volume_unknown`.
 - A sentence that misses is `miss / not_recognised`, `not_actionable` or `no_match`, with
   `detail: {"fast_path", "admission"}`.
 - A blank or over-long utterance is `invalid_arguments`.
@@ -1339,7 +1348,8 @@ it.
 |---|---|
 | within the key's own reach | `key_alone_area`, `key_alone_shared`, `key_alone_routine` |
 | it needs the button | `witness_scope`, `witness_service`, `witness_label`, `no_clamp` (a number, a light's colour temperature included, that no clamp bounds), `witness_color` (a colour that policy.yaml does not open to the key alone) |
-| it refuses the whole request | `out_of_scope`, `unaudited_scene`, `undeclared_script`, `never_rule`, `not_in_service_table`, `volume_unknown` (an `unmute` of a player that cannot mute, of which the server remembers no volume) |
+| it refuses the whole request | `out_of_scope`, `unaudited_scene`, `undeclared_script`, `never_rule`, `not_in_service_table` |
+| it is sent nothing, and the others go ahead | `volume_unknown` (an `unmute` of a player that cannot mute, of which the server remembers no volume; with no other target left, the request is `refused / volume_unknown`) |
 
 `haso-mcp reach` prints the first three. What an owner changes for each, and which no file changes:
 `docs/MAINTAINING.md` section 3.

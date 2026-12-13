@@ -29,7 +29,7 @@ from haso_house.domain import (
     UndoRequest,
 )
 from haso_house.ports import IdempotencyConflictError
-from haso_house.testing import Elm, make_state
+from haso_house.testing import Elm, lounge_node, make_state
 from tests.usecases_actuation.rig import FIRST, Rig, answered, ctx, final, routine, turn_on
 
 CEILING, HALLWAY, SPEAKER = Elm.kitchen_ceiling, Elm.hallway_ceiling, Elm.kitchen_speaker
@@ -184,7 +184,35 @@ async def test_a_mute_of_both_kinds_of_player_is_put_back_by_one_unmute() -> Non
         [LOUNGE_SPEAKER, LOUNGE_TV],
         None,
     )
+    assert rig.policy.evaluations[-1].proposal.volumes_before_mute == {LOUNGE_SPEAKER: 25.0}
     assert envelope.status is EnvelopeStatus.OK
+
+
+@pytest.mark.parametrize("since", ["nothing", "another client unmuted it"])
+async def test_undo_of_a_mute_sets_back_the_volume_that_mute_found(since: str) -> None:
+    # As the undo of a `set_volume` does: the volume it read itself before it ran. Another
+    # client's `unmute` spends the server's memory of the player; it must not spend this.
+    rig = Rig()
+    volume = HouseService.MEDIA_VOLUME_SET
+    rig.shows(make_state(LOUNGE_SPEAKER, "idle", volume_level=0.25))
+    await _acted(rig, _request(ActionKind.MUTE, LOUNGE_SPEAKER), volume)
+    if since != "nothing":
+        rig.shows(make_state(LOUNGE_SPEAKER, "idle", volume_level=0.0))
+        back: JsonObject = {"volume_level": 0.25}
+        rig.approves(LOUNGE_SPEAKER, service=volume, data=back, decision_id="theirs")
+        theirs = ActRequest(
+            ActionKind.UNMUTE, TargetSelector((LOUNGE_SPEAKER,)), IdempotencyKey("turn-2-call-1")
+        )
+        answer = final(await rig.control.act(ctx(client=lounge_node()), theirs, FIRST))
+        assert answer.status is EnvelopeStatus.OK
+        assert rig.deps.muted.remembered() == {}
+    rig.approves(LOUNGE_SPEAKER, service=volume, data=_DATA[volume], tool=EntryPoint.UNDO)
+
+    envelope = await _undo(rig)
+
+    assert _put_to_policy(rig) == (ActionKind.UNMUTE, [LOUNGE_SPEAKER], None)
+    assert rig.policy.evaluations[-1].proposal.volumes_before_mute == {LOUNGE_SPEAKER: 25.0}
+    assert (envelope.status, envelope.say) == (EnvelopeStatus.OK, "Undone.")
 
 
 @pytest.mark.parametrize(("later_s", "reason"), [(299, None), (300, ReasonCode.NOTHING_TO_UNDO)])

@@ -468,8 +468,10 @@ This section follows one call through every stage, in order. A kitchen node call
    it had before. That volume is server state, kept by `MutedVolumes` (`usecases/muting.py`). The
    proposal carries it to the engine (`ProposedAction.volumes_before_mute`), as it carries the taint
    ledger's answer, so the engine stays pure and `policy_explain` sees what `evaluate` sees. From there
-   on both are judged as `set_volume` is, its clamp and the missing-clamp rule included. An `unmute` with
-   no volume remembered refuses the request (`volume_unknown`).
+   on both are judged as `set_volume` is, its clamp and the missing-clamp rule included. An `unmute`
+   sends a player with no volume remembered nothing (`volume_unknown`), and the other targets go ahead,
+   as a light that cannot show a colour is sent the rest. Only an `unmute` left with nothing to send is
+   refused.
 
    **The two caps** are the owner's blast-radius choice and nothing else.
    - They change how many entities ONE request may touch, never which entities a key reaches.
@@ -495,8 +497,9 @@ This section follows one call through every stage, in order. A kitchen node call
    Otherwise the decision chooses the branch:
    - **`Approved`.** The state of each target is read from the snapshot, for `undo` (`usecases/undo.py`).
      Then step 9, after which `MutedVolumes` keeps or forgets the volume of each player that cannot
-     mute and was sent a volume. `undo` itself is no second path: it proposes the inverse of the
-     caller's last executed action as an ordinary `EntityAction`, and enters at step 5 like `act`.
+     mute and was sent a volume, and hands what a `mute` kept to the undo memory. `undo` itself is no
+     second path: it proposes the inverse of the caller's last executed action as an ordinary
+     `EntityAction`, and enters at step 5 like `act`. Its `unmute` carries the volumes it read itself.
    - **`NeedsConfirmation`.** After `RateLimiter.try_mint`, `ChallengeLedger.issue` opens a single-use
      challenge. It is bound to client, tool, argument digest, resolved ids, policy hash and an absolute
      deadline. The adapter answers with a confirmation round (section 6). Nothing has run. A challenge
