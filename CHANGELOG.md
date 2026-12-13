@@ -21,14 +21,15 @@ client, an operator, a file or a log reader can rely on.
   `household_write_per_minute` bucket, refused with `tainted_session` BEFORE anything leaves once the
   session is tainted, so a poisoned note or list item cannot have itself said aloud; it answers "Said it
   in the <Room>." when the script has started, never that anybody heard. Home Assistant is sent one NEW
-  request (kind `speech`): `script.turn_on` on the configured script with `variables: {room, message}`
-  only, the room as household.yaml spells it, without waiting; it goes through a NEW facade, `SpeechHa`,
-  which holds the script and the rooms and takes neither a script nor a service from anybody, and the
-  request itself refuses any entity but a script. It stays outside the frozen table and the executor. The
-  audit record keeps neither the room nor the words, not even a digest; one new log event,
-  `household.speech.started`, carries no field. The bound on a metric's worst-case series count in the
-  catalogue test is 1,200 (it was 1,160): one more entry point. UNVERIFIED against a real Home Assistant
-  and a real speaker: `script.turn_on` with `variables` is imitated by the in-memory house.
+  request (kind `speech`, `StartSpeechScript` in `domain/ha_messages.py` with the rest of the closed set):
+  `script.turn_on` on the configured script with `variables: {room, message}` only, the room as
+  household.yaml spells it, without waiting; it goes through a NEW facade, `SpeechHa`, which holds the
+  script and the rooms and takes neither a script nor a service from anybody, and the request itself
+  refuses any entity but a script. It stays outside the frozen table and the executor. The audit record
+  keeps neither the room nor the words, not even a digest; one new log event, `household.speech.started`,
+  carries no field. The bound on a metric's worst-case series count in the catalogue test is 1,200 (it was
+  1,160): one more entry point. UNVERIFIED against a real Home Assistant and a real speaker:
+  `script.turn_on` with `variables` is imitated by the in-memory house.
 - **contract** A new household tool, `send_to_phone`, puts a short note on the phone of a person
   household.yaml lists under a new optional section, `phones` (`people`: a `name`, the phone's `notify`
   action, which must be the Companion app's `mobile_app_<device>`, and `maps`: `apple` or `google`).

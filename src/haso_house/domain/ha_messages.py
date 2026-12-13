@@ -20,7 +20,7 @@ from haso_house.domain.household import (
     TodoItem,
     printable_line,
 )
-from haso_house.domain.ids import EntityId, HaConnectionId
+from haso_house.domain.ids import EntityId, HaConnectionId, JsonValue, entity_domain
 from haso_house.domain.location import HouseLocation
 from haso_house.domain.phones import MAX_PUSH_BYTES, NOTIFY_ACTION_PATTERN, PhonePush
 from haso_house.domain.queries import (
@@ -31,6 +31,12 @@ from haso_house.domain.queries import (
     SystemLogEntry,
 )
 from haso_house.domain.services import ServiceCall
+from haso_house.domain.speech import (
+    MAX_ROOM_NAME_LENGTH,
+    MAX_SPOKEN_TEXT_LENGTH,
+    SCRIPT_DOMAIN,
+    is_spoken_line,
+)
 from haso_house.domain.weather import WEATHER_DOMAIN, ForecastEntry, ForecastKind
 
 # ------------------------------------------------------------------------------------------------
@@ -85,7 +91,8 @@ class HaRequest[ReplyT]:
 class CallService(HaRequest[None]):
     """Actuate: make one service call from the frozen table, on explicit entity ids.
 
-    The ONLY request that changes the house; only `VoiceHa` builds it, after its NEVER re-check.
+    The ONLY request that actuates through the frozen table; only `VoiceHa` builds it, after its
+    NEVER re-check.
     """
 
     kind: ClassVar[HaRequestKind] = HaRequestKind.ACTUATE
@@ -295,6 +302,39 @@ class NotifyPhone(HaRequest[None]):
             raise InvalidValueError("a notify action is one phone's: mobile_app_ and a-z, 0-9, _")
         if self.push.size >= MAX_PUSH_BYTES:
             raise InvalidValueError(f"a push must stay under {MAX_PUSH_BYTES} bytes")
+
+
+@dataclass(frozen=True, slots=True)
+class StartSpeechScript(HaRequest[None]):
+    """Start the owner's speech script with its two variables, without waiting for it to end.
+
+    Not an actuation of the frozen table, though Home Assistant takes it as `script.turn_on`; only
+    `SpeechHa` builds it, for the one script household.yaml names. `room` and `message` are the
+    ONLY variables: there is no field for another, for a service or for any other data.
+
+    Raises:
+        InvalidValueError: An entity id of another domain than `script`, or a room or a message
+            that is not one clean line of limited length.
+    """
+
+    kind: ClassVar[HaRequestKind] = HaRequestKind.SPEECH
+    entity_id: EntityId
+    room: str
+    message: str
+
+    def __post_init__(self) -> None:
+        if entity_domain(self.entity_id) != SCRIPT_DOMAIN:
+            raise InvalidValueError("speech is a script being started, and nothing else")
+        if not (
+            is_spoken_line(self.room, MAX_ROOM_NAME_LENGTH)
+            and is_spoken_line(self.message, MAX_SPOKEN_TEXT_LENGTH)
+        ):
+            raise InvalidValueError("a room and a message are each one short, clean line")
+
+    @property
+    def variables(self) -> dict[str, JsonValue]:
+        """What the script is handed: the room as household.yaml spells it, and the words."""
+        return {"room": self.room, "message": self.message}
 
 
 # ------------------------------------------------------------------------------------------------

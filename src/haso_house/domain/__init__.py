@@ -196,6 +196,7 @@ from haso_house.domain.ha_messages import (
     RecogniseSentence,
     RegistryChanged,
     RegistryKind,
+    StartSpeechScript,
     StateChanged,
 )
 from haso_house.domain.household import (
@@ -370,7 +371,6 @@ from haso_house.domain.speech import (
     MAX_SPOKEN_TEXT_LENGTH,
     SCRIPT_DOMAIN,
     SayInRoomRequest,
-    StartSpeechScript,
     spoken_line,
 )
 from haso_house.domain.spoken import NO_SPOKEN_LANGUAGE, SpokenConfig, SpokenLanguage, Wording

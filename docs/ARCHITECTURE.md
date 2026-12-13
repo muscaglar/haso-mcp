@@ -121,7 +121,7 @@ src/haso_house/
     outbox.py             announcements, node_hello, resource URIs
     audit.py              audit records and AuditEvent
     speech.py             say_in_room: SayInRoomRequest, `spoken_line` (ONE printable line, refused, never
-                          cleaned), StartSpeechScript (a script and nothing else)  [tests/household]
+                          cleaned), the limits StartSpeechScript in ha_messages.py is held to [tests/household]
   ports/                  small typing.Protocols, errors next to the port that raises them
     __init__.py           THE PUBLIC SURFACE: everyone else writes `from haso_house.ports import X`
     clock.py              Clock; wait_at_most (every timeout in the code base, the adapter's included); IdSource
@@ -670,7 +670,7 @@ line of defence is structural, and it sits in the lowest layer:
 **The link and the one actuating request.**
 
 - The link accepts only the request types in `domain/ha_messages.py`. There is no "send this raw command".
-- Exactly one request changes the house: `CallService`. Its type makes most of the NEVER list
+- Exactly one request actuates through the frozen table: `CallService`. Its type makes most of the NEVER list
   unrepresentable. No lock, alarm, `homeassistant.*`, `hassio.*`, `shell_command.*`, update, automation or
   pairing service is a member of `HouseService`. A test keeps that table disjoint from
   `NEVER_SERVICE_DOMAINS`.
@@ -688,7 +688,8 @@ line of defence is structural, and it sits in the lowest layer:
   `SecurityCore` (`src/haso_mcp/app/core.py`) builds those objects once and hands them to both.
 - If either check ever fires, the engine and the facade disagree. It is logged at `error` as
   `ha.voice.blocked`, counted under `layer="facade"`, and should page someone.
-- `ApprovedAction` adds that a script is only ever turned on by `run_routine`.
+- `ApprovedAction` adds that, on this path, a script is only ever turned on by `run_routine`. (`SpeechHa`
+  below starts the one speech script household.yaml names, on a narrow path of its own.)
 - The NEVER list fails closed where Home Assistant's data can be missing: a cover with NO device class is
   treated as an entry cover.
 

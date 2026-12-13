@@ -436,7 +436,7 @@ From there the call IS that `run_routine` call:
 - It is admitted, charged and decided as `run_routine`. That means WITNESS unless the routine is `key_alone`;
   a soft confirmation when the turn had no wake word or media is playing; the routine's own question, on
   every run, when it has one (`ask`); and `refused / tainted_session` in a tainted session, after a wake
-  word too, since a script is only ever turned on by `run_routine`.
+  word too, since on this mount a script is only ever turned on by `run_routine`.
 - It is confirmed as `run_routine` is: the client retries this same `handle_utterance` call, as section 5
   says.
 - It is answered as `run_routine` is. `say` is the routine's own sentence. `detail` is
@@ -731,8 +731,9 @@ Reasons: `scope_missing`, `client_suspended`, `rate_limited`, `invalid_arguments
 `run_routine` runs one of the owner's routines: a script that policy.yaml declares.
 
 - Tier: WITNESS, unless policy.yaml marks the routine `key_alone: true`.
-- Scripts are reachable ONLY this way. `act` never yields a script call. A sentence that names a routine
-  reaches it as this call (`handle_utterance`, above).
+- On this mount, scripts are reachable ONLY this way. `act` never yields a script call. A sentence that names
+  a routine reaches it as this call (`handle_utterance`, above). The one other script the server starts is
+  the speech script household.yaml names, for `say_in_room` on the household mount (section 3.3).
 - `detail`: `{"routine": str, "replayed": bool}`. `say` is the routine's own sentence.
 - Reasons: as `act`, plus `unknown_routine`.
 - Listed only when policy.yaml declares a routine (section 3.1).
