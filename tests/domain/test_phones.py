@@ -142,6 +142,43 @@ def test_a_note_of_3500_bytes_or_more_is_refused_whole() -> None:
         NotifyPhone("mobile_app_alice_phone", too_big)
 
 
+def _words(size: int) -> str:
+    """Words of exactly `size` bytes of UTF-8: four-byte characters, then one-byte letters."""
+    wide, narrow = divmod(size, 4)
+    return WIDE * wide + "x" * narrow
+
+
+def test_a_push_of_3499_bytes_is_sent_and_one_of_3500_is_refused_whole() -> None:
+    # Without a title the place is the title: 200 two-byte characters, 400 bytes. Its link, of
+    # 1,246 characters, goes twice. The words make up the rest, to the byte.
+    place = "é" * PHONE_TEXT_LENGTHS["destination"]
+    link = "https://maps.apple.com/directions?destination=" + "%C3%A9" * len(place)
+    tag = "haso-route-" + hashlib.sha256(place.encode()).hexdigest()[:12]
+    data = {"url": link, "clickAction": link, "group": "haso", "tag": tag}
+    rest = len(place.encode()) + len(json.dumps(data, separators=(",", ":")))
+
+    fits = phone_push(MapsApp.APPLE, PhoneMessageRequest("Alice", _words(3499 - rest), None, place))
+    over = phone_push(MapsApp.APPLE, PhoneMessageRequest("Alice", _words(3500 - rest), None, place))
+
+    assert fits is not None and (fits.size, fits.title, fits.data) == (3499, place, data)
+    assert over is None, "3,500 bytes is not under 3,500"
+    assert NotifyPhone("mobile_app_alice_phone", fits).push is fits
+    one_more = PhonePush(fits.message + "x", fits.title, fits.link, fits.tag)
+    assert one_more.size == 3500
+    with pytest.raises(InvalidValueError, match="under 3500 bytes"):
+        NotifyPhone("mobile_app_alice_phone", one_more)
+
+
+def test_a_link_of_2048_characters_may_leave_and_one_of_2049_may_not() -> None:
+    # Sent twice, a link this long never fits under 3,500 bytes, so the push's own check is the
+    # one place its limit shows.
+    longest = APPLE_LINK + "x" * (2048 - len(APPLE_LINK))
+
+    assert PhonePush("Go.", None, longest, MILL_TAG).link == longest
+    with pytest.raises(InvalidValueError, match="no link but directions"):
+        PhonePush("Go.", None, longest + "x", MILL_TAG)
+
+
 @pytest.mark.parametrize(
     "link",
     [
