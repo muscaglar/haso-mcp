@@ -643,7 +643,7 @@ def test_the_widest_clamp_is_exactly_the_range_of_the_frozen_service_data(
 @pytest.mark.parametrize(
     ("file", "counts"),
     [
-        pytest.param(None, {"never_rules": 1, "clamps": 3, "routines": 2}, id="the example file"),
+        pytest.param(None, {"never_rules": 1, "clamps": 3, "routines": 3}, id="the example file"),
         # The counts are the document's own ADDITIONS, not the built-in NEVER list.
         pytest.param({"serial": 1}, {"never_rules": 0, "clamps": 0, "routines": 0}, id="empty"),
     ],

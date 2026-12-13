@@ -306,7 +306,7 @@ async def test_a_clean_house_still_gets_an_answer_and_a_warning_for_a_cover_of_n
     assert [line.split(": ")[:2] for line in warned] == [["warning", name] for name in warnings]
     assert all("treated as NEVER until you give it one" in line for line in warned)
     assert summary == (
-        f"no problems found: 4 clients, 19 references checked, {covers} without a device class"
+        f"no problems found: 4 clients, 20 references checked, {covers} without a device class"
     )
 
 
@@ -412,7 +412,7 @@ async def test_lint_warns_of_an_anchor_the_fast_path_ignores_and_never_fails(
 
     about = [line for line in ended.out.splitlines() if " anchor " in line]
     assert ended.code == cli.EXIT_OK
-    assert ended.out.splitlines()[-1].startswith("no problems found: 4 clients, 19 references ")
+    assert ended.out.splitlines()[-1].startswith("no problems found: 4 clients, 20 references ")
     assert about == (
         []
         if why is None
@@ -528,7 +528,7 @@ async def test_lint_reports_a_listed_calendar_and_a_to_do_list_the_house_does_no
 
     errors, summary = _findings(ended.out)
     assert ended.code == cli.EXIT_FINDINGS
-    assert summary.startswith("2 problems found: 4 clients, 23 references checked, ")
+    assert summary.startswith("2 problems found: 4 clients, 24 references checked, ")
     unresolved = "does not resolve to exactly one entity"
     assert errors == [
         f"{household}: calendar calendar/caldav/moved-away {unresolved}",

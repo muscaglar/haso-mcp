@@ -31,6 +31,7 @@ from haso_house.testing.elm import (
     LAPTOP_KEY,
     LOUNGE_BUTTON,
     LOUNGE_NODE_KEY,
+    RESTART_SCRIPT,
     RETIRED_NODE_KEY,
     WELCOME_SCRIPT,
     Elm,
@@ -96,7 +97,8 @@ __all__ = [
     "ELM_WEATHER", "GOODNIGHT_SCRIPT", "HALLWAY_CEILING", "HOUSE_NOTICE",
     "KITCHEN_BUTTON", "KITCHEN_COOKING_SCENE", "KITCHEN_NODE_KEY", "KITCHEN_NODE_NEXT_KEY",
     "KITCHEN_SPEAKER", "KITCHEN_SPEAKER_DEVICE", "LAPTOP_KEY", "LOUNGE_BUTTON",
-    "LOUNGE_NODE_KEY", "RETIRED_NODE_KEY", "WEATHER_HOME", "WELCOME_SCRIPT", "Elm",
+    "LOUNGE_NODE_KEY", "RESTART_SCRIPT", "RETIRED_NODE_KEY", "WEATHER_HOME", "WELCOME_SCRIPT",
+    "Elm",
     "HouseLocationReader", "HouseWeather", "elm_clients", "elm_core_config", "elm_cottage",
     "elm_policy", "elm_snapshot", "kitchen_node", "lounge_node",
     # the actuation path

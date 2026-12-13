@@ -43,6 +43,9 @@ routines:
   - id: welcome_home
     script: {domain: script, platform: script, unique_id: elm-welcome-home}
     say: "Welcome home."
+  - id: restart_home_assistant
+    script: {domain: script, platform: script, unique_id: elm-restart-home-assistant}
+    say: "Restarting Home Assistant."
 
 # Scenes the owner has read. Any other scene is out of scope, because a scene can set anything.
 audited_scenes:

@@ -386,5 +386,6 @@ async def test_the_server_names_the_routines_of_its_policy_where_run_routine_is_
 
     described = {tool["name"]: tool["description"] for tool in listed.result["tools"]}
     assert described["run_routine"].endswith(
-        " Routines: goodnight (lights out in every room and the heating turned down); welcome_home."
+        " Routines: goodnight (lights out in every room and the heating turned down);"
+        " welcome_home; restart_home_assistant."
     )

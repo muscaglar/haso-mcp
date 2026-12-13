@@ -61,6 +61,7 @@ HALLWAY_CEILING = EntityRef("light", "hue", "elm-hallway-ceiling")
 DOOR_RELEASE = EntityRef("light", "intercom", "elm-door-release")
 GOODNIGHT_SCRIPT = EntityRef("script", "script", "elm-goodnight")
 WELCOME_SCRIPT = EntityRef("script", "script", "elm-welcome-home")
+RESTART_SCRIPT = EntityRef("script", "script", "elm-restart-home-assistant")
 KITCHEN_COOKING_SCENE = EntityRef("scene", "homeassistant", "elm-kitchen-cooking")
 LOUNGE_MOVIE_SCENE = EntityRef("scene", "homeassistant", "elm-lounge-movie")
 HOUSE_NOTICE = EntityRef("input_text", "input_text", "elm-house-notice")
@@ -87,6 +88,7 @@ class Elm:
     kitchen_button = EntityId("binary_sensor.kitchen_confirm_button")
     kitchen_temperature = EntityId("sensor.kitchen_temperature")
     goodnight = EntityId("script.goodnight")
+    restart_home_assistant = EntityId("script.restart_home_assistant")
     house_notice = EntityId("input_text.house_notice")
     weather = WEATHER_ENTITY
 
@@ -142,6 +144,10 @@ def _add_comfort(house: FakeHouse) -> None:
     add(make_entity("scene.lounge_movie", area="lounge", platform="homeassistant"), "unknown")
     add(make_entity("script.goodnight", platform="script", unique_id=GOODNIGHT_SCRIPT.unique_id))
     add(make_entity("script.welcome_home", platform="script", unique_id=WELCOME_SCRIPT.unique_id))
+    restart = make_entity(
+        "script.restart_home_assistant", platform="script", unique_id=RESTART_SCRIPT.unique_id
+    )
+    add(restart)
     add(
         make_entity(
             "media_player.kitchen_speaker",
@@ -301,9 +307,10 @@ def elm_clients() -> ClientsDocument:
 
 
 def elm_policy() -> PolicyDocument:
-    """The policy.yaml of Elm Cottage: a NEVER pin, three clamps, two routines, weather, location.
+    """The policy.yaml of Elm Cottage: a NEVER pin, three clamps, three routines, weather, location.
 
     The key-alone `goodnight` is also said as two phrases: "time for bed", "we're off to bed".
+    `restart_home_assistant` needs the button.
     A white is kept between 2200 and 6500 kelvin, and a key alone may give a light a colour.
     Voice nodes may keep up to 20 agent scenes, and its spoken forms are British English, said
     in London's time.
@@ -333,6 +340,9 @@ def elm_policy() -> PolicyDocument:
                 phrases=("time for bed", "we're off to bed"),
             ),
             Routine(RoutineId("welcome_home"), WELCOME_SCRIPT, "Welcome home."),
+            Routine(
+                RoutineId("restart_home_assistant"), RESTART_SCRIPT, "Restarting Home Assistant."
+            ),
         ),
         audited_scenes=frozenset({KITCHEN_COOKING_SCENE, LOUNGE_MOVIE_SCENE}),
         weather=ELM_WEATHER,

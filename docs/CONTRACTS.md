@@ -698,7 +698,7 @@ confirmation code, `house_unavailable`, `house_not_synced`, `execution_failed`, 
 names every routine policy.yaml declares, in the file's order. Each is its id and, when the owner wrote one,
 its `about` in brackets (section 8). For Elm Cottage it ends:
 
-`Routines: goodnight (lights out in every room and the heating turned down); welcome_home.`
+`Routines: goodnight (lights out in every room and the heating turned down); welcome_home; restart_home_assistant.`
 
 - Nothing else of a routine is shown: not its script, its tier or its `say`.
 - policy.yaml bounds the list: at most 40 routines, ids of at most 64 characters, an `about` of at most 100.
@@ -1459,6 +1459,7 @@ living room
 Hallway
 goodnight
 welcome home
+restart home assistant
 Hallway Ceiling
 ```
 
@@ -2351,6 +2352,9 @@ routines:
   - id: welcome_home
     script: {domain: script, platform: script, unique_id: elm-welcome-home}
     say: "Welcome home."
+  - id: restart_home_assistant
+    script: {domain: script, platform: script, unique_id: elm-restart-home-assistant}
+    say: "Restarting Home Assistant."
 audited_scenes:
   - {domain: scene, platform: homeassistant, unique_id: elm-kitchen-cooking}
   - {domain: scene, platform: homeassistant, unique_id: elm-lounge-movie}

@@ -28,6 +28,7 @@ UNKNOWN_RESOURCE = {"code": -32602, "message": "Unknown resource"}
 
 KITCHEN_HEARS = [
     "Kitchen", "Lounge", "living room", "Hallway", "goodnight", "welcome home",
+    "restart home assistant",
     "Hallway Ceiling", "Hallway Porch", "Kitchen Ceiling", "Kitchen Counter", "Kitchen Table",
     "Lounge Ceiling", "Lounge Lamp", "Lounge Shelf", "Lounge Thermostat", "Lounge Blind",
     "Kitchen Speaker", "Lounge Tv", "Kitchen Cooking", "Lounge Movie", "Downstairs",
@@ -41,9 +42,9 @@ firmware updates or the restart buttons, which are NEVER; not the garage door, t
 text helper, which stand in no area; not the scripts, which are said as their routines."""
 
 LOUNGE_HEARS = [
-    "Lounge", "living room", "goodnight", "welcome home", "Lounge Ceiling", "Lounge Lamp",
-    "Lounge Shelf", "Lounge Thermostat", "Lounge Blind", "Lounge Tv", "Lounge Movie",
-    "Lounge Lamp Power", "Lounge Confirm Button",
+    "Lounge", "living room", "goodnight", "welcome home", "restart home assistant",
+    "Lounge Ceiling", "Lounge Lamp", "Lounge Shelf", "Lounge Thermostat", "Lounge Blind",
+    "Lounge Tv", "Lounge Movie", "Lounge Lamp Power", "Lounge Confirm Button",
 ]  # fmt: skip
 
 

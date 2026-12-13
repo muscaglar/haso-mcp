@@ -721,6 +721,9 @@ routines:
   - id: welcome_home
     script: {domain: script, platform: script, unique_id: elm-welcome-home}
     say: "Welcome home."
+  - id: restart_home_assistant
+    script: {domain: script, platform: script, unique_id: elm-restart-home-assistant}
+    say: "Restarting Home Assistant."
 audited_scenes:
   - {domain: scene, platform: homeassistant, unique_id: elm-kitchen-cooking}
   - {domain: scene, platform: homeassistant, unique_id: elm-lounge-movie}
@@ -968,7 +971,7 @@ Witness: 1 asked for, 1 given; from the prompt to the press p50 1 s, p95 1 s (1 
   act cover  1</code></pre></div>
         <div><p><b><code data-cli="lint">haso-mcp lint</code></b> reports every reference of the three files that does not resolve in your house (exit 1), and warns of covers with no device class, of <code>areas: all</code> with no <code>domains</code>, of an anchor the fast path ignores and of a notes directory others can write. Its last line always sums up.</p>
           <pre><code>warning: cover.study_hatch: a cover with no device class is treated as NEVER until you give it one (in Home Assistant: Show as blind, shade, curtain, ...)
-no problems found: 4 clients, 19 references checked, 1 cover without a device class</code></pre></div>
+no problems found: 4 clients, 20 references checked, 1 cover without a device class</code></pre></div>
         <div><p><b>The operator mount</b> gives an MCP client the same view over the wire: <code data-tool="audit_tail">audit_tail</code>, <code data-tool="policy_explain">policy_explain</code>, <code data-tool="registry_list">registry_list</code> and <code data-tool="entity_get">entity_get</code>, which shows the <code>platform</code> and <code>unique_id</code> the two files name entities by. <code>lint</code>, <code>reach</code> and <code>policy-explain</code> write nothing into the audit log, so every <code>clients_loaded</code> record there is a real reload.</p></div>
       </div>
       <div class="prose">

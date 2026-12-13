@@ -54,7 +54,7 @@ KITCHEN_HEARS = [
     # its own area; nothing used yet; the other areas, the one with the most to act on first
     "Kitchen", "Lounge", "living room", "Hallway",
     # the routines, in policy.yaml's order, said as words
-    "goodnight", "welcome home",
+    "goodnight", "welcome home", "restart home assistant",
     # what the key may act on, by domain: light, climate, cover, media_player, scene, vacuum
     "Hallway Ceiling", "Hallway Porch", "Kitchen Ceiling", "Kitchen Counter", "Kitchen Table",
     "Lounge Ceiling", "Lounge Lamp", "Lounge Shelf", "Lounge Thermostat", "Garage Door",
@@ -148,7 +148,7 @@ async def test_its_area_then_the_other_areas_the_routines_and_the_rest_by_domain
     assert acting == KITCHEN_HEARS
     # Nothing to act on, so no routine, and the areas by name alone. The rest in the same order.
     assert reading[:4] == ["Kitchen", "Hallway", "Lounge", "living room"]
-    assert reading[4:] == KITCHEN_HEARS[6:]
+    assert reading[4:] == KITCHEN_HEARS[7:]
 
 
 async def test_it_names_only_what_the_key_may_read() -> None:
@@ -214,7 +214,7 @@ async def test_a_key_that_may_not_act_is_not_ordered_by_what_it_ran() -> None:
         reading = await said_to(rig, read_only(kitchen_node()))
 
     assert reading[:4] == ["Kitchen", "Hallway", "Lounge", "living room"]
-    assert reading[4:] == KITCHEN_HEARS[6:]
+    assert reading[4:] == KITCHEN_HEARS[7:]
 
 
 SAID_LOUNGE_TV = AuditRecord(
@@ -252,11 +252,12 @@ async def test_routines_are_words_and_only_for_a_key_that_may_act() -> None:
     acting = await said_to(rig)
     reading = await said_to(rig, read_only(kitchen_node()))
 
-    assert acting[4:6] == ["goodnight", "welcome home"]
+    assert acting[4:7] == ["goodnight", "welcome home", "restart home assistant"]
     text = "\n".join(acting)
-    for never in ("lights out", "heating", "Good night", "Welcome home."):  # `about`, `say`
-        assert never not in text
-    assert all(line.casefold() not in {"goodnight", "welcome home"} for line in reading)
+    for never in ("lights out", "heating", "Good night", "Welcome home.", "Restarting"):
+        assert never not in text  # its `about` and its `say`
+    routines = {"goodnight", "welcome home", "restart home assistant"}
+    assert all(line.casefold() not in routines for line in reading)
     assert routine_words(renamed) == "movie night v2 late"
     assert routine_words(replace(renamed, routine_id=RoutineId("a_" * 30))) is None, "too long"
     assert routine_words(replace(renamed, routine_id=RoutineId("2026"))) is None, "no letter"
