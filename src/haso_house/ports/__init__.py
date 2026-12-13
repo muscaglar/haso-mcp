@@ -37,6 +37,7 @@ from haso_house.ports.application import (
     ReadUseCase,
     ResourceRefusedError,
     SceneUseCase,
+    SpeechUseCase,
     TodoUseCase,
     WeatherUseCase,
 )
@@ -181,5 +182,5 @@ __all__ = [
     # driving ports (one method per tool)
     "AgendaUseCase", "ControlUseCase", "ExplainUseCase", "FastPathUseCase", "LocationUseCase",
     "NodeUseCase", "NotesUseCase", "OperatorUseCase", "PhoneUseCase", "ReadUseCase",
-    "ResourceRefusedError", "SceneUseCase", "TodoUseCase", "WeatherUseCase",
+    "ResourceRefusedError", "SceneUseCase", "SpeechUseCase", "TodoUseCase", "WeatherUseCase",
 ]  # fmt: skip

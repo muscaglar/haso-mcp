@@ -27,7 +27,9 @@ from haso_house.domain import (
     MAX_NOTE_QUERY_LENGTH,
     MAX_PERIOD_HOURS,
     MAX_QUERY_ENTITIES,
+    MAX_ROOM_NAME_LENGTH,
     MAX_SCENE_NAME_LENGTH,
+    MAX_SPOKEN_TEXT_LENGTH,
     MAX_TAIL_LIMIT,
     MAX_TODO_ITEM_LENGTH,
     MAX_TODO_LIST_NAME_LENGTH,
@@ -58,6 +60,7 @@ from haso_house.domain import (
     RoutineRequest,
     RunSceneRequest,
     SaveSceneRequest,
+    SayInRoomRequest,
     TailRequest,
     TargetSelector,
     TodoItemRequest,
@@ -67,6 +70,7 @@ from haso_house.domain import (
     WeatherRequest,
     WeatherWhen,
     printable_line,
+    spoken_line,
 )
 from haso_mcp.argument_fields import Fields
 
@@ -325,3 +329,15 @@ def parse_send_to_phone(arguments: Mapping[str, object]) -> PhoneMessageRequest:
     mode = fields.choice("mode", TravelMode) if fields.has("mode") else None
     # The request refuses a line left blank, a command word, and a mode without a destination.
     return PhoneMessageRequest(**lines, mode=mode)
+
+
+def parse_say_in_room(arguments: Mapping[str, object]) -> SayInRoomRequest:
+    """Parse the arguments of `say_in_room`: a room's name, and ONE line, refused if it is not."""
+    fields = Fields(arguments, _ROOT, "room", "text")
+    room = fields.text("room", least=1, most=MAX_ROOM_NAME_LENGTH)
+    asked = fields.text("text", least=1, most=MAX_SPOKEN_TEXT_LENGTH)
+    try:  # never cleaned: a sentence is said as it was asked, or not at all
+        text = spoken_line(asked)
+    except InvalidValueError as refused:  # its reason is a fixed phrase, never the value
+        raise InvalidValueError(f"{_ROOT}.text {refused}") from None
+    return SayInRoomRequest(room, text)

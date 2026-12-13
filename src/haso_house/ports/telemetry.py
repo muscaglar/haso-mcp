@@ -123,6 +123,7 @@ class LogEvent(StrEnum):
     SCENES_SAVED = "scenes.saved"
     SCENES_STORE_FAILED = "scenes.store.failed"
     TELEMETRY_EXPORT_FAILED = "telemetry.export.failed"
+    HOUSEHOLD_SPEECH_STARTED = "household.speech.started"
 
 
 _E = LogEvent
@@ -243,6 +244,7 @@ LOG_EVENTS: Mapping[LogEvent, LogEventSpec] = MappingProxyType(
         _E.SCENES_SAVED: _info("entity_count", "replaced"),
         _E.SCENES_STORE_FAILED: _error("operation", "error_type"),
         _E.TELEMETRY_EXPORT_FAILED: _warning("exporter", "error_type"),
+        _E.HOUSEHOLD_SPEECH_STARTED: _info(),
     }
 )
 """Level and allowed fields of every event. Complete: a test asserts each `LogEvent` is here."""

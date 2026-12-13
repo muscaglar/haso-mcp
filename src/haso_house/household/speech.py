@@ -1,0 +1,126 @@
+"""`say_in_room` of the household mount: one line said in another room, by the owner's script.
+
+household.yaml's `speech` names the ONE Home Assistant script that says it, and the rooms it may
+be said in; the script decides which speaker, which voice and how loud. A caller picks a room by
+the owner's name for it and hands one clean line. The script is started with those two variables
+and not waited for, so the answer says the house was asked, never that anybody heard. Neither the
+room nor the words reach a log line or the audit trail.
+
+This source has no port of its own: its double is the in-memory house behind a `FakeHaLink`.
+"""
+
+from __future__ import annotations
+
+from typing import Annotated
+
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
+
+from haso_house.domain import (
+    MAX_ROOM_NAME_LENGTH,
+    SCRIPT_DOMAIN,
+    CallContext,
+    EntityRef,
+    EntryPoint,
+    InvalidValueError,
+    JsonValue,
+    ReasonCode,
+    SayInRoomRequest,
+    ToolEnvelope,
+    spoken_line,
+)
+from haso_house.ha import SpeechHa
+from haso_house.household.service import HouseholdDesk
+from haso_house.ports import HouseError, HouseNotSyncedError, LogEvent
+
+MAX_SPEECH_ROOMS = 12
+
+_UNKNOWN_ROOM = "I can't speak in a room called that."
+
+
+def _a_script(ref: EntityRef) -> EntityRef:
+    if ref.domain != SCRIPT_DOMAIN:
+        raise ValueError("must be an entity of the domain script")
+    return ref
+
+
+def _one_line(name: str) -> str:
+    try:
+        clean = spoken_line(name)
+    except InvalidValueError:
+        clean = None
+    if clean != name:  # the script is handed the name exactly as it is written
+        raise ValueError("must be one printable line with at most one space at a time")
+    return name
+
+
+class _Shape(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid", frozen=True, str_strip_whitespace=True, str_min_length=1
+    )
+
+
+class SpeechRoom(_Shape):
+    """One room a sentence may be said in, under the name the owner's script is handed."""
+
+    name: Annotated[str, Field(max_length=MAX_ROOM_NAME_LENGTH), AfterValidator(_one_line)]
+
+
+class SpeechConfig(_Shape):
+    """The ONE script `say_in_room` starts, and the ONLY rooms it can have a sentence said in."""
+
+    script: Annotated[EntityRef, AfterValidator(_a_script)]
+    rooms: Annotated[tuple[SpeechRoom, ...], Field(min_length=1, max_length=MAX_SPEECH_ROOMS)]
+
+    @model_validator(mode="after")
+    def _no_two_rooms_share_a_name(self) -> SpeechConfig:
+        if len({name.casefold() for name in self.names}) != len(self.rooms):
+            raise ValueError("two rooms have the same name, ignoring case")
+        return self
+
+    @property
+    def names(self) -> tuple[str, ...]:
+        """The owner's names of the rooms, as written, in the order of the document."""
+        return tuple(room.name for room in self.rooms)
+
+    def room_named(self, asked: str) -> str | None:
+        """The name a caller's word matches WHOLE, ignoring case and outer spaces; else None."""
+        wanted = asked.strip().casefold()
+        return next((name for name in self.names if name.casefold() == wanted), None)
+
+
+class SpeechService:
+    """Implements `SpeechUseCase`. Every call runs inside `HouseholdDesk.serve`, as a write."""
+
+    def __init__(self, desk: HouseholdDesk, ha: SpeechHa, config: SpeechConfig) -> None:
+        self._desk = desk
+        self._ha = ha
+        self._config = config
+
+    @property
+    def rooms(self) -> tuple[str, ...]:
+        """The rooms household.yaml names, as it spells them."""
+        return self._config.names
+
+    async def say_in_room(self, ctx: CallContext, request: SayInRoomRequest) -> ToolEnvelope:
+        """Start the script for one configured room, in an untainted session only.
+
+        The audit record holds neither the room nor the words: no `text` is handed to it.
+        """
+
+        async def speak() -> ToolEnvelope:
+            room = self._config.room_named(request.room)
+            if room is None:
+                rooms: list[JsonValue] = list(self._config.names)
+                return ToolEnvelope.because(
+                    ReasonCode.INVALID_ARGUMENTS, say=_UNKNOWN_ROOM, detail={"rooms": rooms}
+                )
+            try:
+                await self._ha.speak(room, request.text)
+            except HouseNotSyncedError:
+                return ToolEnvelope.because(ReasonCode.HOUSE_NOT_SYNCED)
+            except HouseError:  # down, late, refused, or the reference names no one script
+                return ToolEnvelope.because(ReasonCode.HOUSE_UNAVAILABLE)
+            self._desk.telemetry.event(LogEvent.HOUSEHOLD_SPEECH_STARTED)
+            return ToolEnvelope.ok(say=f"Said it in the {room}.")
+
+        return await self._desk.serve(ctx, EntryPoint.SAY_IN_ROOM, speak, writes=True)

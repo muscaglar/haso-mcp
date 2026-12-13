@@ -36,10 +36,12 @@ from haso_house.domain import (
     NotifyPhone,
     RecogniseSentence,
     RecorderWindow,
+    StartSpeechScript,
     entity_domain,
     parse_entity_id,
 )
 from haso_house.ha.commands.registries import enabled_entity_ids
+from haso_house.ha.commands.speech import speech_frames
 from haso_house.ports import HouseError
 
 CODEC_REFUSED_REQUEST = "codec_refused_request"
@@ -297,5 +299,6 @@ _ENCODERS: Mapping[type[HaRequest[Any]], _Encoder] = MappingProxyType(
         AddTodoItem: _todo_add,
         CompleteTodoItem: _todo_complete,
         NotifyPhone: _notify,
+        StartSpeechScript: speech_frames,
     }
 )

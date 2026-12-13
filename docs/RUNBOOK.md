@@ -480,7 +480,8 @@ With `household:write` it can do this, six writes a minute in all, and nothing e
 - add lines to `voice-inbox.md`;
 - where household.yaml has a `todo` key, add items to the listed lists and tick them off;
 - where it has a `phones` key, put a note of its own words on the phone of a listed person, with
-  directions to any place it names (section 14).
+  directions to any place it names (section 14);
+- where it has a `speech` key, have its script say a line of up to 200 characters in a listed room.
 
 It cannot read a file outside the notes directory, send mail, write to a calendar, delete or rename a
 to-do item, reach a phone household.yaml does not list, or put a link of its own on a phone. So:
@@ -568,6 +569,73 @@ message says it was sent. One named by the day it ARRIVED had no `Date` header t
 
 How to tell it worked: expect `household.mail.poll_failed` between steps 1 and 3, and none after the
 restart.
+
+### Having it say a sentence in another room
+
+When: a person at one node wants a sentence said in another room ("tell the snug dinner is ready"). This is
+`say_in_room`. It is not an announcement (section 9): the sentence goes to a room's speaker, not to a node.
+
+How it works: the server starts ONE Home Assistant script that you write, with two variables, `room` and
+`message`. The script decides which speaker says it, with which voice and how loud. The server never names
+a speaker, a service or any other entity, and it does not wait for the script to finish.
+
+1. **Write the script** in Home Assistant: Settings -> Automations & scenes -> Scripts -> Add script ->
+   Edit in YAML. A sketch for a house with a text-to-speech engine and a speaker per room (every entity id
+   here is made up):
+
+   ```yaml
+   alias: Speak in a room
+   mode: queued          # a second sentence waits for the first instead of cutting it off
+   fields:
+     room: {description: "A room as household.yaml spells it", example: Kitchen}
+     message: {description: "One line to say", example: "Dinner is ready."}
+   sequence:
+     - action: tts.speak
+       target: {entity_id: tts.house_voice}
+       data:
+         media_player_entity_id: >-
+           {{ {'Kitchen': 'media_player.kitchen_speaker', 'Snug': 'media_player.snug_speaker'}[room] }}
+         message: "{{ message }}"
+   ```
+
+   The script is only ever handed a room household.yaml lists, spelled as it is there, so a map keyed by
+   those names is enough. Keep it to speaking: whatever it does, a key with `household:write` can have it
+   done.
+2. **Find its reference.** With an operator key, `entity_get` on the script's entity id shows `platform`
+   (`script`) and `unique_id`.
+3. **Name it in `household.yaml`**, with the rooms it may speak in (1 to 12, each name one line of up to 40
+   characters, unique ignoring case). The tool's description lists them for the language model, so write
+   them as people say them.
+
+   ```yaml
+   speech:
+     script: {domain: script, platform: script, unique_id: "(from step 2)"}
+     rooms: [{name: Kitchen}, {name: Snug}]
+   ```
+
+4. **Give the node's key the scope** `household:write`.
+5. **Check it** with `haso-mcp lint`. When the reference is wrong it reports
+   `speech script: script/script/... does not resolve to exactly one entity`. Until it resolves, the tool
+   answers "The house isn't answering right now.". Then restart.
+6. **Try it:** first Developer tools -> Actions -> `script.turn_on` on the script, with `variables: {room:
+   Kitchen, message: Testing}`: that is all the server sends. Then ask a node.
+
+What to expect:
+
+- The node is told "Said it in the Kitchen." once the script has STARTED. Nobody can tell from here whether
+  anybody heard it.
+- In a conversation that has read anything untrusted (a note, a calendar, a list, while household reads
+  taint, the default), it is refused, so a poisoned note cannot have itself said aloud. Say the wake word
+  again and ask afresh.
+- It shares `household_write_per_minute`, six a minute, with the other household writes.
+- No log line and no audit record holds the room or the words. The log has one `household.speech.started`
+  per sentence started, with no field.
+
+**The script never runs while `lint` is clean.** Home Assistant answered `script.turn_on` in a way this
+server does not expect, or the script failed on the variables. Read the script's trace in Home Assistant
+(Settings -> Automations & scenes -> Scripts -> the script -> Traces), and report what it shows with the
+entity ids and the sentence replaced by made-up ones. (UNVERIFIED against a real Home Assistant and
+speaker: `README.md` "Status".)
 
 ## 7. Reading `insights` once a week
 

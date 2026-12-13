@@ -40,6 +40,7 @@ from haso_house.domain import (
     RoutineRequest,
     RunSceneRequest,
     SaveSceneRequest,
+    SayInRoomRequest,
     TailRequest,
     TodoItemRequest,
     ToolEnvelope,
@@ -272,6 +273,15 @@ class StubPhones:
 
     async def send_to_phone(self, ctx: CallContext, request: PhoneMessageRequest) -> ToolEnvelope:
         return self.script.envelope(Asked("send_to_phone", ctx, request))
+
+
+@dataclass(frozen=True, slots=True)
+class StubSpeech:
+    script: Script
+    rooms: tuple[str, ...] = ()
+
+    async def say_in_room(self, ctx: CallContext, request: SayInRoomRequest) -> ToolEnvelope:
+        return self.script.envelope(Asked("say_in_room", ctx, request))
 
 
 PROMPT = "Shall I open the lounge blind?"

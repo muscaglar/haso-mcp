@@ -42,6 +42,7 @@ from haso_house.domain import (
     Recognition,
     RecognitionSource,
     RecorderWindow,
+    StartSpeechScript,
     StateSample,
     SystemLogEntry,
     SystemLogLevel,
@@ -289,5 +290,6 @@ _DECODERS: Mapping[type[HaRequest[Any]], _Decoder] = MappingProxyType(
         AddTodoItem: lambda _request, _results: None,
         CompleteTodoItem: lambda _request, _results: None,
         NotifyPhone: lambda _request, _results: None,
+        StartSpeechScript: lambda _request, _results: None,  # started, never waited for
     }
 )

@@ -120,6 +120,8 @@ src/haso_house/
                           text read as a number, moment, day or time; WORDINGS; `with_spoken` [tests/domain]
     outbox.py             announcements, node_hello, resource URIs
     audit.py              audit records and AuditEvent
+    speech.py             say_in_room: SayInRoomRequest, `spoken_line` (ONE printable line, refused, never
+                          cleaned), StartSpeechScript (a script and nothing else)  [tests/household]
   ports/                  small typing.Protocols, errors next to the port that raises them
     __init__.py           THE PUBLIC SURFACE: everyone else writes `from haso_house.ports import X`
     clock.py              Clock; wait_at_most (every timeout in the code base, the adapter's included); IdSource
@@ -157,6 +159,7 @@ src/haso_house/
       registries.py json_fields.py   the registries merged as Home Assistant inherits; typed readers over its JSON
       weather.py todo.py  the replies of `weather.get_forecasts` and `todo.get_items`: a loud envelope,
                           rows nobody trusts
+      speech.py           the frame of `script.turn_on` with its two variables; there is no reply to read
     transport.py          WsTransport protocol + websockets implementation        [tests/ha_link]
     link.py               auth (standalone | supervisor), correlation, reconnect; says once how
                           privileged its credential is                            [tests/ha_link]
@@ -166,6 +169,8 @@ src/haso_house/
                           configuration, of which the location is kept; TodoHa: read, add and complete on
                           the to-do lists household.yaml names; PhoneHa: one push, to a phone household.yaml
                           lists                                                 [tests/ha_facades]
+    speech.py             SpeechHa: start the ONE speech script household.yaml names, for a room it lists
+                                                                                  [tests/ha_facades]
   executor.py             ApprovedAction -> per-entity calls, 11 s backstop, shielded, audited [tests/executor]
   house_model.py          registry mirror, resync, no snapshot before first sync  [tests/house_model_resolver]
   resolver.py             TargetResolver: never truncates; a description means what the action acts on; a name
@@ -229,6 +234,8 @@ src/haso_house/
     todo.py               TodoService: `todo_list`, `todo_add`, `todo_done` over `TodoHa`; its double is
                           the in-memory house, so it has no port of its own
     phones.py             PhoneService: `send_to_phone` over `PhoneHa`, which has no port of its own either
+    speech.py             SpeechConfig (household.yaml's `speech`); SpeechService: `say_in_room` over
+                          `SpeechHa`, a household write that keeps neither the room nor the words
     config.py testing.py  the household.yaml model and the credentials file; a fake of each port
 src/haso_mcp/
   envelope.py             ToolEnvelope <-> MCP structured content                 [tests/mcp_plumbing]
@@ -636,7 +643,7 @@ the ledger refuses the id, `CallGuard.charge` takes the token after all. After t
 
 So a label added or an entity moved in the meantime cancels the action.
 
-## 7. One HaLink, eight facades, and why enforcement sits at the bottom
+## 7. One HaLink, nine facades, and why enforcement sits at the bottom
 
 This section explains why the last line of defence is structural, and what each facade may do. A facade is
 a narrow view of the one Home Assistant connection, built for one kind of caller.
@@ -650,9 +657,11 @@ line of defence is structural, and it sits in the lowest layer:
                         |
         +---------------+----------------+
      VoiceHa        OperatorHa       WitnessHa          HouseholdHa, WeatherHa, LocationHa, TodoHa,
-  ServiceCaller   DiagnosticsReader  WitnessFeed        PhoneHa: one request each: GetCalendarEvents,
-                                     (StateFeed)        GetWeatherForecast, FetchLocation, NotifyPhone;
-                                                        TodoHa three: GetTodoItems, AddTodoItem,
+  ServiceCaller   DiagnosticsReader  WitnessFeed        PhoneHa, SpeechHa: one request each:
+                                     (StateFeed)        GetCalendarEvents, GetWeatherForecast,
+                                                        FetchLocation, NotifyPhone,
+                                                        StartSpeechScript; TodoHa three:
+                                                        GetTodoItems, AddTodoItem,
                                                         CompleteTodoItem
   SentenceRecogniser
   RecorderReader
@@ -716,8 +725,8 @@ witness watcher sees events but cannot call a service. Operator code has no actu
   - It is the owner's data, so the read does not taint.
   - Without policy.yaml's `location` key, the facade is never built.
 
-**`TodoHa` and `PhoneHa`, the other facades that WRITE.** Besides `VoiceHa`, they are the only facades that
-write: `TodoHa` to-do lists, `PhoneHa` a note to a phone.
+**`TodoHa` and `PhoneHa`, the other facades that WRITE.** Besides `VoiceHa`, only they and `SpeechHa`
+below change anything: `TodoHa` writes to-do lists, `PhoneHa` a note to a phone.
 
 - It can build three requests (`GetTodoItems`, `AddTodoItem`, `CompleteTodoItem`). Each refuses an entity
   id of another domain than `todo`.
@@ -747,6 +756,19 @@ write: `TodoHa` to-do lists, `PhoneHa` a note to a phone.
 - It is not `notify.send_message` (no entity; the push goes to the phone's app), not `CallService`, not in
   the frozen table, and it passes neither the executor nor the policy engine. A note is not the house.
 - The service refuses it once tainted, as it does the to-do writes, and audits it without its words.
+
+**`SpeechHa`, which starts the owner's ONE speech script** (`ha/speech.py`). A script can do anything, so
+this is where a wide door could open, and it has none.
+
+- It can build ONE request, `StartSpeechScript`: `script.turn_on` with the variables `room` and `message`,
+  started without waiting. The request type refuses any entity id but a script's, and a room or message
+  that is not one short printable line.
+- The script is the one household.yaml names, fixed when the facade is built and found by its reference
+  on the mirror; no parameter can name another. A room must be one household.yaml lists, as it spells it.
+  Domain and service are literals of the codec.
+- It is not `CallService`, is not in the frozen table (nineteen pairs, as before) and never passes the
+  executor, the policy engine or a confirmation. What the script does is the owner's choice: a key with
+  `household:write` can have it say anything in the rooms listed, in an untainted session only.
 
 **`policy_explain` cannot act.** It is built from a `PolicyExplainer`, a port that cannot produce an
 `ApprovedAction`, and it holds no executor.
@@ -1016,11 +1038,13 @@ gives the short answer. The longer rows are explained below it.
     only. A link in it is one the server wrote, to Apple Maps or Google Maps, never one a model wrote:
     a poisoned entry cannot have a phishing link sent, nor itself. The note leaves the house through
     Apple's or Google's push service.
+  - `say_in_room` starts the ONE speech script household.yaml names, with a room it lists and one line,
+    in an untainted session only: a poisoned note cannot have itself said aloud.
 - A stolen voice key reads the listed calendars' titles, the notes folder and the listed to-do lists. It
-  can add items to those lists and tick them off, and put its own words on a listed phone (six writes a
-  minute in all). Nothing else. At that rate its notes use up, in under an hour and a half, the 500 a
-  day that Home Assistant's push relay delivers to one phone, which then misses the house's other
-  notifications until midnight UTC.
+  can add items to those lists and tick them off, put its own words on a listed phone, and have the speech
+  script say a line in a listed room (six writes a minute in all). Nothing else. At that rate its notes
+  use up, in under an hour and a half, the 500 a day that Home Assistant's push relay delivers to one
+  phone, which then misses the house's other notifications until midnight UTC.
 
 **A manipulated operator agent**, in detail.
 
@@ -1078,6 +1102,7 @@ fits its port.
 | `AuditSink`, `OutboxStore`, `KeySource` | `InMemoryAuditSink`, `InMemoryOutboxStore`, `InMemoryKeySource` | Each can be told to fail. (`NoAuditLog` of `haso_house.audit` is no double. It is the sink `lint`, `reach` and `policy-explain` run with, so that evaluating leaves nothing in the server's trail) |
 | `TodoHa`'s three requests | `FakeHouse.todo_lists` behind `FakeHaLink` | RAW rows per list, completed ones included. The domain's `open_todo_items` reduces them, exactly as the real decoder does. `add_todo_item` and `complete_todo_item` do what the two services do. The to-do tools have no port and no fake of their own: their tests run on this house |
 | `CalendarSource`, `NotesStore`, `Mailbox` | `FakeCalendarSource`, `InMemoryNotes`, `ScriptedMailbox` | The household ports' doubles. They live in `haso_house.household.testing`, beside their ports, because `haso_house.testing` sits BELOW the household package in the layers. The same import contract and meta-test keep them out of production |
+| `SpeechHa`'s one request | `FakeHouse.script_runs` behind `FakeHaLink` | Every script started, with the variables it was handed, in order; a script the house does not have fails as `not_found`. Nothing else changes, as a real script that only speaks changes nothing the mirror sees. `say_in_room` has no port and no fake of its own either |
 
 The driving ports (`ports/application.py`) are stubbed by the adapter packages themselves. A stub there is
 three lines, and what it must return is the subject of those packages' tests.

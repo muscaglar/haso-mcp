@@ -70,6 +70,7 @@ from tests.mcp_servers.stubs import (
     StubPhones,
     StubReads,
     StubScenes,
+    StubSpeech,
     StubTodo,
     StubWeather,
 )
@@ -138,6 +139,7 @@ VALID: Mapping[EntryPoint, dict[str, Any]] = {
     EntryPoint.TODO_ADD: {"item": "oat milk"},
     EntryPoint.TODO_DONE: {"item": "oat milk", "list": "shopping"},
     EntryPoint.SEND_TO_PHONE: {"person": "alice", "text": "Dinner is at seven."},
+    EntryPoint.SAY_IN_ROOM: {"room": "Kitchen", "text": "Dinner is ready"},
 }
 """One valid call of every tool of every mount."""
 
@@ -216,11 +218,15 @@ class Mounts:
         location: bool = True,
         reads_taint: bool = True,
         scenes: bool = True,
+        speech: bool = True,
+        rooms: Sequence[str] = (),
     ) -> None:
         """`calendar`, `notes`, `todo` and `phones` say which sources household.yaml configures,
         `people` the names its `phones` list and `reads_taint` what it says of reads; `routines`
         what policy.yaml declares, `weather` whether it names a weather entity, `location`
-        whether it has the `location` key, `scenes` whether it keeps agent scenes."""
+        whether it has the `location` key, `scenes` whether it keeps agent scenes. `speech` and
+        `rooms` are household.yaml's `speech` section; with no rooms `say_in_room` is described
+        as the catalogue has it."""
         self.clock = FakeClock()
         self.telemetry = RecordingTelemetry()
         self.guard = RecordingCallGuard()
@@ -260,6 +266,7 @@ class Mounts:
             notes=StubNotes(script) if notes else None,
             todo=StubTodo(script) if todo else None,
             phones=StubPhones(script) if phones else None,
+            speech=StubSpeech(script, tuple(rooms)) if speech else None,
             guard=guard,
             clients=self.directory,
         )

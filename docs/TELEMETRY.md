@@ -163,6 +163,7 @@ has exactly one level; if two are needed, there are two events. "Emitted by" nam
 | `scenes.store.failed` | error | `error_type`, `operation` | `usecases/agent_scenes.py` | The agent scenes file could not be read (`load`) or written (`put`): `error_type` `SceneStoreError` (the disk refused, or the file is no scenes file: damaged, or edited by hand) or `TimeoutError` (not within 5 s). A save answers `store_unavailable` and keeps nothing; a poll keeps the scenes in force and says so once, when it starts to fail. |
 | `household.mail.poll_failed` | warning | `error_type`, `retry_in_s` | `household/mail.py` | A poll failed. `error_type` is the cause and never the server's words: the library error's class (`error`: the log-in was refused; `gaierror`, `TimeoutError`: the network; `SSLCertVerificationError`: TLS; `UnicodeEncodeError`: a folder name, a log-in or a host that is not ASCII), `refused_<COMMAND>` for a command the mailbox refused (`refused_COPY`: the rejected folder is missing), or `NotesError` for the notes folder. Retried with a doubling delay, one hour at most. |
 | `telemetry.export.failed` | warning | `error_type`, `exporter` | `telemetry/facade.py`, `telemetry/logging.py` | An exporter failed; telemetry fails open. Logged for the first failed batch of an outage, counted for every one. Also when the facade drops a metric whose label values are not of the declared type, or a NaN. A library log record that cannot be formatted is logged from `telemetry/logging.py`, not counted. |
+| `household.speech.started` | info | - | `household/speech.py` | `say_in_room` started the owner's speech script for one of the rooms household.yaml names. It is not waited for, so it says the house was asked, never that anybody heard. Neither the room nor the words are in any log line or audit record. A start Home Assistant refused shows as `tool.call.finished` with `status=unavailable`. |
 
 ### Field and attribute types
 
@@ -381,7 +382,7 @@ A label value is a member of a closed enum or a bool, and nothing else can be on
 - the recording double refuses a value of the wrong type.
 
 So an entity id, an area, a client's name, a routine name, a sentence or an error message has no way to become a
-label. A test asserts that no metric can exceed 1,160 series in the worst case. The widest is refusals by tool and
+label. A test asserts that no metric can exceed 1,200 series in the worst case. The widest is refusals by tool and
 reason, a product nobody sees in full.
 
 How two kinds of value are exported:

@@ -60,6 +60,7 @@ class HaRequestKind(StrEnum):
     TODO_COMPLETE = "todo_complete"
     LOCATION = "location"
     NOTIFY_PHONE = "notify_phone"
+    SPEECH = "speech"
 
 
 @dataclass(frozen=True, slots=True)

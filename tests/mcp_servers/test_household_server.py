@@ -37,7 +37,7 @@ INVALID = ToolEnvelope.because(ReasonCode.INVALID_ARGUMENTS)
 NOTES = [EntryPoint.NOTES_SEARCH, EntryPoint.NOTES_READ, EntryPoint.NOTES_APPEND]
 TODO = [EntryPoint.TODO_LIST, EntryPoint.TODO_ADD, EntryPoint.TODO_DONE]
 PHONES = [EntryPoint.SEND_TO_PHONE]
-EVERYTHING = [EntryPoint.AGENDA, *NOTES, *TODO, *PHONES]
+EVERYTHING = [EntryPoint.AGENDA, *NOTES, *TODO, *PHONES, EntryPoint.SAY_IN_ROOM]
 
 
 @pytest.mark.parametrize("tool", EVERYTHING)
@@ -82,6 +82,7 @@ BROKEN: dict[str, tuple[EntryPoint, dict[str, Any] | None]] = {
         EntryPoint.SEND_TO_PHONE,
         {"person": MARKER, "text": MARKER, "data": {"url": f"https://{MARKER}.example/"}},
     ),
+    "a-second-line-to-say": (EntryPoint.SAY_IN_ROOM, {"room": MARKER, "text": f"hi\n{MARKER}"}),
 }
 """What a language model gets wrong: a number it invented, a field it remembered from elsewhere.
 One broken call of every tool: each has a route of its own on this mount."""
@@ -138,8 +139,9 @@ async def test_a_model_that_loops_on_a_broken_call_is_stopped_by_admission() -> 
         ("calendar", [EntryPoint.AGENDA], EntryPoint.TODO_ADD),
         ("todo", TODO, EntryPoint.NOTES_APPEND),
         ("phones", PHONES, EntryPoint.TODO_ADD),
+        ("speech", [EntryPoint.SAY_IN_ROOM], EntryPoint.TODO_ADD),
     ],
-    ids=["only-notes", "only-a-calendar", "only-to-do-lists", "only-phones"],
+    ids=["only-notes", "only-a-calendar", "only-to-do-lists", "only-phones", "only-speech"],
 )
 async def test_only_the_tools_of_a_configured_source_are_listed_or_reachable(
     configured: str, served: list[EntryPoint], missing: EntryPoint
@@ -151,6 +153,7 @@ async def test_only_the_tools_of_a_configured_source_are_listed_or_reachable(
         notes=configured == "notes",
         todo=configured == "todo",
         phones=configured == "phones",
+        speech=configured == "speech",
     )
 
     async with mounts.connect(Mount.HOUSEHOLD, KITCHEN_NODE_KEY) as client:
@@ -194,7 +197,7 @@ async def test_each_tool_is_described_as_what_household_yaml_makes_a_read_cost(
 
 
 async def test_a_household_with_no_source_at_all_serves_no_tool() -> None:
-    mounts = Mounts(calendar=False, notes=False, todo=False, phones=False)
+    mounts = Mounts(calendar=False, notes=False, todo=False, phones=False, speech=False)
 
     async with mounts.connect(Mount.HOUSEHOLD, KITCHEN_NODE_KEY) as client:
         assert (await client.list_tools()).tools == []

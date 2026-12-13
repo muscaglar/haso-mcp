@@ -159,6 +159,12 @@ result.
 - **Announcements.** The house SPEAKS by pull: an automation writes a sentence into a text helper, the
   server sees the change and queues it for the voice nodes that list the helper (`announce_from` in
   `clients.yaml`). Home Assistant holds no key of this server and calls nothing.
+- **A sentence in another room**, when `household.yaml` has a `speech` section: "tell the snug
+  dinner is ready" is `say_in_room` on the household mount. The owner writes ONE Home Assistant
+  script, with the fields `room` and `message`, that decides which speaker, voice and volume; the
+  server only starts it, with a room `household.yaml` lists and one line of at most 200 characters.
+  It is a household write: refused once the conversation has read untrusted content, so a poisoned
+  note cannot have itself said aloud, and neither the room nor the words are logged or audited.
 
 ### What it is not
 
@@ -166,8 +172,9 @@ result.
 - **Not a replacement** for Home Assistant's own users and permissions.
 - **Not a general Home Assistant API.** A client can only reach the tools in `docs/CONTRACTS.md`. What
   changes the house can only emit a frozen table of nineteen (domain, service) pairs. Beside the table
-  the server knows six calls and no more: it reads a calendar, a forecast and a to-do list, adds or
-  ticks off a to-do item, and puts a note on a phone household.yaml lists.
+  the server knows seven calls and no more: it reads a calendar, a forecast and a to-do list, adds or
+  ticks off a to-do item, puts a note on a phone `household.yaml` lists, and starts the one speech
+  script it names.
 - **Not part of Home Assistant.** haso-mcp is an independent project, not affiliated with or endorsed by
   the Home Assistant project.
 - **Never a network service.** See below.
@@ -253,11 +260,11 @@ in-memory doubles, never against the real thing.
     mounts.
   - `deploy/addon/config.yaml` is checked as a file and has never been installed. `supervisor` mode has
     never met a real Supervisor and has no container image: only the manifest ships.
-- **The household mount** (`/household/mcp`: calendar, notes, mail ingest, to-do lists). UNVERIFIED
-  against a real CalDAV calendar and a real mailbox: `calendar.get_events` and IMAP are imitated in the
-  tests. It is off unless `household_file` is set. Before enabling it on a real house, the server's Home
-  Assistant token must belong to a dedicated NON-admin user (`standalone` mode); see `docs/RUNBOOK.md`
-  section 6.
+- **The household mount** (`/household/mcp`: calendar, notes, mail ingest, to-do lists, speech).
+  UNVERIFIED against a real CalDAV calendar and a real mailbox: `calendar.get_events` and IMAP are
+  imitated in the tests. It is off unless `household_file` is set. Before enabling it on a real house,
+  the server's Home Assistant token must belong to a dedicated NON-admin user (`standalone` mode); see
+  `docs/RUNBOOK.md` section 6.
 - **Announcements by pull.** UNVERIFIED against a real Home Assistant: a text helper's `state_changed`
   events (the first one after a restart included), what an empty `input_text` reports, and the example
   automation of `examples/home-assistant/`, which a test parses and no Home Assistant has loaded. The
@@ -318,6 +325,11 @@ in-memory doubles, never against the real thing.
   October 2026). A node may send these names, with every request, to a speech-to-text service outside
   the house. `docs/RUNBOOK.md` section 12 shows how to read the list a node is given, and why a name may
   be missing from it.
+- **The `say_in_room` tool.** UNVERIFIED against a real Home Assistant and a real speaker:
+  `script.turn_on` with `variables` is imitated by the in-memory house. Assumed: that it starts the
+  script with the variables `room` and `message` as its fields, and answers once the script has
+  started, not when it ends. Which speaker says it, and whether anybody hears it, is the business of
+  the owner's script; `docs/RUNBOOK.md` section 6 has an example script and says how to try it.
 - **The demo** (`haso-mcp-demo`). It runs the real server over the in-memory house, so it shows the
   rules, not how a real house answers. `serve` cannot be confirmed by a button: nobody presses one.
 - **The `otlp` extra.** It is not installed where the tests run, so the one test of the exporter skips

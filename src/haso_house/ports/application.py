@@ -31,6 +31,7 @@ from haso_house.domain import (
     RoutineRequest,
     RunSceneRequest,
     SaveSceneRequest,
+    SayInRoomRequest,
     TailRequest,
     TodoItemRequest,
     ToolEnvelope,
@@ -303,4 +304,21 @@ class PhoneUseCase(Protocol):
 
         Nothing of the note, the person or the phone is audited or logged.
         """
+        ...
+
+
+class SpeechUseCase(Protocol):
+    """`say_in_room` of the household mount: one line said in a room household.yaml names.
+
+    The owner's ONE script says it; a caller picks a room by the owner's name for it, never a
+    speaker, an entity or a script. Refused once the session is tainted.
+    """
+
+    @property
+    def rooms(self) -> tuple[str, ...]:
+        """The rooms household.yaml names, as it spells them: what the tool's description lists."""
+        ...
+
+    async def say_in_room(self, ctx: CallContext, request: SayInRoomRequest) -> ToolEnvelope:
+        """Start the speech script for one room, without waiting for it. Scope `household:write`."""
         ...

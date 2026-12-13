@@ -536,6 +536,29 @@ async def test_lint_reports_a_listed_calendar_and_a_to_do_list_the_house_does_no
     ]
 
 
+@pytest.mark.parametrize("furnished", [True, False], ids=["there", "set-up-again"])
+async def test_lint_reports_a_speech_script_the_house_does_not_have(
+    haso: CommandLine, tmp_path: Path, furnished: bool
+) -> None:
+    household = tmp_path / "household.yaml"
+    household.write_text(
+        "speech:\n"
+        "  script: {domain: script, platform: script, unique_id: elm-speak-in-room}\n"
+        "  rooms: [{name: Kitchen}]\n"
+    )
+    if furnished:
+        speaker = make_entity("script.speak", platform="script", unique_id="elm-speak-in-room")
+        haso.house.add_entity(speaker)
+
+    ended = await haso("lint", environ=haso.environ() | {"HASO_MCP_HOUSEHOLD_FILE": str(household)})
+
+    errors, summary = _findings(ended.out)
+    unresolved = "script/script/elm-speak-in-room does not resolve to exactly one entity"
+    assert errors == ([] if furnished else [f"{household}: speech script: {unresolved}"])
+    assert ended.code == (cli.EXIT_OK if furnished else cli.EXIT_FINDINGS)
+    assert ", 21 references checked, " in summary, "the script is one more reference"
+
+
 @pytest.mark.parametrize(("mode", "warned"), [(0o700, False), (0o770, True)])
 async def test_lint_warns_of_a_notes_directory_that_others_can_write_and_never_fails(
     haso: CommandLine, tmp_path: Path, mode: int, warned: bool

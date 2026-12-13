@@ -29,7 +29,9 @@ from haso_house.domain import (
     MAX_NOTE_QUERY_LENGTH,
     MAX_PERIOD_HOURS,
     MAX_QUERY_ENTITIES,
+    MAX_ROOM_NAME_LENGTH,
     MAX_SCENE_NAME_LENGTH,
+    MAX_SPOKEN_TEXT_LENGTH,
     MAX_TAIL_LIMIT,
     MAX_TODO_ITEM_LENGTH,
     MAX_TODO_LIST_NAME_LENGTH,
@@ -306,6 +308,20 @@ _SCHEMAS: Mapping[EntryPoint, JsonObject] = {
             "mode": {"enum": [mode.value for mode in TravelMode], "description": _MODE_MEANING},
         },
         "person",
+        "text",
+    ),
+    _E.SAY_IN_ROOM: _closed(
+        {
+            "room": {
+                **_words(MAX_ROOM_NAME_LENGTH),
+                "description": "one of the rooms this tool's description lists, as written there",
+            },
+            "text": {
+                **_words(MAX_SPOKEN_TEXT_LENGTH),
+                "description": "the one line to say there, in the person's words; no line breaks",
+            },
+        },
+        "room",
         "text",
     ),
 }

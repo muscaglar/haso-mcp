@@ -67,6 +67,7 @@ HOUSEHOLD_WRITES = (
     EntryPoint.TODO_ADD,
     EntryPoint.TODO_DONE,
     EntryPoint.SEND_TO_PHONE,
+    EntryPoint.SAY_IN_ROOM,
 )
 
 

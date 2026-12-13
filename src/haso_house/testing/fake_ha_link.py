@@ -40,6 +40,7 @@ from haso_house.domain import (
     RecorderWindow,
     RegistryChanged,
     ServiceCall,
+    StartSpeechScript,
     StateChanged,
     StateSample,
     SystemLogEntry,
@@ -101,6 +102,9 @@ class FakeHaLink:
                 request.entity_id, request.item
             ),
             NotifyPhone: lambda request: house.notify(request.action, request.push),
+            StartSpeechScript: lambda request: house.start_script(
+                request.entity_id, request.variables
+            ),
         }
         house.subscribe(self._forward)
         if connected:

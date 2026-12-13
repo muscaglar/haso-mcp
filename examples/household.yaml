@@ -4,7 +4,7 @@
 #
 # BEFORE enabling this on a real house: in standalone mode the server's Home Assistant token must
 # belong to a dedicated NON-admin user. UNVERIFIED against a real CalDAV calendar, a real mailbox,
-# Home Assistant's real to-do lists and a real phone.
+# Home Assistant's real to-do lists, a real phone and a real speaker.
 #
 # Everything read through this mount is UNTRUSTED text, and by default it taints the session that
 # reads it: no house control follows in that conversation. A voice key needs the scopes
@@ -48,3 +48,10 @@ phones:                         # send_to_phone: a short note on a listed person
     # apple (the default) or google, the app a note with a destination opens directions in.
     - {name: Alice, notify: mobile_app_alice_phone}
     - {name: Ben, notify: mobile_app_ben_phone, maps: google}
+
+speech:                         # a sentence said in another room; docs/RUNBOOK.md section 6
+  # The ONE script `say_in_room` starts, with the variables `room` and `message`. You write it, and
+  # it decides which speaker, which voice and how loud. `haso-mcp lint` reports one that does not
+  # resolve. Whatever it does, a key with `household:write` can have it done.
+  script: {domain: script, platform: script, unique_id: elm-speak-in-room}
+  rooms: [{name: Kitchen}, {name: Snug}]   # ONLY these, as the script is handed them

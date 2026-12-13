@@ -2,8 +2,8 @@
 
 `TOOL_DESCRIPTIONS` is the catalogue. A mount publishes it as the owner's files have it:
 `tool_descriptions` names the policy's routines and the caller's scenes, `household_descriptions`
-says what household.yaml's `reads_taint` makes a read cost. The input schema beside each
-description is in `haso_mcp.schemas`.
+says what household.yaml's `reads_taint` makes a read cost and names its speech rooms. The input
+schema beside each description is in `haso_mcp.schemas`.
 """
 
 from __future__ import annotations
@@ -26,6 +26,13 @@ _TO_A_PHONE = (
     "writes the link."
 )
 """What `send_to_phone` is for, whatever a read costs: the server writes every link itself."""
+
+_SAY_ELSEWHERE = (
+    "Have the house say one short sentence aloud in another room, on that room's speaker: only "
+    "when the person asks for it, in their words. The answer says the house was asked, never "
+    "that anybody heard it."
+)
+"""What `say_in_room` is for, whatever a read costs; household.yaml's rooms are named after it."""
 
 TOOL_DESCRIPTIONS: Mapping[EntryPoint, str] = MappingProxyType(
     {
@@ -171,6 +178,9 @@ TOOL_DESCRIPTIONS: Mapping[EntryPoint, str] = MappingProxyType(
         _E.SEND_TO_PHONE: (
             f"{_TO_A_PHONE} Refused once this conversation has read untrusted content."
         ),
+        _E.SAY_IN_ROOM: (
+            f"{_SAY_ELSEWHERE} Refused once this conversation has read untrusted content."
+        ),
     }
 )
 """What each tool is for, as a client (and the language model behind it) reads it. A voice
@@ -216,6 +226,7 @@ _WHEN_READS_DO_NOT_TAINT: Mapping[EntryPoint, str] = MappingProxyType(
             f"{_STILL_REFUSED_WHEN_UNTRUSTED}"
         ),
         _E.SEND_TO_PHONE: f"{_TO_A_PHONE} {_STILL_REFUSED_WHEN_UNTRUSTED}",
+        _E.SAY_IN_ROOM: f"{_SAY_ELSEWHERE} {_STILL_REFUSED_WHEN_UNTRUSTED}",
     }
 )
 """What the household tools say when household.yaml's `reads_taint` is false: the same tools,
@@ -252,25 +263,33 @@ def _named(routine: Routine) -> str:
 
 
 def household_descriptions(
-    reads_taint: bool = True, people: Sequence[str] = ()
+    reads_taint: bool = True, people: Sequence[str] = (), rooms: Sequence[str] = ()
 ) -> Mapping[EntryPoint, str]:
     """`TOOL_DESCRIPTIONS`, with the household tools saying what a read costs the conversation.
 
-    With `reads_taint` (household.yaml's, true unless the owner writes false) and no `people` it
-    is `TOOL_DESCRIPTIONS` itself: a read ends house control, and the writes, for the
+    With `reads_taint` (household.yaml's, true unless the owner writes false), no `people` and no
+    `rooms` it is `TOOL_DESCRIPTIONS` itself: a read ends house control, and the writes, for the
     conversation. Without it a read ends nothing, and a write is still refused for untrusted
     content from elsewhere or a session the house cannot vouch for; a model told otherwise would
     refuse, itself, what the server would do, or promise what it would refuse. `send_to_phone`
     names `people`, household.yaml's names in its order, in quotes: at most eight, each one
     printable line of at most 40 characters, which the household.yaml parser makes sure of.
+
+    `rooms` are household.yaml's `speech.rooms`, as the owner spells them: `say_in_room` names
+    them, as `run_routine` names its routines. The parser bounds them: at most twelve, each ONE
+    line of at most `MAX_ROOM_NAME_LENGTH` characters.
     """
     described = (
         TOOL_DESCRIPTIONS
         if reads_taint
         else MappingProxyType({**TOOL_DESCRIPTIONS, **_WHEN_READS_DO_NOT_TAINT})
     )
-    if not people:
-        return described
-    quoted = "; ".join(f'"{name}"' for name in people)
-    named = f"{described[_E.SEND_TO_PHONE]} People: {quoted}."
-    return MappingProxyType({**described, _E.SEND_TO_PHONE: named})
+    if people:
+        quoted = "; ".join(f'"{name}"' for name in people)
+        named = f"{described[_E.SEND_TO_PHONE]} People: {quoted}."
+        described = MappingProxyType({**described, _E.SEND_TO_PHONE: named})
+    if rooms:
+        listed = "; ".join(rooms)
+        named = f"{described[_E.SAY_IN_ROOM]} Rooms: {listed}."
+        described = MappingProxyType({**described, _E.SAY_IN_ROOM: named})
+    return described

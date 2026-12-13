@@ -126,7 +126,9 @@ def _wired(
         ingest = household.MailIngest(mailbox, store, config.mail, clock, telemetry)
         services.append(("mail-ingest", ingest.run))
     server = build_household_server(
-        HouseholdServices(agenda, notes, deps.guard, deps.clients, todo, phones),
+        HouseholdServices(
+            agenda, notes, deps.guard, deps.clients, todo, phones, _speech(config, deps, desk)
+        ),
         clock,
         deps.ids,
         telemetry,
@@ -134,3 +136,14 @@ def _wired(
         people=() if config.phones is None else config.phones.names,
     )
     return Household(config, server, tuple(services), notes_shared)
+
+
+def _speech(
+    config: household.HouseholdConfig, deps: HouseholdDeps, desk: household.HouseholdDesk
+) -> household.SpeechService | None:
+    """`say_in_room`, when household.yaml has a `speech` section: its one script, its rooms."""
+    if config.speech is None:
+        return None
+    speech = config.speech
+    facade = ha.SpeechHa(deps.link, deps.house, speech.script, speech.names)
+    return household.SpeechService(desk, facade, speech)

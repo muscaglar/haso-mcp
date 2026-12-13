@@ -365,6 +365,14 @@ from haso_house.domain.services import (
     HouseService,
     ServiceCall,
 )
+from haso_house.domain.speech import (
+    MAX_ROOM_NAME_LENGTH,
+    MAX_SPOKEN_TEXT_LENGTH,
+    SCRIPT_DOMAIN,
+    SayInRoomRequest,
+    StartSpeechScript,
+    spoken_line,
+)
 from haso_house.domain.spoken import NO_SPOKEN_LANGUAGE, SpokenConfig, SpokenLanguage, Wording
 from haso_house.domain.spoken_forms import SPOKEN_OFF, WORDINGS, SpokenForms, with_spoken
 from haso_house.domain.weather import (
@@ -484,4 +492,7 @@ __all__ = [
     "AgentScene", "RunSceneRequest", "SaveSceneRequest", "SceneLight", "is_scene_name",
     "save_question", "saved_beside", "say_lights_gone", "say_too_many_lights", "scene_named",
     "scenes_from_wire", "scenes_to_wire", "seen_light", "without",
+    # speaking in another room: the owner's one script, and the one clean line it is handed
+    "MAX_ROOM_NAME_LENGTH", "MAX_SPOKEN_TEXT_LENGTH", "SCRIPT_DOMAIN", "SayInRoomRequest",
+    "StartSpeechScript", "spoken_line",
 ]  # fmt: skip

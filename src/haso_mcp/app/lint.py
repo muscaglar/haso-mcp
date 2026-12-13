@@ -84,7 +84,7 @@ class HouseLint:
     def household_problems(
         self, household: Household | None, house: HouseView
     ) -> Iterator[str | None]:
-        """One answer per calendar and to-do list that household.yaml names."""
+        """One answer per calendar, to-do list and speech script that household.yaml names."""
         config = None if household is None else household.config
         if config is not None and config.calendar is not None:
             listed = config.calendar.calendars
@@ -94,6 +94,8 @@ class HouseLint:
         if config is not None and config.todo is not None:
             for todo in config.todo.lists:
                 yield self._resolved(f"todo list {todo.name}:", todo.entity)
+        if config is not None and config.speech is not None:
+            yield self._resolved("speech script:", config.speech.script)
 
     def unclassified_covers(self) -> list[str]:
         """Covers with no device class, which the NEVER list treats as a door or a gate."""

@@ -40,6 +40,7 @@ from haso_house.domain import (
     RecognitionSource,
     RecorderWindow,
     ServiceCall,
+    StartSpeechScript,
     TodoItem,
 )
 from haso_house.ports import HaLink, HaRequestFailedError
@@ -102,6 +103,7 @@ async def test_every_request_the_domain_exports_is_answered_with_its_typed_reply
     week = await port.ask(GetWeatherForecast(Elm.weather, ForecastKind.DAILY), timeout_s=T)
     located = await port.ask(FetchLocation(), timeout_s=T)
     still_open = await _ask_the_households_requests(link)
+    await port.ask(StartSpeechScript(Elm.goodnight, "Snug", "Dinner is ready."), timeout_s=T)
 
     # A new Home Assistant request must get its answer in the fake, and its line above: without
     # one it would surface as a KeyError inside whichever use-case test asks first.
@@ -139,3 +141,15 @@ async def test_a_configuration_that_holds_no_location_fails_as_the_real_reply_do
         await link.ask(FetchLocation(), timeout_s=T)
 
     assert unreadable.value.code == "undecodable_reply"
+
+
+async def test_a_speech_script_is_started_with_two_variables_and_never_waited_for() -> None:
+    link, _, _ = _link()
+    port: HaLink = link
+
+    started = await port.ask(StartSpeechScript(Elm.goodnight, "Snug", "Hi."), timeout_s=T)
+    with pytest.raises(HaRequestFailedError):
+        await port.ask(StartSpeechScript(EntityId("script.attic"), "Snug", "Hi."), timeout_s=T)
+
+    assert started is None
+    assert link.house.script_runs == [(Elm.goodnight, {"room": "Snug", "message": "Hi."})]

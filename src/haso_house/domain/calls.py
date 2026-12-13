@@ -87,6 +87,7 @@ class EntryPoint(StrEnum):
     TODO_ADD = "todo_add"
     TODO_DONE = "todo_done"
     SEND_TO_PHONE = "send_to_phone"
+    SAY_IN_ROOM = "say_in_room"
     RESOURCE_CONTEXT = "resource_context"
     RESOURCE_OUTBOX = "resource_outbox"
 
@@ -148,6 +149,7 @@ _SPECS = (
     EntryPointSpec(_E.TODO_ADD, *_HOUSEHOLD_WRITE),
     EntryPointSpec(_E.TODO_DONE, *_HOUSEHOLD_WRITE),
     EntryPointSpec(_E.SEND_TO_PHONE, *_HOUSEHOLD_WRITE),  # a push to a phone, not the house
+    EntryPointSpec(_E.SAY_IN_ROOM, *_HOUSEHOLD_WRITE),  # the owner's script, not the actuation path
     EntryPointSpec(_E.RESOURCE_CONTEXT, *_READ, kind=EntryKind.RESOURCE),
     EntryPointSpec(
         _E.RESOURCE_OUTBOX, *_SELF, harness_only=True, kind=EntryKind.RESOURCE, audited=False

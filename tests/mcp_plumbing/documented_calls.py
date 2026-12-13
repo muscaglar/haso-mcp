@@ -50,6 +50,7 @@ PARSERS: Mapping[EntryPoint, Parser] = {
     EntryPoint.TODO_ADD: arguments.parse_todo_item,
     EntryPoint.TODO_DONE: arguments.parse_todo_item,
     EntryPoint.SEND_TO_PHONE: arguments.parse_send_to_phone,
+    EntryPoint.SAY_IN_ROOM: arguments.parse_say_in_room,
 }
 
 _DIM_THE_KITCHEN: Arguments = {
@@ -121,6 +122,7 @@ DOCUMENTED: Mapping[EntryPoint, Arguments] = {
         "destination": "Old Mill, Elm Lane",
         "mode": "walking",
     },
+    EntryPoint.SAY_IN_ROOM: {"room": "Snug", "text": "Dinner is ready."},
 }
 
 

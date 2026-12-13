@@ -261,18 +261,19 @@ re-read `docs/ARCHITECTURE.md` section 12.
 
 The frozen table, `HouseService`, is the nineteen (domain, service) pairs that ACTUATION can emit.
 
-It is not everything the server can call. Six more service calls are written by the codec,
-`src/haso_house/ha/commands/requests.py`:
+It is not everything the server can call. Seven more service calls are written by the codec,
+`src/haso_house/ha/commands/` (`requests.py` and the modules beside it):
 
 - `calendar.get_events`, `weather.get_forecasts` and `todo.get_items`, which only read;
 - `todo.add_item` and `todo.update_item`, which write to the lists household.yaml names;
 - `notify.<name>`, the push to a phone household.yaml lists: the domain is a literal, the service the name
-  household.yaml gives, which `PhoneHa` and `NotifyPhone` check.
+  household.yaml gives, which `PhoneHa` and `NotifyPhone` check;
+- `script.turn_on` with two `variables`, which starts the ONE speech script household.yaml names.
 
-Each of the six is a request type of its own, built by ONE facade, with a test of its frame in `tests/ha_link/`.
+Each of the seven is a request type of its own, built by ONE facade, with a test of its frame in `tests/ha_link/`.
 They are pinned as a SET, read from the source of the codec, by
 `test_beside_the_table_the_codec_writes_the_documented_service_calls_and_no_other` in `tests/domain/test_services.py`.
-A seventh fails that test, and is a contract change with a security review, as its docstring says. "A household
+An eighth fails that test, and is a contract change with a security review, as its docstring says. "A household
 source" below has the rules for one.
 
 The table has no `switch`, `fan` or `input_boolean` pair, on purpose: a switch can drive anything. `policy-explain`
@@ -345,23 +346,26 @@ and `PhoneHa`. Their double is the in-memory house (`FakeHouse.todo_lists`, `Fak
    - register it in `_wired` in `src/haso_mcp/app/household.py`, the one place that knows the concrete classes;
    - add its section to `HouseholdConfig` (`config.py`) and to `docs/CONTRACTS.md` section 12.
 2. **Another tool:** the steps of "A tool", with `src/haso_mcp/household_server.py` as the server, and a method on
-   `AgendaService`, `NotesService`, `TodoService` or `PhoneService` that runs inside `HouseholdDesk.serve`. Keep the three rules that
-   the tests in `tests/household/` and `tests/e2e/test_household.py` hold the mount to:
+   `AgendaService`, `NotesService`, `TodoService`, `PhoneService` or `SpeechService` that runs inside
+   `HouseholdDesk.serve`. Keep the three rules that the tests in `tests/household/` and `tests/e2e/test_household.py`
+   hold the mount to:
    - `detail` says `"untrusted": true`;
    - a read that succeeds taints the session (with `reads_taint`, the default);
    - a write is refused once the session is tainted, by whatever tainted it.
-3. **What Home Assistant is asked** goes through one of three facades in `src/haso_house/ha/facades.py`:
+3. **What Home Assistant is asked** goes through one of four facades in `src/haso_house/ha/`:
    - `HouseholdHa` can emit ONE request, `GetCalendarEvents` (as `WeatherHa` can emit only `GetWeatherForecast`);
    - `TodoHa` can emit three, on the to-do lists household.yaml names and nothing else;
-   - `PhoneHa` can emit ONE, `NotifyPhone`, to the notify actions household.yaml lists and nothing else.
+   - `PhoneHa` can emit ONE, `NotifyPhone`, to the notify actions household.yaml lists and nothing else;
+   - `SpeechHa` (`speech.py`) can emit one, `StartSpeechScript`, for the ONE script and the rooms household.yaml
+     names: no parameter can name another script, and the request refuses any entity but a script.
 
    Fields are dropped where a reply is decoded (`src/haso_house/ha/commands/replies.py`, `todo.py` beside it). So a
    new field must be added there on purpose. A household WRITE to Home Assistant follows `TodoHa`: a request type
    that refuses every other domain; domain and service as literals of the codec; nothing of the target from the
    caller; and never the frozen service table.
-4. **Telemetry:** no event may carry a title, a body, a query, an item, a list's name, an address, a subject or a
-   file name. Counts and enums only. `RecordingTelemetry` and `docs/TELEMETRY.md` section 3 hold you to the
-   catalogue.
+4. **Telemetry:** no event may carry a title, a body, a query, an item, a list's name, an address, a subject, a
+   file name, a room or a sentence to say. Counts and enums only. `RecordingTelemetry` and `docs/TELEMETRY.md`
+   section 3 hold you to the catalogue.
 
 ### A paragraph of `insights`
 
@@ -570,5 +574,5 @@ This section lists what a maintainer is most often tempted to add, and why it is
 | Speaker identity in a decision | A personalisation hint at most: no input of the policy engine has a field for it, and a test keeps it so. The hint itself is not carried yet: deferred, `docs/ARCHITECTURE.md` section 11. |
 | A language model, audio, or a fetch tool | Not this server's job, and each would widen what a prompt injection can reach. |
 | An `outputSchema` on a tool | SDK clients re-validate against it, and would break on the first additive field. |
-| Calendar writes, a trusted notes namespace, sending mail, a link a model wrote | The household mount reads third-party text into a language model's context. Anything it could WRITE or SEND on that model's say-so would be an injection's way out. The four exceptions write only in an untainted session: `notes_append` to one fixed file, `todo_add` and `todo_done` to the to-do lists household.yaml names, `send_to_phone` to the phones it lists, with no link but the directions the server writes. |
+| Calendar writes, a trusted notes namespace, sending mail, a link a model wrote | The household mount reads third-party text into a language model's context. Anything it could WRITE or SEND on that model's say-so would be an injection's way out. The five exceptions act only in an untainted session: `notes_append` writes to one fixed file, `todo_add` and `todo_done` to the to-do lists household.yaml names, `send_to_phone` to the phones it lists, with no link but the directions the server writes, and `say_in_room` hands one line and a room household.yaml lists to the ONE speech script it names, which the owner wrote. |
 | Signed policy files, per-entity budgets and cooldowns, phone and Zigbee witnesses, a fleet arbiter | Deferred, not rejected. Each has a place in the design (new `WitnessSource`s, new household sources), and none was needed to make v0.1 safe. |

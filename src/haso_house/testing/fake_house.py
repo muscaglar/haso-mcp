@@ -205,7 +205,8 @@ class FakeHouse:
     `todo_lists` the RAW rows of each to-do list, completed ones included; `phones` the
     `service_data` each phone's notify action received, by action (an action that is no key does
     not exist); `core_config` the RAW answer of `get_config`, Home Assistant's own configuration
-    (empty: no location is set).
+    (empty: no location is set); `script_runs` every script started with variables, as
+    `script.turn_on` starts one, in order.
     """
 
     def __init__(self, clock: Clock) -> None:
@@ -223,6 +224,7 @@ class FakeHouse:
         self.todo_lists: dict[EntityId, list[dict[str, JsonValue]]] = {}
         self.phones: dict[str, list[dict[str, JsonValue]]] = {}
         self.core_config: dict[str, JsonValue] = {}
+        self.script_runs: list[tuple[EntityId, dict[str, JsonValue]]] = []
 
     def add_area(self, area: Area) -> None:
         """Add a room. Silent: furnish the house before anyone subscribes."""
@@ -350,6 +352,16 @@ class FakeHouse:
             sent["title"] = push.title
         sent["data"] = push.data
         self.phones[action].append(sent)
+
+    def start_script(self, entity_id: EntityId, variables: Mapping[str, JsonValue]) -> None:
+        """Start a script with these variables and remember it; nothing waits for it to end.
+
+        Raises `KeyError` for a script the house does not have. The script's own steps are not
+        imitated: what it does is the owner's, and no state changes here.
+        """
+        if entity_id not in self._states:
+            raise KeyError(entity_id)
+        self.script_runs.append((entity_id, dict(variables)))
 
     def carry_out(self, call: ServiceCall) -> None:
         """Do what a service call says to every target that is alive, and remember the call.

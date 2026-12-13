@@ -1,7 +1,8 @@
 """The MCP server for `/household/mcp`: calendar, notes, to-do lists and phones, for a model.
 
 A THIRD separate server object with its own tool registry. It serves only the tools whose source
-household.yaml configures, and its object graph holds nothing that can act on the house.
+household.yaml configures, and its object graph holds nothing that can act on the house but the
+ONE script household.yaml names for `say_in_room`, which it can only start.
 """
 
 from __future__ import annotations
@@ -23,6 +24,7 @@ from haso_house.ports import (
     IdSource,
     NotesUseCase,
     PhoneUseCase,
+    SpeechUseCase,
     Telemetry,
     TodoUseCase,
 )
@@ -48,6 +50,7 @@ class HouseholdServices:
     clients: ClientDirectory
     todo: TodoUseCase | None = None
     phones: PhoneUseCase | None = None
+    speech: SpeechUseCase | None = None
 
 
 def build_household_server(
@@ -63,9 +66,10 @@ def build_household_server(
 
     `reads_taint` is household.yaml's: what the tools' descriptions say a read costs, which must
     be what the desk behind them does. `people` are the names of its `phones`, which the
-    description of `send_to_phone` lists.
+    description of `send_to_phone` lists. `say_in_room`'s description names the speech rooms.
     """
     routes = _routes(services)
+    rooms = () if services.speech is None else services.speech.rooms
     door = MountDoor(
         MOUNT,
         services.clients,
@@ -74,7 +78,7 @@ def build_household_server(
         ids,
         telemetry,
         served=frozenset(routes),
-        descriptions=household_descriptions(reads_taint, people),
+        descriptions=household_descriptions(reads_taint, people, rooms),
     )
     mount = _HouseholdMount(routes, door)
     return door.server(SERVER_NAME, mount.call_tool)
@@ -108,6 +112,11 @@ def _routes(services: HouseholdServices) -> Mapping[EntryPoint, _Route]:
     if phones is not None:
         routes[EntryPoint.SEND_TO_PHONE] = lambda ctx, raw: phones.send_to_phone(
             ctx, parse.parse_send_to_phone(raw)
+        )
+    speech = services.speech
+    if speech is not None:
+        routes[EntryPoint.SAY_IN_ROOM] = lambda ctx, raw: speech.say_in_room(
+            ctx, parse.parse_say_in_room(raw)
         )
     return routes
 

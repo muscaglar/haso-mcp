@@ -2,7 +2,8 @@
 
 Every source is optional; a file with only `notes:` serves only the notes tools. `reads_taint`
 says what a read costs the conversation that made it. Unknown keys are errors, and a message names
-a path in the document, never a value from it.
+a path in the document, never a value from it. The `speech` section's model lives beside its
+tool, in `speech.py`.
 """
 
 from __future__ import annotations
@@ -35,6 +36,7 @@ from haso_house.domain import (
     MapsApp,
     printable_line,
 )
+from haso_house.household.speech import SpeechConfig
 
 MAX_CALENDARS = 8
 MAX_PHONE_PEOPLE = 8
@@ -198,6 +200,7 @@ class HouseholdConfig(_Shape):
     todo: TodoConfig | None = None
     phones: PhonesConfig | None = None
     reads_taint: StrictBool = True
+    speech: SpeechConfig | None = None
 
 
 @dataclass(frozen=True, slots=True)

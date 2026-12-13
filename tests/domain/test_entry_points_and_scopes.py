@@ -79,5 +79,6 @@ def test_the_household_mount_reads_with_one_scope_and_writes_with_another() -> N
         EntryPoint.TODO_ADD: (Scope.HOUSEHOLD_WRITE, RateBucket.HOUSEHOLD_WRITE),
         EntryPoint.TODO_DONE: (Scope.HOUSEHOLD_WRITE, RateBucket.HOUSEHOLD_WRITE),
         EntryPoint.SEND_TO_PHONE: (Scope.HOUSEHOLD_WRITE, RateBucket.HOUSEHOLD_WRITE),
+        EntryPoint.SAY_IN_ROOM: (Scope.HOUSEHOLD_WRITE, RateBucket.HOUSEHOLD_WRITE),
     }
     assert not {name for name, spec in specs.items() if spec.actuates}

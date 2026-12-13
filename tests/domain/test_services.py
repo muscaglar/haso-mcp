@@ -84,6 +84,7 @@ def test_beside_the_table_the_codec_writes_the_documented_service_calls_and_no_o
     assert sorted((frame.get("'domain'", ""), frame.get("'service'", "")) for frame in frames) == [
         ("'calendar'", "'get_events'"),
         ("'notify'", "request.action"),  # a phone household.yaml names: `PhoneHa`
+        ("'script'", "'turn_on'"),  # the ONE speech script household.yaml names: speech.py
         ("'todo'", "service"),  # `_todo`, which is handed the three services below
         ("'weather'", "'get_forecasts'"),
         ("service.domain", "service.service"),  # a member of the table: `_frozen_service`
