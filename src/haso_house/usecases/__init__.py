@@ -11,6 +11,7 @@ from haso_house.usecases.announcements import AnnouncementPull, AnnouncementServ
 from haso_house.usecases.answers import AnswerMemory
 from haso_house.usecases.control import ControlService, FastPathService
 from haso_house.usecases.location import LocationService
+from haso_house.usecases.muting import MutedVolumes
 from haso_house.usecases.operator import ExplainService, OperatorService
 from haso_house.usecases.reads import ReadService
 from haso_house.usecases.scene_saving import SceneService
@@ -30,6 +31,7 @@ __all__ = [
     "ExplainService",
     "FastPathService",
     "LocationService",
+    "MutedVolumes",
     "OperatorService",
     "ReadService",
     "SceneService",

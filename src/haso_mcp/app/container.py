@@ -190,10 +190,11 @@ class Container:
         taint = SessionTaint(clock, telemetry)
         self._guard = guard = usecases.Admission(limiter, audit, clock, telemetry)
         planner = FastPathPlanner(voice_ha, telemetry)
+        muted = usecases.MutedVolumes()  # what `unmute` sets back, which `policy_explain` reads
         deps = usecases.ActuationDeps(
             guard, taint, registry, model, engine, core.executor, core.book, limiter, audit,
             clock, ids, telemetry, usecases.UndoMemory(clock, telemetry),
-            usecases.AnswerMemory(clock, telemetry), policy.limits,
+            usecases.AnswerMemory(clock, telemetry), policy.limits, muted,
         )  # fmt: skip
         announcements = usecases.AnnouncementService(
             guard, engine, outbox, taint, audit, clock, telemetry
@@ -229,7 +230,7 @@ class Container:
         )
         self.explain: ExplainUseCase = usecases.ExplainService(
             guard, model, registry, resolver, planner, engine, ids, telemetry, clock,
-            routines=routines, scenes=scenes,
+            routines=routines, scenes=scenes, muted=muted,
         )  # fmt: skip
         operator = OperatorServices(
             usecases.OperatorService(

@@ -132,6 +132,61 @@ async def test_the_old_value_is_asked_back_in_the_unit_the_action_takes(
     assert _put_to_policy(rig) == inverse
 
 
+LOUNGE_SPEAKER, LOUNGE_TV = Elm.lounge_speaker, EntityId("media_player.lounge_tv")
+"""A player that takes a volume and cannot mute, and one that can mute, in one room."""
+
+
+@pytest.mark.parametrize(
+    ("level", "kind", "inverse"),
+    [
+        (0.25, ActionKind.MUTE, (ActionKind.UNMUTE, [LOUNGE_SPEAKER], None)),
+        (0.0, ActionKind.UNMUTE, (ActionKind.MUTE, [LOUNGE_SPEAKER], None)),
+        (0.2, ActionKind.UNMUTE, (ActionKind.SET_VOLUME, [LOUNGE_SPEAKER], 20.0)),
+    ],
+    ids=[
+        "a mute is put back by an unmute, which sets the volume it had again",
+        "an unmute of a player at 0 is put back by a mute",
+        "an unmute of a player that was not at 0 is put back by the volume it had",
+    ],
+)
+async def test_a_player_that_cannot_mute_is_put_back_by_its_volume(
+    level: float, kind: ActionKind, inverse: tuple[ActionKind, list[EntityId], float | None]
+) -> None:
+    # Both are a volume the player is sent, so its volume, not `is_volume_muted`, says how it was.
+    rig = Rig()
+    rig.shows(make_state(LOUNGE_SPEAKER, "idle", volume_level=level))
+    await _acted(rig, _request(kind, LOUNGE_SPEAKER), HouseService.MEDIA_VOLUME_SET)
+    volume = HouseService.MEDIA_VOLUME_SET
+    rig.approves(LOUNGE_SPEAKER, service=volume, data=_DATA[volume], tool=EntryPoint.UNDO)
+
+    await _undo(rig)
+
+    assert _put_to_policy(rig) == inverse
+
+
+async def test_a_mute_of_both_kinds_of_player_is_put_back_by_one_unmute() -> None:
+    # The TV was unmuted and the speaker at 25 %: ONE inverse puts back both, as the unmute sets
+    # the speaker's volume again. Read as a volume and a flag, the two would be `not_undoable`.
+    rig = Rig()
+    tv_on = make_state(LOUNGE_TV, "on", is_volume_muted=False)
+    rig.shows(make_state(LOUNGE_SPEAKER, "idle", volume_level=0.25), tv_on)
+    mute = _request(ActionKind.MUTE, LOUNGE_SPEAKER, LOUNGE_TV)
+    await _acted(rig, mute, HouseService.MEDIA_VOLUME_SET)
+    unmute: JsonObject = {"is_volume_muted": False}
+    mute_service = HouseService.MEDIA_VOLUME_MUTE
+    rig.approves(LOUNGE_SPEAKER, LOUNGE_TV, service=mute_service, data=unmute, tool=EntryPoint.UNDO)
+
+    envelope = await _undo(rig)
+
+    kind, entity_ids, value = _put_to_policy(rig)
+    assert (kind, sorted(entity_ids), value) == (
+        ActionKind.UNMUTE,
+        [LOUNGE_SPEAKER, LOUNGE_TV],
+        None,
+    )
+    assert envelope.status is EnvelopeStatus.OK
+
+
 @pytest.mark.parametrize(("later_s", "reason"), [(299, None), (300, ReasonCode.NOTHING_TO_UNDO)])
 async def test_an_action_can_be_taken_back_for_five_minutes_and_no_longer(
     later_s: float, reason: ReasonCode | None
@@ -159,6 +214,11 @@ async def _two_lights_that_were_not_alike(rig: Rig) -> None:
     await _acted(rig, dim, HouseService.LIGHT_TURN_ON)
 
 
+async def _a_mute_of_a_player_whose_volume_was_unknown(rig: Rig) -> None:
+    rig.shows(make_state(LOUNGE_SPEAKER, "idle"))  # no volume said: none to set back
+    await _acted(rig, _request(ActionKind.MUTE, LOUNGE_SPEAKER), HouseService.MEDIA_VOLUME_SET)
+
+
 async def _nothing(rig: Rig) -> None:
     del rig
 
@@ -168,6 +228,11 @@ async def _nothing(rig: Rig) -> None:
     [
         (_a_routine, ReasonCode.NOT_UNDOABLE, "I can't undo that."),
         (_two_lights_that_were_not_alike, ReasonCode.NOT_UNDOABLE, "I can't undo that."),
+        (
+            _a_mute_of_a_player_whose_volume_was_unknown,
+            ReasonCode.NOT_UNDOABLE,
+            "I can't undo that.",
+        ),
         (_nothing, ReasonCode.NOTHING_TO_UNDO, "There is nothing to undo."),
     ],
 )

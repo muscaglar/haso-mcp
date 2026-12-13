@@ -35,7 +35,6 @@ lounge-node media_player.lounge_speaker media_player.media_pause key_alone_area
 lounge-node media_player.lounge_speaker media_player.media_play key_alone_area
 lounge-node media_player.lounge_speaker media_player.media_previous_track key_alone_area
 lounge-node media_player.lounge_speaker media_player.media_stop key_alone_area
-lounge-node media_player.lounge_speaker media_player.volume_mute key_alone_area
 lounge-node media_player.lounge_speaker media_player.volume_set key_alone_area [0..40, 60 when stated]
 lounge-node media_player.lounge_tv media_player.media_next_track key_alone_area
 lounge-node media_player.lounge_tv media_player.media_pause key_alone_area

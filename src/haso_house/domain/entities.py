@@ -85,6 +85,26 @@ class Entity:
         return self.supported_features & feature_bit == feature_bit
 
 
+_VOLUME_SET = 4
+"""`MediaPlayerEntityFeature.VOLUME_SET`: the player takes a volume."""
+
+_VOLUME_MUTE = 8
+"""`MediaPlayerEntityFeature.VOLUME_MUTE`: the player can mute. Home Assistant's Apple TV
+integration, for one, never sets it, for a HomePod or an Apple TV alike."""
+
+
+def mutes_by_volume(entity: Entity) -> bool:
+    """Whether `entity` is a media player that takes a volume and cannot mute.
+
+    Its `mute` is a volume of 0, and its `unmute` sets back the volume it had before.
+    """
+    return (
+        entity.domain == "media_player"
+        and entity.supports(_VOLUME_SET)
+        and not entity.supports(_VOLUME_MUTE)
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class Area:
     """One room or zone of the house."""

@@ -286,6 +286,9 @@ type ProposedWork = EntityAction | RoutineRun | SceneRun
 """The three things a client can ask the house to do. Exhaustive: match on the classes."""
 
 
+_NO_VOLUMES: Mapping[EntityId, float] = MappingProxyType({})
+
+
 @dataclass(frozen=True, slots=True)
 class ProposedAction:
     """A request with its targets resolved, put to the policy engine: everything it may look at.
@@ -294,6 +297,8 @@ class ProposedAction:
         claims: The client's turn claims; they can only raise the tier.
         session_tainted: The SERVER's own view of the session, from the taint mirror.
         dry_run: Nothing will run whatever is decided. Reported, and read by NO rule.
+        volumes_before_mute: The SERVER's memory, in percent, of the volume each media player that
+            cannot mute had before the server muted it: what an `unmute` of it sets back.
     """
 
     decision_id: DecisionId
@@ -303,6 +308,7 @@ class ProposedAction:
     session_tainted: bool
     work: ProposedWork
     dry_run: bool = False
+    volumes_before_mute: Mapping[EntityId, float] = _NO_VOLUMES
 
 
 @dataclass(frozen=True, slots=True)
@@ -401,6 +407,7 @@ class VerdictRule(StrEnum):
 
     NEVER_RULE = "never_rule"
     NOT_IN_SERVICE_TABLE = "not_in_service_table"
+    VOLUME_UNKNOWN = "volume_unknown"
     UNAUDITED_SCENE = "unaudited_scene"
     UNDECLARED_SCRIPT = "undeclared_script"
     OUT_OF_SCOPE = "out_of_scope"

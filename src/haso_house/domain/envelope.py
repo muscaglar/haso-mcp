@@ -38,6 +38,7 @@ class ReasonCode(StrEnum):
     NOTHING_TO_UNDO = "nothing_to_undo"
     NOT_UNDOABLE = "not_undoable"
     NAME_TAKEN = "name_taken"
+    VOLUME_UNKNOWN = "volume_unknown"
     # refused: a confirmation did not complete
     CHALLENGE_UNKNOWN = "challenge_unknown"
     CHALLENGE_EXPIRED = "challenge_expired"
@@ -95,6 +96,7 @@ DEFAULT_SAY: Mapping[ReasonCode, str] = MappingProxyType(
         ReasonCode.NOTHING_TO_UNDO: "There is nothing to undo.",
         ReasonCode.NOT_UNDOABLE: "I can't undo that.",
         ReasonCode.NAME_TAKEN: "That name is taken. Choose another.",
+        ReasonCode.VOLUME_UNKNOWN: "I don't know what volume it was at. Tell me a volume.",
         ReasonCode.CHALLENGE_UNKNOWN: _CONFIRM_FAILED,
         ReasonCode.CHALLENGE_EXPIRED: _CONFIRM_LATE,
         ReasonCode.CHALLENGE_MISMATCH: _CONFIRM_FAILED,

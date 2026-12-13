@@ -4,7 +4,9 @@ The engine's step 7 and the planning half of step 4, per target: a number is bro
 owner's clamp BEFORE the service table reads it. A `set_light` is planned part by part, for what
 the light can take (`parts_taken`): its brightness under a `set_brightness` clamp, its colour
 temperature under a `set_color_temp` clamp, its colour only where policy.yaml opens colours to the
-key alone. Pure: no I/O, no clock, no telemetry.
+key alone. A media player that cannot mute (`mutes_by_volume`) is muted with a volume of 0 and
+unmuted with the volume the server remembers it had, each planned as `set_volume` is. Pure: no
+I/O, no clock, no telemetry.
 """
 
 from __future__ import annotations
@@ -27,6 +29,7 @@ from haso_house.domain import (
     ValueAdjustment,
     VerdictRule,
     clamp_for,
+    mutes_by_volume,
     parts_taken,
 )
 from haso_house.policy.rules import apply_clamp
@@ -35,18 +38,22 @@ from haso_house.service_table import PlannedService, plan_look, plan_service
 _MODES = "supported_color_modes"
 """The state attribute in which Home Assistant says how a light can be lit."""
 
+_MUTING = frozenset({ActionKind.MUTE, ActionKind.UNMUTE})
+
 
 @dataclass(frozen=True, slots=True)
 class TargetPlan:
     """One target's planned call, with what the engine's later steps read of it.
 
     Attributes:
-        planned: None when the service table has nothing for it: the request is refused.
+        planned: None when there is nothing to send it: the request is refused, for `refused`.
         adjustment: What a clamp changed of a number this target is sent.
         clamp: The clamp the verdict names: of the colour temperature sent, else of the number.
         unbounded: Why the key alone is not enough for what is sent: `no_clamp` for a number no
             clamp bounds where one must, `witness_color` for a colour policy.yaml did not open.
         left_out: The parts of a look this light cannot take, and is not sent.
+        refused: Why nothing is planned: the service table has nothing for it, or (`volume_unknown`)
+            the server remembers no volume to unmute a player that cannot mute with.
     """
 
     planned: PlannedService | None
@@ -54,6 +61,7 @@ class TargetPlan:
     clamp: NumericClamp | None = None
     unbounded: VerdictRule | None = None
     left_out: frozenset[LookPart] = frozenset()
+    refused: VerdictRule = VerdictRule.NOT_IN_SERVICE_TABLE
 
 
 def plan_target(
@@ -62,14 +70,22 @@ def plan_target(
     snapshot: HouseSnapshot,
     document: PolicyDocument,
     transcript: str,
+    volume_before_mute: float | None = None,
 ) -> TargetPlan:
     """Plan what `entity` would be sent for `work`, clamped, and say what bounds it.
 
     `transcript` is the turn's own words: a clamp's `stated_max` holds when the person said the
-    number there.
+    number there. `volume_before_mute` is what the server remembers of a player that cannot mute:
+    the volume, in percent, that its `unmute` sets back.
     """
     if work.kind is ActionKind.SET_LIGHT:
         return _plan_look(work.look, entity, snapshot, document, transcript)
+    if work.kind in _MUTING and mutes_by_volume(entity):
+        if work.kind is ActionKind.UNMUTE and volume_before_mute is None:
+            return TargetPlan(None, refused=VerdictRule.VOLUME_UNKNOWN)
+        volume = 0.0 if work.kind is ActionKind.MUTE else volume_before_mute
+        # A volume NOBODY said: a clamp's higher bound for a number the person said never holds.
+        work, transcript = replace(work, kind=ActionKind.SET_VOLUME, value=volume, unit=None), ""
     kind = CLAMPED_BY.get(work.kind)
     clamp = None if kind is None else clamp_for(kind, entity, document.clamps)
     value, adjustment = work.value, None

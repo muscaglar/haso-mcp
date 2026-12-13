@@ -13,6 +13,7 @@ from haso_house.domain import (
     HaConnectionId,
     HouseSnapshot,
     InvalidValueError,
+    mutes_by_volume,
 )
 from haso_house.testing import ELM_EPOCH, make_entity, make_state
 
@@ -45,3 +46,21 @@ def test_a_unique_id_shared_across_domains_never_resolves_to_the_wrong_entity() 
 def test_an_entity_cannot_carry_a_reference_of_another_domain() -> None:
     with pytest.raises(InvalidValueError):
         Entity(EntityId("light.kitchen_ceiling"), EntityRef("sensor", "hue", "x"), "Ceiling")
+
+
+@pytest.mark.parametrize(
+    ("entity_id", "features", "by_volume"),
+    [
+        # PAUSE, VOLUME_SET and PLAY, as Home Assistant's Apple TV integration says of a HomePod
+        ("media_player.lounge_speaker", 1 | 4 | 16384, True),
+        ("media_player.lounge_speaker", 4, True),
+        ("media_player.kitchen_speaker", 1 | 4 | 8 | 16384, False),  # it can mute: VOLUME_MUTE
+        ("media_player.lounge_tv", 0, False),  # it says no volume either: `volume_mute` it is
+        ("media_player.radio", 8, False),
+        ("climate.lounge_thermostat", 4, False),  # bit 4 of another domain is another feature
+    ],
+)
+def test_only_a_media_player_that_takes_a_volume_and_cannot_mute_is_muted_by_its_volume(
+    entity_id: str, features: int, by_volume: bool
+) -> None:
+    assert mutes_by_volume(make_entity(entity_id, supported_features=features)) is by_volume

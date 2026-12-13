@@ -321,6 +321,13 @@ CEILING = Elm.kitchen_ceiling
         (KITCHEN_NODE_KEY, act("set_brightness", value=80, ids=[CEILING]), CEILING, "brightness"),
         (KITCHEN_NODE_KEY, act("set_volume", value=20, ids=[SPEAKER]), SPEAKER, "volume_level"),
         (KITCHEN_NODE_KEY, act("mute", ids=[SPEAKER]), SPEAKER, "is_volume_muted"),
+        # A player that cannot mute is muted by its volume, and its volume is put back.
+        (
+            LOUNGE_NODE_KEY,
+            act("mute", ids=[Elm.lounge_speaker]),
+            Elm.lounge_speaker,
+            "volume_level",
+        ),
         (KITCHEN_NODE_KEY, act("media_pause", ids=[SPEAKER]), SPEAKER, None),
         (
             LOUNGE_NODE_KEY,
@@ -336,7 +343,7 @@ CEILING = Elm.kitchen_ceiling
             None,
         ),
     ],
-    ids=["brightness", "volume", "mute", "pause", "set-point", "a look"],
+    ids=["brightness", "volume", "mute", "mute by volume", "pause", "set-point", "a look"],
 )
 async def test_every_undoable_kind_is_put_back_to_the_value_it_had_just_before(
     cottage: Cottage,

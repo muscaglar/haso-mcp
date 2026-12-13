@@ -12,7 +12,8 @@ first, a group's members would tell whether an entity the caller cannot see exis
              can need a WITNESS; nothing lowers
 6. taint     a tainted session is refused; what a client claims can only raise
 7. clamps    a number is brought inside the owner's bounds, BEFORE step 4 reads it; a light is
-             planned for what it can take of a look (`planning.py`)
+             planned for what it can take of a look, a player that cannot mute muted by its
+             volume (`planning.py`)
 8. confirm   the confirmation still owed, or whether the proof given is enough; a routine with
              its own question (`ask`) owes one on every run, in its words
 
@@ -95,6 +96,7 @@ _REFUSALS: tuple[tuple[VerdictRule, ReasonCode], ...] = (
     (_V.UNAUDITED_SCENE, _R.OUT_OF_SCOPE),
     (_V.UNDECLARED_SCRIPT, _R.UNKNOWN_ROUTINE),
     (_V.NOT_IN_SERVICE_TABLE, _R.UNSUPPORTED_ACTION),
+    (_V.VOLUME_UNKNOWN, _R.VOLUME_UNKNOWN),
 )
 """The verdicts that refuse a WHOLE request, in the order they are looked for across its targets.
 Scope precedes NEVER, so a NEVER refusal only ever concerns what the caller may already see."""
@@ -333,10 +335,11 @@ class PolicyEngine:
         if never is not None:
             return _Target(EntityVerdict(entity_id, Tier.NEVER, _V.NEVER_RULE, never.rule_id))
         transcript = case.proposal.claims.transcript
-        plan = plan_target(work, entity, case.snapshot, self._document, transcript)
+        muted = case.proposal.volumes_before_mute.get(entity_id)  # what an `unmute` sets back
+        plan = plan_target(work, entity, case.snapshot, self._document, transcript, muted)
         planned = plan.planned
         if planned is None:
-            return _Target(EntityVerdict(entity_id, None, _V.NOT_IN_SERVICE_TABLE))
+            return _Target(EntityVerdict(entity_id, None, plan.refused))
         if not self._audited.permits(planned.service, entity):
             return _Target(EntityVerdict(entity_id, None, _V.UNAUDITED_SCENE))
         raised = witness_rule(reach, planned.service, entity, plan.unbounded)

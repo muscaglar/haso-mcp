@@ -74,6 +74,7 @@ from haso_house.usecases.answers import (
     silent_dry_run,
     would,
 )
+from haso_house.usecases.muting import MutedVolumes
 from haso_house.usecases.undo import UndoMemory, prior_of
 
 type Propose = Callable[[HouseSnapshot], Awaitable[Proposed | ToolEnvelope]]
@@ -99,6 +100,7 @@ class ActuationDeps:
     undo: UndoMemory
     answers: AnswerMemory
     limits: EntityLimits  # policy's caps: only NAMED here
+    muted: MutedVolumes
 
 
 class ActuationPipeline:
@@ -205,6 +207,7 @@ class _Call:
                 self.tainted,
                 proposal.work,
                 dry_run=self.dry_run,
+                volumes_before_mute=deps.muted.remembered(),
             )
             proof = None if closed is None else closed.proof
             decision = deps.policy.evaluate(asked, self.ref, snapshot, proof)
@@ -254,8 +257,9 @@ class _Call:
         # BEFORE anything runs: what `undo` puts back.
         prior = prior_of(proposed.work, snapshot, decision.action.entity_ids)
         dispatched = self.deps.clock.monotonic()
+        work, action = proposed.work, decision.action
         try:
-            report = await self.deps.runner.execute(decision.action)
+            report = await self.deps.runner.execute(action)
         except IdempotencyConflictError:
             self.deps.undo.release(client_id, self.ref)
             return ToolEnvelope.because(ReasonCode.IDEMPOTENCY_CONFLICT)
@@ -263,8 +267,13 @@ class _Call:
             # The run goes on without its caller, so what was remembered is no longer the LAST
             # action: better nothing to undo than the wrong thing undone.
             self.deps.undo.forget(client_id)
+            # A volume, though, is taken as sent: what an `unmute` sets back is not the caller's.
+            self.deps.muted.after_run(work, action, snapshot, action.entity_ids)
             raise
         self.deps.undo.after_run(client_id, self.ref, report, prior, dispatched=dispatched)
+        # A replay ran nothing now, and its snapshot is no "before".
+        ran = () if report.replayed else report.executed_ids
+        self.deps.muted.after_run(work, action, snapshot, ran)
         answer = run_answer(report, proposed, decision)
         return self.deps.answers.keep(client_id, self.ref, report, answer, dispatched)
 

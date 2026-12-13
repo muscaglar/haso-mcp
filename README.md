@@ -223,6 +223,9 @@ in-memory doubles, never against the real thing.
     as the fixture of `tests/fast_path/test_cover_sentences.py`.
   - How `lint`, `reach` and `policy-explain` report a refused token and an unreachable Home Assistant has
     met only the scripted transport. The Home Assistant side of every test is an in-memory double.
+  - `mute` and `unmute` of a player that cannot mute, such as a HomePod or an Apple TV on Home
+    Assistant's Apple TV integration, are UNVERIFIED. They are sent as a volume (`docs/CONTRACTS.md`,
+    `act`). Only the in-memory house has gone silent at a volume of 0 and come back at the volume set back.
 - **The witness button (hardware).** The witness tier needs a physical button that Home Assistant shows
   as a `binary_sensor` of LOCAL origin. Nobody has pressed a real one: every press in the tests is
   scripted. So the 2-second debounce is UNVERIFIED against a real button's bounce, chatter and

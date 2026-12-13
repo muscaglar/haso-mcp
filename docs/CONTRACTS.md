@@ -126,7 +126,7 @@ Each code belongs to exactly one status. A code may be added, never renamed or r
 | Status | Codes |
 |---|---|
 | `refused` (not allowed) | `scope_missing`, `client_suspended`, `rate_limited`, `tainted_session`, `never_tier`, `out_of_scope`, `too_many_targets`, `too_many_scenes` |
-| `refused` (unusable request) | `invalid_arguments`, `unsupported_action`, `unknown_routine`, `idempotency_conflict`, `contract_unsupported`, `outbox_item_unknown`, `unknown_client`, `nothing_to_undo`, `not_undoable`, `name_taken` |
+| `refused` (unusable request) | `invalid_arguments`, `unsupported_action`, `unknown_routine`, `idempotency_conflict`, `contract_unsupported`, `outbox_item_unknown`, `unknown_client`, `nothing_to_undo`, `not_undoable`, `name_taken`, `volume_unknown` |
 | `refused` (confirmation failed) | `challenge_unknown`, `challenge_expired`, `challenge_mismatch`, `challenge_rounds_exceeded`, `challenge_mint_limited`, `confirmation_declined`, `confirmation_unsupported`, `policy_changed`, `witness_unavailable` |
 | `needs_confirmation` | `soft_confirmation_required`, `witness_required` |
 | `unavailable` | `house_unavailable`, `house_not_synced`, `execution_failed`, `history_unavailable`, `audit_unavailable`, `store_unavailable` |
@@ -672,13 +672,39 @@ One Home Assistant call may take 10 seconds. A slow hub's late answer is a succe
 - A unit of another dimension is `unsupported_action`.
 - `set_light` takes neither `value` nor `unit`: the units of `light` are its own (percent, kelvin).
 
+**`mute` and `unmute` of a player that cannot mute.** Some media players take a volume and cannot mute.
+Home Assistant's Apple TV integration, for one, never sets `VOLUME_MUTE` (8) in `supported_features`, for
+a HomePod or an Apple TV alike. For a `media_player` that sets `VOLUME_SET` (4) and not `VOLUME_MUTE`:
+
+- `mute` is `media_player.volume_set` with `volume_level` 0. The server remembers the volume the player
+  had just before, as its mirror showed it.
+- `unmute` sets that volume back, and forgets it.
+- With no volume remembered, `unmute` is `refused / volume_unknown`: "I don't know what volume it was at.
+  Tell me a volume." It is refused whole, like any refusal of a target: an area's `unmute` that holds such
+  a player does nothing at all. `set_volume` with a number is the way out.
+- Both are decided exactly as `set_volume` is. The key alone needs a `set_volume` clamp (else the witness,
+  `no_clamp`), and the clamps bound the volume set back as well. It is a number nobody said, so a clamp's
+  `stated_maximum` never applies to it.
+- Every other player keeps `media_player.volume_mute`. One `act` over an area may send both services.
+
+What is remembered:
+
+- The volume of at most 64 players, the oldest dropped first. It is in memory only: a restart forgets it.
+- A `mute` of a player whose volume the mirror could not read remembers nothing, and forgets what was
+  remembered. A `mute` of a player at 0 already keeps it.
+- Any other volume this server sets on the player forgets it: `set_volume`, `unmute`, or an `undo` that
+  puts a volume back.
+
+`policy_explain` on the operator mount reads the same memory. The command `haso-mcp policy-explain` is a
+process of its own: it remembers no volume, and explains such an `unmute` as `volume_unknown`.
+
 An `act` that resolves to nothing still writes a `decision` audit record: outcome `refused`, reason
 `no_match`, no entity ids.
 
 Reasons: `scope_missing`, `client_suspended`, `rate_limited`, `invalid_arguments`, `tainted_session`,
-`never_tier`, `too_many_targets`, `unsupported_action`, `idempotency_conflict`, `no_match`, every
-confirmation code, `house_unavailable`, `house_not_synced`, `execution_failed`, `audit_unavailable`,
-`some_calls_failed`.
+`never_tier`, `too_many_targets`, `unsupported_action`, `volume_unknown`, `idempotency_conflict`,
+`no_match`, every confirmation code, `house_unavailable`, `house_not_synced`, `execution_failed`,
+`audit_unavailable`, `some_calls_failed`.
 
 #### `run_routine` — scope `house:act`
 
@@ -754,7 +780,10 @@ client since.
 - lights: on, off, brightness, and the look a `set_light` changed. The look is put back as the light reported
   it: a colour as `rgb_color`, a white as `color_temp_kelvin`, at its brightness. A light that was off is
   switched off again.
-- media volume, mute, play and pause;
+- media volume, mute, play and pause. A `mute` of a player that cannot mute (`act`, above) is put back by
+  `unmute`, which sets the volume it had again. So a muted area that held both kinds of player, or two
+  such players at two volumes, is put back by one `unmute`. An `unmute` of one is put back by `mute`
+  where it was at 0, else by `set_volume`;
 - a climate set-point;
 - a cover (`open`, `close`, `set_position`), put back to the position it had.
 
@@ -766,7 +795,7 @@ A colour or a white is put back through policy like any look: it needs what a `s
 - an action whose targets were in DIFFERENT states before. Three lights at three brightnesses have no single
   inverse. Lights that were simply all on, or all off, do;
 - a target whose state the mirror could not tell: a light that was lit and reported no colour mode, or a
-  colour mode without its colour;
+  colour mode without its colour, or a player that cannot mute and reported no volume;
 - a target that no longer exists.
 
 **One level only.** These are answered `refused / nothing_to_undo` ("There is nothing to undo."):
@@ -1296,6 +1325,9 @@ it.
   scene's run, as the fast path plans it.
 - Only the running server's operator mount knows the scenes. The command `haso-mcp policy-explain` reads no
   scenes file.
+- Only the running server's operator mount knows the volumes an `unmute` sets back (`act`, section 3.1). The
+  command `haso-mcp policy-explain` knows none, so it explains the `unmute` of a player that cannot mute as
+  `volume_unknown`.
 - A sentence that misses is `miss / not_recognised`, `not_actionable` or `no_match`, with
   `detail: {"fast_path", "admission"}`.
 - A blank or over-long utterance is `invalid_arguments`.
@@ -1307,7 +1339,7 @@ it.
 |---|---|
 | within the key's own reach | `key_alone_area`, `key_alone_shared`, `key_alone_routine` |
 | it needs the button | `witness_scope`, `witness_service`, `witness_label`, `no_clamp` (a number, a light's colour temperature included, that no clamp bounds), `witness_color` (a colour that policy.yaml does not open to the key alone) |
-| it refuses the whole request | `out_of_scope`, `unaudited_scene`, `undeclared_script`, `never_rule`, `not_in_service_table` |
+| it refuses the whole request | `out_of_scope`, `unaudited_scene`, `undeclared_script`, `never_rule`, `not_in_service_table`, `volume_unknown` (an `unmute` of a player that cannot mute, of which the server remembers no volume) |
 
 `haso-mcp reach` prints the first three. What an owner changes for each, and which no file changes:
 `docs/MAINTAINING.md` section 3.
@@ -2197,7 +2229,8 @@ Owners edit it. v0.1 loads it at start-up, so a change needs a restart.
 
 - `set_brightness`: every brightness, that of `set_light` too;
 - `set_temperature`;
-- `set_volume`;
+- `set_volume`: every volume, that of a `mute` and an `unmute` of a player that cannot mute too
+  (section 3.1);
 - `set_position`;
 - `set_color_temp`: no action of `act`. It bounds the colour temperature of `set_light`.
 

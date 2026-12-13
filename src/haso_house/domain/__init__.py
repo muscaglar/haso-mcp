@@ -150,6 +150,7 @@ from haso_house.domain.entities import (
     HouseSnapshot,
     folded,
     may_mean_more,
+    mutes_by_volume,
     singular_key,
     singular_sentence,
 )
@@ -394,7 +395,7 @@ __all__ = [
     # entities and the snapshot
     "GROUP_PLATFORM", "UNAVAILABLE_STATES", "Area", "Entity", "EntityRef", "EntityState",
     "HouseSnapshot",
-    "folded", "may_mean_more", "singular_key", "singular_sentence",
+    "folded", "may_mean_more", "mutes_by_volume", "singular_key", "singular_sentence",
     # clients, scopes and keys
     "ANNOUNCE_DOMAIN", "KIND_SCOPES", "MAX_ANNOUNCE_SOURCES", "MAX_KEYS_PER_CLIENT",
     "REFUSED_WITNESS_PLATFORMS", "WITNESS_PIN_DOMAIN", "AnnounceSource", "Client", "ClientEntry",

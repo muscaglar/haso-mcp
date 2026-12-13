@@ -314,6 +314,8 @@ MEDIA = {
     "media_player.volume_set",
     "media_player.volume_mute",
 }
+MEDIA_THAT_CANNOT_MUTE = MEDIA - {"media_player.volume_mute"}
+"""A player that takes a volume and cannot mute: a mute of it is a volume of 0."""
 
 
 def reach_of(client: Client, bench: Bench) -> dict[str, set[str]]:
@@ -360,7 +362,7 @@ def test_the_reach_of_the_lounge_nodes_key_stops_at_the_blind_and_at_the_heating
         "light.lounge_lamp": LIGHT,
         "light.lounge_shelf": LIGHT,
         "scene.lounge_movie": {"scene.turn_on"},
-        "media_player.lounge_speaker": MEDIA,
+        "media_player.lounge_speaker": MEDIA_THAT_CANNOT_MUTE,
         "media_player.lounge_tv": MEDIA,
         "climate.lounge_thermostat": {"climate.set_temperature"},
         "script.goodnight": {"script.turn_on"},

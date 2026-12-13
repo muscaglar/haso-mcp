@@ -76,6 +76,7 @@ from haso_house.usecases import (
     AnswerMemory,
     ControlService,
     FastPathService,
+    MutedVolumes,
     UndoMemory,
 )
 from tests.usecases_actuation.doubles import (
@@ -154,6 +155,7 @@ class Rig:
             undo=UndoMemory(clock, telemetry),
             answers=AnswerMemory(clock, telemetry, capacity=self.answers_kept),
             limits=self.limits,
+            muted=MutedVolumes(),
         )
         routines = elm_policy().routines
         self.control = ControlService(self.deps, self.lookup, routines=routines)

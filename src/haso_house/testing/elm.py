@@ -14,7 +14,8 @@ Its lights are lit as real ones are (`supported_color_modes`): colour lamps that
 white, whites that only warm or cool, plain dimmers, a colour strip with no white of its own
 (the lounge shelf), and lights that only switch (the kitchen counter, the porch, the wardrobe).
 Its speakers differ as real ones do (`supported_features`): the kitchen's can mute; the lounge's
-takes a volume and cannot mute, like an AirPlay speaker on Home Assistant's Apple TV integration.
+takes a volume and cannot mute, like an AirPlay speaker on Home Assistant's Apple TV integration,
+so a mute of it is a volume of 0.
 """
 
 from __future__ import annotations

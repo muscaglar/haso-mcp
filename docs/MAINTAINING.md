@@ -178,7 +178,8 @@ reader writes the state an entity was in BEFORE the action as the action that le
 reads as `turn_off`; a volume of 0.3 reads as `set_volume 30`.
 
 1. To make another kind undoable, add its row. If no existing action kind can restore that state, the kind is not
-   undoable and needs no row.
+   undoable and needs no row. A `mute` or `unmute` of a player that cannot mute is sent as a volume, so it is read
+   by the second table, `_BY_VOLUME`, beside the first.
 2. The prior state is read from the mirror's snapshot in `_carry_out` of `src/haso_house/usecases/actuation.py`, just
    before the executor runs. Nothing to add there.
 3. Add a row for the new kind to `test_every_undoable_kind_is_put_back_to_the_value_it_had_just_before` in
@@ -467,6 +468,7 @@ This table says what an owner changes to get another answer. "Code" means no fil
 | `undeclared_script` | is a routine's script that policy.yaml does not declare, or no script at all | policy.yaml `routines` |
 | `never_rule` | is on the NEVER list; `rule_id` names the rule | A rule of policy.yaml `never`: that file. The label `critical_power`: take it off in Home Assistant. Any other built-in rule: code. A cover with no device class: `docs/RUNBOOK.md` section 5 |
 | `not_in_service_table` | has no service for that action (a `switch`, a `fan`) | code: "A service, or a domain such as `switch`" in section 2 |
+| `volume_unknown` | is a media player that cannot mute, asked to `unmute`, and the server remembers no volume of it: this server never muted it, read no volume when it did, set another volume since, dropped it as the oldest of 64, or restarted. `haso-mcp policy-explain` remembers none | Nothing in a file. `set_volume` says the volume; the next `mute` through this server remembers one again (`MutedVolumes` in `src/haso_house/usecases/muting.py`) |
 
 ## 4. Running and debugging the tests
 

@@ -19,6 +19,7 @@ from haso_house.domain import (
     ActuationRef,
     ClientId,
     DecisionId,
+    Entity,
     EntityAction,
     EntityId,
     EntityState,
@@ -27,9 +28,11 @@ from haso_house.domain import (
     IdempotencyKey,
     LightLook,
     ProposedWork,
+    mutes_by_volume,
     rgb_of,
 )
 from haso_house.ports import Clock, LogEvent, Telemetry, UndoOutcome
+from haso_house.usecases.muting import volume_percent
 
 UNDO_WINDOW_S = 300.0
 """How long after it ran an action can still be undone."""
@@ -145,6 +148,36 @@ makes another kind undoable, provided some action kind can bring that state back
 """
 
 
+def _by_volume(state: EntityState, *, unmuting: bool) -> Restore | None:
+    """A player that cannot mute, before a mute or an unmute: both are a volume it is sent.
+
+    At 0 it was muted. Above 0, a mute is put back by `unmute`, which sets that very volume again
+    (the mute keeps it), so a mute of players at different volumes has ONE inverse; an unmute is
+    put back by the volume itself.
+    """
+    volume = volume_percent(state)
+    if volume is None:
+        return None
+    if volume == 0:
+        return Restore(_K.MUTE)
+    return Restore(_K.SET_VOLUME, volume) if unmuting else Restore(_K.UNMUTE)
+
+
+_BY_VOLUME: Mapping[ActionKind, _Reader] = MappingProxyType(
+    {
+        _K.MUTE: lambda state: _by_volume(state, unmuting=False),
+        _K.UNMUTE: lambda state: _by_volume(state, unmuting=True),
+    }
+)
+"""The readers of a mute and an unmute of a player that cannot mute (`mutes_by_volume`)."""
+
+
+def _reader(kind: ActionKind, entity: Entity | None) -> _Reader:
+    """The reader of `kind` for `entity`: of its volume, for a player that cannot mute."""
+    by_volume = entity is not None and mutes_by_volume(entity)
+    return _BY_VOLUME[kind] if by_volume and kind in _BY_VOLUME else _READERS[kind]
+
+
 def prior_of(
     work: ProposedWork, snapshot: HouseSnapshot, entity_ids: Iterable[EntityId]
 ) -> Mapping[EntityId, Restore] | None:
@@ -156,7 +189,6 @@ def prior_of(
     """
     if not isinstance(work, EntityAction) or work.kind not in _READERS:
         return None
-    reader = _READERS[work.kind]
     value = work.value if isinstance(work.value, int | float) else None
     asked = Restore(work.kind, value, work.look)
     found: dict[EntityId, Restore] = {}
@@ -164,6 +196,7 @@ def prior_of(
         state = snapshot.state(entity_id)
         if state is not None and state.state == _DEAD:
             continue  # it will be a failed target, and must not make the others `not_undoable`
+        reader = _reader(work.kind, snapshot.entity(entity_id))
         restore = None if state is None else reader(state)
         if restore is None:
             return None

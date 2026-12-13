@@ -61,6 +61,7 @@ from haso_house.ports import (
     wait_at_most,
 )
 from haso_house.usecases.agent_scenes import SceneRuns, scene_run
+from haso_house.usecases.muting import MutedVolumes
 from haso_house.usecases.redaction import (
     Redactor,
     Row,
@@ -297,11 +298,13 @@ class ExplainService:
         *,
         routines: Iterable[Routine] = (),
         scenes: SceneRuns | None = None,
+        muted: MutedVolumes | None = None,
     ) -> None:
         """`routines` are policy.yaml's: a sentence that names one is explained as its run.
 
         `scenes` are the agent scenes, None when policy keeps none: a sentence that names one
-        the client may see is explained as that scene's run, as the fast path plans it.
+        the client may see is explained as that scene's run, as the fast path plans it. `muted`
+        is what the running server's `unmute` would set back; None knows no volume at all.
         """
         self._guard = guard
         self._house = house
@@ -314,6 +317,7 @@ class ExplainService:
         self._clock = clock
         self._names = RoutineNames.of(routines)
         self._scenes = scenes
+        self._muted = MutedVolumes() if muted is None else muted  # none: one nothing fills
 
     async def explain(self, ctx: CallContext, request: ExplainRequest) -> ToolEnvelope:
         """Resolve or plan as the named client, then describe the decision. Evaluates only."""
@@ -346,7 +350,10 @@ class ExplainService:
             work, found = question
             # A clean turn that began with a wake word: the answer shows the tier, not a taint.
             claims = TurnClaims.attended(request.utterance or "")
-            proposal = ProposedAction(decision_id, client, tool, claims, False, work)
+            volumes = self._muted.remembered()
+            proposal = ProposedAction(
+                decision_id, client, tool, claims, False, work, volumes_before_mute=volumes
+            )
             explanation = self._explainer.explain(proposal, snapshot)
             verdicts = len(explanation.verdicts)
             self._telemetry.event(

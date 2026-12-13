@@ -170,7 +170,8 @@ src/haso_house/
   policy/                 the gate; `from haso_house.policy import X`
     rules.py              tier by count, clamps, stated_by_user, the policy hash (pure) [tests/policy_rules]
     planning.py           what ONE target is sent, clamped, and what keeps it from the key alone: a number no
-                          clamp bounds, a colour the owner did not open (pure) [tests/policy_engine]
+                          clamp bounds, a colour the owner did not open; a mute of a player that cannot
+                          mute, as a volume (pure) [tests/policy_engine]
     wording.py            the confirmation prompt; a refusal worded by its cause  [tests/policy_engine]
     engine.py             tiers, decisions, the only minter; scope first, then size [tests/policy_engine]
     checks.py             the engine's pure checks of one target and one proof: `reach_of` (which scope
@@ -204,6 +205,8 @@ src/haso_house/
                           AnswerMemory: a call sent again is answered before it is decided [tests/usecases_actuation]
     undo.py               UndoMemory: each client's last action, five minutes; THE table of undoable kinds
                           and the prior state each is put back from  [tests/e2e, tests/usecases_actuation]
+    muting.py             MutedVolumes: what `unmute` sets back on a player that cannot mute, the volume
+                          before this server muted it; 64, in memory  [tests/usecases_actuation, tests/e2e]
     reads.py              find, query and the four context documents              [tests/usecases_reads_node]
     vocabulary.py         house://vocabulary: the names a key may say, most likely first, for a node's
                           speech to text, in the order of the CALLER's own runs [tests/usecases_reads_node, tests/e2e]
@@ -460,6 +463,14 @@ This section follows one call through every stage, in order. A kitchen node call
    what its `supported_color_modes` can take. The missing-clamp and colour rules (9 and 10) judge what it
    is SENT. So a colour a white light cannot show asks for nothing, and is named back as left out.
 
+   **Players that cannot mute.** A media player that takes a volume and does not say `VOLUME_MUTE`
+   (`mutes_by_volume` in `domain/entities.py`) is muted with a volume of 0, and unmuted with the volume
+   it had before. That volume is server state, kept by `MutedVolumes` (`usecases/muting.py`). The
+   proposal carries it to the engine (`ProposedAction.volumes_before_mute`), as it carries the taint
+   ledger's answer, so the engine stays pure and `policy_explain` sees what `evaluate` sees. From there
+   on both are judged as `set_volume` is, its clamp and the missing-clamp rule included. An `unmute` with
+   no volume remembered refuses the request (`volume_unknown`).
+
    **The two caps** are the owner's blast-radius choice and nothing else.
    - They change how many entities ONE request may touch, never which entities a key reaches.
    - They are `EntityLimits` in `domain/policy.py`. The code bounds them at 32 and 64.
@@ -483,8 +494,9 @@ This section follows one call through every stage, in order. A kitchen node call
    what would have happened (`docs/CONTRACTS.md` section 3). It opens, runs, caches and remembers nothing.
    Otherwise the decision chooses the branch:
    - **`Approved`.** The state of each target is read from the snapshot, for `undo` (`usecases/undo.py`).
-     Then step 9. `undo` itself is no second path: it proposes the inverse of the caller's last executed
-     action as an ordinary `EntityAction`, and enters at step 5 like `act`.
+     Then step 9, after which `MutedVolumes` keeps or forgets the volume of each player that cannot
+     mute and was sent a volume. `undo` itself is no second path: it proposes the inverse of the
+     caller's last executed action as an ordinary `EntityAction`, and enters at step 5 like `act`.
    - **`NeedsConfirmation`.** After `RateLimiter.try_mint`, `ChallengeLedger.issue` opens a single-use
      challenge. It is bound to client, tool, argument digest, resolved ids, policy hash and an absolute
      deadline. The adapter answers with a confirmation round (section 6). Nothing has run. A challenge
