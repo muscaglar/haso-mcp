@@ -45,11 +45,11 @@ Without a house: `uv run haso-mcp-demo tour` (or `serve`), Elm Cottage behind th
 | `src/haso_house/ports/` | ports (`typing.Protocol`), the telemetry catalogue | `application.py` | `ports`, `clock` |
 | `src/haso_house/usecases/` | admit, ONE actuation path, reads, operator | `actuation.py`, `reads.py` | `usecases_*` |
 | `src/haso_house/policy/` | the engine (the only minter), rules, policy.yaml, reach | `engine.py` | `policy_*` |
-| `src/haso_house/ha/` | the ONE Home Assistant connection, its seven facades | `facades.py` | `ha_facades`, `ha_link` |
+| `src/haso_house/ha/` | the ONE Home Assistant connection, its eight facades | `facades.py` | `ha_facades`, `ha_link` |
 | `src/haso_house/ha/commands/` | the ONLY Home Assistant command strings | `requests.py` | `ha_link` |
 | `src/haso_house/fast_path/` | from a sentence to a plan, executing nothing | `planner.py` | `fast_path` |
 | `src/haso_house/keys/` | the clients.yaml parser, the key registry and its reload, keygen | `registry.py` | `keys` |
-| `src/haso_house/household/` | the optional calendar, notes, mail and to-do mount | `service.py` | `household` |
+| `src/haso_house/household/` | the optional calendar, notes, mail, to-do and phone mount | `service.py` | `household` |
 | `src/haso_house/telemetry/` | the production `Telemetry`: logs, traces, metrics | `facade.py` | `telemetry` |
 | `src/haso_house/testing/` | the shared doubles and Elm Cottage; for tests only | `elm.py` | `testing` |
 | `src/haso_mcp/` | the adapter: gate, auth, arguments, a server per mount | `voice_server.py` | `mcp_*`, `http_gate` |
@@ -121,7 +121,7 @@ A name a client, an operator or a dashboard can see is a contract: write the doc
 - **A service or a domain** (`docs/MAINTAINING.md` "A service, or a domain"; the contract is in `docs/CONTRACTS.md`
   "8. `policy.yaml`"). "The service table" is two things: `HouseService` in `src/haso_house/domain/services.py`, the
   frozen (domain, service) pairs ACTUATION can emit, and `_ROWS` in `src/haso_house/service_table.py`, from an action
-  kind and a domain to a pair. Five more calls (calendar, weather, to-do) are literals of
+  kind and a domain to a pair. Six more calls (calendar, weather, to-do, notify) are literals of
   `src/haso_house/ha/commands/requests.py`, pinned as a SET in `tests/domain/test_services.py`. The tier is chosen
   in ONE place: WITNESS, unless you argue the pair into `KEY_ALONE_SERVICES` of `src/haso_house/domain/policy.py`. A
   new domain also enters `SCOPE_DOMAINS`, so clients.yaml accepts it (`tests/keys/test_parse_clients.py`). Pinned:

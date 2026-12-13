@@ -72,6 +72,9 @@ Every action lands in exactly one tier, chosen by the policy engine from the ent
 - Everything it returns is marked `untrusted: true`.
 - A successful read taints the conversation on the server's side. A read that carries no conversation
   id is refused, because there would be nothing to taint.
+- A tainted conversation cannot write either, so a poisoned entry cannot have itself sent to a phone.
+  `send_to_phone` reaches only the people household.yaml lists, and the server writes any link it
+  carries, to Apple Maps or Google Maps: a model cannot put a link of its own on a phone.
 
 **A manipulated operator tool.**
 - The operator mount is a separate server with its own tool list. It is read-only and has no path to
@@ -104,6 +107,9 @@ These are stated, not hidden:
 - Device names reach a node's speech-to-text as hints. Anyone who can rename a device can write a
   name; the node must treat names as words to spell, never as instructions.
 - A Home Assistant administrator can change what this server sees.
+- A note `send_to_phone` sends leaves the house: Home Assistant hands it to Apple's or Google's push
+  service. A stolen key with `household:write` can put its own words on a listed person's phone, six
+  writes a minute, and they look like the household's own.
 - With `ws://` to Home Assistant on another machine, the token crosses the network unencrypted. The
   server refuses to start like that unless `ha_allow_cleartext` is set, and then warns at every start.
 - Nobody outside the project has reviewed the code for security yet.

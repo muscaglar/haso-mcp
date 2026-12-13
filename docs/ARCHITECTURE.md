@@ -92,6 +92,9 @@ src/haso_house/
     household.py          the household mount's vocabulary: AgendaRange, CalendarEvent (four fields and no
                           more), NotesSearchRequest, Note, NoteSource, TodoItem, TodoItemRequest, their
                           limits; `printable_line` and `open_todo_items`, which reduce somebody else's text
+    phones.py             a note to a phone: PhoneMessageRequest, MapsApp, TravelMode; the directions link the
+                          server writes (https, one of two hosts, no start) and PhonePush, the ONLY shape a
+                          note takes; `phone_push` refuses one too long to send          [tests/domain]
     services.py           HouseService: THE frozen table of (domain, service); ACTUATABLE_DOMAINS, SCOPE_DOMAINS;
                           SERVICE_DATA (a colour is three whole numbers, frozen once checked); ServiceCall;
                           CallStatus, EntityOutcome, ExecutionReport
@@ -137,7 +140,8 @@ src/haso_house/
   testing/                a double for EVERY port, grouped by the area they fake (section 13); tests write
                           `from haso_house.testing import X`
     fake_clock.py recording_telemetry.py   FakeClock, SequentialIdSource; the strict telemetry recorder
-    fake_house.py fake_ha_link.py          the in-memory house; FakeHaLink over it, UncheckedHa
+    fake_house.py fake_ha_link.py          the in-memory house (its phones keep what they were sent);
+                                           FakeHaLink over it, UncheckedHa
     fake_actuation_path.py fake_admission.py memory_stores.py   doubles of the collaborator and storage ports
     builders.py elm.py                     builders for domain values; the fictional house "Elm Cottage"
     weather.py location.py                 Elm Cottage's weather and its place on the map; HouseWeather,
@@ -160,7 +164,8 @@ src/haso_house/
                           WitnessHa: state changes with origin; HouseholdHa: one calendar read; WeatherHa:
                           one forecast read, of the entity policy.yaml names; LocationHa: one read of the
                           configuration, of which the location is kept; TodoHa: read, add and complete on
-                          the to-do lists household.yaml names                  [tests/ha_facades]
+                          the to-do lists household.yaml names; PhoneHa: one push, to a phone household.yaml
+                          lists                                                 [tests/ha_facades]
   executor.py             ApprovedAction -> per-entity calls, 11 s backstop, shielded, audited [tests/executor]
   house_model.py          registry mirror, resync, no snapshot before first sync  [tests/house_model_resolver]
   resolver.py             TargetResolver: never truncates; a description means what the action acts on; a name
@@ -223,6 +228,7 @@ src/haso_house/
     service.py            HouseholdDesk (admit, taint, conclude); AgendaService, NotesService: four tools
     todo.py               TodoService: `todo_list`, `todo_add`, `todo_done` over `TodoHa`; its double is
                           the in-memory house, so it has no port of its own
+    phones.py             PhoneService: `send_to_phone` over `PhoneHa`, which has no port of its own either
     config.py testing.py  the household.yaml model and the credentials file; a fake of each port
 src/haso_mcp/
   envelope.py             ToolEnvelope <-> MCP structured content                 [tests/mcp_plumbing]
@@ -627,7 +633,7 @@ the ledger refuses the id, `CallGuard.charge` takes the token after all. After t
 
 So a label added or an entity moved in the meantime cancels the action.
 
-## 7. One HaLink, seven facades, and why enforcement sits at the bottom
+## 7. One HaLink, eight facades, and why enforcement sits at the bottom
 
 This section explains why the last line of defence is structural, and what each facade may do. A facade is
 a narrow view of the one Home Assistant connection, built for one kind of caller.
@@ -640,10 +646,10 @@ line of defence is structural, and it sits in the lowest layer:
                      HaLink   one connection, one credential, a CLOSED set of typed requests
                         |
         +---------------+----------------+
-     VoiceHa        OperatorHa       WitnessHa          HouseholdHa, WeatherHa, LocationHa, TodoHa
-  ServiceCaller   DiagnosticsReader  WitnessFeed        one request each: GetCalendarEvents,
-                                     (StateFeed)        GetWeatherForecast, FetchLocation; TodoHa
-                                                        three: GetTodoItems, AddTodoItem,
+     VoiceHa        OperatorHa       WitnessHa          HouseholdHa, WeatherHa, LocationHa, TodoHa,
+  ServiceCaller   DiagnosticsReader  WitnessFeed        PhoneHa: one request each: GetCalendarEvents,
+                                     (StateFeed)        GetWeatherForecast, FetchLocation, NotifyPhone;
+                                                        TodoHa three: GetTodoItems, AddTodoItem,
                                                         CompleteTodoItem
   SentenceRecogniser
   RecorderReader
@@ -707,8 +713,8 @@ witness watcher sees events but cannot call a service. Operator code has no actu
   - It is the owner's data, so the read does not taint.
   - Without policy.yaml's `location` key, the facade is never built.
 
-**`TodoHa`, the one other facade that WRITES.** Besides `VoiceHa`, it is the only facade that writes, and
-it writes to-do lists only.
+**`TodoHa` and `PhoneHa`, the other facades that WRITE.** Besides `VoiceHa`, they are the only facades that
+write: `TodoHa` to-do lists, `PhoneHa` a note to a phone.
 
 - It can build three requests (`GetTodoItems`, `AddTodoItem`, `CompleteTodoItem`). Each refuses an entity
   id of another domain than `todo`.
@@ -722,6 +728,19 @@ it writes to-do lists only.
 - An item's summary is somebody else's text. The decoder keeps one printable line and the uid, which never
   leaves the server. The read taints (unless household.yaml says `reads_taint: false`), and the two writes
   are refused once tainted.
+
+`PhoneHa` builds ONE request, `NotifyPhone`: the legacy action `notify.<name>` of the Companion app.
+
+- The facade takes an action only if household.yaml's `phones` lists it, and the request type takes only
+  a name of `a-z`, `0-9` and `_`. The codec writes the domain `notify` and sends no target. So the action
+  is the one place configuration names a service, and only within `notify`.
+- What it sends is a `PhonePush` (`domain/phones.py`), and its `data` is derived, never passed in: a
+  group, and with directions the link and a tag. The link is one the server wrote, https, to Apple Maps
+  or Google Maps, at most 2,048 characters. A model's words reach the phone as the message and the title
+  alone, and a message whose first word the Android app would take as a command is refused.
+- It is not `notify.send_message` (no entity; the push goes to the phone's app), not `CallService`, not in
+  the frozen table, and it passes neither the executor nor the policy engine. A note is not the house.
+- The service refuses it once tainted, as it does the to-do writes, and audits it without its words.
 
 **`policy_explain` cannot act.** It is built from a `PolicyExplainer`, a port that cannot produce an
 `ApprovedAction`, and it holds no executor.
@@ -879,8 +898,8 @@ This section lists what v0.1 contains, what will never be built, and what is def
 
 - the two mounts and their tools as listed in `docs/CONTRACTS.md`, dry run, `undo` and the optional agent
   scenes included;
-- the optional household mount: calendar read, notes, mail ingest, to-do lists (section 12 below says what
-  bounds it);
+- the optional household mount: calendar read, notes, mail ingest, to-do lists, a note to a listed phone
+  (section 12 below says what bounds it);
 - the three tiers, with soft and entity-edge witness confirmation;
 - the NEVER list, enforced twice;
 - the fast path;
@@ -910,7 +929,8 @@ What followed from that is closed:
 
 1. signed policy documents and a label lock file;
 2. hot reload of policy.yaml;
-3. on the household mount: notify and calendar writes, and deleting, renaming or dating a to-do item;
+3. on the household mount: calendar writes, notify beyond the listed phones' push, and deleting, renaming
+   or dating a to-do item;
 4. a per-person hint from the node (speaker identity) for household reads. It may only choose among the
    calendars household.yaml already lists, and never widens what a key can read. It is parsed into its own
    type: never a field of `TurnClaims` or of any other input of the policy engine (section 12);
@@ -982,12 +1002,17 @@ gives the short answer. The longer rows are explained below it.
   - The tools' descriptions say which rule holds.
 - Mail becomes a note only from a listed sender the receiving provider vouches for (topmost
   `Authentication-Results`, DMARC aligned). It arrives as fenced data under a server-chosen name.
-- The mount cannot send, fetch or write a calendar.
+- The mount cannot fetch, send mail or write a calendar.
   - `notes_append` writes one fixed file.
   - `todo_add` and `todo_done` add to and tick off the to-do lists household.yaml names, each in an
     untainted session only.
+  - `send_to_phone` puts a note on the phone of a person household.yaml lists, in an untainted session
+    only. A link in it is one the server wrote, to Apple Maps or Google Maps, never one a model wrote:
+    a poisoned entry cannot have a phishing link sent, nor itself. The note leaves the house through
+    Apple's or Google's push service.
 - A stolen voice key reads the listed calendars' titles, the notes folder and the listed to-do lists. It
-  can add items to those lists and tick them off (six writes a minute). Nothing else.
+  can add items to those lists and tick them off, and put its own words on a listed phone (six writes a
+  minute in all). Nothing else.
 
 **A manipulated operator agent**, in detail.
 
@@ -1029,7 +1054,7 @@ fits its port.
 | Port | Double | What it is |
 |---|---|---|
 | `Clock`, `IdSource`, `Telemetry` | `FakeClock`, `SequentialIdSource`, `RecordingTelemetry` | virtual time; predictable ids; a STRICT recorder that enforces the catalogue, field types included |
-| `HaLink` | `FakeHaLink` over `FakeHouse` (`elm_cottage()`) | An in-memory house. It offers injectable failures, disconnects, REMOTE-origin events and area-context sentences. Held requests time out on virtual time. `answer_late` carries the call out at once and answers late: a slow hub. `set_state` changes any entity (a text helper too); `appear` adds one with no state before it. As Home Assistant does, the house accepts a call to an `unavailable` target and changes nothing. Elm Cottage furnishes two rooms as real ones are: the kitchen counter light has a same-named `switch` twin, sensors, a firmware `update` and a restart `button` |
+| `HaLink` | `FakeHaLink` over `FakeHouse` (`elm_cottage()`) | An in-memory house. It offers injectable failures, disconnects, REMOTE-origin events and area-context sentences. Held requests time out on virtual time. `answer_late` carries the call out at once and answers late: a slow hub. `set_state` changes any entity (a text helper too); `appear` adds one with no state before it. As Home Assistant does, the house accepts a call to an `unavailable` target and changes nothing. Elm Cottage furnishes two rooms as real ones are: the kitchen counter light has a same-named `switch` twin, sensors, a firmware `update` and a restart `button`. Its `phones`, none until a test lists one, keep every note exactly as the codec writes it; an unlisted one fails as Home Assistant's `not_found` |
 | the five role ports of `ports/ha.py` (and `StateFeed`, the part of `WitnessFeed` that only watches) | `UncheckedHa` | straight through to a link, NO re-check: never use it to show that something is blocked |
 | `HouseView`, `TargetLookup` | `StaticHouseView`, `SimpleLookup`, `elm_snapshot` | a fixed snapshot (or none: unsynced); explicit ids, exact areas, `*` |
 | `PolicyDecider`, `PolicyExplainer` | `ScriptedPolicy` | queued decisions and explanations; remembers what it was asked |

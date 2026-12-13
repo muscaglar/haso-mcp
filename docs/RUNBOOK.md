@@ -414,7 +414,7 @@ How to tell it worked:
   only and cannot act.
 - Covers always need a witness, so they never appear in `reach`.
 
-## 6. The household mount: calendar, notes, mail and to-do lists
+## 6. The household mount: calendar, notes, mail, to-do lists and phones
 
 When: you enable the household mount, or something it does surprises you.
 
@@ -478,12 +478,16 @@ With `household:read` it can read:
 With `household:write` it can do this, six writes a minute in all, and nothing else:
 
 - add lines to `voice-inbox.md`;
-- where household.yaml has a `todo` key, add items to the listed lists and tick them off.
+- where household.yaml has a `todo` key, add items to the listed lists and tick them off;
+- where it has a `phones` key, put a note of its own words on the phone of a listed person, with
+  directions to any place it names (section 14).
 
-It cannot read a file outside the notes directory, send mail, write to a calendar, or delete or rename a
-to-do item. So:
+It cannot read a file outside the notes directory, send mail, write to a calendar, delete or rename a
+to-do item, reach a phone household.yaml does not list, or put a link of its own on a phone. So:
 
 - Keep out of the notes directory and off those lists whatever a thief must not read.
+- A note on a phone can look like the household's own: list only the people who expect notes from the
+  house.
 - Revoke as in section 2: the mount asks the same clients.yaml.
 - Every read of a note is a TOOL_CALL audit record whose `text` is the query or the note id:
 
@@ -1028,7 +1032,55 @@ read or written.
 - A speaker says "I can't keep any more scenes. Delete one first." when `max_scenes` are kept. Delete one
   here, or raise the number and restart.
 
-## 14. Anything else
+## 14. A note on a phone
+
+When: you want a speaker to handle "Send Alice a note: dinner is at seven", or "Send Ben directions to the
+Old Mill".
+
+`send_to_phone` puts a short note on the phone of one of the people household.yaml lists, through the
+Home Assistant Companion app on that phone. With a destination, a tap on the note opens directions to it in
+Apple Maps or Google Maps, from wherever the phone is. Without the `phones` key the tool is not listed.
+
+1. **Install the Companion app** on the phone, sign it in to this Home Assistant, and allow its
+   notifications. Home Assistant then has a notify action for the phone, `notify.mobile_app_<device>`.
+2. **Find the action's name.** In the GUI: Developer tools -> Actions, type `notify.mobile_app`, and pick
+   the phone's. Send it a test message from there: if that does not arrive, nothing this server sends will.
+3. **Name the person in `household.yaml`** (section 6 sets that file up), and restart.
+   - `name` is what a person says ("send it to Alice"). Each name once, ignoring case; at most eight.
+   - `notify` is the action WITHOUT `notify.`: lower-case letters, digits and `_`.
+   - `maps` is `apple` (the default) or `google`: the app a destination opens in.
+
+   ```yaml
+   phones:
+     people:
+       - {name: Alice, notify: mobile_app_alice_phone}
+       - {name: Ben, notify: mobile_app_ben_phone, maps: google}
+   ```
+
+4. **Give the node's key the scope** `household:write`.
+5. **Check it** by asking the node to send each person a note. `lint` does not ask Home Assistant whether a
+   notify action exists. A wrong `notify` answers "The house isn't answering right now.", and the log has
+   `ha.request.failed` with `error_code=not_found`.
+
+**What to expect.**
+
+- The note leaves the house: Home Assistant hands it to Apple's or Google's push service, which delivers it
+  to the phone. Keep out of it what must not leave.
+- The server writes the link itself, from the destination alone: `https://maps.apple.com/directions?...`
+  or `https://www.google.com/maps/dir/?api=1&...`. A model cannot put a link of its own on a phone. No
+  start is ever sent: the maps app starts from where the phone is.
+- A second note with directions to the same place replaces the first on that phone instead of adding one.
+- On an iPhone a tap opens the link. The Android Companion app documents `clickAction` for a link, which
+  this server does not send, so there a tap may open only the app (UNVERIFIED: `README.md` "Status").
+- It is a household write: six a minute with the others, refused in a conversation that has read
+  untrusted content, and audited. Neither the audit record nor any log line holds the words, the
+  destination, the person or the phone: the audit trail shows THAT a note went, not to whom.
+- A note too long for a phone is refused whole ("That's too long to send to a phone."), never cut.
+- A note whose first word holds `_`, or is `TTS`, is refused: the Android app reads such a message as a
+  command to the phone.
+- A send that timed out may still arrive. Nothing sends it again.
+
+## 15. Anything else
 
 - `docs/TELEMETRY.md` section 3 lists the events worth an alert, and why.
 - `docs/MAINTAINING.md` section 3 says which log events, spans and metrics to read first for each symptom.

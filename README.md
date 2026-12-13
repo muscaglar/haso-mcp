@@ -151,6 +151,11 @@ result.
     says `reads_taint: false` (the tools then tell the model);
   - the three services behind the tools stay outside the frozen table and the executor, on a narrow
     path of their own.
+- **A note on a phone**, when `household.yaml` lists `phones`. `send_to_phone` puts a short note on
+  the phone of one listed person, through Home Assistant's Companion app, with directions to a place
+  when asked. The server writes the link itself, to Apple Maps or Google Maps; a model never writes
+  one. It is a household write: refused once a conversation has read untrusted content, six a minute,
+  audited without its words. The note leaves the house through Apple's or Google's push service.
 - **Announcements.** The house SPEAKS by pull: an automation writes a sentence into a text helper, the
   server sees the change and queues it for the voice nodes that list the helper (`announce_from` in
   `clients.yaml`). Home Assistant holds no key of this server and calls nothing.
@@ -161,8 +166,8 @@ result.
 - **Not a replacement** for Home Assistant's own users and permissions.
 - **Not a general Home Assistant API.** A client can only reach the tools in `docs/CONTRACTS.md`. What
   changes the house can only emit a frozen table of nineteen (domain, service) pairs. Beside the table
-  the server knows five fixed calls and no more: it reads a calendar, a forecast and a to-do list, and
-  adds or ticks off a to-do item.
+  the server knows six calls and no more: it reads a calendar, a forecast and a to-do list, adds or
+  ticks off a to-do item, and puts a note on a phone household.yaml lists.
 - **Not part of Home Assistant.** haso-mcp is an independent project, not affiliated with or endorsed by
   the Home Assistant project.
 - **Never a network service.** See below.
@@ -175,7 +180,9 @@ that arrived through a proxy. Its clients run on the same machine, as separate U
 There is no remote access, no cloud relay, no companion app and no LAN listener, and none is planned.
 The way to control a house through this server is to be in the room, speaking to a node that stands
 there. Being local is the security posture of this project, not a stage on the way to something else.
-The one thing that reaches out is the server's own connection to Home Assistant.
+The one thing that reaches out is the server's own connection to Home Assistant. A note that
+`send_to_phone` sends goes on from Home Assistant, through Apple's or Google's push service, to a
+phone household.yaml lists; nothing comes back that way.
 
 ## Security
 
@@ -283,6 +290,11 @@ in-memory doubles, never against the real thing.
   accepts a uid as `item`. It is parsed defensively (a row that cannot be read is skipped, an envelope
   that cannot be read answers "The house isn't answering right now."); `docs/RUNBOOK.md` section 11 says
   what to report.
+- **`send_to_phone`**. UNVERIFIED against a real Home Assistant, a real Companion app and a real phone:
+  the legacy action `notify.<name>` is imitated by the in-memory house. Assumed: that the app shows
+  `message` and `title`, opens `data.url` on a tap, groups by `data.group` and replaces a note of the
+  same `data.tag`. The Android app documents `clickAction` for a link, which is never sent, so there a
+  tap may open only the app. `docs/RUNBOOK.md` section 14 says how to set it up.
 - **Colours and whites** (`act` with `set_light`). UNVERIFIED against a real Home Assistant and real
   lights:
   - that `light.turn_on` takes `color_temp_kelvin` and `rgb_color` as they are sent;
