@@ -1464,10 +1464,12 @@ the message, of the title and of `data` written as compact JSON. Nothing is sent
   - the link is refused unless it is `https`, its host is exactly `maps.apple.com` or `www.google.com` (no
     user, no port) with that app's path (`/directions`, `/maps/dir/`), it has no fragment, it is visible
     ASCII only, and it is at most 2,048 characters.
-- `data` is `{"group": "haso"}` without a destination. With one it is `{"url": <link>, "group": "haso",
-  "tag": "haso-route-<h>"}`, where `<h>` is the first 12 hexadecimal digits of the SHA-256 of the
-  destination in lower case. So a second note to the same place replaces the first on the phone. Nothing else
-  is ever in `data`: no `push`, `apns_headers`, `actions`, `action_data`, `shortcut` or `command`.
+- `data` is `{"group": "haso"}` without a destination. With one it is `{"url": <link>, "clickAction":
+  <link>, "group": "haso", "tag": "haso-route-<h>"}`. The link is there twice because the Companion app
+  for iOS opens `url` on a tap, and the one for Android opens `clickAction`. `<h>` is the first 12
+  hexadecimal digits of the SHA-256 of the destination in lower case, so a second note to the same place
+  replaces the first on the phone. Nothing else is ever in `data`: no `push`, `apns_headers`, `actions`,
+  `action_data`, `shortcut` or `command`.
 - The note LEAVES the house. Home Assistant hands it to its push relay, which hands it to Apple's or
   Google's push service.
 
@@ -1478,14 +1480,15 @@ Alice's phone, `maps: apple`, for `{"person": "alice", "text": "Dinner is at sev
 {"type": "call_service", "domain": "notify", "service": "mobile_app_alice_phone",
  "service_data": {"message": "Dinner is at seven.", "title": "Old Mill, Elm Lane",
   "data": {"url": "https://maps.apple.com/directions?destination=Old%20Mill%2C%20Elm%20Lane&mode=walking",
+           "clickAction": "https://maps.apple.com/directions?destination=Old%20Mill%2C%20Elm%20Lane&mode=walking",
            "group": "haso", "tag": "haso-route-d50bf37d52b6"}}}
 ```
 
 UNVERIFIED against a real phone, and against a real Home Assistant's notify actions. What is assumed: the
 legacy action takes `message`, `title` and `data` as above, and answers `not_found` for an action it does
-not have; on iOS, tapping the note opens `url`; `group` gathers the notes; `tag` replaces an earlier note
-with the same tag. The Companion app for Android documents `clickAction` for a link, which is never sent:
-there the note shows, and a tap is expected to open the Companion app, not the maps app.
+not have; a tap on the note opens the link, from `url` on iOS and from `clickAction` on Android (an https
+link there opens in whichever app handles it); `group` gathers the notes; `tag` replaces an earlier note
+with the same tag.
 
 **What a client should do about taint.**
 

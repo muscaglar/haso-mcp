@@ -735,9 +735,10 @@ write: `TodoHa` to-do lists, `PhoneHa` a note to a phone.
   a name of `a-z`, `0-9` and `_`. The codec writes the domain `notify` and sends no target. So the action
   is the one place configuration names a service, and only within `notify`.
 - What it sends is a `PhonePush` (`domain/phones.py`), and its `data` is derived, never passed in: a
-  group, and with directions the link and a tag. The link is one the server wrote, https, to Apple Maps
-  or Google Maps, at most 2,048 characters. A model's words reach the phone as the message and the title
-  alone, and a message whose first word the Android app would take as a command is refused.
+  group, and with directions a tag and the link, as `url` for iOS and as `clickAction` for Android. The
+  link is one the server wrote, https, to Apple Maps or Google Maps, at most 2,048 characters. A model's
+  words reach the phone as the message and the title alone, and a message whose first word the Android app
+  would take as a command is refused.
 - It is not `notify.send_message` (no entity; the push goes to the phone's app), not `CallService`, not in
   the frozen table, and it passes neither the executor nor the policy engine. A note is not the house.
 - The service refuses it once tainted, as it does the to-do writes, and audits it without its words.

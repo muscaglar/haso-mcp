@@ -1070,8 +1070,9 @@ Apple Maps or Google Maps, from wherever the phone is. Without the `phones` key 
   or `https://www.google.com/maps/dir/?api=1&...`. A model cannot put a link of its own on a phone. No
   start is ever sent: the maps app starts from where the phone is.
 - A second note with directions to the same place replaces the first on that phone instead of adding one.
-- On an iPhone a tap opens the link. The Android Companion app documents `clickAction` for a link, which
-  this server does not send, so there a tap may open only the app (UNVERIFIED: `README.md` "Status").
+- A tap on the note opens the link. The server sends it twice, as `url` for the iPhone app and as
+  `clickAction` for the Android app, because each app reads only its own (UNVERIFIED: `README.md`
+  "Status").
 - It is a household write: six a minute with the others, refused in a conversation that has read
   untrusted content, and audited. Neither the audit record nor any log line holds the words, the
   destination, the person or the phone: the audit trail shows THAT a note went, not to whom.

@@ -292,9 +292,9 @@ in-memory doubles, never against the real thing.
   what to report.
 - **`send_to_phone`**. UNVERIFIED against a real Home Assistant, a real Companion app and a real phone:
   the legacy action `notify.<name>` is imitated by the in-memory house. Assumed: that the app shows
-  `message` and `title`, opens `data.url` on a tap, groups by `data.group` and replaces a note of the
-  same `data.tag`. The Android app documents `clickAction` for a link, which is never sent, so there a
-  tap may open only the app. `docs/RUNBOOK.md` section 14 says how to set it up.
+  `message` and `title`, opens the link on a tap (`data.url` on iOS, `data.clickAction` on Android),
+  groups by `data.group` and replaces a note of the same `data.tag`. `docs/RUNBOOK.md` section 14 says
+  how to set it up.
 - **Colours and whites** (`act` with `set_light`). UNVERIFIED against a real Home Assistant and real
   lights:
   - that `light.turn_on` takes `color_temp_kelvin` and `rgb_color` as they are sent;

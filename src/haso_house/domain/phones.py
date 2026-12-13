@@ -170,9 +170,10 @@ class PhoneMessageRequest:
 class PhonePush:
     """What one note puts on a phone: words, a title, and at most ONE link the server wrote.
 
-    `data` is derived, never given: the group and, with a link, its `url` and its `tag`. There is
-    no field for anything else, so no `push`, `apns_headers`, `actions`, `action_data`,
-    `shortcut` or `command` can ride along. Whether it is small enough to send is `NotifyPhone`'s.
+    `data` is derived, never given: the group and, with a link, its `tag` and the link itself,
+    as `url` and as `clickAction`. There is no field for anything else, so no `push`,
+    `apns_headers`, `actions`, `action_data`, `shortcut` or `command` can ride along. Whether it
+    is small enough to send is `NotifyPhone`'s.
 
     Raises:
         InvalidValueError: A message or title that is not one printable line of its length, a
@@ -199,10 +200,14 @@ class PhonePush:
 
     @property
     def data(self) -> dict[str, str]:
-        """The Companion app's `data`: the group and, with a link, its `url` and its `tag`."""
+        """The Companion app's `data`: the group and, with a link, the link and its `tag`.
+
+        The link goes in twice, because a tap opens `url` in the app for iOS and `clickAction` in
+        the app for Android, and each reads only its own key. Both are the one link written here.
+        """
         if self.link is None or self.tag is None:
             return {"group": PUSH_GROUP}
-        return {"url": self.link, "group": PUSH_GROUP, "tag": self.tag}
+        return {"url": self.link, "clickAction": self.link, "group": PUSH_GROUP, "tag": self.tag}
 
     @property
     def size(self) -> int:

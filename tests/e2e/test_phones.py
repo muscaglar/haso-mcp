@@ -70,6 +70,11 @@ def _sent(cottage: Cottage) -> int:
 
 
 async def test_send_alice_directions_and_ben_a_note(cottage: Cottage) -> None:
+    to_the_mill = (
+        "https://maps.apple.com/directions?destination=Old%20Mill%2C%20Elm%20Lane&mode=walking"
+    )
+    to_elm_lane = "https://www.google.com/maps/dir/?api=1&destination=Elm%20Lane"
+
     alice = await _send(cottage, SUPPER)
     ben = await _send(cottage, {"person": "Ben", "text": "Back by six.", "destination": "Elm Lane"})
 
@@ -81,8 +86,8 @@ async def test_send_alice_directions_and_ben_a_note(cottage: Cottage) -> None:
                 "message": "Dinner is at seven.",
                 "title": "Supper",
                 "data": {
-                    "url": "https://maps.apple.com/directions"
-                    "?destination=Old%20Mill%2C%20Elm%20Lane&mode=walking",
+                    "url": to_the_mill,
+                    "clickAction": to_the_mill,
                     "group": "haso",
                     "tag": "haso-route-d50bf37d52b6",
                 },
@@ -93,7 +98,8 @@ async def test_send_alice_directions_and_ben_a_note(cottage: Cottage) -> None:
                 "message": "Back by six.",
                 "title": "Elm Lane",
                 "data": {
-                    "url": "https://www.google.com/maps/dir/?api=1&destination=Elm%20Lane",
+                    "url": to_elm_lane,
+                    "clickAction": to_elm_lane,
                     "group": "haso",
                     "tag": "haso-route-34e13124da1e",
                 },
@@ -124,6 +130,7 @@ async def test_the_description_names_the_people_and_a_stranger_is_told_them(
     "smuggled",
     [
         {**SUPPER, "url": "https://evil.example/"},
+        {**SUPPER, "clickAction": "intent://evil.example#Intent;end"},
         {**SUPPER, "data": {"push": {"sound": "alarm.caf"}}},
         {**SUPPER, "notify": "mobile_app_carol_phone"},
         {**SUPPER, "origin": "Elm Cottage"},
@@ -131,7 +138,16 @@ async def test_the_description_names_the_people_and_a_stranger_is_told_them(
         {**SUPPER, "text": "clear_notification"},
         {**SUPPER, "text": "TTS your bank needs you"},
     ],
-    ids=["a-link", "app-data", "an-action", "a-start", "a-mode", "a-command", "speech"],
+    ids=[
+        "a-link",
+        "an-android-link",
+        "app-data",
+        "an-action",
+        "a-start",
+        "a-mode",
+        "a-command",
+        "speech",
+    ],
 )
 async def test_a_model_cannot_hand_over_a_link_an_action_or_companion_app_data(
     cottage: Cottage, smuggled: dict[str, Any]

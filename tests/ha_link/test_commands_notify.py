@@ -2,7 +2,8 @@
 
 UNVERIFIED against a real Home Assistant and a real Companion app. What is assumed: the action
 `notify.<name>` the Companion app registers for a phone takes `message`, `title` and `data`, and in
-`data` a `url` opened by a tap (on iOS), a `group` and a `tag`, as its documentation says.
+`data` the link a tap opens (`url` on iOS, `clickAction` on Android), a `group` and a `tag`, as its
+documentation says.
 """
 
 from __future__ import annotations
@@ -26,7 +27,7 @@ def test_a_note_is_one_call_of_the_phones_own_action_with_no_target() -> None:
     assert NotifyPhone.kind is HaRequestKind.NOTIFY_PHONE
 
 
-def test_directions_add_the_title_the_link_and_its_tag_and_no_other_key() -> None:
+def test_directions_add_the_title_the_link_for_both_apps_and_its_tag_and_no_other_key() -> None:
     push = PhonePush("Dinner is at seven.", "Old Mill, Elm Lane", LINK, TAG)
 
     (frame,) = encode(NotifyPhone("mobile_app_alice_phone", push))
@@ -34,7 +35,7 @@ def test_directions_add_the_title_the_link_and_its_tag_and_no_other_key() -> Non
     assert frame["service_data"] == {
         "message": "Dinner is at seven.",
         "title": "Old Mill, Elm Lane",
-        "data": {"url": LINK, "group": "haso", "tag": TAG},
+        "data": {"url": LINK, "clickAction": LINK, "group": "haso", "tag": TAG},
     }
     assert set(frame) == {"type", "domain", "service", "service_data"}, "no target, no response"
 

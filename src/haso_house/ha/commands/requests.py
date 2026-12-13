@@ -262,7 +262,8 @@ def _todo_complete(request: CompleteTodoItem) -> tuple[JsonObject, ...]:
 def _notify(request: NotifyPhone) -> tuple[JsonObject, ...]:
     # A push to ONE phone, outside the frozen table. The domain is written HERE, the service is an
     # action household.yaml names, and there is no target: the action IS the phone. `data` is what
-    # the push derives from its own fields, so it holds a group, a link and a tag and no more.
+    # the push derives from its own fields: a group and, with directions, a tag and the one link
+    # (as `url` for iOS and `clickAction` for Android), and no more.
     push = request.push
     data: dict[str, JsonValue] = {"message": push.message}
     if push.title is not None:

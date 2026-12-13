@@ -54,7 +54,8 @@ def test_a_place_becomes_the_one_link_its_maps_app_opens_with_a_tag_and_a_title(
     push = _push(maps, destination=MILL)
 
     assert push == PhonePush("Dinner is at seven.", MILL, link, MILL_TAG)
-    assert push.data == {"url": link, "group": "haso", "tag": MILL_TAG}
+    # A tap opens `url` on iOS and `clickAction` on Android: the same link, the server's own.
+    assert push.data == {"url": link, "clickAction": link, "group": "haso", "tag": MILL_TAG}
     assert _push(maps, destination=MILL, title="Supper").title == "Supper", "the caller's first"
 
 
@@ -126,10 +127,10 @@ def test_a_place_too_long_for_a_link_is_refused_whole_and_never_cut() -> None:
 
 
 def test_a_note_of_3500_bytes_or_more_is_refused_whole() -> None:
-    # The longest words and title (1,840 bytes) and a link to a place of 200 three-byte
-    # characters (1,846 characters, under the link's 2,048) are over 3,700 bytes in all.
+    # The longest words and title (1,840 bytes) and a link to a place of 100 three-byte
+    # characters (946 characters, sent twice) are over 3,700 bytes in all.
     words, title = (WIDE * PHONE_TEXT_LENGTHS[key] for key in ("text", "title"))
-    place = "€" * PHONE_TEXT_LENGTHS["destination"]
+    place = "€" * 100
     link = "https://maps.apple.com/directions?destination=" + "%E2%82%AC" * len(place)
 
     assert phone_push(MapsApp.APPLE, PhoneMessageRequest("Alice", words, title, place)) is None

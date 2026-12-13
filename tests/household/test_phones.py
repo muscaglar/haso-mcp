@@ -86,6 +86,8 @@ def rig() -> Rig:
 
 
 async def test_send_alice_directions_to_the_old_mill_on_foot(rig: Rig) -> None:
+    link = "https://maps.apple.com/directions?destination=Old%20Mill%2C%20Elm%20Lane&mode=walking"
+
     answer = await rig.phones.send_to_phone(rig.ctx(), SUPPER)
 
     assert (answer.status, answer.say, answer.detail) == (
@@ -98,12 +100,7 @@ async def test_send_alice_directions_to_the_old_mill_on_foot(rig: Rig) -> None:
             {
                 "message": WORDS,
                 "title": MILL,
-                "data": {
-                    "url": "https://maps.apple.com/directions"
-                    "?destination=Old%20Mill%2C%20Elm%20Lane&mode=walking",
-                    "group": "haso",
-                    "tag": TAG,
-                },
+                "data": {"url": link, "clickAction": link, "group": "haso", "tag": TAG},
             }
         ],
         BEN: [],
@@ -121,6 +118,10 @@ async def test_a_person_is_named_whole_ignoring_case_and_each_phone_opens_its_ow
     rig: Rig,
 ) -> None:
     request = PhoneMessageRequest("BEN", "Back by six.", "Home soon", MILL, TravelMode.CYCLING)
+    link = (
+        "https://www.google.com/maps/dir/"
+        "?api=1&destination=Old%20Mill%2C%20Elm%20Lane&travelmode=bicycling"
+    )
 
     answer = await rig.phones.send_to_phone(rig.ctx(), request)
     plain = await rig.phones.send_to_phone(rig.ctx(), PhoneMessageRequest("ben", "Hello."))
@@ -130,12 +131,7 @@ async def test_a_person_is_named_whole_ignoring_case_and_each_phone_opens_its_ow
     assert first == {
         "message": "Back by six.",
         "title": "Home soon",
-        "data": {
-            "url": "https://www.google.com/maps/dir/"
-            "?api=1&destination=Old%20Mill%2C%20Elm%20Lane&travelmode=bicycling",
-            "group": "haso",
-            "tag": TAG,
-        },
+        "data": {"url": link, "clickAction": link, "group": "haso", "tag": TAG},
     }
     assert second == {"message": "Hello.", "data": {"group": "haso"}}, "no title, no link"
     assert rig.house.phones[ALICE] == []
