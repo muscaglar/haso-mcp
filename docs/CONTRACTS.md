@@ -2206,9 +2206,9 @@ Owners edit it. v0.1 loads it at start-up, so a change needs a restart.
 - `phrases` (optional, at most 8) are sentences that run the routine from `handle_utterance` when one is said
   WHOLE, as its id said as words does (section 3.1): "time for bed" for `goodnight`.
 - `ask` (optional) is a question the server asks before EVERY run of the routine, in ONE line by the rule of
-  `about`: "Restart Home Assistant? The house will be offline for a minute or two." Write it as it should be
-  heard. It is asked after a wake word and with nothing playing too, through `run_routine` and through a
-  sentence that names the routine (section 3.1).
+  `about` that holds a letter or a digit: "Restart Home Assistant? The house will be offline for a minute or
+  two." Write it as it should be heard. It is asked after a wake word and with nothing playing too, through
+  `run_routine` and through a sentence that names the routine (section 3.1).
   - On a key-alone routine it is a SOFT confirmation (`soft_confirmation_required`) whose question is the
     `ask`, in place of "Shall I go ahead?". When no wake word or media playing would ask as well, it is ONE
     question, the routine's own (section 5).
@@ -2309,6 +2309,8 @@ nothing.
   - a tab or other control character;
   - a format character: a zero-width space or joiner, a soft hyphen, a direction mark;
   - a private-use, surrogate or unassigned code point.
+- A routine's `ask` also holds a letter or a digit. A client puts it to a person, and spaces or punctuation
+  alone say nothing: a client may turn such a round away, and the routine could then never run.
 - More than 40 routines is a load error: every one is named to a model.
 - So is an `agent_scenes` whose `max_scenes` is not a whole number from 1 to 40, or that holds any other key.
 - Each of a routine's `phrases` is one line by the same rule, of 1 to 60 characters, holding a letter or a

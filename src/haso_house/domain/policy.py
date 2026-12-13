@@ -239,6 +239,16 @@ def is_routine_phrase(text: str) -> bool:
     return is_one_line(text, MAX_ROUTINE_PHRASE_LENGTH) and any(char.isalnum() for char in text)
 
 
+def is_routine_question(text: str) -> bool:
+    """Whether `text` may be a routine's `ask`: a line as an `about` is, with a word in it.
+
+    ONE printable line (`is_one_line`) of 1 to `MAX_ROUTINE_ABOUT_LENGTH` characters that holds
+    a letter or a digit. A client puts it to a person, and of spaces or punctuation alone it has
+    nothing to say: the routine could then never run.
+    """
+    return is_one_line(text, MAX_ROUTINE_ABOUT_LENGTH) and any(char.isalnum() for char in text)
+
+
 def routine_key(text: str) -> str:
     """What is compared when a sentence names a routine: `text` near enough to how it sounds.
 
@@ -266,9 +276,9 @@ class Routine:
     before EVERY run: it adds a confirmation in those words, and lowers no tier.
 
     Raises:
-        InvalidValueError: An `about` or an `ask` that is not one printable line of at most
-            `MAX_ROUTINE_ABOUT_LENGTH` characters, more than `MAX_ROUTINE_PHRASES` phrases, or a
-            phrase that is not `is_routine_phrase`.
+        InvalidValueError: An `about` that is not one printable line of at most
+            `MAX_ROUTINE_ABOUT_LENGTH` characters, an `ask` that is not `is_routine_question`,
+            more than `MAX_ROUTINE_PHRASES` phrases, or a phrase that is not `is_routine_phrase`.
     """
 
     routine_id: RoutineId
@@ -280,11 +290,15 @@ class Routine:
     ask: str | None = None
 
     def __post_init__(self) -> None:
-        lines = (line for line in (self.about, self.ask) if line is not None)
-        if not all(is_one_line(line, MAX_ROUTINE_ABOUT_LENGTH) for line in lines):
+        if self.about is not None and not is_one_line(self.about, MAX_ROUTINE_ABOUT_LENGTH):
             raise InvalidValueError(
-                f"routine {self.routine_id!r}: about and ask must each be one printable line of "
-                f"at most {MAX_ROUTINE_ABOUT_LENGTH} characters"
+                f"routine {self.routine_id!r}: about must be one printable line of at most "
+                f"{MAX_ROUTINE_ABOUT_LENGTH} characters"
+            )
+        if self.ask is not None and not is_routine_question(self.ask):
+            raise InvalidValueError(
+                f"routine {self.routine_id!r}: ask must be one printable line of at most "
+                f"{MAX_ROUTINE_ABOUT_LENGTH} characters with a letter or a digit"
             )
         phrases = self.phrases
         if len(phrases) > MAX_ROUTINE_PHRASES or not all(map(is_routine_phrase, phrases)):

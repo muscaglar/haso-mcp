@@ -153,8 +153,25 @@ def test_what_a_routine_is_about_and_asks_is_one_printable_line_of_at_most_a_hun
     assert getattr(routine("x" * 100), field) == "x" * 100
     routine("お休み\u3000なさい\uff1f")
     routine("Cafe\u0301, 5 €")
-    with pytest.raises(InvalidValueError, match="routine 'goodnight': about and ask must each"):
+    with pytest.raises(InvalidValueError, match=f"routine 'goodnight': {field} must be one"):
         routine(about)
+
+
+@pytest.mark.parametrize(
+    "ask",
+    ["   ", "\u3000", "\u00a0", "?", "... ?!"],
+    ids=["spaces", "an ideographic space", "a no-break space", "a question mark", "punctuation"],
+)
+def test_what_a_routine_asks_holds_a_letter_or_a_digit(ask: str) -> None:
+    # A client puts the question to a person: of spaces or punctuation alone it has nothing to
+    # say, so the routine would ask what nobody can answer, and never run.
+    def asking(line: str) -> Routine:
+        return Routine(RoutineId("restart"), GOODNIGHT_SCRIPT, "Restarting.", ask=line)
+
+    said = ("5?", "Ja?", "\u672c\u5f53\u306b\uff1f")
+    assert tuple(asking(line).ask for line in said) == said
+    with pytest.raises(InvalidValueError, match=r"ask must .* with a letter or a digit"):
+        asking(ask)
 
 
 def test_a_policy_document_holds_at_most_forty_routines() -> None:

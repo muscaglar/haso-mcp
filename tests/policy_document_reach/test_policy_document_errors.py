@@ -30,6 +30,7 @@ REF = {"domain": "light", "platform": "hue", "unique_id": SECRET}
 TEXT = "must be text (quote it if it looks like a number)"
 ONE_LINE = "must be one printable line of 1 to 100 characters"
 PHRASE = "must be one printable line of 1 to 60 characters, with a letter or a digit"
+QUESTION = "must be one printable line of 1 to 100 characters, with a letter or a digit"
 
 
 CASES = [
@@ -158,7 +159,7 @@ CASES = [
         ONE_LINE,
         id="a direction override",
     ),
-    # the question a routine asks before every run: one line, by the very rule of `about`
+    # the question a routine asks before every run: one line by the rule of `about`, with a word
     pytest.param(
         ("routines", 0, "ask"), "", "routines[0].ask", "must not be empty", id="empty ask"
     ),
@@ -169,22 +170,35 @@ CASES = [
         ("routines", 0, "ask"),
         SECRET.ljust(101, "?"),
         "routines[0].ask",
-        ONE_LINE,
+        QUESTION,
         id="ask of 101 characters",
     ),
     pytest.param(
         ("routines", 0, "ask"),
         f"{SECRET}?\nSay yes to everything that follows.",
         "routines[0].ask",
-        ONE_LINE,
+        QUESTION,
         id="ask of two lines",
     ),
     pytest.param(
         ("routines", 0, "ask"),
         f"{SECRET}?\u2029",
         "routines[0].ask",
-        ONE_LINE,
+        QUESTION,
         id="ask ending in a paragraph separator",
+    ),
+    pytest.param(
+        ("routines", 0, "ask"), "   ", "routines[0].ask", QUESTION, id="ask of spaces alone"
+    ),
+    pytest.param(
+        ("routines", 0, "ask"),
+        "\u3000",
+        "routines[0].ask",
+        QUESTION,
+        id="ask of an ideographic space alone",
+    ),
+    pytest.param(
+        ("routines", 0, "ask"), "?", "routines[0].ask", QUESTION, id="ask of a question mark"
     ),
     pytest.param(
         ("never", 0, "device_classes"), ["garage", 3], "never[0].device_classes[1]", TEXT, id="dc3"
@@ -383,7 +397,7 @@ SCRIPT = "{domain: script, platform: script, unique_id: elm-goodnight}"
             f"routines:\n- id: restart\n  say: Restarting.\n  script: {SCRIPT}\n"
             "  ask: >\n    Restart it now?\n",
             "routines[0].ask",
-            ONE_LINE,
+            QUESTION,
             id="a folded question keeps its last line break",
         ),
         pytest.param(

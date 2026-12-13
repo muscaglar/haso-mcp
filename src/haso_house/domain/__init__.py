@@ -312,6 +312,7 @@ from haso_house.domain.policy import (
     SoftConfirmPolicy,
     is_one_line,
     is_routine_phrase,
+    is_routine_question,
     routine_key,
 )
 from haso_house.domain.queries import (
@@ -425,7 +426,8 @@ __all__ = [
     "MAX_ROUTINES", "MAX_ROUTINE_ABOUT_LENGTH", "MAX_ROUTINE_PHRASES", "MAX_ROUTINE_PHRASE_LENGTH",
     "NEVER_SERVICE_DOMAINS", "WITNESS_LABEL", "AuditedTargets", "EntityLimits",
     "ManyWithoutWitness", "NeverRule", "NeverRules", "NumericClamp", "PolicyDocument", "Routine",
-    "RoutineNames", "SoftConfirmPolicy", "is_one_line", "is_routine_phrase", "routine_key",
+    "RoutineNames", "SoftConfirmPolicy", "is_one_line", "is_routine_phrase",
+    "is_routine_question", "routine_key",
     "CLAMPED_BY", "ClampKind", "clamp_for",
     # evidence, challenges and confirmation rounds
     "DEFAULT_CHALLENGE_TTL_S", "EVIDENCE_CLOCK_TOLERANCE_S", "LONG_POLL_S",

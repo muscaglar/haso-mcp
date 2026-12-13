@@ -41,6 +41,10 @@ _PROBLEMS: Mapping[str, str] = MappingProxyType(
             f"must be one printable line of 1 to {MAX_ROUTINE_PHRASE_LENGTH} characters,"
             " with a letter or a digit"
         ),
+        "not_a_question": (
+            f"must be one printable line of 1 to {MAX_ROUTINE_ABOUT_LENGTH} characters,"
+            " with a letter or a digit"
+        ),
         "not_a_place": (
             f"must be one printable line of 1 to {MAX_PLACE_LENGTH} characters,"
             " one space between words and none at either end"
