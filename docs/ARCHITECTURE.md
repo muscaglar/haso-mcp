@@ -1040,7 +1040,8 @@ gives the short answer. The longer rows are explained below it.
     a poisoned entry cannot have a phishing link sent, nor itself. The note leaves the house through
     Apple's or Google's push service.
   - `say_in_room` starts the ONE speech script household.yaml names, with a room it lists and one line,
-    in an untainted session only: a poisoned note cannot have itself said aloud.
+    in an untainted session only: a poisoned note cannot have itself said aloud, unless household.yaml
+    says `reads_taint: false`.
 - A stolen voice key reads the listed calendars' titles, the notes folder and the listed to-do lists. It
   can add items to those lists and tick them off, put its own words on a listed phone, and have the speech
   script say a line in a listed room (six writes a minute in all). Nothing else. At that rate its notes

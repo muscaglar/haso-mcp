@@ -164,7 +164,8 @@ result.
   script, with the fields `room` and `message`, that decides which speaker, voice and volume; the
   server only starts it, with a room `household.yaml` lists and one line of at most 200 characters.
   It is a household write: refused once the conversation has read untrusted content, so a poisoned
-  note cannot have itself said aloud, and neither the room nor the words are logged or audited.
+  note cannot have itself said aloud, unless `household.yaml` says `reads_taint: false`. Neither the
+  room nor the words are logged or audited.
 
 ### What it is not
 

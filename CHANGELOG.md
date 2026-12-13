@@ -18,16 +18,16 @@ client, an operator, a file or a log reader can rely on.
   case, and any other is `refused / invalid_arguments`, its `say` naming every room ("I can only speak in
   the Kitchen or the Snug.") and its `detail` `{"rooms": [names]}`; `text` is ONE line of 1 to 200
   characters, runs of spaces collapsed, refused (never cleaned) when it holds a line break, a control or a
-  zero-width character. A household write: scope `household:write`, the
-  `household_write_per_minute` bucket, refused with `tainted_session` BEFORE anything leaves once the
-  session is tainted, so a poisoned note or list item cannot have itself said aloud; it answers "Said it
-  in the <Room>." when the script has started, never that anybody heard. A start whose answer is late, or
-  whose connection drops, answers `unavailable / house_unavailable` and may have been said all the same:
-  it takes no idempotency key, so a client does not repeat it unasked. Home Assistant is sent one NEW
-  request (kind `speech`, `StartSpeechScript` in `domain/ha_messages.py` with the rest of the closed set):
-  `script.turn_on` on the configured script with `variables: {room, message}` only, the room as
-  household.yaml spells it, without waiting; it goes through a NEW facade, `SpeechHa`, which holds the
-  script and the rooms and takes neither a script nor a service from anybody, and the request itself
+  zero-width character. A household write: scope `household:write`, the `household_write_per_minute`
+  bucket, refused with `tainted_session` BEFORE anything leaves once the session is tainted, so a poisoned
+  note or list item cannot have itself said aloud unless household.yaml says `reads_taint: false`; it
+  answers "Said it in the <Room>." when the script has started, never that anybody heard. A start whose
+  answer is late, or whose connection drops, answers `unavailable / house_unavailable` and may have been
+  said all the same: it takes no idempotency key, so a client does not repeat it unasked. Home Assistant
+  is sent one NEW request (kind `speech`, `StartSpeechScript` in `domain/ha_messages.py` with the rest of
+  the closed set): `script.turn_on` on the configured script with `variables: {room, message}` only, the
+  room as household.yaml spells it, without waiting; it goes through a NEW facade, `SpeechHa`, which holds
+  the script and the rooms and takes neither a script nor a service from anybody, and the request itself
   refuses any entity but a script. It stays outside the frozen table and the executor. The audit record
   keeps neither the room nor the words, not even a digest; one new log event, `household.speech.started`,
   carries no field. The bound on a metric's worst-case series count in the catalogue test is 1,200 (it was
