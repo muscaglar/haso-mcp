@@ -363,12 +363,14 @@ async def open_cottage(
 
 
 @contextlib.asynccontextmanager
-async def restarted(stopped: Cottage) -> AsyncGenerator[Cottage]:
+async def restarted(
+    stopped: Cottage, *, policy: PolicyDocument | None = None
+) -> AsyncGenerator[Cottage]:
     """The server started again, as systemd does it, over everything that outlives a process.
 
-    That is the house, the time, clients.yaml, the audit trail, the outbox file and the scenes
-    file. Challenges, taint, the replay book and what `undo` remembers lived in the process that
-    is gone.
+    That is the house, the time, clients.yaml, policy.yaml (`policy`, when the owner edited it
+    in between), the audit trail, the outbox file and the scenes file. Challenges, taint, the
+    replay book and what `undo` remembers lived in the process that is gone.
     """
     cottage = Cottage(
         stopped.keys,
@@ -377,6 +379,7 @@ async def restarted(stopped: Cottage) -> AsyncGenerator[Cottage]:
         outbox_store=stopped.outbox_store,
         scene_store=stopped.scene_store,
         outlived=stopped.house,
+        policy=stopped.policy if policy is None else policy,
     )
     async with _running(cottage):
         yield cottage
