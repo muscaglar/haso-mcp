@@ -69,14 +69,17 @@ answers speak too:
 - A run of an agent scene some of whose lights the house no longer has: "Done, but 1 of those lights isn't
   there any more." (section 3.1).
 - `send_to_phone`: "Sent to Alice's phone." (section 3.3).
+- `say_in_room`: "Said it in the Kitchen." (section 3.3).
 
 **The words are fixed.** Each reason has a fixed sentence (`DEFAULT_SAY` in
 `src/haso_house/domain/envelope.py`). Four reasons are worded by their CAUSE instead, in the fixed templates
-below. A template holds whole numbers, and never an entity, a name or an area. There are two exceptions. The
-question every `save_scene` asks names the area and the scene, because that is what the person says yes to.
-The answer of a `send_to_phone` that was sent names the person, as household.yaml spells the name, because
-that is whom the person asked for. A routine's own question is no template at all: it is the owner's line in
-policy.yaml (`ask`, section 8), said as written.
+below. A template holds whole numbers, and never an entity, a name or an area. There are three exceptions.
+The question every `save_scene` asks names the area and the scene, because that is what the person says yes
+to. The answer of a `send_to_phone` that was sent names the person, as household.yaml spells the name,
+because that is whom the person asked for. The answers of a `say_in_room` name rooms, as household.yaml
+spells them: the room it was said in, or, for a room household.yaml does not list, every room it does,
+because those are where the house can speak. A routine's own question is no template at all: it is the
+owner's line in policy.yaml (`ask`, section 8), said as written.
 
 | Reason | When | `say` |
 |---|---|---|
@@ -89,6 +92,7 @@ policy.yaml (`ask`, section 8), said as written.
 | `witness_unavailable` | no witness is set up, and ONLY the count asks for one: with `many_without_witness: refuse`, or for more than a yes can open | "That's 11 things at once. From here I can do up to 6 at a time." The second number is what would do from here: the key-alone cap this client meets, or, where more is asked about, what a yes opens |
 | `witness_unavailable` | no witness is set up, and anything ELSE asks for one: the label `haso_witness`, a witness-tier service or routine, the witness scope, a number no clamp bounds | "That one always needs a confirm button, and none is set up for this speaker." |
 | `invalid_arguments` | `send_to_phone`, for a note whose link or push would be too long to send (section 3.3) | "That's too long to send to a phone." |
+| `invalid_arguments` | `say_in_room`, for a room household.yaml's `speech` does not list (section 3.3) | "I can only speak in the Kitchen or the Snug.", naming every room it lists, as it spells them |
 
 Within one reason, only the words differ from row to row. The reason CODE, the tier and the audit record are
 the same in every row.
