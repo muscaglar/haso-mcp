@@ -1509,9 +1509,9 @@ with the same tag.
 **What a client should do about taint.**
 
 - While household reads taint (household.yaml's `reads_taint`, the default), a client should treat
-  `todo_list` as a read of untrusted content. It should refuse `todo_add`, `todo_done` and `send_to_phone`
-  itself in a conversation that has read any. The server makes both checks again, on its own mirror, whatever
-  a client does.
+  `todo_list` as a read of untrusted content. It should refuse `todo_add`, `todo_done`, `send_to_phone` and
+  `say_in_room` itself in a conversation that has read any. The server makes both checks again, on its own
+  mirror, whatever a client does.
 - With `reads_taint: false` the server marks no household read. A client that still counts one as untrusted
   content refuses what the server would do, while the tools' descriptions tell its model that reading ends
   nothing. Configure such a client to match.

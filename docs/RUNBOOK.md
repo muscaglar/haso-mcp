@@ -414,7 +414,7 @@ How to tell it worked:
   only and cannot act.
 - Covers always need a witness, so they never appear in `reach`.
 
-## 6. The household mount: calendar, notes, mail, to-do lists and phones
+## 6. The household mount: calendar, notes, mail, to-do lists, phones and speech
 
 When: you enable the household mount, or something it does surprises you.
 
@@ -484,7 +484,8 @@ With `household:write` it can do this, six writes a minute in all, and nothing e
 - where it has a `speech` key, have its script say a line of up to 200 characters in a listed room.
 
 It cannot read a file outside the notes directory, send mail, write to a calendar, delete or rename a
-to-do item, reach a phone household.yaml does not list, or put a link of its own on a phone. So:
+to-do item, reach a phone household.yaml does not list, put a link of its own on a phone, start any other
+script, or have a line said in a room household.yaml does not list. So:
 
 - Keep out of the notes directory and off those lists whatever a thief must not read.
 - A note on a phone can look like the household's own: list only the people who expect notes from the

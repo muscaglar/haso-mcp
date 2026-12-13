@@ -1,4 +1,4 @@
-"""The household mount's core: calendar, notes, mail ingest, to-do lists and phones, each small.
+"""The household mount's core: calendar, notes, mail, to-do lists, phones and speech, each small.
 
 `calendar.py`, `notes.py` and `mail.py` each hold a port, its one real adapter and nothing else;
 `service.py` holds the calendar and notes tools, `todo.py` the three to-do tools over Home

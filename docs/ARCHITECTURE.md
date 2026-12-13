@@ -927,8 +927,8 @@ This section lists what v0.1 contains, what will never be built, and what is def
 
 - the two mounts and their tools as listed in `docs/CONTRACTS.md`, dry run, `undo` and the optional agent
   scenes included;
-- the optional household mount: calendar read, notes, mail ingest, to-do lists, a note to a listed phone
-  (section 12 below says what bounds it);
+- the optional household mount: calendar read, notes, mail ingest, to-do lists, a note to a listed phone,
+  a sentence said in a listed room (section 12 below says what bounds it);
 - the three tiers, with soft and entity-edge witness confirmation;
 - the NEVER list, enforced twice;
 - the fast path;

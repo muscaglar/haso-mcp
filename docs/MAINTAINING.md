@@ -337,9 +337,10 @@ port, ONE real adapter and nothing else:
 | `notes.py` | `NotesStore` | `MarkdownNotes` |
 | `mail.py` | `Mailbox` | `ImapMailbox`, plus the acceptance rules `judge` and the `MailIngest` service |
 
-There is one fake per port, in `testing.py`. `todo.py` and `phones.py` are the exceptions, and show the smallest
-case. Their source IS Home Assistant, so `TodoService` and `PhoneService` sit straight on the facades `TodoHa`
-and `PhoneHa`. Their double is the in-memory house (`FakeHouse.todo_lists`, `FakeHouse.phones`).
+There is one fake per port, in `testing.py`. `todo.py`, `phones.py` and `speech.py` are the exceptions, and show
+the smallest case. Their source IS Home Assistant, so `TodoService`, `PhoneService` and `SpeechService` sit
+straight on the facades `TodoHa`, `PhoneHa` and `SpeechHa`. Their double is the in-memory house
+(`FakeHouse.todo_lists`, `FakeHouse.phones`, `FakeHouse.script_runs`).
 
 1. **Another implementation of a source** (a calendar read straight from CalDAV, notes in a database):
    - copy the source's module and implement its port;

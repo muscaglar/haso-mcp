@@ -1,4 +1,4 @@
-"""The MCP server for `/household/mcp`: calendar, notes, to-do lists and phones, for a model.
+"""The MCP server for `/household/mcp`: calendar, notes, to-do, phones and speech, for a model.
 
 A THIRD separate server object with its own tool registry. It serves only the tools whose source
 household.yaml configures, and its object graph holds nothing that can act on the house but the

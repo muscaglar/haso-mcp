@@ -261,7 +261,7 @@ in-memory doubles, never against the real thing.
     mounts.
   - `deploy/addon/config.yaml` is checked as a file and has never been installed. `supervisor` mode has
     never met a real Supervisor and has no container image: only the manifest ships.
-- **The household mount** (`/household/mcp`: calendar, notes, mail ingest, to-do lists, speech).
+- **The household mount** (`/household/mcp`: calendar, notes, mail ingest, to-do lists, phones, speech).
   UNVERIFIED against a real CalDAV calendar and a real mailbox: `calendar.get_events` and IMAP are
   imitated in the tests. It is off unless `household_file` is set. Before enabling it on a real house,
   the server's Home Assistant token must belong to a dedicated NON-admin user (`standalone` mode); see
