@@ -121,7 +121,7 @@ A name a client, an operator or a dashboard can see is a contract: write the doc
 - **A service or a domain** (`docs/MAINTAINING.md` "A service, or a domain"; the contract is in `docs/CONTRACTS.md`
   "8. `policy.yaml`"). "The service table" is two things: `HouseService` in `src/haso_house/domain/services.py`, the
   frozen (domain, service) pairs ACTUATION can emit, and `_ROWS` in `src/haso_house/service_table.py`, from an action
-  kind and a domain to a pair. Six more calls (calendar, weather, to-do, notify) are literals of
+  kind and a domain to a pair. Six more calls (calendar, weather, to-do, notify) are written by
   `src/haso_house/ha/commands/requests.py`, pinned as a SET in `tests/domain/test_services.py`. The tier is chosen
   in ONE place: WITNESS, unless you argue the pair into `KEY_ALONE_SERVICES` of `src/haso_house/domain/policy.py`. A
   new domain also enters `SCOPE_DOMAINS`, so clients.yaml accepts it (`tests/keys/test_parse_clients.py`). Pinned:

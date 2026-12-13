@@ -272,7 +272,10 @@ ANN = {"name": "Ann", "notify": "mobile_app_ann_phone"}
     ("broken", "place"),
     [
         (_people(), "phones.people"),
-        (_people(*[{"name": f"P{n}", "notify": f"p{n}"} for n in range(9)]), "phones.people"),
+        (
+            _people(*[{"name": f"P{n}", "notify": f"mobile_app_p{n}"} for n in range(9)]),
+            "phones.people",
+        ),
         (_people({"notify": ALICE}), "phones.people.0.name"),
         (_people({"name": "", "notify": ALICE}), "phones.people.0.name"),
         (_people({"name": "x" * 41, "notify": ALICE}), "phones.people.0.name"),
@@ -281,7 +284,11 @@ ANN = {"name": "Ann", "notify": "mobile_app_ann_phone"}
         (_people({"name": "Alice"}), "phones.people.0.notify"),
         (_people({"name": "Alice", "notify": f"notify.{ALICE}"}), "phones.people.0.notify"),
         (_people({"name": "Alice", "notify": "Mobile_App_Alice"}), "phones.people.0.notify"),
-        (_people({"name": "Alice", "notify": "x" * 65}), "phones.people.0.notify"),
+        (_people({"name": "Alice", "notify": "mobile_app_" + "x" * 54}), "phones.people.0.notify"),
+        # `notify` itself would reach every phone; the others are not phones at all.
+        (_people({"name": "Alice", "notify": "notify"}), "phones.people.0.notify"),
+        (_people({"name": "Alice", "notify": "persistent_notification"}), "phones.people.0.notify"),
+        (_people({"name": "Alice", "notify": "family_phones"}), "phones.people.0.notify"),
         (_people({"name": "Alice", "notify": ALICE, "maps": "waze"}), "phones.people.0.maps"),
         (_people({"name": "Alice", "notify": ALICE, "phone": "x"}), "phones.people.0.phone"),
         (_people(ANN, {"name": "ANN", "notify": ALICE}), "phones"),

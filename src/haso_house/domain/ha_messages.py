@@ -280,8 +280,9 @@ class NotifyPhone(HaRequest[None]):
     the action is the owner's, and the push holds what `PhonePush` allows and nothing more.
 
     Raises:
-        InvalidValueError: An action that is no notify action's name, or a push of
-            `MAX_PUSH_BYTES` or more, which a push service would refuse or cut.
+        InvalidValueError: An action that is not one Companion app phone's (`notify` itself would
+            reach every phone), or a push of `MAX_PUSH_BYTES` or more, which a push service would
+            refuse or cut.
     """
 
     kind: ClassVar[HaRequestKind] = HaRequestKind.NOTIFY_PHONE
@@ -290,7 +291,7 @@ class NotifyPhone(HaRequest[None]):
 
     def __post_init__(self) -> None:
         if re.fullmatch(NOTIFY_ACTION_PATTERN, self.action) is None:
-            raise InvalidValueError("a notify action is 1 to 64 of a-z, 0-9 and _")
+            raise InvalidValueError("a notify action is one phone's: mobile_app_ and a-z, 0-9, _")
         if self.push.size >= MAX_PUSH_BYTES:
             raise InvalidValueError(f"a push must stay under {MAX_PUSH_BYTES} bytes")
 

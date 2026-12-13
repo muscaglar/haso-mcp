@@ -238,8 +238,28 @@ def test_a_pushs_title_is_one_line_of_at_most_the_longest_place(title: str, erro
 
 
 @pytest.mark.parametrize(
-    "action", ["", "Mobile_App", "mobile-app", "notify.mobile_app_alice", "x" * 65, "send message"]
+    "action",
+    [
+        "",
+        "notify",  # the Companion app's action without a target: EVERY phone it registered
+        "persistent_notification",
+        "send_message",
+        "family_phones",  # a notify group: several phones
+        "mobile_app_",
+        "Mobile_App_Alice",
+        "mobile-app-alice",
+        "notify.mobile_app_alice",
+        "mobile_app_alice phone",
+        "mobile_app_" + "x" * 54,  # 65 characters
+    ],
 )
-def test_a_notify_action_is_a_bare_lower_case_name(action: str) -> None:
-    with pytest.raises(InvalidValueError, match="a notify action is"):
+def test_a_notify_action_is_one_companion_app_phones_and_never_notify_itself(action: str) -> None:
+    with pytest.raises(InvalidValueError, match="a notify action is one phone's"):
         NotifyPhone(action, PhonePush("Go."))
+
+
+@pytest.mark.parametrize(
+    "action", ["mobile_app_alice_phone", "mobile_app_7", "mobile_app_" + "x" * 53]
+)
+def test_a_phones_action_is_mobile_app_and_its_device_in_64_characters_at_most(action: str) -> None:
+    assert NotifyPhone(action, PhonePush("Go.")).action == action

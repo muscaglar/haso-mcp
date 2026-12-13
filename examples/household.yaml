@@ -44,7 +44,7 @@ todo:                           # Home Assistant's own to-do and shopping lists;
 phones:                         # send_to_phone: a short note on a listed person's phone; docs/RUNBOOK.md
   people:                       # ONLY these, by `name`, whole and ignoring case; at most eight
     # `notify`: the phone's notify action without `notify.`, as Home Assistant lists it under
-    # Developer tools, Actions (the Companion app's `mobile_app_<device>`). `maps`: apple (the
-    # default) or google, the app a note with a destination opens directions in.
+    # Developer tools, Actions: the Companion app's `mobile_app_<device>`, and nothing else. `maps`:
+    # apple (the default) or google, the app a note with a destination opens directions in.
     - {name: Alice, notify: mobile_app_alice_phone}
     - {name: Ben, notify: mobile_app_ben_phone, maps: google}

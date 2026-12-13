@@ -1047,7 +1047,8 @@ Apple Maps or Google Maps, from wherever the phone is. Without the `phones` key 
    the phone's. Send it a test message from there: if that does not arrive, nothing this server sends will.
 3. **Name the person in `household.yaml`** (section 6 sets that file up), and restart.
    - `name` is what a person says ("send it to Alice"). Each name once, ignoring case; at most eight.
-   - `notify` is the action WITHOUT `notify.`: lower-case letters, digits and `_`.
+   - `notify` is the action WITHOUT `notify.`: `mobile_app_`, then lower-case letters, digits and `_`.
+     Nothing else starts: `notify` on its own would reach every phone, and another notifier is no phone.
    - `maps` is `apple` (the default) or `google`: the app a destination opens in.
 
    ```yaml

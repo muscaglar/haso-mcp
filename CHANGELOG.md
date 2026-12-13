@@ -10,7 +10,8 @@ client, an operator, a file or a log reader can rely on.
 
 - **contract** A new household tool, `send_to_phone`, puts a short note on the phone of a person
   household.yaml lists under a new optional section, `phones` (`people`: a `name`, the phone's `notify`
-  action, and `maps`: `apple` or `google`). Without the section the tool does not exist; with it, the
+  action, which must be the Companion app's `mobile_app_<device>`, and `maps`: `apple` or `google`).
+  Without the section the tool does not exist; with it, the
   tool's description names the people, and a name it does not list is `miss / no_match` with the names
   in `detail.people`. With a `destination` the note carries a directions link that the SERVER writes, to
   Apple Maps or Google Maps, with no start, so the maps app starts from where the phone is. That link goes

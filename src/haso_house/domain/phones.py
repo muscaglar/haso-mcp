@@ -23,8 +23,10 @@ PHONE_TEXT_LENGTHS: Mapping[str, int] = MappingProxyType(
     {"person": 40, "text": 400, "title": 60, "destination": 200}
 )
 """The four texts of `send_to_phone`, each ONE printable line, and the most characters of each."""
-NOTIFY_ACTION_PATTERN = r"^[a-z0-9_]{1,64}$"
-"""A phone's notify action as household.yaml names it, without `notify.`: `mobile_app_<device>`."""
+NOTIFY_ACTION_PATTERN = r"^mobile_app_[a-z0-9_]{1,53}$"
+"""A phone's notify action as household.yaml names it, without `notify.`: the Companion app's
+`mobile_app_<device>`, 64 characters at most. Never `notify` itself, which reaches EVERY phone the
+Companion app registered, and never another notifier (mail, a chat, a speaker): none is a phone."""
 MAX_LINK_LENGTH = 2048
 MAX_PUSH_BYTES = 3500
 """A push must stay UNDER this: the UTF-8 of its message, its title and its `data` as compact JSON.

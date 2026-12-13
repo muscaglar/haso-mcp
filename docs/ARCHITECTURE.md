@@ -732,8 +732,9 @@ write: `TodoHa` to-do lists, `PhoneHa` a note to a phone.
 `PhoneHa` builds ONE request, `NotifyPhone`: the legacy action `notify.<name>` of the Companion app.
 
 - The facade takes an action only if household.yaml's `phones` lists it, and the request type takes only
-  a name of `a-z`, `0-9` and `_`. The codec writes the domain `notify` and sends no target. So the action
-  is the one place configuration names a service, and only within `notify`.
+  a Companion app phone's own action, `mobile_app_` and then `a-z`, `0-9` and `_`: never `notify`
+  itself, which reaches every phone, nor another notifier. The codec writes the domain `notify` and sends
+  no target. So the action is the one place configuration names a service, and only within `notify`.
 - What it sends is a `PhonePush` (`domain/phones.py`), and its `data` is derived, never passed in: a
   group, and with directions a tag and the link, as `url` for iOS and as `clickAction` for Android. The
   link is one the server wrote, https, to Apple Maps or Google Maps, at most 2,048 characters. A model's

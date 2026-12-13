@@ -1445,7 +1445,8 @@ the message, of the title and of `data` written as compact JSON. Nothing is sent
 **How `send_to_phone` reaches a phone.** It uses a facade of its own (`PhoneHa`).
 
 - It takes WHICH person's phone, as the action household.yaml names for it, and a push the server built.
-  An action household.yaml does not name is refused before anything is sent.
+  An action household.yaml does not name is refused before anything is sent, and so is one that is not a
+  Companion app phone's own, `mobile_app_<device>`.
 - It sends ONE service call: the Companion app's legacy per-phone action `notify.<notify>`, with `message`,
   `title` and `data`, and no target. Not `notify.send_message`: that action drops `data`, and the link with
   it.
@@ -2759,7 +2760,8 @@ Owners edit it. It is named by the `household_file` setting, and read once, at s
 - `mail.rejected_folder` or the mailbox log-in is not ASCII;
 - the notes directory does not exist, or the server's user cannot write it;
 - a credentials file is readable by group or others;
-- two of `phones.people` share a name, ignoring case.
+- two of `phones.people` share a name, ignoring case;
+- a `phones.people[].notify` is not a Companion app phone's action, `mobile_app_<device>`.
 
 A calendar reference that does not resolve to exactly one `calendar` entity, or a to-do reference that does
 not resolve to exactly one `todo` entity, is NOT served. It is an error of `haso-mcp lint`.
@@ -2783,7 +2785,7 @@ it should not be able to administer the house.
 | `todo.default` | the first list | the `name` a call that gives no `list` is about; it must be one of the listed names |
 | `phones.people` | required, 1..8 | the ONLY people `send_to_phone` sends to, `{name, notify, maps}` each, in the order its description names them. Without the `phones` key the tool is NOT LISTED and answers as any unknown tool |
 | `phones.people[].name` | required | 1..40 characters, ONE printable line: the word a caller picks the person by, whole and ignoring case, and the name the answer says ("Sent to Alice's phone."). No two people share one, ignoring case |
-| `phones.people[].notify` | required | the phone's notify action without `notify.`: for the Companion app `mobile_app_<device>`, as Home Assistant lists it under Developer tools, Actions. 1..64 characters of `a-z`, `0-9` and `_`. Nothing checks it before a note is sent: one that is not there answers `unavailable / house_unavailable` |
+| `phones.people[].notify` | required | the phone's notify action without `notify.`: the Companion app's `mobile_app_<device>`, as Home Assistant lists it under Developer tools, Actions. `mobile_app_` and then 1..53 characters of `a-z`, `0-9` and `_`, so 64 at most. Any other action is an error: `notify` itself would reach every phone, and another notifier is not a phone. Nothing checks it before a note is sent: one that is not there answers `unavailable / house_unavailable` |
 | `phones.people[].maps` | `apple` | `apple` or `google`: which maps app the link of a note with a destination opens (section 3.3) |
 | `reads_taint` | `true` | whether a household read that succeeds taints the session that made it, which ends house control and the four household writes in that conversation (section 3.3). `false` leaves the session as the read found it; a session tainted otherwise is refused as before. A YAML boolean and nothing else: `no` and `false` are the same, `"no"` or `0` is an error |
 
