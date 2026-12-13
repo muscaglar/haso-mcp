@@ -237,6 +237,7 @@ src/haso_mcp/
                           `run_scene` the caller's scenes, a household tool what `reads_taint` makes a
                           read cost                                               [tests/mcp_plumbing]
   arguments.py            raw arguments -> domain requests, validated by US       [tests/mcp_plumbing]
+  argument_fields.py      Fields: a call's arguments, read against its schema     [tests/mcp_plumbing]
   auth.py                 StaticKeyVerifier; MountDoor, what every mount does alike: the caller, tool visibility
                           and default-deny `open_call`, the `tool.call` span, crash and denial reports,
                           safe requests                                           [tests/mcp_plumbing]
@@ -301,7 +302,9 @@ This section shows which code may import which. Imports point inwards. `import-l
         |
    confirmation | auth | gate | auth_journal
         |
-   envelope | schemas | descriptions | arguments | config                   haso_mcp
+   envelope | schemas | descriptions | arguments | config
+        |
+   argument_fields                                                          haso_mcp
   ------+---------------------------------------------------------------------------
    haso_house.usecases | household  use cases depend on PORTS only, never on a core module  haso_house
         |
