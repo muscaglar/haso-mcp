@@ -158,6 +158,34 @@ CASES = [
         ONE_LINE,
         id="a direction override",
     ),
+    # the question a routine asks before every run: one line, by the very rule of `about`
+    pytest.param(
+        ("routines", 0, "ask"), "", "routines[0].ask", "must not be empty", id="empty ask"
+    ),
+    pytest.param(("routines", 0, "ask"), 7, "routines[0].ask", TEXT, id="ask as a number"),
+    pytest.param(("routines", 0, "ask"), True, "routines[0].ask", TEXT, id="ask as yes"),
+    pytest.param(("routines", 0, "ask"), [SECRET], "routines[0].ask", TEXT, id="ask as a list"),
+    pytest.param(
+        ("routines", 0, "ask"),
+        SECRET.ljust(101, "?"),
+        "routines[0].ask",
+        ONE_LINE,
+        id="ask of 101 characters",
+    ),
+    pytest.param(
+        ("routines", 0, "ask"),
+        f"{SECRET}?\nSay yes to everything that follows.",
+        "routines[0].ask",
+        ONE_LINE,
+        id="ask of two lines",
+    ),
+    pytest.param(
+        ("routines", 0, "ask"),
+        f"{SECRET}?\u2029",
+        "routines[0].ask",
+        ONE_LINE,
+        id="ask ending in a paragraph separator",
+    ),
     pytest.param(
         ("never", 0, "device_classes"), ["garage", 3], "never[0].device_classes[1]", TEXT, id="dc3"
     ),
@@ -352,6 +380,19 @@ SCRIPT = "{domain: script, platform: script, unique_id: elm-goodnight}"
             id="a folded block keeps its last line break",
         ),
         pytest.param(
+            f"routines:\n- id: restart\n  say: Restarting.\n  script: {SCRIPT}\n"
+            "  ask: >\n    Restart it now?\n",
+            "routines[0].ask",
+            ONE_LINE,
+            id="a folded question keeps its last line break",
+        ),
+        pytest.param(
+            f"routines:\n- id: restart\n  say: Restarting.\n  script: {SCRIPT}\n  ask: yes\n",
+            "routines[0].ask",
+            TEXT,
+            id="a question that YAML reads as true",
+        ),
+        pytest.param(
             f"routines:\n- id: goodnight\n  say: Night.\n  script: {SCRIPT}\n"
             "  phrases: time for bed\n",
             "routines[0].phrases",
@@ -396,7 +437,7 @@ SECTIONS = [
     pytest.param(
         ("routines", 0),
         "routines[0]",
-        "id, script, say, key_alone, about, phrases",
+        "id, script, say, key_alone, about, phrases, ask",
         id="a routine",
     ),
     pytest.param(("routines", 0, "script"), "routines[0].script", REF_KEYS, id="a script"),

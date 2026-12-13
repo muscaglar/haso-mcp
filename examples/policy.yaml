@@ -33,6 +33,12 @@ clamps:
 # each one line of at most 60 characters). Case, spaces and every punctuation mark but an
 # apostrophe do not count, and no two routines may share a name. It is still `run_routine`: the
 # same tier, the same questions. At most 40 routines.
+#
+# `ask` (optional, one line of at most 100 characters) is a question the server asks before EVERY
+# run, after a wake word too, in your words: write it as it should be heard. A key-alone routine
+# runs on a spoken yes to it; one that needs the button, as `restart_home_assistant` below, says it
+# before asking for the press, and a yes never stands in for the press. The yes is the speaker's
+# own answer: it stops a misheard sentence or a television, not a stolen key.
 routines:
   - id: goodnight
     about: lights out in every room and the heating turned down
@@ -44,6 +50,7 @@ routines:
     script: {domain: script, platform: script, unique_id: elm-welcome-home}
     say: "Welcome home."
   - id: restart_home_assistant
+    ask: "Restart Home Assistant? The house will be offline for a minute or two."
     script: {domain: script, platform: script, unique_id: elm-restart-home-assistant}
     say: "Restarting Home Assistant."
 

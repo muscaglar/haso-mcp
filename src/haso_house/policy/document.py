@@ -137,7 +137,8 @@ _Id = Annotated[_Text, _shaped(rf"[A-Za-z0-9._+-]{{1,{MAX_TOKEN_LENGTH}}}", "not
 _Line = Annotated[
     _Text, _held_to(lambda text: is_one_line(text, MAX_ROUTINE_ABOUT_LENGTH), "not_one_line")
 ]
-"""A routine's `about`: the description of `run_routine` shows it to a model, beside the id."""
+"""A routine's `about`, which the description of `run_routine` shows a model beside the id, or its
+`ask`, the question a person hears before every run: one rule for both."""
 _Phrase = Annotated[_Text, _held_to(is_routine_phrase, "not_a_phrase")]
 """A sentence that names a routine on the fast path, besides its id said as words."""
 _Place = Annotated[_Text, _held_to(is_place, "not_a_place")]
@@ -227,7 +228,8 @@ class _RoutineSection(_Section):
     """One routine of `run_routine`: an audited script and the sentence that follows it.
 
     `about`, a line on what it does, is what the tool's description shows of it, beside the id.
-    `phrases` are sentences that run it on the fast path, as its id said as words does.
+    `phrases` are sentences that run it on the fast path, as its id said as words does. `ask` is
+    a question asked before every run of it, by the rule of `about`.
     """
 
     routine_id: _Id = Field(alias="id")
@@ -236,6 +238,7 @@ class _RoutineSection(_Section):
     key_alone: bool = False
     about: _Line | None = None
     phrases: list[_Phrase] = Field(default_factory=list[str])
+    ask: _Line | None = None
 
     def to_routine(self, path: str) -> Routine:
         if len(self.phrases) > MAX_ROUTINE_PHRASES:
@@ -249,6 +252,7 @@ class _RoutineSection(_Section):
             self.key_alone,
             self.about,
             tuple(self.phrases),
+            self.ask,
         )
 
 

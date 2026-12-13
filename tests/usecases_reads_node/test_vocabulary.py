@@ -254,8 +254,8 @@ async def test_routines_are_words_and_only_for_a_key_that_may_act() -> None:
 
     assert acting[4:7] == ["goodnight", "welcome home", "restart home assistant"]
     text = "\n".join(acting)
-    for never in ("lights out", "heating", "Good night", "Welcome home.", "Restarting"):
-        assert never not in text  # its `about` and its `say`
+    for never in ("lights out", "heating", "Good night", "Welcome home.", "Restarting", "offline"):
+        assert never not in text  # its `about`, its `say` and its `ask`
     routines = {"goodnight", "welcome home", "restart home assistant"}
     assert all(line.casefold() not in routines for line in reading)
     assert routine_words(renamed) == "movie night v2 late"

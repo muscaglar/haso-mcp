@@ -13,7 +13,8 @@ first, a group's members would tell whether an entity the caller cannot see exis
 6. taint     a tainted session is refused; what a client claims can only raise
 7. clamps    a number is brought inside the owner's bounds, BEFORE step 4 reads it; a light is
              planned for what it can take of a look (`planning.py`)
-8. confirm   the confirmation still owed, or whether the proof given is enough
+8. confirm   the confirmation still owed, or whether the proof given is enough; a routine with
+             its own question (`ask`) owes one on every run, in its words
 
 `explain` runs the same steps, mints nothing and logs nothing. No entity id is logged.
 """
@@ -50,6 +51,7 @@ from haso_house.domain import (
     PolicyDocument,
     PolicyExplanation,
     ProposedAction,
+    ProposedWork,
     ReasonCode,
     Refused,
     RoutineId,
@@ -148,6 +150,7 @@ class _Allowed:
     owed: ConfirmationKind | None
     many: bool = False  # asked about because of how MANY things: the question says the number
     left_out: LeftOut = MappingProxyType({})
+    question: str | None = None  # the routine's own (`ask`): asked on every run, in its words
 
     @property
     def reason(self) -> ReasonCode | None:
@@ -309,9 +312,15 @@ class PolicyEngine:
             say = unavailable_say(objection, client, caps, count, alone)
             return _Stopped(objection, verdicts, tier, say=say)
         adjustment = next((t.adjustment for t in judged if t.adjustment is not None), None)
-        owed = _owed(case, tier, self._document.soft_confirm, many)
+        question = self._question(work)  # it ADDS a confirmation: it never lowers the tier
+        owed = _owed(case, tier, self._document.soft_confirm, many or question is not None)
         left = MappingProxyType({t.verdict.entity_id: t.left_out for t in judged if t.left_out})
-        return _Allowed(verdicts, tier, _calls(judged), adjustment, owed, many, left)
+        return _Allowed(verdicts, tier, _calls(judged), adjustment, owed, many, left, question)
+
+    def _question(self, work: ProposedWork) -> str | None:
+        """The owner's question before every run of a routine (`ask`), when `work` runs one."""
+        routine = self._document.routine(work.routine) if isinstance(work, RoutineRun) else None
+        return None if routine is None else routine.ask
 
     def _judge(self, case: _Case, work: EntityAction | None, entity: Entity) -> _Target:
         """Steps 2 to 5, and the clamp, for one target of `act`, the fast path or a scene."""
@@ -368,7 +377,8 @@ class PolicyEngine:
         if owed is not None:
             ids = tuple(entity.entity_id for entity in case.entities)
             services = tuple(dict.fromkeys(call.service for call in calls))
-            prompt = prompt_for(proposal.work, case.entities, case.snapshot, owed, found.many)
+            work, many, question = proposal.work, found.many, found.question
+            prompt = prompt_for(work, case.entities, case.snapshot, owed, many, question)
             return NeedsConfirmation(decision_id, owed, tier, ids, digest, prompt, services)
         action = self._minter.mint(
             decision_id=decision_id,
@@ -421,8 +431,14 @@ def _objection(case: _Case, tier: Tier) -> ReasonCode | None:
     return None
 
 
-def _owed(case: _Case, tier: Tier, soft: SoftConfirmPolicy, many: bool) -> ConfirmationKind | None:
-    """Step 8: which confirmation is still owed. A soft one is only ever asked for KEY_ALONE."""
+def _owed(
+    case: _Case, tier: Tier, soft: SoftConfirmPolicy, always: bool
+) -> ConfirmationKind | None:
+    """Step 8: which confirmation is still owed. A soft one is only ever asked for KEY_ALONE.
+
+    `always`: a yes is owed whatever the turn claims: the count alone asked for a witness the
+    client has not got, or the routine asks its own question. A WITNESS tier still owes the press.
+    """
     if case.proof is not None:
         return None
     if tier is Tier.WITNESS:
@@ -430,4 +446,4 @@ def _owed(case: _Case, tier: Tier, soft: SoftConfirmPolicy, many: bool) -> Confi
     claims = case.proposal.claims
     unattended = soft.when_no_wake_word and not claims.wake_word
     over_media = soft.when_media_playing and claims.media_playing
-    return ConfirmationKind.SOFT if unattended or over_media or many else None
+    return ConfirmationKind.SOFT if unattended or over_media or always else None

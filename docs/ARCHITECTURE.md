@@ -551,7 +551,8 @@ SDK makes after unsealing.
 
 The two kinds of confirmation:
 
-- **Soft** (KEY_ALONE tier, asked when the turn had no wake word or media is playing).
+- **Soft** (KEY_ALONE tier, asked when the turn had no wake word or media is playing, and before every run
+  of a routine with its own question, `ask` in policy.yaml, in the owner's words).
   - The round carries a yes/no form. The client asks the person (a spoken code word, a knob press) and
     retries with the answer.
   - This defeats a television talking to the node. It does not defeat a compromised node.

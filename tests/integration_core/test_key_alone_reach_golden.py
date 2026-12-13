@@ -151,19 +151,46 @@ async def test_a_key_for_all_areas_and_lights_reaches_every_light_and_the_key_al
     assert [entry.routine for entry in entries if entry.routine] == ["goodnight"]
 
 
+def _engine(core: Core, document: PolicyDocument) -> PolicyEngine:
+    _, minter = approval_authority()
+    never = NeverRules.with_additions(document.never)
+    audited = AuditedTargets.of(document)
+    return PolicyEngine(document, never, audited, minter, core.clock, core.telemetry)
+
+
+async def test_a_key_alone_routine_that_asks_first_is_within_reach_as_any_other(
+    core: Core,
+) -> None:
+    # Its question is answered by the CLIENT, and a stolen key says yes too: a question narrows
+    # no reach, so the line is the one the routine would have without it.
+    def restart_on_the_key_alone(ask: str | None) -> PolicyDocument:
+        routines = tuple(
+            replace(each, key_alone=True, ask=ask)
+            if each.routine_id == "restart_home_assistant"
+            else each
+            for each in core.policy.routines
+        )
+        return replace(core.policy, routines=routines)
+
+    asking = restart_on_the_key_alone("Restart Home Assistant? The house will be offline.")
+    silent = restart_on_the_key_alone(None)
+
+    entries = _reach(core, _engine(core, asking), asking)
+
+    assert entries == _reach(core, _engine(core, silent), silent)
+    assert {(entry.client_id, entry.routine) for entry in entries if entry.routine} == {
+        (KITCHEN, "goodnight"),
+        (LOUNGE, "goodnight"),
+        (KITCHEN, "restart_home_assistant"),
+        (LOUNGE, "restart_home_assistant"),
+    }
+
+
 async def test_without_clamps_no_volume_and_no_set_point_is_within_reach_of_a_key(
     core: Core,
 ) -> None:
     bare = PolicyDocument(serial=1)
-    _, minter = approval_authority()
-    engine = PolicyEngine(
-        bare,
-        NeverRules.with_additions(bare.never),
-        AuditedTargets.of(bare),
-        minter,
-        core.clock,
-        core.telemetry,
-    )
+    engine = _engine(core, bare)
 
     entries = _reach(core, engine, bare)
 

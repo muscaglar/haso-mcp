@@ -18,6 +18,7 @@ routines:
     script: {domain: script, platform: script, unique_id: elm-welcome-home}
     say: "Welcome home."
   - id: restart_home_assistant
+    ask: "Restart Home Assistant? The house will be offline for a minute or two."
     script: {domain: script, platform: script, unique_id: elm-restart-home-assistant}
     say: "Restarting Home Assistant."
 audited_scenes:

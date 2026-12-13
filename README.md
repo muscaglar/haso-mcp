@@ -78,6 +78,9 @@ The tier is decided by the server on the entities a request resolves to, never o
   them, whatever its room.
 - When the turn had no wake word, or media is playing, the server also asks for a spoken or pressed
   "yes". That defeats a television, not a stolen node.
+- A routine with its own question (`ask` in `policy.yaml`) asks it before every run, after a wake word
+  too: "Restart Home Assistant? The house will be offline for a minute or two." A routine that needs the
+  button says it before asking for the press.
 - A speaker with no confirm button is asked the same "yes" for more entities than that, up to the
   witness cap ("That's 11 things at once. Shall I go ahead?"; `limits.many_without_witness: ask`, the
   default).
@@ -256,6 +259,9 @@ in-memory doubles, never against the real thing.
   house shows it: a group with a line of its own is NOT being read so. The question a speaker with no
   confirm button asks about many things at once ("That's 11 things at once. Shall I go ahead?") has been
   answered by the test harness only, never by a real voice node.
+- **A routine's own question** (`ask` in `policy.yaml`). UNVERIFIED: asked and answered by the test
+  harness only. No real voice node has spoken a routine's own question in place of "Shall I go ahead?",
+  or before a press, and no real routine has run after it.
 - **The `weather` tool.** UNVERIFIED against a real Home Assistant, above all the shape of what
   `weather.get_forecasts` answers. It was written from the documented service and is parsed
   defensively: rows that cannot be read are dropped, and an envelope that cannot be read answers "I

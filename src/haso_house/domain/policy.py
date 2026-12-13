@@ -204,7 +204,8 @@ HARD_MAX_AGENT_SCENES = 40
 a model, so its description stays bounded as `run_routine`'s does."""
 
 MAX_ROUTINE_ABOUT_LENGTH = 100
-"""The most characters of a routine's `about`, the line `run_routine` shows beside its id."""
+"""The most characters of a routine's `about`, the line `run_routine` shows beside its id, and of
+its `ask`, the question a person hears before every run."""
 
 MAX_ROUTINE_PHRASES = 8
 """The most `phrases` one routine has: sentences that name it, besides its id said as words."""
@@ -261,10 +262,11 @@ class Routine:
     `key_alone` is True only for a routine that is safe with no witness; the default is WITNESS.
     `about` is the owner's own line on what the routine does: the description of `run_routine`
     shows it beside the id, and nothing else of the routine. `phrases` are sentences that name it
-    on the fast path, besides its id said as words (`RoutineNames`).
+    on the fast path, besides its id said as words (`RoutineNames`). `ask` is the owner's question
+    before EVERY run: it adds a confirmation in those words, and lowers no tier.
 
     Raises:
-        InvalidValueError: An `about` that is not one printable line of at most
+        InvalidValueError: An `about` or an `ask` that is not one printable line of at most
             `MAX_ROUTINE_ABOUT_LENGTH` characters, more than `MAX_ROUTINE_PHRASES` phrases, or a
             phrase that is not `is_routine_phrase`.
     """
@@ -275,12 +277,14 @@ class Routine:
     key_alone: bool = False
     about: str | None = None
     phrases: tuple[str, ...] = ()
+    ask: str | None = None
 
     def __post_init__(self) -> None:
-        if self.about is not None and not is_one_line(self.about, MAX_ROUTINE_ABOUT_LENGTH):
+        lines = (line for line in (self.about, self.ask) if line is not None)
+        if not all(is_one_line(line, MAX_ROUTINE_ABOUT_LENGTH) for line in lines):
             raise InvalidValueError(
-                f"routine {self.routine_id!r}: about must be one printable line of at most "
-                f"{MAX_ROUTINE_ABOUT_LENGTH} characters"
+                f"routine {self.routine_id!r}: about and ask must each be one printable line of "
+                f"at most {MAX_ROUTINE_ABOUT_LENGTH} characters"
             )
         phrases = self.phrases
         if len(phrases) > MAX_ROUTINE_PHRASES or not all(map(is_routine_phrase, phrases)):

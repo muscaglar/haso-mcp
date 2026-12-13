@@ -71,11 +71,13 @@ answers speak too:
 `src/haso_house/domain/envelope.py`). Three reasons are worded by their CAUSE instead, in the fixed templates
 below. A template holds whole numbers, and never an entity, a name or an area. The one exception is the
 question every `save_scene` asks: it names the area and the scene, because that is what the person says yes
-to.
+to. A routine's own question is no template at all: it is the owner's line in policy.yaml (`ask`, section 8),
+said as written.
 
 | Reason | When | `say` |
 |---|---|---|
 | `soft_confirmation_required` | no wake word, or media is playing | "Shall I go ahead?" |
+| `soft_confirmation_required` | a key-alone routine with its own question (`ask`, section 8), on EVERY run, after a wake word and with nothing playing too. Also when there was no wake word or media is playing as well: it is ONE question, the routine's own | its `ask`, as written: "Restart Home Assistant? The house will be offline for a minute or two." |
 | `soft_confirmation_required` | ONLY the count asks for a witness, the client has none set up, and policy.yaml says `many_without_witness: ask` (the default; section 8). Also when the wake word is missing as well: it is ONE question | "That's 11 things at once. Shall I go ahead?" |
 | `soft_confirmation_required` | `save_scene`, every time (section 3.1) | "Shall I save the Lounge as date night?"; for a name an agent scene already has, "Shall I replace date night with the Lounge as it is now?" |
 | `too_many_targets` | `save_scene`, for an area with more lights than one scene may keep: the key-alone cap the client meets | "That's more lights than one scene may keep, which is 6." |
@@ -204,7 +206,8 @@ The prefix of this key is a fixed string of contract version 1. So is the prefix
 - `find`, `query`, `weather`, `location`, `node_hello`, `outbox_ack` and resource reads are never refused for
   taint.
 
-`wake_word: false` or `media_playing: true` on a KEY_ALONE action adds a SOFT confirmation (section 5).
+`wake_word: false` or `media_playing: true` on a KEY_ALONE action adds a SOFT confirmation (section 5). A
+routine with its own question (`ask`, section 8) asks it whatever the claim says.
 
 **Calls outside a turn.** A node's own code makes some calls outside any turn: `node_hello`, `outbox_ack`,
 every resource read and `tools/list`. These normally carry NO claim.
@@ -426,8 +429,9 @@ From there the call IS that `run_routine` call:
 - It runs under this call's `idempotency_key` and the digest of its `text` and `language`. The same key with
   other words is still `idempotency_conflict`.
 - It is admitted, charged and decided as `run_routine`. That means WITNESS unless the routine is `key_alone`;
-  a soft confirmation when the turn had no wake word or media is playing; and `refused / tainted_session` in
-  a tainted session, after a wake word too, since a script is only ever turned on by `run_routine`.
+  a soft confirmation when the turn had no wake word or media is playing; the routine's own question, on
+  every run, when it has one (`ask`); and `refused / tainted_session` in a tainted session, after a wake
+  word too, since a script is only ever turned on by `run_routine`.
 - It is confirmed as `run_routine` is: the client retries this same `handle_utterance` call, as section 5
   says.
 - It is answered as `run_routine` is. `say` is the routine's own sentence. `detail` is
@@ -694,13 +698,25 @@ confirmation code, `house_unavailable`, `house_not_synced`, `execution_failed`, 
 - Reasons: as `act`, plus `unknown_routine`.
 - Listed only when policy.yaml declares a routine (section 3.1).
 
+**A routine that asks first.** A routine with `ask` in policy.yaml (section 8) asks that question before
+EVERY run, after a wake word and with nothing playing too. It ADDS a confirmation and lowers no tier.
+
+- A key-alone routine asks it as a SOFT round (`soft_confirmation_required`, section 5) whose question is the
+  `ask`, in place of "Shall I go ahead?". A yes runs it once. A no, or no answer before the deadline, runs
+  nothing.
+- When the turn had no wake word as well, or media is playing, it is still ONE question, the routine's own.
+- A routine that needs the button still needs the press: its round is the usual WITNESS round, and its `say`
+  is the `ask` followed by the press prompt. A yes never stands in for the press.
+- A dry run answers `ok` with `detail.would_need` (`"soft"`, or `"witness"`), as for any confirmation that
+  would be asked (section 3). Like every dry run it is silent: the question is not said.
+
 **The description lists the routines.** After the sentences every server publishes, the tool's description
 names every routine policy.yaml declares, in the file's order. Each is its id and, when the owner wrote one,
 its `about` in brackets (section 8). For Elm Cottage it ends:
 
 `Routines: goodnight (lights out in every room and the heating turned down); welcome_home; restart_home_assistant.`
 
-- Nothing else of a routine is shown: not its script, its tier or its `say`.
+- Nothing else of a routine is shown: not its script, its tier, its `say` or its `ask`.
 - policy.yaml bounds the list: at most 40 routines, ids of at most 64 characters, an `about` of at most 100.
   With the tool's input schema as compact JSON, it stays under 8,000 characters in all.
 - policy.yaml is read at start-up. So the description changes with a restart, as the routines do.
@@ -1273,7 +1289,9 @@ it.
   call guard. Rate limits are not modelled.
 - For an utterance it also gives `intent`.
 - An utterance that names a routine whole gives `routine` instead. It is explained as that routine's
-  `run_routine` call (section 3.1).
+  `run_routine` call (section 3.1). A key-alone routine with its own question (`ask`) is then
+  `needs_confirmation`, with `confirmation: "soft"`, although the explanation assumes a wake word: it asks
+  on every run.
 - An utterance that names an agent scene the client may see gives `scene` (its name). It is explained as that
   scene's run, as the fast path plans it.
 - Only the running server's operator mount knows the scenes. The command `haso-mcp policy-explain` reads no
@@ -1710,13 +1728,26 @@ The JSON-RPC `result` of a SOFT round, exactly:
 - `undo` of such an action is an ordinary action on the same entities. So it is asked about in the same
   words.
 
+**A soft round of a routine that asks.** A key-alone routine with its own question (`ask`, section 8) is
+asked about on EVERY run: through `run_routine` and through a sentence that names it (`handle_utterance`),
+after a wake word and with nothing playing too. Then the `message` and the `say` are its `ask`, as the owner
+wrote it: "Restart Home Assistant? The house will be offline for a minute or two."
+
+- Everything else about that round is the soft round above: the same challenge kind, deadline, single use,
+  and binding. A yes runs the routine once. A no, or no answer before the deadline, runs nothing.
+- When the turn had no wake word as well, or media is playing, it is still ONE round, in the routine's
+  words.
+- A routine that needs the button gets no soft round: its question is said in its WITNESS round, below.
+
 **A WITNESS round** is the same, except:
 
 - `inputRequests` is ABSENT;
 - `reason` is `witness_required`;
 - `detail.kind` is `"witness"`;
 - `say` is the prompt to speak. It names the action, a count and a room, or the routine: "Press the confirm
-  button to open 1 thing in the Lounge."
+  button to open 1 thing in the Lounge." A routine with its own question (`ask`) says that first: "Restart
+  Home Assistant? The house will be offline for a minute or two. Press the confirm button to run restart
+  home assistant."
 
 The constant "Press the confirm button and I'll do it." remains only as the `DEFAULT_SAY` fallback.
 
@@ -2149,9 +2180,9 @@ Owners edit it. v0.1 loads it at start-up, so a change needs a restart.
 | `serial` | integer | increases with every edit; reported by `node_hello`, part of every policy hash |
 | `never[]` | `{id, domain?, device_classes?, label?, platform?, unique_id?}` | ADDITIONS to the NEVER list; every given criterion must hold; `unique_id` needs `platform`; pin one entity with all of `domain`, `platform` and `unique_id` |
 | `clamps[]` | `{id, action, min, max, stated_max?, entity?: {domain, platform, unique_id}}` | numeric bounds, in the unit of the number (percent for volume, kelvin for a colour temperature); `stated_max` applies when the server finds the number in the turn transcript. `action` names the number by the action that sets it: see below. WITHOUT a clamp, `set_volume`, `set_temperature` and a colour temperature need a witness |
-| `routines[]` | `{id, script: {domain, platform, unique_id}, say, key_alone?: false, about?, phrases?: [str]}` | what `run_routine` offers; the ONLY scripts that can ever run. At most 40. `about` and `phrases`: see below. Neither changes anything a request may do |
+| `routines[]` | `{id, script: {domain, platform, unique_id}, say, key_alone?: false, about?, phrases?: [str], ask?}` | what `run_routine` offers; the ONLY scripts that can ever run. At most 40. `about`, `phrases` and `ask`: see below. `about` and `phrases` change nothing a request may do; `ask` only adds a question before every run |
 | `audited_scenes[]` | `{domain, platform, unique_id}` | scenes the owner has reviewed; any other scene is out of scope |
-| `soft_confirm` | `{when_no_wake_word: true, when_media_playing: true}` | soft confirmation triggers (a third one is `limits.many_without_witness: ask`, below) |
+| `soft_confirm` | `{when_no_wake_word: true, when_media_playing: true}` | soft confirmation triggers (a third one is `limits.many_without_witness: ask`, a fourth a routine's `ask`; both below) |
 | `challenge_ttl_s` | number, at most 60 | seconds a person has to confirm (default 45) |
 | `weather` | `{entity: {domain: weather, platform, unique_id}, timezone?: UTC}` | optional. The ONE weather entity the `weather` tool reads (section 3.1). Part of every policy hash. See below |
 | `location` | `{decimals?: 2, place?}` | optional. Switches the `location` tool on (section 3.1). See below |
@@ -2168,12 +2199,25 @@ Owners edit it. v0.1 loads it at start-up, so a change needs a restart.
 - `set_position`;
 - `set_color_temp`: no action of `act`. It bounds the colour temperature of `set_light`.
 
-**`routines[]`: `about` and `phrases`.**
+**`routines[]`: `about`, `phrases` and `ask`.**
 
 - `about` (optional) says in ONE line what the routine does. The description of `run_routine` names every
   routine with it (section 3.1).
 - `phrases` (optional, at most 8) are sentences that run the routine from `handle_utterance` when one is said
   WHOLE, as its id said as words does (section 3.1): "time for bed" for `goodnight`.
+- `ask` (optional) is a question the server asks before EVERY run of the routine, in ONE line by the rule of
+  `about`: "Restart Home Assistant? The house will be offline for a minute or two." Write it as it should be
+  heard. It is asked after a wake word and with nothing playing too, through `run_routine` and through a
+  sentence that names the routine (section 3.1).
+  - On a key-alone routine it is a SOFT confirmation (`soft_confirmation_required`) whose question is the
+    `ask`, in place of "Shall I go ahead?". When no wake word or media playing would ask as well, it is ONE
+    question, the routine's own (section 5).
+  - On a routine that needs the button it is said before the press prompt of the WITNESS round. It adds no
+    second round, and a yes never stands in for the press.
+  - It ADDS a question and never lowers a tier. A yes is the CLIENT's answer: it stops a misheard sentence
+    and a television, not a stolen key. So `haso-mcp reach` lists a key-alone routine that asks as any other.
+  - It counts through `serial`, and is not part of the policy hash. policy.yaml is read at start-up, and the
+    restart that a new question needs drops every challenge that asked the old one.
 
 **`weather`.**
 
@@ -2257,9 +2301,9 @@ nothing.
 
 - Never, clamp and routine ids are 1 to 64 characters of `A-Z a-z 0-9 . _ + -`. A never id may not start
   with `builtin.`.
-- A routine's `about` is ONE line of 1 to 100 characters. Each character is a letter, mark, number,
-  punctuation mark, symbol or space of any width, in any script (Unicode's general categories L, M, N, P, S
-  and Zs). Anything else is refused:
+- A routine's `about`, and its `ask`, are each ONE line of 1 to 100 characters. Each character is a letter,
+  mark, number, punctuation mark, symbol or space of any width, in any script (Unicode's general categories
+  L, M, N, P, S and Zs). Anything else is refused:
   - a line break, or a line or paragraph separator. A YAML block scalar such as `>` keeps a line break at its
     end: write the line plain or quoted;
   - a tab or other control character;
@@ -2353,6 +2397,7 @@ routines:
     script: {domain: script, platform: script, unique_id: elm-welcome-home}
     say: "Welcome home."
   - id: restart_home_assistant
+    ask: "Restart Home Assistant? The house will be offline for a minute or two."
     script: {domain: script, platform: script, unique_id: elm-restart-home-assistant}
     say: "Restarting Home Assistant."
 audited_scenes:
@@ -2383,6 +2428,8 @@ the clamp that bounds it.
   `[any colour]`. A dimmer, or a light that only switches, has neither.
 - A key-alone routine is house-wide: EVERY voice client with `house:act` reaches it, whatever its area. The
   list shows that line for each of them.
+- A key-alone routine with its own question (`ask`) has the same line as any other. The client answers the
+  question itself, so a stolen key can say yes to it.
 - Reviewing that list is the acceptance test for the tier model. It is also the first page of the "a node was
   stolen" runbook (`docs/RUNBOOK.md`).
 - Its summary (on standard error) says, for each client, how many of those entities ONE request may touch:

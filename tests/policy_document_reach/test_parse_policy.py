@@ -181,6 +181,28 @@ def test_a_routine_may_be_named_by_up_to_eight_phrases_of_any_language_and_need_
     )
 
 
+def test_a_routine_may_ask_one_line_of_any_language_before_every_run_and_need_not() -> None:
+    script = {"domain": "script", "platform": "script", "unique_id": "elm-restart-home-assistant"}
+    question = "Restart Home Assistant? The house will be offline for a minute or two."
+    longest = "Wirklich neu starten? ¿Seguro? 本当に\uff1f ".ljust(100, "?")
+    routines: list[dict[str, object]] = [
+        {"id": "restart_home_assistant", "script": script, "say": "Restarting.", "ask": question},
+        {"id": "restart_now", "script": script, "say": "Restarting.", "ask": longest},
+        {"id": "nap", "script": script, "say": "Sleep well.", "key_alone": True},
+    ]
+
+    document = parse_policy({"serial": 2, "routines": routines})
+
+    ref = EntityRef(**script)
+    assert document.routines == (
+        Routine(RoutineId("restart_home_assistant"), ref, "Restarting.", ask=question),
+        Routine(RoutineId("restart_now"), ref, "Restarting.", ask=longest),
+        Routine(RoutineId("nap"), ref, "Sleep well.", key_alone=True),
+    )
+    assert len(longest) == 100
+    assert document.routines[2].ask is None, "a routine without one asks nothing of its own"
+
+
 def test_two_routines_whose_ids_say_no_word_both_load_and_no_sentence_names_either() -> None:
     # An id of `_ . + -` alone is said as nothing, so it shares no name with another such id: the
     # file is held to the rule `RoutineNames` keeps, which leaves both out.

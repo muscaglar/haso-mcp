@@ -62,6 +62,8 @@ DOOR_RELEASE = EntityRef("light", "intercom", "elm-door-release")
 GOODNIGHT_SCRIPT = EntityRef("script", "script", "elm-goodnight")
 WELCOME_SCRIPT = EntityRef("script", "script", "elm-welcome-home")
 RESTART_SCRIPT = EntityRef("script", "script", "elm-restart-home-assistant")
+RESTART_QUESTION = "Restart Home Assistant? The house will be offline for a minute or two."
+"""What the routine `restart_home_assistant` asks before every run: its `ask`."""
 KITCHEN_COOKING_SCENE = EntityRef("scene", "homeassistant", "elm-kitchen-cooking")
 LOUNGE_MOVIE_SCENE = EntityRef("scene", "homeassistant", "elm-lounge-movie")
 HOUSE_NOTICE = EntityRef("input_text", "input_text", "elm-house-notice")
@@ -310,7 +312,7 @@ def elm_policy() -> PolicyDocument:
     """The policy.yaml of Elm Cottage: a NEVER pin, three clamps, three routines, weather, location.
 
     The key-alone `goodnight` is also said as two phrases: "time for bed", "we're off to bed".
-    `restart_home_assistant` needs the button.
+    `restart_home_assistant` needs the button, and asks its own question first (`ask`).
     A white is kept between 2200 and 6500 kelvin, and a key alone may give a light a colour.
     Voice nodes may keep up to 20 agent scenes, and its spoken forms are British English, said
     in London's time.
@@ -341,7 +343,10 @@ def elm_policy() -> PolicyDocument:
             ),
             Routine(RoutineId("welcome_home"), WELCOME_SCRIPT, "Welcome home."),
             Routine(
-                RoutineId("restart_home_assistant"), RESTART_SCRIPT, "Restarting Home Assistant."
+                RoutineId("restart_home_assistant"),
+                RESTART_SCRIPT,
+                "Restarting Home Assistant.",
+                ask=RESTART_QUESTION,
             ),
         ),
         audited_scenes=frozenset({KITCHEN_COOKING_SCENE, LOUNGE_MOVIE_SCENE}),

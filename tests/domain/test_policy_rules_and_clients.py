@@ -137,17 +137,24 @@ def test_nobody_can_configure_a_challenge_to_outlive_sixty_seconds(ttl: float) -
         "lights\uffffout",  # a code point Unicode never assigns
     ],
 )
-def test_what_a_routine_is_about_is_one_printable_line_of_at_most_a_hundred_characters(
-    about: str,
+@pytest.mark.parametrize("field", ["about", "ask"])
+def test_what_a_routine_is_about_and_asks_is_one_printable_line_of_at_most_a_hundred_characters(
+    about: str, field: str
 ) -> None:
-    # The description of `run_routine` shows it to a model: a second line could pose as another
-    # instruction there, an invisible character could hide one, and a long one could crowd out
-    # the tool. A letter, mark, number, punctuation mark, symbol or space of any script is fine.
-    Routine(RoutineId("goodnight"), GOODNIGHT_SCRIPT, "Good night.", about="x" * 100)
-    Routine(RoutineId("goodnight"), GOODNIGHT_SCRIPT, "Good night.", about="お休み\u3000なさい")
-    Routine(RoutineId("goodnight"), GOODNIGHT_SCRIPT, "Good night.", about="Cafe\u0301, 5 €")
-    with pytest.raises(InvalidValueError):
-        Routine(RoutineId("goodnight"), GOODNIGHT_SCRIPT, "Good night.", about=about)
+    # The description of `run_routine` shows `about` to a model: a second line could pose as
+    # another instruction there, an invisible character could hide one, and a long one could crowd
+    # out the tool. `ask` is said to a person before every run, under the very same rule. A letter,
+    # mark, number, punctuation mark, symbol or space of any script is fine.
+    def routine(line: str) -> Routine:
+        if field == "about":
+            return Routine(RoutineId("goodnight"), GOODNIGHT_SCRIPT, "Good night.", about=line)
+        return Routine(RoutineId("goodnight"), GOODNIGHT_SCRIPT, "Good night.", ask=line)
+
+    assert getattr(routine("x" * 100), field) == "x" * 100
+    routine("お休み\u3000なさい\uff1f")
+    routine("Cafe\u0301, 5 €")
+    with pytest.raises(InvalidValueError, match="routine 'goodnight': about and ask must each"):
+        routine(about)
 
 
 def test_a_policy_document_holds_at_most_forty_routines() -> None:
