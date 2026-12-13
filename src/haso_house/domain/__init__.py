@@ -28,7 +28,6 @@ from haso_house.domain.actions import (
     UndoRequest,
     UtteranceRequest,
     args_digest,
-    check_look,
     clamp_for,
     strictest,
 )
@@ -36,7 +35,6 @@ from haso_house.domain.agent_scenes import (
     LIGHT_DOMAIN,
     MAX_SCENE_NAME_LENGTH,
     SAVED,
-    SCENES_FORMAT,
     AgentScene,
     RunSceneRequest,
     SaveSceneRequest,
@@ -58,7 +56,6 @@ from haso_house.domain.calls import (
     MOUNT_CLIENT_KINDS,
     TURN_META_KEY,
     CallContext,
-    EntryKind,
     EntryPoint,
     EntryPointSpec,
     Mount,
@@ -95,10 +92,8 @@ from haso_house.domain.challenges import (
 from haso_house.domain.clients import (
     ANNOUNCE_DOMAIN,
     KIND_SCOPES,
-    MAX_ANNOUNCE_SOURCES,
     MAX_KEYS_PER_CLIENT,
     REFUSED_WITNESS_PLATFORMS,
-    WITNESS_PIN_DOMAIN,
     AnnounceSource,
     Client,
     ClientEntry,
@@ -255,11 +250,9 @@ from haso_house.domain.ids import (
 from haso_house.domain.lights import (
     COLOR_MODES,
     COLOR_NAMES,
-    SHADES,
     WARMTH,
     LightLook,
     LookPart,
-    Rgb,
     color_named,
     kelvin_named,
     parts_taken,
@@ -267,7 +260,6 @@ from haso_house.domain.lights import (
 )
 from haso_house.domain.location import (
     DEFAULT_LOCATION_DECIMALS,
-    DEFAULT_LOCATION_NAMES,
     MAX_LOCATION_DECIMALS,
     MAX_PLACE_LENGTH,
     HouseLocation,
@@ -277,7 +269,6 @@ from haso_house.domain.location import (
 from haso_house.domain.outbox import (
     MAX_ACK_ANSWER_LENGTH,
     MAX_ANNOUNCEMENT_LENGTH,
-    MAX_ANNOUNCEMENT_TTL_S,
     MAX_CONTRACT_NUMBER,
     MAX_NODE_NAME_LENGTH,
     MAX_OUTBOX_DEPTH,
@@ -402,12 +393,12 @@ __all__ = [
     "HouseSnapshot",
     "folded", "may_mean_more", "mutes_by_volume", "singular_key", "singular_sentence",
     # clients, scopes and keys
-    "ANNOUNCE_DOMAIN", "KIND_SCOPES", "MAX_ANNOUNCE_SOURCES", "MAX_KEYS_PER_CLIENT",
-    "REFUSED_WITNESS_PLATFORMS", "WITNESS_PIN_DOMAIN", "AnnounceSource", "Client", "ClientEntry",
+    "ANNOUNCE_DOMAIN", "KIND_SCOPES", "MAX_KEYS_PER_CLIENT",
+    "REFUSED_WITNESS_PLATFORMS", "AnnounceSource", "Client", "ClientEntry",
     "ClientKind", "ClientLimits", "ClientsDocument", "KeyAloneScope",
     "KeyCheck", "KeyCredential", "KeyStatus", "Scope", "WitnessScope", "covers", "key_hash",
     # entry points, turn claims and the call context
-    "ENTRY_POINTS", "MOUNT_CLIENT_KINDS", "TURN_META_KEY", "CallContext", "EntryKind",
+    "ENTRY_POINTS", "MOUNT_CLIENT_KINDS", "TURN_META_KEY", "CallContext",
     "EntryPoint", "EntryPointSpec", "Mount", "RateBucket", "TaintCause", "TurnClaims",
     "door_refusal", "serves", "tools_of",
     # the envelope, reason codes and wording
@@ -419,10 +410,10 @@ __all__ = [
     "DEFAULT_WITNESS_MAX_ENTITIES", "HARD_KEY_ALONE_MAX_ENTITIES", "HARD_WITNESS_MAX_ENTITIES",
     "MAX_IDEMPOTENCY_KEY_LENGTH", "MAX_UTTERANCE_LENGTH", "ActRequest", "ActionKind",
     "FastPathMiss", "FastPathPlan", "Recognition", "RecognitionSource", "RoutineRequest",
-    "TargetSelector", "Tier", "UndoRequest", "UtteranceRequest", "args_digest", "check_look",
+    "TargetSelector", "Tier", "UndoRequest", "UtteranceRequest", "args_digest",
     "strictest",
     # how a light should look: brightness, colour temperature, colour
-    "COLOR_MODES", "COLOR_NAMES", "SHADES", "WARMTH", "LightLook", "LookPart", "Rgb",
+    "COLOR_MODES", "COLOR_NAMES", "WARMTH", "LightLook", "LookPart",
     "color_named", "kelvin_named", "parts_taken", "rgb_of",
     # the frozen service table and execution reports
     "ACTUATABLE_DOMAINS", "HVAC_MODES", "SCOPE_DOMAINS", "SERVICE_DATA", "TARGET_KEYS",
@@ -474,7 +465,7 @@ __all__ = [
     "TravelMode", "phone_push",
     # outbox, node handshake and resources
     "MAX_ACK_ANSWER_LENGTH", "MAX_ANNOUNCEMENT_LENGTH",
-    "MAX_ANNOUNCEMENT_TTL_S", "MAX_CONTRACT_NUMBER", "MAX_NODE_NAME_LENGTH", "MAX_OUTBOX_DEPTH",
+    "MAX_CONTRACT_NUMBER", "MAX_NODE_NAME_LENGTH", "MAX_OUTBOX_DEPTH",
     "OUTBOX_URI_PREFIX", "AckResult", "AnnouncementDraft", "ContextDocument", "HelloReply",
     "NodeManifest", "OutboxAck", "OutboxItem", "OutboxPriority",
     # the weather read: the only shape a provider's data can take
@@ -484,12 +475,12 @@ __all__ = [
     "NO_SPOKEN_LANGUAGE", "SPOKEN_OFF", "WORDINGS", "SpokenConfig", "SpokenForms",
     "SpokenLanguage", "Wording", "with_spoken",
     # where the house is: the owner's rounding and words, and typed fields only
-    "DEFAULT_LOCATION_DECIMALS", "DEFAULT_LOCATION_NAMES", "MAX_LOCATION_DECIMALS",
+    "DEFAULT_LOCATION_DECIMALS", "MAX_LOCATION_DECIMALS",
     "MAX_PLACE_LENGTH", "HouseLocation", "LocationConfig", "is_place",
     # audit records
     "AuditEvent", "AuditKind", "AuditRecord", "audit_text",
     # agent scenes: the lights of one area as a voice node was told to keep them
-    "HARD_MAX_AGENT_SCENES", "LIGHT_DOMAIN", "MAX_SCENE_NAME_LENGTH", "SAVED", "SCENES_FORMAT",
+    "HARD_MAX_AGENT_SCENES", "LIGHT_DOMAIN", "MAX_SCENE_NAME_LENGTH", "SAVED",
     "AgentScene", "RunSceneRequest", "SaveSceneRequest", "SceneLight", "is_scene_name",
     "save_question", "saved_beside", "say_lights_gone", "say_too_many_lights", "scene_named",
     "scenes_from_wire", "scenes_to_wire", "seen_light", "without",
