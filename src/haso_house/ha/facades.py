@@ -1,4 +1,4 @@
-"""VoiceHa, OperatorHa, WitnessHa, HouseholdHa, TodoHa, WeatherHa, LocationHa: roles over `HaLink`.
+"""The roles over `HaLink`: eight facades, each the narrowest view one kind of caller needs.
 
 Only `VoiceHa` builds `CallService`, the one request that changes the house, and it re-checks every
 target itself first; the role ports in `haso_house.ports` document each method's errors.
@@ -42,7 +42,9 @@ from haso_house.domain import (
     JsonValue,
     LogbookEntry,
     NeverRules,
+    NotifyPhone,
     NumericSummary,
+    PhonePush,
     RecogniseSentence,
     Recognition,
     RecorderWindow,
@@ -338,6 +340,30 @@ class TodoHa:
         if found is None or found.domain != TODO_DOMAIN:
             raise HouseUnavailableError("the reference names no one to-do list")
         return found.entity_id
+
+
+class PhoneHa:
+    """The household's phones: a push to a phone household.yaml names, and to nothing else.
+
+    It sends a service call, so this is where a wider door would open. It has none: a caller says
+    WHICH phone, by the notify action household.yaml names for it, and hands over a push the
+    domain built, whose one link the server wrote; the domain `notify` is a literal of the codec.
+    It never touches the frozen service table or the executor. `send` raises the three errors of
+    `HaLink.ask`; Home Assistant answers an action it does not have with `not_found`.
+    """
+
+    def __init__(
+        self, link: HaLink, actions: Collection[str], *, write_timeout_s: float = 10.0
+    ) -> None:
+        self._link = link
+        self._actions = frozenset(actions)
+        self._write_timeout_s = write_timeout_s
+
+    async def send(self, action: str, push: PhonePush) -> None:
+        """Put `push` on the phone behind `action`; `NotifyPhone` refuses one too big to send."""
+        if action not in self._actions:
+            raise InvalidValueError("not a phone household.yaml names")
+        await self._link.ask(NotifyPhone(action, push), timeout_s=self._write_timeout_s)
 
 
 class WeatherHa:

@@ -86,6 +86,7 @@ class EntryPoint(StrEnum):
     TODO_LIST = "todo_list"
     TODO_ADD = "todo_add"
     TODO_DONE = "todo_done"
+    SEND_TO_PHONE = "send_to_phone"
     RESOURCE_CONTEXT = "resource_context"
     RESOURCE_OUTBOX = "resource_outbox"
 
@@ -146,6 +147,7 @@ _SPECS = (
     EntryPointSpec(_E.TODO_LIST, *_HOUSEHOLD),
     EntryPointSpec(_E.TODO_ADD, *_HOUSEHOLD_WRITE),
     EntryPointSpec(_E.TODO_DONE, *_HOUSEHOLD_WRITE),
+    EntryPointSpec(_E.SEND_TO_PHONE, *_HOUSEHOLD_WRITE),  # a push to a phone, not the house
     EntryPointSpec(_E.RESOURCE_CONTEXT, *_READ, kind=EntryKind.RESOURCE),
     EntryPointSpec(
         _E.RESOURCE_OUTBOX, *_SELF, harness_only=True, kind=EntryKind.RESOURCE, audited=False

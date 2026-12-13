@@ -22,6 +22,7 @@ from haso_house.domain import (
     JsonValue,
     LogbookEntry,
     NumericSummary,
+    PhonePush,
     Recognition,
     RecognitionSource,
     RecorderWindow,
@@ -201,8 +202,10 @@ class FakeHouse:
     `service_calls` lists every call it accepted, in order; `recorder` holds its history;
     `calendars` holds the events a test gave each calendar (the asked window is not applied);
     `forecasts` the RAW rows a weather entity's provider sends, per kind of forecast;
-    `todo_lists` the RAW rows of each to-do list, completed ones included; `core_config` the RAW
-    answer of `get_config`, Home Assistant's own configuration (empty: no location is set).
+    `todo_lists` the RAW rows of each to-do list, completed ones included; `phones` the
+    `service_data` each phone's notify action received, by action (an action that is no key does
+    not exist); `core_config` the RAW answer of `get_config`, Home Assistant's own configuration
+    (empty: no location is set).
     """
 
     def __init__(self, clock: Clock) -> None:
@@ -218,6 +221,7 @@ class FakeHouse:
         self.calendars: dict[EntityId, list[CalendarEvent]] = {}
         self.forecasts: dict[EntityId, dict[ForecastKind, JsonValue]] = {}
         self.todo_lists: dict[EntityId, list[dict[str, JsonValue]]] = {}
+        self.phones: dict[str, list[dict[str, JsonValue]]] = {}
         self.core_config: dict[str, JsonValue] = {}
 
     def add_area(self, area: Area) -> None:
@@ -335,6 +339,17 @@ class FakeHouse:
         if not found:
             raise KeyError(item)
         found[0]["status"] = "completed"
+
+    def notify(self, action: str, push: PhonePush) -> None:
+        """Take a push for the phone behind `action`, kept as the codec writes it.
+
+        `KeyError` for an action the house does not have, which Home Assistant answers `not_found`.
+        """
+        sent: dict[str, JsonValue] = {"message": push.message}
+        if push.title is not None:
+            sent["title"] = push.title
+        sent["data"] = push.data
+        self.phones[action].append(sent)
 
     def carry_out(self, call: ServiceCall) -> None:
         """Do what a service call says to every target that is alive, and remember the call.

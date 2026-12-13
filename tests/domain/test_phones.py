@@ -1,0 +1,244 @@
+"""A note to a phone: the link the SERVER writes, and a push that can carry nothing else.
+
+A model names a person, words and a place. What reaches the phone is the words, a title, and at
+most one link: https, to the directions of Apple Maps or Google Maps, with the place percent-encoded
+so it cannot add a parameter, and never a start.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from urllib.parse import parse_qsl, urlsplit
+
+import pytest
+
+from haso_house.domain import (
+    PHONE_TEXT_LENGTHS,
+    InvalidValueError,
+    MapsApp,
+    NotifyPhone,
+    PhoneMessageRequest,
+    PhonePush,
+    TravelMode,
+    phone_push,
+)
+
+MILL = "Old Mill, Elm Lane"
+MILL_TAG = "haso-route-d50bf37d52b6"
+APPLE_LINK = "https://maps.apple.com/directions?destination=Old%20Mill%2C%20Elm%20Lane"
+GOOGLE_LINK = "https://www.google.com/maps/dir/?api=1&destination=Old%20Mill%2C%20Elm%20Lane"
+
+
+def _push(maps: MapsApp = MapsApp.APPLE, **changes: object) -> PhonePush:
+    fields: dict[str, object] = {"person": "Alice", "text": "Dinner is at seven.", **changes}
+    push = phone_push(maps, PhoneMessageRequest(**fields))  # type: ignore[arg-type]
+    assert push is not None
+    return push
+
+
+def test_a_note_without_a_place_is_its_words_and_its_group_and_nothing_else() -> None:
+    push = _push()
+
+    assert push == PhonePush("Dinner is at seven.")
+    assert push.data == {"group": "haso"}
+    assert _push(title="Supper").title == "Supper"
+
+
+@pytest.mark.parametrize(
+    ("maps", "link"), [(MapsApp.APPLE, APPLE_LINK), (MapsApp.GOOGLE, GOOGLE_LINK)]
+)
+def test_a_place_becomes_the_one_link_its_maps_app_opens_with_a_tag_and_a_title(
+    maps: MapsApp, link: str
+) -> None:
+    push = _push(maps, destination=MILL)
+
+    assert push == PhonePush("Dinner is at seven.", MILL, link, MILL_TAG)
+    assert push.data == {"url": link, "group": "haso", "tag": MILL_TAG}
+    assert _push(maps, destination=MILL, title="Supper").title == "Supper", "the caller's first"
+
+
+@pytest.mark.parametrize(
+    ("mode", "apple", "google"),
+    [
+        (TravelMode.DRIVING, "&mode=driving", "&travelmode=driving"),
+        (TravelMode.WALKING, "&mode=walking", "&travelmode=walking"),
+        (TravelMode.TRANSIT, "&mode=transit", "&travelmode=transit"),
+        (TravelMode.CYCLING, "&mode=cycling", "&travelmode=bicycling"),
+    ],
+)
+def test_each_travel_mode_is_written_in_the_words_of_each_maps_app(
+    mode: TravelMode, apple: str, google: str
+) -> None:
+    assert _push(MapsApp.APPLE, destination=MILL, mode=mode).link == APPLE_LINK + apple
+    assert _push(MapsApp.GOOGLE, destination=MILL, mode=mode).link == GOOGLE_LINK + google
+
+
+@pytest.mark.parametrize("maps", list(MapsApp))
+@pytest.mark.parametrize(
+    "place",
+    [
+        "Elm Lane&origin=Somewhere Else",
+        "Elm Lane#saddr=Somewhere Else",
+        "Mill?waypoints=Somewhere|Else",
+        "10/12 Elm Lane; café + bar = 50% off",
+        "Gare du Nord, Paris 北駅",
+        "https://evil.example/?destination=Mill",
+    ],
+)
+def test_whatever_a_place_holds_it_is_one_destination_and_never_a_start(
+    maps: MapsApp, place: str
+) -> None:
+    link = _push(maps, destination=place).link
+    assert link is not None
+
+    parts = urlsplit(link)
+    query = parse_qsl(parts.query, keep_blank_values=True)
+    assert (parts.scheme, parts.fragment) == ("https", "")
+    assert parts.netloc in {"maps.apple.com", "www.google.com"}
+    assert ("destination", place) in query, "decoded, it is the place exactly as said"
+    assert [key for key, _ in query] == (
+        ["api", "destination"] if "google" in link else ["destination"]
+    )
+    assert " " not in link and "+" not in link, "a space is %20, so a plus is never a space"
+
+
+def test_the_tag_is_the_place_hashed_ignoring_case_so_a_second_note_replaces_the_first() -> None:
+    expected = "haso-route-" + hashlib.sha256(MILL.lower().encode()).hexdigest()[:12]
+
+    assert expected == MILL_TAG
+    assert _push(destination=MILL.upper()).tag == MILL_TAG
+    assert _push(destination="Elm Lane").tag != MILL_TAG
+
+
+WIDE = chr(0x20000)
+"""A character of four bytes in UTF-8: twelve characters of a link once percent-encoded."""
+
+
+def test_a_place_too_long_for_a_link_is_refused_whole_and_never_cut() -> None:
+    # 200 characters of four bytes each are 800 bytes, 2,400 characters once percent-encoded.
+    far = WIDE * PHONE_TEXT_LENGTHS["destination"]
+
+    assert phone_push(MapsApp.APPLE, PhoneMessageRequest("Alice", "Go.", destination=far)) is None
+    assert phone_push(MapsApp.GOOGLE, PhoneMessageRequest("Alice", "Go.", destination=far)) is None
+    near = "é" * PHONE_TEXT_LENGTHS["destination"]  # 1,200 characters: it fits
+    assert phone_push(MapsApp.APPLE, PhoneMessageRequest("Alice", "Go.", destination=near))
+
+
+def test_a_note_of_3500_bytes_or_more_is_refused_whole() -> None:
+    # The longest words and title (1,840 bytes) and a link to a place of 200 three-byte
+    # characters (1,846 characters, under the link's 2,048) are over 3,700 bytes in all.
+    words, title = (WIDE * PHONE_TEXT_LENGTHS[key] for key in ("text", "title"))
+    place = "€" * PHONE_TEXT_LENGTHS["destination"]
+    link = "https://maps.apple.com/directions?destination=" + "%E2%82%AC" * len(place)
+
+    assert phone_push(MapsApp.APPLE, PhoneMessageRequest("Alice", words, title, place)) is None
+    assert phone_push(MapsApp.APPLE, PhoneMessageRequest("Alice", words, title)) is not None
+    assert phone_push(MapsApp.APPLE, PhoneMessageRequest("Alice", "Go.", title, place))
+    too_big = PhonePush(words, title, link, MILL_TAG)
+    assert too_big.size == 1600 + 240 + len(json.dumps(too_big.data, separators=(",", ":")))
+    with pytest.raises(InvalidValueError, match="under 3500 bytes"):
+        NotifyPhone("mobile_app_alice_phone", too_big)
+
+
+@pytest.mark.parametrize(
+    "link",
+    [
+        "http://maps.apple.com/directions?destination=Mill",
+        "https://maps.apple.com.evil.example/directions?destination=Mill",
+        "https://evil.example/directions?destination=Mill",
+        "https://alice@maps.apple.com/directions?destination=Mill",
+        "https://maps.apple.com:8443/directions?destination=Mill",
+        "https://MAPS.apple.com/directions?destination=Mill",
+        "https://maps.apple.com/place?destination=Mill",
+        "https://www.google.com/url?q=https://evil.example/",
+        "https://www.google.com/maps/dir/?api=1&destination=Mill#evil",
+        "https://maps.apple.com/directions?destination=Old Mill",
+        "https://maps.apple.com/directions?destination=Mill\n",
+        "https://[maps.apple.com/directions?destination=Mill",
+        "javascript:alert(1)",
+        "https://maps.apple.com/directions?destination=" + "x" * 2048,
+    ],
+)
+def test_a_push_carries_no_link_but_directions_to_one_of_the_two_maps_apps(link: str) -> None:
+    with pytest.raises(InvalidValueError, match="no link but directions"):
+        PhonePush("Dinner is at seven.", "Supper", link, MILL_TAG)
+
+
+def test_a_link_comes_with_its_tag_and_a_tag_is_only_ever_a_routes() -> None:
+    with pytest.raises(InvalidValueError, match="goes with its tag"):
+        PhonePush("Go.", link=APPLE_LINK)
+    with pytest.raises(InvalidValueError, match="goes with its tag"):
+        PhonePush("Go.", tag=MILL_TAG)
+    for tag in ("haso-route-D50BF37D52B6", "haso-route-d50bf37d52b", "clear_notification"):
+        with pytest.raises(InvalidValueError, match="a route's tag"):
+            PhonePush("Go.", link=APPLE_LINK, tag=tag)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "clear_notification",
+        "request_location_update",
+        "command_volume_level now",
+        "TTS",
+        "tts hello there",
+        "remove_channel",
+    ],
+)
+def test_a_note_that_begins_with_a_word_the_phone_takes_as_a_command_is_refused(text: str) -> None:
+    # The Android Companion app reads such a message as an order to the phone, not as a note.
+    with pytest.raises(InvalidValueError, match="command"):
+        PhoneMessageRequest("Alice", text)
+    with pytest.raises(InvalidValueError, match="no command"):
+        PhonePush(text)
+
+
+@pytest.mark.parametrize("text", ["Tea at 4; ask Ben_s mum", "TTSing is a word now?", "Ttsk."])
+def test_a_command_word_later_in_a_note_or_inside_a_longer_word_is_just_words(text: str) -> None:
+    assert PhoneMessageRequest("Alice", text).text == text
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("person", ""),
+        ("person", "x" * 41),
+        ("text", ""),
+        ("text", "x" * 401),
+        ("text", "two\nlines"),
+        ("text", "double  space"),
+        ("title", "x" * 61),
+        ("title", chr(0x202E) + "evil"),  # a direction override
+        ("destination", "x" * 201),
+        ("destination", " Old Mill"),
+    ],
+)
+def test_every_text_of_a_request_is_one_printable_line_of_its_length(
+    field: str, value: str
+) -> None:
+    fields: dict[str, object] = {"person": "Alice", "text": "Dinner is at seven.", field: value}
+
+    with pytest.raises(InvalidValueError, match=f"{field} must be one printable line"):
+        PhoneMessageRequest(**fields)  # type: ignore[arg-type]
+
+
+def test_a_travel_mode_goes_with_a_place_only() -> None:
+    with pytest.raises(InvalidValueError, match="mode goes with a destination only"):
+        PhoneMessageRequest("Alice", "Walk over.", mode=TravelMode.WALKING)
+
+
+@pytest.mark.parametrize(
+    ("title", "error"), [("", "title is one printable line"), ("x" * 201, "title is one")]
+)
+def test_a_pushs_title_is_one_line_of_at_most_the_longest_place(title: str, error: str) -> None:
+    with pytest.raises(InvalidValueError, match=error):
+        PhonePush("Go.", title)
+
+
+@pytest.mark.parametrize(
+    "action", ["", "Mobile_App", "mobile-app", "notify.mobile_app_alice", "x" * 65, "send message"]
+)
+def test_a_notify_action_is_a_bare_lower_case_name(action: str) -> None:
+    with pytest.raises(InvalidValueError, match="a notify action is"):
+        NotifyPhone(action, PhonePush("Go."))

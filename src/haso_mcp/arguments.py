@@ -36,6 +36,7 @@ from haso_house.domain import (
     MAX_TODO_ITEM_LENGTH,
     MAX_TODO_LIST_NAME_LENGTH,
     MAX_UTTERANCE_LENGTH,
+    PHONE_TEXT_LENGTHS,
     AckResult,
     ActionKind,
     ActRequest,
@@ -55,6 +56,7 @@ from haso_house.domain import (
     NotesSearchRequest,
     OutboxAck,
     OutboxItemId,
+    PhoneMessageRequest,
     QueryKind,
     ReadQuery,
     RoutineId,
@@ -64,6 +66,7 @@ from haso_house.domain import (
     TailRequest,
     TargetSelector,
     TodoItemRequest,
+    TravelMode,
     UndoRequest,
     UtteranceRequest,
     WeatherRequest,
@@ -477,3 +480,16 @@ def parse_todo_item(arguments: Mapping[str, object]) -> TodoItemRequest:
     if not item:  # line breaks and control characters went, and nothing was left
         raise InvalidValueError(f"{_ROOT}.item must not be blank")
     return TodoItemRequest(item, _todo_list_name(fields))
+
+
+def parse_send_to_phone(arguments: Mapping[str, object]) -> PhoneMessageRequest:
+    """Parse the arguments of `send_to_phone`: four texts, each as one clean line, and a mode."""
+    fields = _Fields(arguments, _ROOT, *PHONE_TEXT_LENGTHS, "mode")
+    lines = {
+        key: printable_line(fields.text(key, least=1, most=most))
+        for key, most in PHONE_TEXT_LENGTHS.items()
+        if key in ("person", "text") or fields.has(key)  # the two that are required
+    }
+    mode = fields.choice("mode", TravelMode) if fields.has("mode") else None
+    # The request refuses a line left blank, a command word, and a mode without a destination.
+    return PhoneMessageRequest(**lines, mode=mode)

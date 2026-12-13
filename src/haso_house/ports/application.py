@@ -25,6 +25,7 @@ from haso_house.domain import (
     NotesSearchRequest,
     OutboxAck,
     OutboxItem,
+    PhoneMessageRequest,
     ReadQuery,
     ReasonCode,
     RoutineRequest,
@@ -286,5 +287,20 @@ class TodoUseCase(Protocol):
         """Complete the ONE open item whose summary equals the asked one, ignoring case.
 
         No match and more than one match change nothing. Scope `household:write`.
+        """
+        ...
+
+
+class PhoneUseCase(Protocol):
+    """The phone tool of the household mount, to the people household.yaml's `phones` lists.
+
+    A caller names a PERSON, never a phone or an action, and never hands over a link: the server
+    writes the one a note may carry. A write: refused once the session is tainted.
+    """
+
+    async def send_to_phone(self, ctx: CallContext, request: PhoneMessageRequest) -> ToolEnvelope:
+        """Put one note on one listed person's phone. Scope `household:write`.
+
+        Nothing of the note, the person or the phone is audited or logged.
         """
         ...

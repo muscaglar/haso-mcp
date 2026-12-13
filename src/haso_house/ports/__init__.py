@@ -33,6 +33,7 @@ from haso_house.ports.application import (
     NodeUseCase,
     NotesUseCase,
     OperatorUseCase,
+    PhoneUseCase,
     ReadUseCase,
     ResourceRefusedError,
     SceneUseCase,
@@ -179,6 +180,6 @@ __all__ = [
     "CallGuard", "ClientDirectory", "RateLimiter", "TaintLedger",
     # driving ports (one method per tool)
     "AgendaUseCase", "ControlUseCase", "ExplainUseCase", "FastPathUseCase", "LocationUseCase",
-    "NodeUseCase", "NotesUseCase", "OperatorUseCase", "ReadUseCase", "ResourceRefusedError",
-    "SceneUseCase", "TodoUseCase", "WeatherUseCase",
+    "NodeUseCase", "NotesUseCase", "OperatorUseCase", "PhoneUseCase", "ReadUseCase",
+    "ResourceRefusedError", "SceneUseCase", "TodoUseCase", "WeatherUseCase",
 ]  # fmt: skip

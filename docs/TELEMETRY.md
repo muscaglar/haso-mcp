@@ -154,6 +154,7 @@ has exactly one level; if two are needed, there are two events. "Emitted by" nam
 | `household.todo.read` | info | `items`, `truncated` | `household/todo.py` | `todo_list` was served; `items` is the number of open items answered, never a summary or the list's name. `truncated` true: the list holds more than fifty open items and the rest was left out. |
 | `household.todo.added` | info | - | `household/todo.py` | One item was added to a to-do list. The list's name and the words are in the audit trail only. |
 | `household.todo.completed` | info | - | `household/todo.py` | `todo_done` found exactly one open item and marked it completed. No match and several matches change nothing and show as `tool.call.finished` with `status=miss`, `reason=no_match`. |
+| `household.phone.sent` | info | - | `household/phones.py` | Home Assistant took one note for a listed person's phone. Never the words, the title, the destination, the link, the person or the phone's action, here or in the audit trail. A note that could not be sent shows as `tool.call.finished` with its `status` and `reason`, and an action Home Assistant does not know as `ha.request.failed` with `error_code=not_found`. |
 | `household.notes.shared_directory` | warning | - | `app/container.py` | Once at start-up of `serve`: the mode of `notes.directory` lets its group or others write. Whoever can write there can put text in front of the language model and change what was dictated. Never a reason to refuse the start (a shared folder may be meant), and never the path; `haso-mcp lint` says the same to a person. `chmod go-w` the directory unless it is meant. |
 | `household.mail.ingested` | info | - | `household/mail.py` | One message passed every acceptance rule and was stored as an untrusted note. |
 | `household.mail.rejected` | warning | `reason` | `household/mail.py` | One message was moved to the rejected folder; `reason` is a `MailVerdict`. Nothing of it is stored or logged. |
@@ -380,7 +381,7 @@ A label value is a member of a closed enum or a bool, and nothing else can be on
 - the recording double refuses a value of the wrong type.
 
 So an entity id, an area, a client's name, a routine name, a sentence or an error message has no way to become a
-label. A test asserts that no metric can exceed 1,120 series in the worst case. The widest is refusals by tool and
+label. A test asserts that no metric can exceed 1,160 series in the worst case. The widest is refusals by tool and
 reason, a product nobody sees in full.
 
 How two kinds of value are exported:

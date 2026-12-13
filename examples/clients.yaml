@@ -57,7 +57,7 @@ clients:
     #   read_per_minute: 60             # find, query, weather, the household reads, the context
     #   self_per_minute: 12             # node_hello, outbox_ack, the outbox
     #   announce_per_minute: 12         # what the helpers of `announce_from` may queue for it
-    #   household_write_per_minute: 6   # notes_append, todo_add, todo_done
+    #   household_write_per_minute: 6   # notes_append, todo_add, todo_done, send_to_phone
     #   challenge_mints_per_10_min: 6   # confirmations asked for and never given
     #   operator_per_minute: 60         # every tool of an `operator` client
 

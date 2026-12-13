@@ -34,6 +34,8 @@ from haso_house.domain import (
     HaRequest,
     HouseEvent,
     HouseService,
+    NotifyPhone,
+    PhonePush,
     RecogniseSentence,
     RecognitionSource,
     RecorderWindow,
@@ -45,6 +47,8 @@ from haso_house.testing import ELM_LATITUDE, Elm, FakeClock, FakeHaLink, elm_cot
 
 LIGHT_ON = ServiceCall(HouseService.LIGHT_TURN_ON, (Elm.kitchen_ceiling,))
 T = 5.0
+SHOPPING = EntityId("todo.shopping")
+ALICE = "mobile_app_alice_phone"
 
 
 def _link() -> tuple[FakeHaLink, FakeClock, list[HouseEvent]]:
@@ -63,6 +67,17 @@ def _requests_the_domain_exports() -> set[str]:
         for name, kind in exported.items()
         if isinstance(kind, type) and issubclass(kind, HaRequest) and kind is not HaRequest
     }
+
+
+async def _ask_the_households_requests(link: FakeHaLink) -> tuple[TodoItem, ...]:
+    """Ask the to-do lists' and the phones' requests; answer what is still open on the list."""
+    port: HaLink = link
+    link.house.todo_lists[SHOPPING] = [{"summary": "Bread", "uid": "b", "due": "2026-03-04"}]
+    link.house.phones[ALICE] = []
+    await port.ask(AddTodoItem(SHOPPING, "Oat milk"), timeout_s=T)
+    await port.ask(CompleteTodoItem(SHOPPING, "b"), timeout_s=T)
+    await port.ask(NotifyPhone(ALICE, PhonePush("Supper is ready.")), timeout_s=T)
+    return await port.ask(GetTodoItems(SHOPPING), timeout_s=T)
 
 
 async def test_every_request_the_domain_exports_is_answered_with_its_typed_reply() -> None:
@@ -86,11 +101,7 @@ async def test_every_request_the_domain_exports_is_answered_with_its_typed_reply
     events = await port.ask(GetCalendarEvents(calendar, AgendaWindow(*hour)), timeout_s=T)
     week = await port.ask(GetWeatherForecast(Elm.weather, ForecastKind.DAILY), timeout_s=T)
     located = await port.ask(FetchLocation(), timeout_s=T)
-    shopping = EntityId("todo.shopping")
-    link.house.todo_lists[shopping] = [{"summary": "Bread", "uid": "b", "due": "2026-03-04"}]
-    await port.ask(AddTodoItem(shopping, "Oat milk"), timeout_s=T)
-    await port.ask(CompleteTodoItem(shopping, "b"), timeout_s=T)
-    still_open = await port.ask(GetTodoItems(shopping), timeout_s=T)
+    still_open = await _ask_the_households_requests(link)
 
     # A new Home Assistant request must get its answer in the fake, and its line above: without
     # one it would surface as a KeyError inside whichever use-case test asks first.
@@ -108,7 +119,14 @@ async def test_every_request_the_domain_exports_is_answered_with_its_typed_reply
     assert len(week) == 7  # the house holds ten days RAW: reduced and capped as the decoder does
     assert still_open == (TodoItem("Oat milk", "item-1"),), "RAW rows, reduced as the decoder does"
     assert (located.latitude, located.country) == (ELM_LATITUDE, "GB"), "RAW, reduced as decoded"
-    for unknown in (AddTodoItem(EntityId("todo.attic"), "x"), CompleteTodoItem(shopping, "gone")):
+    assert link.house.phones == {
+        ALICE: [{"message": "Supper is ready.", "data": {"group": "haso"}}]
+    }, "kept as the codec writes it"
+    for unknown in (
+        AddTodoItem(EntityId("todo.attic"), "x"),
+        CompleteTodoItem(SHOPPING, "gone"),
+        NotifyPhone("mobile_app_ben_phone", PhonePush("x")),  # a phone the house does not have
+    ):
         with pytest.raises(HaRequestFailedError):
             await port.ask(unknown, timeout_s=T)
 

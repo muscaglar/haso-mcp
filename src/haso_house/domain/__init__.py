@@ -197,6 +197,7 @@ from haso_house.domain.ha_messages import (
     LinkDown,
     LinkDownReason,
     LinkUp,
+    NotifyPhone,
     RecogniseSentence,
     RegistryChanged,
     RegistryKind,
@@ -290,6 +291,15 @@ from haso_house.domain.outbox import (
     OutboxItem,
     OutboxPriority,
 )
+from haso_house.domain.phones import (
+    NOTIFY_ACTION_PATTERN,
+    PHONE_TEXT_LENGTHS,
+    MapsApp,
+    PhoneMessageRequest,
+    PhonePush,
+    TravelMode,
+    phone_push,
+)
 from haso_house.domain.policy import (
     BUILT_IN_NEVER,
     CLAMPED_KEY_ALONE_SERVICES,
@@ -367,10 +377,6 @@ from haso_house.domain.services import (
 from haso_house.domain.spoken import NO_SPOKEN_LANGUAGE, SpokenConfig, SpokenLanguage, Wording
 from haso_house.domain.spoken_forms import SPOKEN_OFF, WORDINGS, SpokenForms, with_spoken
 from haso_house.domain.weather import (
-    MAX_DAILY_FORECASTS,
-    MAX_HOURLY_FORECASTS,
-    UNKNOWN_CONDITION,
-    WEATHER_CONDITIONS,
     WEATHER_DOMAIN,
     ForecastEntry,
     ForecastKind,
@@ -390,8 +396,7 @@ __all__ = [
     "EMPTY_OBJECT", "AreaId", "ArgsDigest", "ChallengeId", "ClientId", "DecisionId", "EntityId",
     "HaConnectionId", "IdempotencyKey", "JsonObject", "JsonValue", "KeyHash", "LabelId",
     "OutboxItemId", "PolicyHash", "RequestId", "RoutineId", "SceneId", "SessionId",
-    "entity_domain",
-    "frozen_object", "parse_entity_id",
+    "entity_domain", "frozen_object", "parse_entity_id",
     # entities and the snapshot
     "GROUP_PLATFORM", "UNAVAILABLE_STATES", "Area", "Entity", "EntityRef", "EntityState",
     "HouseSnapshot",
@@ -454,11 +459,9 @@ __all__ = [
     # requests and events of the Home Assistant link
     "AddTodoItem", "CallService", "CompleteTodoItem", "FetchHistory", "FetchLocation",
     "FetchLogbook", "FetchRegistries", "FetchState", "FetchStates", "FetchStatistics",
-    "FetchSystemLog",
-    "GetCalendarEvents", "GetTodoItems", "GetWeatherForecast", "HaRequest",
-    "HaRequestKind",
-    "HouseEvent", "HouseRegistries", "LinkDown", "LinkDownReason", "LinkUp",
-    "RecogniseSentence", "RegistryChanged", "RegistryKind", "StateChanged",
+    "FetchSystemLog", "GetCalendarEvents", "GetTodoItems", "GetWeatherForecast", "HaRequest",
+    "HaRequestKind", "HouseEvent", "HouseRegistries", "LinkDown", "LinkDownReason", "LinkUp",
+    "NotifyPhone", "RecogniseSentence", "RegistryChanged", "RegistryKind", "StateChanged",
     # the household mount: agenda, notes and to-do lists
     "MAX_AGENDA_EVENTS", "MAX_EVENT_SUMMARY_LENGTH", "MAX_NOTE_APPEND_LENGTH",
     "MAX_NOTE_BODY_LENGTH", "MAX_NOTE_HITS", "MAX_NOTE_ID_LENGTH", "MAX_NOTE_QUERY_LENGTH",
@@ -466,13 +469,15 @@ __all__ = [
     "TODO_DOMAIN", "AgendaRange", "AgendaWindow", "CalendarEvent", "Note", "NoteHit",
     "NoteSource", "NotesSearchRequest", "TodoItem", "TodoItemRequest", "open_todo_items",
     "printable_line",
+    # a note to a phone: its texts, the maps app and the travel mode of its link, the push
+    "NOTIFY_ACTION_PATTERN", "PHONE_TEXT_LENGTHS", "MapsApp", "PhoneMessageRequest", "PhonePush",
+    "TravelMode", "phone_push",
     # outbox, node handshake and resources
     "MAX_ACK_ANSWER_LENGTH", "MAX_ANNOUNCEMENT_LENGTH",
     "MAX_ANNOUNCEMENT_TTL_S", "MAX_CONTRACT_NUMBER", "MAX_NODE_NAME_LENGTH", "MAX_OUTBOX_DEPTH",
     "OUTBOX_URI_PREFIX", "AckResult", "AnnouncementDraft", "ContextDocument", "HelloReply",
     "NodeManifest", "OutboxAck", "OutboxItem", "OutboxPriority",
     # the weather read: the only shape a provider's data can take
-    "MAX_DAILY_FORECASTS", "MAX_HOURLY_FORECASTS", "UNKNOWN_CONDITION", "WEATHER_CONDITIONS",
     "WEATHER_DOMAIN", "ForecastEntry", "ForecastKind", "WeatherConfig", "WeatherNow",
     "WeatherRequest", "WeatherUnits", "WeatherWhen", "typed_forecast",
     # spoken forms: the words a model reads out beside a reading, a duration or a time
@@ -486,7 +491,6 @@ __all__ = [
     # agent scenes: the lights of one area as a voice node was told to keep them
     "HARD_MAX_AGENT_SCENES", "LIGHT_DOMAIN", "MAX_SCENE_NAME_LENGTH", "SAVED", "SCENES_FORMAT",
     "AgentScene", "RunSceneRequest", "SaveSceneRequest", "SceneLight", "is_scene_name",
-    "save_question",
-    "saved_beside", "say_lights_gone", "say_too_many_lights", "scene_named", "scenes_from_wire",
-    "scenes_to_wire", "seen_light", "without",
+    "save_question", "saved_beside", "say_lights_gone", "say_too_many_lights", "scene_named",
+    "scenes_from_wire", "scenes_to_wire", "seen_light", "without",
 ]  # fmt: skip

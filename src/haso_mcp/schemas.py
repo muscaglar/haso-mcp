@@ -34,6 +34,7 @@ from haso_house.domain import (
     MAX_TODO_ITEM_LENGTH,
     MAX_TODO_LIST_NAME_LENGTH,
     MAX_UTTERANCE_LENGTH,
+    PHONE_TEXT_LENGTHS,
     AckResult,
     ActionKind,
     AgendaRange,
@@ -42,6 +43,7 @@ from haso_house.domain import (
     JsonValue,
     ListingKind,
     QueryKind,
+    TravelMode,
     WeatherWhen,
     frozen_object,
 )
@@ -70,6 +72,16 @@ _COLOR_MEANING = "a colour: a CSS colour name such as red, orange or deepskyblue
 _SCENE_MEANING = "the name of a scene, as listed at the end of this tool's description"
 _SCENE_NAME_MEANING = "what the person called the scene, in a few plain words"
 _SCENE_AREA_MEANING = "an area name, alias or id; absent means the caller's own room"
+_PERSON_MEANING = (
+    "who gets the note: one of the people listed at the end of this tool's description"
+)
+_PHONE_TEXT_MEANING = "the note itself, one short paragraph in the person's own words"
+_PHONE_TITLE_MEANING = "a short heading; without one, a destination is the heading"
+_DESTINATION_MEANING = (
+    "a place, as the person said it; the note then opens directions to it, from wherever the "
+    "phone is"
+)
+_MODE_MEANING = "how they mean to get there; only with destination"
 
 
 def _closed(
@@ -282,6 +294,20 @@ _SCHEMAS: Mapping[EntryPoint, JsonObject] = {
     _E.TODO_LIST: _closed({"list": _TODO_LIST}),
     _E.TODO_ADD: _TODO_ITEM,
     _E.TODO_DONE: _TODO_ITEM,
+    _E.SEND_TO_PHONE: _closed(
+        {
+            "person": {**_words(PHONE_TEXT_LENGTHS["person"]), "description": _PERSON_MEANING},
+            "text": {**_words(PHONE_TEXT_LENGTHS["text"]), "description": _PHONE_TEXT_MEANING},
+            "title": {**_words(PHONE_TEXT_LENGTHS["title"]), "description": _PHONE_TITLE_MEANING},
+            "destination": {
+                **_words(PHONE_TEXT_LENGTHS["destination"]),
+                "description": _DESTINATION_MEANING,
+            },
+            "mode": {"enum": [mode.value for mode in TravelMode], "description": _MODE_MEANING},
+        },
+        "person",
+        "text",
+    ),
 }
 
 TOOL_SCHEMAS: Mapping[EntryPoint, JsonObject] = MappingProxyType(

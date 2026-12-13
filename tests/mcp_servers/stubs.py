@@ -34,6 +34,7 @@ from haso_house.domain import (
     OutboxAck,
     OutboxItem,
     PendingConfirmation,
+    PhoneMessageRequest,
     PolicyHash,
     ReadQuery,
     RoutineRequest,
@@ -263,6 +264,14 @@ class StubTodo:
 
     async def todo_done(self, ctx: CallContext, request: TodoItemRequest) -> ToolEnvelope:
         return self.script.envelope(Asked("todo_done", ctx, request))
+
+
+@dataclass(frozen=True, slots=True)
+class StubPhones:
+    script: Script
+
+    async def send_to_phone(self, ctx: CallContext, request: PhoneMessageRequest) -> ToolEnvelope:
+        return self.script.envelope(Asked("send_to_phone", ctx, request))
 
 
 PROMPT = "Shall I open the lounge blind?"

@@ -49,6 +49,7 @@ PARSERS: Mapping[EntryPoint, Parser] = {
     EntryPoint.TODO_LIST: arguments.parse_todo_list,
     EntryPoint.TODO_ADD: arguments.parse_todo_item,
     EntryPoint.TODO_DONE: arguments.parse_todo_item,
+    EntryPoint.SEND_TO_PHONE: arguments.parse_send_to_phone,
 }
 
 _DIM_THE_KITCHEN: Arguments = {
@@ -113,6 +114,13 @@ DOCUMENTED: Mapping[EntryPoint, Arguments] = {
     EntryPoint.TODO_LIST: {"list": "shopping"},
     EntryPoint.TODO_ADD: {"item": "oat milk", "list": "shopping"},
     EntryPoint.TODO_DONE: {"item": "oat milk", "list": "shopping"},
+    EntryPoint.SEND_TO_PHONE: {
+        "person": "alice",
+        "text": "Dinner is at seven.",
+        "title": "Supper",
+        "destination": "Old Mill, Elm Lane",
+        "mode": "walking",
+    },
 }
 
 

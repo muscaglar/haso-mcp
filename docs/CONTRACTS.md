@@ -17,7 +17,7 @@ a client, configure a house, or read the audit trail.
 | 3. Tools | idempotency, a call sent again, dry run, arguments, spoken forms |
 | 3.1 Mount `/voice/mcp` | `handle_utterance`, `act`, `run_routine`, `undo`, `run_scene`, `save_scene`, `find`, `query`, `weather`, `location`, `node_hello`, `outbox_ack`: each under a heading of its own, schema first |
 | 3.2 Mount `/operator/mcp` | `registry_list`, `entity_get`, `history`, `logbook`, `system_log`, `audit_tail`, `policy_explain`, and the values of its `rule` |
-| 3.3 Mount `/household/mcp` | `agenda`, `notes_search`, `notes_read`, `notes_append`, `todo_list`, `todo_add`, `todo_done` |
+| 3.3 Mount `/household/mcp` | `agenda`, `notes_search`, `notes_read`, `notes_append`, `todo_list`, `todo_add`, `todo_done`, `send_to_phone` |
 | 4. Resources | the context documents, the vocabulary among them, and the outbox |
 | 5. The confirmation protocol | both rounds, what a challenge is bound to, what a press must be |
 | 6. Announcements | how the house speaks: a text helper, pulled |
@@ -26,7 +26,7 @@ a client, configure a house, or read the audit trail.
 | 9. The audit record | where the trail is, every field, what is never recorded |
 | 10. Server settings | every `HASO_MCP_*` variable and its default |
 | 11. Which failures are HTTP | 401, 403, 429 and the rest, against JSON-RPC errors and envelopes |
-| 12. `household.yaml` | calendars, notes, mail ingest, to-do lists |
+| 12. `household.yaml` | calendars, notes, mail ingest, to-do lists, phones |
 | 13. Agent scenes | the file the server keeps them in, and `haso-mcp scenes list` and `delete` |
 
 ## 1. The ToolEnvelope (`domain/envelope.py`)
@@ -66,13 +66,15 @@ answers speak too:
 - `save_scene` ("Saved.").
 - A run of an agent scene some of whose lights the house no longer has: "Done, but 1 of those lights isn't
   there any more." (section 3.1).
+- `send_to_phone`: "Sent to Alice's phone." (section 3.3).
 
 **The words are fixed.** Each reason has a fixed sentence (`DEFAULT_SAY` in
-`src/haso_house/domain/envelope.py`). Three reasons are worded by their CAUSE instead, in the fixed templates
-below. A template holds whole numbers, and never an entity, a name or an area. The one exception is the
-question every `save_scene` asks: it names the area and the scene, because that is what the person says yes
-to. A routine's own question is no template at all: it is the owner's line in policy.yaml (`ask`, section 8),
-said as written.
+`src/haso_house/domain/envelope.py`). Four reasons are worded by their CAUSE instead, in the fixed templates
+below. A template holds whole numbers, and never an entity, a name or an area. There are two exceptions. The
+question every `save_scene` asks names the area and the scene, because that is what the person says yes to.
+The answer of a `send_to_phone` that was sent names the person, as household.yaml spells the name, because
+that is whom the person asked for. A routine's own question is no template at all: it is the owner's line in
+policy.yaml (`ask`, section 8), said as written.
 
 | Reason | When | `say` |
 |---|---|---|
@@ -84,6 +86,7 @@ said as written.
 | `witness_unavailable` | a witness IS set up for the client and cannot be seen now (its entity does not resolve) | "That needs the confirm button, which I can't see now." |
 | `witness_unavailable` | no witness is set up, and ONLY the count asks for one: with `many_without_witness: refuse`, or for more than a yes can open | "That's 11 things at once. From here I can do up to 6 at a time." The second number is what would do from here: the key-alone cap this client meets, or, where more is asked about, what a yes opens |
 | `witness_unavailable` | no witness is set up, and anything ELSE asks for one: the label `haso_witness`, a witness-tier service or routine, the witness scope, a number no clamp bounds | "That one always needs a confirm button, and none is set up for this speaker." |
+| `invalid_arguments` | `send_to_phone`, for a note whose link or push would be too long to send (section 3.3) | "That's too long to send to a phone." |
 
 Within one reason, only the words differ from row to row. The reason CODE, the tier and the audit record are
 the same in every row.
@@ -1356,8 +1359,9 @@ it.
 
 ### 3.3 Mount `/household/mcp` — scopes `household:read`, `household:write`
 
-The household mount gives a voice client's language model the household's calendar, notes and to-do lists.
-Read it before you switch the mount on: everything it returns is untrusted text.
+The household mount gives a voice client's language model the household's calendar, notes and to-do lists,
+and a way to put a short note on the phone of a person household.yaml lists. Read it before you switch the
+mount on: everything it returns is untrusted text.
 
 - It is served ONLY when `household_file` is set. Even then, only the tools whose source household.yaml
   configures are served (section 12).
@@ -1383,9 +1387,9 @@ Read it before you switch the mount on: everything it returns is untrusted text.
   `handle_utterance` without a wake word, or one that names a routine (section 3.1).
 - Taint is marked when a note is READ, not when it was written. Mail stored yesterday taints the fresh
   session that reads it today.
-- The three writes (`notes_append`, `todo_add`, `todo_done`) are refused with `tainted_session` once the
-  session is tainted. A turn without a usable claim counts as tainted. So a poisoned note or item cannot have
-  itself copied, or an item ticked.
+- The four writes (`notes_append`, `todo_add`, `todo_done`, `send_to_phone`) are refused with
+  `tainted_session` once the session is tainted. A turn without a usable claim counts as tainted. So a
+  poisoned note or item cannot have itself copied, an item ticked, or itself sent to somebody's phone.
 - A READ without a usable claim names no session the server could mark. So it is `refused / tainted_session`
   too, and nothing is read. Otherwise the text would reach a model whose next `act` the server could not tell
   from a clean one.
@@ -1393,13 +1397,13 @@ Read it before you switch the mount on: everything it returns is untrusted text.
 **`reads_taint: false`.** With `reads_taint: false` in household.yaml (section 12), the owner switches the
 first rule off, and only the first.
 
-- A household read then marks nothing. House control and the three writes go on after it in that session.
+- A household read then marks nothing. House control and the four writes go on after it in that session.
 - So what the household's calendar, notes, mail and lists say can steer a model that goes on to act.
 - A session tainted by anything ELSE is refused exactly as before: by the client's own claim (a web page it
   read), an unusable claim, an announcement (section 4), or a mirror that had to forget.
 - Everything the mount returns still says `"untrusted": true`.
 
-**The descriptions say which rule holds.** The descriptions of the six tools that read or write say so. A
+**The descriptions say which rule holds.** The descriptions of the seven tools that read or write say so. A
 model then neither refuses what the server would do, nor promises what it would refuse.
 
 - With the default, they say that a read "ends house control for this conversation".
@@ -1416,10 +1420,19 @@ model then neither refuses what the server would do, nor promises what it would 
 | `todo_list` | `household:read`, `read_per_minute` | `{"list"?: 1..32 characters}`: the OWNER's name for one of the lists household.yaml names (section 12), ignoring case and outer spaces; absent means `todo.default`. Never an entity id: there is no field for one | `{"untrusted": true, "list": name, "items": [summary]}`: the OPEN items in the list's own order, summaries only (description, due date and uid are dropped where the reply is decoded), each one printable line cut to 200 characters, at most 50. `"truncated": true` when the list holds more (the key is absent otherwise). An empty list is `ok` with `items: []` |
 | `todo_add` | `household:write`, `household_write_per_minute` | `{"item": 1..200 characters, "list"?}`. `item` is reduced to ONE printable line (white space runs become a space, control and invisible characters go); nothing left is `invalid_arguments` | none; `say` is "Added.". ONE item per call. An add that timed out may still land |
 | `todo_done` | `household:write`, `household_write_per_minute` | as `todo_add` | none; `say` is "Ticked off.". Marks completed the ONE open item whose summary equals `item`, ignoring case and white space at either end. No such item is `miss / no_match`, "I can't find that on the list.", `{"matches": 0}`; several are `miss / no_match`, "More than one item matches that, so I've left them.", `{"matches": n}`; both change nothing. Nothing that was read is answered, so it does not taint. No delete, no rename, no due dates |
+| `send_to_phone` | `household:write`, `household_write_per_minute` | `{"person": 1..40 characters, "text": 1..400 characters, "title"?: 1..60 characters, "destination"?: 1..200 characters, "mode"?: "driving" \| "walking" \| "transit" \| "cycling"}`. Each text is reduced to ONE printable line, as `todo_add`'s item is; nothing left is `invalid_arguments`. `person` must then be one of the names household.yaml's `phones` lists (section 12), whole, ignoring case; the tool's description names them. A `text` whose first word holds an underscore, or is `TTS` in any case, is `invalid_arguments`: the Companion app would take it as a command. `mode` goes with a `destination` only; alone it is `invalid_arguments` | none; `say` is "Sent to Alice's phone.", in household.yaml's spelling of the name. Sent means Home Assistant took the push, never that the phone showed it; a send that timed out may still arrive. ONE note per call, to ONE person, and nothing is read, so it does not taint |
 
 **An unknown list.** A `list` that is not one of the configured names is `miss / no_match`, "I don't know a
 list called that.", with `detail: {"lists": [the configured names]}`: the owner's words, not third-party
 text. Nothing is asked of Home Assistant.
+
+**An unknown person.** A `person` that is not one of the configured names is `miss / no_match`, "I don't
+have a phone for anyone called that.", with `detail: {"people": [the configured names]}`: the owner's words,
+in the order of household.yaml. Nothing is asked of Home Assistant.
+
+**A note too long to send.** `refused / invalid_arguments`, "That's too long to send to a phone.", when the
+link would be longer than 2,048 characters, or when the push would not stay under 3,500 bytes: the UTF-8 of
+the message, of the title and of `data` written as compact JSON. Nothing is sent, and nothing is cut.
 
 **How the to-do tools reach Home Assistant.** They use a facade of their own (`TodoHa`).
 
@@ -1429,16 +1442,61 @@ text. Nothing is asked of Home Assistant.
 - These three are NOT among the nineteen pairs of the frozen service table. They never pass the executor, the
   policy engine or a confirmation. What they can touch is a list the owner named, and nothing else.
 
+**How `send_to_phone` reaches a phone.** It uses a facade of its own (`PhoneHa`).
+
+- It takes WHICH person's phone, as the action household.yaml names for it, and a push the server built.
+  An action household.yaml does not name is refused before anything is sent.
+- It sends ONE service call: the Companion app's legacy per-phone action `notify.<notify>`, with `message`,
+  `title` and `data`, and no target. Not `notify.send_message`: that action drops `data`, and the link with
+  it.
+- It is NOT among the nineteen pairs of the frozen service table. It never passes the executor, the policy
+  engine or a confirmation. What it can reach is a phone the owner named, and nothing else.
+- `message` is the `text`. `title` is the `title`; without one, the `destination`; without either, there is
+  no title.
+- The SERVER writes the link, from `destination` and `mode`. No field takes a URL, `data` or an action. No
+  start is ever sent, so the maps app starts from where the phone is.
+  - `maps: apple`: `https://maps.apple.com/directions?destination=<destination>`, then `&mode=<mode>` when
+    a mode is given;
+  - `maps: google`: `https://www.google.com/maps/dir/?api=1&destination=<destination>`, then
+    `&travelmode=<mode>`, where `cycling` is written `bicycling`;
+  - the destination is percent-encoded as UTF-8: a space is `%20`, a comma `%2C`, an ampersand `%26`, a
+    slash `%2F`;
+  - the link is refused unless it is `https`, its host is exactly `maps.apple.com` or `www.google.com` (no
+    user, no port) with that app's path (`/directions`, `/maps/dir/`), it has no fragment, it is visible
+    ASCII only, and it is at most 2,048 characters.
+- `data` is `{"group": "haso"}` without a destination. With one it is `{"url": <link>, "group": "haso",
+  "tag": "haso-route-<h>"}`, where `<h>` is the first 12 hexadecimal digits of the SHA-256 of the
+  destination in lower case. So a second note to the same place replaces the first on the phone. Nothing else
+  is ever in `data`: no `push`, `apns_headers`, `actions`, `action_data`, `shortcut` or `command`.
+- The note LEAVES the house. Home Assistant hands it to its push relay, which hands it to Apple's or
+  Google's push service.
+
+Alice's phone, `maps: apple`, for `{"person": "alice", "text": "Dinner is at seven.", "destination":
+"Old Mill, Elm Lane", "mode": "walking"}`:
+
+```json
+{"type": "call_service", "domain": "notify", "service": "mobile_app_alice_phone",
+ "service_data": {"message": "Dinner is at seven.", "title": "Old Mill, Elm Lane",
+  "data": {"url": "https://maps.apple.com/directions?destination=Old%20Mill%2C%20Elm%20Lane&mode=walking",
+           "group": "haso", "tag": "haso-route-d50bf37d52b6"}}}
+```
+
+UNVERIFIED against a real phone, and against a real Home Assistant's notify actions. What is assumed: the
+legacy action takes `message`, `title` and `data` as above, and answers `not_found` for an action it does
+not have; on iOS, tapping the note opens `url`; `group` gathers the notes; `tag` replaces an earlier note
+with the same tag. The Companion app for Android documents `clickAction` for a link, which is never sent:
+there the note shows, and a tap is expected to open the Companion app, not the maps app.
+
 **What a client should do about taint.**
 
 - While household reads taint (household.yaml's `reads_taint`, the default), a client should treat
-  `todo_list` as a read of untrusted content. It should refuse `todo_add` and `todo_done` itself in a
-  conversation that has read any. The server makes both checks again, on its own mirror, whatever a client
-  does.
+  `todo_list` as a read of untrusted content. It should refuse `todo_add`, `todo_done` and `send_to_phone`
+  itself in a conversation that has read any. The server makes both checks again, on its own mirror, whatever
+  a client does.
 - With `reads_taint: false` the server marks no household read. A client that still counts one as untrusted
   content refuses what the server would do, while the tools' descriptions tell its model that reading ends
   nothing. Configure such a client to match.
-- Either way, the server refuses both writes, on its own mirror, in a session tainted otherwise.
+- Either way, the server refuses the writes, on its own mirror, in a session tainted otherwise.
 
 UNVERIFIED against a real Home Assistant: above all, the shape of the `todo.get_items` response. It is
 assumed to be `{"response": {<entity id>: {"items": [{"summary", "uid", "status"}]}}}`. An envelope of
@@ -1447,18 +1505,23 @@ another shape is `unavailable / house_unavailable`; a row of another shape is sk
 **Reasons:**
 
 - `scope_missing`, `client_suspended`, `rate_limited`, `invalid_arguments`, `no_match`;
-- `tainted_session` (the three writes);
+- `tainted_session` (the four writes);
 - `house_unavailable` and `house_not_synced`:
   - for `agenda`: Home Assistant is down, or NOT ONE listed calendar resolves any more. That is never
     answered as an empty day;
   - for the to-do tools: Home Assistant is down, late or refuses, or the asked list's reference resolves to no
     one `todo` entity. That is never answered as an empty list;
+  - for `send_to_phone` (`house_unavailable` only): Home Assistant is down, late or refuses the push, which
+    is what it does with an action it does not know (`ha.request.failed` with `error_code=not_found`: the
+    phone was set up again under another name). That is never answered as sent;
   - the notes tools keep working meanwhile;
 - `history_unavailable`: the notes directory cannot be read or written.
 
 **Audit.** Every call is audited as a TOOL_CALL record. Its `text` is the query, the note id, the appended
 words or, for the to-do tools, `<list name>: <item>` (`todo_list`: the list's name). That text never reaches a
-log line.
+log line. A `send_to_phone` record has no `text` at all: nothing of the note, its title, its destination or
+its link, and neither the person nor the phone's action, is kept in the audit trail or written to a log line,
+a span or a metric.
 
 ## 4. Resources (`domain/outbox.py`)
 
@@ -2521,7 +2584,7 @@ attribution lives here. This section is for operators and for anyone who reads t
 | `item_id` | string | `announcement` |
 | `priority` | `normal` \| `high` | `announcement / queued`: as clients.yaml rates the helper |
 | `tainted`, `wake_word` | boolean | the SERVER's view of the session (what its taint ledger answered), or on `announcement / queued` whether the item is tainted; the client's wake-word claim |
-| `text`, `text_digest` | string | what a person said (an utterance, on the `run_routine` record too when it named a routine, the words of a `notes_append`, the query of a `notes_search`, the id of a `notes_read`, `<list name>: <item>` of a `todo_add` or `todo_done`, the list's name of a `todo_list`) or, for `weather`, the `when` that was asked for, and its SHA-256, on the `tool_call` record |
+| `text`, `text_digest` | string | what a person said (an utterance, on the `run_routine` record too when it named a routine, the words of a `notes_append`, the query of a `notes_search`, the id of a `notes_read`, `<list name>: <item>` of a `todo_add` or `todo_done`, the list's name of a `todo_list`; never anything of a `send_to_phone`) or, for `weather`, the `when` that was asked for, and its SHA-256, on the `tool_call` record |
 
 | `kind` | `event` | Written by |
 |---|---|---|
@@ -2549,6 +2612,7 @@ An `execution` record, for example:
 - state attributes;
 - announcement text;
 - the `answer` of an `outbox_ack`;
+- anything of a `send_to_phone`: its words, title, destination and link, the person and the phone;
 - the name of an agent scene. A sentence that named one keeps neither its `text` nor its `text_digest`.
 
 A line holds the fields of the table above and nothing else, whatever the code hands over: the log has an
@@ -2679,10 +2743,11 @@ says which is which, so a client author knows where to look.
 
 ## 12. `household.yaml` (`haso_house/household/config.py`)
 
-household.yaml switches on the household mount (section 3.3): calendars, notes, mail ingest and to-do lists.
+household.yaml switches on the household mount (section 3.3): calendars, notes, mail ingest, to-do lists and
+phones.
 Owners edit it. It is named by the `household_file` setting, and read once, at start-up.
 
-- Each of the four sections is optional, and switches its source on. `mail` needs `notes`.
+- Each of the five sections is optional, and switches its source on. `mail` needs `notes`.
 - `reads_taint` says what a read costs the conversation.
 
 **The server does not start when:**
@@ -2690,7 +2755,8 @@ Owners edit it. It is named by the `household_file` setting, and read once, at s
 - an unknown key is present, or a mapping key is written twice;
 - `mail.rejected_folder` or the mailbox log-in is not ASCII;
 - the notes directory does not exist, or the server's user cannot write it;
-- a credentials file is readable by group or others.
+- a credentials file is readable by group or others;
+- two of `phones.people` share a name, ignoring case.
 
 A calendar reference that does not resolve to exactly one `calendar` entity, or a to-do reference that does
 not resolve to exactly one `todo` entity, is NOT served. It is an error of `haso-mcp lint`.
@@ -2712,7 +2778,11 @@ it should not be able to administer the house.
 | `mail.poll_s` | `300` | 30..86400; a failed poll is retried with a doubling delay, one hour at most |
 | `todo.lists` | required, 1..8 | the ONLY to-do lists the to-do tools reach: `{entity: {domain: todo, platform, unique_id}, name}`. `entity` is a rename-proof reference whose domain must be `todo`. `name` is the owner's short word for the list, the only thing a caller picks a list by: 1..32 characters of `a-z`, `0-9`, space, `_` and `-`, starting with a letter or digit, and no two lists share one. Without the `todo` key the three tools are NOT LISTED and answer as any unknown tool |
 | `todo.default` | the first list | the `name` a call that gives no `list` is about; it must be one of the listed names |
-| `reads_taint` | `true` | whether a household read that succeeds taints the session that made it, which ends house control and the three household writes in that conversation (section 3.3). `false` leaves the session as the read found it; a session tainted otherwise is refused as before. A YAML boolean and nothing else: `no` and `false` are the same, `"no"` or `0` is an error |
+| `phones.people` | required, 1..8 | the ONLY people `send_to_phone` sends to, `{name, notify, maps}` each, in the order its description names them. Without the `phones` key the tool is NOT LISTED and answers as any unknown tool |
+| `phones.people[].name` | required | 1..40 characters, ONE printable line: the word a caller picks the person by, whole and ignoring case, and the name the answer says ("Sent to Alice's phone."). No two people share one, ignoring case |
+| `phones.people[].notify` | required | the phone's notify action without `notify.`: for the Companion app `mobile_app_<device>`, as Home Assistant lists it under Developer tools, Actions. 1..64 characters of `a-z`, `0-9` and `_`. Nothing checks it before a note is sent: one that is not there answers `unavailable / house_unavailable` |
+| `phones.people[].maps` | `apple` | `apple` or `google`: which maps app the link of a note with a destination opens (section 3.3) |
+| `reads_taint` | `true` | whether a household read that succeeds taints the session that made it, which ends house control and the four household writes in that conversation (section 3.3). `false` leaves the session as the read found it; a session tainted otherwise is refused as before. A YAML boolean and nothing else: `no` and `false` are the same, `"no"` or `0` is an error |
 
 **Mail ingest** is a background service, not a tool. It never sends mail, never follows a link and never acts
 on what a message says.
@@ -2788,6 +2858,10 @@ todo:
   lists:
     - {name: shopping, entity: {domain: todo, platform: shopping_list, unique_id: elm-shopping}}
     - {name: jobs, entity: {domain: todo, platform: local_todo, unique_id: elm-jobs}}
+phones:
+  people:
+    - {name: Alice, notify: mobile_app_alice_phone}
+    - {name: Ben, notify: mobile_app_ben_phone, maps: google}
 ```
 
 ## 13. Agent scenes: the file, and the commands that list and delete them (`haso_house/scene_store.py`)

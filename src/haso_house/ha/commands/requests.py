@@ -33,6 +33,7 @@ from haso_house.domain import (
     InvalidValueError,
     JsonObject,
     JsonValue,
+    NotifyPhone,
     RecogniseSentence,
     RecorderWindow,
     entity_domain,
@@ -258,6 +259,25 @@ def _todo_complete(request: CompleteTodoItem) -> tuple[JsonObject, ...]:
     return (_todo(request, "update_item", {"item": request.item, "status": "completed"}),)
 
 
+def _notify(request: NotifyPhone) -> tuple[JsonObject, ...]:
+    # A push to ONE phone, outside the frozen table. The domain is written HERE, the service is an
+    # action household.yaml names, and there is no target: the action IS the phone. `data` is what
+    # the push derives from its own fields, so it holds a group, a link and a tag and no more.
+    push = request.push
+    data: dict[str, JsonValue] = {"message": push.message}
+    if push.title is not None:
+        data["title"] = push.title
+    data["data"] = push.data
+    return (
+        {
+            "type": "call_service",
+            "domain": "notify",
+            "service": request.action,
+            "service_data": data,
+        },
+    )
+
+
 _ENCODERS: Mapping[type[HaRequest[Any]], _Encoder] = MappingProxyType(
     {
         CallService: _call_service,
@@ -275,5 +295,6 @@ _ENCODERS: Mapping[type[HaRequest[Any]], _Encoder] = MappingProxyType(
         GetTodoItems: _todo_items,
         AddTodoItem: _todo_add,
         CompleteTodoItem: _todo_complete,
+        NotifyPhone: _notify,
     }
 )

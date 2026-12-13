@@ -94,7 +94,7 @@ def _wired(
     desk = household.HouseholdDesk(
         deps.guard, deps.taint, clock, telemetry, reads_taint=reads_taint
     )
-    agenda = notes = store = todo = None
+    agenda = notes = store = todo = phones = None
     notes_shared = False
     if config.calendar is not None:
         source = household.HaCalendarSource(
@@ -115,6 +115,9 @@ def _wired(
     if config.todo is not None:
         lists = ha.TodoHa(deps.link, deps.house, config.todo.refs)
         todo = household.TodoService(desk, lists, config.todo)
+    if config.phones is not None:
+        actions = [person.notify for person in config.phones.people]
+        phones = household.PhoneService(desk, ha.PhoneHa(deps.link, actions), config.phones)
     services: list[tuple[str, Callable[[], Coroutine[Any, Any, None]]]] = []
     if config.mail is not None and store is not None:
         if mailbox is None:
@@ -123,10 +126,11 @@ def _wired(
         ingest = household.MailIngest(mailbox, store, config.mail, clock, telemetry)
         services.append(("mail-ingest", ingest.run))
     server = build_household_server(
-        HouseholdServices(agenda, notes, deps.guard, deps.clients, todo),
+        HouseholdServices(agenda, notes, deps.guard, deps.clients, todo, phones),
         clock,
         deps.ids,
         telemetry,
         reads_taint=reads_taint,
+        people=() if config.phones is None else config.phones.names,
     )
     return Household(config, server, tuple(services), notes_shared)

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
@@ -21,6 +22,7 @@ from haso_house.domain.household import (
 )
 from haso_house.domain.ids import EntityId, HaConnectionId
 from haso_house.domain.location import HouseLocation
+from haso_house.domain.phones import MAX_PUSH_BYTES, NOTIFY_ACTION_PATTERN, PhonePush
 from haso_house.domain.queries import (
     LogbookEntry,
     NumericSummary,
@@ -57,6 +59,7 @@ class HaRequestKind(StrEnum):
     TODO_ADD = "todo_add"
     TODO_COMPLETE = "todo_complete"
     LOCATION = "location"
+    NOTIFY_PHONE = "notify_phone"
 
 
 @dataclass(frozen=True, slots=True)
@@ -266,6 +269,30 @@ class CompleteTodoItem(HaRequest[None]):
 
     def __post_init__(self) -> None:
         _only_a_todo_list(self.entity_id)
+
+
+@dataclass(frozen=True, slots=True)
+class NotifyPhone(HaRequest[None]):
+    """Put one push on one phone: the Companion app's legacy per-phone action `notify.<action>`.
+
+    Not an actuation and not part of the frozen service table; only `PhoneHa` builds it, for an
+    action household.yaml names. Nothing of it is a caller's to choose: the domain is `notify`,
+    the action is the owner's, and the push holds what `PhonePush` allows and nothing more.
+
+    Raises:
+        InvalidValueError: An action that is no notify action's name, or a push of
+            `MAX_PUSH_BYTES` or more, which a push service would refuse or cut.
+    """
+
+    kind: ClassVar[HaRequestKind] = HaRequestKind.NOTIFY_PHONE
+    action: str
+    push: PhonePush
+
+    def __post_init__(self) -> None:
+        if re.fullmatch(NOTIFY_ACTION_PATTERN, self.action) is None:
+            raise InvalidValueError("a notify action is 1 to 64 of a-z, 0-9 and _")
+        if self.push.size >= MAX_PUSH_BYTES:
+            raise InvalidValueError(f"a push must stay under {MAX_PUSH_BYTES} bytes")
 
 
 # ------------------------------------------------------------------------------------------------

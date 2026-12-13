@@ -1,4 +1,4 @@
-"""household.yaml: the calendars, the notes folder, the mailbox and the to-do lists of the mount.
+"""household.yaml: the calendars, notes folder, mailbox, to-do lists and phones of the mount.
 
 Every source is optional; a file with only `notes:` serves only the notes tools. `reads_taint`
 says what a read costs the conversation that made it. Unknown keys are errors, and a message names
@@ -27,12 +27,17 @@ from pydantic import (
 from haso_house.domain import (
     MAX_TODO_LIST_NAME_LENGTH,
     MAX_TODO_LISTS,
+    NOTIFY_ACTION_PATTERN,
+    PHONE_TEXT_LENGTHS,
     TODO_DOMAIN,
     EntityRef,
     HasoError,
+    MapsApp,
+    printable_line,
 )
 
 MAX_CALENDARS = 8
+MAX_PHONE_PEOPLE = 8
 
 
 class HouseholdConfigError(HasoError):
@@ -50,6 +55,12 @@ def _known_zone(name: str) -> str:
 def _ascii(value: str) -> str:
     if not value.isascii():  # imaplib can send nothing else
         raise ValueError("must be ASCII: write a non-ASCII folder name in IMAP modified UTF-7")
+    return value
+
+
+def _one_line(value: str) -> str:
+    if value != printable_line(value):
+        raise ValueError("must be one printable line, with single spaces")
     return value
 
 
@@ -138,6 +149,41 @@ class TodoConfig(_Shape):
         return next((listed.entity for listed in self.lists if listed.name == name), None)
 
 
+class PhonePersonConfig(_Shape):
+    """One person a note can be sent to: the name a caller says, their phone, their maps app."""
+
+    name: Annotated[
+        str, StringConstraints(max_length=PHONE_TEXT_LENGTHS["person"]), AfterValidator(_one_line)
+    ]
+    notify: Annotated[str, StringConstraints(pattern=NOTIFY_ACTION_PATTERN)]
+    maps: MapsApp = MapsApp.APPLE
+
+
+class PhonesConfig(_Shape):
+    """The ONLY people `send_to_phone` reaches, in the order its description names them."""
+
+    people: Annotated[
+        tuple[PhonePersonConfig, ...], Field(min_length=1, max_length=MAX_PHONE_PEOPLE)
+    ]
+
+    @model_validator(mode="after")
+    def _no_two_people_share_a_name(self) -> PhonesConfig:
+        folded = [person.name.casefold() for person in self.people]
+        if len(set(folded)) != len(folded):
+            raise ValueError("two people have the same name, ignoring case")
+        return self
+
+    @property
+    def names(self) -> tuple[str, ...]:
+        """The names as household.yaml spells them, in its order."""
+        return tuple(person.name for person in self.people)
+
+    def person(self, asked: str) -> PhonePersonConfig | None:
+        """The person whose name is `asked`, whole and ignoring case; None for a stranger."""
+        wanted = asked.casefold()
+        return next((person for person in self.people if person.name.casefold() == wanted), None)
+
+
 class HouseholdConfig(_Shape):
     """The whole document. Mail is stored as notes, so `mail` needs `notes`.
 
@@ -150,6 +196,7 @@ class HouseholdConfig(_Shape):
     notes: NotesConfig | None = None
     mail: MailConfig | None = None
     todo: TodoConfig | None = None
+    phones: PhonesConfig | None = None
     reads_taint: StrictBool = True
 
 

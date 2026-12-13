@@ -36,7 +36,8 @@ MARKER = "zzMARKERzz"
 INVALID = ToolEnvelope.because(ReasonCode.INVALID_ARGUMENTS)
 NOTES = [EntryPoint.NOTES_SEARCH, EntryPoint.NOTES_READ, EntryPoint.NOTES_APPEND]
 TODO = [EntryPoint.TODO_LIST, EntryPoint.TODO_ADD, EntryPoint.TODO_DONE]
-EVERYTHING = [EntryPoint.AGENDA, *NOTES, *TODO]
+PHONES = [EntryPoint.SEND_TO_PHONE]
+EVERYTHING = [EntryPoint.AGENDA, *NOTES, *TODO, *PHONES]
 
 
 @pytest.mark.parametrize("tool", EVERYTHING)
@@ -76,6 +77,10 @@ BROKEN: dict[str, tuple[EntryPoint, dict[str, Any] | None]] = {
     "a-status-the-model-made-up": (
         EntryPoint.TODO_DONE,
         {"item": MARKER, "status": "needs_action"},
+    ),
+    "a-link-the-model-wrote": (
+        EntryPoint.SEND_TO_PHONE,
+        {"person": MARKER, "text": MARKER, "data": {"url": f"https://{MARKER}.example/"}},
     ),
 }
 """What a language model gets wrong: a number it invented, a field it remembered from elsewhere.
@@ -132,8 +137,9 @@ async def test_a_model_that_loops_on_a_broken_call_is_stopped_by_admission() -> 
         ("notes", NOTES, EntryPoint.AGENDA),
         ("calendar", [EntryPoint.AGENDA], EntryPoint.TODO_ADD),
         ("todo", TODO, EntryPoint.NOTES_APPEND),
+        ("phones", PHONES, EntryPoint.TODO_ADD),
     ],
-    ids=["only-notes", "only-a-calendar", "only-to-do-lists"],
+    ids=["only-notes", "only-a-calendar", "only-to-do-lists", "only-phones"],
 )
 async def test_only_the_tools_of_a_configured_source_are_listed_or_reachable(
     configured: str, served: list[EntryPoint], missing: EntryPoint
@@ -141,7 +147,10 @@ async def test_only_the_tools_of_a_configured_source_are_listed_or_reachable(
     # A house without a calendar must not advertise `agenda` to the model: the model would call
     # it, and every attempt would end as a crash and an error-level log line.
     mounts = Mounts(
-        calendar=configured == "calendar", notes=configured == "notes", todo=configured == "todo"
+        calendar=configured == "calendar",
+        notes=configured == "notes",
+        todo=configured == "todo",
+        phones=configured == "phones",
     )
 
     async with mounts.connect(Mount.HOUSEHOLD, KITCHEN_NODE_KEY) as client:
@@ -185,7 +194,7 @@ async def test_each_tool_is_described_as_what_household_yaml_makes_a_read_cost(
 
 
 async def test_a_household_with_no_source_at_all_serves_no_tool() -> None:
-    mounts = Mounts(calendar=False, notes=False, todo=False)
+    mounts = Mounts(calendar=False, notes=False, todo=False, phones=False)
 
     async with mounts.connect(Mount.HOUSEHOLD, KITCHEN_NODE_KEY) as client:
         assert (await client.list_tools()).tools == []
@@ -216,6 +225,31 @@ async def test_a_key_that_may_only_read_the_household_cannot_write_to_it() -> No
             await client.call_tool("notes_append", VALID[EntryPoint.NOTES_APPEND])
         with pytest.raises(MCPError, match="Unknown tool"):
             await client.call_tool("todo_add", VALID[EntryPoint.TODO_ADD])
+        with pytest.raises(MCPError, match="Unknown tool"):
+            await client.call_tool("send_to_phone", VALID[EntryPoint.SEND_TO_PHONE])
 
     assert listed == ["agenda", "notes_search", "notes_read", "todo_list"]
     assert mounts.script.asked == []
+
+
+@pytest.mark.parametrize("reads_taint", [True, False])
+async def test_send_to_phone_names_household_yamls_people_and_what_a_read_costs(
+    reads_taint: bool,
+) -> None:
+    # A model can only send to someone it knows of: the people are named in the description,
+    # in household.yaml's order and spelling, after what the tool says of taint.
+    mounts = Mounts(people=("Alice", "Ben"), reads_taint=reads_taint)
+
+    async with mounts.connect(Mount.HOUSEHOLD, KITCHEN_NODE_KEY) as client:
+        described = {tool.name: tool.description for tool in (await client.list_tools()).tools}
+
+    told = described[EntryPoint.SEND_TO_PHONE.value] or ""
+    plain = household_descriptions(reads_taint)[EntryPoint.SEND_TO_PHONE]
+    assert told == f'{plain} People: "Alice"; "Ben".'
+    assert told == household_descriptions(reads_taint, ("Alice", "Ben"))[EntryPoint.SEND_TO_PHONE]
+    others = {name: text for name, text in described.items() if name != "send_to_phone"}
+    assert others == {
+        tool.value: household_descriptions(reads_taint)[tool]
+        for tool in EVERYTHING
+        if tool is not EntryPoint.SEND_TO_PHONE
+    }, "only the one tool names them"

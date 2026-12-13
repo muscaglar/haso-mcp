@@ -67,6 +67,7 @@ from tests.mcp_servers.stubs import (
     StubNode,
     StubNotes,
     StubOperator,
+    StubPhones,
     StubReads,
     StubScenes,
     StubTodo,
@@ -136,6 +137,7 @@ VALID: Mapping[EntryPoint, dict[str, Any]] = {
     EntryPoint.TODO_LIST: {},
     EntryPoint.TODO_ADD: {"item": "oat milk"},
     EntryPoint.TODO_DONE: {"item": "oat milk", "list": "shopping"},
+    EntryPoint.SEND_TO_PHONE: {"person": "alice", "text": "Dinner is at seven."},
 }
 """One valid call of every tool of every mount."""
 
@@ -207,16 +209,18 @@ class Mounts:
         calendar: bool = True,
         notes: bool = True,
         todo: bool = True,
+        phones: bool = True,
+        people: Sequence[str] = (),
         routines: Sequence[Routine] = ELM_ROUTINES,
         weather: bool = True,
         location: bool = True,
         reads_taint: bool = True,
         scenes: bool = True,
     ) -> None:
-        """`calendar`, `notes` and `todo` say which sources household.yaml configures and
-        `reads_taint` what it says of reads; `routines` what policy.yaml declares, `weather`
-        whether it names a weather entity, `location` whether it has the `location` key, `scenes`
-        whether it keeps agent scenes."""
+        """`calendar`, `notes`, `todo` and `phones` say which sources household.yaml configures,
+        `people` the names its `phones` list and `reads_taint` what it says of reads; `routines`
+        what policy.yaml declares, `weather` whether it names a weather entity, `location`
+        whether it has the `location` key, `scenes` whether it keeps agent scenes."""
         self.clock = FakeClock()
         self.telemetry = RecordingTelemetry()
         self.guard = RecordingCallGuard()
@@ -255,11 +259,17 @@ class Mounts:
             agenda=StubAgenda(script) if calendar else None,
             notes=StubNotes(script) if notes else None,
             todo=StubTodo(script) if todo else None,
+            phones=StubPhones(script) if phones else None,
             guard=guard,
             clients=self.directory,
         )
         self.household = build_household_server(
-            household, self.clock, self.ids, self.telemetry, reads_taint=reads_taint
+            household,
+            self.clock,
+            self.ids,
+            self.telemetry,
+            reads_taint=reads_taint,
+            people=people,
         )
 
     def server(self, mount: Mount) -> Server[Any]:

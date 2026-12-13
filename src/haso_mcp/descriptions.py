@@ -19,6 +19,14 @@ _SAY_SPOKEN = "Where a value has words under `spoken` beside it, say it in those
 """A read's numbers and times come with their words (policy.yaml's `spoken`): a model that words
 them itself gets "06:58" wrong."""
 
+_TO_A_PHONE = (
+    "Put a short note on the phone of one of the people listed at the end of this description, "
+    "such as a reminder. With `destination` the note also opens directions to that place, from "
+    "wherever the phone is. Send only what the person asked to send, in their words: the server "
+    "writes the link."
+)
+"""What `send_to_phone` is for, whatever a read costs: the server writes every link itself."""
+
 TOOL_DESCRIPTIONS: Mapping[EntryPoint, str] = MappingProxyType(
     {
         _E.HANDLE_UTTERANCE: (
@@ -160,6 +168,9 @@ TOOL_DESCRIPTIONS: Mapping[EntryPoint, str] = MappingProxyType(
             "than one matches, nothing changes and the answer says so. Refused once this "
             "conversation has read untrusted content."
         ),
+        _E.SEND_TO_PHONE: (
+            f"{_TO_A_PHONE} Refused once this conversation has read untrusted content."
+        ),
     }
 )
 """What each tool is for, as a client (and the language model behind it) reads it. A voice
@@ -204,6 +215,7 @@ _WHEN_READS_DO_NOT_TAINT: Mapping[EntryPoint, str] = MappingProxyType(
             "than one matches, nothing changes and the answer says so. "
             f"{_STILL_REFUSED_WHEN_UNTRUSTED}"
         ),
+        _E.SEND_TO_PHONE: f"{_TO_A_PHONE} {_STILL_REFUSED_WHEN_UNTRUSTED}",
     }
 )
 """What the household tools say when household.yaml's `reads_taint` is false: the same tools,
@@ -239,15 +251,26 @@ def _named(routine: Routine) -> str:
     return routine.routine_id if about is None else f"{routine.routine_id} ({about})"
 
 
-def household_descriptions(reads_taint: bool = True) -> Mapping[EntryPoint, str]:
+def household_descriptions(
+    reads_taint: bool = True, people: Sequence[str] = ()
+) -> Mapping[EntryPoint, str]:
     """`TOOL_DESCRIPTIONS`, with the household tools saying what a read costs the conversation.
 
-    With `reads_taint` (household.yaml's, true unless the owner writes false) it is
-    `TOOL_DESCRIPTIONS` itself: a read ends house control, and the writes, for the conversation.
-    Without it a read ends nothing, and a write is still refused for untrusted content from
-    elsewhere or a session the house cannot vouch for; a model told otherwise would refuse,
-    itself, what the server would do, or promise what it would refuse.
+    With `reads_taint` (household.yaml's, true unless the owner writes false) and no `people` it
+    is `TOOL_DESCRIPTIONS` itself: a read ends house control, and the writes, for the
+    conversation. Without it a read ends nothing, and a write is still refused for untrusted
+    content from elsewhere or a session the house cannot vouch for; a model told otherwise would
+    refuse, itself, what the server would do, or promise what it would refuse. `send_to_phone`
+    names `people`, household.yaml's names in its order, in quotes: at most eight, each one
+    printable line of at most 40 characters, which the household.yaml parser makes sure of.
     """
-    if reads_taint:
-        return TOOL_DESCRIPTIONS
-    return MappingProxyType({**TOOL_DESCRIPTIONS, **_WHEN_READS_DO_NOT_TAINT})
+    described = (
+        TOOL_DESCRIPTIONS
+        if reads_taint
+        else MappingProxyType({**TOOL_DESCRIPTIONS, **_WHEN_READS_DO_NOT_TAINT})
+    )
+    if not people:
+        return described
+    quoted = "; ".join(f'"{name}"' for name in people)
+    named = f"{described[_E.SEND_TO_PHONE]} People: {quoted}."
+    return MappingProxyType({**described, _E.SEND_TO_PHONE: named})

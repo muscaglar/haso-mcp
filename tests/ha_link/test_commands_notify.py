@@ -1,0 +1,46 @@
+"""A note to a phone on the wire: the legacy per-phone action, and nothing a caller wrote but words.
+
+UNVERIFIED against a real Home Assistant and a real Companion app. What is assumed: the action
+`notify.<name>` the Companion app registers for a phone takes `message`, `title` and `data`, and in
+`data` a `url` opened by a tap (on iOS), a `group` and a `tag`, as its documentation says.
+"""
+
+from __future__ import annotations
+
+from haso_house.domain import HaRequestKind, NotifyPhone, PhonePush
+from haso_house.ha.commands import decode, encode
+
+LINK = "https://maps.apple.com/directions?destination=Old%20Mill%2C%20Elm%20Lane&mode=walking"
+TAG = "haso-route-d50bf37d52b6"
+
+
+def test_a_note_is_one_call_of_the_phones_own_action_with_no_target() -> None:
+    (frame,) = encode(NotifyPhone("mobile_app_alice_phone", PhonePush("Dinner is at seven.")))
+
+    assert frame == {
+        "type": "call_service",
+        "domain": "notify",
+        "service": "mobile_app_alice_phone",
+        "service_data": {"message": "Dinner is at seven.", "data": {"group": "haso"}},
+    }
+    assert NotifyPhone.kind is HaRequestKind.NOTIFY_PHONE
+
+
+def test_directions_add_the_title_the_link_and_its_tag_and_no_other_key() -> None:
+    push = PhonePush("Dinner is at seven.", "Old Mill, Elm Lane", LINK, TAG)
+
+    (frame,) = encode(NotifyPhone("mobile_app_alice_phone", push))
+
+    assert frame["service_data"] == {
+        "message": "Dinner is at seven.",
+        "title": "Old Mill, Elm Lane",
+        "data": {"url": LINK, "group": "haso", "tag": TAG},
+    }
+    assert set(frame) == {"type", "domain", "service", "service_data"}, "no target, no response"
+
+
+def test_a_note_has_no_reply_to_read() -> None:
+    sent = NotifyPhone("mobile_app_alice_phone", PhonePush("Dinner is at seven."))
+
+    assert decode(sent, [{"context": {"id": "01J"}}]) is None
+    assert decode(sent, [None]) is None

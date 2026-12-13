@@ -36,6 +36,7 @@ from haso_house.domain import (
     JsonObject,
     JsonValue,
     LogbookEntry,
+    NotifyPhone,
     NumericSummary,
     RecogniseSentence,
     Recognition,
@@ -287,5 +288,6 @@ _DECODERS: Mapping[type[HaRequest[Any]], _Decoder] = MappingProxyType(
         GetTodoItems: todo.open_items_from,
         AddTodoItem: lambda _request, _results: None,
         CompleteTodoItem: lambda _request, _results: None,
+        NotifyPhone: lambda _request, _results: None,
     }
 )

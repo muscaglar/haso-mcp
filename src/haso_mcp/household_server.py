@@ -1,4 +1,4 @@
-"""The MCP server for `/household/mcp`: calendar, notes and to-do lists, for a language model.
+"""The MCP server for `/household/mcp`: calendar, notes, to-do lists and phones, for a model.
 
 A THIRD separate server object with its own tool registry. It serves only the tools whose source
 household.yaml configures, and its object graph holds nothing that can act on the house.
@@ -6,7 +6,7 @@ household.yaml configures, and its object graph holds nothing that can act on th
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -22,6 +22,7 @@ from haso_house.ports import (
     Clock,
     IdSource,
     NotesUseCase,
+    PhoneUseCase,
     Telemetry,
     TodoUseCase,
 )
@@ -46,6 +47,7 @@ class HouseholdServices:
     guard: CallGuard
     clients: ClientDirectory
     todo: TodoUseCase | None = None
+    phones: PhoneUseCase | None = None
 
 
 def build_household_server(
@@ -55,11 +57,13 @@ def build_household_server(
     telemetry: Telemetry,
     *,
     reads_taint: bool = True,
+    people: Sequence[str] = (),
 ) -> Server[Any]:
     """Build the server object of the household mount. Build a fresh one per ASGI app.
 
     `reads_taint` is household.yaml's: what the tools' descriptions say a read costs, which must
-    be what the desk behind them does.
+    be what the desk behind them does. `people` are the names of its `phones`, which the
+    description of `send_to_phone` lists.
     """
     routes = _routes(services)
     door = MountDoor(
@@ -70,7 +74,7 @@ def build_household_server(
         ids,
         telemetry,
         served=frozenset(routes),
-        descriptions=household_descriptions(reads_taint),
+        descriptions=household_descriptions(reads_taint, people),
     )
     mount = _HouseholdMount(routes, door)
     return door.server(SERVER_NAME, mount.call_tool)
@@ -79,6 +83,7 @@ def build_household_server(
 def _routes(services: HouseholdServices) -> Mapping[EntryPoint, _Route]:
     """One route per SERVED tool. Parsing runs first, so a bad argument never reaches a source."""
     agenda, notes, todo, parse = services.agenda, services.notes, services.todo, arguments
+    phones = services.phones
     routes: dict[EntryPoint, _Route] = {}
     if agenda is not None:
         routes[EntryPoint.AGENDA] = lambda ctx, raw: agenda.agenda(ctx, parse.parse_agenda(raw))
@@ -100,6 +105,10 @@ def _routes(services: HouseholdServices) -> Mapping[EntryPoint, _Route]:
             EntryPoint.TODO_ADD: lambda ctx, raw: todo.todo_add(ctx, parse.parse_todo_item(raw)),
             EntryPoint.TODO_DONE: lambda ctx, raw: todo.todo_done(ctx, parse.parse_todo_item(raw)),
         }
+    if phones is not None:
+        routes[EntryPoint.SEND_TO_PHONE] = lambda ctx, raw: phones.send_to_phone(
+            ctx, parse.parse_send_to_phone(raw)
+        )
     return routes
 
 

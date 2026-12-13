@@ -62,7 +62,12 @@ def test_with_no_routine_every_description_is_the_catalogues_own() -> None:
 
 
 HOUSEHOLD_READS = (EntryPoint.AGENDA, EntryPoint.NOTES_SEARCH, EntryPoint.TODO_LIST)
-HOUSEHOLD_WRITES = (EntryPoint.NOTES_APPEND, EntryPoint.TODO_ADD, EntryPoint.TODO_DONE)
+HOUSEHOLD_WRITES = (
+    EntryPoint.NOTES_APPEND,
+    EntryPoint.TODO_ADD,
+    EntryPoint.TODO_DONE,
+    EntryPoint.SEND_TO_PHONE,
+)
 
 
 def test_where_household_reads_taint_the_household_tools_say_a_read_ends_house_control() -> None:

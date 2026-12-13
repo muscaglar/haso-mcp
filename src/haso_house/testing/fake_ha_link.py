@@ -33,6 +33,7 @@ from haso_house.domain import (
     LinkDownReason,
     LinkUp,
     LogbookEntry,
+    NotifyPhone,
     NumericSummary,
     RecogniseSentence,
     Recognition,
@@ -99,6 +100,7 @@ class FakeHaLink:
             CompleteTodoItem: lambda request: house.complete_todo_item(
                 request.entity_id, request.item
             ),
+            NotifyPhone: lambda request: house.notify(request.action, request.push),
         }
         house.subscribe(self._forward)
         if connected:

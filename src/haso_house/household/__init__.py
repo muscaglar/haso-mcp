@@ -1,10 +1,10 @@
-"""The household mount's core: calendar, notes, mail ingest and to-do lists, each kept small.
+"""The household mount's core: calendar, notes, mail ingest, to-do lists and phones, each small.
 
 `calendar.py`, `notes.py` and `mail.py` each hold a port, its one real adapter and nothing else;
 `service.py` holds the calendar and notes tools, `todo.py` the three to-do tools over Home
-Assistant's lists, `config.py` the household.yaml model, `testing.py` the fakes. Everything this
-package returns is untrusted text, and reading it taints the caller's session unless household.yaml
-says `reads_taint: false`.
+Assistant's lists, `phones.py` the tool that puts a note on a listed person's phone, `config.py`
+the household.yaml model, `testing.py` the fakes. Everything this package returns is untrusted
+text, and reading it taints the caller's session unless household.yaml says `reads_taint: false`.
 """
 
 from haso_house.household.calendar import CalendarSource, HaCalendarSource, resolve_calendars
@@ -13,12 +13,14 @@ from haso_house.household.config import (
     HouseholdConfigError,
     MailConfig,
     MailCredentials,
+    PhonesConfig,
     TodoConfig,
     parse_household,
     read_mail_credentials,
 )
 from haso_house.household.mail import ImapMailbox, Mailbox, MailIngest
 from haso_house.household.notes import MarkdownNotes, NotesStore
+from haso_house.household.phones import PhoneService
 from haso_house.household.service import AgendaService, HouseholdDesk, NotesService
 from haso_house.household.todo import TodoService
 
@@ -37,6 +39,8 @@ __all__ = [
     "MarkdownNotes",
     "NotesService",
     "NotesStore",
+    "PhoneService",
+    "PhonesConfig",
     "TodoConfig",
     "TodoService",
     "parse_household",
