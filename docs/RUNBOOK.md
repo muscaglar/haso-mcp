@@ -624,6 +624,8 @@ What to expect:
 
 - The node is told "Said it in the Kitchen." once the script has STARTED. Nobody can tell from here whether
   anybody heard it.
+- A room household.yaml does not list is answered with the ones it does: "I can only speak in the Kitchen or
+  the Snug.". Both answers put "the" before a name, so name the rooms as people say them after "the".
 - When Home Assistant answers late, or the connection drops while it is asked, the node is told "The house
   isn't answering right now.", and the sentence may have been said all the same. Ask in that room before
   asking again, or it may be said twice.

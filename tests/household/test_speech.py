@@ -142,10 +142,30 @@ async def test_any_other_room_is_refused_with_the_rooms_it_can_speak_in_and_asks
     refused = await rig.speech.say_in_room(rig.ctx(), SayInRoomRequest(asked, SAID))
 
     assert (refused.status, refused.reason) == ("refused", ReasonCode.INVALID_ARGUMENTS)
-    assert refused.say == "I can't speak in a room called that."
+    assert refused.say == "I can only speak in the Kitchen or the Snug."
     assert refused.detail == {"rooms": ["Kitchen", "Snug"]}, "the owner's words, as written"
     assert rig.link.asked == [] and rig.house.script_runs == []
     assert len(rig.guard.concluded) == 1, "refused, and still audited"
+
+
+@pytest.mark.parametrize(
+    ("rooms", "said"),
+    [
+        (["Snug"], "I can only speak in the Snug."),
+        (["Kitchen", "Snug", "Study"], "I can only speak in the Kitchen, the Snug or the Study."),
+    ],
+    ids=["one-room", "three-rooms"],
+)
+async def test_the_answer_to_an_unknown_room_names_every_room_as_household_yaml_spells_it(
+    rooms: list[str], said: str
+) -> None:
+    # A voice client speaks a write's refusal as it is: the person hears where it CAN be said.
+    rig = Rig(section={"script": SCRIPT, "rooms": [{"name": name} for name in rooms]})
+
+    refused = await rig.say("attic")
+
+    assert (refused.reason, refused.say) == (ReasonCode.INVALID_ARGUMENTS, said)
+    assert refused.detail == {"rooms": rooms}
 
 
 def _claimed(rig: Rig) -> TurnClaims:

@@ -11,6 +11,7 @@ This source has no port of its own: its double is the in-memory house behind a `
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import Annotated
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
@@ -34,7 +35,15 @@ from haso_house.ports import HouseError, HouseNotSyncedError, LogEvent
 
 MAX_SPEECH_ROOMS = 12
 
-_UNKNOWN_ROOM = "I can't speak in a room called that."
+
+def _only_in(names: Sequence[str]) -> str:
+    """The answer to a room household.yaml does not list: the rooms it does, as spelled there.
+
+    They are the owner's words, safe to say aloud; a voice client speaks a write's refusal as is.
+    """
+    *first, last = (f"the {name}" for name in names)
+    listed = f"{', '.join(first)} or {last}" if first else last
+    return f"I can only speak in {listed}."
 
 
 def _a_script(ref: EntityRef) -> EntityRef:
@@ -95,6 +104,7 @@ class SpeechService:
         self._desk = desk
         self._ha = ha
         self._config = config
+        self._unknown_room = _only_in(config.names)
 
     @property
     def rooms(self) -> tuple[str, ...]:
@@ -112,7 +122,7 @@ class SpeechService:
             if room is None:
                 rooms: list[JsonValue] = list(self._config.names)
                 return ToolEnvelope.because(
-                    ReasonCode.INVALID_ARGUMENTS, say=_UNKNOWN_ROOM, detail={"rooms": rooms}
+                    ReasonCode.INVALID_ARGUMENTS, say=self._unknown_room, detail={"rooms": rooms}
                 )
             try:
                 await self._ha.speak(room, request.text)

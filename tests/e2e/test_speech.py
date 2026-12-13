@@ -132,7 +132,7 @@ async def test_an_unknown_room_or_a_second_line_is_refused_and_nothing_is_starte
 
     for unknown in (attic, entity):
         assert unknown.outcome == ("refused", "invalid_arguments")
-        assert unknown.envelope["say"] == "I can't speak in a room called that."
+        assert unknown.envelope["say"] == "I can only speak in the Kitchen or the Snug."
         assert unknown.detail == {"rooms": ["Kitchen", "Snug"]}
     for refused in (lines, hidden, long, aimed):
         assert refused.outcome == ("refused", "invalid_arguments")

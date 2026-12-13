@@ -15,9 +15,10 @@ client, an operator, a file or a log reader can rely on.
   WITHOUT the section the tool is not listed and answers as any unknown tool; `lint` reports a script
   reference that does not resolve, and until it does the tool answers `unavailable / house_unavailable`.
   The description names the rooms, as `run_routine` names its routines. `room` is matched whole, ignoring
-  case, and any other is `refused / invalid_arguments` with `{"rooms": [names]}`; `text` is ONE line of 1
-  to 200 characters, runs of spaces collapsed, refused (never cleaned) when it holds a line break, a
-  control or a zero-width character. A household write: scope `household:write`, the
+  case, and any other is `refused / invalid_arguments`, its `say` naming every room ("I can only speak in
+  the Kitchen or the Snug.") and its `detail` `{"rooms": [names]}`; `text` is ONE line of 1 to 200
+  characters, runs of spaces collapsed, refused (never cleaned) when it holds a line break, a control or a
+  zero-width character. A household write: scope `household:write`, the
   `household_write_per_minute` bucket, refused with `tainted_session` BEFORE anything leaves once the
   session is tainted, so a poisoned note or list item cannot have itself said aloud; it answers "Said it
   in the <Room>." when the script has started, never that anybody heard. A start whose answer is late, or
