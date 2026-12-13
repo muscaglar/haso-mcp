@@ -31,7 +31,8 @@ KITCHEN_HEARS = [
     "restart home assistant",
     "Hallway Ceiling", "Hallway Porch", "Kitchen Ceiling", "Kitchen Counter", "Kitchen Table",
     "Lounge Ceiling", "Lounge Lamp", "Lounge Shelf", "Lounge Thermostat", "Lounge Blind",
-    "Kitchen Speaker", "Lounge Tv", "Kitchen Cooking", "Lounge Movie", "Downstairs",
+    "Kitchen Speaker", "Lounge Speaker", "Lounge Tv", "Kitchen Cooking", "Lounge Movie",
+    "Downstairs",
     "Kitchen Counter Power", "Kitchen Temperature", "Lounge Lamp Power",
     "Kitchen Confirm Button", "Kitchen Counter Status", "Lounge Confirm Button",
 ]  # fmt: skip
@@ -44,7 +45,7 @@ text helper, which stand in no area; not the scripts, which are said as their ro
 LOUNGE_HEARS = [
     "Lounge", "living room", "goodnight", "welcome home", "restart home assistant",
     "Lounge Ceiling", "Lounge Lamp", "Lounge Shelf", "Lounge Thermostat", "Lounge Blind",
-    "Lounge Tv", "Lounge Movie", "Lounge Lamp Power", "Lounge Confirm Button",
+    "Lounge Speaker", "Lounge Tv", "Lounge Movie", "Lounge Lamp Power", "Lounge Confirm Button",
 ]  # fmt: skip
 
 

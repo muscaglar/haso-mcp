@@ -13,6 +13,8 @@ them, so they widen no reach: they are there for "the kitchen" to mean what it m
 Its lights are lit as real ones are (`supported_color_modes`): colour lamps that also change their
 white, whites that only warm or cool, plain dimmers, a colour strip with no white of its own
 (the lounge shelf), and lights that only switch (the kitchen counter, the porch, the wardrobe).
+Its speakers differ as real ones do (`supported_features`): the kitchen's can mute; the lounge's
+takes a volume and cannot mute, like an AirPlay speaker on Home Assistant's Apple TV integration.
 """
 
 from __future__ import annotations
@@ -81,6 +83,7 @@ class Elm:
     lounge_lamp = EntityId("light.lounge_lamp")
     hallway_ceiling = EntityId("light.hallway_ceiling")
     kitchen_speaker = EntityId("media_player.kitchen_speaker")
+    lounge_speaker = EntityId("media_player.lounge_speaker")
     lounge_thermostat = EntityId("climate.lounge_thermostat")
     lounge_blind = EntityId("cover.lounge_blind")
     garage_door = EntityId("cover.garage_door")
@@ -119,6 +122,8 @@ _LIGHTS: dict[str, dict[str, tuple[str, ...]]] = {
 """Each room's lights, and the colour modes each is lit in, as Home Assistant reports them."""
 
 _MEDIA_PLAY_PAUSE_VOLUME = 1 | 4 | 16384
+"""PAUSE, VOLUME_SET and PLAY, and no VOLUME_MUTE (8): a player that cannot mute."""
+_MEDIA_PLAY_PAUSE_VOLUME_MUTE = _MEDIA_PLAY_PAUSE_VOLUME | 8
 _COVER_OPEN_CLOSE_POSITION = 1 | 2 | 4
 _CLIMATE_TARGET_TEMPERATURE = 1
 
@@ -154,11 +159,21 @@ def _add_comfort(house: FakeHouse) -> None:
         make_entity(
             "media_player.kitchen_speaker",
             area="kitchen",
-            supported_features=_MEDIA_PLAY_PAUSE_VOLUME,
+            supported_features=_MEDIA_PLAY_PAUSE_VOLUME_MUTE,
             device_id=KITCHEN_SPEAKER_DEVICE,
         ),
         "idle",
         volume_level=0.3,
+    )
+    add(
+        make_entity(
+            "media_player.lounge_speaker",
+            area="lounge",
+            platform="apple_tv",
+            supported_features=_MEDIA_PLAY_PAUSE_VOLUME,
+        ),
+        "idle",
+        volume_level=0.25,
     )
     add(
         make_entity("media_player.lounge_tv", area="lounge", device_class="tv"),

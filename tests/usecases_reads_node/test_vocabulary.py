@@ -58,8 +58,8 @@ KITCHEN_HEARS = [
     # what the key may act on, by domain: light, climate, cover, media_player, scene, vacuum
     "Hallway Ceiling", "Hallway Porch", "Kitchen Ceiling", "Kitchen Counter", "Kitchen Table",
     "Lounge Ceiling", "Lounge Lamp", "Lounge Shelf", "Lounge Thermostat", "Garage Door",
-    "Lounge Blind", "Kitchen Speaker", "Lounge Tv", "Kitchen Cooking", "Lounge Movie",
-    "Downstairs",
+    "Lounge Blind", "Kitchen Speaker", "Lounge Speaker", "Lounge Tv", "Kitchen Cooking",
+    "Lounge Movie", "Downstairs",
     # what it may only read: switch (the plug's twin, named already), sensor, binary_sensor, and
     # then every other domain alphabetically (the siren is called "Hallway", named already too)
     "Kitchen Counter Power", "Kitchen Temperature", "Lounge Lamp Power", "Outdoor Temperature",

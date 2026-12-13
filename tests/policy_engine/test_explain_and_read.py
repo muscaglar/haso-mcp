@@ -249,6 +249,7 @@ def test_everything_else_is_denied_by_default() -> None:
         "light.lounge_ceiling",
         "light.lounge_lamp",
         "light.lounge_shelf",
+        "media_player.lounge_speaker",
         "media_player.lounge_tv",
         "scene.lounge_movie",
         "sensor.lounge_lamp_power",  # the lamp's firmware `update` beside it is NEVER: not here
@@ -359,6 +360,7 @@ def test_the_reach_of_the_lounge_nodes_key_stops_at_the_blind_and_at_the_heating
         "light.lounge_lamp": LIGHT,
         "light.lounge_shelf": LIGHT,
         "scene.lounge_movie": {"scene.turn_on"},
+        "media_player.lounge_speaker": MEDIA,
         "media_player.lounge_tv": MEDIA,
         "climate.lounge_thermostat": {"climate.set_temperature"},
         "script.goodnight": {"script.turn_on"},

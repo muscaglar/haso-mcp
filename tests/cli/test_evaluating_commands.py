@@ -66,7 +66,7 @@ async def test_reach_over_elm_cottage_is_the_reviewed_golden_list_summed_up_on_s
     assert ended.err.splitlines() == [  # counted by hand from the golden list; every client
         "kitchen-node: with no witness it reaches 7 entities through 11 services, "
         "at most 6 in one request (12 with a witness)",
-        "lounge-node: with no witness it reaches 7 entities through 12 services, "
+        "lounge-node: with no witness it reaches 8 entities through 12 services, "
         "at most 6 in one request; more is asked about, up to 12 after a yes "
         "(no witness is set up)",
         "laptop: with no witness it reaches 0 entities through 0 services",
