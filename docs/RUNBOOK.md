@@ -1079,7 +1079,8 @@ Apple Maps or Google Maps, from wherever the phone is. Without the `phones` key 
   destination, the person or the phone: the audit trail shows THAT a note went, not to whom.
 - A note too long for a phone is refused whole ("That's too long to send to a phone."), never cut.
 - A note whose first word holds `_`, or is `TTS`, is refused: the Android app reads such a message as a
-  command to the phone.
+  command to the phone. So is one holding `{{`, `{%` or `{#`: a Home Assistant older than 2024.10 runs
+  such text as a template, which can read any entity in the house.
 - A send that timed out may still arrive. Nothing sends it again.
 
 ## 15. Anything else

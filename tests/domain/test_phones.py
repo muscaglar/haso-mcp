@@ -230,6 +230,38 @@ def test_a_travel_mode_goes_with_a_place_only() -> None:
 
 
 @pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("text", "{{ states('lock.front_door') }}"),
+        ("text", "Back soon {% for x in range(9) %}{% endfor %}"),
+        ("title", "Supper {# a comment #}"),
+        ("destination", "{{ states.lock | list }}"),
+    ],
+)
+def test_a_text_that_opens_a_template_is_refused_since_an_older_home_assistant_renders_it(
+    field: str, value: str
+) -> None:
+    # Before 2024.10 a notify action rendered its message and title: a template there could read
+    # any entity, past the scopes and the NEVER list, or loop until Home Assistant stalled.
+    fields: dict[str, object] = {"person": "Alice", "text": "Dinner is at seven.", field: value}
+
+    with pytest.raises(InvalidValueError, match=f"{field} must not open a template"):
+        PhoneMessageRequest(**fields)  # type: ignore[arg-type]
+
+
+def test_a_push_opens_no_template_but_a_lone_brace_is_just_words() -> None:
+    for message, title in (("{{ states('lock.front_door') }}", None), ("Go.", "{% if 1 %}")):
+        with pytest.raises(InvalidValueError, match="open no template"):
+            PhonePush(message, title)
+
+    braces = PhoneMessageRequest("Alice", "Flat {B} at 7.", "Set { 1 }", "Flat {2}, Elm Lane")
+    assert _push(text=braces.text, title=braces.title).message == "Flat {B} at 7."
+    assert _push(destination="Flat {2}, Elm Lane").link == (
+        "https://maps.apple.com/directions?destination=Flat%20%7B2%7D%2C%20Elm%20Lane"
+    )
+
+
+@pytest.mark.parametrize(
     ("title", "error"), [("", "title is one printable line"), ("x" * 201, "title is one")]
 )
 def test_a_pushs_title_is_one_line_of_at_most_the_longest_place(title: str, error: str) -> None:

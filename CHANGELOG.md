@@ -24,8 +24,10 @@ client, an operator, a file or a log reader can rely on.
   note, the person or the phone reaches the audit trail, a log line, a span or a metric; a new log event,
   `household.phone.sent`, has no field. A note whose link or push would be too long is
   `refused / invalid_arguments` with words of its own ("That's too long to send to a phone."), never cut,
-  and a text whose first word holds `_` or is `TTS` (a Companion app command) is refused. UNVERIFIED: only
-  run against the in-memory Home Assistant, never against a real phone or a real Companion app.
+  and a text whose first word holds `_` or is `TTS` (a Companion app command) is refused. So is a text,
+  title or destination holding `{{`, `{%` or `{#`: a Home Assistant before 2024.10 renders a notify
+  action's message and title as a template. UNVERIFIED: only run against the in-memory Home Assistant,
+  never against a real phone or a real Companion app.
 - **contract** `act` can now `mute` and `unmute` a media player that cannot mute. Such a player takes a
   volume (VOLUME_SET) but does not say VOLUME_MUTE. Home Assistant's Apple TV integration is one case: on
   a HomePod or an Apple TV, `volume_mute` fails. On such a player, `mute` is `media_player.volume_set` to

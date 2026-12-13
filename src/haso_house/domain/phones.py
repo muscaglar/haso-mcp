@@ -41,6 +41,12 @@ _MAX_TITLE = max(PHONE_TEXT_LENGTHS["title"], PHONE_TEXT_LENGTHS["destination"])
 """A push's title is the caller's title or, without one, the destination."""
 _SPEAKS = "tts"
 """The one Companion app command word without an underscore: on Android it speaks, not shows."""
+_TEMPLATE = re.compile(r"\{[{%#]")
+"""How a Jinja template opens: `{{`, `{%` or `{#`. A Home Assistant before 2024.10 renders a notify
+action's message and title as a template, which reads any entity's state, past this server's scopes
+and its NEVER list, and can stall Home Assistant in a loop. No note needs one."""
+_SENT_TEXTS = ("text", "title", "destination")
+"""The texts of a request that reach Home Assistant: the message, and the title or its stand-in."""
 
 
 class MapsApp(StrEnum):
@@ -96,6 +102,10 @@ def _is_command(text: str) -> bool:
     return any("_" in word or word.casefold() == _SPEAKS for word in first)
 
 
+def _opens_template(text: str | None) -> bool:
+    return text is not None and _TEMPLATE.search(text) is not None
+
+
 def _is_allowed_link(link: str) -> bool:
     """Whether `link` may leave: https, to the directions of one of the two maps apps, not long.
 
@@ -140,7 +150,8 @@ class PhoneMessageRequest:
 
     Raises:
         InvalidValueError: A text that is not one printable line of its length, a text the
-            Companion app would take as a command, or a mode without a destination.
+            Companion app would take as a command, a text sent on that opens a template, or a
+            mode without a destination.
     """
 
     person: str
@@ -164,6 +175,9 @@ class PhoneMessageRequest:
                 )
         if _is_command(self.text):
             raise InvalidValueError("text must not begin with a word the phone takes as a command")
+        for key in _SENT_TEXTS:
+            if _opens_template(texts[key]):
+                raise InvalidValueError(f"{key} must not open a template with {{{{, {{% or {{#")
         if self.mode is not None and self.destination is None:
             raise InvalidValueError("mode goes with a destination only")
 
@@ -179,8 +193,9 @@ class PhonePush:
 
     Raises:
         InvalidValueError: A message or title that is not one printable line of its length, a
-            message the Companion app would take as a command, a link that is not directions to
-            one of the two maps apps, or a link without its tag (or a tag without its link).
+            message the Companion app would take as a command, a message or title that opens a
+            template, a link that is not directions to one of the two maps apps, or a link
+            without its tag (or a tag without its link).
     """
 
     message: str
@@ -193,6 +208,8 @@ class PhonePush:
             raise InvalidValueError("a push's message is one printable line, and no command")
         if self.title is not None and not _is_line(self.title, _MAX_TITLE):
             raise InvalidValueError("a push's title is one printable line of limited length")
+        if _opens_template(self.message) or _opens_template(self.title):
+            raise InvalidValueError("a push's message and title open no template")
         if (self.link is None) != (self.tag is None):
             raise InvalidValueError("a link goes with its tag, and a tag with its link")
         if self.link is not None and not _is_allowed_link(self.link):

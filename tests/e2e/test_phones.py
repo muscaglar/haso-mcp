@@ -137,6 +137,7 @@ async def test_the_description_names_the_people_and_a_stranger_is_told_them(
         {**SUPPER, "mode": "flying"},
         {**SUPPER, "text": "clear_notification"},
         {**SUPPER, "text": "TTS your bank needs you"},
+        {**SUPPER, "text": "The door is {{ states('lock.front_door') }}"},
     ],
     ids=[
         "a-link",
@@ -147,6 +148,7 @@ async def test_the_description_names_the_people_and_a_stranger_is_told_them(
         "a-mode",
         "a-command",
         "speech",
+        "a-template",
     ],
 )
 async def test_a_model_cannot_hand_over_a_link_an_action_or_companion_app_data(
