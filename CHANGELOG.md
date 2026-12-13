@@ -14,12 +14,13 @@ client, an operator, a file or a log reader can rely on.
   key-alone routine it is a SOFT confirmation (`soft_confirmation_required`) whose question is the `ask` in
   place of "Shall I go ahead?", and ONE question when no wake word or media playing would ask as well; a yes
   runs it once, a no or silence runs nothing. On a routine that needs the button the WITNESS round says the
-  `ask` before the press prompt; a yes never stands in for the press. It adds a question and lowers no tier,
-  so the reach list is unchanged; `policy_explain` shows a key-alone routine that asks as
-  `needs_confirmation`, `soft`. It counts through `serial` and is not part of the policy hash, since the
-  restart a new question needs drops every pending challenge. Elm Cottage gains the routine
-  `restart_home_assistant`, which asks "Restart Home Assistant? The house will be offline for a minute or
-  two." and needs the button. UNVERIFIED: no real voice node has spoken a routine's question yet.
+  `ask` before the press prompt, with a full stop after an `ask` that ends in no punctuation mark; a yes
+  never stands in for the press. It adds a question and lowers no tier, so the reach list is unchanged;
+  `policy_explain` shows a key-alone routine that asks as `needs_confirmation`, `soft`. It counts through
+  `serial` and is not part of the policy hash, since the restart a new question needs drops every pending
+  challenge. Elm Cottage gains the routine `restart_home_assistant`, which asks "Restart Home Assistant? The
+  house will be offline for a minute or two." and needs the button. UNVERIFIED: no real voice node has
+  spoken a routine's question yet.
 - Security: OpenTelemetry is raised to 1.46.1 in `uv.lock`, and `pyproject.toml` asks for 1.45.2 or later
   (GHSA advisory: `opentelemetry-api` 1.45.1 and earlier parse a crafted `traceparent` in quadratic
   time). haso-mcp was not reachable through it: the outermost middleware drops `traceparent`,

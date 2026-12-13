@@ -706,7 +706,7 @@ EVERY run, after a wake word and with nothing playing too. It ADDS a confirmatio
   nothing.
 - When the turn had no wake word as well, or media is playing, it is still ONE question, the routine's own.
 - A routine that needs the button still needs the press: its round is the usual WITNESS round, and its `say`
-  is the `ask` followed by the press prompt. A yes never stands in for the press.
+  is the `ask`, ended as a sentence, then the press prompt (section 5). A yes never stands in for the press.
 - A dry run answers `ok` with `detail.would_need` (`"soft"`, or `"witness"`), as for any confirmation that
   would be asked (section 3). Like every dry run it is silent: the question is not said.
 
@@ -1747,7 +1747,9 @@ wrote it: "Restart Home Assistant? The house will be offline for a minute or two
 - `say` is the prompt to speak. It names the action, a count and a room, or the routine: "Press the confirm
   button to open 1 thing in the Lounge." A routine with its own question (`ask`) says that first: "Restart
   Home Assistant? The house will be offline for a minute or two. Press the confirm button to run restart
-  home assistant."
+  home assistant." Spaces at the end of the question go, and a question that ends in no punctuation mark
+  (Unicode's categories P) is given a full stop, so that the press prompt is heard as a sentence of its
+  own: "Restart it now. Press the confirm button to run restart home assistant."
 
 The constant "Press the confirm button and I'll do it." remains only as the `DEFAULT_SAY` fallback.
 
@@ -2212,8 +2214,9 @@ Owners edit it. v0.1 loads it at start-up, so a change needs a restart.
   - On a key-alone routine it is a SOFT confirmation (`soft_confirmation_required`) whose question is the
     `ask`, in place of "Shall I go ahead?". When no wake word or media playing would ask as well, it is ONE
     question, the routine's own (section 5).
-  - On a routine that needs the button it is said before the press prompt of the WITNESS round. It adds no
-    second round, and a yes never stands in for the press.
+  - On a routine that needs the button it is said before the press prompt of the WITNESS round, with a full
+    stop after it when it ends in no punctuation mark (section 5). It adds no second round, and a yes never
+    stands in for the press.
   - It ADDS a question and never lowers a tier. A yes is the CLIENT's answer: it stops a misheard sentence
     and a television, not a stolen key. So `haso-mcp reach` lists a key-alone routine that asks as any other.
   - It counts through `serial`, and is not part of the policy hash. policy.yaml is read at start-up, and the

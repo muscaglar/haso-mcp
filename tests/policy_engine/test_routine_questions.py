@@ -109,6 +109,29 @@ def test_a_routine_that_needs_the_button_still_needs_the_press_and_says_its_ques
     assert no_pin.reason is ReasonCode.WITNESS_UNAVAILABLE
 
 
+@pytest.mark.parametrize(
+    ("question", "said_first"),
+    [
+        ("Restart it now", "Restart it now."),
+        ("Restart in 5", "Restart in 5."),
+        ("Restart it now? ", "Restart it now?"),
+        ("Restart it now\u2026", "Restart it now\u2026"),
+        ("\u518d\u8d77\u52d5\uff1f", "\u518d\u8d77\u52d5\uff1f"),
+    ],
+    ids=["no punctuation", "a digit last", "a space last", "an ellipsis", "a full-width mark"],
+)
+def test_before_the_press_prompt_the_question_ends_as_a_sentence_and_a_soft_one_is_as_written(
+    question: str, said_first: str
+) -> None:
+    proposal = propose(kitchen_node(), routine(RESTART))
+
+    witness = asked(Bench.build(asking(question, key_alone=False)).evaluate(proposal))
+    soft = asked(Bench.build(asking(question)).evaluate(proposal))
+
+    assert witness.prompt == f"{said_first} {PRESS}", "the press prompt is a sentence of its own"
+    assert soft.prompt == question, "the soft question is the owner's line, exactly as written"
+
+
 def test_a_tainted_session_is_refused_before_any_question_is_asked() -> None:
     bench = Bench.build(asking())
     proposal = propose(lounge_node(), routine(RESTART), session_tainted=True)

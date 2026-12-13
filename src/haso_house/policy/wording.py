@@ -2,11 +2,13 @@
 
 The question before a confirmation, and the words of a refusal whose CAUSE decides them. Never
 an entity id, a name or a script. The one text that is no template is a routine's own question
-(`ask`), which the owner wrote in policy.yaml and which is said as written.
+(`ask`), which the owner wrote in policy.yaml and which is said as written; before a press prompt
+it is ended as a sentence.
 """
 
 from __future__ import annotations
 
+import unicodedata
 from collections.abc import Sequence
 
 from haso_house.domain import (
@@ -41,7 +43,7 @@ def prompt_for(
     number, whatever else would also have asked it). No entity id, name or script is spoken, and
     of a scene not its name: what is approved is set, so many things, in that room. `question`:
     the routine's own (`ask`). It IS the soft question, whatever else would have asked one, and
-    it is said before the press prompt of a witness one.
+    it is said before the press prompt of a witness one, ended as a sentence (`_ended`).
     """
     if owed is not ConfirmationKind.WITNESS:
         if question is not None:
@@ -50,7 +52,7 @@ def prompt_for(
         return say_many_at_once(len(entities)) if many else soft
     if isinstance(work, RoutineRun):
         press = f"Press the confirm button to run {work.routine.replace('_', ' ')}."
-        return press if question is None else f"{question} {press}"
+        return press if question is None else f"{_ended(question)} {press}"
     rooms = {entity.area_id for entity in entities}
     names = [area.name for area in snapshot.areas.values() if area.area_id in rooms]
     if len(names) > 1:
@@ -61,6 +63,17 @@ def prompt_for(
     action = "set" if isinstance(work, SceneRun) else work.kind.value.replace("_", " ")
     things = "thing" if count == 1 else "things"
     return f"Press the confirm button to {action} {count} {things}{where}."
+
+
+def _ended(question: str) -> str:
+    """`question` as a sentence of its own, so that the press prompt after it is heard as another.
+
+    Spaces at its end go, and a question that ends in no punctuation mark (Unicode's categories
+    P) is given a full stop: "Restart it now" is said "Restart it now. Press the confirm button
+    ...". It holds a letter or a digit (`is_routine_question`), so something is always left.
+    """
+    text = question.rstrip()
+    return text if unicodedata.category(text[-1]).startswith("P") else f"{text}."
 
 
 def unavailable_say(
