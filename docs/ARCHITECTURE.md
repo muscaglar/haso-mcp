@@ -507,10 +507,10 @@ This section follows one call through every stage, in order. A kitchen node call
      second path: it proposes the inverse of the caller's last executed action as an ordinary
      `EntityAction`, and enters at step 5 like `act`. Its `unmute` carries the volumes it read itself.
    - **`NeedsConfirmation`.** After `RateLimiter.try_mint`, `ChallengeLedger.issue` opens a single-use
-     challenge. It is bound to client, tool, argument digest, resolved ids, policy hash and an absolute
-     deadline. The adapter answers with a confirmation round (section 6). Nothing has run. A challenge
-     that is confirmed gives its mint back (`RateLimiter.refund_mint`): the cap counts the questions
-     nobody said yes to.
+     challenge. It is bound to client, tool, argument digest, the ids of the targets that would be sent
+     something (a player an `unmute` sends nothing is not one), policy hash and an absolute deadline. The
+     adapter answers with a confirmation round (section 6). Nothing has run. A challenge that is confirmed
+     gives its mint back (`RateLimiter.refund_mint`): the cap counts the questions nobody said yes to.
    - **`Refused`.** A `refused` envelope, with one exception: `out_of_scope` is answered `miss / no_match`,
      byte for byte what a target that does not exist gets. Only a NEVER refusal names targets, and only the
      ones the caller had named itself.

@@ -63,6 +63,8 @@ answers speak too:
 - A `handle_utterance` whose sentence named a routine (section 3.1).
 - An `act` or `handle_utterance` after which a light could not take all of a `set_light`: "Done, but 1 of
   those lights can't take the colour." (section 3.1).
+- An `act` whose `unmute` sent nothing to a player that cannot mute, because the server remembers no volume
+  of it: "Done, but I don't know what volume one of them was at. Tell me a volume." (section 3.1).
 - `save_scene` ("Saved.").
 - A run of an agent scene some of whose lights the house no longer has: "Done, but 1 of those lights isn't
   there any more." (section 3.1).
@@ -1839,7 +1841,8 @@ The JSON-RPC `result` of a SOFT round, exactly:
 (section 1). Then the `message` and the `say` are "That's 11 things at once. Shall I go ahead?".
 
 - Everything else about that round is the soft round above: the same challenge kind, deadline, single use,
-  and binding to the client, the tool, the digest of the arguments, the resolved ids and the policy hash.
+  and binding to the client, the tool, the digest of the arguments, the ids of the targets that would be sent
+  something and the policy hash.
 - `undo` of such an action is an ordinary action on the same entities. So it is asked about in the same
   words.
 
@@ -1956,7 +1959,8 @@ call. So a stale state is never a way around the limit.
 - the client;
 - the tool;
 - the digest of the arguments (the idempotency key excluded);
-- the resolved entity ids;
+- the ids of the resolved targets that would be sent something: a player an `unmute` sends nothing is not
+  among them (section 3.1, `act`);
 - the policy hash (`policy_hash` in an audit record): what the decision read of the client, of each entity and
   of policy.yaml, and what it produced;
 - an absolute deadline: 45 s by default, never more than 60.
