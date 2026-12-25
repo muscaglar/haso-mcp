@@ -186,7 +186,7 @@ def test_the_limit_names_of_the_file_are_the_documented_ones() -> None:
     assert set(documented) == {spec.name for spec in dataclasses.fields(ClientLimits)}
 
 
-@pytest.mark.parametrize("limit", [-1, "many", None])
+@pytest.mark.parametrize("limit", [-1, "many", None, True, 7.0, "9"])
 def test_a_limit_that_is_not_a_count_is_refused(limit: object) -> None:
     said = refusal_of(clients(voice(limits={"act_per_minute": limit})))
 

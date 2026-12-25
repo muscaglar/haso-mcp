@@ -26,6 +26,8 @@ client, an operator, a file or a log reader can rely on.
 - A reload of clients.yaml no longer cuts every node off. It ended the cue streams of ALL clients, and a node
   takes that for the end of its connection: it dropped the call in flight and was away for a second because
   somebody edited another client. Only the clients the reload added, removed or changed are let go.
+- **contract** `limits` in clients.yaml takes whole numbers only, as documented. `act_per_minute: yes` was read
+  as ONE action a minute, and `"9"` and `7.0` were taken too; each is refused now, and the file with it.
 - A scene that could not be kept in time is not kept later. When the disk stalled for more than 5 seconds the
   answer was `store_unavailable`, "nothing was kept", and the write went on in its thread and replaced the
   old scene when the disk came back, with no audit record. It stops before it takes the old file's place.
