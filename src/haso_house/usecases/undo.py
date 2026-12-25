@@ -46,7 +46,8 @@ UNDONE_WITHIN_BOUNDS = "I put it back as far as I'm allowed to."
 _PERCENT = 100
 _PLAIN_MODES = frozenset({"onoff", "brightness", "white"})
 _DEAD = "unavailable"
-"""Exactly this state: the device does not answer, so the call to it fails and changes nothing."""
+"""In exactly this state, or with none at all yet, a device does not answer: the call to it fails
+and changes nothing."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -194,10 +195,9 @@ def prior_of(
     found: dict[EntityId, Restore] = {}
     for entity_id in entity_ids:
         state = snapshot.state(entity_id)
-        if state is not None and state.state == _DEAD:
+        if state is None or state.state == _DEAD:
             continue  # it will be a failed target, and must not make the others `not_undoable`
-        reader = _reader(work.kind, snapshot.entity(entity_id))
-        restore = None if state is None else reader(state)
+        restore = _reader(work.kind, snapshot.entity(entity_id))(state)
         if restore is None:
             return None
         if restore != asked:
