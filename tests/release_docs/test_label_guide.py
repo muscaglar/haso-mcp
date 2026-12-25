@@ -16,6 +16,7 @@ from tests.policy_engine.bench import Bench, approved, propose, refused, routine
 
 REPO = next(p for p in Path(__file__).resolve().parents if (p / "pyproject.toml").is_file())
 GUIDE = REPO / "examples" / "home-assistant" / "labels.md"
+WALKTHROUGH = REPO / "docs" / "walkthrough.html"
 
 FREEZER = make_entity("light.kitchen_freezer", area="kitchen", labels=(CRITICAL_LABEL,))
 """The plug, shown as a light: of the room and of the domain that a reviewed scene may set."""
@@ -73,3 +74,14 @@ def test_the_guide_counts_the_key_alone_routines_among_what_a_key_moves_alone() 
 
     assert decision.action.tier is Tier.KEY_ALONE
     assert "its `key_alone` scope and the key-alone routines" in _said()
+
+
+def test_the_walkthrough_says_beside_the_never_list_what_the_server_cannot_see() -> None:
+    page = " ".join(WALKTHROUGH.read_text(encoding="utf-8").split())
+
+    (_, tile) = page.split('<span class="pill pill--stop">never</span><p>')
+
+    never = tile.partition("</p>")[0]
+    assert "anything labelled <code>critical_power</code>" in never
+    assert "It does not look inside a script" in never, "or an owner lists one without reading it"
+    assert "a scene that does not say what it sets" in never
