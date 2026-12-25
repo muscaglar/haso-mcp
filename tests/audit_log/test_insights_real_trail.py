@@ -53,6 +53,17 @@ async def test_a_sentence_understood_and_out_of_reach_is_a_refusal_not_one_to_te
     assert "add an alias" in render_text(with_a_true_miss)
 
 
+async def test_a_thing_the_house_does_not_have_was_refused_to_nobody() -> None:
+    async with open_cottage() as cottage:
+        answer = await cottage.call(
+            KITCHEN_NODE_KEY, "act", act("turn_on", "turn-1", ids=["light.no"])
+        )
+        report = _report(cottage)
+
+    assert answer.outcome == ("miss", "no_match")
+    assert report.refusals == {}, "no scope to widen, and nothing policy.yaml said no to"
+
+
 async def test_every_call_of_the_table_is_in_one_of_its_columns() -> None:
     async with open_cottage() as cottage:
         kitchen = act("turn_on", ids=[Elm.kitchen_ceiling])

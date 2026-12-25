@@ -8,6 +8,8 @@ a metric name) is marked **contract**.
 The first version, not released yet. Newest first; an entry marked **contract** adds to or changes what a
 client, an operator, a file or a log reader can rely on.
 
+- Fixed: `insights` no longer lists `no_match` under "Refusals by reason". Asking for a thing the house does not
+  have is a miss, and no scope or policy can be changed to mend it.
 - Fixed: `insights` counts an action as carried out only when it changed something, and the others as `failed`.
   A week of a dead bulb read as a week of lights switched on.
 - Fixed: after a rollback, one word an older version does not know (a new tool, a new reason) no longer makes the

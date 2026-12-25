@@ -169,12 +169,15 @@ def _hidden_refusals(
     """The TRUE reason of each call that was answered a miss although policy REFUSED it.
 
     `out_of_scope` is never told to a client (no oracle); only the DECISION record of the same
-    request says it. Keyed by `id(call)`.
+    request says it. Keyed by `id(call)`. A `no_match` there IS a miss: the actuation path writes
+    a refused decision for a thing the house does not have as well, so that timing tells nothing.
     """
     refused = {
         decision.request_id: decision.reason
         for decision in decisions
-        if decision.outcome is DecisionOutcome.REFUSED and decision.request_id is not None
+        if decision.outcome is DecisionOutcome.REFUSED
+        and decision.reason is not ReasonCode.NO_MATCH
+        and decision.request_id is not None
     }
     return {
         id(call): refused[call.request_id]
