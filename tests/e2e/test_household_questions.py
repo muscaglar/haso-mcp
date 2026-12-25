@@ -213,6 +213,11 @@ async def test_a_no_and_no_answer_write_nothing(
         ("todo_add", {"item": "nails", "list": "hardware"}, ("miss", "no_match")),
         ("todo_done", {"item": "caviar"}, ("miss", "no_match")),
         ("send_to_phone", {"person": "Zoe", "text": "Hello"}, ("miss", "no_match")),
+        (
+            "send_to_phone",
+            {"person": "Alice", "text": "Hello", "destination": chr(0x20000) * 200},
+            ("refused", "invalid_arguments"),  # too long a link: refused whole, never cut
+        ),
         ("say_in_room", {"room": "attic", "text": "Hello"}, ("refused", "invalid_arguments")),
     ],
 )
@@ -282,20 +287,22 @@ async def test_a_client_has_one_open_question_whichever_mount_asked_it(
 async def test_a_question_waiting_for_the_button_is_not_swept_away_by_a_list(
     tmp_path: Path,
 ) -> None:
-    async with open_cottage(
-        _furnish, clients=_with(_kitchen()), household_file=_household(tmp_path)
-    ) as cottage:
+    limits = ClientLimits(challenge_mints_per_10_min=2)
+    clients, household = _with(_kitchen(limits=limits)), _household(tmp_path)
+    async with open_cottage(_furnish, clients=clients, household_file=household) as cottage:
         blind = act("open", ids=[Elm.lounge_blind])
         press = await cottage.call(KITCHEN_NODE_KEY, "act", blind, claims=turn("walking"))
         assert press.outcome == ("needs_confirmation", "witness_required")
 
-        elsewhere = await _write(cottage, "todo_add", MILK, session="another")
-
-        assert elsewhere.outcome == ("refused", "challenge_mint_limited")
+        for _ in range(3):  # each is given back: nobody was asked
+            elsewhere = await _write(cottage, "todo_add", MILK, session="another")
+            assert elsewhere.outcome == ("refused", "challenge_mint_limited")
         opened = await cottage.retry_while_pressing(
             KITCHEN_NODE_KEY, blind, press.state, Elm.kitchen_button, claims=turn("walking")
         )
         assert opened.outcome == ("ok", None)
+        assert (await _write(cottage, "todo_add", MILK)).outcome == ASKED
+        assert (await _write(cottage, "todo_add", BREAD)).outcome == ASKED
 
 
 async def test_questions_nobody_answers_run_out_and_a_yes_gives_its_own_back(
