@@ -991,10 +991,10 @@ Lounge as it is now?".
 - A tainted session is `refused / tainted_session` in either round. An injected "keep this" must not become
   a name a sentence later runs.
 - There is no `idempotency_key` and no `dry_run`.
-
-**The answer.**
 - The same yes sent again is `refused / challenge_unknown`, as every used-up confirmation is. For 60 seconds
   its `say` is "Saved." when the scene was kept (section 1).
+
+**The answer.**
 
 - On `ok`: `say` "Saved.", `detail` `{"scene": name, "lights": n, "replaced": bool}`.
 - A scenes file that cannot be written within 5 seconds is `unavailable / store_unavailable`, and nothing was

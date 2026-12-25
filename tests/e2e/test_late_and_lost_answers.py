@@ -364,18 +364,6 @@ async def test_a_key_used_for_something_else_meanwhile_hides_no_run(cottage: Cot
     assert called(cottage) == [("light.turn_on", (CEILING,))]
 
 
-async def test_a_yes_to_a_call_that_never_ran_is_told_so(cottage: Cottage) -> None:
-    light_on = on(CEILING, "t-1")
-    asked = await cottage.call(KITCHEN_NODE_KEY, "act", light_on, claims=NO_WAKE_WORD)
-    newer = on(COUNTER, "t-2")
-    await cottage.call(KITCHEN_NODE_KEY, "act", newer, claims=NO_WAKE_WORD)  # replaces it
-
-    late = await _yes(cottage, light_on, asked.state)
-
-    assert late.outcome == ("refused", "challenge_unknown")
-    assert late.envelope["say"] == "That wasn't confirmed, so I've left things as they are."
-    assert called(cottage) == []
-
 async def test_a_yes_to_a_save_sent_again_is_told_that_it_was_saved(cottage: Cottage) -> None:
     async def yes() -> Answer:
         how: dict[str, Any] = {"state": asked.state, "confirm": True}
@@ -394,6 +382,18 @@ async def test_a_yes_to_a_save_sent_again_is_told_that_it_was_saved(cottage: Cot
     assert much_later.envelope["say"] != "Saved."
     assert len(cottage.scene_store.scenes) == 1
 
+
+async def test_a_yes_to_a_call_that_never_ran_is_told_so(cottage: Cottage) -> None:
+    light_on = on(CEILING, "t-1")
+    asked = await cottage.call(KITCHEN_NODE_KEY, "act", light_on, claims=NO_WAKE_WORD)
+    newer = on(COUNTER, "t-2")
+    await cottage.call(KITCHEN_NODE_KEY, "act", newer, claims=NO_WAKE_WORD)  # replaces it
+
+    late = await _yes(cottage, light_on, asked.state)
+
+    assert late.outcome == ("refused", "challenge_unknown")
+    assert late.envelope["say"] == "That wasn't confirmed, so I've left things as they are."
+    assert called(cottage) == []
 
 
 async def test_two_polls_for_one_press_end_in_the_truth(cottage: Cottage) -> None:
