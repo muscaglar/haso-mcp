@@ -228,9 +228,16 @@ yes: whoever controls the Home Assistant that passes on two people's requests ca
 When: you install another version. Each file is read strictly: a version refuses a key it does not know, and then
 does not START. So the order matters in both directions.
 
+**Before an update,** run `reach` of the NEW version while the old one still serves, and read it: a version can put
+more within a key's reach although your files stay as they are. This one does. A thing on one channel of a relay
+now stands in the relay's room, unless it has a room of its own. What no key should reach there, such as a door
+release, goes under `never` first.
+
 **Updating.** The server first, then the files. Write a new key (`confirm`, `routines`, `holds`,
 `audit_text_days`) only once the version that knows it runs. Then run `lint`: it names each audited scene that
-sets more than lights and needs `holds` before anybody can run it.
+sets more than lights and needs `holds` before anybody can run it. It also finds more than an older version did, and
+exits 1 for a clamp pinned to a group, a label under `witness_scope` that nothing has, and a phone whose notify
+action Home Assistant does not have.
 
 **Going back.** The files first, then the server. In the files that are THERE:
 
@@ -245,6 +252,9 @@ sets more than lights and needs `holds` before anybody can run it.
 - `household.yaml`: a file that holds only comments, as `init` drafts it, is refused too. Take
   `HASO_MCP_HOUSEHOLD_FILE` away until something in it is switched on.
 - `client_keys.json` of the data directory may stay. The older version does not read it.
+- Labels in Home Assistant: the older version protects nothing by a `critical_power` or `haso_witness` that is on a
+  group, on a relay for the things on its channels, or on a switch for the light that shows it, nor by a `never` entry
+  about such a group or switch. Label each of those things itself, the light too, before you go back.
 
 ## 2. A node was stolen
 
