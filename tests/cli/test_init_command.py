@@ -336,10 +336,18 @@ async def test_drafts_that_lint_refuses_are_not_written(
     assert "because lint refuses it" in ended.err and "pins no entity of the house" in ended.err
 
 
+@pytest.mark.parametrize(
+    ("name", "old", "new"),
+    [
+        ("policy.yaml", "serial: 1", "serial: one"),
+        ("clients.yaml", "kind: voice", "kind: loud"),
+        ("household.yaml", "# NOTHING IS SWITCHED ON", "radio: on\n# NOTHING IS SWITCHED ON"),
+    ],
+)
 async def test_drafts_that_do_not_load_are_not_written(
-    haso: CommandLine, monkeypatch: pytest.MonkeyPatch
+    haso: CommandLine, monkeypatch: pytest.MonkeyPatch, name: str, old: str, new: str
 ) -> None:
-    _tamper(monkeypatch, "policy.yaml", "serial: 1", "serial: one")
+    _tamper(monkeypatch, name, old, new)
 
     ended = await haso("init", "--out", str(haso.root / "house"))
 
