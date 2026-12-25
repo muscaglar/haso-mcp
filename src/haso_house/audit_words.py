@@ -42,7 +42,8 @@ class SaidBy:
         )
 
     def _names(self, record: Mapping[str, object]) -> bool:
-        if record.get("client_id") in self.clients:
+        whose = record.get("client_id")
+        if isinstance(whose, str) and whose in self.clients:
             return True
         try:
             at = datetime.fromisoformat(str(record.get("at")))

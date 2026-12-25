@@ -277,9 +277,9 @@ def _to_wire(known: KnownKeys) -> dict[str, object]:
 
 def _from_wire(raw: object) -> KnownKeys:
     """Take the file apart. Whatever it holds that is not ours raises one of `_DAMAGED`."""
-    wire = cast("dict[str, dict[str, object]]", raw)
-    if wire["format"] != _FORMAT:
+    if cast("dict[str, object]", raw)["format"] != _FORMAT:
         raise InvalidValueError("a format this version does not know")
+    wire = cast("dict[str, dict[str, object]]", raw)
     taken_out = {
         KeyHash(key): TakenOut(
             _client_id(cast("dict[str, object]", gone)["client_id"]),

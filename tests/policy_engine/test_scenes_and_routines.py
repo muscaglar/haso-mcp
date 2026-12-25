@@ -79,7 +79,8 @@ def _with_the_scene_as(
     """Elm Cottage whose audited kitchen scene sets `sets` now; None: its state does not say."""
     ref = replace(KITCHEN_COOKING_SCENE, platform=platform)
     scene = make_entity(COOKING, area="kitchen", platform=platform, unique_id=ref.unique_id)
-    state = make_state(COOKING, "unknown", **({} if sets is None else {"entity_id": sets}))
+    attributes: dict[str, JsonValue] = {} if sets is None else {"entity_id": sets}
+    state = replace(make_state(COOKING, "unknown"), attributes=attributes)
     policy = replace(elm_policy(), audited_scenes=frozenset({ref}), scenes_hold={ref: holds})
     hall = light_group("hall", Elm.hallway_ceiling, Elm.door_release)
     return Bench.build(policy, without=[COOKING], groups=[(scene, state), hall])

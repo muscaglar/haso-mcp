@@ -50,6 +50,13 @@ async def test_words_go_once_they_are_as_old_as_the_setting_says(tmp_path: Path)
     await telemetry.until(LogEvent.AUDIT_WORDS_FORGOTTEN, 2)
     assert ["text" in line for line in disk.lines_of(trail)] == [False, False]
 
+    await clock.advance(DAY_S)  # a day with nothing to take out is not worth a line in the log
+    async with asyncio.timeout(WAIT_S):
+        while not clock.sleepers:
+            await clock.settle()
+    told = telemetry.events_named(LogEvent.AUDIT_WORDS_FORGOTTEN)
+    assert [each.fields for each in told] == [{"lines": 1}, {"lines": 1}]
+
     trail.unlink()
     disk.make_directory(trail)  # a disk that gives errors ends no service: it tries again
     await clock.advance(DAY_S)

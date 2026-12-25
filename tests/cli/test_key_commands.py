@@ -18,7 +18,6 @@ from haso_house.testing import (
     FakeClock,
     client_entry,
     clients_document,
-    elm_clients,
     kitchen_node,
     lounge_node,
 )
@@ -116,11 +115,13 @@ async def test_root_is_told_to_run_a_command_that_writes_as_the_servers_user(
 
 
 async def test_a_command_that_evaluates_takes_no_key_out(haso: CommandLine) -> None:
-    path = haso.root / KEY_MEMORY_FILE
-    haso.clients = clients_document(*elm_clients().entries, serial=9)
+    # The real clients.yaml: an owner tries out a file, and the server must not learn from it.
+    elm = Path(__file__).parents[1] / "fixtures" / "elm_clients.yaml"
+    (haso.root / "clients.yaml").write_bytes(elm.read_bytes())
+    haso.clients_from_file = haso.audit_from_file = True
 
-    await haso("lint")
+    ended = await haso("lint")
 
-    assert not path.exists()
+    assert ended.code == cli.EXIT_OK
+    assert read_known_keys(haso.root / KEY_MEMORY_FILE) is None
     assert not (haso.root / AUDIT_FILE).exists()
-    assert read_known_keys(path) is None

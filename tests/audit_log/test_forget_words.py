@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import errno
+import fcntl
 import json
 import os
 from collections.abc import Callable
@@ -105,6 +106,10 @@ def test_a_record_written_and_a_file_rotated_meanwhile_are_neither_lost_nor_brou
 
     def the_house_goes_on() -> None:
         assert not disk.is_locked(log_path), "no action waits for the copy to be made"
+        directory = os.open(log_path.parent, os.O_RDONLY)
+        with pytest.raises(BlockingIOError):  # a second pass does, or one would undo the other
+            fcntl.flock(directory, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        os.close(directory)
         asyncio.run(appending.record(numbered(3)))
         asyncio.run(rotating.record(numbered(4)))
 

@@ -262,11 +262,27 @@ async def test_what_could_not_be_written_is_written_beside_what_is_there_at_the_
     (failed,) = server.telemetry.events_named(LogEvent.KEYS_MEMORY_FAILED)
     assert failed.fields == {"operation": "put", "error_type": "OSError"}
 
-    await server.registry.reload()  # what the owner is told to do once there is room again
-    server.restart()
-    await server.load(4, *BOTH, spare)
+    for serial in (3, 4):  # the file still holds the key: there is room again, and an older copy
+        await server.load(serial, *BOTH, spare)
+        assert (server.opens(PHONE_KEY), server.opens("spare-key")) == (False, True)
+        server.restart()
 
-    assert (server.opens(PHONE_KEY), server.opens("spare-key")) == (False, True)
+
+async def test_a_memory_that_can_be_read_again_counts_beside_what_was_seen_meanwhile(
+    server: Server,
+) -> None:
+    assert server.path is not None
+    stolen = client_entry(_suspended(PHONE), PHONE_KEY)
+    await server.load(12, *WITHOUT, stolen)
+    kept = server.path.read_text()
+    server.path.write_text("{")
+    server.restart()
+    await server.load(9, *WITHOUT, stolen)
+    server.path.write_text(kept)  # the owner repaired it
+
+    await server.load(10, *BOTH)
+
+    assert not server.opens(PHONE_KEY), "10 is above 9, which this process saw, and not above 12"
 
 
 async def test_a_disk_that_does_not_answer_holds_no_lost_key_alive_for_more_than_five_seconds(
