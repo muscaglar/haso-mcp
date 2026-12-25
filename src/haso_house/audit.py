@@ -203,7 +203,8 @@ class _WorkerThread:
             self._turn.release()  # no thread took the work, so nothing will ever pass the turn on
             raise
         job.add_done_callback(self._pass_the_turn_on)
-        return await asyncio.shield(job)
+        await asyncio.wait([job])  # no `shield`: from 3.14 it reports a failure whose caller left
+        return job.result()
 
     def _pass_the_turn_on[ResultT](self, job: asyncio.Future[ResultT]) -> None:
         self._turn.release()
