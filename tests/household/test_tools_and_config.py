@@ -106,6 +106,7 @@ async def test_agenda_answers_untrusted_events_and_taints_the_session(rig: Rig) 
         "events": [
             {"start": DENTIST.start, "end": DENTIST.end, "all_day": False, "summary": "Dentist"}
         ],
+        "unread_calendars": 1,
     }
     assert answer.say is None, "third-party text is never server-authored speech"
     assert SESSION in rig.taint.tainted
@@ -173,6 +174,49 @@ async def test_an_events_start_and_end_are_said_in_the_calendars_zone_beside_the
     }
     # A calendar ends an all-day event on the day AFTER it: only its own day is said.
     assert all_day["spoken"] == {"start": "tomorrow"}
+
+    rig.calendar.found = (CalendarEvent("2026-03-02", "2026-03-05", True, "Lisbon"),)
+    away = await agenda.agenda(rig.ctx(), AgendaRange.WEEK)
+    detail = away.detail
+    # Of several days the LAST is said: home on the fifth, and not away on it.
+    assert detail["events"][0]["spoken"] == {
+        "start": "today",
+        "end": "Wednesday the fourth of March",
+    }
+
+
+async def test_an_agenda_that_was_cut_says_so_and_a_whole_one_says_nothing() -> None:
+    link, view, clock = _two_calendars()
+    rig = Rig(clock)
+    both = [FAMILY, EntityRef("calendar", "caldav", "elm-work")]
+
+    async def told(refs: list[EntityRef]) -> Any:
+        source = HaCalendarSource(HouseholdHa(link), view, refs)
+        agenda = AgendaService(rig.desk, source, "UTC", spoken=SPOKEN_OFF)
+        return (await agenda.agenda(rig.ctx(), AgendaRange.TODAY)).detail
+
+    cut, whole = await told(both), await told(both[1:])
+
+    assert (len(cut["events"]), cut["truncated"]) == (MAX_AGENDA_EVENTS, True)
+    assert set(whole) == {"untrusted", "range", "events"}
+
+
+async def test_events_are_put_in_order_by_the_moment_they_start_in_whatever_offset() -> None:
+    link, view, clock = _two_calendars()
+    # 00:45 and 01:10 UTC: as TEXT the later one comes first. A date is the start of its day.
+    earlier = CalendarEvent("2026-03-02T01:45:00+01:00", "", False, "earlier")
+    later = CalendarEvent("2026-03-02T01:10:00+00:00", "", False, "later")
+    all_day = CalendarEvent("2026-03-02", "2026-03-03", True, "all day")
+    link.house.calendars = {
+        EntityId("calendar.family"): [later, earlier],
+        EntityId("calendar.work"): [all_day],
+    }
+    both = [FAMILY, EntityRef("calendar", "caldav", "elm-work")]
+    today = agenda_window(AgendaRange.TODAY, clock.now(), ZoneInfo("UTC"))
+
+    agenda = await HaCalendarSource(HouseholdHa(link), view, both).events(today)
+
+    assert [event.summary for event in agenda.events] == ["all day", "earlier", "later"]
 
 
 def test_a_range_is_whole_days_of_the_households_time_zone() -> None:

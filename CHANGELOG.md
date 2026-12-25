@@ -8,6 +8,11 @@ a metric name) is marked **contract**.
 The first version, not released yet. Newest first; an entry marked **contract** adds to or changes what a
 client, an operator, a file or a log reader can rely on.
 
+- Fixed, **contract**: `agenda` says when it is not the whole agenda: `truncated: true` when there were more
+  than twenty events, `unread_calendars` when a listed calendar no longer resolves. Both were left out in
+  silence, and "am I free on Saturday?" was answered from the first five days. Events are ordered by the moment
+  they start, not by the text of it, which put two offsets in the wrong order. An all-day event of several days
+  has the words of its LAST day as `spoken.end`, and the tool's description says that `end` is the day after.
 - Fixed, **contract**: "add milk to the shopping list" reaches the list called `shopping` when the model
   passes the words "the shopping list". Only the bare name was taken, no tool said what the names are, and the
   refusal ended the turn. The descriptions of the three to-do tools now name the lists, the default one first.

@@ -12,7 +12,7 @@ import asyncio
 from collections.abc import Awaitable, Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, replace
-from datetime import datetime, timedelta, tzinfo
+from datetime import date, datetime, timedelta, tzinfo
 from zoneinfo import ZoneInfo
 
 from haso_house.domain import (
@@ -142,23 +142,37 @@ class AgendaService:
                 unresolved=agenda.unresolved,
             )
             listed: list[JsonValue] = [self._said(asdict(event), now) for event in agenda.events]
+            # Said only when something is missing: a day with nothing on it is then not free.
+            missing: dict[str, JsonValue] = {"truncated": True} if agenda.truncated else {}
+            if agenda.unresolved:
+                missing["unread_calendars"] = agenda.unresolved
             return ToolEnvelope.ok(
-                detail={"untrusted": True, "range": span.value, "events": listed}
+                detail={"untrusted": True, "range": span.value, "events": listed, **missing}
             )
 
         return await self._desk.serve(ctx, EntryPoint.AGENDA, read)
 
     def _said(self, event: dict[str, JsonValue], now: datetime) -> dict[str, JsonValue]:
-        """The event with the words of its start, and of its end unless it lasts all day.
+        """The event with the words of its start and of its end.
 
         An all-day event's `end` is the day AFTER its last, as calendars keep it: said, it would
-        be a day too late, so only its first day is worded.
+        be a day too late, so its LAST day is worded, and nothing when that is its first as well.
         """
         start, end = str(event["start"]), str(event["end"])
         words = {"start": self._spoken.when(start, now)}
         if not event["all_day"]:
             words["end"] = self._spoken.when(end, now)
+        elif (last := _last_day(end)) is not None and last > start:
+            words["end"] = self._spoken.when(last, now)
         return with_spoken(event, words)
+
+
+def _last_day(end: str) -> str | None:
+    """The day before an all-day event's `end`; None when that is no date."""
+    try:
+        return (date.fromisoformat(end) - timedelta(days=1)).isoformat()
+    except (ValueError, OverflowError):
+        return None
 
 
 class NotesService:

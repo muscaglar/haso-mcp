@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Protocol
 
 from haso_house.domain import MAX_AGENDA_EVENTS, AgendaWindow, CalendarEvent, Entity, EntityRef
@@ -20,10 +21,15 @@ CALENDAR_DOMAIN = "calendar"
 
 @dataclass(frozen=True, slots=True)
 class Agenda:
-    """What a source read: the events, and how many listed calendars it could not find."""
+    """What a source read: the events, and what is missing from them.
+
+    `unresolved`: how many listed calendars it could not find. `truncated`: there were more than
+    `MAX_AGENDA_EVENTS`, and the latest are left out.
+    """
 
     events: tuple[CalendarEvent, ...]
     unresolved: int = 0
+    truncated: bool = False
 
 
 class CalendarSource(Protocol):
@@ -77,5 +83,19 @@ class HaCalendarSource:
             raise HouseUnavailableError("no listed calendar resolves; run `haso-mcp lint`")
         reads = (self._ha.calendar_events(entity.entity_id, window) for entity in served)
         found = [event for events in await asyncio.gather(*reads) for event in events]
-        kept = tuple(sorted(found, key=lambda event: event.start)[:MAX_AGENDA_EVENTS])
-        return Agenda(kept, len(unresolved))
+        found.sort(key=lambda event: _begins(event, window))
+        kept = tuple(found[:MAX_AGENDA_EVENTS])
+        return Agenda(kept, len(unresolved), truncated=len(found) > len(kept))
+
+
+def _begins(event: CalendarEvent, window: AgendaWindow) -> datetime:
+    """When an event starts, in UTC: each calendar writes its times in an offset of its own.
+
+    A date is the start of that day in the window's zone, and so is a time with no offset. What
+    is neither sorts first, where a cut cannot lose it.
+    """
+    try:
+        at = datetime.fromisoformat(event.start)
+        return (at if at.tzinfo else at.replace(tzinfo=window.start.tzinfo)).astimezone(UTC)
+    except (ValueError, OverflowError):
+        return window.start.astimezone(UTC)

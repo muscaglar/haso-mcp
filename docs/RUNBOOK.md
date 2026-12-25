@@ -502,6 +502,14 @@ script, or have a line said in a room household.yaml does not list. So:
   sudo jq -c 'select(.tool == "notes_read" or .tool == "notes_search")' /var/lib/haso-mcp/audit.jsonl
   ```
 
+### "The house isn't answering right now", to every question about the calendar
+
+The lights work and only the agenda is refused: ONE of the listed calendars cannot be read. Half a day is
+never read out as the day, so one that fails refuses the whole answer. In Home Assistant, look for a listed
+calendar that is `unavailable` (Developer tools, States) and reload its integration. A calendar fetched from a
+link is fetched once a day, so without the reload it can stay so until tomorrow. One that is gone for good has
+to leave `household.yaml`.
+
 ### "It won't switch the light on after it read the calendar."
 
 That is the default. A household read taints its conversation, so no house action and no household write
