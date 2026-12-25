@@ -211,14 +211,6 @@ def _clients(survey: Survey) -> Iterator[str]:
     yield "    scopes: [house:act, house:read, node:self]"
     yield f'    # the room, called "{shown(room.area.name)}"'
     yield f"    area: {area}"
-    yield from _notes(
-        "NO KEY YET, so nobody can call the server as this client. `haso-mcp keygen` prints a key "
-        "once, and a `- sha256:` line. Take the `[]` away and put that line under `keys:`, two "
-        "spaces further in than `keys:` stands. As it is printed it stands too far left. So:",
-        indent="    ",
-    )
-    yield from KEYS_EXAMPLE
-    yield NO_KEYS
     yield "    key_alone:"
     yield f"      areas: [{area}]"
     yield "      domains: [light]"
@@ -234,6 +226,16 @@ def _clients(survey: Survey) -> Iterator[str]:
             yield f"      # {called(scene.entity)}"
             yield from _switched_off([f"        - {{{_reference(scene.entity.ref)}}}"])
         yield from _not_listed(len(safe) - MAX_LISTED, indent="      ")
+    yield from _notes(
+        "NO KEY YET, so nobody can call the server as this client. `haso-mcp keygen` prints a key "
+        "once, and a `- sha256:` line. Take the `[]` away and put that line under `keys:`, two "
+        "spaces further in than `keys:` stands. As it is printed it stands too far left. Leave "
+        "`keys:` the last line of its entry: a file that is cut short then holds a client without "
+        "a key, and not a key without its limits. So:",
+        indent="    ",
+    )
+    yield from KEYS_EXAMPLE
+    yield NO_KEYS
 
 
 def _doubts(light: Entity, survey: Survey) -> str:

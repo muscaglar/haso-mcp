@@ -16,6 +16,7 @@ from haso_house.domain import ClientsDocument, HaConnectionId, HouseSnapshot, Po
 from haso_house.household import HouseholdConfig, parse_household
 from haso_house.keys import parse_clients
 from haso_house.policy import parse_policy
+from haso_house.ports import KeySourceError
 from haso_house.testing import FakeClock, FakeHouse
 from haso_mcp.app import cli
 from haso_mcp.config import load_yaml
@@ -56,6 +57,28 @@ def policy_of(text: str) -> PolicyDocument:
 
 def clients_of(text: str) -> ClientsDocument:
     return parse_clients(yaml.safe_load(text))
+
+
+def keys_that_open_more_when_cut(text: str) -> list[str]:
+    """Where a clients.yaml that lost its last lines still loads, and a key opens more than before.
+
+    More, or something else: its entry lost `key_alone`, `confirm`, `routines`, `suspended`, or the
+    key its end.
+    """
+    whole = {entry.client.client_id: entry for entry in clients_of(text).entries}
+    lines = text.splitlines(keepends=True)
+    found: list[str] = []
+    for end in range(1, len(lines)):
+        try:
+            left = clients_of("".join(lines[:end])).entries
+        except (yaml.YAMLError, KeySourceError):
+            continue  # refused as a whole: the file before it stays in force
+        for entry in left:
+            meant = whole[entry.client.client_id]
+            as_meant = entry.client == meant.client and set(entry.keys) <= set(meant.keys)
+            if entry.keys and not as_meant:
+                found.append(f"{entry.client.client_id}, cut after: {lines[end - 1].strip()}")
+    return found
 
 
 def household_of(text: str) -> HouseholdConfig:

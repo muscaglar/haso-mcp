@@ -2564,10 +2564,10 @@ key alone.
     kind: voice
     scopes: [house:act, house:read, node:self]
     area: hallway
-    keys: [{sha256: "77c0de…"}]
     key_alone: {areas: [hallway]}
     confirm: always
     routines: [goodnight]
+    keys: [{sha256: "77c0de…"}]
 ```
 
 **`limits`: the rate limits.** Any subset may be written. The numbers here are the defaults.
@@ -2638,10 +2638,10 @@ problem (exit 1), or a warning when that label is `haso_witness`, which many lis
     kind: voice
     scopes: [house:act, house:read, node:self]
     area: hallway
-    keys: [{sha256: "5e1b07…"}]
     key_alone: {areas: all, domains: [light]}
     witness_scope: {areas: [lounge], domains: [cover], labels: [haso_witness]}
     witness: {domain: binary_sensor, platform: esphome, unique_id: elm-hallway-confirm}
+    keys: [{sha256: "5e1b07…"}]
 ```
 
 **The file is refused as a whole when:**
@@ -2681,6 +2681,11 @@ Also:
 - The key is then answered 401 (or 403). A confirmation the client was waiting for can no longer complete.
 - A reload that fails keeps the previous document in force, and is logged at `error`. So does one of a file
   that changed while it was read: half of a file can be a whole document, without its last lines.
+- A file that was left at half its length, by a full disk or a power cut, cannot be told from a whole one. So
+  write `keys:` as the LAST line of an entry, and a `not_after` on one line with its `sha256`. What is left of
+  an entry then has no key and opens nothing, instead of a key without its `confirm`, `routines`,
+  `key_alone.max_entities`, `limits` or `suspended`. The order means nothing else to the server. A key lost in
+  this way is TAKEN OUT like any other (above).
 - A file that was written again as it was is no reload to the 5-second check: no `keys.loaded`, no audit
   record. One that would give back what an earlier file took away is a reload, also when nothing changes by it:
   the log says so at every load. A SIGHUP always loads, and says so.
@@ -2698,10 +2703,6 @@ clients:
     kind: voice
     scopes: [house:act, house:read, household:read, household:write, node:self]
     area: kitchen
-    keys:
-      # The old key, retired by itself on that day, and the new one beside it.
-      - {sha256: "<64 hex digits>", not_after: "2027-01-01T00:00:00Z"}
-      - {sha256: "<64 hex digits>"}
     key_alone:
       areas: [kitchen]
       shared:
@@ -2714,6 +2715,10 @@ clients:
     announce_from:
       - entity: {domain: input_text, platform: input_text, unique_id: elm-house-notice}
         # priority: normal and tainted: true are the defaults; the lounge node lists the same helper
+    keys:
+      # The old key, retired by itself on that day, and the new one beside it.
+      - {sha256: "<64 hex digits>", not_after: "2027-01-01T00:00:00Z"}
+      - {sha256: "<64 hex digits>"}
   - id: laptop
     kind: operator
     scopes: [operator:read]
@@ -3497,9 +3502,9 @@ not count there: it may be a status light.
 | `policy.yaml` | under `never`, every "light" of the WHOLE house that may be something else (below), with those that stand in no room | every script as a routine (at most 40), every scene under `audited_scenes` (at most 40), and `limits` for a room of more than 6 lights (below) |
 | `household.yaml` | nothing | every calendar and every to-do list (at most 40 of each) |
 
-- `keys: []` stands in `clients.yaml` once, on a line of its own indented by four spaces: nobody can call the server
-  until `keys:` and, below it, a `sha256` line of `keygen` take its place. `keygen` prints that line indented by two
-  spaces, which is too few here; the note above `keys: []` shows how far in it goes.
+- `keys: []` stands in `clients.yaml` once, as the last line of the entry, indented by four spaces: nobody can call
+  the server until `keys:` and, below it, a `sha256` line of `keygen` take its place. `keygen` prints that line
+  indented by two spaces, which is too few here; the note above `keys: []` shows how far in it goes.
 - `never` is written as `[ ... ]` with a comma behind each entry, so that any of them can be deleted, the last one too.
 - Where a file has no room for all of a kind, the ones that look safe come first.
 - A `#` hard against a key, or against the indentation of a list, switches a line off. Deleting that `#` alone

@@ -157,10 +157,17 @@ sudo mv /etc/haso-mcp/clients.yaml.new /etc/haso-mcp/clients.yaml
 ```
 
 The server reads the file again when it changes WHILE it is read. It cannot tell a file whose writer paused,
-or was stopped by a full disk or a power cut. Cut off between two lines, that can be a valid file without its
-last clients, whose keys are then out for good (section 2 gives them back), or one in which a client is no
-longer `suspended`. So write `suspended: true` directly under the client's `id`, and look at the number of
-clients after a power cut or a full disk too.
+or was stopped by a full disk or a power cut. Cut off between two lines, that can be a valid file, without:
+
+- its last clients. Their keys are then out for good (section 2 gives them back);
+- the end of ONE entry. A key that stands above the cut works on, without what stood below it. That can be a
+  line that only takes away: `confirm`, `routines`, `key_alone.max_entities`, `limits` or `suspended`.
+
+So write `keys:` as the LAST line of an entry, as the example and the drafts of `init` do, and a `not_after` on
+one line with its `sha256`. An entry that is cut short then has no key and opens nothing. The price: the client
+loaded without its key, so that key is TAKEN OUT for good, and only `keys give-back` brings it back (section 2).
+Write `suspended: true` directly under the client's `id`. After a power cut or a full disk, look at the number
+of clients too.
 
 ### Choosing how many entities one request may touch
 

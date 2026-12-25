@@ -8,6 +8,11 @@ a metric name) is marked **contract**.
 The first version, not released yet. Newest first; an entry marked **contract** adds to or changes what a
 client, an operator, a file or a log reader can rely on.
 
+- Changed, **contract**: `keys:` is the last line of an entry in the `clients.yaml` that `init` drafts, in the
+  example and in the documents, and a `not_after` stands on one line with its `sha256`. A file that a full disk or
+  a power cut ends between two lines can load, and a key that stood above the cut then worked without its `confirm`,
+  `routines`, `max_entities` or `suspended`. Now what is left of the entry has no key. Files in another order load
+  as before: move `keys:` down in yours. A key that a cut file lost is out for good: `haso-mcp keys give-back`.
 - Added, **contract**: `haso-mcp keys in-force` says which `clients.yaml` is in force: the serial a server loaded
   last, beside the serial of the file on disk. A file with a slip in it, or one that a full card cut short, leaves
   the file before it in force. That is on purpose, but whoever had just taken a lost phone's key out saw only a file

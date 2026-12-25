@@ -25,11 +25,6 @@ clients:
     # docs/CONTRACTS.md sections 3.3 and 12. Leave them out and the key sees no tool there.
     scopes: [house:act, house:read, household:read, household:write, node:self]
     area: kitchen               # the caller's room ALWAYS comes from here, never from an argument
-    keys:                       # at most two: two at once is how a key is rotated
-      - sha256: "1111111111111111111111111111111111111111111111111111111111111111"
-      - sha256: "2222222222222222222222222222222222222222222222222222222222222222"
-      # - sha256: "..."
-      #   not_after: "2027-01-01T00:00:00+00:00"   # ISO 8601 WITH a UTC offset; absent = never
     key_alone:                  # reach with the key alone: keep it small, `haso-mcp reach` lists it
       areas: [kitchen]
       shared:
@@ -63,14 +58,19 @@ clients:
     #   household_write_per_minute: 6   # notes_append, todo_add, todo_done, send_to_phone, say_in_room
     #   challenge_mints_per_10_min: 6   # confirmations asked for and never given
     #   operator_per_minute: 60         # every tool of an `operator` client
+    # `keys:` is the LAST line of every entry in this file. A copy that a full disk cuts short then
+    # holds a client without a key, which opens nothing, and not a key without its limits.
+    keys:                       # at most two: two at once is how a key is rotated
+      - sha256: "1111111111111111111111111111111111111111111111111111111111111111"
+      - sha256: "2222222222222222222222222222222222222222222222222222222222222222"
+      # On ONE line with its end: ISO 8601 WITH a UTC offset, and absent means never.
+      # - {sha256: "...", not_after: "2027-01-01T00:00:00+00:00"}
 
   # A second node with no witness: it can never do more than its key alone allows.
   - id: lounge-node
     kind: voice
     scopes: [house:act, house:read, node:self]
     area: lounge
-    keys:
-      - sha256: "3333333333333333333333333333333333333333333333333333333333333333"
     key_alone:
       areas: [lounge]
     announce_from:                # the same helper: a whole-house announcement
@@ -84,6 +84,8 @@ clients:
     # the word `none`; any other is answered as one nobody declared. docs/CONTRACTS.md section 7.
     # confirm: routines
     # routines: [goodnight]
+    keys:
+      - sha256: "3333333333333333333333333333333333333333333333333333333333333333"
 
   # Scoping by TYPE and by ALL areas: `areas` also takes the one word `all` (every area the house
   # has; an entity with NO area is never covered), and `domains` narrows a scope to those entity
@@ -98,13 +100,13 @@ clients:
   #   kind: voice
   #   scopes: [house:act, house:read, node:self]
   #   area: hallway
-  #   keys:
-  #     - sha256: "7777777777777777777777777777777777777777777777777777777777777777"
   #   key_alone:
   #     areas: all
   #     domains: [light]
   #     max_entities: 4           # optional: LOWERS, for this client, the policy's
   #                               # `limits.key_alone_max_entities`; a higher value is refused
+  #   keys:
+  #     - sha256: "7777777777777777777777777777777777777777777777777777777777777777"
 
   # A diagnostic client for /operator/mcp: read-only, no area, no reach.
   # `operator:read` is all a laptop or a coding assistant needs: `audit_tail` then shows what ran,
@@ -120,11 +122,11 @@ clients:
 
   # `suspended: true` refuses everything while keeping the entry and its audit trail.
   - id: retired-node
+    suspended: true
     kind: voice
     scopes: [house:act, house:read, node:self]
     area: study
-    keys:
-      - sha256: "6666666666666666666666666666666666666666666666666666666666666666"
     key_alone:
       areas: [study]
-    suspended: true
+    keys:
+      - sha256: "6666666666666666666666666666666666666666666666666666666666666666"

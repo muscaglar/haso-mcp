@@ -660,10 +660,6 @@ clients:
     kind: voice
     scopes: [house:act, house:read, node:self]
     area: kitchen
-    keys:
-      - sha256: "1111111111111111111111111111111111111111111111111111111111111111"
-      - sha256: "2222222222222222222222222222222222222222222222222222222222222222"
-        not_after: "2027-01-01T00:00:00+00:00"
     key_alone:
       areas: [kitchen]
       shared:
@@ -677,14 +673,17 @@ clients:
       - entity: {domain: input_text, platform: input_text, unique_id: elm-house-notice}
     limits:
       act_per_minute: 30
+    keys:
+      - sha256: "1111111111111111111111111111111111111111111111111111111111111111"
+      - {sha256: "2222222222222222222222222222222222222222222222222222222222222222", not_after: "2027-01-01T00:00:00+00:00"}
 
   - id: wall-panel
     kind: voice
     scopes: [house:act, house:read, node:self]
     area: hallway
+    key_alone: {areas: all, domains: [light]}
     keys:
       - sha256: "7777777777777777777777777777777777777777777777777777777777777777"
-    key_alone: {areas: all, domains: [light]}
 
   - id: laptop
     kind: operator
