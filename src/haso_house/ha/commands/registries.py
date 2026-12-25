@@ -137,8 +137,9 @@ def _inherited(
 ) -> tuple[str | None, tuple[str, ...]]:
     """Return the area and the labels an entity inherits from its device.
 
-    A CHILD device (one channel of a relay) has its parent's labels as well: Home Assistant takes a
-    label on a device to mean its children too. A child is never the parent of another.
+    A CHILD device (one channel of a relay) stands in its parent's area when it has none, and has
+    its parent's labels as well: Home Assistant takes a label on a device to mean its children too.
+    A child is never the parent of another.
     """
     if device_id is None:
         return None, ()
@@ -147,7 +148,8 @@ def _inherited(
     parent_id = optional_text(device, "parent_device_id")
     if parent_id is None:
         return area, labels
-    return area, labels + required_texts(_device(parent_id, devices), "labels")
+    parent = _device(parent_id, devices)
+    return area or optional_text(parent, "area_id"), labels + required_texts(parent, "labels")
 
 
 def _device(device_id: str, devices: Mapping[str, JsonObject]) -> JsonObject:

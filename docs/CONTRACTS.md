@@ -2232,6 +2232,8 @@ optional `domains` narrows the areas to those Home Assistant domains: "all light
 `src/haso_house/domain/clients.py`). The policy engine, `haso-mcp reach`, and what `find` and `query` may
 return all ask it.
 
+- An entity's area is its own, else its device's, else that of its device's parent (one channel of a relay
+  is a child device), as Home Assistant has it.
 - `areas: all` means every area the mirrored registry HAS when the decision is taken.
   - An entity with no area, or with one the registry does not know, is NOT covered. So an orphaned, or newly
     added and unassigned, device never becomes reachable by accident. Pin it under `shared` if it should be.

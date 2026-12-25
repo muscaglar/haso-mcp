@@ -44,7 +44,7 @@ class Entity:
     """One entity of the house, with Home Assistant's inheritance already applied.
 
     Attributes:
-        area_id: Effective area: the entity's own, else its device's.
+        area_id: Effective area: the entity's own, else its device's, else that device's parent's.
         labels: Effective labels: the entity's own, its device's and that device's parent's.
         device_class: None when unknown; rules that key on it treat None as the dangerous case.
         device_id: Opaque; only gives sentence recognition the area of a client's anchor device.

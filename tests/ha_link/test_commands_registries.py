@@ -79,6 +79,18 @@ def test_the_area_is_the_entitys_own_before_its_devices() -> None:
     assert only_entity([entity_row(BLIND)]).area_id is None
 
 
+def test_a_channel_of_a_relay_stands_in_the_relays_room_unless_it_has_its_own() -> None:
+    # Home Assistant's rule (`async_get_effective_area_id`): own area, else the parent's.
+    relay = device_row("relay", area_id="kitchen")
+    dimmer = entity_row("light.kitchen_dimmer_1", device_id="channel-1")
+
+    def area_of(channel: dict[str, Any]) -> str | None:
+        return only_entity([dimmer], devices=[relay, channel]).area_id
+
+    assert area_of(child_device_row("channel-1", "relay")) == "kitchen"
+    assert area_of(child_device_row("channel-1", "relay", area_id="study")) == "study"
+
+
 def test_labels_are_the_entitys_plus_the_devices() -> None:
     # The NEVER list refuses anything labelled critical_power; a label set on the DEVICE must not
     # be a way around it, whatever labels the entity has of its own.

@@ -8,6 +8,11 @@ a metric name) is marked **contract**.
 The first version, not released yet. Newest first; an entry marked **contract** adds to or changes what a
 client, an operator, a file or a log reader can rely on.
 
+- The things on a CHILD device (one channel of a relay, one endpoint of a Matter device) now stand in the
+  room of its parent when neither they nor the child have one of their own, as Home Assistant shows them.
+  They had no room: "turn off the kitchen" left such a light on and said nothing about it, and a key could
+  not reach it. This puts them within the scopes that name the room, so read `haso-mcp reach` once after
+  the update, and pin what no key should reach (a door release on a relay's channel) under `never`.
 - A label on a device now holds for its CHILD devices too. Home Assistant lists each channel of a
   multi-channel relay as a child device, and one label on the relay (`critical_power`, `haso_witness`)
   left the things on its channels unprotected. A `witness_scope` that lists the label now also reaches
