@@ -245,7 +245,7 @@ async def test_whatever_is_there_already_is_never_written_over(
             (out / "policy.yaml").write_text("mine")
     before = os.lstat(out)
 
-    ended = await haso("init", "--out", str(out), passing_s=0.0)  # and no house is waited for
+    ended = await haso("init", "--out", str(out), environ={})  # before a house is even known of
 
     assert (ended.code, ended.out) == (cli.EXIT_UNUSABLE, "")
     assert ended.err == (
