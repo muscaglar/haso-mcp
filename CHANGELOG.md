@@ -8,6 +8,9 @@ a metric name) is marked **contract**.
 The first version, not released yet. Newest first; an entry marked **contract** adds to or changes what a
 client, an operator, a file or a log reader can rely on.
 
+- Fixed: `insights` and `audit_tail` create no lock file. Run as root in a `data_dir` without one (a backup put
+  back, a lock deleted by hand), `insights` left a root-owned `.audit.jsonl.lock` that kept the server from
+  writing its trail, and so from doing anything.
 - Fixed, **contract**: `agenda` says when it is not the whole agenda: `truncated: true` when there were more
   than twenty events, `unread_calendars` when a listed calendar no longer resolves. Both were left out in
   silence, and "am I free on Saturday?" was answered from the first five days. Events are ordered by the moment

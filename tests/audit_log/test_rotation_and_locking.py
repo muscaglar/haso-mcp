@@ -319,6 +319,18 @@ async def test_the_files_are_locked_while_they_are_rotated(
     assert locked_at_rename == [True, True, True], "one rename, then two: every one under the lock"
 
 
+async def test_a_read_leaves_no_file_behind(log_path: Path) -> None:
+    # `insights` as root, after a backup was put back without its lock: root's own lock file
+    # would keep the server from writing, and every action would be refused.
+    disk.write(log_path, as_line(numbered(1)))
+    log = JsonlAuditLog(log_path, RecordingTelemetry(), clock=FakeClock())
+
+    assert numbers(read_audit_since(log_path, numbered(1).at)) == [1]
+    assert numbers(await log.tail(5)) == [1]
+
+    assert [path.name for path in log_path.parent.iterdir()] == [log_path.name]
+
+
 async def test_a_read_opens_every_file_under_the_lock_and_reads_them_without_it(
     log_path: Path, line_size: int, monkeypatch: pytest.MonkeyPatch
 ) -> None:

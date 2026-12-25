@@ -240,7 +240,8 @@ class _AuditFiles:
         A rotation that follows renames and deletes files; it cannot disturb one that is open.
         """
         files: list[BinaryIO] = []
-        with suppress(FileNotFoundError), self._locked():  # no directory yet: nothing to read
+        # No directory yet: nothing to read.
+        with suppress(FileNotFoundError), self._locked(create=False):
             rotated = self._rotated()
             for path in (self._path, *(rotated[number] for number in sorted(rotated))):
                 with suppress(FileNotFoundError):
@@ -248,8 +249,17 @@ class _AuditFiles:
         return files
 
     @contextmanager
-    def _locked(self) -> Generator[None]:
-        descriptor = os.open(self._lock_path, os.O_RDWR | os.O_CREAT, _OWNER_ONLY)
+    def _locked(self, *, create: bool = True) -> Generator[None]:
+        """Hold the lock. A READER creates none: run as root, it would lock the server out.
+
+        Where there is no lock file no server has written, so a reader has nobody to wait for.
+        """
+        if not create and not self._lock_path.exists():
+            yield
+            return
+        descriptor = os.open(
+            self._lock_path, os.O_RDWR | (os.O_CREAT if create else 0), _OWNER_ONLY
+        )
         try:
             fcntl.flock(descriptor, fcntl.LOCK_EX)
             yield
