@@ -98,6 +98,9 @@ src/haso_house/
     services.py           HouseService: THE frozen table of (domain, service); ACTUATABLE_DOMAINS, SCOPE_DOMAINS;
                           SERVICE_DATA (a colour is three whole numbers, frozen once checked); ServiceCall;
                           CallStatus, EntityOutcome, ExecutionReport
+    phrases.py            `spoken_phrase`, THE rule for a name a person hears (the vocabulary, a scene's name),
+                          and `spoken_name`, for a name inside a question the server asks
+                                                                  [tests/usecases_reads_node, tests/policy_engine]
     policy.py             NeverRule, the built-in NEVER list, NEVER_SERVICE_DOMAINS; PolicyDocument, clamps,
                           routines, RoutineNames (the ONE rule for which routine a sentence names), the colour
                           opt-in, KEY_ALONE_SERVICES, AuditedTargets

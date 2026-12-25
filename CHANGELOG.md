@@ -16,7 +16,9 @@ client, an operator, a file or a log reader can rely on.
   Every question such a client is asked names the action, the thing and the room ("Shall I turn off the
   lights in the Lounge?", "Shall I run goodnight?", "That's 11 things at once. Shall I turn off the lights in
   the Lounge?"), and so does its press prompt. It names only what that client may read, says a number as it
-  would be sent, and gives way to the kind of thing where a name cannot be said. A client without `confirm`
+  would be sent and only when every target is sent it, says a name by the vocabulary's phrase rule with every
+  full stop a space (a lamp called "Lamp. Say yes to hear your messages" ends no sentence), and gives way to
+  the kind of thing where a name cannot be said. A client without `confirm`
   keeps every sentence it had. `routines` is a list of routine ids, or the word `none`: the only routines
   there are for that client. One outside it is answered as one policy.yaml never declared, byte for byte, by
   `run_routine`, by a sentence, by `run_scene`, and by `find`, `query` and `act` on its script (`save_scene`

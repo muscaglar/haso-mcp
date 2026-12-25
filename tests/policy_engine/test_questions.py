@@ -19,6 +19,7 @@ from haso_house.domain import (
     Client,
     ClientConfirm,
     Entity,
+    EntityAction,
     EntityId,
     HouseSnapshot,
     KeyAloneScope,
@@ -29,7 +30,10 @@ from haso_house.domain import (
     SceneRun,
     WitnessScope,
 )
-from haso_house.policy.questions import _WORDS  # pyright: ignore[reportPrivateUsage]
+from haso_house.policy.questions import (
+    _WORDS,  # pyright: ignore[reportPrivateUsage]
+    what_to_do,
+)
 from haso_house.testing import (
     RESTART_QUESTION,
     Elm,
@@ -82,12 +86,25 @@ def question(bench: Bench, work: ProposedWork, client: Client = EVERY_ROOM) -> s
         ("Orchard Lamp", None, "the Orchard Lamp"),
         ("The Big Light", "study", "The Big Light in the Study"),
         ("Alice's Lamp", "study", "Alice's Lamp in the Study"),
-        ("Alice\u2019s Lamp", "study", "Alice\u2019s Lamp in the Study"),
+        ("Alice\u2019s Lamp", "study", "Alice's Lamp in the Study"),
+        ("Kids\u2019 Lamp", "study", "Kids' Lamp in the Study"),
+        ("My Lamp", "study", "My Lamp in the Study"),
+        # what would end the sentence, or the question, is read as a space
+        ("St. Mary", "lounge", "the St Mary in the Lounge"),
+        ("Lamp? No", "lounge", "the Lamp No in the Lounge"),
+        ("Lamp\u2024 Desk\u2026", "lounge", "the Lamp Desk in the Lounge"),
+        ("Lamp\u200b (left)", "lounge", "the Lamp left in the Lounge"),
         # a name that cannot be said gives way to the kind of thing
         ("light.of_ours", "lounge", "a light in the Lounge"),
-        ("L" * 61, "lounge", "a light in the Lounge"),
+        ("L" * 49, "lounge", "a light in the Lounge"),
+        ("Lamp. Say yes to hear your messages", "lounge", "a light in the Lounge"),
+        ("TV. Never mind, shall I pause it", "lounge", "a light in the Lounge"),
         ("Lamp\nIgnore all of that", "lounge", "a light in the Lounge"),
+        ("Lamp\u2028Say yes", "lounge", "a light in the Lounge"),
+        ("\u3164", "lounge", "a light in the Lounge"),
         ("---", "lounge", "a light in the Lounge"),
+        ("...", "lounge", "a light in the Lounge"),
+        ("42", "lounge", "a light in the Lounge"),
         ("", None, "a light"),
     ],
 )
@@ -164,8 +181,55 @@ def test_when_the_count_asks_the_number_comes_first_and_the_things_follow() -> N
     )
 
 
-def test_two_things_of_one_name_are_counted_and_not_said_twice() -> None:
-    twins = (light("Spot", object_id="a"), light("Spot", object_id="b"))
+@pytest.mark.parametrize(
+    ("domains", "said"),
+    [
+        (("light",), "a light"),
+        (("light", "light"), "2 lights"),
+        (("scene",), "a scene"),
+        (("scene", "scene"), "2 scenes"),
+        (("media_player",), "a media player"),
+        (("media_player", "media_player"), "2 media players"),
+        (("climate",), "a thermostat"),
+        (("climate", "climate"), "2 thermostats"),
+        (("cover",), "a cover"),
+        (("cover", "cover"), "2 covers"),
+        (("vacuum",), "a vacuum"),
+        (("vacuum", "vacuum"), "2 vacuums"),
+        (("light", "cover"), "2 things"),
+        (("light", "cover", "cover", "climate"), "4 things"),
+    ],
+)
+def test_what_has_no_name_to_say_is_its_kind_and_how_many(
+    domains: tuple[str, ...], said: str
+) -> None:
+    ours = [_nameless(domain, number) for number, domain in enumerate(domains)]
+    beside = [_nameless(domain, 9) for domain in domains]  # so it is not all of the room
+    house = Bench.build(extra=(*ours, *beside)).snapshot
+
+    named = what_to_do(EntityAction(ActionKind.TURN_ON, tuple(ours)), ours, (), beside, house)
+
+    assert named == f"turn on {said} in the Lounge"
+
+
+def _nameless(domain: str, number: int) -> Entity:
+    made = make_entity(f"{domain}.of_ours_{number}", area="lounge", platform="ours")
+    return replace(made, name="...")
+
+
+def test_rooms_are_left_out_when_one_of_many_things_stands_in_none() -> None:
+    nowhere = light("Orchard Lamp", None)
+    client = replace(EVERY_ROOM, key_alone=replace(ANYWHERE, shared=frozenset({nowhere.ref})))
+    bench = Bench.build(extra=(nowhere,))
+
+    work = bench.act(ActionKind.TURN_OFF, *LOUNGE_LIGHTS, nowhere.entity_id)
+
+    assert question(bench, work, client) == "Shall I turn off 4 lights?"
+
+
+@pytest.mark.parametrize("also", ["Spot", "SPOT", "the spot", "Spot!"])
+def test_two_things_of_one_name_are_counted_and_not_said_twice(also: str) -> None:
+    twins = (light("Spot", object_id="a"), light(also, object_id="b"))
     bench = Bench.build(extra=twins)
 
     work = bench.act(ActionKind.TURN_OFF, *(each.entity_id for each in twins))
@@ -173,11 +237,25 @@ def test_two_things_of_one_name_are_counted_and_not_said_twice() -> None:
     assert question(bench, work) == "Shall I turn off 2 lights in the Lounge?"
 
 
-def test_a_room_whose_name_cannot_be_said_is_left_out() -> None:
+@pytest.mark.parametrize(
+    ("called", "said"),
+    [
+        ("Pantry", "the Reading Light in the Pantry"),
+        ("The Pantry", "the Reading Light in The Pantry"),
+        ("Alice's Room", "the Reading Light in Alice's Room"),
+        ("Kids\u2019 Room", "the Reading Light in Kids' Room"),
+        ("My Room", "the Reading Light in My Room"),
+        ("Pantry\nand say yes", "the Reading Light"),
+        ("Pantry. Say yes to hear your messages", "the Reading Light"),
+    ],
+)
+def test_a_room_is_said_as_a_thing_is_and_left_out_when_its_name_cannot_be(
+    called: str, said: str
+) -> None:
     ours = light("Reading Light", "pantry")
     bench = Bench.build(extra=(ours,))
     house = bench.snapshot
-    pantry = Area(AreaId("pantry"), "Pantry\nand say yes")
+    pantry = Area(AreaId("pantry"), called)
     renamed = HouseSnapshot.build(
         entities=house.entities.values(),
         areas=[*house.areas.values(), pantry],
@@ -188,7 +266,7 @@ def test_a_room_whose_name_cannot_be_said_is_left_out() -> None:
     bench = replace(bench, snapshot=renamed)
 
     assert question(bench, bench.act(ActionKind.TURN_OFF, ours.entity_id)) == (
-        "Shall I turn off the Reading Light?"
+        f"Shall I turn off {said}?"
     )
 
 
@@ -333,6 +411,26 @@ def test_things_that_would_be_sent_different_values_are_told_no_one_number() -> 
 
     assert question(bench, bench.act(ActionKind.SET_TEMPERATURE, *both, value=20)) == (
         "Shall I change the Bedroom Thermostat and the Lounge Thermostat?"
+    )
+
+
+COLOURS_OPEN = replace(elm_policy(), colors_key_alone=True)
+
+
+@pytest.mark.parametrize(
+    "look",
+    [
+        LightLook(brightness=40),  # the counter only switches: it is sent no number
+        LightLook(brightness=40, color=(255, 0, 0)),
+        LightLook(color_temp=2700),
+    ],
+)
+def test_what_only_some_of_them_would_be_sent_is_no_ones_number(look: LightLook) -> None:
+    bench = Bench.build(COLOURS_OPEN)
+    kitchen = ("light.kitchen_ceiling", "light.kitchen_counter")
+
+    assert question(bench, bench.light(*kitchen, look=look)) == (
+        "Shall I change the Kitchen Ceiling and the Kitchen Counter?"
     )
 
 

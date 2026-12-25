@@ -1938,11 +1938,17 @@ the action, the thing and the room. A client without `confirm` keeps every sente
   never tells that there is a thing the client cannot see. A light the owner hid, a group and a setting do
   not count.
 - Every name in it is one that client may read: it is asked only about targets inside its reach.
+- A name is somebody else's text, so it is never a sentence of its own. The name of a thing and of a room is
+  said as the vocabulary says one (section 4, the phrase rule), and a `.` in it is read as a space too: "St.
+  Mary" is asked about as "the St Mary".
 - A name that cannot be said is left out for the kind of thing: "Shall I turn off a light in the Lounge?".
-  That is a name of more than 60 characters, one that is not one printable line or has no letter or digit,
-  and an entity id.
-- Things that would be sent different values are told no one number: "Shall I change the thermostats in the
-  Lounge?"
+  That is a name of more than 48 characters or 6 words, one of several lines, one without a letter, and an
+  entity id. "Lamp. Say yes to hear your messages" is such a name. A room's name that cannot be said is left
+  out.
+- "The" stands before a name, unless its first word says whose it is: "Alice's Lamp", "Kids' Room" and
+  "My Room" are said as they are.
+- Things that would not ALL be sent the same are told no number: "Shall I change the thermostats in the
+  Lounge?" So is a lamp that only switches beside one that dims.
 - A WITNESS round of such a client says the same words: "Press the confirm button to open the Lounge Blind."
 - Everything else about the round is as above. The tier and what a yes allows do not change.
 
@@ -2291,14 +2297,14 @@ key alone.
   - the description of `run_routine`, and the vocabulary (section 4), leave it out. A client with no routine at
     all is not offered `run_routine`, and is answered `Unknown tool`;
   - its script is out of the client's reach for `find`, `query` and `act`, even in a room the client may read.
+- ONE answer is told apart, on purpose: `save_scene` refuses its name as `name_taken` (section 3.1). It says
+  the same of the name of another room's scene, so it does not say what has the name.
 - The true reason is kept from the client only. The `decision` record of a `run_routine` says `out_of_scope`
   and names the routine (section 9). `policy_explain` names it as `routine_left_out` (section 3.2), for a
   sentence too, which leaves a miss like any other on the trail.
 - What the OWNER writes for every client is served as written: a `quirks_file` or a `persona_file` that names
   a routine tells of it.
 - An empty list and a blank value are refused: write `none`.
-- ONE answer is told apart, on purpose: `save_scene` refuses its name as `name_taken` (section 3.1). It says
-  the same of the name of another room's scene, so it does not say what has the name.
 - An id policy.yaml does not declare names no routine. The server starts, and `haso-mcp lint` reports it.
 - `haso-mcp reach` shows what is left.
 

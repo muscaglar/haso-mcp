@@ -293,6 +293,7 @@ from haso_house.domain.phones import (
     TravelMode,
     phone_push,
 )
+from haso_house.domain.phrases import spoken_name, spoken_phrase
 from haso_house.domain.policy import (
     BUILT_IN_NEVER,
     CLAMPED_KEY_ALONE_SERVICES,
@@ -419,8 +420,7 @@ __all__ = [
     "DEFAULT_WITNESS_MAX_ENTITIES", "HARD_KEY_ALONE_MAX_ENTITIES", "HARD_WITNESS_MAX_ENTITIES",
     "MAX_IDEMPOTENCY_KEY_LENGTH", "MAX_UTTERANCE_LENGTH", "ActRequest", "ActionKind",
     "FastPathMiss", "FastPathPlan", "Recognition", "RecognitionSource", "RoutineRequest",
-    "TargetSelector", "Tier", "UndoRequest", "UtteranceRequest", "args_digest",
-    "strictest",
+    "TargetSelector", "Tier", "UndoRequest", "UtteranceRequest", "args_digest", "strictest",
     # how a light should look: brightness, colour temperature, colour
     "COLOR_MODES", "COLOR_NAMES", "WARMTH", "LightLook", "LookPart",
     "color_named", "kelvin_named", "parts_taken", "rgb_of",
@@ -433,8 +433,7 @@ __all__ = [
     "NEVER_SERVICE_DOMAINS", "WITNESS_LABEL", "AuditedTargets", "EntityLimits",
     "ManyWithoutWitness", "NeverRule", "NeverRules", "NumericClamp", "PolicyDocument", "Routine",
     "RoutineNames", "SoftConfirmPolicy", "is_one_line", "is_routine_phrase",
-    "is_routine_question", "routine_key",
-    "CLAMPED_BY", "ClampKind", "clamp_for",
+    "is_routine_question", "routine_key", "CLAMPED_BY", "ClampKind", "clamp_for",
     # evidence, challenges and confirmation rounds
     "DEFAULT_CHALLENGE_TTL_S", "EVIDENCE_CLOCK_TOLERANCE_S", "LONG_POLL_S",
     "MAX_CHALLENGE_ROUNDS", "MAX_CHALLENGE_TTL_S", "PRESS_ONCE_MORE", "STATE_SEAL_TTL_S",
@@ -480,9 +479,9 @@ __all__ = [
     # the weather read: the only shape a provider's data can take
     "WEATHER_DOMAIN", "ForecastEntry", "ForecastKind", "WeatherConfig", "WeatherNow",
     "WeatherRequest", "WeatherUnits", "WeatherWhen", "typed_forecast",
-    # spoken forms: the words a model reads out beside a reading, a duration or a time
+    # spoken forms: the words a model reads out beside a reading, a duration or a time; a name
     "NO_SPOKEN_LANGUAGE", "SPOKEN_OFF", "WORDINGS", "SpokenConfig", "SpokenForms",
-    "SpokenLanguage", "Wording", "with_spoken",
+    "SpokenLanguage", "Wording", "spoken_name", "spoken_phrase", "with_spoken",
     # where the house is: the owner's rounding and words, and typed fields only
     "DEFAULT_LOCATION_DECIMALS", "MAX_LOCATION_DECIMALS",
     "MAX_PLACE_LENGTH", "HouseLocation", "LocationConfig", "is_place",

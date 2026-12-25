@@ -6,7 +6,9 @@ bare "Shall I go ahead?" is not. The one place where policy speaks a name, so it
 - every target is inside the client's reach by the time a question is worded, and what is counted
   as "the lights in the Lounge" is what that client may READ: a light it cannot see is never the
   reason for other words;
-- a name that cannot be said, or that is only an entity id, gives way to the kind of thing;
+- a name is somebody else's text (whoever set the device up), so it is said by the one rule for
+  names (`spoken_name`): a phrase, never a sentence of its own. One that is none, or that is only
+  an entity id, gives way to the kind of thing;
 - a number is the one that would be SENT, after the owner's clamps, never the one asked for;
 - an agent scene's name stays unsaid, as in the press prompt: its lights are what is approved.
 
@@ -30,8 +32,8 @@ from haso_house.domain import (
     RoutineRun,
     SceneRun,
     ServiceCall,
-    is_routine_phrase,
     rgb_of,
+    spoken_name,
 )
 
 _K = ActionKind
@@ -98,7 +100,8 @@ def what_to_do(
     """
     if isinstance(work, RoutineRun):
         return f"run {work.routine.replace('_', ' ')}"
-    rooms = {area.area_id: area.name for area in snapshot.areas.values() if _sayable(area.name)}
+    areas = snapshot.areas.values()
+    rooms = {area.area_id: name for area in areas if (name := spoken_name(area.name)) is not None}
     what = _what(entities, readable, rooms)
     if isinstance(work, SceneRun):
         return f"set {what} as {'it was' if len(entities) == 1 else 'they were'} saved"
@@ -119,11 +122,11 @@ def _what(
         where = _in_rooms(areas, rooms)
         if where:
             return f"the {many}{where}"
-    names = [_name(entity) for entity in entities]
-    if len(names) > _FEW or None in names or len(set(names)) < len(names):
-        counted = one if len(names) == 1 else f"{len(names)} {many}"
+    said = [name for entity in entities if (name := _name(entity)) is not None]
+    told_apart = len({name.casefold() for name in said}) == len(entities)  # as an ear does
+    if len(entities) > _FEW or not told_apart:
+        counted = one if len(entities) == 1 else f"{len(entities)} {many}"
         return f"{counted}{_in_rooms(areas, rooms)}"
-    said = [name for name in names if name is not None]
     if len(areas) > 1:
         return _listed([n + _in_own_room(n, e, rooms) for n, e in zip(said, entities, strict=True)])
     # One room for all of them is said once, after the last, unless every name says it already.
@@ -154,21 +157,15 @@ def _kind_of_thing(entities: Sequence[Entity]) -> tuple[str, str]:
 
 def _name(entity: Entity) -> str | None:
     """Its name with an article, or None for one that cannot be said."""
-    name = entity.name
-    if not _sayable(name) or name == entity.entity_id:
-        return None
-    first = name.split()[0].casefold().replace("\u2019", "'")
+    name = None if entity.name == entity.entity_id else spoken_name(entity.name)
+    return None if name is None else _the(name)
+
+
+def _the(name: str) -> str:
+    """A thing's or a room's name after "the", unless its first word says whose it is."""
+    first = name.split(maxsplit=1)[0].casefold()
     owned = first.endswith(("'s", "s'")) or first in {"the", "my", "our"}
     return name if owned else f"the {name}"
-
-
-def _sayable(name: str) -> bool:
-    """Whether a name may stand in a sentence: a line as a routine's phrase is, with a word in it.
-
-    One printable line, of no more characters than a phrase has: a name is written by whoever set
-    the device up, and a paragraph in its place would BE the question.
-    """
-    return is_routine_phrase(name)
 
 
 def _in_own_room(name: str, entity: Entity, rooms: Mapping[AreaId, str]) -> str:
@@ -188,10 +185,6 @@ def _in_rooms(areas: Iterable[AreaId | None], rooms: Mapping[AreaId, str]) -> st
     return f" in {len(names)} rooms" if len(names) > _FEW else f" in {_listed(map(_the, names))}"
 
 
-def _the(room: str) -> str:
-    return room if room.casefold().startswith("the ") else f"the {room}"
-
-
 def _listed(names: Iterable[str]) -> str:
     """Join `names` as a person lists them: commas, then an "and" before the last."""
     *rest, last = names
@@ -199,13 +192,14 @@ def _listed(names: Iterable[str]) -> str:
 
 
 def _value(calls: Sequence[ServiceCall]) -> str | None:
-    """What would be sent, said: "40 percent", "21 degrees". None when the targets differ in it."""
-    sent: dict[str, JsonValue] = {}
-    for call in calls:
-        for key, value in call.data.items():
-            if sent.setdefault(key, value) != value:
-                return None
-    return _listed(_said(key, value) for key, value in sorted(sent.items()))
+    """What EVERY target would be sent, said: "40 percent", "21 degrees". None when they differ.
+
+    A dimmer beside a lamp that only switches differs too: 40 percent is not what the lamp gets.
+    """
+    first, *others = ({**call.data} for call in calls)
+    if any(sent != first for sent in others):
+        return None
+    return _listed(_said(key, value) for key, value in sorted(first.items()))
 
 
 def _said(key: str, value: JsonValue) -> str:
