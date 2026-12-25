@@ -1036,24 +1036,27 @@ mkdir -p secrets data
 install -m 600 /dev/null secrets/ha_token && ${EDITOR:-vi} secrets/ha_token</code></pre><button type="button" data-copy>Copy</button></div>
         </div></li>
         <li class="stage"><div>
-          <h3><span data-cli="keygen">keygen</span>: one key per client</h3>
-          <p>Start from the examples. <code>keygen</code> prints a key once, with the <code>sha256</code> line to paste over a placeholder in clients.yaml. Nothing is written anywhere. A hash that appears twice refuses the whole file.</p>
-          <div class="cmd"><pre><code>cp examples/policy.yaml policy.local.yaml
-cp examples/clients.yaml clients.local.yaml
-.venv/bin/haso-mcp keygen</code></pre><button type="button" data-copy>Copy</button></div>
-        </div></li>
-        <li class="stage"><div>
-          <h3>Settings, as variables</h3>
+          <h3>Say where Home Assistant is, as variables</h3>
           <div class="cmd"><pre><code>export HASO_MCP_MODE=standalone
 export HASO_MCP_HA_URL=wss://homeassistant.local/api/websocket
-export HASO_MCP_HA_TOKEN_FILE=$PWD/secrets/ha_token
-export HASO_MCP_POLICY_FILE=$PWD/policy.local.yaml
-export HASO_MCP_CLIENTS_FILE=$PWD/clients.local.yaml
+export HASO_MCP_HA_TOKEN_FILE=$PWD/secrets/ha_token</code></pre><button type="button" data-copy>Copy</button></div>
+        </div></li>
+        <li class="stage"><div>
+          <h3><span data-cli="init">init</span>: drafts of your own house</h3>
+          <p>It reads the house, changes nothing in it, and writes policy.yaml, clients.yaml and household.yaml to a directory that is not there yet. They reach the lights of ONE room and nothing else, which the server itself has proven before the directory gets its name. Scripts, scenes, calendars and to-do lists are comments, each with why it looks safe or does not. A "light" that may be a door release is refused to everybody until you have looked at it. The rules: <code data-path="docs/CONTRACTS.md">docs/CONTRACTS.md</code> section 14.</p>
+          <div class="cmd"><pre><code>.venv/bin/haso-mcp init --out house.local
+export HASO_MCP_POLICY_FILE=$PWD/house.local/policy.yaml
+export HASO_MCP_CLIENTS_FILE=$PWD/house.local/clients.yaml
 export HASO_MCP_DATA_DIR=$PWD/data</code></pre><button type="button" data-copy>Copy</button></div>
         </div></li>
         <li class="stage"><div>
+          <h3><span data-cli="keygen">keygen</span>: one key per client</h3>
+          <p><code>keygen</code> prints a key once, with the <code>sha256</code> line that goes under <code>keys:</code> of the client in clients.yaml, in place of the <code>[]</code>, and further in than <code>keys:</code> itself. Nothing is written anywhere. A hash that appears twice refuses the whole file.</p>
+          <div class="cmd"><pre><code>.venv/bin/haso-mcp keygen</code></pre><button type="button" data-copy>Copy</button></div>
+        </div></li>
+        <li class="stage"><div>
           <h3><span data-cli="lint">lint</span>, then <span data-cli="reach">reach</span></h3>
-          <p>The examples describe Elm Cottage, so the first <code>lint</code> lists every reference your house does not have. Edit until it is clean, then read every line of <code>reach</code>: that list is what a stolen key can do on its own. Both need a real Home Assistant. A token it refuses ends them at once; a Home Assistant they cannot reach ends them after 30 seconds with the link's last cause.</p>
+          <p>The drafts are clean as they come. After every edit run <code>lint</code> until it is clean again, then read every line of <code>reach</code>: that list is what a stolen key can do on its own. Both need a real Home Assistant. A token it refuses ends them at once; a Home Assistant they cannot reach ends them after 30 seconds with the link's last cause.</p>
           <div class="cmd"><pre><code>.venv/bin/haso-mcp lint && .venv/bin/haso-mcp reach</code></pre><button type="button" data-copy>Copy</button></div>
         </div></li>
         <li class="stage"><div>

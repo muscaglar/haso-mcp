@@ -13,6 +13,7 @@ whose own `confirm` is `always`.
 from haso_house.household.asking import AskFirst
 from haso_house.household.calendar import CalendarSource, HaCalendarSource, resolve_calendars
 from haso_house.household.config import (
+    MAX_CALENDARS,
     HouseholdConfig,
     HouseholdConfigError,
     MailConfig,
@@ -30,6 +31,7 @@ from haso_house.household.speech import SpeechConfig, SpeechService
 from haso_house.household.todo import TodoService
 
 __all__ = [
+    "MAX_CALENDARS",
     "AgendaService",
     "AskFirst",
     "CalendarSource",

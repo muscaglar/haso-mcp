@@ -28,6 +28,7 @@ a client, configure a house, or read the audit trail.
 | 11. Which failures are HTTP | 401, 403, 429 and the rest, against JSON-RPC errors and envelopes |
 | 12. `household.yaml` | calendars, notes, mail ingest, to-do lists, phones, the speech script and its rooms |
 | 13. Agent scenes | the file the server keeps them in, and `haso-mcp scenes list` and `delete` |
+| 14. `haso-mcp init` | what it drafts from a house, what it promises, and its JSON report |
 
 ## 1. The ToolEnvelope (`domain/envelope.py`)
 
@@ -2714,7 +2715,9 @@ cover fails closed. Give every blind a device class in Home Assistant ("Show as"
 `haso-mcp lint` lists the covers that lack one.
 
 A door release that an integration exposes as a `light` or a `switch` is known to no built-in rule. Pin it
-under `never` by domain, platform and unique id.
+under `never` by domain, platform and unique id. Give one that is a `light` an area of its own in Home
+Assistant too. "Turn off the lights" of a room is ONE request for every light there, and is refused as a whole
+when one of them is NEVER, needs a witness that the client has not got, or is out of its scopes.
 
 **Group lights.** A GROUP light (any entity of Home Assistant's own platform `group`) is never one target.
 
@@ -2734,7 +2737,7 @@ one.
 - That is still ONE target. Home Assistant acts on all its members, whatever their area, labels or NEVER pins.
 - It counts as one entity.
 - Label a wide one `haso_witness`, pin it under `never`, or leave it without an area (then `areas: all` never
-  covers it).
+  covers it). While it stands in a room, the first two hold up every request for that whole room, as above.
 - `haso-mcp reach` lists it like any light.
 
 **An audited scene** is reviewed once and edited afterwards, in Home Assistant's scene editor. So its entry is
@@ -2967,7 +2970,7 @@ They are validated once, at start-up.
 | `bind_host`, `bind_port` | `127.0.0.1`, `8765` | any host that is not loopback is refused, by design |
 | `allowed_hosts` | `["127.0.0.1:*", "localhost:*"]` | `Host` values the gate accepts |
 | `max_body_bytes` | `65536` | the gate's body cap |
-| `policy_file`, `clients_file` | required | paths of policy.yaml and clients.yaml |
+| `policy_file`, `clients_file` | required | paths of policy.yaml and clients.yaml. `init` alone does without them and without `data_dir` (section 14) |
 | `data_dir` | required | where `audit.jsonl` and `outbox.jsonl` live, beside the empty advisory lock `.audit.jsonl.lock` (safe to delete while the server is stopped), `client_keys.json` and its lock (section 7), and with `agent_scenes` in policy.yaml `agent_scenes.json` and its lock (section 13). Needs a filesystem with `flock`: Linux and macOS are supported |
 | `audit_max_mb`, `audit_keep_files` | `50`, `5` | the audit log rotates at this size and keeps this many old files |
 | `audit_text_days` | unset | after how many days what people said (`text`, `text_digest`) is taken out of the audit log, whose records stay (section 9). Unset: it stays as long as its record |
@@ -3046,6 +3049,8 @@ phones and speech in other rooms. Owners edit it. It is named by the `household_
 at start-up.
 
 - Each of the six sections is optional, and switches its source on. `mail` needs `notes`.
+- A file that holds nothing but comments switches nothing on: the mount is there, with no tool in it. One with
+  nothing in it at all is refused: that is a copy that failed.
 - `reads_taint` says what a read costs the conversation.
 
 **The server does not start when:**
@@ -3239,3 +3244,103 @@ while the server is stopped.
 - It writes into a trail it rotates as `serve` does, at the server's own `audit_max_mb` and
   `audit_keep_files` (section 10).
 - A record the command cannot write is said on standard error, and the deletion stands.
+
+## 14. `haso-mcp init`: drafts of the three files (`haso_mcp/app/init_command.py`)
+
+`haso-mcp init --out DIR [--room AREA] [--json]` reads the house once and writes a first `policy.yaml`,
+`clients.yaml` and `household.yaml` for its owner to go on from. This section is for owners, and for a program that
+sets a house up.
+
+**What it needs, and touches.** Of the settings (section 10) only those that say where Home Assistant is: `mode`,
+and in `standalone` mode `ha_url` and `ha_token_file`. It opens no policy_file, clients_file or household_file,
+writes nothing to `data_dir`, leaves no audit record and sends Home Assistant no service call.
+
+**The room.** `--room` takes an area's name, alias or id. An id wins over a name, also over the name another area
+has by now: Home Assistant keeps the id of an area that is renamed. A name that two areas share is refused, with
+their ids, also when only one of them has lights. Without `--room` it is the area with the most lights, the first by
+id of equals.
+
+**What the drafts say.**
+
+| File | Switched on | Switched off, as comments |
+|---|---|---|
+| `clients.yaml` | ONE voice client, `<area>-node`: scopes `house:act`, `house:read`, `node:self`; `key_alone: {areas: [<area>], domains: [light]}`; no witness | the scenes that set only lights the key reaches, under `key_alone.shared` |
+| `policy.yaml` | under `never`, every "light" of the WHOLE house that may be something else (below), with those that stand in no room | every script as a routine (at most 40), every scene under `audited_scenes` (at most 40), and `limits` for a room of more than 6 lights (below) |
+| `household.yaml` | nothing | every calendar and every to-do list (at most 40 of each) |
+
+- `keys: []` stands in `clients.yaml` once, on a line of its own indented by four spaces: nobody can call the server
+  until `keys:` and, below it, a `sha256` line of `keygen` take its place. `keygen` prints that line indented by two
+  spaces, which is too few here; the note above `keys: []` shows how far in it goes.
+- `never` is written as `[ ... ]` with a comma behind each entry, so that any of them can be deleted, the last one too.
+- Where a file has no room for all of a kind, the ones that look safe come first.
+- A `#` hard against a key, or against the indentation of a list, switches a line off. Deleting that `#` alone
+  switches it on. A note has a space behind its `#`.
+- Each candidate has its entity id, its name, and whether it looks safe, and why. In doubt it is not safe:
+  - a script never is, because this server cannot see what it does;
+  - a scene is when Home Assistant itself keeps it and lists under `entity_id` only lights the key reaches.
+    Otherwise the draft names the worst that it sets besides: a lock or another way in first, a light last;
+  - a calendar or a list is when Home Assistant itself keeps it (`local_calendar`, `local_todo`,
+    `shopping_list`), because then nobody outside writes in it. That says nothing of who may HEAR it: whoever can
+    speak to a client with the scope can. The draft says both, and does not call one safe.
+
+**A light that may be something else.** Some door releases, relays and plugs are a `light` to Home Assistant. One
+whose `supported_color_modes` does not say that it dims is kept out when its id, name or alias has an English word
+for a way in, an alarm or an appliance, or when its device is also a lock, a camera, an alarm panel, a siren, a
+valve, a door or a gate. The word may be in the plural, have a number behind it or be joined to another (`Gate2`,
+`DoorRelease`, `frontdoor`). That the ROOM is called a garage or a gate excuses nothing. A light that stands for
+others (`entity_id`) is kept out too, unless each is a lamp of its room. A light in no room is judged alike, so that
+giving it a room later does not bring it into reach. A light that is not known to dim and that nothing speaks against
+is reached; its line in `clients.yaml` and the report say to look at it.
+
+One thing `init` cannot see: a bridge's own room or zone light whose members Home Assistant does not list. It is ONE
+light to this server and moves all it stands for, in other rooms too (section 8, "Group lights"). `clients.yaml` says
+to look for one.
+
+**The room as a whole.** The key is proven light by light. "Turn off the lights" is ONE request for every light that
+Home Assistant has in the room (section 8), and can be refused while each lamp by itself works. `init` looks for the
+two causes, and the drafts and `next` say each with its way out:
+
+- Another light stands in the room: one that is kept out, one labelled `critical_power` or `haso_witness`, or a group
+  that lists no members, or one that the key does not reach. Another area in Home Assistant takes it out of the way,
+  and it stays out of reach. The line under `never` is to be deleted only for a lamp.
+- The room has more lights than one request may touch on the key alone (section 8, `limits`): more than 6 are asked
+  about first, more than 12 are refused. `policy.yaml` then holds the `limits` line for that number, switched off. For
+  more than 32 there is no such line, because no policy lets a key alone switch more at once.
+
+A light to keep out whose unique id or platform `policy.yaml` cannot hold (an empty one, say) stops `init`, with the
+light's entity id: the label `critical_power` in Home Assistant refuses it to every client instead.
+
+**Names are untrusted.** Whoever can rename a thing in Home Assistant wrote its name, a room's included. A name can
+keep a light out; it never lets one in and never makes a candidate safe. It is shown behind an entity's or an area's
+id only, in double quotes, as one line of at most 40 characters: the digits 0 to 9, spaces, `-_'&+/` and the letters
+of the Latin, Greek, Cyrillic, Armenian, Georgian, Han, Japanese, Korean, Thai, Devanagari, Bengali and Tamil scripts
+(a wide or a joined form as its plain one). Anything else is a `?`. An id is a double-quoted YAML value in which every
+character but printable ASCII is escaped.
+
+**What it promises.**
+
+- A DIR that exists, an empty one or a dangling link included, is refused before the house is asked anything.
+- The drafts are written to a hidden directory beside DIR, mode 0700, and loaded from there by the server's own
+  wiring. DIR gets its name only when all three load, `lint` finds no error, and the reach (as `haso-mcp reach`
+  lists it) is exactly the lights of the room. Otherwise nothing is left behind, unless the process is killed: then a
+  `.haso-mcp-init-*` directory may stay beside DIR, and can be deleted.
+
+Exit 0, or 2 with nothing on standard output and the reason as the LAST line on standard error, which begins with
+`haso-mcp: `. The server's own log goes to standard error too, a JSON object a line, so other lines may stand above it.
+What a terminal's encoding cannot write is a `?` in the report.
+
+**`--json`** prints one object, in ASCII. Every name in it is as shown above, never as Home Assistant has it.
+
+| Key | Value |
+|---|---|
+| `directory`, `files` | the absolute path of DIR; the names of the three files |
+| `client` | the id of the drafted client |
+| `room` | `{"id", "name", "lights"}`, `lights` being how many the key reaches |
+| `rooms` | the same for every room `--room` would take, the most lights first |
+| `reach` | the lines `haso-mcp reach` prints for the drafts |
+| `only_switch` | the entity ids of the lights the key reaches that are not known to dim: a person should see that each is a lamp |
+| `kept_out` | `[{"entity_id", "name", "why"}]`, what stands under `never` |
+| `in_the_way` | the entity ids of the lights that stand in the room and that the key does not reach. While there is one, every request for the whole room is refused |
+| `candidates` | `[{"kind", "entity_id", "name", "safe", "why"}]`, `kind` being `routine`, `scene`, `calendar` or `todo_list`. All of them, also those a file had no room for. Of a calendar or a list `safe` says only that nobody outside writes in it |
+| `lint` | the lines `haso-mcp lint` prints for the drafts |
+| `next` | what is left for a person to do, a sentence each |

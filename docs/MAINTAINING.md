@@ -111,6 +111,8 @@ Everything is wired in ONE place, `src/haso_mcp/app/`:
 - `src/haso_mcp/app/household.py` builds the household mount's sources.
 - `src/haso_mcp/app/lint.py` holds the checks of `haso-mcp lint`.
 - `src/haso_mcp/app/cli.py` is the `haso-mcp` command.
+- `src/haso_mcp/app/init_command.py` is `haso-mcp init`. It wires a container on the drafts it wrote, so what it
+  promises is what the server does.
 
 `src/haso_mcp/asgi.py` stacks the gate, the mounts and the plain routes. Telemetry goes through the `Telemetry`
 port (`src/haso_house/ports/telemetry.py`). The production side is `src/haso_house/telemetry/`. Nothing else
@@ -384,6 +386,22 @@ It can only know what an audit record holds. A new fact is first a field of `Aud
 command (`_insights` in `src/haso_mcp/app/cli.py`) reads the files with `read_audit_since` of
 `src/haso_house/audit.py`. It builds no container and never asks Home Assistant.
 
+### What `init` drafts
+
+`haso-mcp init` is three modules: `src/haso_mcp/app/house_survey.py` judges the house,
+`src/haso_mcp/app/draft_files.py` writes the text, `src/haso_mcp/app/init_command.py` reads, proves and reports. The
+rules are in `docs/CONTRACTS.md` section 14.
+
+1. **A reason to keep a light out, or to call something safe or not** goes into `house_survey.py`, with a row in
+   `tests/cli/test_house_survey.py`. A name, a room's too, may only ever speak AGAINST a thing: whoever can rename
+   it wrote it. Before `shown` lets the letters of one more alphabet through, look at them all: one that passes for a
+   quotation mark ends the quotation.
+2. **A key of the three files the drafts should know** goes into `draft_files.py`: a value through `_quoted`, a name
+   through `shown` (or `called`) behind an id, a line that is off through `_switched_off`. Give the test house of
+   `tests/cli/test_init_untrusted_text.py` a case of it: that file feeds every name and id with the worst text.
+3. **Anything a draft switches ON** widens what a first key can do. `init` refuses drafts whose reach is not exactly
+   the lights of the room; do not loosen that check, add to the comments.
+
 ### A spoken form, a unit or a language
 
 Spoken forms are the words a model reads out beside a value (`docs/CONTRACTS.md` "Spoken forms"). They are chosen in
@@ -442,6 +460,7 @@ section 3 lists the events worth an alert.
 | Every request gets 403 `proxied requests are refused`, or 421 | `http.gate.refused` with `rule` `proxy_header` or `host_mismatch` | A tunnel or a proxy leads straight to this server. Take it away and lead it to Home Assistant: a person's device reaches this server through a node, never directly (`docs/ARCHITECTURE.md` section 11). No setting lets it in. The log is the only trace: such a refusal is never in `audit.jsonl`. A `host_mismatch` alone can also be a local client that calls the server by a name outside `allowed_hosts`. |
 | "It refused and I do not know why" | `policy.decision` (`reason`, `tier`); the DECISION audit record | `haso-mcp policy-explain --client ID --action JSON` shows the TRUE reason and the rule per entity: see the table of rules below. The JSON is `{"action", "targets", "value"?, "unit"?}` and nothing else (an `act` call pasted with its `idempotency_key` is refused). A `run_routine` call cannot be put to it. |
 | It asks for the button (`needs_confirmation / witness_required`) where I expected it to act | the same two. This is a TIER, not a refusal: `policy-explain` exits 0 for it | `verdicts[].rule` in the answer of `policy-explain`, then the table of rules below. If every rule is `key_alone_*` and the tier is still `witness`, the request touches more entities than the key-alone cap. |
+| "Turn off the lights" is refused or not found in ONE room, while each lamp by its name works | `policy.decision` (`reason`, `entity_count`) | A light that stands there is on the NEVER list, labelled `haso_witness`, or out of scope (a group with a member elsewhere), and one of them refuses the whole request. `haso-mcp policy-explain --client ID --action '{"action": "turn_off", "targets": {"area": "kitchen"}}'` names it. Give it another area in Home Assistant, or see what changes its rule below. |
 | A routine asks a question first (`needs_confirmation / soft_confirmation_required`) even after the wake word | the routine's `ask` in policy.yaml; `policy.decision` (`tier`, `reason`) | By design: a routine with `ask` asks it before every run (`docs/CONTRACTS.md` section 8), and one that needs the button says it before the press. The rule is `_question` and `_owed` in `src/haso_house/policy/engine.py`, the words `prompt_for` in `src/haso_house/policy/wording.py`. Take the line out, and restart, to run it without the question. |
 | One client is asked first and the others are not, or its questions name the thing and the room | the client's `confirm` in clients.yaml; the DECISION audit record has `confirm` when that rule covers the request | By design (`docs/CONTRACTS.md` sections 5 and 7). Whether it asks is `Client.asks_first` in `src/haso_house/domain/clients.py`, read by `_settle`; the words are `what_to_do` in `src/haso_house/policy/questions.py`. |
 | `run_routine` answers `unknown_routine` for a routine policy.yaml has, or a client is not offered `run_routine` | the DECISION audit record: `out_of_scope`, with the id in `routine`; `haso-mcp insights`; `routine_left_out` in `policy_explain` on the operator mount | The client's own `routines` in clients.yaml leaves it out (`Client.may_run` in `src/haso_house/domain/clients.py`), and the client is told what it would be told of a name nobody declared. A SENTENCE that names such a routine leaves no trace of it: it is a miss like any other. |

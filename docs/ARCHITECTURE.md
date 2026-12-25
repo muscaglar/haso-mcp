@@ -288,14 +288,21 @@ src/haso_mcp/
   app/location.py         its location corner: built only when policy.yaml has a `location` key [tests/e2e]
   app/vocabulary.py       its vocabulary corner: the policy's routines and scenes, the audit trail [tests/app]
   app/scenes.py           its agent scenes corner: built only when policy.yaml says `agent_scenes` [tests/e2e]
-  app/cli.py              serve, keygen, policy-explain, reach, lint, insights, keys, scenes,
+  app/cli.py              serve, init, keygen, policy-explain, reach, lint, insights, keys, scenes,
                           forget-words                                                    [tests/cli]
+  app/mirroring.py        one full picture of the house for a command that reads it and ends, and what is
+                          said when Home Assistant refuses the token or does not answer [tests/cli]
   app/lint.py             what `lint` checks: HouseLint over one snapshot, LintReport; a finding never
                           quotes a key, a hash or a token                         [tests/cli]
   app/scene_commands.py   `scenes list` and `scenes delete`, offline, as the server's user [tests/cli]
   app/words.py            `audit_text_days`: old words leave the audit log once a day        [tests/app]
   app/word_commands.py    `forget-words`: one client's words leave it at once                [tests/cli]
   app/key_commands.py     `keys list` and `keys give-back`: a key taken out by mistake     [tests/cli]
+  app/house_survey.py     what `init` makes of a house (pure): the room, the lights that may be something else,
+                          what looks safe and why; `shown`, the one way a name leaves [tests/cli]
+  app/draft_files.py      the three drafts as text (pure): every value quoted, every name in a comment [tests/cli]
+  app/init_command.py     `init`: reads the house, writes the drafts beside DIR, has the server load, lint and
+                          list the reach of them, and only then gives them their name [tests/cli]
 src/haso_demo/            `haso-mcp-demo`: Elm Cottage behind the real server; nothing in the server
                           imports it, and it may use the test doubles             [tests/demo]
   cli.py                  the command: `tour` (the rules in a few seconds), `serve` (on 127.0.0.1)
@@ -964,7 +971,7 @@ This section lists what v0.1 contains, what will never be built, and what is def
 - the JSONL audit log with rotation;
 - revocation within seconds: a changed clients.yaml is picked up by a poll and on SIGHUP;
 - structured logging, tracing and metrics;
-- the `keygen`, `policy-explain`, `reach`, `lint` and `insights` commands;
+- the `init`, `keygen`, `policy-explain`, `reach`, `lint` and `insights` commands;
 - both deployment modes.
 
 **NOT planned.** Being local is the security posture of this project, not a stage. A request may come from an

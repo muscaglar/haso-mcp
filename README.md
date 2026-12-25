@@ -255,6 +255,12 @@ in-memory doubles, never against the real thing.
     `HassOpenCover` / `HassCloseCover`. To settle it, save one real
     `conversation/agent/homeassistant/debug` reply, its names and entity ids rewritten to Elm Cottage's,
     as the fixture of `tests/fast_path/test_cover_sentences.py`.
+  - `haso-mcp init` is UNVERIFIED against a real Home Assistant: it has drafted Elm Cottage, and a small
+    house told in Home Assistant's own frames over the real link code. Assumed: that a lamp that dims says so
+    in `supported_color_modes`, that a scene of Home Assistant's own and a light that stands for others list
+    their members under `entity_id`, and that the platforms `local_calendar`, `local_todo` and
+    `shopping_list` are the ones kept in Home Assistant. If it takes something for a lamp that is none,
+    `reach` shows it: please report it.
   - How `lint`, `reach` and `policy-explain` report a refused token and an unreachable Home Assistant has
     met only the scripted transport. The Home Assistant side of every test is an in-memory double.
   - `mute` and `unmute` of a player that cannot mute, such as a HomePod or an Apple TV on Home
@@ -386,33 +392,38 @@ line as a command unless you run `setopt interactive_comments` first.
 python3 -m venv .venv && .venv/bin/pip install .
 
 # 2. The token goes in a FILE only you can read. It is never a setting or an environment variable.
-#    The folders secrets and data, and every .local.yaml file, are already in .gitignore.
+#    The folders secrets, data and house.local are already in .gitignore.
 mkdir -p secrets data
 install -m 600 /dev/null secrets/ha_token && ${EDITOR:-vi} secrets/ha_token
 
-# 3. Start from the examples. Every client has its OWN key, so run keygen once per client: here
-#    once for the laptop and once for a node. A hash that appears twice refuses the whole file.
-cp examples/policy.yaml policy.local.yaml
-cp examples/clients.yaml clients.local.yaml
-#    keygen prints a key ONCE, and the sha256 line for clients.yaml. Paste each hash over a placeholder.
-.venv/bin/haso-mcp keygen
-${EDITOR:-vi} clients.local.yaml
-
-# 4. Settings come from variables that begin with HASO_MCP_: docs/CONTRACTS.md section 10.
-#    Home Assistant over TLS: docs/RUNBOOK.md section 8.
+# 3. Say where Home Assistant is. Settings are variables that begin with HASO_MCP_:
+#    docs/CONTRACTS.md section 10. Home Assistant over TLS: docs/RUNBOOK.md section 8.
 export HASO_MCP_MODE=standalone
 export HASO_MCP_HA_URL=wss://homeassistant.local/api/websocket
 #    No TLS on your Home Assistant yet: ws://homeassistant.local:8123/api/websocket works only with
 #    HASO_MCP_HA_ALLOW_CLEARTEXT=true, and the token then crosses your network unencrypted. On the SAME
 #    machine, ws://localhost:8123/api/websocket needs neither.
 export HASO_MCP_HA_TOKEN_FILE=$PWD/secrets/ha_token
-export HASO_MCP_POLICY_FILE=$PWD/policy.local.yaml
-export HASO_MCP_CLIENTS_FILE=$PWD/clients.local.yaml
+
+# 4. Read your house, and write three drafts: policy.yaml, clients.yaml and household.yaml. They reach
+#    the lights of ONE room, the one with the most lights. For another add, say, --room kitchen
+.venv/bin/haso-mcp init --out house.local
+
+# 5. Give the drafted node a key. keygen prints it ONCE, with the sha256 line that goes under `keys:`
+#    in clients.yaml, in place of the []. Indent that line further than `keys:`, as the note there
+#    shows. Every client has its OWN key: run keygen once per client.
+.venv/bin/haso-mcp keygen
+${EDITOR:-vi} house.local/clients.yaml
+
+# 6. Point the server at the drafts.
+export HASO_MCP_POLICY_FILE=$PWD/house.local/policy.yaml
+export HASO_MCP_CLIENTS_FILE=$PWD/house.local/clients.yaml
 export HASO_MCP_DATA_DIR=$PWD/data
 
-# 5. Check, then serve on 127.0.0.1:8765. lint lists the references that do not resolve in YOUR house,
-#    and serve stays in the foreground.
+# 7. Check, then serve on 127.0.0.1:8765. lint lists what does not resolve in your house, reach every
+#    entity and routine the key can move alone, and serve stays in the foreground.
 .venv/bin/haso-mcp lint
+.venv/bin/haso-mcp reach
 .venv/bin/haso-mcp serve
 ```
 
@@ -420,17 +431,42 @@ In a second terminal, `curl -s http://127.0.0.1:8765/healthz` answers `{"status"
 liveness only, and it says so with Home Assistant down. Whether the house is reachable is
 `haso_ha_link_up` on `/metrics`.
 
-Then make the examples yours:
+What `init` gives you, and what it leaves to you:
 
-1. The examples describe Elm Cottage, so the first `lint` lists every reference your house does not
-   have. Every key hash in them is a placeholder that authenticates nobody.
-2. Point any MCP client at `http://127.0.0.1:8765/operator/mcp` with the header
-   `Authorization: Bearer <the laptop key>`. `registry_list` and `entity_get` show the area ids and the
-   `platform` and `unique_id` of your entities, which is how `clients.yaml` and `policy.yaml` name
-   things.
-3. Edit, and run `lint` until it is clean.
-4. Run `haso-mcp reach` and read every line.
-5. A voice client connects to `http://127.0.0.1:8765/voice/mcp` with its own key.
+- **It only reads the house**, and writes to a directory that is not there yet. It never writes over
+  anything. Before the directory gets its name, the server itself has loaded the drafts, linted them and
+  listed their reach: exactly the lights of that room, or nothing is written.
+- **A "light" that may open a door is kept out.** Home Assistant shows some door releases and relays as
+  lights. One that is not known to dim, and whose name or device speaks of a door, a lock or an appliance,
+  is refused to every client under `never` in `policy.yaml`, until you have seen that it is a lamp. The
+  names it knows are English. So read the list of lights in `clients.yaml` yourself, and look there for a
+  bridge's own room or zone light too: that is one light to this server, and moves lamps in other rooms.
+- **"Turn off the lights" may need one more step.** It asks for every light of the room at once, so it is
+  refused while a light that is kept out stands there: give that one another area in Home Assistant. A room
+  of more than 6 lights is asked about first, and one of more than 12 is refused, until you switch on the
+  `limits` line that `init` then writes into `policy.yaml`. The report says so when it applies.
+- **Everything else is switched off.** Your scripts, scenes, calendars and to-do lists stand in the drafts
+  as comments, each with why it looks safe or does not. No script is ever called safe: it can do anything.
+  A calendar or a list is personal whoever writes in it: anyone who can speak to the node can have it read
+  out, once you give the node that scope.
+- **A name proves nothing.** What stands in quotation marks behind an id was typed into Home Assistant by
+  somebody. It can keep a light out, and never lets anything in, not even the name of the room.
+
+Then make it yours:
+
+1. Read the three files. Delete the `#` in front of what you want, and raise `serial`.
+2. After every edit run `lint` until it is clean, then `reach`, and read every line of it. `clients.yaml` is
+   picked up within seconds, `policy.yaml` and `household.yaml` at the next start.
+3. A voice client connects to `http://127.0.0.1:8765/voice/mcp` with its own key.
+4. More rooms, a confirm button, clamps, routines with a question of their own: `examples/` shows every key
+   on a fictional house, `docs/CONTRACTS.md` sections 7, 8 and 12 explain them. The key hashes in the
+   examples are placeholders that authenticate nobody.
+5. To look things up, give an MCP client a key of its own (`laptop` in `examples/clients.yaml`) and point it
+   at `http://127.0.0.1:8765/operator/mcp` with the header `Authorization: Bearer <the laptop key>`.
+   `registry_list` and `entity_get` show the area ids and the `platform` and `unique_id` of your entities,
+   which is how `clients.yaml` and `policy.yaml` name things.
+6. Before you switch on anything in `household.yaml`, read `docs/RUNBOOK.md` section 6. Then set
+   `HASO_MCP_HOUSEHOLD_FILE` to its path.
 
 To run it as its own Unix user with the token as a systemd credential, use
 `deploy/systemd/haso-mcp.service` and follow `docs/RUNBOOK.md` section 1. `deploy/addon/config.yaml` is
@@ -442,6 +478,7 @@ Both are untried (see Status).
 | Command | What it does |
 |---|---|
 | `haso-mcp serve` | Runs the server: one process, one worker, loopback only. SIGHUP re-reads `clients.yaml`. |
+| `haso-mcp init --out DIR [--room AREA] [--json]` | Reads the house and writes drafts of `policy.yaml`, `clients.yaml` (without a key) and `household.yaml` (all comments) to a NEW directory. The reach is the lights of one room, proven before the directory gets its name. Scripts, scenes, calendars and to-do lists are comments, each with why it is or is not safe. It needs only the settings that say where Home Assistant is, changes nothing in the house and leaves no audit record. Exit 2, and no directory: DIR exists, no such room, the house cannot be read, or a draft that does not hold. `docs/CONTRACTS.md` section 14. |
 | `haso-mcp keygen` | Prints a new key once, with the hash to store. Nothing is written anywhere. |
 | `haso-mcp lint` | Reports references that do not resolve. Warns of covers that lack a device class, of a client whose `key_alone` says `areas: all` with no `domains`, of a client whose anchor the fast path ignores (another room, no area, no device), of a client whose `confirm` or `routines` says something it cannot do, and of a notes directory its group or others can write. Its last line always sums up: `no problems found: 4 clients, 20 references checked, 1 cover without a device class`. Exit 1 when a reference does not resolve (a warning never changes the exit code); 2 when the files or Home Assistant cannot be read. |
 | `haso-mcp reach` | Prints everything each key can do with no witness, one line each, on standard output. Then, on standard error, one line per client that counts the entities and services it reaches alone, and says its own `confirm` and `routines` when it has them. |
@@ -454,7 +491,7 @@ Both are untried (see Status).
 | `haso-mcp-demo tour`, `haso-mcp-demo serve [--port N]` | The demo: Elm Cottage, in memory, behind the real server. `tour` walks through the rules; `serve` serves it on 127.0.0.1 and prints the keys. Needs no Home Assistant and no files. |
 
 `lint`, `reach` and `policy-explain` only evaluate: they write nothing into the audit log of `data_dir`.
-A token Home Assistant refuses ends them at once, with a line that names `ha_token_file`. A Home
+A token Home Assistant refuses ends them, and `init`, at once, with a line that names `ha_token_file`. A Home
 Assistant they cannot reach ends them after 30 seconds, with the link's last cause and `ha_url`. A
 `policy_file`, `clients_file` or `household_file` path that does not exist is said to not exist.
 
@@ -465,7 +502,7 @@ Assistant they cannot reach ends them after 30 seconds, with the link's last cau
 | [`docs/SECURITY-MODEL.md`](docs/SECURITY-MODEL.md) | Whom the server defends against, how, and what it does not protect |
 | [`docs/walkthrough.html`](docs/walkthrough.html) | The repository in one page, with diagrams (below) |
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | How it is put together and why; the request path; the threat model; the roadmap |
-| [`docs/CONTRACTS.md`](docs/CONTRACTS.md) | Everything a client, an operator or an automation can depend on: tools, envelopes, confirmation rounds, `clients.yaml`, `policy.yaml`, the audit record, settings |
+| [`docs/CONTRACTS.md`](docs/CONTRACTS.md) | Everything a client, an operator or an automation can depend on: tools, envelopes, confirmation rounds, `clients.yaml`, `policy.yaml`, the audit record, settings, what `init` drafts |
 | [`docs/RUNBOOK.md`](docs/RUNBOOK.md) | Installing as a service; a node was stolen; the audit log cannot be written; key rotation; covers; the household mount; listing and deleting agent scenes |
 | [`docs/TELEMETRY.md`](docs/TELEMETRY.md) | Every log event, span and metric, and which deserve an alert |
 | [`AGENTS.md`](AGENTS.md) | Read first by whoever changes the code, person or coding agent: the commands, the map, what to touch for each change, the gates CI enforces |
