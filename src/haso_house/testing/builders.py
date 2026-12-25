@@ -15,6 +15,7 @@ from haso_house.domain import (
     ArgsDigest,
     CallContext,
     Client,
+    ClientConfirm,
     ClientEntry,
     ClientId,
     ClientKind,
@@ -33,6 +34,7 @@ from haso_house.domain import (
     LabelId,
     PolicyHash,
     RequestId,
+    RoutineId,
     Scope,
     ServiceCall,
     SessionId,
@@ -100,10 +102,13 @@ def voice_client(
     announce_from: Iterable[AnnounceSource] = (),
     suspended: bool = False,
     household: bool = False,
+    confirm: ClientConfirm | None = None,
+    routines: Iterable[RoutineId] | None = None,
 ) -> Client:
     """Build a voice node whose key-alone reach is its own area plus `shared`.
 
     `household` adds the two scopes of the household mount, which a voice key holds only if given.
+    `routines` None is every one, as in the file; an empty one is none.
     """
     return Client(
         client_id=ClientId(client_id),
@@ -119,6 +124,8 @@ def voice_client(
         anchor=anchor,
         announce_from=tuple(announce_from),
         suspended=suspended,
+        confirm=confirm,
+        routines=None if routines is None else frozenset(routines),
     )
 
 

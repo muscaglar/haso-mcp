@@ -96,6 +96,7 @@ from haso_house.domain.clients import (
     REFUSED_WITNESS_PLATFORMS,
     AnnounceSource,
     Client,
+    ClientConfirm,
     ClientEntry,
     ClientKind,
     ClientLimits,
@@ -402,7 +403,7 @@ __all__ = [
     "folded", "may_mean_more", "mutes_by_volume", "singular_key", "singular_sentence",
     # clients, scopes and keys
     "ANNOUNCE_DOMAIN", "KIND_SCOPES", "MAX_KEYS_PER_CLIENT",
-    "REFUSED_WITNESS_PLATFORMS", "AnnounceSource", "Client", "ClientEntry",
+    "REFUSED_WITNESS_PLATFORMS", "AnnounceSource", "Client", "ClientConfirm", "ClientEntry",
     "ClientKind", "ClientLimits", "ClientsDocument", "KeyAloneScope",
     "KeyCheck", "KeyCredential", "KeyStatus", "Scope", "WitnessScope", "covers", "key_hash",
     # entry points, turn claims and the call context
