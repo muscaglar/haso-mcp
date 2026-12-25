@@ -8,6 +8,11 @@ a metric name) is marked **contract**.
 The first version, not released yet. Newest first; an entry marked **contract** adds to or changes what a
 client, an operator, a file or a log reader can rely on.
 
+- Fixed, **contract**: the audit trail no longer keeps the words of a call answered `unavailable`. While
+  Home Assistant is down that is the answer to ANY sentence, and a node sends the words on to its language
+  model, so private sentences stood word for word in `audit.jsonl`; now only `text_digest` is kept, as for a
+  `miss`. And a sentence that is the name of an agent scene leaves neither text nor digest when the scene was
+  not run either (the house was away, or it is another room's scene). Lines already written stay as they are.
 - **contract** A sentence in another room: `say_in_room(room, text)` on the household mount, and the
   household.yaml section that switches it on, `speech: {script: {domain: script, platform, unique_id},
   rooms: [{name}]}` (the owner's ONE Home Assistant script, with the fields `room` and `message`; 1 to 12

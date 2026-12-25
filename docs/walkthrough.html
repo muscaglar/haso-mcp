@@ -932,7 +932,7 @@ speech:
           <p><b>outcome, tier, reason</b> What policy answered. A refused decision keeps the true reason: <code>out_of_scope</code> here, although the client heard a plain miss.</p>
           <p><b>entity_ids, services</b> On a decision: the targets and what was to be called. On an execution: what changed, with <code>failed_ids</code> beside it. An execution in the witness tier names the button that confirmed it in <code>evidence_entity</code>.</p>
           <p><b>tainted, wake_word</b> The server's view of the session, and the node's wake-word claim.</p>
-          <p><b>text, text_digest</b> On the <code>tool_call</code> record only: what the person said, kept when the call was handled or refused. A miss keeps only the SHA-256 digest, because those words went on to a language model.</p>
+          <p><b>text, text_digest</b> On the <code>tool_call</code> record only: what the person said, kept when the call was handled or refused. A miss, and a sentence said while the house was away, keep only the SHA-256 digest, because those words went on to a language model.</p>
           <p>A decision and an execution with no tool call is a client that hung up; the action ran anyway. Unset fields are omitted. The shape is fixed in <code data-path="docs/CONTRACTS.md">docs/CONTRACTS.md</code> section 9 and <code data-path="src/haso_house/domain/audit.py">src/haso_house/domain/audit.py</code>.</p>
         </div>
       </div>

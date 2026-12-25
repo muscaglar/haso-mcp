@@ -285,10 +285,11 @@ async def test_a_call_without_usable_claims_is_recorded_with_no_session_and_no_w
         (ToolEnvelope.ok(), SPOKEN),
         (ToolEnvelope.because(ReasonCode.TAINTED_SESSION), SPOKEN),
         (ToolEnvelope.silent(ReasonCode.NO_MATCH), None),
+        (ToolEnvelope.because(ReasonCode.HOUSE_NOT_SYNCED), None),
     ],
-    ids=["ok", "refused", "no-match"],
+    ids=["ok", "refused", "no-match", "house-away"],
 )
-async def test_what_a_person_said_is_kept_unless_nothing_in_the_house_matched_it(
+async def test_what_a_person_said_is_kept_only_when_the_house_handled_or_refused_it(
     guard: Admission, sink: InMemoryAuditSink, answer: ToolEnvelope, stored: str | None
 ) -> None:
     ctx = call_context(kitchen_node(), EntryPoint.HANDLE_UTTERANCE)

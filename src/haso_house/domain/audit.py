@@ -235,10 +235,22 @@ _READERS: Mapping[str, Callable[[JsonValue], object]] = {
 """How to read each field back from its wire form; identifiers are plain strings on the wire."""
 
 
+_TEXT_KEPT = frozenset(
+    {
+        EnvelopeStatus.OK,
+        EnvelopeStatus.PARTIAL,
+        EnvelopeStatus.REFUSED,
+        EnvelopeStatus.NEEDS_CONFIRMATION,
+    }
+)
+"""The calls whose words are kept: the house handled them, or refused to."""
+
+
 def audit_text(text: str, status: EnvelopeStatus) -> tuple[str | None, str]:
     """Apply the utterance retention rule: return `(text to store, digest)`.
 
-    The text is dropped for a `miss`, whose words went on to a language model.
+    The text is dropped for a `miss`, whose words went on to a language model, and for
+    `unavailable`: with the house away that is the answer to ANY sentence, and they went on too.
     """
     digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
-    return (None if status is EnvelopeStatus.MISS else text), digest
+    return (text if status in _TEXT_KEPT else None), digest

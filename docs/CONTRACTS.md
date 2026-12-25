@@ -2668,15 +2668,18 @@ An `execution` record, for example:
 - announcement text;
 - the `answer` of an `outbox_ack`;
 - anything of a `send_to_phone`: its words, title, destination and link, the person and the phone;
-- the name of an agent scene. A sentence that named one keeps neither its `text` nor its `text_digest`;
+- the name of an agent scene. A sentence that named one keeps neither its `text` nor its `text_digest`,
+  also when the scene was not run: the house was away, or it is another room's;
 - the room and the words of a `say_in_room`. Its `tool_call` record has neither `text` nor `text_digest`.
 
 A line holds the fields of the table above and nothing else, whatever the code hands over: the log has an
 allow-list of its own. It also drops `text` and `text_digest` from announcement, auth and config records,
 and from the acknowledgement and the outbox read.
 
-**Retention of what a person said.** `text` is stored only when the call was handled or refused. For a `miss`
-(the words went on to a language model), only `text_digest` is kept.
+**Retention of what a person said.** `text` is stored only when the call was handled or refused: `ok`,
+`partial`, `refused` and `needs_confirmation`. For a `miss` (the words went on to a language model), only
+`text_digest` is kept. So too for `unavailable`: while Home Assistant is down that is the answer to ANY
+sentence, and a node lets it fall through to its model like a miss (section 4).
 
 **Who reads it.**
 
