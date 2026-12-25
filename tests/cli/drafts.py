@@ -41,7 +41,7 @@ def with_a_key(text: str, printed: str) -> str:
     """The drafted clients.yaml with the line `keygen` printed, put where its own note shows it."""
     ((keys, line),) = re.findall(r"^    # ( *)keys:\n    # ( *)- sha256: ", text, re.MULTILINE)
     assert text.count("\n    keys: []\n") == 1, "the one line a set-up script replaces"
-    placed = indent(dedent(printed), f"    {line.removeprefix(keys)}")
+    placed = indent(dedent(printed), " " * (4 + len(line) - len(keys)))
     return text.replace("    keys: []\n", f"    keys:\n{placed}\n")
 
 
