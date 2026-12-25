@@ -9,7 +9,16 @@ from __future__ import annotations
 from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import astuple, dataclass
 
-from haso_house.domain import Client, EntityRef, HouseSnapshot, PolicyDocument
+from haso_house.domain import (
+    WITNESS_LABEL,
+    Client,
+    ClientConfirm,
+    EntityRef,
+    HouseSnapshot,
+    PolicyDocument,
+    Routine,
+    Scope,
+)
 from haso_house.household import resolve_calendars
 from haso_house.ports import HouseView
 from haso_mcp.app.household import Household
@@ -35,8 +44,10 @@ class HouseLint:
         """Check against `snapshot`, the first complete load of the house."""
         self._snapshot = snapshot
 
-    def client_problems(self, clients: Sequence[Client]) -> Iterator[str | None]:
-        """One answer per entity and area that clients.yaml names."""
+    def client_problems(
+        self, clients: Sequence[Client], policy: PolicyDocument
+    ) -> Iterator[str | None]:
+        """One answer per entity, area and routine that clients.yaml names."""
         for client in clients:
             entry = f"client {client.client_id}:"
             references = [
@@ -60,6 +71,9 @@ class HouseLint:
                 if area is not None:
                     missing = f"{entry} {field} {area} is not an area of the house"
                     yield None if area in self._snapshot.areas else missing
+            for routine in sorted(client.routines or ()):
+                unknown = f"{entry} routines {routine} is not a routine of policy.yaml"
+                yield None if policy.routine(routine) is not None else unknown
 
     def policy_problems(self, policy: PolicyDocument) -> Iterator[str | None]:
         """One answer per entity that policy.yaml names, under its rule's id."""
@@ -130,6 +144,36 @@ class HouseLint:
             )
         return sorted(warnings)
 
+    def narrowing(self, clients: Sequence[Client], policy: PolicyDocument) -> list[str]:
+        """What a client's own `confirm` or `routines` says and cannot do, or does not cover."""
+        found: list[str] = []
+        for client in clients:
+            entry = f"warning: client {client.client_id}:"
+            acts = Scope.HOUSE_ACT in client.scopes
+            runs = [r for r in policy.routines if acts and client.may_run(r.routine_id)]
+            if client.confirm is not None and not acts:
+                found.append(f"{entry} confirm asks nothing: the client holds no house:act")
+            elif client.confirm is ClientConfirm.ROUTINES and not runs:
+                found.append(f"{entry} confirm: routines asks nothing: it has no routine to run")
+            if client.confirm is ClientConfirm.ALWAYS and Scope.HOUSEHOLD_WRITE in client.scopes:
+                found.append(
+                    f"{entry} confirm: always does not cover the household mount, whose tools ask "
+                    "nothing: leave household:write out of its scopes unless that is meant"
+                )
+            if client.routines is None or client.witness_pin is not None:
+                continue
+            found.extend(
+                f"{entry} routines {routine.routine_id} needs the confirm button, and the client "
+                "has no witness: it can never run it"
+                for routine in runs
+                if self._needs_a_press(routine)
+            )
+        return sorted(found)
+
+    def _needs_a_press(self, routine: Routine) -> bool:
+        script = self._snapshot.by_ref(routine.script)
+        return not routine.key_alone or (script is not None and WITNESS_LABEL in script.labels)
+
     def _resolved(self, field: str, ref: EntityRef) -> str | None:
         return None if self._snapshot.by_ref(ref) is not None else _unresolved(field, ref)
 
@@ -155,7 +199,7 @@ class LintReport:
         """Check every file the server reads against `snapshot`."""
         lint = HouseLint(snapshot)
         checks = [
-            *_located(settings.clients_file, lint.client_problems(clients)),
+            *_located(settings.clients_file, lint.client_problems(clients, policy)),
             *_located(settings.policy_file, lint.policy_problems(policy)),
             *_located(settings.household_file, lint.household_problems(household, house)),
         ]
@@ -173,7 +217,8 @@ class LintReport:
             f"{counted(len(clients), 'client')}, {counted(len(checks), 'reference')} checked, "
             f"{counted(len(covers), 'cover')} without a device class"
         )
-        warnings = (*covers, *wide, *lint.ignored_anchors(clients), *notes)
+        narrowing = lint.narrowing(clients, policy)
+        warnings = (*covers, *wide, *lint.ignored_anchors(clients), *narrowing, *notes)
         return cls(errors, warnings, summary)
 
     def lines(self) -> list[str]:

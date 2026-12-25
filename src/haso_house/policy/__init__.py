@@ -11,6 +11,7 @@ from haso_house.policy.reach import (
     ANY_COLOR,
     KeyAloneReach,
     ReachError,
+    own_rules,
     render_reach,
     request_caps,
 )
@@ -22,6 +23,7 @@ __all__ = [
     "PolicyDocumentParser",
     "PolicyEngine",
     "ReachError",
+    "own_rules",
     "parse_policy",
     "render_reach",
     "request_caps",

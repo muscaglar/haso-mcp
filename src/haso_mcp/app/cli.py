@@ -52,7 +52,7 @@ from haso_house.domain import (
 )
 from haso_house.insights import render_json, render_text, summarise
 from haso_house.keys import generate_key
-from haso_house.policy import KeyAloneReach, render_reach, request_caps
+from haso_house.policy import KeyAloneReach, own_rules, render_reach, request_caps
 from haso_house.ports import (
     Clock,
     HouseUnavailableError,
@@ -247,7 +247,8 @@ def _reach_summary(
         entities = counted(len({entry.entity_id for entry in mine}), "entity", "entities")
         services = counted(len({entry.service for entry in mine}), "service")
         line = f"{client.client_id}: with no witness it reaches {entities} through {services}"
-        yield f"{line}, {request_caps(client, limits)}" if mine else line
+        at_once = f", {request_caps(client, limits)}" if mine else ""
+        yield f"{line}{at_once}{own_rules(client)}"
 
 
 async def _policy_explain(call: _Call) -> int:
