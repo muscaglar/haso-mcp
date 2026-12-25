@@ -97,6 +97,25 @@ async def test_an_older_file_does_not_give_a_key_back_that_was_taken_out(
     assert server.said(LogEvent.KEYS_KEPT_OUT) == [("phone", serial)]
 
 
+async def test_an_older_file_put_back_is_told_of_when_it_comes_to_what_is_in_force(
+    server: Server,
+) -> None:
+    """Without the key it would revive it IS the file in force: the poll must not pass over it."""
+    await server.load(8, *WITHOUT, client_entry(PHONE, PHONE_KEY, NEW_KEY))
+    await server.load(8, *WITHOUT, client_entry(PHONE, NEW_KEY))
+
+    server.source.edit(
+        clients_document(*WITHOUT, client_entry(PHONE, PHONE_KEY, NEW_KEY), serial=8)
+    )
+    loaded = await server.registry.reload_if_changed()
+
+    assert server.said(LogEvent.KEYS_KEPT_OUT) == [("phone", 8)]
+    assert loaded is True, "so that it is put on record"
+    assert server.registry.changed == frozenset(), "and nobody's stream is ended for it"
+    assert (server.opens(NEW_KEY), server.opens(PHONE_KEY)) == (True, False)
+    assert await server.registry.reload_if_changed() is False, "once, not at every poll"
+
+
 async def test_a_key_taken_out_while_the_server_was_off_is_noticed_and_stays_out(
     server: Server,
 ) -> None:
@@ -160,6 +179,24 @@ async def test_a_suspended_client_stays_so_until_a_file_with_a_higher_serial_let
     await server.load(8, *BOTH)
     assert server.opens(PHONE_KEY)
     assert server.said(LogEvent.KEYS_KEPT_SUSPENDED) == [("phone", 7)], "said once, of that file"
+
+
+async def test_a_copy_that_changes_nothing_still_says_who_stays_suspended_and_a_lost_memory(
+    server: Server,
+) -> None:
+    held = client_entry(replace(PHONE, suspended=True), PHONE_KEY)
+    await server.load(7, *WITHOUT, held)
+    server.source.edit(clients_document(*BOTH, serial=7))
+
+    assert await server.registry.reload_if_changed() is True
+
+    assert server.said(LogEvent.KEYS_KEPT_SUSPENDED) == [("phone", 7)]
+    assert not server.opens(PHONE_KEY)
+    assert server.path is not None
+    server.path.write_text("{")
+    server.source.edit(clients_document(*WITHOUT, held, serial=7))
+    assert await server.registry.reload_if_changed() is True
+    assert len(server.telemetry.events_named(LogEvent.KEYS_MEMORY_FAILED)) == 1
 
 
 async def test_a_server_given_no_directory_remembers_for_as_long_as_it_runs(

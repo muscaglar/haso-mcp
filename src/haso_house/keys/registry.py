@@ -229,7 +229,8 @@ class KeyRegistry:
     async def reload_if_changed(self) -> bool:
         """Reload when the source's fingerprint changed; return whether a new document is in force.
 
-        A file that was written again as it was (every deployment copies it) is no new document.
+        A file that was written again as it was (every deployment copies it) is no new document,
+        unless it would give back what stays out: that is said at every load.
 
         Never raises: a failure is logged (a lasting one every `FAILURE_REPEAT_S`) and retried
         at the next poll.
@@ -254,7 +255,10 @@ class KeyRegistry:
             document = admitted.document
             calm = self._fingerprint is not None and self._last_failure is None
             self._fingerprint, self._last_failure = fingerprint, None
-            if polled and calm and document == self._document:
+            # What stays out makes an older copy equal to the document in force; that is told all
+            # the same (`keys.kept_out`), and so is a memory that could not be read or written.
+            silent = not (admitted.refused or admitted.held or self._memory.failed)
+            if polled and calm and silent and document == self._document:
                 return False  # the file was written again as it was: nothing to put on record
             self._install(document)
             clients = [entry.client for entry in document.entries]

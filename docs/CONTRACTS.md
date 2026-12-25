@@ -2566,7 +2566,8 @@ Also:
 - A reload that fails keeps the previous document in force, and is logged at `error`. So does one of a file
   that changed while it was read: half of a file can be a whole document, without its last lines.
 - A file that was written again as it was is no reload to the 5-second check: no `keys.loaded`, no audit
-  record. A SIGHUP always loads, and says so.
+  record. One that would give back what an earlier file took away is a reload, also when nothing changes by it:
+  the log says so at every load. A SIGHUP always loads, and says so.
 - The open cue streams (section 5) of the clients it removed or changed are ended. Every other client keeps
   its own.
 
