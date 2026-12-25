@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import json
 from dataclasses import replace
-from datetime import timedelta
+from datetime import datetime, timedelta
+from typing import TypedDict
 
 from haso_house.domain import (
     AuditEvent,
@@ -31,7 +32,13 @@ from haso_house.insights import (
 )
 from haso_house.testing import ELM_EPOCH
 
-WEEK = {"since": ELM_EPOCH, "until": ELM_EPOCH + timedelta(days=7)}
+
+class _Stretch(TypedDict):
+    since: datetime
+    until: datetime
+
+
+WEEK: _Stretch = {"since": ELM_EPOCH, "until": ELM_EPOCH + timedelta(days=7)}
 STATUS, TOOL = EnvelopeStatus, EntryPoint
 DIGEST_TELLY, DIGEST_KETTLE = "7e11" * 16, "4e77" * 16
 STEERING = 'th\u00e9 "on"\x1b[2J\x9b2J\x7f\u202e\ud800'
