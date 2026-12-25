@@ -135,9 +135,11 @@ NO_WITNESS_SET_UP = "That one always needs a confirm button, and none is set up 
 (The default sentence stays for a button that IS set up and cannot be seen.)"""
 
 
-def say_many_at_once(count: int) -> str:
+def say_many_at_once(
+    count: int, question: str = DEFAULT_SAY[ReasonCode.SOFT_CONFIRMATION_REQUIRED]
+) -> str:
     """The soft question of a call that ONLY its count raised, from a client with no witness."""
-    return f"That's {count} things at once. {DEFAULT_SAY[ReasonCode.SOFT_CONFIRMATION_REQUIRED]}"
+    return f"That's {count} things at once. {question}"
 
 
 def say_too_many_from_here(count: int, most: int) -> str:

@@ -4,7 +4,8 @@ Targets arrive RESOLVED, a group as its members. The checks run in this order, w
 the security design. Scope comes first, so that no answer depends on anything outside it: counted
 first, a group's members would tell whether an entity the caller cannot see exists.
 
-1. scope     a target outside the client's key-alone AND witness scopes is `out_of_scope`
+1. scope     a target outside the client's key-alone AND witness scopes is `out_of_scope`, and so
+             is a routine outside the client's own list (`routines`)
 2. size      more targets than the policy's cap (12) is `too_many_targets`; nothing is trimmed
 3. NEVER     a target on the NEVER list is `never_tier`, for every client
 4. services  the frozen service table, then the owner's audited scenes and scripts
@@ -16,7 +17,8 @@ first, a group's members would tell whether an entity the caller cannot see exis
              volume (`planning.py`). Such a player whose volume no one remembers is sent nothing
              by an `unmute`, which is refused (`volume_unknown`) only when nothing else is left
 8. confirm   the confirmation still owed, or whether the proof given is enough; a routine with
-             its own question (`ask`) owes one on every run, in its words
+             its own question (`ask`) owes one on every run, in its words, and a client with a
+             `confirm` on every request it covers
 
 `explain` runs the same steps, mints nothing and logs nothing. No entity id is logged.
 """
@@ -69,6 +71,7 @@ from haso_house.domain import (
 )
 from haso_house.policy.checks import proof_is_enough, reach_of, witness_rule
 from haso_house.policy.planning import plan_target
+from haso_house.policy.questions import what_to_do
 from haso_house.policy.rules import (
     asked_not_refused,
     group_leaves,
@@ -231,9 +234,11 @@ class PolicyEngine:
         self, client: Client, entities: Sequence[Entity], snapshot: HouseSnapshot
     ) -> tuple[Entity, ...]:
         """Return, in order, the entities `client` may READ: inside a scope and not NEVER."""
-        areas = snapshot.areas
+        areas, routines = snapshot.areas, self._document.routines
         return tuple(
-            e for e in entities if reach_of(client, e, areas) and self._never.match(e) is None
+            e
+            for e in entities
+            if reach_of(client, e, areas, routines) and self._never.match(e) is None
         )
 
     def explain(self, proposal: ProposedAction, snapshot: HouseSnapshot) -> PolicyExplanation:
@@ -273,7 +278,8 @@ class PolicyEngine:
             proposal = replace(proposal, claims=TurnClaims.untrusted())
         work = proposal.work
         if isinstance(work, RoutineRun):  # a routine's one target is its script, looked up here
-            routine = self._document.routine(work.routine)
+            offered = proposal.client.may_run(work.routine)
+            routine = self._document.routine(work.routine) if offered else None
             script = None if routine is None else snapshot.by_ref(routine.script)
             entities = () if script is None else (script,)
         else:  # an action, or a scene's: one part per light
@@ -284,16 +290,19 @@ class PolicyEngine:
     def _settle(self, case: _Case) -> _Stopped | _Allowed:
         """Run every check, in the module's order. Shared by `evaluate` and `explain`."""
         work, entities = case.proposal.work, case.entities
+        client = case.proposal.client
         if not entities:  # nothing to act on: no target, or no such routine or script
-            is_routine = isinstance(work, RoutineRun)
-            return _Stopped(_R.UNKNOWN_ROUTINE if is_routine else _R.OUT_OF_SCOPE)
+            unknown = isinstance(work, RoutineRun) and (
+                client.may_run(work.routine) or self._document.routine(work.routine) is None
+            )  # one policy.yaml HAS and the client does not is out of its scope: the true reason
+            return _Stopped(_R.UNKNOWN_ROUTINE if unknown else _R.OUT_OF_SCOPE)
         if isinstance(work, RoutineRun):
             judged = [self._judge_script(case.proposal.tool, work.routine, entities[0])]
         else:  # a group in a scene's place stands for lights no part of it sets: out of scope
             judged = [self._judge(case, work.part_for(e.entity_id), e) for e in entities]
         verdicts = tuple(target.verdict for target in judged)
         seen = {verdict.rule for verdict in verdicts}
-        caps = self._document.limits.lowered_to(case.proposal.client.key_alone.max_entities)
+        caps = self._document.limits.lowered_to(client.key_alone.max_entities)
         by_count = tier_for_count(len(entities), caps)  # a group is its members, each once
         # Scope, THEN size: counted first, a group's members would tell what lies beyond the scope.
         if _V.OUT_OF_SCOPE in seen or by_count is None:
@@ -311,7 +320,7 @@ class PolicyEngine:
             return _Stopped(refusal, verdicts, Tier.NEVER, tuple(sorted(never & named)))
         if refusal is not None:
             return _Stopped(refusal, verdicts)
-        client, count = case.proposal.client, len(entities)
+        count = len(entities)
         tiers = [v.tier for v in verdicts if v.tier is not None]
         alone = raised_by_count_alone(by_count, tiers)  # only the NUMBER asks for a witness
         many = alone and asked_not_refused(client, caps, count)  # then a yes stands in for it
@@ -322,7 +331,8 @@ class PolicyEngine:
             return _Stopped(objection, verdicts, tier, say=say)
         adjustment = next((t.adjustment for t in judged if t.adjustment is not None), None)
         question = self._question(work)  # it ADDS a confirmation: it never lowers the tier
-        owed = _owed(case, tier, self._document.soft_confirm, many or question is not None)
+        asked = question is not None or client.asks_first(routine=isinstance(work, RoutineRun))
+        owed = _owed(case, tier, self._document.soft_confirm, many or asked)
         left = MappingProxyType({t.verdict.entity_id: t.left_out for t in judged if t.left_out})
         unknown = tuple(sorted(v.entity_id for v in verdicts if v.rule is _V.VOLUME_UNKNOWN))
         return _Allowed(
@@ -338,7 +348,8 @@ class PolicyEngine:
         """Steps 2 to 5, and the clamp, for one target of `act`, the fast path or a scene."""
         entity_id = entity.entity_id
         known = entity_id in case.snapshot.entities
-        reach = reach_of(case.proposal.client, entity, case.snapshot.areas) if known else None
+        client, areas = case.proposal.client, case.snapshot.areas
+        reach = reach_of(client, entity, areas, self._document.routines) if known else None
         if reach is None or work is None:
             return _Target(EntityVerdict(entity_id, None, _V.OUT_OF_SCOPE))
         never = self._never.match(entity)
@@ -395,7 +406,11 @@ class PolicyEngine:
             ids = tuple(sorted(sent))
             services = tuple(dict.fromkeys(call.service for call in calls))
             work, many, question = proposal.work, found.many, found.question
-            prompt = prompt_for(work, entities, case.snapshot, owed, many, question)
+            named = None
+            if client.confirm is not None:  # its questions say what, in names it may read
+                seen = self.readable(client, tuple(case.snapshot.entities.values()), case.snapshot)
+                named = what_to_do(work, entities, calls, seen, case.snapshot)
+            prompt = prompt_for(work, entities, case.snapshot, owed, many, question, named)
             return NeedsConfirmation(decision_id, owed, tier, ids, digest, prompt, services)
         action = self._minter.mint(
             decision_id=decision_id,
@@ -454,7 +469,8 @@ def _owed(
     """Step 8: which confirmation is still owed. A soft one is only ever asked for KEY_ALONE.
 
     `always`: a yes is owed whatever the turn claims: the count alone asked for a witness the
-    client has not got, or the routine asks its own question. A WITNESS tier still owes the press.
+    client has not got, the routine asks its own question, or the client's `confirm` covers the
+    request. A WITNESS tier still owes the press.
     """
     if case.proof is not None:
         return None

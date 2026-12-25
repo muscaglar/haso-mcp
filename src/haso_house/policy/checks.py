@@ -5,7 +5,7 @@ No I/O, no clock and no telemetry: each takes everything it judges as an argumen
 
 from __future__ import annotations
 
-from collections.abc import Container
+from collections.abc import Container, Iterable
 from datetime import datetime, timedelta
 
 from haso_house.domain import (
@@ -19,6 +19,7 @@ from haso_house.domain import (
     Entity,
     EventOrigin,
     HouseService,
+    Routine,
     SoftConfirmation,
     Tier,
     VerdictRule,
@@ -34,11 +35,19 @@ CLOCK_TOLERANCE = timedelta(seconds=EVIDENCE_CLOCK_TOLERANCE_S)
 """How far ahead of the server's clock a press may be stamped by Home Assistant's."""
 
 
-def reach_of(client: Client, entity: Entity, areas: Container[AreaId]) -> VerdictRule | None:
+def reach_of(
+    client: Client, entity: Entity, areas: Container[AreaId], routines: Iterable[Routine]
+) -> VerdictRule | None:
     """The scope that puts `entity` within the client's reach. None denies: the default.
 
-    `covers` decides; this only names the scope, for the verdict and the reach list.
+    `covers` decides; this only names the scope, for the verdict and the reach list. The script
+    of a routine (`routines` are policy.yaml's) that there is not for this client is in no scope:
+    in a room the client may read, its name would tell of the routine.
     """
+    if client.routines is not None and entity.domain == HouseService.SCRIPT_TURN_ON.domain:
+        runs = [client.may_run(each.routine_id) for each in routines if each.script == entity.ref]
+        if runs and not any(runs):
+            return None
     if covers(client.key_alone, entity, areas):
         pinned = entity.ref in client.key_alone.shared
         return _V.KEY_ALONE_SHARED if pinned else _V.KEY_ALONE_AREA

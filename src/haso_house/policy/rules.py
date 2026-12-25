@@ -273,7 +273,7 @@ def _spelled_decimal(words: Sequence[str]) -> float | None:
     return float(f"{int(whole[0])}.{''.join(str(digit) for digit in digits)}")
 
 
-_FORMAT = 5
+_FORMAT = 6
 """Raised whenever the material below changes shape, so that old and new hashes never collide."""
 
 
@@ -340,6 +340,8 @@ def _client_material(client: Client) -> JsonValue:
         "witness": _where_material(client.witness_scope),
         "witness_labels": sorted(client.witness_scope.labels),
         "witness_pin": _ref_material(client.witness_pin),
+        "confirm": None if client.confirm is None else client.confirm.value,
+        "routines": None if client.routines is None else sorted(client.routines),
     }
 
 
