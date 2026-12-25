@@ -425,7 +425,9 @@ This section follows one call through every stage, in order. A kitchen node call
    - **Dry run.** A dry run asks with `peek` instead, which reads that view and leaves it as it was. A
      replay of recorded sessions must not push the live ones out of the bounded mirror.
 
-   THEN, for a first round that is no dry run, `AnswerMemory.recall` (`usecases/answers.py`) runs:
+   THEN, for a first round that is no dry run, `AnswerMemory.given` (`usecases/answers.py`) runs:
+   - The very same call, while it is still under way, is waited for and answered with what it came to,
+     however long its run takes. A confirmed call is under way from the moment its yes is used up.
    - A call carried out in the last 60 seconds, with the same client, idempotency key and argument
      digest, is answered with its first answer, marked `replayed`.
    - Steps 6 to 9 then do not happen: nothing is resolved, put to policy, asked or run. The trail gets the

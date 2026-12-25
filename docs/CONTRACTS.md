@@ -277,6 +277,8 @@ Three more cases:
   that run and gets that answer. So a client whose own time limit was too short starts the call over, and
   the person is not asked to confirm what is being done already. The executor's own replay of that run
   still guarantees that nothing runs twice in the 60 seconds.
+- A run may take longer than the 60 seconds: many lights, on a hub that answers slowly. Whoever sent the call
+  again BEFORE it ended still gets its answer, whatever that was. Sent again after both, it is a new call.
 
 **Dry run.** `act`, `run_routine`, `run_scene` and `handle_utterance` take an optional boolean `dry_run`
 (default `false`). It lets a client replay recorded conversations against another language model or prompt,

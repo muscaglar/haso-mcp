@@ -12,7 +12,8 @@ from __future__ import annotations
 
 import asyncio
 from collections import OrderedDict
-from collections.abc import Mapping
+from collections.abc import Generator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from types import MappingProxyType
 
@@ -228,18 +229,25 @@ def _words(decision: Approved) -> str | None:
 
 @dataclass(frozen=True, slots=True)
 class _Answered:
-    """One call that ran: what was asked, what it was answered, and when to forget both."""
+    """One call that ran: what was asked, what it was answered, and when to forget it.
+
+    Until `forget_at` the same call sent again is answered from it; until `told_until`, which is
+    never earlier, the retry of its used-up confirmation is told what became of it.
+    """
 
     args_digest: ArgsDigest
     envelope: ToolEnvelope
     forget_at: float
+    told_until: float
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(slots=True)
 class _Underway:
-    """One call whose run has begun and not ended; `over` wakes who asked for the same."""
+    """One call that is being carried out; the last `over` wakes who asked for the same."""
 
     args_digest: ArgsDigest
+    begun: int = 0
+    answer: ToolEnvelope | None = None
     over: asyncio.Event = field(default_factory=asyncio.Event)
 
 
@@ -249,7 +257,8 @@ class AnswerMemory:
     Keyed by (client, idempotency key), in memory only, bounded. A refusal, a miss, a run in
     which nothing can have changed and a dry run are never kept, so each of them is evaluated
     again. The executor's own replay book stays behind it: whatever this memory has lost, nothing
-    runs twice. It also knows which calls are RUNNING: their answer is waited for, not asked anew.
+    runs twice. It also knows which calls are UNDER WAY: their answer is waited for, not asked
+    anew, however long the run takes.
     """
 
     def __init__(
@@ -262,20 +271,50 @@ class AnswerMemory:
         self._underway: dict[tuple[ClientId, IdempotencyKey], _Underway] = {}
 
     def begin(self, client_id: ClientId, ref: ActuationRef) -> None:
-        """Note that the run of this call is about to begin; `over` must follow."""
-        self._underway.setdefault((client_id, ref.idempotency_key), _Underway(ref.args_digest))
+        """Note that this call is being carried out from now on; ONE `over` must follow.
+
+        A confirmed call begins when its yes is used up, and once more when its run does. A call
+        that reuses the key of another one under way is not noted, and its `over` ends nothing.
+        """
+        key = (client_id, ref.idempotency_key)
+        run = self._underway.setdefault(key, _Underway(ref.args_digest))
+        if run.args_digest == ref.args_digest:
+            run.begun += 1
 
     def over(self, client_id: ClientId, ref: ActuationRef) -> None:
-        """Note that the run of this call has ended, or never began, once its answer is kept."""
-        run = self._underway.pop((client_id, ref.idempotency_key), None)
-        if run is not None:
+        """Note that what `begin` noted has ended, or never ran, once its answer is kept."""
+        run = self._same(client_id, ref)
+        if run is None:
+            return
+        run.begun -= 1
+        if run.begun == 0:
+            del self._underway[client_id, ref.idempotency_key]
             run.over.set()
 
-    async def settled(self, client_id: ClientId, ref: ActuationRef) -> None:
-        """Wait while the very same call is still running: its answer is about to be kept."""
-        run = self._underway.get((client_id, ref.idempotency_key))
-        if run is not None and run.args_digest == ref.args_digest:
+    @contextmanager
+    def underway(self, client_id: ClientId, ref: ActuationRef) -> Generator[None]:
+        """`begin` now, and `over` however the block is left."""
+        self.begin(client_id, ref)
+        try:
+            yield
+        finally:
+            self.over(client_id, ref)
+
+    async def given(
+        self, client_id: ClientId, ref: ActuationRef, *, dry_run: bool
+    ) -> ToolEnvelope | None:
+        """What the very same FIRST-round call was answered when it was sent before.
+
+        While that one is under way it is waited for, and its answer comes from the run itself:
+        a run may take longer than the window of this memory. Else it is `recall`. None: evaluate
+        the call as usual.
+        """
+        run = None if dry_run else self._same(client_id, ref)
+        if run is not None:
             await run.over.wait()
+            if run.answer is not None:
+                return self._replayed(run.answer)
+        return self.recall(client_id, ref, dry_run=dry_run)
 
     def told(self, client_id: ClientId, ref: ActuationRef) -> str | None:
         """What became of a call the person has confirmed already, in words; None: nothing ran.
@@ -283,13 +322,12 @@ class AnswerMemory:
         For the retry of a confirmation that is used up. "I've left things as they are" would be
         untrue of a call that was carried out and whose answer was lost.
         """
-        key = (client_id, ref.idempotency_key)
-        run, done = self._underway.get(key), self._answers.get(key)
-        if run is not None and run.args_digest == ref.args_digest:
+        if self._same(client_id, ref) is not None:
             return STILL_AT_IT
+        done = self._answers.get((client_id, ref.idempotency_key))
         if done is None or done.args_digest != ref.args_digest:
             return None
-        if self._clock.monotonic() >= done.forget_at:
+        if self._clock.monotonic() >= done.told_until:
             return None
         return done.envelope.say or ALREADY_DONE
 
@@ -310,9 +348,7 @@ class AnswerMemory:
             self._telemetry.event(LogEvent.EXECUTOR_IDEMPOTENCY_CONFLICT)
             return ToolEnvelope.because(ReasonCode.IDEMPOTENCY_CONFLICT)
         self._answers.move_to_end(key)
-        self._telemetry.count(MetricName.IDEMPOTENT_REPLAYS)
-        answer = earlier.envelope
-        return replace(answer, detail={**(answer.detail or {}), "replayed": True})
+        return self._replayed(earlier.envelope)
 
     def keep(
         self,
@@ -326,15 +362,33 @@ class AnswerMemory:
 
         `dispatched` is the monotonic time just before the executor was asked: the window is the
         executor's own. A replayed report is an answer already kept, or one whose caller hung up.
+        Whoever waits for this very run gets its answer, also when nothing can have changed.
         """
-        now = self._clock.monotonic()
-        for key in [key for key, kept in self._answers.items() if now >= kept.forget_at]:
-            del self._answers[key]
-        if report.touched_ids and not report.replayed:
-            key = (client_id, ref.idempotency_key)
-            forget_at = dispatched + REPLAY_WINDOW_S
-            self._answers[key] = _Answered(ref.args_digest, answer, forget_at)
-            self._answers.move_to_end(key)
-            while len(self._answers) > self._capacity:
-                self._answers.popitem(last=False)
+        if not report.replayed:
+            run = self._same(client_id, ref)
+            if run is not None:
+                run.answer = answer
+            if report.touched_ids:
+                self._store(client_id, ref, answer, dispatched + REPLAY_WINDOW_S)
         return answer
+
+    def _store(
+        self, client_id: ClientId, ref: ActuationRef, answer: ToolEnvelope, forget_at: float
+    ) -> None:
+        now, key = self._clock.monotonic(), (client_id, ref.idempotency_key)
+        for old in [old for old, kept in self._answers.items() if now >= kept.told_until]:
+            del self._answers[old]
+        told_until = now + REPLAY_WINDOW_S
+        self._answers[key] = _Answered(ref.args_digest, answer, forget_at, told_until)
+        self._answers.move_to_end(key)
+        while len(self._answers) > self._capacity:
+            self._answers.popitem(last=False)
+
+    def _same(self, client_id: ClientId, ref: ActuationRef) -> _Underway | None:
+        """The very same call, arguments and all, while it is under way."""
+        run = self._underway.get((client_id, ref.idempotency_key))
+        return run if run is not None and run.args_digest == ref.args_digest else None
+
+    def _replayed(self, answer: ToolEnvelope) -> ToolEnvelope:
+        self._telemetry.count(MetricName.IDEMPOTENT_REPLAYS)
+        return replace(answer, detail={**(answer.detail or {}), "replayed": True})

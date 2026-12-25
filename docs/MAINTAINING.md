@@ -60,7 +60,7 @@ The other entry points share the first four stages. After that they differ:
   `tool.call.finished` say `dry_run: true`. There is no `executor.*` line, and that is the proof.
 - **A call SENT AGAIN after it was carried out** (same client, key and arguments, within 60 s, no confirmation
   state) stops right after admission. `_Call.answer` of `src/haso_house/usecases/actuation.py` asks
-  `AnswerMemory.recall` in `src/haso_house/usecases/answers.py`, which hands back the first answer. The log shows
+  `AnswerMemory.given` in `src/haso_house/usecases/answers.py`, which hands back the first answer. The log shows
   `tool.call.finished` with `replayed: true`, and nothing between it and the admission: no `policy.decision`, no
   `challenge.*`, no `executor.*`. The memory is filled in `_carry_out`, beside `UndoMemory`.
 - **Agent scenes** exist only with `agent_scenes` in policy.yaml. They are wired in `src/haso_mcp/app/scenes.py`.

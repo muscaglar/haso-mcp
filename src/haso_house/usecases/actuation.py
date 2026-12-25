@@ -20,6 +20,7 @@ from haso_house.domain import (
     AuditKind,
     AuditRecord,
     CallContext,
+    Challenge,
     ChallengeBinding,
     ChallengeId,
     ConfirmationKind,
@@ -169,11 +170,9 @@ class _Call:
         challenge_id, client_id = self.confirmation.challenge_id, self.ctx.client.client_id
         try:
             if challenge_id is None:
-                if not self.dry_run:
-                    await self.deps.answers.settled(client_id, self.ref)
-                # Carried out before, and asked again because the answer was lost: NOTHING is
+                # Under way or carried out, and asked again because the answer was lost: NOTHING is
                 # proposed, decided, asked or run a second time, and no record but the call's.
-                done = self.deps.answers.recall(client_id, self.ref, dry_run=self.dry_run)
+                done = await self.deps.answers.given(client_id, self.ref, dry_run=self.dry_run)
                 return done if done is not None else await self._decide()
             with self.deps.telemetry.bound(challenge_id=challenge_id):
                 try:
@@ -370,6 +369,11 @@ class _Call:
             # Its entry was EDITED during the wait (a reach narrowed, a pin moved). This call was
             # authenticated as a client that no longer exists in that form: it decides nothing.
             return await self._drop(challenge_id, ReasonCode.POLICY_CHANGED)
+        with deps.answers.underway(client_id, self.ref):  # the same yes, sent again, is told so
+            return await self._confirmed(challenge)
+
+    async def _confirmed(self, challenge: Challenge) -> ToolOutcome:
+        deps, ctx, challenge_id = self.deps, self.ctx, challenge.challenge_id
         closed = deps.challenges.consume(challenge_id)
         deps.limiter.refund_mint(ctx.client)  # the cap counts questions nobody said yes to
         await self._record_challenge(challenge_id, AuditEvent.CONSUMED, proof=closed.proof)

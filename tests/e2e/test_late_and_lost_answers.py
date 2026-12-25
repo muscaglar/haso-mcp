@@ -10,13 +10,29 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import AsyncGenerator
+from dataclasses import replace
 from typing import Any
 
 import pytest
 
-from haso_house.domain import AuditKind, CallService, EntityId, Recognition, RecognitionSource
+from haso_house.domain import (
+    AuditKind,
+    CallService,
+    EntityId,
+    EntityLimits,
+    RecogniseSentence,
+    Recognition,
+    RecognitionSource,
+)
 from haso_house.ports import HaRequestFailedError
-from haso_house.testing import KITCHEN_NODE_KEY, LOUNGE_NODE_KEY, Elm, FakeHouse
+from haso_house.testing import (
+    KITCHEN_NODE_KEY,
+    LOUNGE_NODE_KEY,
+    Elm,
+    FakeHouse,
+    elm_policy,
+    make_entity,
+)
 from tests.e2e.harness import Answer, Cottage, act, open_cottage, turn
 
 CEILING, COUNTER = Elm.kitchen_ceiling, Elm.kitchen_counter
@@ -26,6 +42,7 @@ SLOW_S, TOO_LATE_S, CALL_LIMIT_S = 8.0, 12.0, 10.0
 
 DID_NOT_RESPOND = "I tried, but it didn't respond."
 FAILED = ("unavailable", "execution_failed")
+USED_UP = ("refused", "challenge_unknown")
 LIGHT_ON, GOODNIGHT = "kitchen light on", "goodnight"
 NO_WAKE_WORD = turn(wake_word=False)
 
@@ -173,35 +190,6 @@ async def test_a_mute_that_ran_out_of_time_can_be_lifted(cottage: Cottage) -> No
     assert state is not None and state.attributes["volume_level"] == 0.25
 
 
-# ------------------------------------------------------------- "undo that" while it still runs
-
-
-async def test_undo_while_an_action_runs_never_takes_back_the_one_before_it(
-    cottage: Cottage,
-) -> None:
-    await ask(cottage, "act", on(CEILING, "t-1"))
-    cottage.link.answer_late(CallService, SLOW_S)
-    slow = cottage.begin(cottage.call(KITCHEN_NODE_KEY, "act", on(COUNTER, "t-2")))
-    await cottage.clock.advance(3.0)
-
-    too_soon = await ask(cottage, "undo", undo("undo-1"))
-    await cottage.finish(slow, after_s=SLOW_S)
-    cottage.link.answer_late(CallService, 0.0)
-    again = await ask(cottage, "undo", undo("undo-2"))
-
-    assert too_soon.outcome == ("refused", "nothing_to_undo")
-    assert (again.outcome, again.detail["changed"]) == (("ok", None), [COUNTER])
-    assert (cottage.state_of(CEILING), cottage.state_of(COUNTER)) == ("on", "off")
-
-
-async def test_of_two_actions_that_overlap_the_one_asked_last_is_undone(cottage: Cottage) -> None:
-    cottage.link.answer_late(CallService, SLOW_S)
-    slow = cottage.begin(cottage.call(KITCHEN_NODE_KEY, "act", on(CEILING, "t-1")))
-    await cottage.clock.advance(3.0)
-    cottage.link.answer_late(CallService, 0.0)
-    await ask(cottage, "act", on(COUNTER, "t-2"))
-    await cottage.finish(slow, after_s=SLOW_S)  # asked first, and the last to END
-
 async def _volume(cottage: Cottage, action: str, **how: Any) -> Answer:
     asked = cottage.begin(
         cottage.call(LOUNGE_NODE_KEY, "act", act(action, f"{action}-1", ids=[SPEAKER], **how))
@@ -247,6 +235,35 @@ async def test_an_unmute_whose_caller_hung_up_and_that_never_arrived_can_be_said
     assert lifted.outcome == ("ok", None)
 
 
+# ------------------------------------------------------------- "undo that" while it still runs
+
+
+async def test_undo_while_an_action_runs_never_takes_back_the_one_before_it(
+    cottage: Cottage,
+) -> None:
+    await ask(cottage, "act", on(CEILING, "t-1"))
+    cottage.link.answer_late(CallService, SLOW_S)
+    slow = cottage.begin(cottage.call(KITCHEN_NODE_KEY, "act", on(COUNTER, "t-2")))
+    await cottage.clock.advance(3.0)
+
+    too_soon = await ask(cottage, "undo", undo("undo-1"))
+    await cottage.finish(slow, after_s=SLOW_S)
+    cottage.link.answer_late(CallService, 0.0)
+    again = await ask(cottage, "undo", undo("undo-2"))
+
+    assert too_soon.outcome == ("refused", "nothing_to_undo")
+    assert (again.outcome, again.detail["changed"]) == (("ok", None), [COUNTER])
+    assert (cottage.state_of(CEILING), cottage.state_of(COUNTER)) == ("on", "off")
+
+
+async def test_of_two_actions_that_overlap_the_one_asked_last_is_undone(cottage: Cottage) -> None:
+    cottage.link.answer_late(CallService, SLOW_S)
+    slow = cottage.begin(cottage.call(KITCHEN_NODE_KEY, "act", on(CEILING, "t-1")))
+    await cottage.clock.advance(3.0)
+    cottage.link.answer_late(CallService, 0.0)
+    await ask(cottage, "act", on(COUNTER, "t-2"))
+    await cottage.finish(slow, after_s=SLOW_S)  # asked first, and the last to END
+
     undone = await ask(cottage, "undo", undo())
 
     assert undone.detail["changed"] == [COUNTER]
@@ -290,6 +307,48 @@ async def test_a_yes_sent_again_is_never_told_that_things_were_left_as_they_are(
     assert running.outcome == over.outcome == ("refused", "challenge_unknown")
     assert running.envelope["say"] == "I'm still working on that."
     assert over.envelope["say"] == "I've already done that."
+    assert called(cottage) == [("light.turn_on", (CEILING,))]
+
+
+async def test_a_yes_sent_again_while_the_sentence_is_looked_up_again_is_told_the_truth(
+    cottage: Cottage,
+) -> None:
+    # After the yes the sentence is recognised once more, on the house as it is then. That takes
+    # time, nothing has been sent yet, and the light is about to come on.
+    async def yes() -> Answer:
+        how: dict[str, Any] = {"claims": NO_WAKE_WORD, "state": asked.state, "confirm": True}
+        return await cottage.call(KITCHEN_NODE_KEY, "handle_utterance", said(LIGHT_ON), **how)
+
+    asked = await ask(cottage, "handle_utterance", said(LIGHT_ON), claims=NO_WAKE_WORD)
+    cottage.link.answer_late(RecogniseSentence, 1.5)
+    first = cottage.begin(yes())
+    await cottage.clock.advance(1.0)
+
+    again = await yes()
+    done = await cottage.finish(first, after_s=1.0)
+
+    assert (again.outcome, again.envelope["say"]) == (USED_UP, "I'm still working on that.")
+    assert done.outcome == ("ok", None)
+    assert called(cottage) == [("light.turn_on", (CEILING,))]
+
+
+async def test_a_key_used_for_something_else_meanwhile_hides_no_run(cottage: Cottage) -> None:
+    light_on = on(CEILING, "t-1")
+    asked = await cottage.call(KITCHEN_NODE_KEY, "act", light_on, claims=NO_WAKE_WORD)
+    cottage.link.answer_late(CallService, SLOW_S)
+    first = cottage.begin(_yes(cottage, light_on, asked.state))
+    await cottage.clock.advance(2.0)
+
+    mixed_up = await cottage.call(KITCHEN_NODE_KEY, "act", on(COUNTER, "t-1"))
+    again = await _yes(cottage, light_on, asked.state)
+    over = cottage.begin(cottage.call(KITCHEN_NODE_KEY, "act", light_on, claims=NO_WAKE_WORD))
+    await cottage.clock.settle()
+
+    assert mixed_up.outcome == ("refused", "idempotency_conflict")
+    assert (again.outcome, again.envelope["say"]) == (USED_UP, "I'm still working on that.")
+    assert not over.done(), "asked a second time about what is being done"
+    assert (await cottage.finish(first, after_s=SLOW_S)).outcome == ("ok", None)
+    assert (await cottage.finish(over)).detail["replayed"] is True
     assert called(cottage) == [("light.turn_on", (CEILING,))]
 
 
@@ -353,6 +412,37 @@ async def test_a_call_started_over_waits_for_its_own_run_and_nobody_is_asked_aga
     assert (answer.detail["changed"], answer.detail["replayed"]) == ([CEILING], True)
     assert len(called(cottage)) == 1
     assert len(cottage.records(AuditKind.EXECUTION)) == 1
+
+
+MANY = tuple(EntityId(f"light.shelf_{n}") for n in range(32))
+
+
+async def test_a_run_of_more_than_a_minute_is_not_done_twice_nor_denied() -> None:
+    # Thirty-two lights, four at a time, on a hub that takes eight seconds for each: 64 seconds,
+    # longer than an answer is kept from the moment its run began.
+    def fill_the_shelves(house: FakeHouse) -> None:
+        for light in MANY:
+            house.add_entity(make_entity(light, area="kitchen"), "off")
+
+    policy = replace(elm_policy(), limits=EntityLimits(32, 64))
+    async with open_cottage(fill_the_shelves, policy=policy) as cottage:
+        everything = act("turn_on", "t-1", ids=MANY)
+        asked = await cottage.call(KITCHEN_NODE_KEY, "act", everything, claims=NO_WAKE_WORD)
+        cottage.link.answer_late(CallService, SLOW_S)
+        first = cottage.begin(_yes(cottage, everything, asked.state))
+        await cottage.clock.advance(45.0)
+        over = cottage.begin(cottage.call(KITCHEN_NODE_KEY, "act", everything))
+        for _ in range(4):
+            await cottage.clock.advance(5.0)
+
+        done, again = await cottage.finish(first), await cottage.finish(over)
+        late_yes = await _yes(cottage, everything, asked.state)
+
+        assert done.outcome == again.outcome == ("ok", None)
+        assert again.detail == done.detail | {"replayed": True}
+        assert late_yes.envelope["say"] == "I've already done that."
+        assert len(called(cottage)) == len(MANY), "every light was switched twice"
+        assert len(cottage.records(AuditKind.EXECUTION)) == 1
 
 
 async def test_a_run_whose_caller_hung_up_can_be_undone_once_it_ended(cottage: Cottage) -> None:
