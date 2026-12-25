@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import replace
+from dataclasses import fields, replace
 
 import pytest
 
@@ -12,8 +12,11 @@ from haso_house.domain import (
     ConfirmationRound,
     EntryPoint,
     PendingConfirmation,
+    PhoneMessageRequest,
     ReasonCode,
+    SayInRoomRequest,
     SoftAnswer,
+    TodoItemRequest,
     ToolEnvelope,
     ToolOutcome,
     args_digest,
@@ -74,6 +77,54 @@ def test_a_question_says_what_was_dictated_when_it_is_a_phrase_and_else_that(
     assert asked == expected
 
 
+@pytest.mark.parametrize(
+    ("dictated", "said"),
+    [
+        # A number keeps the marks that make it that number.
+        ("1.5 kg flour", "1.5 kg flour"),
+        ("1,5 kg flour", "1,5 kg flour"),
+        ("2% milk", "2% milk"),
+        ("milk (2%)", "milk 2%"),
+        ("Take 2.5 ml at 8", "Take 2.5 ml at 8"),
+        ("dentist at 8:30.", "dentist at 8:30"),
+        ("1/2 a cabbage", "1/2 a cabbage"),
+        ("give Ana £12.50", "give Ana £12.50"),
+        ("batteries, 2-3 packs", "batteries, 2-3 packs"),
+        # What only closes or wraps words is no loss, and a list keeps its commas.
+        ("fish, chips, peas!", "fish, chips, peas"),
+        ("\u201cBlue Moon\u201d candles", "Blue Moon candles"),
+        ("Dad\u2019s tablets", "Dad's tablets"),
+        ("call Dr. Moon", "call Dr Moon"),
+        # Anything else would be missing from what is said, so the question says "that".
+        ("bake at 180 °C", "that"),
+        ("take .5 ml", "that"),
+        ("take 2. 5 ml", "that"),
+        ("1½ onions", "that"),
+        ("size > 40 screws", "that"),
+        ("+3 eggs", "that"),
+        ("mail ana@home.example", "that"),
+        ("salt/pepper", "that"),
+        ("room #4 key", "that"),
+        ("eggs\u200b x12", "that"),
+        ("milk\neggs", "that"),
+        ("12:30", "that"),  # no word in it: a phrase holds one
+    ],
+)
+def test_what_was_dictated_is_said_whole_or_not_at_all(dictated: str, said: str) -> None:
+    assert todo_question(False, dictated, "shopping") == f"Shall I add {said} to the shopping list?"
+    assert speech_question(dictated, "Snug") == f"Shall I say {said} in the Snug?"
+    if said != "that":
+        assert note_question(dictated) == f"Shall I note down {said}?"
+        assert phone_question(dictated, "Ana", dictated) == (
+            f"Shall I send the note {said} to Ana's phone, with directions to {said}?"
+        )
+    else:
+        assert note_question(dictated) == "Shall I note that down?"
+        assert phone_question(dictated, "Ana", dictated) == (
+            "Shall I send that note to Ana's phone, with directions?"
+        )
+
+
 def test_what_was_dictated_ends_no_question_before_its_end() -> None:
     questions = [
         note_question(TRAP),
@@ -86,6 +137,23 @@ def test_what_was_dictated_ends_no_question_before_its_end() -> None:
         assert "." not in question
         assert question.startswith("Shall I ")
         assert question.count("?") == 1 and question.endswith("?")
+
+
+def test_a_yes_is_to_everything_the_write_does() -> None:
+    """A yes writes ALL the arguments. One this list does not know is one no question says.
+
+    When this fails, say the new argument in the question of its write (several items: every one,
+    or how many), and then add it here.
+    """
+    said = {
+        TodoItemRequest: {"item", "list_name"},
+        SayInRoomRequest: {"room", "text"},
+        # Not said, and docs/CONTRACTS.md section 3.3 tells of the title: neither changes for whom
+        # the note is, what it says or where it leads.
+        PhoneMessageRequest: {"person", "text", "destination"} | {"title", "mode"},
+    }
+
+    assert {asked: {field.name for field in fields(asked)} for asked in said} == said
 
 
 class Rig:

@@ -171,6 +171,18 @@ async def test_a_write_asks_what_it_would_do_and_a_yes_does_it_once(
     assert cottage.records(AuditKind.EXECUTION) == [], "it never went through the executor"
 
 
+async def test_a_number_is_asked_about_as_it_will_be_written(
+    cottage: Cottage, tmp_path: Path
+) -> None:
+    flour = {"item": "1.5 kg flour"}
+
+    asked = await _write(cottage, "todo_add", flour)
+    await _write(cottage, "todo_add", flour, state=asked.state, confirm=True)
+
+    assert asked.envelope["say"] == "Shall I add 1.5 kg flour to the shopping list?"
+    assert _open(cottage, tmp_path) == ["Bread", "1.5 kg flour"]
+
+
 @pytest.mark.parametrize("tool", WRITES)
 @pytest.mark.parametrize("confirm", [None, ClientConfirm.ROUTINES])
 async def test_any_other_client_writes_at_once_as_it_did(

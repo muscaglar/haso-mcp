@@ -8,6 +8,10 @@ a metric name) is marked **contract**.
 The first version, not released yet. Newest first; an entry marked **contract** adds to or changes what a
 client, an operator, a file or a log reader can rely on.
 
+- The question before a household write says a number as it was dictated: "Shall I add 1.5 kg flour to the
+  shopping list?". It said "1 5 kg flour" and "2 milk" for "2% milk", and wrote what was dictated, so the
+  one question that is there against mishearing was itself misheard. Text that would lose a mark that means
+  something ("180 °C") is asked about as "that".
 - A request refused because its audit line cannot be written (`audit_unavailable`) says what is wrong: "I
   can't write down what I do right now, so I haven't done it. Please have the house server's disk checked."
   It used to say "Please try again shortly", every day for as long as a full disk stayed full.

@@ -1440,14 +1440,17 @@ No other client is asked anything on this mount.
 
 - It is a SOFT round of section 5, with a state sealed for this mount alone. The person says yes, and the
   identical call writes once.
-- The question says what was dictated, when it is a phrase of the vocabulary (section 4), and else "that":
+- The question says what was dictated, when it is a phrase of the vocabulary (section 4), and else "that".
+  Nothing that means something goes missing in between: a number keeps its marks ("1.5 kg flour", "2% milk",
+  "at 8:30", "£20") and a list its commas. Only brackets, quotes and the ends of sentences go. Text that would
+  lose anything else ("180 °C") is "that":
 
 | Tool | The question |
 |---|---|
 | `notes_append` | "Shall I note down feed the cat?", "Shall I note that down?" |
 | `todo_add` | "Shall I add oat milk to the shopping list?" |
 | `todo_done` | "Shall I tick off bread on the shopping list?" |
-| `send_to_phone` | "Shall I send the note back by six to Ana's phone?", with a destination ", with directions to Old Mill?" A title is not said |
+| `send_to_phone` | "Shall I send the note back by six to Ana's phone?", with a destination ", with directions to Old Mill?" A title is not said, nor how to travel |
 | `say_in_room` | "Shall I say dinner is ready in the Snug?" |
 
 - Nobody is asked about a write that could not be done: a list, a person, a room or an open item there is

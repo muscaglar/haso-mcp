@@ -4,13 +4,15 @@ The same SOFT round as an action's (docs/CONTRACTS.md section 5): single use, bo
 the tool and the arguments, and one open question per client whichever mount asked it. Every other
 client writes as it did, and is never asked here.
 
-The questions are below. What was dictated is said back when it is a phrase (`spoken_name`), since
-mishearing it is what the question is for; a longer text gives way to "that". The names of lists,
+The questions are below. What was dictated is said back when it is a phrase (`_dictated`), since
+mishearing it is what the question is for; any other text gives way to "that". The names of lists,
 rooms and people are the owner's own words from household.yaml.
 """
 
 from __future__ import annotations
 
+import re
+import unicodedata
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
@@ -174,23 +176,51 @@ class AskFirst:
 
 # ---------------------------------------------------------------------------------- the questions
 
+_NUMBER = re.compile(r"[$£€]?\d+(?:[.,:/]\d+)*%?")
+"""A number with the marks that are part of it: "1.5", "8:30", "1/2", "£20", "2%"."""
+
+_OPENING = '"([{\u201c\u2018\u00ab'
+_CLOSING = '.,;:!?")]}\u201d\u00bb'
+
+
+def _dictated(text: str) -> str | None:
+    """What was dictated as a question says it back, or None when it says "that" instead.
+
+    A phrase, as `spoken_name` has it, but nothing that means something may be missing from it. A
+    name can lose its marks ("St Mary"); "1.5 kg" said as "1 5 kg" is itself misheard. So a number
+    keeps its marks and a list its commas, brackets, quotes and the ends of sentences go, and text
+    that would lose anything else ("20 \u00b0C", "mum@example") is not said at all.
+    """
+    if len(text.splitlines()) > 1:
+        return None
+    words = unicodedata.normalize("NFKC", text).replace("\u2019", "'").split()
+    bare = [word.lstrip(_OPENING).rstrip(_CLOSING) for word in words]
+    ends = [word.lstrip(_OPENING)[len(kept) :] for word, kept in zip(words, bare, strict=True)]
+    if any(kept[-1:].isdigit() and "." in end for kept, end in zip(bare[:-1], ends, strict=False)):
+        return None  # "2. 5 ml": two numbers, or one
+    said = " ".join(
+        f"{kept}," if "," in end else kept for kept, end in zip(bare, ends, strict=True) if kept
+    ).rstrip(",")
+    plain = _NUMBER.sub(lambda number: "0" * len(number.group()), said).replace(",", "")
+    return said if spoken_name(plain) == plain else None
+
 
 def note_question(text: str) -> str:
     """`notes_append`: "Shall I note down feed the cat?"."""
-    said = spoken_name(text)
+    said = _dictated(text)
     return "Shall I note that down?" if said is None else f"Shall I note down {said}?"
 
 
 def todo_question(done: bool, item: str, list_name: str) -> str:
     """`todo_add` and `todo_done`: "Shall I add milk to the shopping list?"."""
     where = list_name if list_name.endswith("list") else f"{list_name} list"
-    said = spoken_name(item) or "that"
+    said = _dictated(item) or "that"
     return f"Shall I {f'tick off {said} on' if done else f'add {said} to'} the {where}?"
 
 
 def phone_question(text: str, person: str, destination: str | None) -> str:
     """`send_to_phone`: "Shall I send the note back by six to Ana's phone?", and where it leads."""
-    said, place = spoken_name(text), spoken_name(destination or "")
+    said, place = _dictated(text), _dictated(destination or "")
     note = "that note" if said is None else f"the note {said}"
     there = "" if destination is None else ", with directions"
     if place is not None:
@@ -200,4 +230,4 @@ def phone_question(text: str, person: str, destination: str | None) -> str:
 
 def speech_question(text: str, room: str) -> str:
     """`say_in_room`: "Shall I say dinner is ready in the Kitchen?"."""
-    return f"Shall I say {spoken_name(text) or 'that'} in the {room}?"
+    return f"Shall I say {_dictated(text) or 'that'} in the {room}?"
