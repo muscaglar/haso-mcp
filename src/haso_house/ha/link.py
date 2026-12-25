@@ -64,16 +64,18 @@ from haso_house.ports import (
     wait_at_most,
 )
 
+AUTH_RETRY_MIN_S = 60.0
 AUTH_RETRY_MAX_S = 3600.0
-"""Longest wait (s) after a REFUSED credential: every retry is a failed login and risks a ban."""
+"""The waits (s) after a REFUSED credential: every retry is a failed login and risks a ban."""
 
 
 @dataclass(frozen=True)
 class LinkSettings:
     """How to reach Home Assistant, and how patiently; every time is in seconds.
 
-    `url` is ignored in `supervisor` mode; the wait between retries doubles from `backoff_min_s`
-    to `backoff_max_s`.
+    `url` is ignored in `supervisor` mode. The wait between retries doubles from `backoff_min_s`
+    to `backoff_max_s`, which is short: it is how much longer than Home Assistant's own restart
+    the house stays away. A refused credential has waits of its own.
 
     Raises:
         InvalidValueError: No token, no address in `standalone` mode, or unusable times.
@@ -84,7 +86,7 @@ class LinkSettings:
     token: str = field(repr=False)
     connect_timeout_s: float = 10.0
     backoff_min_s: float = 1.0
-    backoff_max_s: float = 60.0
+    backoff_max_s: float = 10.0
 
     def __post_init__(self) -> None:
         if not self.token:
@@ -279,7 +281,7 @@ class WsHaLink:
                 reason = await self._one_connection()
                 low, high = self._settings.backoff_min_s, self._settings.backoff_max_s
                 if reason is LinkDownReason.AUTH_REJECTED:
-                    low, high = high, max(high, AUTH_RETRY_MAX_S)
+                    low, high = AUTH_RETRY_MIN_S, AUTH_RETRY_MAX_S
                 wait = min(max(self._delay, low), high)
                 self._telemetry.event(LogEvent.HA_LINK_DOWN, cause=reason, retry_in_s=wait)
                 self._telemetry.count(MetricName.HA_RECONNECTS, cause=reason)
