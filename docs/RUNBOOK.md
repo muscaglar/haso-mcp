@@ -1199,6 +1199,9 @@ Apple Maps or Google Maps, from wherever the phone is. Without the `phones` key 
 - A note whose first word holds `_`, or is `TTS`, is refused: the Android app reads such a message as a
   command to the phone. So is one holding `{{`, `{%` or `{#`: a Home Assistant older than 2024.10 runs
   such text as a template, which can read any entity in the house.
+- A note that holds a web address or an e-mail address is refused ("I can't put a web address on a phone."),
+  whoever asked for it: the server cannot tell the household's words from a stranger's. "Buy milk.Thanks",
+  with no space behind the full stop, looks like one too. Say it again as two sentences.
 - A send that timed out may still arrive. Nothing sends it again.
 
 ## 15. Anything else

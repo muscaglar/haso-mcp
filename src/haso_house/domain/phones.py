@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import unicodedata
 from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
@@ -45,6 +46,17 @@ _TEMPLATE = re.compile(r"\{[{%#]")
 """How a Jinja template opens: `{{`, `{%` or `{#`. A Home Assistant before 2024.10 renders a notify
 action's message and title as a template, which reads any entity's state, past this server's scopes
 and its NEVER list, and can stall Home Assistant in a loop. No note needs one."""
+_WEB_ADDRESS = re.compile(
+    r"[a-z][a-z0-9+.-]*://"  # any scheme
+    r"|\bwww\."
+    r"|\b\d{1,3}(?:\.\d{1,3}){3}\b"  # a machine by its number
+    r"|[^\s.]\.(?:[^\W\d_]{2,}|xn--)"  # a domain name: letters right behind a full stop
+    "|[^\\s\N{IDEOGRAPHIC FULL STOP}]\N{IDEOGRAPHIC FULL STOP}(?:[a-z]{2,}|xn--)",
+    re.IGNORECASE,
+)
+"""What a phone or a person takes for a web address. "3.50", "8.30pm", "e.g. milk" and "St. Mary"
+are none; "St.Mary" is taken for one, since nothing tells it from a name such as that. A browser
+reads the full stop of Chinese and Japanese as a dot too."""
 _SENT_TEXTS = ("text", "title", "destination")
 """The texts of a request that reach Home Assistant: the message, and the title or its stand-in."""
 
@@ -104,6 +116,13 @@ def _is_command(text: str) -> bool:
 
 def _opens_template(text: str | None) -> bool:
     return text is not None and _TEMPLATE.search(text) is not None
+
+
+def _holds_web_address(text: str | None) -> bool:
+    """Whether `text` holds a link or a domain name, full-width letters and dots read as plain."""
+    if text is None:
+        return False
+    return _WEB_ADDRESS.search(unicodedata.normalize("NFKC", text)) is not None
 
 
 def _is_allowed_link(link: str) -> bool:
@@ -181,6 +200,14 @@ class PhoneMessageRequest:
         if self.mode is not None and self.destination is None:
             raise InvalidValueError("mode goes with a destination only")
 
+    @property
+    def holds_web_address(self) -> bool:
+        """Whether a text that would be shown holds one: a model may have it from a stranger.
+
+        The destination counts, because it stands in for a title that is not given.
+        """
+        return any(map(_holds_web_address, (self.text, self.title, self.destination)))
+
 
 @dataclass(frozen=True, slots=True)
 class PhonePush:
@@ -194,8 +221,8 @@ class PhonePush:
     Raises:
         InvalidValueError: A message or title that is not one printable line of its length, a
             message the Companion app would take as a command, a message or title that opens a
-            template, a link that is not directions to one of the two maps apps, or a link
-            without its tag (or a tag without its link).
+            template or holds a web address, a link that is not directions to one of the two maps
+            apps, or a link without its tag (or a tag without its link).
     """
 
     message: str
@@ -210,6 +237,8 @@ class PhonePush:
             raise InvalidValueError("a push's title is one printable line of limited length")
         if _opens_template(self.message) or _opens_template(self.title):
             raise InvalidValueError("a push's message and title open no template")
+        if _holds_web_address(self.message) or _holds_web_address(self.title):
+            raise InvalidValueError("a push's message and title hold no web address")
         if (self.link is None) != (self.tag is None):
             raise InvalidValueError("a link goes with its tag, and a tag with its link")
         if self.link is not None and not _is_allowed_link(self.link):

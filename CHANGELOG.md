@@ -52,6 +52,9 @@ client, an operator, a file or a log reader can rely on.
   have been added. A call about several items goes on for six seconds at most, because a node that waits eight
   and gives up hears neither what is on the list nor what is missing. UNVERIFIED against a real Home Assistant,
   and against a list that is kept in a cloud and slow to answer.
+- Fixed, **contract**: `send_to_phone` refuses a note whose words, title or place hold a web address, "I can't put
+  a web address on a phone.". A phone makes `x.example/p` in the words a link to tap, so the rule that only the
+  server writes a link held for the link alone. An e-mail address is refused by the same rule.
 - Fixed: a mail whose `text/plain` part is blank beside a full HTML one is kept as its HTML text, and no
   longer moved to Rejected as `unreadable`. The contract and the runbook now say that a quotation mark in the
   provider's `Authentication-Results` header is a rejection, which it always was.

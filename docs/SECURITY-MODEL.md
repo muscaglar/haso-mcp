@@ -75,7 +75,8 @@ Every action lands in exactly one tier, chosen by the policy engine from the ent
 - A tainted conversation cannot write either, so a poisoned entry cannot have itself sent to a phone
   or said aloud in another room. `send_to_phone` reaches only the people household.yaml lists, and the
   server writes any link it carries, to Apple Maps or Google Maps: a model cannot put a link of its own
-  on a phone. `say_in_room` starts only the ONE script household.yaml names, in a room it lists.
+  on a phone, because words, a title or a place that hold a web address are refused. An address spelt out
+  ("bank dot example") is not found. `say_in_room` starts only the ONE script household.yaml names, in a room it lists.
 
 **A manipulated operator tool.**
 - The operator mount is a separate server with its own tool list. It is read-only and has no path to

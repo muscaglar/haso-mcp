@@ -28,6 +28,7 @@ from haso_house.ports import HouseError, LogEvent
 
 _UNKNOWN_PERSON = "I don't have a phone for anyone called that."
 _TOO_LONG = "That's too long to send to a phone."
+_WEB_ADDRESS = "I can't put a web address on a phone."
 
 
 class PhoneService:
@@ -48,6 +49,8 @@ class PhoneService:
                 return ToolEnvelope.because(
                     ReasonCode.NO_MATCH, say=_UNKNOWN_PERSON, detail={"people": people}
                 )
+            if request.holds_web_address:  # the one link of a note is the server's own
+                return ToolEnvelope.because(ReasonCode.INVALID_ARGUMENTS, say=_WEB_ADDRESS)
             push = phone_push(person.maps, request)
             if push is None:  # cut, it would say what nobody said: refused whole
                 return ToolEnvelope.because(ReasonCode.INVALID_ARGUMENTS, say=_TOO_LONG)

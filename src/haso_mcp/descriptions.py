@@ -23,7 +23,7 @@ _TO_A_PHONE = (
     "Put a short note on the phone of one of the people listed at the end of this description, "
     "such as a reminder. With `destination` the note also opens directions to that place, from "
     "wherever the phone is. Send only what the person asked to send, in their words: the server "
-    "writes the link."
+    "writes the link, and refuses a note that holds a web address."
 )
 """What `send_to_phone` is for, whatever a read costs: the server writes every link itself."""
 
