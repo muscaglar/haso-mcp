@@ -111,11 +111,49 @@ async def test_summary_rows_count_states_per_domain_of_what_the_caller_may_read(
             {"domain": "light", "counts": {"off": 2, "on": 1}},
             {"domain": "media_player", "counts": {"idle": 1}},
             {"domain": "scene", "counts": {"unknown": 1}},
-            {"domain": "sensor", "counts": {"0.0": 1, "20.5": 1}},
+            {"domain": "sensor", "counts": {"a number": 2}},
             {"domain": "switch", "counts": {"off": 1}},
             {"domain": "update", "counts": {"off": 1}},
         ],
     }
+
+
+async def test_a_group_is_not_counted_beside_its_lamps() -> None:
+    # "How many lights are on?" Three lamps in one group are three, not four.
+    rig = build_read_rig()
+    lamps = [EntityId(f"light.kitchen_spot_{number}") for number in range(3)]
+    for lamp in lamps:
+        rig.house.add_entity(make_entity(lamp, area="kitchen"), "on")
+    group = make_entity("light.kitchen_spots", area="kitchen", platform="group")
+    rig.house.add_entity(group, "on", entity_id=lamps)
+    both = make_entity("light.kitchen_all", area="kitchen", platform="group")
+    rig.house.add_entity(both, "on", entity_id=[group.entity_id, Elm.kitchen_counter])
+    beyond = make_entity("light.kitchen_beyond", area="kitchen", platform="group")
+    rig.house.add_entity(beyond, "on", entity_id=["light.study_desk", "light.no_such_light"])
+    rig.sync()
+
+    envelope = await _ask(rig, _about(QueryKind.SUMMARY, area="kitchen"))
+
+    counts = {row["domain"]: row["counts"] for row in _all_rows(envelope)}
+    # The one whose members are not counted here stands for itself: nothing else tells of it.
+    assert counts["light"] == {"off": 3, "on": 4}
+    assert counts["scene"] == {"unknown": 1}, "a scene lists lights too, and is none of them"
+
+
+async def test_readings_and_times_are_counted_as_what_they_are_and_not_one_by_one() -> None:
+    rig = build_read_rig()
+    for number in range(400):
+        sensor = make_entity(f"sensor.kitchen_probe_{number}", area="kitchen")
+        rig.house.add_entity(sensor, f"{number / 7:.2f}")
+    for number, at in enumerate(("2026-03-02T07:30:00+00:00", "2026-03-04", "07:30:00")):
+        rig.house.add_entity(make_entity(f"sensor.kitchen_at_{number}", area="kitchen"), at)
+    rig.house.add_entity(make_entity("sensor.kitchen_washer", area="kitchen"), "rinsing")
+    rig.sync()
+
+    envelope = await _ask(rig, _about(QueryKind.SUMMARY, area="kitchen"))
+
+    counts = {row["domain"]: row["counts"] for row in _all_rows(envelope)}
+    assert counts["sensor"] == {"a number": 402, "a time": 3, "rinsing": 1}
 
 
 async def test_an_entity_the_mirror_has_no_state_for_has_null_state_and_change() -> None:

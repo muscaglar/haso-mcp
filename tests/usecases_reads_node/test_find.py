@@ -121,7 +121,9 @@ async def test_an_answer_that_holds_words_from_outside_is_marked(
         answer = await rig.service.query(QUERY, ReadQuery(kind, SENSORS))
 
     listed = json.dumps(answer.to_wire(), ensure_ascii=False)
-    assert f'"{state}"' in listed, "the control: it was read"
+    counted = "a number" if state == "21.5" else "a time" if state.startswith("2026") else state
+    told = counted if kind is QueryKind.SUMMARY else state
+    assert f'"{told}"' in listed, "the control: it was read"
     assert _detail(answer).get("untrusted") is (True if marked else None)
 
 

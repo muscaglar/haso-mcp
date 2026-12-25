@@ -6,6 +6,7 @@ A row that holds a reading, a moment or a duration gets its words beside it (`sp
 
 from __future__ import annotations
 
+import math
 import re
 from collections import Counter
 from collections.abc import Iterable, Sequence
@@ -117,15 +118,33 @@ def mirror_rows(
 
 
 def _summary_rows(entities: Sequence[Entity], snapshot: HouseSnapshot) -> list[JsonValue]:
-    """States counted per domain; an entity the mirror holds no state for counts as unknown."""
+    """States counted per domain; an entity the mirror holds no state for counts as unknown.
+
+    A group is left out where a member of its own kind is counted: three lamps in one are three.
+    """
     counts: dict[str, Counter[str]] = {}
+    there = {entity.entity_id: entity.domain for entity in entities}
     for entity in entities:
+        members = snapshot.members_of(entity.entity_id) or ()
+        if any(there.get(EntityId(member)) == entity.domain for member in members):
+            continue
         seen = state_text(snapshot.state(entity.entity_id)) or "unknown"
-        counts.setdefault(entity.domain, Counter())[seen] += 1
+        counts.setdefault(entity.domain, Counter())[_counted_as(seen)] += 1
     return [
         {"domain": domain, "counts": dict(sorted(states.items()))}
         for domain, states in sorted(counts.items())
     ]
+
+
+_ISO_TIME = re.compile(r"\d{4}-\d\d-\d\d([T ]\d\d:\d\d.*)?|\d\d:\d\d(:\d\d.*)?")
+
+
+def _counted_as(state: str) -> str:
+    """The heading a state is counted under: hardly any two readings, or moments, are the same."""
+    try:
+        return "a number" if math.isfinite(float(state)) else state
+    except ValueError:
+        return "a time" if _ISO_TIME.fullmatch(state) else state
 
 
 def statistics_rows(
