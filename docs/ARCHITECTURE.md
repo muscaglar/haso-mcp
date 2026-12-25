@@ -275,6 +275,8 @@ src/haso_mcp/
   app/vocabulary.py       its vocabulary corner: the policy's routines and scenes, the audit trail [tests/app]
   app/scenes.py           its agent scenes corner: built only when policy.yaml says `agent_scenes` [tests/e2e]
   app/cli.py              serve, keygen, policy-explain, reach, lint, insights, scenes [tests/cli]
+  app/mirroring.py        one full picture of the house for a command that reads it and ends, and what is
+                          said when Home Assistant refuses the token or does not answer [tests/cli]
   app/lint.py             what `lint` checks: HouseLint over one snapshot, LintReport; a finding never
                           quotes a key, a hash or a token                         [tests/cli]
   app/scene_commands.py   `scenes list` and `scenes delete`, offline, as the server's user [tests/cli]
