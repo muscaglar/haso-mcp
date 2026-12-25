@@ -237,7 +237,7 @@ class UndoOutcome(StrEnum):
     """Every target was as asked already, so there is nothing to put back."""
 
     NOT_UNDOABLE = "not_undoable"
-    """The action kind has no row in the undo table, or a target's state did not tell."""
+    """No row in the undo table for that kind, a state that did not tell, or a scene was saved."""
 
     MIXED_STATES = "mixed_states"
     """The targets were in different states before: no SINGLE inverse action puts them back."""

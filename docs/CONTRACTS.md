@@ -832,7 +832,8 @@ A colour or a white is put back through policy like any look: it needs what a `s
   inverse. Lights that were simply all on, or all off, do;
 - a target whose state the mirror could not tell: a light that was lit and reported no colour mode, or a
   colour mode without its colour, or a player that cannot mute and reported no volume;
-- a target that no longer exists.
+- a target that no longer exists;
+- a scene that was saved (`save_scene`): it is kept, and only the owner forgets one.
 
 **One level only.** These are answered `refused / nothing_to_undo` ("There is nothing to undo."):
 
@@ -850,6 +851,7 @@ A dry run leaves nothing to undo.
   before it. Once it has ended it can be undone, also when the caller hung up meanwhile.
 - Of two that overlap, the one asked LAST is the last action, whichever ends first.
 - One in which nothing can have changed gives the place back to the action before it.
+- A scene that was SAVED counts as an action too, so "undo that" is never the light that was set before it.
 
 **Repeats.**
 

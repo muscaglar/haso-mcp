@@ -205,6 +205,9 @@ def prior_of(
     return found
 
 
+_NO_RUN = DecisionId("no-run")
+"""What a scene that was saved stands under: policy decided no run, so there is no id to match."""
+
 _NO_VOLUMES: Mapping[EntityId, float] = MappingProxyType({})
 
 
@@ -309,10 +312,10 @@ class UndoMemory:
         if self._put(client_id, report.decision_id, ended):
             self._say(outcome, len(kept))
 
-    def not_undoable(self, client_id: ClientId, decision_id: DecisionId) -> None:
-        """Make something that has no inverse, and was no run, the client's last action."""
+    def not_undoable(self, client_id: ClientId) -> None:
+        """Make something that was no run, and has no inverse, the client's last action."""
         forget_at = self._clock.monotonic() + UNDO_WINDOW_S
-        self._actions[client_id] = (Undoable(decision_id, (), None, forget_at),)
+        self._actions[client_id] = (Undoable(_NO_RUN, (), None, forget_at),)
         self._say(UndoOutcome.NOT_UNDOABLE)
 
     def last(self, client_id: ClientId, key: IdempotencyKey) -> Undoable | None:

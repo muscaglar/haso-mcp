@@ -227,6 +227,7 @@ class SceneService(SceneRuns):
             return ToolEnvelope.because(ReasonCode.TOO_MANY_SCENES)
         except SceneStoreError:  # logged by the book
             return ToolEnvelope.because(ReasonCode.STORE_UNAVAILABLE)
+        self._deps.undo.not_undoable(ctx.client.client_id)  # "undo that" is no older light now
         scene, lights = draft.scene, len(draft.scene.lights)
         kept = scene if replaced is None else replace(scene, scene_id=replaced.scene_id)
         event = AuditEvent.SAVED if replaced is None else AuditEvent.REPLACED
