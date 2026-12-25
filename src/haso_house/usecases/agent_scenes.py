@@ -334,4 +334,5 @@ def _proposed(
     if run is None:
         return nothing_there(ctx.tool)
     detail = {"scene": scene.name, **({"gone": gone} if gone else {})}
-    return Proposed(run, detail, say_lights_gone(gone) if gone else None)
+    say = say_lights_gone(gone) if gone else None
+    return Proposed(run, detail, say, sentence=ctx.tool is EntryPoint.HANDLE_UTTERANCE)

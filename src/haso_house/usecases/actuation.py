@@ -8,8 +8,9 @@ call would open a challenge or execute.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, replace
+from functools import partial
 from types import MappingProxyType
 
 from haso_house.domain import (
@@ -30,10 +31,12 @@ from haso_house.domain import (
     DecisionId,
     DecisionOutcome,
     EntityAction,
+    EntityId,
     EntityLimits,
     EntryPoint,
     EnvelopeStatus,
     Evidence,
+    ExecutionReport,
     HouseSnapshot,
     NeedsConfirmation,
     PendingConfirmation,
@@ -76,7 +79,7 @@ from haso_house.usecases.answers import (
     would,
 )
 from haso_house.usecases.muting import MutedVolumes
-from haso_house.usecases.undo import UndoMemory, prior_of
+from haso_house.usecases.undo import Restore, UndoMemory, prior_of
 
 type Propose = Callable[[HouseSnapshot], Awaitable[Proposed | ToolEnvelope]]
 """Resolves a request on the snapshot it is given, or answers why there is nothing to propose."""
@@ -167,6 +170,8 @@ class _Call:
         challenge_id, client_id = self.confirmation.challenge_id, self.ctx.client.client_id
         try:
             if challenge_id is None:
+                if not self.dry_run:
+                    await self.deps.answers.settled(client_id, self.ref)
                 # Carried out before, and asked again because the answer was lost: NOTHING is
                 # proposed, decided, asked or run a second time, and no record but the call's.
                 done = self.deps.answers.recall(client_id, self.ref, dry_run=self.dry_run)
@@ -261,26 +266,59 @@ class _Call:
         prior = prior_of(proposed.work, snapshot, decision.action.entity_ids)
         dispatched = self.deps.clock.monotonic()
         work, action = proposed.work, decision.action
+        self.deps.undo.begin(client_id, self.ref, action.decision_id)
+        self.deps.answers.begin(client_id, self.ref)
+        ended = partial(self._ended, proposed, decision, prior, dispatched)
         try:
             report = await self.deps.runner.execute(action)
-        except IdempotencyConflictError:
-            self.deps.undo.release(client_id, self.ref)
-            return ToolEnvelope.because(ReasonCode.IDEMPOTENCY_CONFLICT)
         except asyncio.CancelledError:
-            # The run goes on without its caller, so what was remembered is no longer the LAST
-            # action: better nothing to undo than the wrong thing undone.
-            self.deps.undo.forget(client_id)
-            # A volume, though, is taken as sent: what an `unmute` sets back is not the caller's.
-            self.deps.muted.after_run(work, action, snapshot, action.entity_ids)
+            # The run goes on without its caller, and is filed when it ends: the same call, sent
+            # again, is answered from it. Until then there is nothing to undo. A volume is taken
+            # as sent already: what an `unmute` sets back is not the caller's.
+            sent = self.deps.muted.after_run(work, action, snapshot, action.entity_ids)
+            self.deps.undo.hung_up()
+            self.deps.runner.when_ended(action, partial(ended, sent))
+            raise
+        except IdempotencyConflictError:
+            self._never_ran(action.decision_id)
+            return ToolEnvelope.because(ReasonCode.IDEMPOTENCY_CONFLICT)
+        except Exception:
+            self._never_ran(action.decision_id)
             raise
         # A replay ran nothing now, and its snapshot is no "before".
-        ran = () if report.replayed else report.executed_ids
-        kept = self.deps.muted.after_run(work, action, snapshot, ran)
-        self.deps.undo.after_run(
-            client_id, self.ref, report, prior, dispatched=dispatched, volumes=kept
-        )
-        answer = run_answer(report, proposed, decision)
-        return self.deps.answers.keep(client_id, self.ref, report, answer, dispatched)
+        ran = () if report.replayed else report.touched_ids
+        ended(self.deps.muted.after_run(work, action, snapshot, ran), report)
+        return run_answer(report, proposed, decision)
+
+    def _never_ran(self, decision_id: DecisionId) -> None:
+        """Take back what was noted of a run that did not begin."""
+        client_id = self.ctx.client.client_id
+        self.deps.undo.drop(client_id, decision_id)
+        self.deps.undo.release(client_id, self.ref)
+        self.deps.answers.over(client_id, self.ref)
+
+    def _ended(
+        self,
+        proposed: Proposed,
+        decision: Approved,
+        prior: Mapping[EntityId, Restore] | None,
+        dispatched: float,
+        volumes: Mapping[EntityId, float],
+        report: ExecutionReport | None,
+    ) -> None:
+        """File a run that ended, for `undo` and for the same call sent again. None: no report."""
+        client_id, ref, mine = self.ctx.client.client_id, self.ref, decision.action.decision_id
+        try:
+            if report is None or report.replayed or report.decision_id != mine:
+                self.deps.undo.drop(client_id, mine)  # another call's run, filed by that call
+                return
+            self.deps.undo.after_run(
+                client_id, ref, report, prior, dispatched=dispatched, volumes=volumes
+            )
+            answer = run_answer(report, proposed, decision)
+            self.deps.answers.keep(client_id, ref, report, answer, dispatched)
+        finally:  # whatever happens, nobody waits for ever for the answer of this run
+            self.deps.answers.over(client_id, ref)
 
     async def _open_challenge(self, decision: NeedsConfirmation) -> ToolOutcome:
         """Issue a challenge bound to this very request and decision. Nothing has run."""
@@ -348,9 +386,12 @@ class _Call:
         charged = self.deps.guard.charge(self.ctx)
         if charged is not None:
             return charged
-        reason = why.reason
+        reason, say = why.reason, None
+        if reason is ReasonCode.CHALLENGE_UNKNOWN:
+            # Used up by a run whose answer was lost: "I've left things as they are" is untrue.
+            say = self.deps.answers.told(self.ctx.client.client_id, self.ref)
         await self._record_challenge(challenge_id, AuditEvent.REFUSED, reason)
-        return ToolEnvelope.because(reason)
+        return ToolEnvelope.because(reason, say=say)
 
     async def _record_challenge(
         self,

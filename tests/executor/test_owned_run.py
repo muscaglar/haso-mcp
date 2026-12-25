@@ -6,7 +6,7 @@ import asyncio
 
 import pytest
 
-from haso_house.domain import AuditKind, CallService, CallStatus
+from haso_house.domain import AuditKind, CallService, CallStatus, ExecutionReport
 from haso_house.ports import HouseUnavailableError, LogEvent, MetricName
 from haso_house.testing import Elm, FakeClock, approved_action
 from tests.executor.rig import (
@@ -257,3 +257,45 @@ async def test_a_timed_out_run_the_caller_waited_for_leaves_nothing_behind() -> 
     assert report_of(running).outcomes[0].status is CallStatus.TIMED_OUT
     assert other_tasks() == set()
     assert rig.clock.sleepers == 0
+
+
+# ------------------------------------------- what an abandoned run came to is told when it ends
+
+
+async def test_the_end_of_an_abandoned_run_is_told_once_with_its_report() -> None:
+    rig = build_rig()
+    rig.link.hold(CallService)
+    action = approved_action(rig.minter, lights_on(Elm.kitchen_ceiling))
+    caller = await rig.running(action)
+    caller.cancel()
+    told: list[ExecutionReport | None] = []
+
+    rig.executor.when_ended(action, told.append)
+    await rig.clock.settle()
+    assert told == []
+    rig.link.release(CallService)
+    await rig.executor.aclose()
+    await rig.clock.settle()
+
+    (report,) = told
+    assert report is not None
+    assert (report.executed_ids, report.replayed) == ((Elm.kitchen_ceiling,), False)
+
+
+async def test_a_run_that_never_was_or_that_a_shutdown_cut_short_has_no_report_to_tell() -> None:
+    rig = build_rig()
+    told: list[ExecutionReport | None] = []
+    action = approved_action(rig.minter, lights_on(Elm.kitchen_ceiling))
+    rig.executor.when_ended(action, told.append)
+    assert told == [None]
+
+    rig.link.hold(CallService)
+    caller = await rig.running(action)
+    rig.executor.when_ended(action, told.append)
+    closing = asyncio.ensure_future(rig.executor.aclose())
+    await rig.clock.settle()
+    closing.cancel()  # a second Ctrl-C
+    await asyncio.gather(closing, caller, return_exceptions=True)
+    await rig.clock.settle()
+
+    assert told == [None, None]

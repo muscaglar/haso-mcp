@@ -8,6 +8,21 @@ a metric name) is marked **contract**.
 The first version, not released yet. Newest first; an entry marked **contract** adds to or changes what a
 client, an operator, a file or a log reader can rely on.
 
+- **contract** A sentence that ran out of time is not done twice. When a call of `handle_utterance` was sent
+  and never answered, the answer was `unavailable / execution_failed`, which a node hands to its language
+  model, and the model asked for the same thing under a key of its own: a second song skipped, a routine
+  started again. It is `partial / some_calls_failed` now, with the same words ("I tried, but it didn't
+  respond."), and final. What Home Assistant refused is answered as before.
+- **contract** "Undo that" takes back the action it means. An action whose call ran out of time counted as
+  one that changed nothing, so `undo` switched off the light of the action BEFORE it and said "Undone.", and
+  a mute whose answer came late could not be lifted. It counts now. An action also counts from the moment it
+  is sent: while it runs there is `nothing_to_undo`, and of two that overlap the one asked last is undone.
+- **contract** The retry of a yes whose answer was lost is no longer told "That wasn't confirmed, so I've left
+  things as they are." about something that was done. It is still `refused / challenge_unknown`, since a
+  confirmation is used once, but its `say` is what the lost answer said, "I've already done that." or "I'm
+  still working on that.". A client that starts the call over (same key, no `requestState`) now gets the
+  first answer also when it had hung up in the middle of the run, or when the run is still going, instead
+  of being asked to confirm it again.
 - **contract** A sentence in another room: `say_in_room(room, text)` on the household mount, and the
   household.yaml section that switches it on, `speech: {script: {domain: script, platform, unique_id},
   rooms: [{name}]}` (the owner's ONE Home Assistant script, with the fields `room` and `message`; 1 to 12

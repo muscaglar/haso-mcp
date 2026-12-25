@@ -128,7 +128,7 @@ def say_for(reason: ReasonCode) -> str | None:
     return DEFAULT_SAY[reason] or None
 
 
-# Two reasons are worded by their CAUSE. Fixed templates and whole numbers, nothing else.
+# Some reasons are worded by their CAUSE. Fixed templates and whole numbers, nothing else.
 
 NO_WITNESS_SET_UP = "That one always needs a confirm button, and none is set up for this speaker."
 """`witness_unavailable` for a client with NO witness, when more than the count asks for one.

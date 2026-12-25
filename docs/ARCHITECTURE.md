@@ -527,8 +527,8 @@ This section follows one call through every stage, in order. A kitchen node call
 9. **Executor.** `ActionRunner.execute`:
    - refuses an action its `ApprovalSeal` does not cover;
    - answers a repeated (client, idempotency key, digest) from its cache. This is the LAST guard against
-     a second run. It also joins a run still in flight, and covers a call whose caller hung up, which the
-     answer memory of step 5 never saw;
+     a second run. It also joins a run still in flight, and covers whatever the answer memory of step 5
+     has lost;
    - refuses a reused key with other arguments;
    - otherwise calls `ServiceCaller.call_service` once per entity, at most four at a time.
 
@@ -546,7 +546,8 @@ This section follows one call through every stage, in order. A kitchen node call
 
    **Ownership.** The run is a task the executor OWNS: its `aclose` drains it at shutdown. It is shielded
    from the client's cancellation. It writes the EXECUTION audit record itself, so the record exists even
-   when the client has hung up.
+   when the client has hung up. It then tells the use case what the run came to (`when_ended`), so that the
+   answer and what `undo` puts back are kept as if the client had waited.
 10. **VoiceHa, the frozen service table.** `VoiceHa.call_service` looks every target up in the current
     snapshot. It re-checks, on its own, the NEVER list and (for a script or a scene) the owner's audited
     list. Only then does it build the one actuating request, `CallService`:
