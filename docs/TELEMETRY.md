@@ -290,7 +290,7 @@ These events deserve a page or a look when they appear.
 | `witness.source.failed` | A bug in a witness source: presses are being lost. |
 | `taint.claim.contradicted` | A client says its session is clean while the server knows it delivered untrusted text into it: a confused or a lying node. |
 | `confirmation.state.rejected` | A confirmation state was forged, swapped between tools or clients, or replayed after its seal expired. |
-| `auth.backoff`, `http.gate.refused`, `auth.failed` with `expired_key` or `suspended` | Probing from the network, or a revoked node that is still running. |
+| `auth.backoff`, `http.gate.refused`, `auth.failed` with `expired_key` or `suspended` | Something is probing the server, a tunnel or a proxy leads straight to it (`rule` `proxy_header`: it must lead to Home Assistant), or a revoked node is still running. |
 | `audit.write.failed` | Actuation may be failing closed (`audit_unavailable`): look at `kind` and `error_type`. |
 | `audit.history.dropped` with a small `age_s` | Days where you sized `audit_keep_files` for months: something is writing the history out, and with it what it did earlier. `haso-mcp insights` shows which client (`docs/RUNBOOK.md` section 7). |
 | `ha.link.auth_rejected` | The Home Assistant credential stopped working. |

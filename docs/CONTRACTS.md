@@ -204,6 +204,8 @@ The prefix of this key is a fixed string of contract version 1. So is the prefix
   what `stated_maximum` of a clamp looks at.
 - The caller's area ALWAYS comes from its key, never from a claim or an argument.
 - There is no speaker field. The server ignores identity for every allow, confirm and never decision.
+- There is no field for where a turn began either. A turn from a person's phone claims `wake_word: false`,
+  since the node heard none. What such a turn may do is decided by the key it comes with (section 7).
 
 **What a tainted or unusable claim causes.**
 

@@ -10,7 +10,8 @@ the server protects, against whom, how, and what it does not protect. The full t
 A client can be **wrong** or **hostile**.
 
 - Wrong: a language model that read a poisoned web page, misheard a sentence, or simply made a mistake.
-- Hostile: a stolen voice node, a copied key, or a person with a shell on the machine.
+- Hostile: a stolen voice node, a copied key, a person with a shell on the machine, or whoever holds a phone
+  that is not theirs.
 
 The server is built so that either can do only bounded harm. It never trusts what a client says about
 itself. It decides on what a request RESOLVES to in the house, and it gathers its own evidence.
@@ -18,15 +19,56 @@ itself. It decides on what a request RESOLVES to in the house, and it gathers it
 ## What sits where
 
 ```
+a speaker in a room ───────────────────────────┐
+a phone ─► the owner's door ─► Home Assistant ─┤
+    ┌──────────────────────────────────────────┘
+    ▼
 voice node / operator tool ──(own key)──► haso-mcp ──(the only HA token)──► Home Assistant
         same machine, loopback only            decides, confirms, audits
 ```
 
+A request may come from an authorised device of a named person, through a node on the server's own machine.
+The server itself listens on loopback only, has no TLS, and refuses a request that carries a proxy's or a
+tunnel's header.
+
 - Every client has its **own key**. The server stores only a hash of it. Revoking a client is deleting
   one entry of `clients.yaml`; the server notices within seconds.
 - Only the server holds the **Home Assistant token**. No client ever sees it.
-- The server listens on **127.0.0.1 only**. It refuses any other bind address and any request that came
-  through a proxy. There is no remote access and none is planned.
+- The server binds a **loopback address** or does not start, and answers 403 to a request with
+  `CF-Connecting-IP`, `Cf-Ray` or `X-Forwarded-For`, a valid key or not. No setting changes either.
+
+## A request from somewhere else
+
+A person may ask from a phone what they may ask from a room, their notes included. Three things have to say
+yes, and only the last one is this server.
+
+1. **The door.** The owner opens ONE way in from outside, and it ends at Home Assistant: a tunnel or a VPN.
+   Which devices are authorised is decided there, each with a certificate of its own, say.
+2. **The node.** Home Assistant knows who is signed in and hands their words to a voice node on the server's
+   machine. The node calls this server with the key it keeps for that person.
+3. **This server.** It sees a key, and holds the request to that key's scopes, tiers and rate limits like any
+   other.
+
+What follows, for the owner and for whoever writes such a node:
+
+- **The server cannot tell a phone from a room, and does not guess.** No turn claim says where a turn began.
+  What sets a person's devices apart is their KEY, so give each person an entry of their own in
+  `clients.yaml`. Two people on one key, or a phone on the speaker's key, are one client: one reach, one name
+  in the audit trail, one entry that has to go when a phone is lost.
+- **Who is asking comes from the sign-in, never from the words.** This server cannot check that the node keeps
+  to it.
+- **A turn from a phone is a turn with no wake word.** A node says so (`wake_word: false`), and where
+  `policy.yaml` keeps `soft_confirm.when_no_wake_word`, the default, the server asks before it acts.
+- **A routine is asked about first.** It is house-wide, and nobody at the phone sees what it does. The question
+  above covers it. Where the owner switched that one off, a routine's own `ask` in `policy.yaml` still asks,
+  every time and every caller.
+- **A phone has no confirm button.** Without a `witness` in its entry, nothing of the WITNESS tier opens for
+  it, whatever is answered.
+- **A voice only ever takes away.** A node may call with a narrower key when it does not know the voice. It
+  never gets a wider one because it does: a recording could fool it. The server is told nothing of it.
+
+An operator tool on a laptop reaches the read-only mount through SSH, which ends on this machine's loopback
+too: it takes a login on the machine AND the key.
 
 ## The three tiers
 
@@ -47,13 +89,13 @@ Every action lands in exactly one tier, chosen by the policy engine from the ent
 
 ## Who the server defends against
 
-**A manipulated language model** on an honest node.
+**A manipulated model** on an honest node.
 - The node marks a conversation **tainted** once it has read outside text. The server mirrors the taint
   and refuses to act in that conversation.
 - A claim from the client can only raise a tier, never lower it.
 - Whatever the model asks for, it reaches only its key's scope.
 
-**A stolen node or key.**
+**A compromised node or a stolen key.**
 - It is bounded to KEY_ALONE: its own room plus a named shared set, a small number of entities per
   request, reversible services, values inside the owner's clamps, under a rate limit.
 - Anything wider needs the button, which the key cannot press. A challenge is bound to one request,
@@ -62,13 +104,51 @@ Every action lands in exactly one tier, chosen by the policy engine from the ent
   press a person was asked for.
 - It cannot probe what exists: an entity out of its scope gets the same answer, byte for byte, as one
   that does not exist. Scope is checked before size, so a padded group cannot tell either.
+- A node that serves several people holds a key for each, so a stolen one is all of them: delete every entry
+  whose key it held.
 
-**A network attacker without a key.**
+**A lost phone.** It is authorised and signed in, so whoever unlocks it may ask what its owner may ask, notes
+and calendar included, and answers its own questions.
+- What the server still holds: NEVER is refused, WITNESS stays shut without a button, the clamps, the caps
+  and the rate limit apply, and every call is audited under that person's client.
+- `suspended: true` on that person's entry stops it within seconds, and nobody else goes silent. The phone
+  never held a key of this server, so nothing has to be issued again.
+- The device itself is turned away at the owner's door, and its sign-in ended in Home Assistant:
+  [`docs/RUNBOOK.md` section 2](RUNBOOK.md#2-a-node-was-stolen).
+
+**A stolen login** of Home Assistant, on a device nobody authorised.
+- From outside it stops at the owner's door, which asks for the device's certificate. This server has no part
+  in that and sees no login.
+- On the home network there may be no such door, and then it is worth a lost phone here. It also opens Home
+  Assistant itself, locks included, which this server cannot prevent. Same remedy, and a new password.
+
+**A compromised Home Assistant.**
+- It is given no key of this server, and no way to its policy, its key hashes or its audit trail. That is true
+  of `standalone` mode; the files of a Home Assistant app are within reach of Home Assistant's administrators.
+- It already controls the house, so there is no house left to defend from it. What it says about the house
+  can no longer be trusted either: see "What it does not protect".
+
+**A stranger's voice** at a node.
+- Whose voice it was is the node's business. A careful node answers a voice it does not know with less: with a
+  guest key, or with no house at all.
+- To this server the turn is worth the key it came with, no more. No claim, and no voice, widens it.
+- Whatever needs a button still needs one, and NEVER stays NEVER.
+
+**A guest key**, which a node uses for people nobody vouches for.
+- It reaches what its entry lists and no more. Without the household scopes it sees no tool of the calendar,
+  the notes, the lists or the phones. With `domains: [light, media_player]` a thermostat or a sensor is as
+  absent to it as a made-up name. What any key with `house:read` may read it still reads: the weather, where
+  the house is when policy.yaml says so, and the owner's `quirks_file`.
+- A routine is not bounded by a room. `haso-mcp reach` prints every routine the key can run on its own, beside
+  every light: read that list before the key goes into use.
+- It bounds a voice, not a thief. The node that holds the guest key holds the wider ones too.
+
+**A network attacker** without a key.
 - Loopback only. A gate in front of all protocol parsing drops oversized and proxied requests, pins the
   `Host` header and slows down requests without a valid key.
 - Keys are compared in constant time. Every 401 and 403 is audited.
 
-**Text from the household mount** (a calendar entry, a note, an email, a shared list).
+**Text that arrives through the household mount** (a calendar entry, a note, an email, a shared list).
 - Everything it returns is marked `untrusted: true`.
 - A successful read taints the conversation on the server's side. A read that carries no conversation
   id is refused, because there would be nothing to taint.
@@ -77,18 +157,22 @@ Every action lands in exactly one tier, chosen by the policy engine from the ent
   server writes any link it carries, to Apple Maps or Google Maps: a model cannot put a link of its own
   on a phone. `say_in_room` starts only the ONE script household.yaml names, in a room it lists.
 
-**A manipulated operator tool.**
+**A manipulated operator agent.**
 - The operator mount is a separate server with its own tool list. It is read-only and has no path to
   the code that acts.
 - What it returns passes an attribute allow-list and redaction. What people said is served as a digest
   unless the key also holds `operator:transcripts`.
 
-**A forged confirmation.**
+**Forged confirmation.**
 - Evidence must be a local-origin press on the one `binary_sensor` pinned to that client, debounced,
   seen after the challenge was issued, and confirmed against live state. A client cannot send it.
 
-**A television, a visitor, a replayed clip.**
+**A television, a replayed clip.**
 - A turn with no wake word, or with media playing, needs a spoken or pressed "yes" even for KEY_ALONE.
+
+**A bug in this server.**
+- The frozen service table and the second NEVER check stand behind the policy engine, and only the engine can
+  mint an approval. A small set of dependencies, no language model and no fetch tool leave less to go wrong.
 
 ## What is written down
 
@@ -107,7 +191,14 @@ These are stated, not hidden:
   still confirm a short, guessable sentence by guessing it.
 - Device names reach a node's speech-to-text as hints. Anyone who can rename a device can write a
   name; the node must treat names as words to spell, never as instructions.
-- A Home Assistant administrator can change what this server sees.
+- A Home Assistant administrator, or whoever took Home Assistant over, can change what this server sees: a
+  state, a name, a press of the button that nobody made. Where a node serves devices through Home Assistant,
+  they can also ask as any of its people, and so read what those people's keys read, notes included.
+- The server believes the node about WHO asks, because the node picks the key. A phone in the wrong hands, or
+  a node that mixes two people up, looks exactly like the person whose key it is.
+- The gate sees a proxy or a tunnel by the headers it adds. A forwarder on this machine that adds none of the
+  three, and hands on a local `Host`, looks like any local client. A key is still needed, but never point a
+  tunnel, a proxy or a port forward at this server: the owner's door leads to Home Assistant.
 - A note `send_to_phone` sends leaves the house: Home Assistant hands it to Apple's or Google's push
   service. A stolen key with `household:write` can put its own words on a listed person's phone, six
   writes a minute, and they look like the household's own.
@@ -129,7 +220,9 @@ These are stated, not hidden:
 ## How to check it yourself
 
 - `uv run haso-mcp-demo tour` shows each rule against a fictional house in a few seconds.
-- `tests/e2e/test_red_team.py` runs the attacks above against the real server in memory.
+- `tests/e2e/test_red_team.py` runs the attacks above against the real server in memory, and
+  `tests/e2e/test_devices_and_guests.py` the lost phone, the guest key and the tunnel.
+- `tests/release_docs/test_posture.py` holds this page, and every other document, to one posture and to the code.
 - `tests/integration_core/golden/key_alone_reach.txt` is the reviewed list of what a key can do alone.
 - [`docs/ARCHITECTURE.md` section 12](ARCHITECTURE.md#12-threat-model-in-brief) has the full threat table.
 

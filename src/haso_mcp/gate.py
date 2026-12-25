@@ -28,7 +28,8 @@ from haso_house.ports import (
 )
 
 FORBIDDEN_HEADERS = ("cf-connecting-ip", "cf-ray", "x-forwarded-for")
-"""Headers only a proxy or a tunnel adds. A request that carries one is refused outright."""
+"""Headers only a proxy or a tunnel adds. A request that carries one is refused outright: a person's
+device comes through a node on this machine, never through one of those."""
 
 _MOUNT_ROOTS = tuple((f"/{mount.value}", mount) for mount in Mount)  # as asgi.py mounts them
 _STATUS_CLASSES = {int(member.value[0]): member for member in StatusClass}  # 2: "2xx" .. 5: "5xx"

@@ -8,6 +8,19 @@ a metric name) is marked **contract**.
 The first version, not released yet. Newest first; an entry marked **contract** adds to or changes what a
 client, an operator, a file or a log reader can rely on.
 
+- A person's phone may ask, through a node on the server's own machine. This is a decision about what the
+  project is for, written down; the server behaves as before and no contract has changed. The documents used
+  to say that whoever asks stands beside a node, and that nothing else was planned. README, the security
+  model, `docs/ARCHITECTURE.md` sections 11 and 12, `docs/MAINTAINING.md`, the walkthrough, the RUNBOOK and
+  `AGENTS.md` now say one thing: a request may come from an authorised device of a named person, by the
+  owner's own door to Home Assistant and a node; the server itself still listens on loopback only, has no
+  TLS and refuses a request with a proxy's or a tunnel's header, and a LAN listener, a relay and an app of its
+  own are still not planned. The threat model covers a lost phone, a stolen login, a compromised Home
+  Assistant, a stranger's voice and a guest key, and says what the server cannot see: that a request came from
+  a phone at all, and a forwarder that adds no header. `docs/RUNBOOK.md` section 2 has the steps for a lost
+  phone. `docs/CONTRACTS.md` section 2 says what a node claims for a turn from a phone (`wake_word: false`: it
+  heard none). New tests hold the documents to each other, to the settings, the listener and the gate, and play
+  a lost phone and a guest key against the real server. UNVERIFIED: no real phone and no real node has asked.
 - **contract** A sentence in another room: `say_in_room(room, text)` on the household mount, and the
   household.yaml section that switches it on, `speech: {script: {domain: script, platform, unique_id},
   rooms: [{name}]}` (the owner's ONE Home Assistant script, with the fields `room` and `message`; 1 to 12
@@ -590,9 +603,10 @@ client, an operator, a file or a log reader can rely on.
   token would cross the network unencrypted on every connect. `ha_allow_cleartext: true` accepts that on a
   network you trust, and the server then still warns (`ha.link.cleartext`). `docs/RUNBOOK.md` section 8 says
   how to give a Home Assistant on the home network a certificate without touching what else talks to it.
-- Local and in person is the project's security posture, not a limit of this version: the server binds to
-  the loopback address only and refuses any other, and README and `docs/ARCHITECTURE.md` section 11 list a
-  LAN listener, TLS termination, remote access, a cloud relay and a companion app as NOT planned.
+- Loopback only is the project's security posture, not a limit of this version: the server binds to the
+  loopback address and refuses any other, and README and `docs/ARCHITECTURE.md` section 11 list a LAN
+  listener, TLS termination, a relay and an app of its own as NOT planned. (Who may ask was decided again
+  later: see "A person's phone may ask" above.)
 - Contract version 1, fixed in `docs/CONTRACTS.md`: the `ToolEnvelope`, the turn claims in request `_meta`,
   the tools and resources of `/voice/mcp` and `/operator/mcp`, the confirmation rounds, announcements,
   the schemas of `clients.yaml` and `policy.yaml`, the audit record and the settings.

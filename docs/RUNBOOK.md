@@ -148,8 +148,8 @@ A room with more lights than the first number asks for more than the key. What t
 
 - **It HAS a confirm button:** it asks for the press. "Press the confirm button to turn off 11 things in the
   Lounge."
-- **It has NO button set up:** it ASKS, because only the number stands in the way and you are at home.
-  "That's 11 things at once. Shall I go ahead?" A yes runs it. This is `limits.many_without_witness: ask`,
+- **It has NO button set up:** it ASKS, because only the number stands in the way, and a yes is enough for
+  that. "That's 11 things at once. Shall I go ahead?" A yes runs it. This is `limits.many_without_witness: ask`,
   the default.
 - **With `many_without_witness: refuse`** it answers instead: "That's 11 things at once. From here I can do
   up to 6 at a time."
@@ -325,6 +325,26 @@ Both edits take effect within 5 seconds. Every read that carried words is an `op
 - If the confirm button went missing with the node, remove that device from Home Assistant first. The
   entry's `witness` pins its `unique_id`.
 - Delete `clients.before.yaml` when you are done.
+
+### A phone was lost, or a login was stolen
+
+When: a person's phone, or their Home Assistant login, is in the wrong hands, and a node on this machine
+answers people's phones. (No such node: a phone cannot reach this server at all, and only step 2 applies.)
+
+The phone never held a key of this server. The node does. So nothing is re-issued here: stop the client
+first, then turn the device away where it is known.
+
+1. **Suspend that person's phone client**: `suspended: true` on its entry in `clients.yaml`, raise `serial`,
+   and reload as in step 1 above. Its key is answered 403 at once. The speakers and everybody else's phone go
+   on working, because each has an entry of its own. If two people share an entry, both are off: give each
+   their own before you go on.
+2. **Turn the device away.** At the door you put in front of Home Assistant, revoke the certificate of that
+   device. In Home Assistant, end that person's sessions and change their password. A stolen LOGIN without an
+   authorised device stops at the door from outside, but opens Home Assistant itself from the home network.
+3. **Read what was asked**, by the client's id, with the command of step 3 above. What it could have asked:
+   its lines of `reach`, and with the household scopes what section 6 lists, the notes and the calendars among
+   them. A question asked first ("Shall I go ahead?") is answered by whoever holds the phone.
+4. **Take `suspended` out** again once the new device is authorised, and reload. The key is the same one.
 
 ## 3. `audit.write.failed` fires
 
