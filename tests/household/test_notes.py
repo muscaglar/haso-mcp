@@ -462,9 +462,12 @@ def test_a_note_is_on_the_disk_before_anybody_is_told_it_is_noted(
     folder: Path, store: MarkdownNotes, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     really_sync, synced = os.fsync, list[tuple[bool, bool]]()
+    folders = list[tuple[int, list[str]]]()
 
     def sync(handle: int) -> None:
-        if stat.S_ISREG(os.fstat(handle).st_mode):  # a file, and not the folder it is in
+        if stat.S_ISDIR(os.fstat(handle).st_mode):  # a new NAME is on the disk only after this
+            folders.append((os.fstat(handle).st_ino, os.listdir(handle)))
+        else:
             names = [folder / INBOX_NAME, *(folder / "mail").glob(".*")]
             held = "".join(path.read_text() for path in names)
             synced.append(("48213" in held, "Bins go out" in held))
@@ -476,6 +479,10 @@ def test_a_note_is_on_the_disk_before_anybody_is_told_it_is_noted(
     store.add_mail(MAIL)
 
     assert synced == [(True, False), (True, True)], "each was written, and then synced"
+    (inbox_in, its_names), (mail_in, mails) = folders
+    assert (inbox_in, mail_in) == (folder.stat().st_ino, (folder / "mail").stat().st_ino)
+    assert INBOX_NAME in its_names, "the first note made the inbox"
+    assert [name[-3:] for name in mails] == [".md"], "under its own name by then"
 
 
 def test_a_mail_note_a_power_cut_emptied_is_stored_again_and_not_taken_for_stored(
