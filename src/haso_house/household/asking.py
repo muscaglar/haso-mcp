@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 
 from haso_house.domain import (
@@ -57,6 +57,9 @@ FIRST_ROUND = ConfirmationRound()
 
 _NO_POLICY = PolicyHash("")
 """No policy decides a household write: the arguments say all of what a yes is to."""
+
+_MOST_ASKED_ABOUT = 100
+"""Characters: a question that names more items than this holds is too long to listen to."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -233,10 +236,17 @@ def note_question(text: str) -> str:
     return "Shall I note that down?" if said is None else f"Shall I note down {said}?"
 
 
-def todo_question(done: bool, item: str, list_name: str) -> str:
-    """`todo_add` and `todo_done`: "Shall I add milk to the shopping list?"."""
+def todo_question(done: bool, items: Sequence[str], list_name: str) -> str:
+    """`todo_add` and `todo_done`: "Shall I add milk to the shopping list?".
+
+    Of several items it names each, or says how many there are: a yes is a yes to all of them.
+    """
     where = list_name if list_name.endswith("list") else f"{list_name} list"
-    said = _dictated(item) or "that"
+    names = [name for item in items if (name := _dictated(item)) is not None]
+    *first, last = names or [""]
+    said = f"{', '.join(first)} and {last}" if first else last
+    if len(names) < len(items) or len(said) > _MOST_ASKED_ABOUT:
+        said = "that" if len(items) == 1 else f"{len(items)} things"
     return f"Shall I {f'tick off {said} on' if done else f'add {said} to'} the {where}?"
 
 

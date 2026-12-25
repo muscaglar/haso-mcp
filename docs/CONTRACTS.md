@@ -74,15 +74,17 @@ answers speak too:
 
 **The words are fixed.** Each reason has a fixed sentence (`DEFAULT_SAY` in
 `src/haso_house/domain/envelope.py`). Five reasons are worded by their CAUSE instead, in the fixed templates
-below. A template holds whole numbers, and never an entity, a name or an area. There are four exceptions.
+below. A template holds whole numbers, and never an entity, a name or an area. There are five exceptions.
 The question every `save_scene` asks names the area and the scene, because that is what the person says yes
 to. The answer of a `send_to_phone` that was sent names the person, as household.yaml spells the name,
 because that is whom the person asked for. The answers of a `say_in_room` name rooms, as household.yaml
 spells them: the room it was said in, or, for a room household.yaml does not list, every room it does,
 because those are where the house can speak. The question of a client whose clients.yaml entry sets
 `confirm` names the action, the thing and the room, because that is what the person says yes to; it names
-only what that client may read (section 5). A routine's own question is no template at all: it is the owner's
-line in policy.yaml (`ask`, section 8), said as written.
+only what that client may read (section 5). The answer of a `todo_add` or `todo_done` that was done in part
+names the items that were not, in the caller's own words, because a person who hears only a number cannot say
+them again (section 3.3). A routine's own question is no template at all: it is the owner's line in
+policy.yaml (`ask`, section 8), said as written.
 
 | Reason | When | `say` |
 |---|---|---|
@@ -96,6 +98,8 @@ line in policy.yaml (`ask`, section 8), said as written.
 | `witness_unavailable` | no witness is set up, and ONLY the count asks for one: with `many_without_witness: refuse`, or for more than a yes can open | "That's 11 things at once. From here I can do up to 6 at a time." The second number is what would do from here: the key-alone cap this client meets, or, where more is asked about, what a yes opens |
 | `witness_unavailable` | no witness is set up, and anything ELSE asks for one: the label `haso_witness`, a witness-tier service or routine, the witness scope, a number no clamp bounds | "That one always needs a confirm button, and none is set up for this speaker." |
 | `invalid_arguments` | `send_to_phone`, for a note whose link or push would be too long to send (section 3.3) | "That's too long to send to a phone." |
+| `invalid_arguments` | `send_to_phone`, for a note that holds a web address (section 3.3) | "I can't put a web address on a phone." |
+| `invalid_arguments` | `say_in_room`, for a line that holds one of household.yaml's `speech.never_say` (section 3.3) | "I can't say that aloud. It could wake a speaker." It never repeats the word |
 | `invalid_arguments` | `say_in_room`, for a room household.yaml's `speech` does not list (section 3.3) | "I can only speak in the Kitchen or the Snug.", naming every room it lists, as it spells them |
 | `challenge_unknown` | the confirmation is used up, and by THIS call (same client, key and arguments; for a `save_scene` and a household write, the same question): it was carried out, that ended less than 60 seconds ago, and the answer was lost | what the lost answer said ("Saved.", for a scene; "Added.", for a list); "I've already done that." when it was silent |
 | `challenge_unknown` | the same, from the moment the yes is used up until its run has ended | "I'm still working on that." |
@@ -1508,13 +1512,14 @@ No other client is asked anything on this mount.
 | Tool | The question |
 |---|---|
 | `notes_append` | "Shall I note down feed the cat?", "Shall I note that down?" |
-| `todo_add` | "Shall I add oat milk to the shopping list?" |
-| `todo_done` | "Shall I tick off bread on the shopping list?" |
+| `todo_add` | "Shall I add oat milk to the shopping list?" Of several things it names every one, or says how many they are: "Shall I add 12 things to the shopping list?" |
+| `todo_done` | "Shall I tick off bread and eggs on the shopping list?", in the same way. One of several that is not on the list is named as well: it may be there when the yes comes |
 | `send_to_phone` | "Shall I send the note back by six to Ana's phone?", with a destination ", with directions to Old Mill?" A title is not said, nor how to travel |
 | `say_in_room` | "Shall I say dinner is ready in the Snug?" |
 
 - Nobody is asked about a write that could not be done: a list, a person, a room or an open item there is
-  not, or a note too long for a phone, is answered at once, as below. So is a tainted session.
+  not, a note too long for a phone or with a web address in it, or a line that `speech.never_say` rules out,
+  is answered at once, as below. So is a tainted session.
 - The yes is bound to the client, the tool and the digest of ALL the arguments. A session tainted before the
   yes comes is refused, and nothing is written.
 - The same yes sent again is `refused / challenge_unknown` and writes nothing, as every used-up confirmation.
@@ -1534,15 +1539,41 @@ model then neither refuses what the server would do, nor promises what it would 
 
 | Tool | Scope, bucket | Input | `detail` |
 |---|---|---|---|
-| `agenda` | `household:read`, the `read_per_minute` bucket | `{"range": "today" \| "tomorrow" \| "week"}`, whole days of `calendar.timezone` | `{"untrusted": true, "range", "events": [{"start", "end", "all_day", "summary", "spoken"?: {"start", "end"?}}]}`. `spoken` says when the event starts and ends, in `calendar.timezone` ("Spoken forms", section 3), and an all-day event only its first day (its `end` is the day after its last); the server words it from the times it parsed, never from the event's text. At most 20 events, oldest first, of the LISTED calendars only. `summary` is one printable line (control and invisible characters are dropped) cut to 120 characters. Description, location, attendees, links and organiser are dropped where the reply is decoded. There are no calendar writes |
-| `notes_search` | `household:read`, `read_per_minute` | `{"query": 1..80 characters, "limit"?: 1..5 (5)}`. A case-insensitive SUBSTRING, never a pattern | `{"untrusted": true, "notes": [{"note_id", "title", "source"}]}`; nothing found is `miss / no_match`. Scans at most 2,000 files and 20 MB: the folder's own notes in name order, then `mail/` newest first. `"truncated": true` in `detail` when a cap cut the scan, on a miss too (the key is absent otherwise) |
-| `notes_read` | `household:read`, `read_per_minute` | `{"note_id": 1..200 characters}`, an opaque id a search answered | `{"untrusted": true, "note_id", "source": "voice" \| "email" \| "file", "body", "truncated"}`; the body is cut to 2,000 characters. ANY id that does not resolve to a regular `.md` file inside the notes directory (`..`, an absolute path, a symlink out, a hidden file, another suffix) is `miss / no_match`, exactly like a note that does not exist. The file is then opened from the directory down with no symlink followed at any step. So a file or folder swapped for a symlink AFTER that check is `unavailable / history_unavailable`, never another file's text |
-| `notes_append` | `household:write`, the `household_write_per_minute` bucket | `{"text": 1..500 characters, not blank}` | none; `say` is "Noted.". Appends `- <date> <time> <text>` to the ONE file `voice-inbox.md`. Control characters and line breaks are removed. The client never names a file |
+| `agenda` | `household:read`, the `read_per_minute` bucket | `{"range": "today" \| "tomorrow" \| "week"}`, whole days of `calendar.timezone` | `{"untrusted": true, "range", "events": [{"start", "end", "all_day", "summary", "spoken"?: {"start", "end"?}}], "truncated"?: true, "unread_calendars"?: integer}`. `spoken` says when the event starts and ends, in `calendar.timezone` ("Spoken forms", section 3). Of an all-day event, whose `end` is the day AFTER its last, it says the first day, and as `end` the last day when that is another; the server words it from the times it parsed, never from the event's text. At most 20 events, oldest first by the moment they start, of the LISTED calendars only: `truncated` when there were more (the latest are left out), `unread_calendars` the number of listed calendars whose reference no longer resolves (both absent otherwise). `summary` is one printable line (control and invisible characters are dropped) cut to 120 characters. Description, location, attendees, links and organiser are dropped where the reply is decoded. There are no calendar writes |
+| `notes_search` | `household:read`, `read_per_minute` | `{"query": 1..80 characters, "limit"?: 1..5 (5)}`. A SUBSTRING, never a pattern. Neither case counts, nor how an accent is stored (both sides are read as NFKC), nor a curly apostrophe for a straight one | `{"untrusted": true, "notes": [{"note_id", "title", "source", "line"?}]}`; nothing found is `miss / no_match`. `line` is the line that holds the words, wherever in the note it stands (the first such line, and in `voice-inbox.md` the newest), one printable line cut to 520 characters; absent when the words span lines. Scans at most 2,000 files and 20 MB: the folder's own notes in name order, then `mail/` newest first. `"truncated": true` in `detail` when a cap cut the scan, or a file or a folder could not be read, on a miss too (the key is absent otherwise); when NOT ONE note could be read the answer is `unavailable / history_unavailable`. `"more": true` when more notes hold the words than `limit` lets it list: search again with more exact words (absent otherwise) |
+| `notes_read` | `household:read`, `read_per_minute` | `{"note_id": 1..200 characters}`, an opaque id a search answered | `{"untrusted": true, "note_id", "source": "voice" \| "email" \| "file", "body", "truncated"}`; the body is cut to 2,000 characters: the note's beginning, but of `voice-inbox.md`, which only ever grows, the newest whole lines that fit. ANY id that does not resolve to a regular `.md` file inside the notes directory (`..`, an absolute path, a symlink out, a hidden file, another suffix) is `miss / no_match`, exactly like a note that does not exist. The file is then opened from the directory down with no symlink followed at any step. So a file or folder swapped for a symlink AFTER that check is `unavailable / history_unavailable`, never another file's text |
+| `notes_append` | `household:write`, the `household_write_per_minute` bucket | `{"text": 1..500 characters, not blank}` | none; `say` is "Noted.". Appends `- <date> <time> <text>` to the ONE file `voice-inbox.md`, in the household's zone: `calendar.timezone` where household.yaml writes one, else the zone policy.yaml says times in ("Spoken forms", section 3). With neither, the time is in UTC and is followed by ` UTC`. Control characters and line breaks are removed. The client never names a file |
 | `todo_list` | `household:read`, `read_per_minute` | `{"list"?: 1..32 characters}`: the OWNER's name for one of the lists household.yaml names (section 12), ignoring case and outer spaces; absent means `todo.default`. Never an entity id: there is no field for one | `{"untrusted": true, "list": name, "items": [summary]}`: the OPEN items in the list's own order, summaries only (description, due date and uid are dropped where the reply is decoded), each one printable line cut to 200 characters, at most 50. `"truncated": true` when the list holds more (the key is absent otherwise). An empty list is `ok` with `items: []` |
-| `todo_add` | `household:write`, `household_write_per_minute` | `{"item": 1..200 characters, "list"?}`. `item` is reduced to ONE printable line (white space runs become a space, control and invisible characters go); nothing left is `invalid_arguments` | none; `say` is "Added.". ONE item per call. An add that timed out may still land |
-| `todo_done` | `household:write`, `household_write_per_minute` | as `todo_add` | none; `say` is "Ticked off.". Marks completed the ONE open item whose summary equals `item`, ignoring case and white space at either end. No such item is `miss / no_match`, "I can't find that on the list.", `{"matches": 0}`; several are `miss / no_match`, "More than one item matches that, so I've left them.", `{"matches": n}`; both change nothing. Nothing that was read is answered, so it does not taint. No delete, no rename, no due dates |
-| `send_to_phone` | `household:write`, `household_write_per_minute` | `{"person": 1..40 characters, "text": 1..400 characters, "title"?: 1..60 characters, "destination"?: 1..200 characters, "mode"?: "driving" \| "walking" \| "transit" \| "cycling"}`. Each text is reduced to ONE printable line, as `todo_add`'s item is; nothing left is `invalid_arguments`. `person` must then be one of the names household.yaml's `phones` lists (section 12), whole, ignoring case; the tool's description names them. A `text` whose first word holds an underscore, or is `TTS` in any case, is `invalid_arguments`: the Companion app would take it as a command. A `text`, `title` or `destination` that holds `{{`, `{%` or `{#` is `invalid_arguments` too: a Home Assistant before 2024.10 renders a notify action's message and title as a template, which can read any entity's state. `mode` goes with a `destination` only; alone it is `invalid_arguments` | none; `say` is "Sent to Alice's phone.", in household.yaml's spelling of the name. Sent means Home Assistant took the push, never that the phone showed it; a send that timed out may still arrive. ONE note per call, to ONE person, and nothing is read, so it does not taint |
+| `todo_add` | `household:write`, `household_write_per_minute` | `{"item": 1..200 characters, "also"?: at most 19 strings of 1..200 characters, "list"?}`. `item` and each entry of `also` is reduced to ONE printable line (white space runs become a space, control and invisible characters go); nothing left is `invalid_arguments` | none; `say` is "Added.", or "Added 6 things.". `also` holds what else was named in the same breath: one call and one write of the bucket, sent to Home Assistant one item after the other. The first that fails ends the call: `unavailable` when nothing was added, else `partial / some_calls_failed` ("Several items in one call", below) |
+| `todo_done` | `household:write`, `household_write_per_minute` | as `todo_add` | none; `say` is "Ticked off.", or "Ticked off 5 things.". Marks completed, for `item` and for each entry of `also`, the ONE open item whose summary equals it, ignoring case, white space at either end, how an accent is stored (NFKC) and a curly apostrophe for a straight one. The list is read once. When one thing was asked for, no such item is `miss / no_match`, "I can't find that on the list.", `{"matches": 0}`; several are `miss / no_match`, "More than one item matches that, so I've left them.", `{"matches": n}`; both change nothing. Of several, those with one match are ticked off and the others are named ("Several items in one call", below). Nothing that was read is answered, so it does not taint. No delete, no rename, no due dates |
+| `send_to_phone` | `household:write`, `household_write_per_minute` | `{"person": 1..40 characters, "text": 1..400 characters, "title"?: 1..60 characters, "destination"?: 1..200 characters, "mode"?: "driving" \| "walking" \| "transit" \| "cycling"}`. Each text is reduced to ONE printable line, as `todo_add`'s item is; nothing left is `invalid_arguments`. `person` must then be one of the names household.yaml's `phones` lists (section 12), whole, ignoring case; the tool's description names them. A `text` whose first word holds an underscore, or is `TTS` in any case, is `invalid_arguments`: the Companion app would take it as a command. A `text`, `title` or `destination` that holds `{{`, `{%` or `{#` is `invalid_arguments` too: a Home Assistant before 2024.10 renders a notify action's message and title as a template, which can read any entity's state. One that holds a web address is `invalid_arguments` as well, below. `mode` goes with a `destination` only; alone it is `invalid_arguments` | none; `say` is "Sent to Alice's phone.", in household.yaml's spelling of the name. Sent means Home Assistant took the push, never that the phone showed it; a send that timed out may still arrive. ONE note per call, to ONE person, and nothing is read, so it does not taint |
 | `say_in_room` | `household:write`, `household_write_per_minute` | `{"room": 1..40 characters, "text": 1..200 characters}`, both required. `room` is one of the rooms household.yaml's `speech` names (section 12), matched whole, ignoring case and white space at either end. `text` is ONE line: a control character, a line break or an invisible character (zero-width, a direction override) is `invalid_arguments`, never cleaned away; a run of spaces becomes one space, and spaces at either end go | none; `say` is "Said it in the Kitchen.", the room as household.yaml spells it. Starts the owner's ONE speech script and does not wait for it, so `ok` means the house was ASKED, never that anybody heard. An unknown room is `refused / invalid_arguments`, "I can only speak in the Kitchen or the Snug." (every configured name, as spelled there), `{"rooms": [the configured names]}`. A call that timed out may still have been said. Nothing is read, so it does not taint |
+
+**Several items in one call.** `todo_add` and `todo_done` take up to twenty things, `item` and `also`. When not
+all of them were done, `detail` and `say` tell them apart, in the caller's own words. A key is absent when it
+would be empty:
+
+| `detail` | `say` | What became of them |
+|---|---|---|
+| `added` or `ticked_off`: integer | "I added 2 of 4 things." | done; a thing named twice in one `todo_done` counts once |
+| `unknown`: [the one item] | "I'm not sure that tea was added." | it was sent and never answered, so it may stand on the list: do not send it again unasked |
+| `not_added` or `not_ticked_off` | "I couldn't add eggs." | Home Assistant refused it, or it was never sent |
+| `not_found` (`todo_done`) | "I can't find jam on the list." | no open item has that name |
+| `several_match` (`todo_done`) | "More than one item matches milk." | which one is meant is not clear, so none was ticked off |
+
+- The status is `partial / some_calls_failed` when anything was done, and `miss / no_match` when `todo_done`
+  found not one to tick off.
+- `say` names the items while their names take at most 200 characters together, and otherwise says how many
+  they are ("I couldn't add 9 of them."). `detail` always has them all.
+- **Time.** A call about several items goes on for six seconds at most: no item is begun that would not end in
+  them at the pace of the slowest so far, and one that is late is `unknown`. A client's own limit should be
+  longer, eight seconds say. The FIRST item, like the only one of a call, has ten seconds whatever the others.
+
+**A list's name.** The descriptions of the three to-do tools name the configured lists, the default one first
+(`Lists: "shopping"; "jobs". The first is meant when none is named.`). A `list` is also matched without a
+leading "the" and a trailing "list", as a person says it, on either side: "the shopping list" is the list called
+`shopping`, and "shopping" the one called `shopping list`. A list that has those very words for its name comes
+first, and words that could mean two lists mean neither.
 
 **An unknown list.** A `list` that is not one of the configured names is `miss / no_match`, "I don't know a
 list called that.", with `detail: {"lists": [the configured names]}`: the owner's words, not third-party
@@ -1551,6 +1582,18 @@ text. Nothing is asked of Home Assistant.
 **An unknown person.** A `person` that is not one of the configured names is `miss / no_match`, "I don't
 have a phone for anyone called that.", with `detail: {"people": [the configured names]}`: the owner's words,
 in the order of household.yaml. Nothing is asked of Home Assistant.
+
+**A web address in a note.** `refused / invalid_arguments`, "I can't put a web address on a phone.", when
+`text`, `title` or `destination` (it stands in for a title that is not given) holds one. The only link of a note
+is the server's own. What counts, after full-width characters are read as plain ones:
+
+- a scheme and `://`, and `www.`;
+- a full stop with a character that is no space right before it and two letters, or `xn--`, right behind it:
+  `x.example/p`, and the end of an e-mail address;
+- four numbers parted by full stops, `192.0.2.7`.
+
+"20:15", "3.50", "8.30pm", "e.g. milk" and "St. Mary" are none. "Buy milk.Thanks", without the space, is taken
+for one: nothing tells it from a domain name.
 
 **A note too long to send.** `refused / invalid_arguments`, "That's too long to send to a phone.", when the
 link would be longer than 2,048 characters, or when the push would not stay under 3,500 bytes: the UTF-8 of
@@ -1637,17 +1680,23 @@ another shape is `unavailable / house_unavailable`; a row of another shape is sk
 **Reasons:**
 
 - `scope_missing`, `client_suspended`, `rate_limited`, `invalid_arguments`, `no_match`;
+- `some_calls_failed` (`todo_add` and `todo_done` of several items);
 - `tainted_session` (the five writes);
 - `house_unavailable` and `house_not_synced`:
   - for `agenda`: Home Assistant is down, or NOT ONE listed calendar resolves any more. That is never
-    answered as an empty day;
+    answered as an empty day. So too when ONE listed calendar resolves and cannot be read: half a day is not
+    answered as the day. A synced calendar whose last fetch failed is such a one, until it is fetched again,
+    which for some integrations is a day later;
   - for the to-do tools: Home Assistant is down, late or refuses, or the asked list's reference resolves to no
-    one `todo` entity. That is never answered as an empty list;
+    one `todo` entity, or to one whose state is `unavailable` (a synced list that lost its login). Home
+    Assistant skips such a list in silence and reports success, so nothing is sent. That is never answered as
+    an empty list, nor as added;
   - for `send_to_phone` (`house_unavailable` only): Home Assistant is down, late or refuses the push, which
     is what it does with an action it does not know (`ha.request.failed` with `error_code=not_found`: the
     phone was set up again under another name). That is never answered as sent;
   - for `say_in_room`: Home Assistant is down or refuses, or the speech script's reference resolves to no one
-    `script` entity. Then nothing was started. When Home Assistant is LATE, or the connection drops after the
+    `script` entity, or to one that is `unavailable`, as a script is whose last edit does not validate. Then
+    nothing was started. When Home Assistant is LATE, or the connection drops after the
     request left, the script may have started all the same, and the sentence been said. A household write
     takes no idempotency key, so a client does not send it again unless the person asks. No other script is
     ever started;
@@ -1655,7 +1704,7 @@ another shape is `unavailable / house_unavailable`; a row of another shape is sk
 - `history_unavailable`: the notes directory cannot be read or written.
 
 **Audit.** Every call is audited as a TOOL_CALL record. Its `text` is the query, the note id, the appended
-words or, for the to-do tools, `<list name>: <item>` (`todo_list`: the list's name). That text never reaches a
+words or, for the to-do tools, `<list name>: <item>`, several items parted by `; ` (`todo_list`: the list's name). That text never reaches a
 log line. A `send_to_phone` record has no `text` at all: nothing of the note, its title, its destination or
 its link, and neither the person nor the phone's action, is kept in the audit trail or written to a log line,
 a span or a metric. `say_in_room`'s record keeps neither the room nor the words: it has no `text` and no
@@ -1670,6 +1719,11 @@ Home Assistant script that the OWNER writes decides how: which speaker, which vo
   third-party text), and nothing is asked of Home Assistant.
 - A sentence is said as it was asked or not at all. An unprintable character is refused, never dropped: what
   is left after dropping one is not what the person asked to be said.
+- A line that holds one of household.yaml's `speech.never_say` is refused, from every client, and nothing is
+  sent: a speaker that said the wake word would wake the node beside it, and the rest of the line would be a
+  command there, in a conversation of its own with no taint. Only letters and digits are compared, from the
+  start of a word, whatever stands between them: "HEY-COTTAGE!", "h e y cottage" and "Hey cottages" are all
+  `hey cottage`, and "they cottage" is not. Another spelling of the same sound ("hay cottage") is not found.
 - The ONE request is `script.turn_on` on the script's entity with
   `{"variables": {"room": <the room as household.yaml spells it>, "message": <text>}}`. It returns once the
   script has STARTED. No other variable, no entity id, no service and no script comes from a client.
@@ -2955,11 +3009,11 @@ attribution lives here. This section is for operators and for anyone who reads t
 | `item_id` | string | `announcement` |
 | `priority` | `normal` \| `high` | `announcement / queued`: as clients.yaml rates the helper |
 | `tainted`, `wake_word` | boolean | the SERVER's view of the session (what its taint ledger answered), or on `announcement / queued` whether the item is tainted; the client's wake-word claim |
-| `text`, `text_digest` | string | what a person said (an utterance, on the `run_routine` record too when it named a routine, the words of a `notes_append`, the query of a `notes_search`, the id of a `notes_read`, `<list name>: <item>` of a `todo_add` or `todo_done`, the list's name of a `todo_list`; never anything of a `send_to_phone`) or, for `weather`, the `when` that was asked for, and its SHA-256, on the `tool_call` record |
+| `text`, `text_digest` | string | what a person said (an utterance, on the `run_routine` record too when it named a routine, the words of a `notes_append`, the query of a `notes_search`, the id of a `notes_read`, `<list name>: <item>` of a `todo_add` or `todo_done`, several items parted by `; `, the list's name of a `todo_list`; never anything of a `send_to_phone`) or, for `weather`, the `when` that was asked for, and its SHA-256, on the `tool_call` record |
 
 | `kind` | `event` | Written by |
 |---|---|---|
-| `tool_call` | - | the call guard, at the end of every call. Not for a successful `node_hello` or outbox read (30-second polls). Repeated refusals that admission itself gives (`rate_limited`, `client_suspended`, `scope_missing`) are coalesced into one record a minute per client, bucket and reason, with `count`; the first is written at once. A call the client abandoned has no `tool_call` record: a `decision` and an `execution` without one is how a hang-up looks. |
+| `tool_call` | - | the call guard, at the end of every call it admitted or refused. Not for a call of a tool the key's scopes do not open, which is answered "unknown tool" before the guard (log event `tool.call.denied`). Not for a successful `node_hello` or outbox read (30-second polls). Repeated refusals that admission itself gives (`rate_limited`, `client_suspended`, `scope_missing`) are coalesced into one record a minute per client, bucket and reason, with `count`; the first is written at once. A call the client abandoned has no `tool_call` record: a `decision` and an `execution` without one is how a hang-up looks. So does a call that crashed after it ran, a bug, which logs `tool.call.crashed`. |
 | `decision` | - | the actuation use case, BEFORE anything runs |
 | `execution` | - | the executor itself, inside the run it shields from cancellation, so the record exists even when the client has hung up |
 | `challenge` | `minted`, `consumed`, `declined` (reason `confirmation_declined`), `refused` (with `reason`: a ledger refusal, `client_suspended` or `policy_changed`) | the actuation use case, and the household mount's writes for a client with `confirm: always`, whose `tool_call` is the only other record. A challenge that silently expires or is superseded leaves no audit record (it is a log event); its later retry is `refused`. |
@@ -2984,15 +3038,20 @@ An `execution` record, for example:
 - announcement text;
 - the `answer` of an `outbox_ack`;
 - anything of a `send_to_phone`: its words, title, destination and link, the person and the phone;
-- the name of an agent scene. A sentence that named one keeps neither its `text` nor its `text_digest`;
+- the name of an agent scene. A sentence that named one keeps neither its `text` nor its `text_digest`,
+  also when the scene was not run: the house was away, or it is another room's;
 - the room and the words of a `say_in_room`. Its `tool_call` record has neither `text` nor `text_digest`.
 
 A line holds the fields of the table above and nothing else, whatever the code hands over: the log has an
 allow-list of its own. It also drops `text` and `text_digest` from announcement, auth and config records,
 and from the acknowledgement and the outbox read.
 
-**Retention of what a person said.** `text` is stored only when the call was handled or refused. For a `miss`
-(the words went on to a language model), only `text_digest` is kept. How long:
+**Retention of what a person said.** `text` is stored when the call was handled or refused: `ok`, `partial`,
+`refused` and `needs_confirmation`. For a `miss` (the words went on to a language model), only `text_digest`
+is kept. So too for a SENTENCE answered `unavailable` (`handle_utterance`, and the `run_routine` it becomes
+when it names a routine): while Home Assistant is down that is the answer to ANY sentence, and a node lets it
+fall through to its model like a miss (section 4). Any other tool keeps the `text` of a call answered
+`unavailable`: a note or a list item that could not be saved stands nowhere else. How long:
 
 - As long as the rest of the record, unless `audit_text_days` (section 10) is set. Then the server takes
   `text` and `text_digest` out of every record older than that many days: at its start, and once a day.
@@ -3015,6 +3074,11 @@ and from the acknowledgement and the outbox read.
 - The server itself reads the newest 5,000 records when it starts and then every 600 s, to order
   `house://vocabulary` (section 4). Of an `execution` record it reads only `client_id`, `entity_ids` and
   `undo_of`. What one client did orders that client's list only.
+
+**Lines this build cannot read.** An unknown key is ignored. A word this build does not know (a tool or a
+reason of a newer build, after a rollback) leaves its field unset, and the rest of the record is read. A line
+that is torn or damaged, or whose `kind` or `status` is unknown, is skipped: it stays in the file, and
+`haso-mcp insights` counts it.
 
 **Fail closed.**
 
@@ -3163,7 +3227,7 @@ it should not be able to administer the house.
 | `mail.credentials_file` | required | a mode-600 file: the username on line one, the password on line two. Never logged |
 | `mail.authserv_id` | required | the authserv-id the RECEIVING provider writes into `Authentication-Results`. Only safe when that provider stamps this header on EVERY delivered message and removes incoming ones that carry its id (RFC 8601 section 5); check a delivered message before enabling. Never the id of an upstream relay: nothing would stop a sender from forging that header |
 | `mail.allowed_senders` | required, 1..32 | the household's own addresses |
-| `mail.rejected_folder` | `Rejected` | where rejected mail is moved; it must exist |
+| `mail.rejected_folder` | `Rejected` | where rejected mail is moved; it must exist. A name with a space is written as it is |
 | `mail.poll_s` | `300` | 30..86400; a failed poll is retried with a doubling delay, one hour at most |
 | `todo.lists` | required, 1..8 | the ONLY to-do lists the to-do tools reach: `{entity: {domain: todo, platform, unique_id}, name}`. `entity` is a rename-proof reference whose domain must be `todo`. `name` is the owner's short word for the list, the only thing a caller picks a list by: 1..32 characters of `a-z`, `0-9`, space, `_` and `-`, starting with a letter or digit, and no two lists share one. Without the `todo` key the three tools are NOT LISTED and answer as any unknown tool |
 | `todo.default` | the first list | the `name` a call that gives no `list` is about; it must be one of the listed names |
@@ -3174,6 +3238,7 @@ it should not be able to administer the house.
 | `reads_taint` | `true` | whether a household read that succeeds taints the session that made it, which ends house control and the five household writes in that conversation (section 3.3). `false` leaves the session as the read found it; a session tainted otherwise is refused as before. A YAML boolean and nothing else: `no` and `false` are the same, `"no"` or `0` is an error |
 | `speech.script` | required | the rename-proof reference `{domain: script, platform, unique_id}` of the ONE Home Assistant script `say_in_room` starts; its domain must be `script`. The owner writes it, with the two fields `room` and `message`, and it decides which speaker, which voice and how loud. Without the `speech` key the tool is NOT LISTED and answers as any unknown tool |
 | `speech.rooms` | required, 1..12 | `[{name}]`: the ONLY rooms a sentence can be said in, and what the tool's description names. `name` is 1..40 characters of one printable line, at most one space at a time, and no two rooms share one, ignoring case. The script is handed the name as written here |
+| `speech.never_say` | none | up to 20 lines that `say_in_room` never has said, in no room: write every wake word of the house here. Each is 1..40 characters of one printable line with at least three letters or digits. Without it every line is said |
 
 **Mail ingest** is a background service, not a tool. It never sends mail, never follows a link and never acts
 on what a message says.
@@ -3190,6 +3255,9 @@ How that header is read:
 - AS WRITTEN, never decoded. An RFC 2047 encoded-word the provider copied from the envelope address stays the
   inert text it is.
 - A header further down is ignored: a sender can forge those.
+- One that holds a quoted string ANYWHERE is a rejection, unread: a sender can put `; dmarc=pass ...` inside a
+  quoted envelope address, which a provider would copy there. A provider that quotes a harmless value (a
+  signature's `header.b="ab/cdEF"`) is refused for it too, on the days it does.
 - A pass for another domain is a rejection.
 - A bare From match is never enough.
 
@@ -3212,7 +3280,8 @@ How that header is read:
 
 **What is kept of an accepted message.**
 
-- Only the `text/plain` body. An HTML-only body has its tags stripped. Nothing is rendered or fetched.
+- Only the `text/plain` body. An HTML-only body, or one whose `text/plain` part is blank, has its tags
+  stripped. Nothing is rendered or fetched.
   Attachments are ignored.
 - The body is cut to 8,000 characters.
 - It is written as a NEW note `mail/<date>-<hash>.md`. The subject is never part of a path.

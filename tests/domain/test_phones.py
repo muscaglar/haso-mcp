@@ -84,7 +84,7 @@ def test_each_travel_mode_is_written_in_the_words_of_each_maps_app(
         "Mill?waypoints=Somewhere|Else",
         "10/12 Elm Lane; café + bar = 50% off",
         "Gare du Nord, Paris 北駅",
-        "https://evil.example/?destination=Mill",
+        "Mill/?destination=Barn",
     ],
 )
 def test_whatever_a_place_holds_it_is_one_destination_and_never_a_start(
@@ -284,6 +284,57 @@ def test_a_text_that_opens_a_template_is_refused_since_an_older_home_assistant_r
 
     with pytest.raises(InvalidValueError, match=f"{field} must not open a template"):
         PhoneMessageRequest(**fields)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "Read http://x.example",
+        "Read x.example/p today",
+        "HTTPS://X",
+        "intent://pay#Intent;end",
+        "Go to www. bank",
+        "Log in at bank.co.",
+        "Log in at bank\N{FULLWIDTH FULL STOP}example",
+        "Log in at bank\N{IDEOGRAPHIC FULL STOP}example",
+        "Log in at bank.xn--p1ai",
+        "Log in at b\u00fccher.\u0440\u0444",
+        "Write to ben@bank.example",
+        "Open 192.0.2.7/login",
+        "\uff48\uff54\uff54\uff50\uff1a//x",
+    ],
+)
+@pytest.mark.parametrize("field", ["text", "title", "destination"])
+def test_a_web_address_a_model_wrote_is_found_in_every_text_that_is_shown(
+    field: str, said: str
+) -> None:
+    # A place stands in for the title, and a phone makes a bare domain name a link to tap.
+    fields: dict[str, object] = {"person": "Alice", "text": "Dinner is at seven.", field: said}
+
+    assert PhoneMessageRequest(**fields).holds_web_address  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "The train is at 20:15, or at 8.30pm.",
+        "It costs 3.50, not 10.000.",
+        "Get e.g. milk, i.e. the U.H.T. sort.",
+        "Meet me at St. Mary's/the mill. Bring tea.",
+        "Wait...what? Well...",
+        "Version 1.2.3 and flat 2.B",
+        "\u6674\u308c\u3067\u3059\u3002\u51fa\u304b\u3051\u307e\u3059",  # two sentences
+    ],
+)
+def test_an_ordinary_note_holds_no_web_address(said: str) -> None:
+    assert not PhoneMessageRequest("Alice", said, said[:60], said).holds_web_address
+    assert PhonePush(said, said).title == said
+
+
+def test_a_push_shows_no_web_address_whoever_built_it() -> None:
+    for message, title in (("See x.example/p", None), ("Go.", "https://x.example")):
+        with pytest.raises(InvalidValueError, match="no web address"):
+            PhonePush(message, title)
 
 
 def test_a_push_opens_no_template_but_a_lone_brace_is_just_words() -> None:

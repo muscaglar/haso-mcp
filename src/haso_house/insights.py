@@ -116,6 +116,8 @@ class Insights:
     records: int
     first: datetime | None
     """The earliest record read: later than `since` when the log does not reach back that far."""
+    unreadable: int
+    """Lines of the files read that are no record: torn, damaged, or written by a newer build."""
     calls: tuple[CallTally, ...]
     refusals: Mapping[str, int]
     missed: tuple[MissedSentence, ...]
@@ -123,23 +125,35 @@ class Insights:
     narrowing: tuple[Narrowing, ...]
     actions: int
     undos: int
+    failed: int
+    """Actions the house was told and that changed nothing: a dead bulb, a hub that is away."""
     dry_runs: int
     durations_ms: Mapping[str, Spread]
 
 
-def summarise(records: Iterable[AuditRecord], *, since: datetime, until: datetime) -> Insights:
-    """Sum up `records`, which the caller has already cut to the stretch from `since` to `until`."""
+def summarise(
+    records: Iterable[AuditRecord], *, since: datetime, until: datetime, unreadable: int = 0
+) -> Insights:
+    """Sum up `records`, which the caller has already cut to the stretch from `since` to `until`.
+
+    A dry run is counted as one and nowhere else: nobody met it, so it is no use, no refusal, no
+    sentence to teach and no wait.
+    """
     every = tuple(records)
     of_kind: defaultdict[AuditKind, list[AuditRecord]] = defaultdict(list)
     for record in every:
         of_kind[record.kind].append(record)
-    calls, executions = of_kind[AuditKind.TOOL_CALL], of_kind[AuditKind.EXECUTION]
+    executions = of_kind[AuditKind.EXECUTION]
+    calls = [call for call in of_kind[AuditKind.TOOL_CALL] if not call.dry_run]
+    rehearsed = [call for call in of_kind[AuditKind.TOOL_CALL] if call.dry_run]
+    ran = [execution for execution in executions if execution.entity_ids]  # that changed something
     hidden = _hidden_refusals(calls, of_kind[AuditKind.DECISION])
     return Insights(
         since=since,
         until=until,
         records=len(every),
         first=min((record.at for record in every), default=None),
+        unreadable=unreadable,
         calls=_tallies(calls),
         refusals=_most_common(
             (_name(hidden.get(id(call), call.reason)), _weight(call))
@@ -149,9 +163,10 @@ def summarise(records: Iterable[AuditRecord], *, since: datetime, until: datetim
         missed=_missed([call for call in calls if id(call) not in hidden]),
         witness=_witness(of_kind[AuditKind.DECISION], of_kind[AuditKind.CHALLENGE]),
         narrowing=_narrowing(of_kind[AuditKind.DECISION], of_kind[AuditKind.CHALLENGE]),
-        actions=len(executions),
-        undos=sum(1 for execution in executions if execution.undo_of is not None),
-        dry_runs=sum(_weight(call) for call in calls if call.dry_run),
+        actions=len(ran),
+        undos=sum(1 for execution in ran if execution.undo_of is not None),
+        failed=len(executions) - len(ran),
+        dry_runs=sum(map(_weight, rehearsed)),
         durations_ms=_durations(calls),
     )
 
@@ -179,11 +194,15 @@ def _hidden_refusals(
 
     `out_of_scope` is never told to a client (no oracle): it is answered a miss, and of a routine
     `unknown_routine`. Only the DECISION record of the same request says it. Keyed by `id(call)`.
+    A `no_match` there IS a miss: the actuation path writes a refused decision for a thing the
+    house does not have as well, so that timing tells nothing.
     """
     refused = {
         decision.request_id: decision.reason
         for decision in decisions
-        if decision.outcome is DecisionOutcome.REFUSED and decision.request_id is not None
+        if decision.outcome is DecisionOutcome.REFUSED
+        and decision.reason is not ReasonCode.NO_MATCH
+        and decision.request_id is not None
     }
     return {
         id(call): refused[call.request_id]
@@ -296,13 +315,14 @@ def render_text(report: Insights) -> str:
     witness, press = report.witness, report.witness.press_s
     pressed = "" if press is None else f"; from the prompt to the press {_spread(press, 's')}"
     first = "" if report.first is None else f", the first at {report.first:%Y-%m-%d %H:%M}"
+    lost = f", {report.unreadable} lines that cannot be read" if report.unreadable else ""
     sentences = [
         (f"{missed.times}x", _sentence(missed)) for missed in report.missed[:_SENTENCES_SHOWN]
     ]
     paragraphs: list[list[str]] = [
         [
             f"haso-mcp insights, {report.since:%Y-%m-%d %H:%M} to {report.until:%Y-%m-%d %H:%M} "
-            f"UTC: {report.records} audit records{first}"
+            f"UTC: {report.records} audit records{first}{lost}"
         ],
         [
             "Requests per client and tool",
@@ -322,7 +342,7 @@ def render_text(report: Insights) -> str:
         *_narrowed(report.narrowing),
         [
             f"Actions: {report.actions} carried out ({report.undos} an undo); "
-            f"dry runs: {report.dry_runs}"
+            f"failed: {report.failed}; dry runs: {report.dry_runs}"
         ],
         [
             "Request duration per tool",

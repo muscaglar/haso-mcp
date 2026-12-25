@@ -13,7 +13,7 @@ import asyncio
 from collections.abc import Awaitable, Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, replace
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta, tzinfo
 from zoneinfo import ZoneInfo
 
 from haso_house.domain import (
@@ -188,23 +188,37 @@ class AgendaService:
                 unresolved=agenda.unresolved,
             )
             listed: list[JsonValue] = [self._said(asdict(event), now) for event in agenda.events]
+            # Said only when something is missing: a day with nothing on it is then not free.
+            missing: dict[str, JsonValue] = {"truncated": True} if agenda.truncated else {}
+            if agenda.unresolved:
+                missing["unread_calendars"] = agenda.unresolved
             return ToolEnvelope.ok(
-                detail={"untrusted": True, "range": span.value, "events": listed}
+                detail={"untrusted": True, "range": span.value, "events": listed, **missing}
             )
 
         return await self._desk.serve(ctx, EntryPoint.AGENDA, read)
 
     def _said(self, event: dict[str, JsonValue], now: datetime) -> dict[str, JsonValue]:
-        """The event with the words of its start, and of its end unless it lasts all day.
+        """The event with the words of its start and of its end.
 
         An all-day event's `end` is the day AFTER its last, as calendars keep it: said, it would
-        be a day too late, so only its first day is worded.
+        be a day too late, so its LAST day is worded, and nothing when that is its first as well.
         """
         start, end = str(event["start"]), str(event["end"])
         words = {"start": self._spoken.when(start, now)}
         if not event["all_day"]:
             words["end"] = self._spoken.when(end, now)
+        elif (last := _last_day(end)) is not None and last > start:
+            words["end"] = self._spoken.when(last, now)
         return with_spoken(event, words)
+
+
+def _last_day(end: str) -> str | None:
+    """The day before an all-day event's `end`; None when that is no date."""
+    try:
+        return (date.fromisoformat(end) - timedelta(days=1)).isoformat()
+    except (ValueError, OverflowError):
+        return None
 
 
 class NotesService:
@@ -215,9 +229,11 @@ class NotesService:
     An append that timed out may still land later.
     """
 
-    def __init__(self, desk: HouseholdDesk, notes: NotesStore) -> None:
+    def __init__(self, desk: HouseholdDesk, notes: NotesStore, zone: tzinfo | None = None) -> None:
+        """`zone` is the household's: what is dictated is stamped with the time it hears there."""
         self._desk = desk
         self._notes = notes
+        self._zone = zone
         self._worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="notes-store")
 
     async def _ask[ReplyT](self, work: Callable[..., ReplyT], *arguments: object) -> ReplyT:
@@ -225,19 +241,25 @@ class NotesService:
         return await wait_at_most(self._desk.clock, job, NOTES_TIMEOUT_S)
 
     async def notes_search(self, ctx: CallContext, request: NotesSearchRequest) -> ToolEnvelope:
-        """Answer with ids, titles and provenance; the bodies are read one by one."""
+        """Answer with ids, titles, provenance and the matching line; bodies are read one by one."""
 
         async def search() -> ToolEnvelope:
             found = await self._ask(self._notes.search, request.query, request.limit)
             self._desk.telemetry.event(
-                LogEvent.HOUSEHOLD_NOTES_SEARCHED, items=len(found.hits), truncated=found.truncated
+                LogEvent.HOUSEHOLD_NOTES_SEARCHED,
+                items=len(found.hits),
+                truncated=found.truncated,
+                unreadable=found.unreadable,
             )
-            # Said only when a scan cap cut the search short: a miss may then be no miss.
+            # Said only when not everything was looked at: a miss may then be no miss.
             cut: dict[str, JsonValue] = {"truncated": True} if found.truncated else {}
+            if found.more:  # what is listed is then not all there is
+                cut["more"] = True
             if not found.hits:
                 return ToolEnvelope.because(ReasonCode.NO_MATCH, detail=cut or None)
             listed: list[JsonValue] = [
                 {"note_id": hit.note_id, "title": hit.title, "source": hit.source.value}
+                | ({"line": hit.line} if hit.line else {})
                 for hit in found.hits
             ]
             return ToolEnvelope.ok(detail={"untrusted": True, "notes": listed, **cut})
@@ -271,7 +293,9 @@ class NotesService:
         """Add one line to the voice inbox, in an untainted session only."""
 
         async def append() -> ToolEnvelope:
-            await self._ask(self._notes.append, text, self._desk.clock.now())
+            now = self._desk.clock.now()
+            at = now if self._zone is None else now.astimezone(self._zone)
+            await self._ask(self._notes.append, text, at)
             self._desk.telemetry.event(LogEvent.HOUSEHOLD_NOTES_APPENDED)
             return ToolEnvelope.ok(say="Noted.")
 

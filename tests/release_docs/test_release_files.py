@@ -11,6 +11,7 @@ import io
 import json
 import re
 from collections.abc import Callable
+from datetime import timedelta
 from pathlib import Path
 from typing import Any, cast
 
@@ -22,6 +23,7 @@ from haso_house.domain import (
     ENTRY_POINTS,
     WITNESS_LABEL,
     AnnouncementDraft,
+    AuditKind,
     KeyAloneScope,
     Mount,
 )
@@ -320,3 +322,45 @@ def test_the_example_household_file_is_valid_and_is_the_one_the_contract_prints(
 
     assert config.calendar is not None and config.notes is not None and config.mail is not None
     assert yaml.safe_load(printed) == example
+
+
+def _trail_commands() -> list[str]:
+    """Every documented shell command that reads the audit files with jq, continued lines joined."""
+    commands: list[str] = []
+    for guide in GUIDES:
+        blocks = (REPO / guide).read_text(encoding="utf-8").split("```sh\n")[1:]
+        for block in blocks:
+            joined = re.sub(r"\\?\n\s+", " ", block.split("```", 1)[0])
+            commands += [line for line in joined.splitlines() if "/audit" in line and "jq" in line]
+    return commands
+
+
+def test_a_documented_look_into_the_trail_survives_a_torn_line_and_reads_every_file() -> None:
+    # A power cut leaves half a line in the file for good, and jq stops at the first of them. What
+    # was rotated away from `audit.jsonl` is part of the trail too.
+    commands = _trail_commands()
+
+    assert len(commands) >= 4
+    for command in commands:
+        assert "audit*.jsonl" in command and "jq -cR 'fromjson? | " in command, command
+
+
+def test_the_look_after_a_stolen_key_shows_every_kind_of_record_the_key_can_leave() -> None:
+    section = (REPO / "docs" / "RUNBOOK.md").read_text(encoding="utf-8").split("\n## 2. ", 1)[1]
+    kinds = re.search(r"\.kind \| IN\(([^)]*)\)", section)
+    table = section.split("| `kind` | What it tells you |", 1)[1].split("\n\n", 1)[0]
+
+    assert kinds is not None
+    shown = set(re.findall(r'"(\w+)"', kinds.group(1)))
+    # An announcement is somebody else's, and `config` is the server's own.
+    assert shown == {kind.value for kind in AuditKind} - {"announcement", "config"}
+    assert set(re.findall(r"^\| `(\w+)` \|", table, re.MULTILINE)) == shown
+
+
+def test_the_oldest_record_is_looked_for_beyond_the_reports_seven_days() -> None:
+    section = (REPO / "docs" / "RUNBOOK.md").read_text(encoding="utf-8").split("\n## 2. ", 1)[1]
+    check = section.split("still reaches\nback that far:", 1)[1].split("\n\n", 2)[1]
+
+    span = re.search(r"`insights (--since \w+)`", check)
+    assert span is not None
+    assert cli.parse(["insights", *span.group(1).split()]).since > timedelta(days=365)

@@ -96,6 +96,19 @@ CALL_TIMEOUT_S: Final = 10.0
 _DEAD: Final = "unavailable"
 """Exactly this state. `unknown` is NOT dead: it is the normal state of a scene that never ran."""
 
+
+def reachable(entity_id: EntityId, snapshot: HouseSnapshot) -> EntityId:
+    """`entity_id`, or `HouseUnavailableError` while its state is `unavailable`.
+
+    Home Assistant would accept the call, skip the dead target and answer success, and a person
+    would be told it was done.
+    """
+    state = snapshot.state(entity_id)
+    if state is not None and state.state == _DEAD:
+        raise HouseUnavailableError("the entity is unavailable, so a call would do nothing")
+    return entity_id
+
+
 _SHORTEST_USEFUL_READ_S: Final = 0.25
 """A recorder read whose turn comes with fewer seconds than this left of its budget is not sent."""
 
@@ -304,7 +317,8 @@ class TodoHa:
     this facade read. The entity is found by reference on the mirror and must be a to-do list;
     domain, service and the status `completed` are literals of the codec. It never touches the
     frozen service table or the executor. Every call raises the three errors of `HaLink.ask`,
-    `HouseNotSyncedError`, and `HouseUnavailableError` for a reference that resolves to no list.
+    `HouseNotSyncedError`, and `HouseUnavailableError` for a reference that resolves to no list, or
+    to one that is `unavailable`, on which Home Assistant would do nothing and answer success.
     """
 
     def __init__(
@@ -340,10 +354,11 @@ class TodoHa:
     def _entity_id(self, todo_list: EntityRef) -> EntityId:
         if todo_list not in self._lists:
             raise InvalidValueError("not a to-do list household.yaml names")
-        found = self._house.snapshot().by_ref(todo_list)
+        snapshot = self._house.snapshot()
+        found = snapshot.by_ref(todo_list)
         if found is None or found.domain != TODO_DOMAIN:
             raise HouseUnavailableError("the reference names no one to-do list")
-        return found.entity_id
+        return reachable(found.entity_id, snapshot)
 
 
 class PhoneHa:

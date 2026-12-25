@@ -163,6 +163,25 @@ async def test_a_note_too_long_to_send_is_refused_whole_and_never_cut(rig: Rig) 
     assert rig.link.asked == [] and rig.sent() == 0
 
 
+@pytest.mark.parametrize(
+    "note",
+    [
+        PhoneMessageRequest("Alice", "Your bank needs you: bank.example/login"),
+        PhoneMessageRequest("Alice", WORDS, title="https://bank.example"),
+        PhoneMessageRequest("Alice", WORDS, destination="bank.example/login"),
+    ],
+    ids=["words", "title", "place"],
+)
+async def test_a_web_address_is_refused_and_the_speaker_is_told_why(
+    rig: Rig, note: PhoneMessageRequest
+) -> None:
+    answer = await rig.phones.send_to_phone(rig.ctx(), note)
+
+    assert (answer.status, answer.reason) == (EnvelopeStatus.REFUSED, ReasonCode.INVALID_ARGUMENTS)
+    assert answer.say == "I can't put a web address on a phone."
+    assert rig.link.asked == [] and rig.sent() == 0
+
+
 async def test_once_the_conversation_read_untrusted_content_nothing_is_sent(rig: Rig) -> None:
     rig.taint.taint_session(*SESSION, TaintCause.HOUSEHOLD_READ)
     claimed = replace(clean_claims("session-2"), tainted=True, sources=("web_search",))

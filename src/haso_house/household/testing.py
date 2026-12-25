@@ -41,7 +41,8 @@ class InMemoryNotes:
         """Substring search over the bodies; nothing is ever cut short."""
         self._check()
         found = [key for key, body in self.bodies.items() if query.casefold() in body.casefold()]
-        return NoteSearch(tuple(NoteHit(key, key, NoteSource.FILE) for key in found[:limit]))
+        hits = tuple(NoteHit(key, key, NoteSource.FILE) for key in found[:limit])
+        return NoteSearch(hits, more=len(found) > limit)
 
     def read(self, note_id: str) -> Note | None:
         """The note with exactly this id."""

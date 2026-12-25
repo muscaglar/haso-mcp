@@ -299,10 +299,10 @@ async def _insights(call: _Call) -> int:
     until = call.clock.now()
     since = until - call.args.since
     path = call.settings().data_dir / AUDIT_FILE
-    records = read_audit_since(path, since)
-    if not records:  # a wrong `data_dir` must not read like a quiet week
+    read = read_audit_since(path, since)
+    if not read.records:  # a wrong `data_dir` must not read like a quiet week
         call.err.write(f"haso-mcp: no audit record since {since:%Y-%m-%d %H:%M} UTC in {path}\n")
-    report = summarise(records, since=since, until=until)
+    report = summarise(read.records, since=since, until=until, unreadable=read.unreadable)
     call.out.write(render_json(report) if call.args.json else render_text(report))
     return EXIT_OK
 

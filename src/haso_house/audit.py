@@ -16,7 +16,7 @@ import re
 import stat
 from collections.abc import Callable, Container, Generator, Iterator, Mapping
 from contextlib import ExitStack, contextmanager, suppress
-from dataclasses import fields
+from dataclasses import dataclass, fields
 from datetime import datetime
 from functools import partial
 from itertools import chain, islice
@@ -133,7 +133,19 @@ class NoAuditLog:
         return ()
 
 
-def read_audit_since(path: Path, since: datetime) -> tuple[AuditRecord, ...]:
+@dataclass(frozen=True, slots=True)
+class AuditStretch:
+    """A stretch of the trail, oldest record first.
+
+    `unreadable` is how many lines of the files read are no record this build knows: torn by a
+    power cut, damaged, or a newer build's. Nobody can say when they were written.
+    """
+
+    records: tuple[AuditRecord, ...]
+    unreadable: int = 0
+
+
+def read_audit_since(path: Path, since: datetime) -> AuditStretch:
     """Return the records written from `since` on, oldest first, rotated files included.
 
     It BLOCKS on the disk: for an offline command, never for the server. Records are not in time
@@ -215,8 +227,10 @@ class _AuditFiles:
         self._lock_path = path.with_name(f".{path.name}.lock")
         self._max_bytes = max_bytes
         self._keep_files = keep_files
+        # Three digits hold every number `audit_keep_files` allows. A longer one is a date, and the
+        # file a copy the owner put aside: rotating would delete it, as older than the oldest kept.
         self._rotated_name = re.compile(
-            rf"{re.escape(path.stem)}\.([1-9][0-9]*){re.escape(path.suffix)}"
+            rf"{re.escape(path.stem)}\.([1-9][0-9]{{0,2}}){re.escape(path.suffix)}"
         )
 
     def append(self, line: bytes) -> float | None:
@@ -240,17 +254,23 @@ class _AuditFiles:
         with ExitStack() as opened:
             return tuple(reversed(list(islice(self._newest_first(opened), limit))))
 
-    def since(self, at: datetime) -> tuple[AuditRecord, ...]:
-        """Return the readable records from `at` on, oldest first."""
+    def since(self, at: datetime) -> AuditStretch:
+        """Return the readable records from `at` on, and how many lines could not be read."""
         kept: list[AuditRecord] = []
+        unreadable = 0
         with ExitStack() as opened:
             for file in self._opened_newest_first(opened):
-                records = list(_records_from_the_end(file))
+                records: list[AuditRecord] = []
+                for line in _lines_from_the_end(file):
+                    if (record := _decode(line)) is not None:
+                        records.append(record)
+                    elif line.strip():
+                        unreadable += 1
                 recent = [record for record in records if record.at >= at]
                 if records and not recent:
                     break  # a whole file of older records: the files before it are older still
                 kept.extend(recent)
-        return tuple(reversed(kept))
+        return AuditStretch(tuple(reversed(kept)), unreadable)
 
     def _newest_first(self, opened: ExitStack) -> Iterator[AuditRecord]:
         files = self._opened_newest_first(opened)
@@ -262,7 +282,8 @@ class _AuditFiles:
         A rotation that follows renames and deletes files; it cannot disturb one that is open.
         """
         files: list[BinaryIO] = []
-        with suppress(FileNotFoundError), self._locked():  # no directory yet: nothing to read
+        # No directory yet: nothing to read.
+        with suppress(FileNotFoundError), self._locked(create=False):
             rotated = self._rotated()
             for path in (self._path, *(rotated[number] for number in sorted(rotated))):
                 with suppress(FileNotFoundError):
@@ -270,8 +291,17 @@ class _AuditFiles:
         return files
 
     @contextmanager
-    def _locked(self) -> Generator[None]:
-        descriptor = os.open(self._lock_path, os.O_RDWR | os.O_CREAT, _OWNER_ONLY)
+    def _locked(self, *, create: bool = True) -> Generator[None]:
+        """Hold the lock. A READER creates none: run as root, it would lock the server out.
+
+        Where there is no lock file no server has written, so a reader has nobody to wait for.
+        """
+        if not create and not self._lock_path.exists():
+            yield
+            return
+        descriptor = os.open(
+            self._lock_path, os.O_RDWR | (os.O_CREAT if create else 0), _OWNER_ONLY
+        )
         try:
             fcntl.flock(descriptor, fcntl.LOCK_EX)
             yield

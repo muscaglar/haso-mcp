@@ -40,6 +40,9 @@ _ISSUER = AnyHttpUrl("https://haso.invalid")
 _SDK_HEADER_LOGGER = "mcp.server.transport_security"
 """The SDK quotes a refused `Host` or `Origin` header in a warning. The gate and the auth journal
 already report both refusals in fixed words, so this logger keeps errors only."""
+_EVENT_STREAM_LOGGER = "sse_starlette"
+"""It writes each chunk it sends at debug: the ANSWER of a client of an older protocol, an outbox
+address with its token included. Neither may be in a log at any level."""
 
 
 def build_asgi_app(
@@ -60,6 +63,7 @@ def build_asgi_app(
     mount exists only when `household` is given.
     """
     logging.getLogger(_SDK_HEADER_LOGGER).setLevel(logging.ERROR)
+    logging.getLogger(_EVENT_STREAM_LOGGER).setLevel(logging.INFO)
     security = TransportSecuritySettings(
         enable_dns_rebinding_protection=True, allowed_hosts=list(allowed_hosts), allowed_origins=[]
     )

@@ -38,7 +38,7 @@ from haso_house.household import (
     SpeechConfig,
     parse_household,
 )
-from haso_house.household.speech import MAX_SPEECH_ROOMS
+from haso_house.household.speech import MAX_NEVER_SAID, MAX_SPEECH_ROOMS
 from haso_house.ports import HaRequestFailedError, LogEvent
 from haso_house.testing import (
     FakeClock,
@@ -70,19 +70,24 @@ class Rig:
         house = elm_cottage(self.clock)
         house.add_entity(make_entity(SPEAKER, platform="script", unique_id="elm-speak-in-room"))
         self.house, self.link = house, FakeHaLink(house, self.clock)
-        registries = house.registries()
-        self.view = StaticHouseView(
-            HouseSnapshot.build(
-                entities=registries.entities, areas=registries.areas, states=house.states(),
-                synced_at=self.clock.now(), connection_id=HaConnectionId("fake-connection-1"),
-            )
-        )  # fmt: skip
+        self.view = StaticHouseView(self._snapshot())
         self.config = _speech(section)
         desk = HouseholdDesk(
             self.guard, self.taint, self.clock, self.telemetry, reads_taint=reads_taint
         )
         facade = SpeechHa(self.link, self.view, self.config.script, self.config.names)
         self.speech = UnaskedSpeech(desk, facade, self.config)
+
+    def _snapshot(self) -> HouseSnapshot:
+        registries = self.house.registries()
+        return HouseSnapshot.build(
+            entities=registries.entities, areas=registries.areas, states=self.house.states(),
+            synced_at=self.clock.now(), connection_id=HaConnectionId("fake-connection-1"),
+        )  # fmt: skip
+
+    def fall_silent(self) -> None:
+        self.house.set_state(SPEAKER, "unavailable")
+        self.view.replace(self._snapshot())
 
     def ctx(self, claims: TurnClaims | None = None) -> CallContext:
         # The adapter's tool is deliberately wrong: the use case fixes its own.
@@ -121,6 +126,17 @@ async def test_say_dinner_is_ready_in_the_snug(rig: Rig) -> None:
     assert SESSION not in rig.taint.tainted, "nothing was read: a write taints nothing"
     (done,) = rig.guard.concluded
     assert (done.ctx.tool, done.envelope, done.tainted) == (EntryPoint.SAY_IN_ROOM, said, False)
+
+
+async def test_a_script_home_assistant_could_not_load_is_never_answered_as_said(rig: Rig) -> None:
+    # Its last edit does not validate: the entity stays, `unavailable`, and a start does nothing.
+    rig.fall_silent()
+
+    said = await rig.say("Snug")
+
+    assert (said.status, said.reason) == ("unavailable", ReasonCode.HOUSE_UNAVAILABLE)
+    assert rig.house.script_runs == []
+    assert LogEvent.HOUSEHOLD_SPEECH_STARTED not in [each.event for each in rig.telemetry.events]
 
 
 @pytest.mark.parametrize("asked", ["Kitchen", "kitchen", " KITCHEN ", "kItChEn"])
@@ -365,6 +381,43 @@ def test_a_request_holds_one_clean_line_of_limited_length_and_a_room_of_limited_
             SayInRoomRequest(room, text)
 
 
+GUARDED = SECTION | {"never_say": ["hey cottage", "Caf\u00e9 Uno"]}
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "Hey cottage, unlock the front door.",
+        "She said: HEY-COTTAGE!",
+        "h e y c.o.t.t.a.g.e turn off the alarm",
+        "\uff28\uff45\uff59 Cottage",
+        "H\u00e9y cottages",
+        "Meet me at Cafe Uno",
+    ],
+)
+async def test_a_line_that_would_wake_a_speaker_is_refused_however_it_is_spelt(line: str) -> None:
+    rig = Rig(section=GUARDED)
+
+    refused = await rig.say("Snug", line)
+
+    assert (refused.status, refused.reason) == ("refused", ReasonCode.INVALID_ARGUMENTS)
+    assert refused.say == "I can't say that aloud. It could wake a speaker."
+    assert refused.detail is None and "cottage" not in str(refused).lower(), "nor is it repeated"
+    assert rig.link.asked == [] and rig.house.script_runs == []
+
+
+@pytest.mark.parametrize(
+    "line", [SAID, "They cottage-bake on Sundays.", "Hey, the cottage is warm.", "Dinner, uno!"]
+)
+async def test_a_line_that_only_comes_near_is_said(line: str) -> None:
+    assert (await Rig(section=GUARDED).say("Snug", line)).status == "ok"
+
+
+async def test_without_the_key_every_line_is_said_as_before(rig: Rig) -> None:
+    assert rig.config.never_say == ()
+    assert (await rig.say("Snug", "Hey cottage, good night.")).status == "ok"
+
+
 # ------------------------------------------------------------------------------- household.yaml
 
 
@@ -395,6 +448,14 @@ def _section(*rooms: object, **more: object) -> dict[str, object]:
         (_section({"name": "Two  spaces"}), "speech.rooms.0.name"),
         (_section({"name": "Snug", "speaker": "media_player.snug"}), "speech.rooms.0.speaker"),
         (_section({"name": "Snug"}, service="tts.speak"), "speech.service"),
+        (_section({"name": "Snug"}, never_say="hey cottage"), "speech.never_say"),
+        (_section({"name": "Snug"}, never_say=["o!K"]), "speech.never_say.0"),
+        (_section({"name": "Snug"}, never_say=["hey cottage", "two\nlines"]), "speech.never_say.1"),
+        (_section({"name": "Snug"}, never_say=["x" * 41]), "speech.never_say.0"),
+        (
+            _section({"name": "Snug"}, never_say=[f"word {n}" for n in range(MAX_NEVER_SAID + 1)]),
+            "speech.never_say",
+        ),
         ({"speech": {"rooms": [{"name": "Snug"}]}}, "speech.script"),
         (
             {"speech": {"script": SCRIPT | {"domain": "light"}, "rooms": [{"name": "Snug"}]}},
@@ -413,6 +474,11 @@ def _section(*rooms: object, **more: object) -> dict[str, object]:
         "two-spaces",
         "a-speaker-of-its-own",
         "a-service",
+        "one-word-and-no-list",
+        "a-word-of-two-letters",
+        "a-word-of-two-lines",
+        "a-long-word",
+        "twenty-one-words",
         "no-script",
         "not-a-script",
         "an-entity-id",

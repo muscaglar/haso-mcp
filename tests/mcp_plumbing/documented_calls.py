@@ -113,8 +113,8 @@ DOCUMENTED: Mapping[EntryPoint, Arguments] = {
     EntryPoint.NOTES_READ: {"note_id": "house/boiler.md"},
     EntryPoint.NOTES_APPEND: {"text": "buy oat milk"},
     EntryPoint.TODO_LIST: {"list": "shopping"},
-    EntryPoint.TODO_ADD: {"item": "oat milk", "list": "shopping"},
-    EntryPoint.TODO_DONE: {"item": "oat milk", "list": "shopping"},
+    EntryPoint.TODO_ADD: {"item": "oat milk", "also": ["eggs", "tea"], "list": "shopping"},
+    EntryPoint.TODO_DONE: {"item": "oat milk", "also": ["eggs"], "list": "shopping"},
     EntryPoint.SEND_TO_PHONE: {
         "person": "alice",
         "text": "Dinner is at seven.",

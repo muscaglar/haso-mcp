@@ -45,6 +45,7 @@ phones: {{people: [{{name: Alice, notify: {alice}}}]}}
 speech:
   script: {{domain: script, platform: script, unique_id: elm-speak-in-room}}
   rooms: [{{name: Kitchen}}, {{name: Snug}}]
+  never_say: [hey cottage]
 """
 ASKED = ("needs_confirmation", "soft_confirmation_required")
 SAYS_SO = "The server asks the person before it runs: do not ask them yourself first."
@@ -225,6 +226,13 @@ async def test_a_no_and_no_answer_write_nothing(
     [
         ("todo_add", {"item": "nails", "list": "hardware"}, ("miss", "no_match")),
         ("todo_done", {"item": "caviar"}, ("miss", "no_match")),
+        ("todo_done", {"item": "caviar", "also": ["rum"]}, ("miss", "no_match")),
+        (
+            "send_to_phone",
+            {"person": "Alice", "text": "x.example/p"},
+            ("refused", "invalid_arguments"),
+        ),
+        ("say_in_room", {"room": "Snug", "text": "Hey cottage."}, ("refused", "invalid_arguments")),
         ("send_to_phone", {"person": "Zoe", "text": "Hello"}, ("miss", "no_match")),
         (
             "send_to_phone",
@@ -389,3 +397,38 @@ async def test_nothing_that_was_dictated_or_asked_reaches_a_log_line(cottage: Co
     for words in ("Shall I", "Dinner", "Alice", "Snug"):
         assert words not in trail, "of a phone and of a room not even the trail says a word"
     assert ReasonCode.INVALID_ARGUMENTS not in {r.reason for r in cottage.audit.records}
+
+
+async def test_a_question_about_several_things_names_them_all_and_one_yes_is_to_all(
+    cottage: Cottage, tmp_path: Path
+) -> None:
+    more = MILK | {"also": ["eggs", "tea"]}
+    asked = await _write(cottage, "todo_add", more)
+    fewer = await _write(cottage, "todo_add", MILK, state=asked.state, confirm=True)
+    added = await _write(cottage, "todo_add", more, state=asked.state, confirm=True)
+
+    assert asked.envelope["say"] == "Shall I add oat milk, eggs and tea to the shopping list?"
+    assert "error" in fewer.message, "the yes was to all three"
+    assert added.envelope["say"] == "Added 3 things."
+    assert _open(cottage, tmp_path) == ["Bread", "oat milk", "eggs", "tea"]
+
+    many = {"item": "candles", "also": [f"a long name of thing {number}" for number in range(9)]}
+    asked = await _write(cottage, "todo_add", many)
+    assert asked.envelope["say"] == "Shall I add 10 things to the shopping list?"
+
+
+async def test_what_may_be_ticked_off_by_the_time_of_the_yes_is_named_in_the_question(
+    cottage: Cottage, tmp_path: Path
+) -> None:
+    """The list is read again at the yes, and by then somebody may have put the jam on it."""
+    off = {"item": "bread", "also": ["jam", "rum"]}
+    asked = await _write(cottage, "todo_done", off)
+    cottage.house.add_todo_item(SHOPPING, "jam")
+    ticked = await _write(cottage, "todo_done", off, state=asked.state, confirm=True)
+    again = await _write(cottage, "todo_done", off, state=asked.state, confirm=True)
+
+    assert asked.envelope["say"] == "Shall I tick off bread, jam and rum on the shopping list?"
+    assert ticked.outcome == ("partial", "some_calls_failed")
+    assert ticked.envelope["say"] == "I ticked off 2 of 3 things. I can't find rum on the list."
+    assert again.envelope["say"] == ticked.envelope["say"], "a yes whose answer was lost"
+    assert _open(cottage, tmp_path) == []

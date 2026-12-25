@@ -45,6 +45,7 @@ from haso_house.domain import (
     JsonValue,
     ListingKind,
     QueryKind,
+    TodoItemRequest,
     TravelMode,
     WeatherWhen,
     frozen_object,
@@ -157,7 +158,15 @@ _TODO_LIST: JsonObject = {
     **_words(MAX_TODO_LIST_NAME_LENGTH),
     "description": "the household's own name for one of its lists; absent means the default list",
 }
-_TODO_ITEM = _closed({"item": _words(MAX_TODO_ITEM_LENGTH), "list": _TODO_LIST}, "item")
+_TODO_ALSO: JsonObject = {
+    "type": "array",
+    "items": _words(MAX_TODO_ITEM_LENGTH),
+    "maxItems": TodoItemRequest.MOST_AT_ONCE - 1,
+    "description": "everything else the person named in the same breath, one entry each",
+}
+_TODO_ITEM = _closed(
+    {"item": _words(MAX_TODO_ITEM_LENGTH), "also": _TODO_ALSO, "list": _TODO_LIST}, "item"
+)
 _E = EntryPoint
 
 _SCHEMAS: Mapping[EntryPoint, JsonObject] = {

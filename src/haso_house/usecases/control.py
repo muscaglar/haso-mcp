@@ -193,8 +193,12 @@ class FastPathService:
             work = EntityAction(plan.kind, plan.entities, plan.value, plan.unit, look=plan.look)
             return Proposed(work, {"intent": plan.intent}, sentence=True)
 
+        # The name of a scene, though it was not run: the house is not synced, or the scene is
+        # another room's. It is somebody's words all the same, and the trail never holds it.
+        a_scene = scenes is not None and scenes.book.named(request.text) is not None
+        text = None if a_scene else request.text
         return await self._pipeline.decide_and_act(
-            ctx, ref, propose, confirmation, text=request.text, dry_run=request.dry_run
+            ctx, ref, propose, confirmation, text=text, dry_run=request.dry_run
         )
 
     async def _run_routine(

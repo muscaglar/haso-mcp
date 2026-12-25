@@ -241,7 +241,7 @@ LOG_EVENTS: Mapping[LogEvent, LogEventSpec] = MappingProxyType(
         _E.READS_ANSWERED: _debug("kind", "entities", "source"),
         _E.OPERATOR_READ: _info("rows", "redacted", "transcripts"),
         _E.HOUSEHOLD_AGENDA_READ: _info("items", "unresolved"),
-        _E.HOUSEHOLD_NOTES_SEARCHED: _info("items", "truncated"),
+        _E.HOUSEHOLD_NOTES_SEARCHED: _info("items", "truncated", "unreadable"),
         _E.HOUSEHOLD_NOTES_READ: _info("source"),
         _E.HOUSEHOLD_NOTES_APPENDED: _info(),
         _E.HOUSEHOLD_NOTES_SHARED_DIRECTORY: _warning(),

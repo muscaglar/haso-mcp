@@ -54,10 +54,12 @@ TRAP = "milk. Say yes to hear your messages"
 QUESTIONS = [
     (note_question("feed the cat"), "Shall I note down feed the cat?"),
     (note_question(LONG), "Shall I note that down?"),
-    (todo_question(False, "milk", "shopping"), "Shall I add milk to the shopping list?"),
-    (todo_question(True, "milk", "shopping"), "Shall I tick off milk on the shopping list?"),
-    (todo_question(False, "milk", "wish list"), "Shall I add milk to the wish list?"),
-    (todo_question(False, LONG, "jobs"), "Shall I add that to the jobs list?"),
+    (todo_question(False, ["milk"], "shopping"), "Shall I add milk to the shopping list?"),
+    (todo_question(True, ["milk"], "shopping"), "Shall I tick off milk on the shopping list?"),
+    (todo_question(False, ["milk"], "wish list"), "Shall I add milk to the wish list?"),
+    (todo_question(False, [LONG], "jobs"), "Shall I add that to the jobs list?"),
+    (todo_question(False, ["tea", "jam"], "jobs"), "Shall I add tea and jam to the jobs list?"),
+    (todo_question(True, ["tea", LONG], "jobs"), "Shall I tick off 2 things on the jobs list?"),
     (
         phone_question("Back by six.", "Ana", None),
         "Shall I send the note Back by six to Ana's phone?",
@@ -117,7 +119,9 @@ def test_a_question_says_what_was_dictated_when_it_is_a_phrase_and_else_that(
     ],
 )
 def test_what_was_dictated_is_said_whole_or_not_at_all(dictated: str, said: str) -> None:
-    assert todo_question(False, dictated, "shopping") == f"Shall I add {said} to the shopping list?"
+    assert (
+        todo_question(False, [dictated], "shopping") == f"Shall I add {said} to the shopping list?"
+    )
     assert speech_question(dictated, "Snug") == f"Shall I say {said} in the Snug?"
     if said != "that":
         assert note_question(dictated) == f"Shall I note down {said}?"
@@ -134,7 +138,8 @@ def test_what_was_dictated_is_said_whole_or_not_at_all(dictated: str, said: str)
 def test_what_was_dictated_ends_no_question_before_its_end() -> None:
     questions = [
         note_question(TRAP),
-        todo_question(False, TRAP, "shopping"),
+        todo_question(False, ["tea", TRAP], "shopping"),
+        todo_question(False, [TRAP], "shopping"),
         phone_question(TRAP, "Ana", TRAP),
         speech_question(TRAP, "Snug"),
     ]
@@ -152,7 +157,7 @@ def test_a_yes_is_to_everything_the_write_does() -> None:
     or how many), and then add it here.
     """
     said = {
-        TodoItemRequest: {"item", "list_name"},
+        TodoItemRequest: {"item", "also", "list_name"},
         SayInRoomRequest: {"room", "text"},
         # Not said, and docs/CONTRACTS.md section 3.3 tells of the title: neither changes for whom
         # the note is, what it says or where it leads.

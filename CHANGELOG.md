@@ -8,6 +8,97 @@ a metric name) is marked **contract**.
 The first version, not released yet. Newest first; an entry marked **contract** adds to or changes what a
 client, an operator, a file or a log reader can rely on.
 
+- Fixed: `mail.rejected_folder` may hold a space ("Junk Email"). On some versions of Python the name went to the
+  mailbox as two words, which refuses it, so the poll failed at the first rejected message, every time. A name
+  written with its own quotation marks still works. UNVERIFIED against a real mailbox.
+- Fixed: at log level `debug` the library that answers clients of an older protocol wrote every answer into the
+  log, an outbox address with its token included. It is held at `info`.
+- Documentation: a call of a tool the key does not hold is in the log (`tool.call.denied`) and not in the audit
+  trail. `docs/SECURITY-MODEL.md` and section 9 of the contract said that every call is audited, and the runbook
+  sent the owner of a stolen key to the trail alone.
+- Documentation: how far back the audit trail reaches is asked with `insights --since 9999d`. Without it the report
+  names the first record of the last week, and older evidence looked lost.
+- Documentation: after a stolen key, look for the agent scenes it saved or replaced as well. The command left their
+  records out, and nothing said that such a scene goes on running once the key is revoked.
+- Documentation: the commands that look into the audit trail with `jq` pass over a line a power cut left torn, and
+  read the rotated files too. The one for a stolen key printed nothing but a parse error at the first such line.
+- Fixed, **contract**: `insights` counts a dry run as a dry run only. A replay of a few hundred old turns filled the
+  week's missed sentences, refusals and durations with calls nobody had made. With `--json`, `calls`, `refusals`,
+  `missed` and `durations_ms` leave dry runs out.
+- Fixed: `insights` no longer lists `no_match` under "Refusals by reason". Asking for a thing the house does not
+  have is a miss, and no scope or policy can be changed to mend it.
+- Fixed, **contract**: `insights` counts an action as carried out only when it changed something, and the others as
+  `failed`. A week of a dead bulb read as a week of lights switched on. With `--json`, `actions` and `undos` hold
+  only those that changed something, and `failed` is new.
+- Fixed, **contract**: after a rollback, one word an older version does not know (a new tool, a new reason) no
+  longer makes the whole audit record vanish from `audit_tail` and `insights`: only that field is left out.
+  `insights` says how many lines it could not read (`unreadable` with `--json`).
+- Fixed: a copy of the audit log put aside under a date (`audit.20260302.jsonl`) is no longer taken for a rotated
+  file, and deleted by the next rotation. Only numbers of up to three digits are.
+- Fixed: `insights` and `audit_tail` create no lock file. Run as root in a `data_dir` without one (a backup put
+  back, a lock deleted by hand), `insights` left a root-owned `.audit.jsonl.lock` that kept the server from
+  writing its trail, and so from doing anything.
+- Fixed, **contract**: `agenda` says when it is not the whole agenda: `truncated: true` when there were more
+  than twenty events, `unread_calendars` when a listed calendar no longer resolves. Both were left out in
+  silence, and "am I free on Saturday?" was answered from the first five days. Events are ordered by the moment
+  they start, not by the text of it, which put two offsets in the wrong order. An all-day event of several days
+  has the words of its LAST day as `spoken.end`, and the tool's description says that `end` is the day after.
+- Fixed, **contract**: "add milk to the shopping list" reaches the list called `shopping` when the model
+  passes the words "the shopping list", and one called `shopping list` in the same way. Only the exact name was
+  taken, no tool said what the names are, and the refusal ended the turn. The descriptions of the three to-do
+  tools now name the lists, the default one first.
+- Fixed, **contract**: `todo_add` and `todo_done` take everything a person named in one call: `also`, at most 19
+  more items beside `item`. They took one item a call, and a node that allows a turn four calls stopped after the
+  fourth item with nobody saying what was missing. One call is one write of the `household_write_per_minute`
+  bucket. "Added 6 things.", or `partial / some_calls_failed` with a `say` that names what was not added, not on
+  the list, or could be several items. An item whose answer never came is told apart (`unknown`), since it may
+  have been added. A call about several items goes on for six seconds at most, because a node that waits eight
+  and gives up hears neither what is on the list nor what is missing. A client with `confirm: always` is asked
+  ONCE, about all of them: "Shall I add milk, eggs and tea to the shopping list?", or how many they are.
+  UNVERIFIED against a real Home Assistant, and against a list that is kept in a cloud and slow to answer.
+- Fixed, **contract**: `send_to_phone` refuses a note whose words, title or place hold a web address, "I can't put
+  a web address on a phone.". A phone makes `x.example/p` in the words a link to tap, so the rule that only the
+  server writes a link held for the link alone. An e-mail address is refused by the same rule.
+- Added, **contract**: `speech.never_say` in household.yaml, the wake words of the house. `say_in_room` refuses a
+  line that holds one, "I can't say that aloud. It could wake a speaker.", whoever asks: a node could be made to
+  say another node's wake word and a command behind it. Left out, every line is said as before, so write them in.
+  UNVERIFIED against a real speaker and a real wake word.
+- Fixed: a mail whose `text/plain` part is blank beside a full HTML one is kept as its HTML text, and no
+  longer moved to Rejected as `unreadable`. The contract and the runbook now say that a quotation mark in the
+  provider's `Authentication-Results` header is a rejection, which it always was.
+- Fixed: a dictated note and a stored mail are on the disk before they count as kept. Notes were the one store
+  that was never flushed, so a power cut could lose a line already answered "Noted.", or leave an empty mail
+  note that passed for the message, which was marked seen and never offered again. A mail note now gets its
+  name only when it is whole, and an empty one is written again when its message is offered again.
+- Fixed, **contract**: a dictated note is stamped in the household's own time: `calendar.timezone` where it is
+  written, else the zone policy.yaml says times in. It was stamped in UTC and did not say so, an hour out all
+  summer and on the day before just after midnight. With no zone known the line says `UTC`. Lines already in
+  `voice-inbox.md` stay as they are.
+- Fixed, **contract**: `notes_search` says `more: true` when more notes hold the words than the five it
+  answers; it used to stop at the fifth in silence, so the note asked for could be one of the others.
+- Fixed, **contract**: one note file the server's user may not open (copied in with `sudo`), or that the disk
+  cannot read, no longer stops every notes search, and a folder it may not open is no longer passed over in
+  silence. The search goes on and says `truncated: true`, and `household.notes.searched` has a new field
+  `unreadable`, the number of such files and folders. Only when not one note can be read is the answer
+  `unavailable / history_unavailable`.
+- Fixed: words typed on a phone are found by the same words said aloud. `notes_search` and `todo_done` told a
+  curly apostrophe from a straight one, and an accent stored as a mark of its own from a composed letter, so
+  "Ben's birthday" was not in the notes and could not be ticked off. What is served stays as it was written.
+- Fixed, **contract**: a dictated note can be read back however long the inbox has grown. `notes_read` cut
+  `voice-inbox.md` to its FIRST 2,000 characters, so after some thirty notes every newer one was found by a
+  search and never read. It now serves the newest whole lines that fit, still with `truncated: true`. And each
+  hit of `notes_search` carries `line`, the line that matched, so an old line of the inbox, or a match past
+  the cut of any long note, is served as well.
+- Fixed: `todo_add`, `todo_done` and `say_in_room` no longer answer "Added.", "Ticked off." or "Said it in the
+  Kitchen." about a to-do list or a speech script that Home Assistant has as `unavailable`. Home Assistant
+  skips such an entity in silence and reports success. They now answer `unavailable / house_unavailable`, as
+  `act` does for a dead device, and send nothing. UNVERIFIED against a real Home Assistant.
+- Fixed, **contract**: the audit trail no longer keeps the words of a sentence answered `unavailable`. While
+  Home Assistant is down that is the answer to ANY sentence, and a node sends the words on to its language
+  model, so private sentences stood word for word in `audit.jsonl`; now only `text_digest` is kept, as for a
+  `miss`. The words of a note or a list item that could not be saved are still kept: they stand nowhere else.
+  And a sentence that is the name of an agent scene leaves neither text nor digest when the scene was not run
+  either (the house was away, or it is another room's scene). Lines already written stay as they are.
 - **contract** A sentence that ran out of time is not done twice. When a call of `handle_utterance` was sent
   and never answered, the answer was `unavailable / execution_failed`, which a node hands to its language
   model, and the model asked for the same thing under a key of its own: a second song skipped, a routine

@@ -8,8 +8,9 @@ from __future__ import annotations
 
 import json
 from dataclasses import replace
-from datetime import timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
+from typing import TypedDict
 
 from haso_house.audit import AUDIT_FILE, JsonlAuditLog
 from haso_house.domain import (
@@ -39,7 +40,13 @@ from haso_house.testing import (
 from tests.cli.conftest import CommandLine
 from tests.e2e.harness import act, edited_clients, open_cottage
 
-WEEK = {"since": ELM_EPOCH, "until": ELM_EPOCH + timedelta(days=7)}
+
+class _Stretch(TypedDict):
+    since: datetime
+    until: datetime
+
+
+WEEK: _Stretch = {"since": ELM_EPOCH, "until": ELM_EPOCH + timedelta(days=7)}
 GOODNIGHT, WELCOME = RoutineId("goodnight"), RoutineId("welcome_home")
 TITLE = "Clients asked first (`confirm`), or with a list of `routines` (clients.yaml)"
 ASKED, LET_RUN = DecisionOutcome.NEEDS_CONFIRMATION, DecisionOutcome.APPROVED

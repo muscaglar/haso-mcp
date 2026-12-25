@@ -374,26 +374,40 @@ room. An entity that has no area is not among them.
 **3. Read the audit trail for its client id.**
 
 ```sh
-sudo sh -c 'cat /var/lib/haso-mcp/audit*.jsonl' | jq -cs 'map(select(.client_id == "kitchen-node"
-  and (.kind | IN("tool_call", "decision", "execution", "challenge", "auth")))) | sort_by(.at) | .[]'
+sudo sh -c 'cat /var/lib/haso-mcp/audit*.jsonl' | jq -cR 'fromjson? | select(.client_id == "kitchen-node"
+  and (.kind | IN("tool_call", "decision", "execution", "challenge", "auth",
+    "scene")))' | jq -cs 'sort_by(.at) | .[]'
 ```
+
+(`fromjson?` passes over a line that a power cut left torn. Such a line stays in the file, and without this jq
+stops at it.)
 
 Start from when the node was last known to be in the right hands. Check FIRST that the trail still reaches
 back that far:
 
-- The `insights` line `the first at ...` (section 7) names the oldest record kept.
+- `insights --since 9999d` (section 7): its line `the first at ...` then names the oldest record kept. Without
+  `--since` it is the first of the last 7 days, however far the trail goes back.
 - A key running flat out wraps the default 300 MB in about three and a half days.
 - `audit.history.dropped` in the server's log says when that happened, and how old the lost records were.
 
 | `kind` | What it tells you |
 |---|---|
-| `tool_call` | How each call ended: `tool`, `status`, `reason`. It alone carries the WORDS of the turn (`text`), kept when the call was handled or refused; a miss keeps only `text_digest`. The `request_id` joins it to the records below. |
+| `tool_call` | How each call ended: `tool`, `status`, `reason`. It alone carries the WORDS of the turn (`text`), kept when the call was handled or refused; a miss, and a sentence said while the house was away (`unavailable`), keep only `text_digest`. The `request_id` joins it to the records below. |
 | `decision` | What was asked for and what policy answered: `outcome`, `tier`, `reason`, `entity_ids`, and `services` unless it was refused (so a confirmation nobody gave still says whether the blind was to open or to close). Written BEFORE anything ran. |
 | `execution` | What actually changed (`entity_ids`), what failed (`failed_ids`), which `services`. An execution with `tier: "witness"` names the button that confirmed it (`evidence_entity`): somebody in the house pressed it. |
 | `challenge` | Confirmations that were `minted`, `consumed`, `declined` or `refused`. Many `minted` with no `consumed` is a key asking for things it could not confirm. |
 | `auth` | Refused requests, coalesced to one record a minute with a `count`: `expired_key`, `suspended`, `wrong_mount` (the key was tried on the operator mount). |
+| `scene` | A scene the key `saved`, or `replaced`: its `scene_id`, and its lights as `entity_ids`. The scene OUTLIVES the key: the other speakers go on running it. |
 
-A `decision` and an `execution` with no `tool_call` record is a client that hung up. The action ran anyway.
+A `decision` and an `execution` with no `tool_call` record is a client that hung up, or a bug that ended the call
+(`tool.call.crashed` in the server's log). The action ran anyway.
+
+Calls of tools the key does not hold are NOT in the trail. They reached nothing. The log has them as
+`tool.call.denied`, with the client id: `journalctl -u haso-mcp -o cat | grep tool.call.denied`.
+
+**Where agent scenes are on, look at what the key left.** `haso-mcp scenes list` (section 13) names the speaker
+that saved each scene last, and when. Delete the ones the key saved or replaced while it was in the wrong hands:
+the scene as it was before cannot be had back, so save it again.
 
 **Who sees the words.**
 
@@ -661,13 +675,15 @@ With `household:read` it can read:
 
 - the start, end and title of the events of the LISTED calendars (never a description, a location or an
   attendee);
-- every `.md` file of the notes directory, stored mail included, 2,000 characters a read;
+- every `.md` file of the notes directory, stored mail included, 2,000 characters a read (of `voice-inbox.md`
+  the newest), and the line a search matched, wherever it stands;
 - the open items of the to-do lists household.yaml names.
 
 With `household:write` it can do this, six writes a minute in all, and nothing else:
 
 - add lines to `voice-inbox.md`;
-- where household.yaml has a `todo` key, add items to the listed lists and tick them off;
+- where household.yaml has a `todo` key, add items to the listed lists (at most twenty a write) and tick them
+  off;
 - where it has a `phones` key, put a note of its own words on the phone of a listed person, with
   directions to any place it names (section 14);
 - where it has a `speech` key, have its script say a line of up to 200 characters in a listed room.
@@ -686,8 +702,17 @@ script, or have a line said in a room household.yaml does not list. So:
 - Every read of a note is a TOOL_CALL audit record whose `text` is the query or the note id:
 
   ```sh
-  sudo jq -c 'select(.tool == "notes_read" or .tool == "notes_search")' /var/lib/haso-mcp/audit.jsonl
+  sudo sh -c 'cat /var/lib/haso-mcp/audit*.jsonl' \
+    | jq -cR 'fromjson? | select(.tool == "notes_read" or .tool == "notes_search")'
   ```
+
+### "The house isn't answering right now", to every question about the calendar
+
+The lights work and only the agenda is refused: ONE of the listed calendars cannot be read. Half a day is
+never read out as the day, so one that fails refuses the whole answer. In Home Assistant, look for a listed
+calendar that is `unavailable` (Developer tools, States) and reload its integration. A calendar fetched from a
+link is fetched once a day, so without the reload it can stay so until tomorrow. One that is gone for good has
+to leave `household.yaml`.
 
 ### "It won't switch the light on after it read the calendar."
 
@@ -723,7 +748,7 @@ journalctl -u haso-mcp -o cat | jq -cR 'fromjson? | select(.event | startswith("
 | `reason` | Meaning | Do |
 |---|---|---|
 | `sender_not_listed` | the From address is not in `mail.allowed_senders` (or there are several) | add the address, restart; nothing else makes a sender welcome |
-| `not_authenticated` | the TOPMOST `Authentication-Results` header is not your provider's, or does not say `dmarc=pass` for the sender's own domain | open a rejected message in the `Rejected` folder and compare the header's first word with `mail.authserv_id`; a sender whose domain publishes no DMARC policy cannot be accepted, by design |
+| `not_authenticated` | the TOPMOST `Authentication-Results` header is not your provider's, or does not say `dmarc=pass` for the sender's own domain, or holds a `"` anywhere | open a rejected message in the `Rejected` folder and compare the header's first word with `mail.authserv_id`; a sender whose domain publishes no DMARC policy cannot be accepted, by design |
 | `too_large` | more than 256 KB | send text, not attachments |
 | `unreadable` | no text part at all, a `From` or `Content-*` header over 2 KB (long enough to stall the parser), or a message the parser or the notes store could not take | - |
 
@@ -801,8 +826,14 @@ a speaker, a service or any other entity, and it does not wait for the script to
    speech:
      script: {domain: script, platform: script, unique_id: "(from step 2)"}
      rooms: [{name: Kitchen}, {name: Snug}]
+     never_say: [hey cottage]   # every wake word that a voice node of the house listens for
    ```
 
+   `never_say` keeps one speaker from waking the next. Without it a node in the snug hears "hey cottage,
+   unlock the door" from the snug's speaker as if a person had said it. A line that holds such a word is
+   refused ("I can't say that aloud. It could wake a speaker."), however it is spaced or written. Add other
+   spellings of the same sound yourself. Try it on your own speakers: a node may also wake on words that only
+   sound near.
 4. **Give the node's key the scope** `household:write`.
 5. **Check it** with `haso-mcp lint`. When the reference is wrong it reports
    `speech script: script/script/... does not resolve to exactly one entity`. Until it resolves, the tool
@@ -869,8 +900,10 @@ sudo systemd-run --pipe --wait --collect --quiet -p User=haso-mcp \
   `read_per_minute` for nodes that need less.
 
 **Check the first line.** It names the first record it read (`the first at ...`). Later than the start of the
-stretch means the log does not reach back that far. With no record at all, it says on standard error which
-file it looked in. Check `HASO_MCP_DATA_DIR` before you believe a quiet week.
+stretch means the log does not reach back that far. It also counts the lines that cannot be read, when there
+are any: cut short by a power cut, damaged, or written by a newer version before a rollback. With no record at
+all, it says on standard error which file it looked in. Check `HASO_MCP_DATA_DIR` before you believe a quiet
+week.
 
 ### What each paragraph tells you
 
@@ -926,8 +959,13 @@ did something in that stretch.
   told there is no such routine, or no such tool when its list is empty. A sentence that names one is not
   counted here: it is a miss like any other.
 
-**Actions, dry runs.** What really ran, how many of those were an `undo`, and how many calls only asked
-"what would happen".
+**Actions, dry runs.** What really changed something, how many of those were an `undo`, how many actions
+`failed` (the house was told and nothing changed), and how many calls only asked "what would happen".
+
+- A dry run is counted here and in no other paragraph. So replaying old turns to compare two models adds no
+  missed sentence, no refusal and no duration to the week.
+- Many failed: a dead bulb, or a hub that is away. The `execution` records of the audit trail name the things
+  under `failed_ids`.
 
 - Many undos after one kind of request: the fast path or the model misunderstands it.
 
@@ -1175,7 +1213,8 @@ are not listed.
    -> the entity -> the cogwheel, and in `config/.storage/core.entity_registry`.
 3. **Name it in `household.yaml`** (section 6 sets that file up), and restart.
    - `name` is the household's own short word for the list, in lower case. It is what a person says, and the
-     only thing a speaker picks a list by.
+     only thing a speaker picks a list by ("the shopping list" is `shopping` too). The language model is told
+     the names.
    - `default` is the list meant when nobody names one.
 
    ```yaml
@@ -1200,11 +1239,14 @@ are not listed.
 - With `reads_taint: false` in household.yaml it ends neither, and the tools tell the model so. Change the
   node in the same step (section 6).
 - Adding and ticking off end nothing, either way.
-- `todo_done` ticks an item only when exactly ONE open item has that name (case does not count). Otherwise it
-  says so and changes nothing.
+- `todo_done` ticks an item only when exactly ONE open item has that name (case does not count, nor a
+  curly apostrophe for a straight one). Otherwise it says so and leaves that item.
+- Up to twenty things can be added, or ticked off, in one sentence. A list that is slow to answer (one kept in
+  a cloud) may not take them all in the six seconds such a call has: the speaker then says which are missing.
 - There is no delete, no rename and no due date.
-- The audit trail holds the list's name and the dictated words of every call (`text`, withheld from an
-  operator key without `operator:transcripts`). No log line holds either.
+- The audit trail holds the list's name and the dictated words of a call (`text`, withheld from an operator key
+  without `operator:transcripts`), also when the house was away and nothing was added. Of a call that found no
+  such list or item it holds only a digest. No log line holds either.
 
 **A list stays "not answering" while `lint` is clean**, though Home Assistant shows it. The integration
 answers `todo.get_items` in a shape this server does not know. That is a bug to report, with the output of
@@ -1314,7 +1356,7 @@ How to tell it worked:
   a `scene / saved` or `replaced` record, which names the speaker:
 
   ```sh
-  sudo jq -c 'select(.kind == "scene")' /var/lib/haso-mcp/audit.jsonl
+  sudo sh -c 'cat /var/lib/haso-mcp/audit*.jsonl' | jq -cR 'fromjson? | select(.kind == "scene")'
   ```
 
 A scene's NAME is in no audit record and no log line: it is somebody's words, kept in the scenes file alone.
@@ -1387,6 +1429,9 @@ Apple Maps or Google Maps, from wherever the phone is. Without the `phones` key 
 - A note whose first word holds `_`, or is `TTS`, is refused: the Android app reads such a message as a
   command to the phone. So is one holding `{{`, `{%` or `{#`: a Home Assistant older than 2024.10 runs
   such text as a template, which can read any entity in the house.
+- A note that holds a web address or an e-mail address is refused ("I can't put a web address on a phone."),
+  whoever asked for it: the server cannot tell the household's words from a stranger's. "Buy milk.Thanks",
+  with no space behind the full stop, looks like one too. Say it again as two sentences.
 - A send that timed out may still arrive. Nothing sends it again.
 
 ## 15. Anything else

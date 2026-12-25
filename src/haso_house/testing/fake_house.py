@@ -330,13 +330,23 @@ class FakeHouse:
         return self._sentences.get(key, Recognition(RecognitionSource.NONE))
 
     def add_todo_item(self, entity_id: EntityId, summary: str) -> None:
-        """Append an open item under a uid of the house's own. `KeyError` for an unknown list."""
+        """Append an open item under a uid of the house's own. `KeyError` for an unknown list.
+
+        A list that is `unavailable` is skipped in silence, as `carry_out` skips a dead target.
+        """
         rows = self.todo_lists[entity_id]
+        if self._is_dead(entity_id):
+            return
         rows.append({"summary": summary, "uid": f"item-{len(rows)}", "status": "needs_action"})
 
     def complete_todo_item(self, entity_id: EntityId, item: str) -> None:
-        """Tick the item with this uid, else with this summary. `KeyError` when there is none."""
+        """Tick the item with this uid, else with this summary. `KeyError` when there is none.
+
+        A list that is `unavailable` is skipped in silence, as `carry_out` skips a dead target.
+        """
         rows = self.todo_lists[entity_id]
+        if self._is_dead(entity_id):
+            return
         by_uid = [row for row in rows if row.get("uid") == item]
         found = by_uid or [row for row in rows if row.get("summary") == item]
         if not found:
@@ -358,10 +368,13 @@ class FakeHouse:
         """Start a script with these variables and remember it; nothing waits for it to end.
 
         Raises `KeyError` for a script the house does not have. The script's own steps are not
-        imitated: what it does is the owner's, and no state changes here.
+        imitated: what it does is the owner's, and no state changes here. A script that is
+        `unavailable` (its last edit does not validate) is skipped in silence, as in Home Assistant.
         """
         if entity_id not in self._states:
             raise KeyError(entity_id)
+        if self._is_dead(entity_id):
+            return
         self.script_runs.append((entity_id, dict(variables)))
 
     def carry_out(self, call: ServiceCall) -> None:
@@ -383,6 +396,10 @@ class FakeHouse:
             state = state_after(call.service, call.data, current.state, now)
             attributes = attributes_after(call.data, current.attributes)
             self._apply(entity_id, state, attributes, EventOrigin.LOCAL)
+
+    def _is_dead(self, entity_id: EntityId) -> bool:
+        state = self._states.get(entity_id)
+        return state is not None and state.state == _DEAD
 
     def _apply(
         self, entity_id: EntityId, state: str, attributes: JsonObject, origin: EventOrigin

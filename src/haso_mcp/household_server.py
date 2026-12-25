@@ -75,13 +75,15 @@ def build_household_server(
     *,
     reads_taint: bool = True,
     people: Sequence[str] = (),
+    lists: Sequence[str] = (),
     state_keys: Sequence[str] | None = None,
 ) -> Server[Any]:
     """Build the server object of the household mount. Build a fresh one per ASGI app.
 
     `reads_taint` is household.yaml's: what the tools' descriptions say a read costs, which must
     be what the desk behind them does. `people` are the names of its `phones`, which the
-    description of `send_to_phone` lists. `say_in_room`'s description names the speech rooms, and
+    description of `send_to_phone` lists, and `lists` those of its to-do lists, the default one
+    first, for the three to-do tools. `say_in_room`'s description names the speech rooms, and
     each write says to a client with `confirm: always` that the server asks first. `state_keys` is
     the key ring of `state_security`.
     """
@@ -89,7 +91,7 @@ def build_household_server(
     rooms = () if services.speech is None else services.speech.rooms
 
     def describe(client: Client) -> Mapping[EntryPoint, str]:
-        return household_descriptions(reads_taint, people, rooms, confirm=client.confirm)
+        return household_descriptions(reads_taint, people, rooms, lists, confirm=client.confirm)
 
     door = MountDoor(
         MOUNT,

@@ -4,12 +4,22 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import AsyncGenerator
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from haso_house.domain import AuditEvent, AuditKind, CalendarEvent, EntityId, Mount, TaintCause
+from haso_house.domain import (
+    AuditEvent,
+    AuditKind,
+    CalendarEvent,
+    EntityId,
+    Mount,
+    SpokenConfig,
+    SpokenLanguage,
+    TaintCause,
+)
 from haso_house.household.testing import ScriptedMailbox
 from haso_house.ports import AuthFailure, LogEvent
 from haso_house.testing import (
@@ -17,6 +27,7 @@ from haso_house.testing import (
     LAPTOP_KEY,
     LOUNGE_NODE_KEY,
     FakeHouse,
+    elm_policy,
     make_entity,
 )
 from tests.e2e.harness import OPERATOR, VOICE, Cottage, act, open_cottage, turn
@@ -161,6 +172,8 @@ async def test_where_household_yaml_says_reads_do_not_taint_house_control_follow
 
         assert agenda.detail["untrusted"] is True, "the titles are still somebody else's text"
         assert (acted.outcome, noted.outcome) == (("ok", None), ("ok", None))
+        inbox = (tmp_path / "notes" / "voice-inbox.md").read_text()
+        assert "UTC" not in inbox, "stamped in the zone household.yaml writes for the calendar"
         assert cottage.state_of(CEILING) == "on", "the read ended nothing"
         assert refused.outcome == not_noted.outcome == ("refused", "tainted_session")
         raised = cottage.telemetry.events_named(LogEvent.TAINT_RAISED)
@@ -213,6 +226,34 @@ async def test_notes_work_while_home_assistant_is_down_and_a_bad_id_is_a_plain_m
     assert note.detail["body"].startswith("# Boiler")
     assert escape.outcome == ("miss", "no_match")
     assert bad.outcome == ("refused", "invalid_arguments")
+
+
+@pytest.mark.parametrize(
+    ("written", "house_says", "stamp"),
+    [
+        ("timezone: America/New_York", "Europe/London", "2026-03-02 03:00"),
+        ("", "Asia/Kolkata", "2026-03-02 13:30"),  # UTC, the default, is nobody's choice
+        ("", None, "2026-03-02 08:00 UTC"),
+        ("timezone: UTC", "Asia/Kolkata", "2026-03-02 08:00"),
+    ],
+    ids=["household.yaml's own", "policy.yaml's", "no zone anywhere", "UTC, written"],
+)
+async def test_a_note_is_stamped_in_the_zone_the_owner_wrote_wherever_that_is(
+    tmp_path: Path, written: str, house_says: str | None, stamp: str
+) -> None:
+    household = _household_file(tmp_path)
+    household.write_text(household.read_text().replace("timezone: Europe/London", written))
+    policy = replace(
+        elm_policy(), weather=None, spoken=SpokenConfig(SpokenLanguage.EN_GB, house_says)
+    )
+    async with open_cottage(
+        _furnish, household_file=household, policy=policy, mailbox=ScriptedMailbox({})
+    ) as cottage:
+        assert f"{cottage.clock.now():%Y-%m-%d %H:%M}" == "2026-03-02 08:00", "in UTC"
+        await _household(cottage, "notes_append", {"text": "ring the plumber"}, "s1")
+
+    (line,) = (tmp_path / "notes" / "voice-inbox.md").read_text().splitlines()
+    assert line == f"- {stamp} ring the plumber"
 
 
 async def test_a_burst_of_appends_runs_into_its_own_small_bucket(cottage: Cottage) -> None:

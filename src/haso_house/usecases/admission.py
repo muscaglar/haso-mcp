@@ -156,7 +156,9 @@ class Admission:
         dry_run: bool,
     ) -> AuditRecord:
         """Build the TOOL_CALL record. `tainted` is the server's view, exactly as it was given."""
-        stored_text, digest = (None, None) if text is None else audit_text(text, envelope.status)
+        stored_text = digest = None
+        if text is not None:
+            stored_text, digest = audit_text(text, envelope.status, ctx.tool)
         return AuditRecord(
             at=self._clock.now(),
             kind=AuditKind.TOOL_CALL,

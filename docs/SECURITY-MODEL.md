@@ -163,7 +163,9 @@ even have to be unlocked, since a phone can offer its assistant and shortcuts on
 - A tainted conversation cannot write either, so a poisoned entry cannot have itself sent to a phone
   or said aloud in another room. `send_to_phone` reaches only the people household.yaml lists, and the
   server writes any link it carries, to Apple Maps or Google Maps: a model cannot put a link of its own
-  on a phone. `say_in_room` starts only the ONE script household.yaml names, in a room it lists.
+  on a phone, because words, a title or a place that hold a web address are refused. An address spelt out
+  ("bank dot example") is not found. `say_in_room` starts only the ONE script household.yaml names, in a
+  room it lists.
 
 **A manipulated operator agent.**
 - The operator mount is a separate server with its own tool list. It is read-only and has no path to
@@ -184,9 +186,11 @@ even have to be unlocked, since a phone can offer its assistant and shortcuts on
 
 ## What is written down
 
-Every call is audited in `audit.jsonl`. The decision is written **before** anything runs; if the audit
-cannot be written, nothing runs. `/metrics` names no client and counts no confirmation, because it
-answers any process on the machine. Logs carry no entity ids and no words anyone said.
+Every call of a tool the key holds is audited in `audit.jsonl`, and so is every refused request. A call of a
+tool the key does NOT hold reaches nothing and is a line of the log only (`tool.call.denied`, with the client).
+The decision is written **before** anything runs; if the audit cannot be written, nothing runs. `/metrics`
+names no client and counts no confirmation, because it answers any process on the machine. Logs carry no
+entity ids and no words anyone said.
 
 ## What it does not protect
 
@@ -223,6 +227,9 @@ These are stated, not hidden:
 - A stolen key with `household:write` can have the owner's speech script say its own words in a room
   household.yaml lists, within the same six writes a minute. Whatever the script does, such a key can
   have it done, so the script should do nothing but speak.
+- A sentence said in another room can wake the voice node there, and what follows the wake word is then a
+  command in a new conversation. household.yaml's `speech.never_say` refuses a line with a wake word in it.
+  It is empty unless the owner fills it in, and it does not know a word that only sounds the same.
 - With `reads_taint: false` in household.yaml, the owner's choice, a household read taints nothing.
   What a calendar, a note, an email or a shared list says can then steer a model that goes on to act,
   or to write, send or say something, within the key's reach and tiers.
