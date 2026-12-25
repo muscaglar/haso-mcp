@@ -75,11 +75,12 @@ client, an operator, a file or a log reader can rely on.
   Kitchen." about a to-do list or a speech script that Home Assistant has as `unavailable`. Home Assistant
   skips such an entity in silence and reports success. They now answer `unavailable / house_unavailable`, as
   `act` does for a dead device, and send nothing. UNVERIFIED against a real Home Assistant.
-- Fixed, **contract**: the audit trail no longer keeps the words of a call answered `unavailable`. While
+- Fixed, **contract**: the audit trail no longer keeps the words of a sentence answered `unavailable`. While
   Home Assistant is down that is the answer to ANY sentence, and a node sends the words on to its language
   model, so private sentences stood word for word in `audit.jsonl`; now only `text_digest` is kept, as for a
-  `miss`. And a sentence that is the name of an agent scene leaves neither text nor digest when the scene was
-  not run either (the house was away, or it is another room's scene). Lines already written stay as they are.
+  `miss`. The words of a note or a list item that could not be saved are still kept: they stand nowhere else.
+  And a sentence that is the name of an agent scene leaves neither text nor digest when the scene was not run
+  either (the house was away, or it is another room's scene). Lines already written stay as they are.
 - **contract** A sentence in another room: `say_in_room(room, text)` on the household mount, and the
   household.yaml section that switches it on, `speech: {script: {domain: script, platform, unique_id},
   rooms: [{name}]}` (the owner's ONE Home Assistant script, with the fields `room` and `message`; 1 to 12

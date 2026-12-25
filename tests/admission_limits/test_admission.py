@@ -301,6 +301,27 @@ async def test_what_a_person_said_is_kept_only_when_the_house_handled_or_refused
     assert record.text_digest == hashlib.sha256(SPOKEN.encode()).hexdigest()
 
 
+@pytest.mark.parametrize(
+    ("tool", "stored"),
+    [
+        (EntryPoint.NOTES_APPEND, SPOKEN),
+        (EntryPoint.TODO_ADD, SPOKEN),
+        (EntryPoint.RUN_ROUTINE, None),
+    ],
+)
+async def test_the_words_of_a_note_that_could_not_be_saved_stay_and_those_of_a_sentence_do_not(
+    guard: Admission, sink: InMemoryAuditSink, tool: EntryPoint, stored: str | None
+) -> None:
+    # The note stands nowhere else. A sentence, here one that names a routine, went on to a model.
+    ctx = call_context(kitchen_node(), tool)
+
+    await guard.conclude(ctx, ToolEnvelope.because(ReasonCode.HOUSE_UNAVAILABLE), 0.0, text=SPOKEN)
+
+    (record,) = sink.records
+    assert record.text == stored
+    assert record.text_digest == hashlib.sha256(SPOKEN.encode()).hexdigest()
+
+
 async def test_a_call_that_carries_no_words_records_neither_text_nor_digest(
     guard: Admission, sink: InMemoryAuditSink
 ) -> None:

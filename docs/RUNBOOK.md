@@ -289,7 +289,7 @@ back that far:
 
 | `kind` | What it tells you |
 |---|---|
-| `tool_call` | How each call ended: `tool`, `status`, `reason`. It alone carries the WORDS of the turn (`text`), kept when the call was handled or refused; a miss, and a call the house was away for (`unavailable`), keep only `text_digest`. The `request_id` joins it to the records below. |
+| `tool_call` | How each call ended: `tool`, `status`, `reason`. It alone carries the WORDS of the turn (`text`), kept when the call was handled or refused; a miss, and a sentence said while the house was away (`unavailable`), keep only `text_digest`. The `request_id` joins it to the records below. |
 | `decision` | What was asked for and what policy answered: `outcome`, `tier`, `reason`, `entity_ids`, and `services` unless it was refused (so a confirmation nobody gave still says whether the blind was to open or to close). Written BEFORE anything ran. |
 | `execution` | What actually changed (`entity_ids`), what failed (`failed_ids`), which `services`. An execution with `tier: "witness"` names the button that confirmed it (`evidence_entity`): somebody in the house pressed it. |
 | `challenge` | Confirmations that were `minted`, `consumed`, `declined` or `refused`. Many `minted` with no `consumed` is a key asking for things it could not confirm. |
@@ -1014,8 +1014,9 @@ are not listed.
 - `todo_done` ticks an item only when exactly ONE open item has that name (case does not count, nor a
   curly apostrophe for a straight one). Otherwise it says so and changes nothing.
 - There is no delete, no rename and no due date.
-- The audit trail holds the list's name and the dictated words of every call (`text`, withheld from an
-  operator key without `operator:transcripts`). No log line holds either.
+- The audit trail holds the list's name and the dictated words of a call (`text`, withheld from an operator key
+  without `operator:transcripts`), also when the house was away and nothing was added. Of a call that found no
+  such list or item it holds only a digest. No log line holds either.
 
 **A list stays "not answering" while `lint` is clean**, though Home Assistant shows it. The integration
 answers `todo.get_items` in a shape this server does not know. That is a bug to report, with the output of

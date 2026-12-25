@@ -255,14 +255,20 @@ _TEXT_KEPT = frozenset(
         EnvelopeStatus.NEEDS_CONFIRMATION,
     }
 )
-"""The calls whose words are kept: the house handled them, or refused to."""
+"""The calls whose words are kept, whatever the tool: the house handled them, or refused to."""
+
+_A_SENTENCE = frozenset({EntryPoint.HANDLE_UTTERANCE, EntryPoint.RUN_ROUTINE})
+"""The tools whose `text` is a whole sentence, which a node offers the house BEFORE its language
+model: `run_routine` has a text only when a sentence named the routine."""
 
 
-def audit_text(text: str, status: EnvelopeStatus) -> tuple[str | None, str]:
-    """Apply the utterance retention rule: return `(text to store, digest)`.
+def audit_text(text: str, status: EnvelopeStatus, tool: EntryPoint) -> tuple[str | None, str]:
+    """Apply the retention rule for what a person said: return `(text to store, digest)`.
 
-    The text is dropped for a `miss`, whose words went on to a language model, and for
-    `unavailable`: with the house away that is the answer to ANY sentence, and they went on too.
+    The text is dropped for a `miss`, whose words went on to a language model, and for a SENTENCE
+    answered `unavailable`: with the house away that is the answer to any sentence, and it went
+    on too. A note or a list item that could not be saved stands nowhere else, so its words stay.
     """
     digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
-    return (text if status in _TEXT_KEPT else None), digest
+    lost = status is EnvelopeStatus.UNAVAILABLE and tool not in _A_SENTENCE
+    return (text if lost or status in _TEXT_KEPT else None), digest
