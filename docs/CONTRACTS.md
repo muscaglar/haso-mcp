@@ -1230,9 +1230,14 @@ would bury everything else. A refused one is always audited.
                   "contract_max": {"type": "integer", "minimum": 1, "maximum": 1000000}}}}}
 ```
 
-`detail`: `{"contract_min": 1, "contract_max": 1, "outbox_uri": "house://outbox/<token>", "policy_serial": 7}`.
+`detail`: `{"contract_min": 1, "contract_max": 1, "outbox_uri": "house://outbox/<token>", "policy_serial": 7,
+"client_id": "kitchen-node"}`.
 
-- All four fields are always present on `ok`, which carries no `say`.
+- All five fields are always present on `ok`, which carries no `say`.
+- `client_id` is the client whose key the call carried, as clients.yaml names it. A node that acts for a
+  person should compare it with the id it was set up as, and act for nobody when they differ. Two keys pasted
+  the wrong way round are otherwise noticed by nobody: every request is carried out, in the other's name. A
+  server of before this field answers without it, and that says nothing either way.
 - A node must ignore fields it does not know.
 - Reasons: `scope_missing`, `client_suspended`, `rate_limited`, `invalid_arguments`, `contract_unsupported`.
 

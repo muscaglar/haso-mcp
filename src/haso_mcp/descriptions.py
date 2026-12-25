@@ -117,8 +117,8 @@ TOOL_DESCRIPTIONS: Mapping[EntryPoint, str] = MappingProxyType(
         ),
         _E.NODE_HELLO: (
             "Harness-only: a node introduces itself and learns the contract range the server "
-            "speaks, its outbox URI and the policy serial. Repeated every 30 seconds as the "
-            "node's heartbeat."
+            "speaks, its outbox URI, the policy serial and whose key it holds. Repeated every 30 "
+            "seconds as the node's heartbeat."
         ),
         _E.OUTBOX_ACK: (
             "Harness-only: report what the node did with one announcement from its outbox, so "

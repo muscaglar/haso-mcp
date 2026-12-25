@@ -48,7 +48,7 @@ def envelope_on_the_wire(answer: Answer) -> dict[str, Any]:
     return result["structuredContent"]
 
 
-async def test_a_hello_with_the_agreed_manifest_is_answered_with_the_four_fields(
+async def test_a_hello_with_the_agreed_manifest_is_answered_with_the_five_fields(
     cottage: Cottage,
 ) -> None:
     hello = envelope_on_the_wire(await cottage.call(KITCHEN_NODE_KEY, "node_hello", HELLO))
@@ -57,9 +57,26 @@ async def test_a_hello_with_the_agreed_manifest_is_answered_with_the_four_fields
     assert hello == {
         "contract": 1,
         "status": "ok",  # and no `say`: a hello is never spoken
-        "detail": {"contract_min": 1, "contract_max": 1, "policy_serial": 7},
+        "detail": {
+            "contract_min": 1,
+            "contract_max": 1,
+            "policy_serial": 7,
+            "client_id": "kitchen-node",
+        },
     }
     assert outbox_uri.startswith("house://outbox/")
+
+
+async def test_a_hello_says_whose_key_it_was_and_not_who_the_node_says_it_is(
+    cottage: Cottage,
+) -> None:
+    # Two keys pasted the wrong way round: each node says its own software's name, and learns that
+    # it holds the other's key before it does anything in the other's name.
+    says_lounge = {"manifest": HELLO["manifest"] | {"name": "lounge-node"}}
+
+    answer = await cottage.call(KITCHEN_NODE_KEY, "node_hello", says_lounge)
+
+    assert answer.detail["client_id"] == "kitchen-node"
 
 
 async def test_an_act_on_nothing_is_spoken_and_a_find_of_nothing_is_an_empty_answer(

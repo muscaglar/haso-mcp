@@ -8,6 +8,10 @@ a metric name) is marked **contract**.
 The first version, not released yet. Newest first; an entry marked **contract** adds to or changes what a
 client, an operator, a file or a log reader can rely on.
 
+- **contract** `node_hello` says whose key it was: `client_id` in its `detail`, the id that clients.yaml
+  gives the client. Two keys pasted the wrong way round were noticed by nobody, and each node acted in the
+  other's name. A node that knows its own id can now see it before its first request. A node ignores a field
+  it does not know, so nothing changes for one that does not look.
 - **contract** One client can be asked first, and can have routines of its own. Two optional keys of a voice
   client in clients.yaml, which only ever take away. A file with neither loads, decides and answers as it
   did. Going back to a version without them, put the file back first: an older version refuses a clients
