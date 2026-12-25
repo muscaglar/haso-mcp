@@ -21,7 +21,7 @@ HALF = "lights \ud800 off"
 
 async def _call(cottage: Cottage, tool: str, arguments: Any, claims: Any) -> tuple[Any, Any]:
     """One `tools/call` as (status, reason). The body is ASCII, as a client writes such a text."""
-    protocol = {
+    protocol: dict[str, Any] = {
         "io.modelcontextprotocol/protocolVersion": MODERN,
         "io.modelcontextprotocol/clientCapabilities": {},
     }
