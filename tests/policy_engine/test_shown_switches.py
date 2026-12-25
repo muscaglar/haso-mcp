@@ -213,3 +213,13 @@ def test_an_audited_scene_that_sets_a_light_over_harmless_plugs_runs_as_reviewed
     _, decision = cooking(ALL_OUTLETS.entity_id, PLUG, NeverRule("elm.plugs", domain="switch"))
 
     assert approved(decision).action.entity_ids == (COOKING.entity_id,)
+
+
+@pytest.mark.parametrize("member", [ALL_OUTLETS.entity_id, "light.all"])
+def test_an_audited_scene_that_sets_a_light_over_a_plug_kept_for_the_button_asks_for_the_press(
+    member: str,
+) -> None:
+    _, decision = cooking(member, WITNESSED)
+
+    assert asked(decision).kind is ConfirmationKind.WITNESS
+    assert asked(decision).entity_ids == (COOKING.entity_id,)

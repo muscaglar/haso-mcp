@@ -11,8 +11,8 @@ first, a group's members would tell whether an entity the caller cannot see exis
              owner put there: its label or pin holds for every member reached through it. So
              does one of a switch that is switched through a light that shows it
 4. services  the frozen service table, then the owner's audited scenes and scripts
-5. tier      count, scope, service, label, a missing clamp or a colour the owner did not open
-             can need a WITNESS; nothing lowers
+5. tier      count, scope, service, label (on what a scene sets as well), a missing clamp or a
+             colour the owner did not open can need a WITNESS; nothing lowers
 6. taint     a tainted session is refused; what a client claims can only raise
 7. clamps    a number is brought inside the owner's bounds, BEFORE step 4 reads it; a light is
              planned for what it can take of a look, a player that cannot mute muted by its
@@ -71,19 +71,24 @@ from haso_house.domain import (
     outcome_of,
     strictest,
 )
-from haso_house.policy.checks import audit_rule, may_read, proof_is_enough, reach_of, witness_rule
+from haso_house.policy.checks import (
+    audit_rule,
+    may_read,
+    proof_is_enough,
+    reach_of,
+    said_beside,
+    witness_rule,
+)
 from haso_house.policy.planning import plan_target
 from haso_house.policy.questions import what_to_do
 from haso_house.policy.rules import (
     Leaves,
     asked_not_refused,
     group_leaves,
-    group_verdict,
     policy_hash,
     raised_by_count_alone,
     switched_behind,
     tier_for_count,
-    verdict_behind,
 )
 from haso_house.policy.wording import prompt_for, refused_say, unavailable_say
 from haso_house.ports import (
@@ -130,7 +135,7 @@ class _Case:
     entities: tuple[Entity, ...]
     proof: ConfirmationProof | None
     now: datetime
-    groups: tuple[EntityVerdict, ...] = ()  # of the groups taken apart, and behind shown switches
+    beside: tuple[EntityVerdict, ...] = ()  # of what is no target and moves too (`said_beside`)
 
 
 @dataclass(frozen=True, slots=True)
@@ -294,12 +299,8 @@ class PolicyEngine:
             found = switched_behind(snapshot, leaves.members)
             leaves, behind = (Leaves(), Leaves()) if found is None else (leaves, found)
             entities = leaves.members
-        said = (
-            *(group_verdict(self._never, group) for group in leaves.groups),
-            *(verdict_behind(self._never, each) for each in (*behind.groups, *behind.members)),
-        )
-        marked = tuple(verdict for verdict in said if verdict is not None)
-        return _Case(proposal, snapshot, entities, proof, self._clock.now(), marked)
+        said = said_beside(self._never, snapshot, leaves, behind)
+        return _Case(proposal, snapshot, entities, proof, self._clock.now(), said)
 
     def _settle(self, case: _Case) -> _Stopped | _Allowed:
         """Run every check, in the module's order. Shared by `evaluate` and `explain`."""
@@ -314,7 +315,7 @@ class PolicyEngine:
             judged = [self._judge_script(case.proposal.tool, work.routine, entities[0])]
         else:  # a group in a scene's place stands for lights no part of it sets: out of scope
             judged = [self._judge(case, work.part_for(e.entity_id), e) for e in entities]
-        verdicts = (*(target.verdict for target in judged), *case.groups)
+        verdicts = (*(target.verdict for target in judged), *case.beside)
         seen = {verdict.rule for verdict in verdicts}
         caps = self._document.limits.lowered_to(client.key_alone.max_entities)
         by_count = tier_for_count(len(entities), caps)  # a group is its members, each once
@@ -446,7 +447,7 @@ class PolicyEngine:
         """Log every NEVER rule the targets fall under, whatever reason the refusal will name."""
         matches = (self._never.match(entity) for entity in case.entities)
         hits = Counter(rule.rule_id for rule in matches if rule is not None)
-        hits.update(verdict.rule_id for verdict in case.groups if verdict.rule_id is not None)
+        hits.update(verdict.rule_id for verdict in case.beside if verdict.rule_id is not None)
         for rule_id, n in sorted(hits.items()):
             self._telemetry.event(LogEvent.POLICY_NEVER_BLOCKED, rule_id=rule_id, entity_count=n)
             self._telemetry.count(MetricName.NEVER_BLOCKS, layer=PolicyLayer.ENGINE)

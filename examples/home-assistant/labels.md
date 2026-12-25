@@ -24,6 +24,10 @@ area), and so does `undo`. So label the members, or their devices, as well: `has
 label or a `never` entry on their group leaves open. A group of more lights than `key_alone_max_entities` (6,
 unless policy.yaml says otherwise) asks for the press with no label at all: its members are what is counted.
 
+A SCENE that sets a light labelled `haso_witness` asks for the press as that light does, whoever looked the scene
+over, and a scene that sets something labelled `critical_power` is not run at all. A ROUTINE's script is not looked
+into: what it switches is what you wrote into it, labelled or not.
+
 | What you set | On what | What it does |
 |---|---|---|
 | the label `critical_power` | anything whose loss of power hurts: `switch.server_rack`, the freezer's plug, the router's plug | **NEVER.** Refused for every client, operators included, in the policy engine and again in the lowest layer. No scope, routine or witness gets around it. |

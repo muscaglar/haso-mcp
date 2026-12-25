@@ -20,6 +20,8 @@ from haso_house.domain import (
     Client,
     ConfirmationProof,
     Entity,
+    EntityId,
+    EntityVerdict,
     EventOrigin,
     HouseService,
     HouseSnapshot,
@@ -31,10 +33,11 @@ from haso_house.domain import (
     covers,
     withheld_scripts,
 )
-from haso_house.policy.rules import switched_behind, verdict_behind
+from haso_house.policy.rules import Leaves, group_verdict, switched_behind, verdict_behind
 
 _V = VerdictRule
 
+_SCENE = HouseService.SCENE_TURN_ON.domain
 _SETTING = "config"
 """The entity category of a device's settings. A `diagnostic` (a battery) is a reading."""
 
@@ -93,6 +96,47 @@ def audit_rule(
     if service is HouseService.SCENE_TURN_ON and audited.unreviewed(entity, snapshot, never) != ():
         return _V.SCENE_CHANGED
     return None
+
+
+def said_beside(
+    never: NeverRules, snapshot: HouseSnapshot, targets: Leaves, behind: Leaves
+) -> tuple[EntityVerdict, ...]:
+    """What the owner said of the things a request moves BESIDE its targets, each by itself.
+
+    That is of the groups among `targets` that were taken apart, of what is switched `behind` a
+    light that shows a switch group, and of what a scene sets now: NEVER, or `haso_witness`. A
+    NEVER thing in a scene is no verdict of its own, for it refuses the scene (`audit_rule`).
+    """
+    said = [group_verdict(never, group) for group in targets.groups]
+    said += [verdict_behind(never, each) for each in (*behind.groups, *behind.members)]
+    said += [
+        EntityVerdict(entity.entity_id, Tier.WITNESS, _V.WITNESS_LABEL)
+        for entity in _set_by_scenes(snapshot, targets.members)
+        if WITNESS_LABEL in entity.labels
+    ]
+    return tuple(verdict for verdict in said if verdict is not None)
+
+
+def _set_by_scenes(snapshot: HouseSnapshot, targets: Iterable[Entity]) -> tuple[Entity, ...]:
+    """What the scenes among `targets` set NOW, by entity id.
+
+    A group stands there and so do its members, and beside a light that shows a switch that switch.
+    What a list names and the house has not is passed over: Home Assistant moves nothing there.
+    """
+    queue = [EntityId(m) for t in targets if t.domain == _SCENE for m in _listed(snapshot, t)]
+    found: dict[EntityId, Entity] = {}
+    while queue:
+        entity = snapshot.entities.get(queue.pop())
+        while entity is not None and entity.entity_id not in found:
+            found[entity.entity_id] = entity
+            if entity.ref.platform == GROUP_PLATFORM:
+                queue += [EntityId(member) for member in _listed(snapshot, entity)]
+            entity = entity.shows
+    return tuple(found[entity_id] for entity_id in sorted(found))
+
+
+def _listed(snapshot: HouseSnapshot, entity: Entity) -> tuple[str, ...]:
+    return snapshot.members_of(entity.entity_id) or ()
 
 
 def may_read(
