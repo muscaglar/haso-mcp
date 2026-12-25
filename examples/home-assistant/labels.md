@@ -19,13 +19,15 @@ switches counts for the light: it cuts the power of them all.
 
 A label on a Home Assistant GROUP counts for every request that goes through the group: "turn off the server
 strip" is refused, or asks for the press. Each member, named by itself or with its own room, is judged by its
-own labels. So for `critical_power` label the members, or their devices, as well: `haso-mcp lint` names the ones
-that lack it.
+own labels. So does a sentence about a room the group is not in ("turn off the kitchen", when the group has no
+area), and so does `undo`. So label the members, or their devices, as well: `haso-mcp lint` names the ones that a
+label or a `never` entry on their group leaves open. A group of more lights than `key_alone_max_entities` (6,
+unless policy.yaml says otherwise) asks for the press with no label at all: its members are what is counted.
 
 | What you set | On what | What it does |
 |---|---|---|
 | the label `critical_power` | anything whose loss of power hurts: `switch.server_rack`, the freezer's plug, the router's plug | **NEVER.** Refused for every client, operators included, in the policy engine and again in the lowest layer. No scope, routine or witness gets around it. |
-| the label `haso_witness` | anything a key alone should not move: the lamp beside a sleeping child, an integration's room or zone light that spans the house, a Home Assistant group whose lights may each be switched alone but not all at once | **WITNESS.** Every action on it needs a press of the physical button pinned to the asking client, even in that client's own room. A client still reaches the entity only through its scopes in clients.yaml: by area, or because its `witness_scope` NAMES this label (`labels: [haso_witness]`), which reaches the entity wherever it is. Read the paragraph below before you label anything. |
+| the label `haso_witness` | anything a key alone should not move: the lamp beside a sleeping child, an integration's room or zone light that spans the house | **WITNESS.** Every action on it needs a press of the physical button pinned to the asking client, even in that client's own room. A client still reaches the entity only through its scopes in clients.yaml: by area, or because its `witness_scope` NAMES this label (`labels: [haso_witness]`), which reaches the entity wherever it is. Read the paragraph below before you label anything. |
 | a device class (**Show as**) | every `cover` | A cover with NO device class is treated as a door: **NEVER**, because a missing attribute must not open a garage. Open the cover's settings and set **Show as** to blind, shade, curtain, awning, shutter or window, and it becomes **WITNESS**. `garage`, `door` and `gate` stay NEVER by design. `haso-mcp lint` lists every cover that still lacks one. |
 
 `critical_power` and a missing device class only take away. `haso_witness` does two things. It raises the

@@ -277,6 +277,8 @@ src/haso_mcp/
   app/cli.py              serve, keygen, policy-explain, reach, lint, insights, scenes [tests/cli]
   app/lint.py             what `lint` checks: HouseLint over one snapshot, LintReport; a finding never
                           quotes a key, a hash or a token                         [tests/cli]
+  app/lint_reach.py       what it warns of although every name resolves: what opens or protects less
+                          than it seems to                                        [tests/cli]
   app/scene_commands.py   `scenes list` and `scenes delete`, offline, as the server's user [tests/cli]
 src/haso_demo/            `haso-mcp-demo`: Elm Cottage behind the real server; nothing in the server
                           imports it, and it may use the test doubles             [tests/demo]

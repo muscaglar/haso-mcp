@@ -27,8 +27,9 @@ client, an operator, a file or a log reader can rely on.
   kitchen" where such a group stands in the kitchen, as for any labelled light. It only ever gets stricter.
   Members named one by one are still judged by their own labels. If you labelled or pinned a group and did
   not mean this, take the label or the entry away. `haso-mcp lint` now fails on a clamp pinned to a group,
-  which bounds nothing, and warns of a `shared` pin of one, which gives no reach, and of a group labelled
-  `critical_power` with members that are not.
+  which bounds nothing. It warns of a group that is labelled or pinned under `never`, naming the members that
+  leaves open, and of a `shared` pin of a group, naming the members the key alone does not reach: such a pin
+  lets the client find the group and opens none of them.
 - One media player no longer takes the house away. Home Assistant writes a changed feature mask to its
   registry, each time an Apple TV connects or leaves for one, and the mirror took that for a changed label:
   it stopped serving until a full load, so every request of every client was answered `unavailable` and the

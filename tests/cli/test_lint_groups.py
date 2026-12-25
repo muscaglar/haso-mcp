@@ -1,7 +1,8 @@
 """What `lint` says of a Home Assistant GROUP the owner's files or labels name.
 
-A group is judged as its members, so a clamp or a `shared` pin on it does nothing at all, and
-`critical_power` on it leaves each member open to a request that names the member or its room.
+A group is judged as its members, so a clamp on it does nothing at all, a `shared` pin of it lets a
+client find it and no more, and what stands on the group itself (`critical_power`, `haso_witness`,
+an entry under `never`) leaves each member open to a request that names the member or its room.
 """
 
 from __future__ import annotations
@@ -10,13 +11,7 @@ from dataclasses import replace
 
 import pytest
 
-from haso_house.domain import (
-    ClampKind,
-    ClientEntry,
-    EntityRef,
-    KeyAloneScope,
-    NumericClamp,
-)
+from haso_house.domain import WITNESS_LABEL, ClampKind, ClientEntry, NeverRule, NumericClamp
 from haso_house.testing import Elm, make_entity
 from haso_mcp.app import cli
 from tests.cli.conftest import CommandLine
@@ -87,21 +82,65 @@ async def test_a_clamp_pinned_to_a_group_is_a_problem_because_it_bounds_nothing(
     )
 
 
-async def test_a_shared_pin_of_a_group_is_warned_of_because_it_gives_no_reach(
+async def test_a_pin_under_never_of_a_group_names_the_members_it_leaves_open(
     haso: CommandLine,
 ) -> None:
     group = replace(STRIP, labels=frozenset())
-    haso.house.add_entity(group, entity_id=[COUNTER])
+    haso.house.add_entity(group, entity_id=[Elm.door_release, COUNTER])  # one is pinned itself
+    pin = NeverRule("elm.strip", platform="group", unique_id=group.ref.unique_id)
+    haso.policy = replace(haso.policy, never=(*haso.policy.never, pin))
+
+    assert await _lint(haso) == (
+        cli.EXIT_OK,
+        [
+            "warning: light.server_strip: never elm.strip on a group refuses only a request that "
+            f"goes through the group; pin its members too: {COUNTER}"
+        ],
+    )
+
+
+async def test_haso_witness_on_a_group_names_the_members_that_move_without_the_press(
+    haso: CommandLine,
+) -> None:
+    asked = replace(STRIP, labels=frozenset({WITNESS_LABEL}))
+    labelled = make_entity("light.kitchen_nightlight", area="kitchen", labels=(WITNESS_LABEL,))
+    haso.house.add_entity(labelled)
+    haso.house.add_entity(asked, entity_id=[COUNTER, labelled.entity_id, Elm.door_release])
+
+    assert await _lint(haso) == (
+        cli.EXIT_OK,
+        [
+            "warning: light.server_strip: haso_witness on a group asks for the press only when a "
+            "request goes through the group; these move without it by name, by a room the group is "
+            f"not in and by `undo`: {COUNTER}"
+        ],
+    )
+
+
+@pytest.mark.parametrize(
+    ("members", "beyond"),
+    [
+        ([COUNTER, Elm.lounge_lamp], Elm.lounge_lamp),
+        # Within the key's reach already: the pin is what lets the client FIND a group that stands
+        # in no room, and taking it away would hide it.
+        ([COUNTER, Elm.kitchen_ceiling], None),
+        ([], "it lists none now"),
+    ],
+    ids=["a member beyond the key", "every member within it", "unavailable"],
+)
+async def test_a_shared_pin_of_a_group_is_warned_of_only_for_the_members_it_does_not_open(
+    haso: CommandLine, members: list[str], beyond: str | None
+) -> None:
+    group = replace(STRIP, labels=frozenset())
+    haso.house.add_entity(group, **({"entity_id": [*members]} if members else {}))
     kitchen, *others = haso.clients.entries
-    button = EntityRef("light", "hue", "elm-hallway-ceiling")
-    shared = KeyAloneScope(kitchen.client.key_alone.areas, frozenset({group.ref, button}))
+    shared = replace(kitchen.client.key_alone, shared=frozenset({group.ref}))
     entry = ClientEntry(replace(kitchen.client, key_alone=shared), kitchen.keys)
     haso.clients = replace(haso.clients, entries=(entry, *others))
 
-    ended = await haso("lint")
-
-    assert ended.code == cli.EXIT_OK
-    assert (
-        "warning: client kitchen-node: key_alone.shared "
-        f"light/group/{group.ref.unique_id} is a group, so it gives no reach: pin each member"
-    ) in ended.out.splitlines()
+    warning = (
+        "warning: client kitchen-node: key_alone.shared light.server_strip is a group: the pin "
+        "lets the client find it, and opens none of its members; pin those that its key alone "
+        f"does not reach: {beyond}"
+    )
+    assert await _lint(haso) == (cli.EXIT_OK, [] if beyond is None else [warning])
