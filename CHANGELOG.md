@@ -47,7 +47,8 @@ client, an operator, a file or a log reader can rely on.
   it stopped serving until a full load, so every request of every client was answered `unavailable` and the
   later lights of a running action failed. A registry update that names only descriptions (feature mask,
   capabilities, icon, the integration's own name, unit; of a device its versions, maker and model)
-  now asks for the load while the mirror keeps serving. Everything else still fails closed.
+  now asks for the load while the mirror keeps serving. Everything else still fails closed. UNVERIFIED against a
+  real Home Assistant.
 - A thing answers to its WHOLE name again. Since Home Assistant 2026.12 the registry keeps a name the owner
   gave without the device's name in front ("Light" of the device "Reading Corner"), and this server put
   that ahead of the name people see: "Reading Corner Light" matched nothing, "Light" matched two lamps at
@@ -57,15 +58,19 @@ client, an operator, a file or a log reader can rely on.
   only says what the thing is ("Light"), which in a room means every light there. Two lamps of one room that
   share a typed name ("Lamp") are both meant by it, as any two things of one name are. UNVERIFIED against a
   real Home Assistant.
-- The things on a CHILD device (one channel of a relay, one endpoint of a Matter device) now stand in the
-  room of its parent when neither they nor the child have one of their own, as Home Assistant shows them.
-  They had no room: "turn off the kitchen" left such a light on and said nothing about it, and a key could
-  not reach it. This puts them within the scopes that name the room, so read `haso-mcp reach` once after
-  the update, and pin what no key should reach (a door release on a relay's channel) under `never`.
-- A label on a device now holds for its CHILD devices too. Home Assistant lists each channel of a
+- **contract** The things on a CHILD device (one channel of a relay, one endpoint of a Matter device) now
+  stand in the room of its parent when neither they nor the child have one of their own, as Home Assistant
+  shows them. They had no room: "turn off the kitchen" left such a light on and said nothing about it, and
+  a key could not reach it. This puts them within the scopes that name the room, so a key can reach MORE
+  than before the update. Run `haso-mcp reach` of the NEW version before it takes the place of the running
+  server, and first pin what no key should reach (a door release on a relay's channel) under `never`. Never
+  take this change without the next one, which gives those things the labels that protect them. UNVERIFIED
+  against a real Home Assistant.
+- **contract** A label on a device now holds for its CHILD devices too. Home Assistant lists each channel of a
   multi-channel relay as a child device, and one label on the relay (`critical_power`, `haso_witness`)
   left the things on its channels unprotected. A `witness_scope` that lists the label now also reaches
-  them, each behind the press, as it always reached the device's own entities.
+  them, each behind the press, as it always reached the device's own entities. UNVERIFIED against a real Home
+  Assistant.
 - **contract** A sentence in another room: `say_in_room(room, text)` on the household mount, and the
   household.yaml section that switches it on, `speech: {script: {domain: script, platform, unique_id},
   rooms: [{name}]}` (the owner's ONE Home Assistant script, with the fields `room` and `message`; 1 to 12

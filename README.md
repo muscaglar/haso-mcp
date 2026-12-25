@@ -99,7 +99,7 @@ The tier is decided by the server on the entities a request resolves to, never o
   people and trackers, sirens, valves, automations, updates, anything labelled `critical_power`, and
   every administrative service.
 - Refused for every client, operators included. Enforced in the policy engine and again in the lowest
-  layer.
+  layer. What stands on a GROUP is known to the engine alone: the lowest layer sees each member.
 
 A few rules apply to all three:
 
@@ -241,6 +241,12 @@ in-memory doubles, never against the real thing.
   - `mute` and `unmute` of a player that cannot mute, such as a HomePod or an Apple TV on Home
     Assistant's Apple TV integration, are UNVERIFIED. They are sent as a volume (`docs/CONTRACTS.md`,
     `act`). Only the in-memory house has gone silent at a volume of 0 and come back at the volume set back.
+- **Labels, names and rooms as Home Assistant 2026.12 keeps them.** UNVERIFIED against a real one: that a
+  channel of a relay names its parent as `parent_device_id`, that a plug shown as a light names its `switch`
+  under `options.switch_as_x`, that a name the owner typed is stored without the device's name, and which
+  fields a registry update names. `haso-mcp reach` on the real house shows the rooms, and `find` the names.
+  Before you rely on `critical_power`, ask `haso-mcp policy-explain` about turning off a thing labelled so:
+  it must answer `never_tier`, and it moves nothing either way.
 - **The witness button (hardware).** The witness tier needs a physical button that Home Assistant shows
   as a `binary_sensor` of LOCAL origin. Nobody has pressed a real one: every press in the tests is
   scripted. So the 2-second debounce is UNVERIFIED against a real button's bounce, chatter and

@@ -2250,7 +2250,7 @@ return all ask it.
     acts on (`lock`, `switch`, `sensor`, ...), and `script` (scripts run only as routines).
   - It narrows READS too. A client of `domains: [light]` finds and queries lights only. Pin the one sensor it
     should read under `shared`.
-- Nothing else moves. These apply on top, unchanged: the NEVER list (twice), `critical_power`,
+- Nothing else moves. These apply on top, unchanged: the NEVER list, `critical_power`,
   `haso_witness`, the service table, the clamps, the two entity caps (6 and 12 unless policy.yaml says
   otherwise), the rate limits and the taint rule.
 - What is hidden by `domains` is answered exactly like a name that does not exist.
