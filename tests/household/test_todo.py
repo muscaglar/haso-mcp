@@ -142,14 +142,48 @@ async def test_a_list_is_found_by_the_words_a_person_uses_for_it(
     assert done.text == f"{meant}: oat milk", "under the owner's own name for it"
 
 
-async def test_a_list_whose_own_name_has_those_words_comes_first() -> None:
+@pytest.mark.parametrize(
+    "asked", ["shopping list", "the shopping list", "Shopping", "the shopping"]
+)
+async def test_a_list_the_owner_calls_a_list_is_found_with_and_without_that_word(
+    asked: str,
+) -> None:
+    rig = Rig(section={"lists": [
+        {"entity": JOBS, "name": "jobs"}, {"entity": SHOPPING, "name": "shopping list"}
+    ]})  # fmt: skip
+
+    added = await rig.todo.todo_add(rig.ctx(), TodoItemRequest("oat milk", asked))
+
+    assert added.say == "Added." and "oat milk" in rig.open_on("todo.shopping")
+
+
+@pytest.mark.parametrize(
+    ("asked", "meant"),
+    [
+        ("party", "todo.shopping"),
+        ("party list", "todo.jobs"),
+        ("the party list", "todo.jobs"),
+        ("the party", "todo.shopping"),
+    ],
+)
+async def test_a_list_whose_own_name_has_those_words_comes_first(asked: str, meant: str) -> None:
     rig = Rig(section={**SECTION, "lists": [
         {"entity": SHOPPING, "name": "party"}, {"entity": JOBS, "name": "party list"}
     ], "default": "party"})  # fmt: skip
 
-    await rig.todo.todo_add(rig.ctx(), TodoItemRequest("candles", "party list"))
+    await rig.todo.todo_add(rig.ctx(), TodoItemRequest("candles", asked))
 
-    assert "candles" in rig.open_on("todo.jobs")
+    assert "candles" in rig.open_on(meant)
+
+
+async def test_a_word_that_could_mean_either_of_two_lists_is_no_lists_name() -> None:
+    rig = Rig(section={"lists": [
+        {"entity": SHOPPING, "name": "the party"}, {"entity": JOBS, "name": "party list"}
+    ]})  # fmt: skip
+
+    either = await rig.todo.todo_add(rig.ctx(), TodoItemRequest("candles", "party"))
+
+    assert (either.reason, rig.link.asked) == (ReasonCode.NO_MATCH, [])
 
 
 async def test_everything_named_in_one_breath_is_added_by_one_call(rig: Rig) -> None:

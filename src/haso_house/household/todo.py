@@ -117,15 +117,18 @@ class TodoService:
     def _named(self, asked: str | None) -> str:
         """The owner's name for the list a call is about: names ignore case and outer spaces.
 
-        A person says "the shopping list" of the list called "shopping", and so may a model.
+        A person says "the shopping list" of a list called "shopping", or "shopping list", and so
+        may a model. The owner's own words come first; else ONE name must come down to the same.
         """
         if asked is None:
             return self._config.default_name
         name = asked.strip().casefold()
-        if name in self._config.names:
-            return name
-        said = name.removeprefix("the ").removesuffix(" list").strip()
-        return said if said in self._config.names else name
+        bare = name.removeprefix("the ").strip()
+        for exact in (name, bare):
+            if exact in self._config.names:
+                return exact
+        meant = [each for each in self._config.names if _core(each) == _core(bare)]
+        return meant[0] if len(meant) == 1 else name
 
     def _on(self, name: str, work: _Work) -> Callable[[], Awaitable[ToolEnvelope]]:
         """`work` on the list the owner gave this name, with every expected failure an envelope."""
@@ -153,6 +156,11 @@ def _added_some(items: tuple[str, ...], done: int) -> ToolEnvelope:
     return ToolEnvelope.because(
         ReasonCode.SOME_CALLS_FAILED, say=say, detail={"added": done, "not_added": left}
     )
+
+
+def _core(name: str) -> str:
+    """A list's name without the words that only say that it is a list."""
+    return name.removeprefix("the ").removesuffix(" list").strip()
 
 
 def _folded(item: TodoItem | str) -> str:

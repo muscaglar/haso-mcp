@@ -42,8 +42,8 @@ client, an operator, a file or a log reader can rely on.
   they start, not by the text of it, which put two offsets in the wrong order. An all-day event of several days
   has the words of its LAST day as `spoken.end`, and the tool's description says that `end` is the day after.
 - Fixed, **contract**: "add milk to the shopping list" reaches the list called `shopping` when the model
-  passes the words "the shopping list". Only the bare name was taken, no tool said what the names are, and the
-  refusal ended the turn. The descriptions of the three to-do tools now name the lists, the default one first.
+  passes the words "the shopping list", and one called `shopping list` in the same way. Only the exact name was
+  taken, no tool said what the names are, and the refusal ended the turn. The descriptions of the three to-do tools now name the lists, the default one first.
 - Fixed, **contract**: `todo_add` takes everything a person named in one call: `also`, at most 19 more items
   beside `item`. It took one item a call and told the model to repeat the call, and a node that allows a turn
   four calls stopped after the fourth item with nobody saying what was missing. One call is one write of the

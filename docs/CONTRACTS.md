@@ -1433,8 +1433,9 @@ model then neither refuses what the server would do, nor promises what it would 
 
 **A list's name.** The descriptions of the three to-do tools name the configured lists, the default one first
 (`Lists: "shopping"; "jobs". The first is meant when none is named.`). A `list` is also matched without a
-leading "the" and a trailing "list", as a person says it: "the shopping list" is `shopping`, unless a list has
-those very words for its name.
+leading "the" and a trailing "list", as a person says it, on either side: "the shopping list" is the list called
+`shopping`, and "shopping" the one called `shopping list`. A list that has those very words for its name comes
+first, and words that could mean two lists mean neither.
 
 **An unknown list.** A `list` that is not one of the configured names is `miss / no_match`, "I don't know a
 list called that.", with `detail: {"lists": [the configured names]}`: the owner's words, not third-party
