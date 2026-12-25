@@ -7,7 +7,8 @@ first, a group's members would tell whether an entity the caller cannot see exis
 1. scope     a target outside the client's key-alone AND witness scopes is `out_of_scope`
 2. size      more targets than the policy's cap (12) is `too_many_targets`; nothing is trimmed
 3. NEVER     a target on the NEVER list is `never_tier`, for every client, and so is a group the
-             owner put there: its label or pin holds for every member reached through it
+             owner put there: its label or pin holds for every member reached through it. So
+             does one of a switch that is switched through a light that shows it
 4. services  the frozen service table, then the owner's audited scenes and scripts
 5. tier      count, scope, service, label, a missing clamp or a colour the owner did not open
              can need a WITNESS; nothing lowers
@@ -77,7 +78,9 @@ from haso_house.policy.rules import (
     group_verdict,
     policy_hash,
     raised_by_count_alone,
+    switched_behind,
     tier_for_count,
+    verdict_behind,
 )
 from haso_house.policy.wording import prompt_for, unavailable_say
 from haso_house.ports import (
@@ -123,7 +126,7 @@ class _Case:
     entities: tuple[Entity, ...]
     proof: ConfirmationProof | None
     now: datetime
-    groups: tuple[EntityVerdict, ...] = ()  # what the owner said of the groups taken apart
+    groups: tuple[EntityVerdict, ...] = ()  # of the groups taken apart, and behind shown switches
 
 
 @dataclass(frozen=True, slots=True)
@@ -270,9 +273,10 @@ class PolicyEngine:
     ) -> _Case:
         """Gather the inputs. Each DISTINCT target is read from the snapshot where it has it.
 
-        A group stands for its members; one that cannot be read leaves nothing to act on.
+        A group stands for its members; one that cannot be read leaves nothing to act on, and nor
+        does a light that shows a switch group whose members cannot be read.
         """
-        groups: tuple[Entity, ...] = ()
+        leaves, behind = Leaves(), Leaves()
         if not proposal.claims.well_formed:
             # Read as "tainted, no wake word, nothing said", whatever the claim's own flags say.
             proposal = replace(proposal, claims=TurnClaims.untrusted())
@@ -284,8 +288,13 @@ class PolicyEngine:
         else:  # an action, or a scene's: one part per light
             named = (snapshot.entity(e.entity_id) or e for e in work.entities)
             leaves = group_leaves(snapshot, named) or Leaves()
-            entities, groups = leaves.members, leaves.groups
-        said = (group_verdict(self._never, group) for group in groups)
+            found = switched_behind(snapshot, leaves.members)
+            leaves, behind = (Leaves(), Leaves()) if found is None else (leaves, found)
+            entities = leaves.members
+        said = (
+            *(group_verdict(self._never, group) for group in leaves.groups),
+            *(verdict_behind(self._never, each) for each in (*behind.groups, *behind.members)),
+        )
         marked = tuple(verdict for verdict in said if verdict is not None)
         return _Case(proposal, snapshot, entities, proof, self._clock.now(), marked)
 

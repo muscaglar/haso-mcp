@@ -14,7 +14,8 @@ relay with four channels covers all four. A label on an AREA does nothing here.
 
 A plug SHOWN AS a light is two entities, a `switch` and a `light`. A label on the `switch`, or on the plug's
 device, counts for both, and so does an entry under `never` in policy.yaml that pins the `switch`. A label on the
-`light` alone counts for the light.
+`light` alone counts for the light. Where a GROUP of switches is shown as one light, a label on any of those
+switches counts for the light: it cuts the power of them all.
 
 A label on a Home Assistant GROUP counts for every request that goes through the group: "turn off the server
 strip" is refused, or asks for the press. Each member, named by itself or with its own room, is judged by its

@@ -2505,6 +2505,9 @@ What is said of a SWITCH holds for the light, cover or fan that Home Assistant S
 `switch_as_x`) as well, because that is a second entity and the only one of the two a client can move. So a
 label on the switch counts for the light, and so does a `never` entry that names the switch's `platform`, with
 or without its unique id. An entry for a whole kind (`domain: switch`) says nothing about such a light.
+Where that switch is a GROUP of switches, the same holds for each member and for a group among them. The light
+is still ONE thing: it is counted once and called as itself. If the member list cannot be read, the light is
+answered like a target that is not there.
 
 A device class comes from a state attribute or an owner override, and can be missing. So an unclassified
 cover fails closed. Give every blind a device class in Home Assistant ("Show as": blind, shade, curtain).

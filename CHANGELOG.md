@@ -8,6 +8,11 @@ a metric name) is marked **contract**.
 The first version, not released yet. Newest first; an entry marked **contract** adds to or changes what a
 client, an operator, a file or a log reader can rely on.
 
+- **contract** A light that shows a GROUP of switches is now judged by each of them as well. Home Assistant
+  passes the call on to every member, so one plug labelled `critical_power`, or pinned under `never`, lost its
+  power to "turn off the kitchen lights" when its group was shown as a light; one labelled `haso_witness` was
+  switched without the press. Such a light is refused, or asks. A group whose members cannot be read is not
+  acted on through its light. UNVERIFIED against a real Home Assistant.
 - **contract** A label on a switch, or a `never` entry that names its platform, now holds for the light (cover,
   fan) that Home Assistant SHOWS it AS. That light is a second entity, which gets no label of the first, and it
   is the one voice can move: with `critical_power` on a freezer's plug, as the guide says, or with a door

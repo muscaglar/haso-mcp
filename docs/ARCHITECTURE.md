@@ -474,8 +474,9 @@ This section follows one call through every stage, in order. A kitchen node call
    **What is counted** is what Home Assistant would act on. A group light is its members, each once. So a
    group named beside its own bulbs adds nothing. Scope, NEVER, labels and clamps are still judged on
    every member. A label or a NEVER pin on the group ITSELF is judged too (`group_verdict` in
-   `policy/rules.py`), for every request that goes through the group: it can only raise the tier. The
-   lowest layer is told only the members, so it cannot check this a second time.
+   `policy/rules.py`), for every request that goes through the group: it can only raise the tier. So is
+   what stands on the members of a switch GROUP that a light shows (`verdict_behind`). The lowest layer is
+   told only what is called, so it can check neither a second time.
 
    **Lights.** A `set_light` is planned light by light (`policy/planning.py`). Each light is sent only
    what its `supported_color_modes` can take. The missing-clamp and colour rules (9 and 10) judge what it

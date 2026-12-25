@@ -124,6 +124,31 @@ def group_leaves(snapshot: HouseSnapshot, targets: Iterable[Entity]) -> Leaves |
     )
 
 
+def switched_behind(snapshot: HouseSnapshot, members: Iterable[Entity]) -> Leaves | None:
+    """What is switched through a switch GROUP that one of `members` SHOWS as a light.
+
+    The light is one entity and is called as one; the group behind it switches every one of its
+    members. None when their list cannot be read: that is never taken for "nothing is labelled".
+    """
+    shown = [e.shows for e in members if e.shows is not None]
+    return group_leaves(snapshot, [s for s in shown if s.ref.platform == GROUP_PLATFORM])
+
+
+def verdict_behind(never: NeverRules, switched: Entity) -> EntityVerdict | None:
+    """What the owner said of a thing switched THROUGH a light, by a label or a pin of its own.
+
+    None when nothing. A rule for its whole kind ("never a switch") is not about it: it says that
+    nobody asks for a switch, and the owner made the light so that it can be asked for.
+    """
+    for rule in never.rules:
+        if rule.singles_out and rule.matches(switched):
+            never_rule = VerdictRule.NEVER_RULE
+            return EntityVerdict(switched.entity_id, Tier.NEVER, never_rule, rule.rule_id)
+    if WITNESS_LABEL in switched.labels:
+        return EntityVerdict(switched.entity_id, Tier.WITNESS, VerdictRule.WITNESS_LABEL)
+    return None
+
+
 def group_verdict(never: NeverRules, group: Entity) -> EntityVerdict | None:
     """What the owner said of a GROUP itself: NEVER, by a rule it falls under, or `haso_witness`.
 
