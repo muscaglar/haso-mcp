@@ -11,11 +11,13 @@ import pytest
 
 from haso_house.domain import (
     ClientEntry,
+    ClientId,
     ClientsDocument,
     KeyAloneScope,
     KeyCheck,
     KeyStatus,
     WitnessScope,
+    key_hash,
 )
 from haso_house.keys import KeyRegistry, YamlKeySource, generate_key
 from haso_house.ports import LogEvent, LogLevel, MetricName
@@ -226,6 +228,29 @@ async def test_a_rotation_end_to_end_adds_the_next_key_then_retires_the_old_one(
     # Mid-rotation both keys are the kitchen node's; afterwards the old one is nobody's.
     assert during == [KeyCheck(KeyStatus.VALID, kitchen_node())] * 2
     assert after == [KeyCheck(KeyStatus.UNKNOWN), KeyCheck(KeyStatus.VALID, kitchen_node())]
+
+
+async def test_a_call_that_waited_can_ask_whether_its_own_key_is_still_good(
+    clock: FakeClock, telemetry: RecordingTelemetry
+) -> None:
+    ends = clock.now() + timedelta(days=1)
+    old = client_entry(kitchen_node(), "old-key", not_after=ends).keys
+    new = client_entry(kitchen_node(), "new-key").keys
+    both = clients_document(ClientEntry(kitchen_node(), old + new))
+    source = InMemoryKeySource(both)
+    registry = KeyRegistry(source, clock, telemetry)
+    await registry.reload()
+
+    def still(*keys: str, of: ClientId = KITCHEN) -> list[bool]:
+        return [registry.still_opens(of, key_hash(key)) for key in keys]
+
+    assert still("old-key", "new-key", "a-strangers-key") == [True, True, False]
+    assert still("new-key", of=ClientId("lounge-node")) == [False], "nobody else's key counts"
+    await clock.advance(86_400.0)
+    assert still("old-key", "new-key") == [False, True], "expired, and still in the file"
+    source.replace(clients_document(ClientEntry(kitchen_node(), old), serial=2))
+    await registry.reload_if_changed()
+    assert still("old-key", "new-key") == [False, False]
 
 
 def as_an_owner_writes_it(*keys: tuple[str, str | None]) -> str:

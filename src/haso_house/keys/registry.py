@@ -200,6 +200,14 @@ class KeyRegistry:
         """Return the client with this id as the CURRENT document has it, or None."""
         return self._clients.get(client_id)
 
+    def still_opens(self, client_id: ClientId, key: KeyHash) -> bool:
+        """Whether the key with this stored hash is this client's now: listed, and not expired."""
+        now = self._clock.now()
+        return any(
+            stored.sha256 == key and client.client_id == client_id and stored.is_valid_at(now)
+            for stored, client in self._credentials
+        )
+
     def everyone(self) -> tuple[Client, ...]:
         """Return every client, in document order."""
         return tuple(self._clients.values())

@@ -15,6 +15,7 @@ from haso_house.domain import (
     ClientId,
     ClientsDocument,
     KeyCheck,
+    KeyHash,
     KeyStatus,
     RateBucket,
     SessionId,
@@ -57,6 +58,16 @@ class StaticClientDirectory:
         """Return the client with this id, or None."""
         found = (e.client for e in self._document.entries if e.client.client_id == client_id)
         return next(found, None)
+
+    def still_opens(self, client_id: ClientId, key: KeyHash) -> bool:
+        """Whether this client still has the key with this hash, and it has not expired."""
+        now = self._clock.now()
+        return any(
+            credential.sha256 == key and credential.is_valid_at(now)
+            for entry in self._document.entries
+            if entry.client.client_id == client_id
+            for credential in entry.keys
+        )
 
     def everyone(self) -> tuple[Client, ...]:
         """Return every client, in document order."""

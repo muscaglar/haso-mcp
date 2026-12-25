@@ -361,8 +361,10 @@ class _Call:
             again = deps.challenges.take_press_again(challenge_id)
             return PendingConfirmation.of(challenge, deps.clock.now(), press_again=again)
         # REVOCATION MID-WAIT: a key revoked while its owner walked to the button confirms nothing.
+        # A client may have two keys, so the one that asked is looked up beside its owner.
         current = deps.clients.get(client_id)
-        if current is None or current.suspended:
+        revoked = ctx.key is not None and not deps.clients.still_opens(client_id, ctx.key)
+        if current is None or current.suspended or revoked:
             return await self._drop(challenge_id, ReasonCode.CLIENT_SUSPENDED)
         if current != ctx.client:
             # Its entry was EDITED during the wait (a reach narrowed, a pin moved). This call was

@@ -635,8 +635,8 @@ holder of the same key cannot swap its own request in for the press.
 **The retry.** A retry is free of the rate limit only while it IS the retry of a pending challenge. When
 the ledger refuses the id, `CallGuard.charge` takes the token after all. After the long-poll, the use case:
 
-1. looks the client up again, before consuming, so a key revoked while its owner walked to the button
-   confirms nothing;
+1. looks up the client again, and the key that asked, before consuming. So a key revoked while its owner
+   walked to the button confirms nothing, also where the client has a second key that is still good;
 2. consumes the challenge (single use);
 3. takes a NEW snapshot, resolves, and evaluates again with the proof;
 4. refuses with `policy_changed` if the entity ids or the policy hash differ from what the challenge was

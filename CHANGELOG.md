@@ -33,6 +33,10 @@ client, an operator, a file or a log reader can rely on.
   day: with one such key long expired, the gauge said nothing of the keys in use.
 - **contract** `limits` in clients.yaml takes whole numbers only, as documented. `act_per_minute: yes` was read
   as ONE action a minute, and `"9"` and `7.0` were taken too; each is refused now, and the file with it.
+- A key taken away confirms nothing, also when its client has two. Of a client in the middle of a rotation, one
+  key could be removed, or expire, while the server held a call open for the button (10 seconds at most): the
+  press still counted, since only the client was looked up again, and that had not changed. The key that asked
+  is looked up too, and the answer is `refused / client_suspended`, as for a client that was removed.
 - **contract** A key with nothing after it is refused, and the file with it, where only a key left OUT means
   "none": a clamp's `entity`, a routine's `ask`, `weather` and `agent_scenes` in policy.yaml, `witness` in
   clients.yaml. With the lines under `entity:` commented out, a clamp for one heater set the limit of every

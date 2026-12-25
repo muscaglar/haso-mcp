@@ -21,6 +21,7 @@ from mcp.server.auth.provider import AccessToken
 from mcp.server.context import CallNext, HandlerResult, ServerRequestContext
 from mcp.shared.exceptions import MCPError
 from mcp.types import methods as spec
+from pydantic import Field
 
 from haso_house.domain import (
     TURN_META_KEY,
@@ -30,12 +31,14 @@ from haso_house.domain import (
     EntryPoint,
     EntryPointSpec,
     HasoError,
+    KeyHash,
     Mount,
     ReasonCode,
     RequestId,
     Scope,
     ToolEnvelope,
     TurnClaims,
+    key_hash,
     serves,
     tools_of,
 )
@@ -79,6 +82,15 @@ WITHHELD_KEY = "static-key-withheld"
 """What an `AccessToken` carries in place of the presented key, which nothing needs afterwards."""
 
 
+class ClientToken(AccessToken):
+    """The SDK's token, with the stored hash of the key that opened the door: never the key.
+
+    It is left out of the repr and of every dump, since the SDK keeps the token in the request.
+    """
+
+    key: KeyHash = Field(exclude=True, repr=False)
+
+
 class StaticKeyVerifier:
     """The SDK's `TokenVerifier` for one mount, over this server's own client keys."""
 
@@ -98,7 +110,9 @@ class StaticKeyVerifier:
         scopes = [scope.value for scope in Scope if client.has_scope(scope)]
         if serves(self._mount, client.kind) and not client.suspended:
             scopes.append(MOUNT_SCOPE[self._mount])
-        return AccessToken(token=WITHHELD_KEY, client_id=client.client_id, scopes=scopes)
+        return ClientToken(
+            token=WITHHELD_KEY, client_id=client.client_id, scopes=scopes, key=key_hash(token)
+        )
 
 
 def visible_tools(client: Client, mount: Mount) -> tuple[EntryPointSpec, ...]:
@@ -200,7 +214,9 @@ class MountDoor:
     def context(self, ctx: _Ctx, client: Client, tool: EntryPoint) -> CallContext:
         """The call as the use cases see it: the client from the key, the claims from `_meta`."""
         claims = TurnClaims.from_meta((ctx.meta or {}).get(TURN_META_KEY))
-        return CallContext(RequestId(self.ids.new_id()), client, tool, claims)
+        token = get_access_token()
+        key = token.key if isinstance(token, ClientToken) else None
+        return CallContext(RequestId(self.ids.new_id()), client, tool, claims, key)
 
     async def run_observed[AnswerT](
         self, call: CallContext, work: Callable[[], Awaitable[tuple[ToolEnvelope, AnswerT]]]
