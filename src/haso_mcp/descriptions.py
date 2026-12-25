@@ -267,21 +267,29 @@ def _named(routine: Routine) -> str:
 
 
 def household_descriptions(
-    reads_taint: bool = True, people: Sequence[str] = (), rooms: Sequence[str] = ()
+    reads_taint: bool = True,
+    people: Sequence[str] = (),
+    rooms: Sequence[str] = (),
+    lists: Sequence[str] = (),
 ) -> Mapping[EntryPoint, str]:
     """`TOOL_DESCRIPTIONS`, with the household tools saying what a read costs the conversation.
 
-    With `reads_taint` (household.yaml's, true unless the owner writes false), no `people` and no
-    `rooms` it is `TOOL_DESCRIPTIONS` itself: a read ends house control, and the writes, for the
-    conversation. Without it a read ends nothing, and a write is still refused for untrusted
-    content from elsewhere or a session the house cannot vouch for; a model told otherwise would
-    refuse, itself, what the server would do, or promise what it would refuse. `send_to_phone`
-    names `people`, household.yaml's names in its order, in quotes: at most eight, each one
-    printable line of at most 40 characters, which the household.yaml parser makes sure of.
+    With `reads_taint` (household.yaml's, true unless the owner writes false), no `people`, no
+    `rooms` and no `lists` it is `TOOL_DESCRIPTIONS` itself: a read ends house control, and the
+    writes, for the conversation. Without it a read ends nothing, and a write is still refused
+    for untrusted content from elsewhere or a session the house cannot vouch for; a model told
+    otherwise would refuse, itself, what the server would do, or promise what it would refuse.
+    `send_to_phone` names `people`, household.yaml's names in its order, in quotes: at most
+    eight, each one printable line of at most 40 characters, which the household.yaml parser
+    makes sure of.
 
     `rooms` are household.yaml's `speech.rooms`, as the owner spells them: `say_in_room` names
     them, as `run_routine` names its routines. The parser bounds them: at most twelve, each ONE
     line of at most `MAX_ROOM_NAME_LENGTH` characters.
+
+    `lists` are the names of household.yaml's to-do lists, the default one first: the three to-do
+    tools name them, or a model would have to guess. At most `MAX_TODO_LISTS`, each of at most
+    `MAX_TODO_LIST_NAME_LENGTH` characters.
     """
     described = (
         TOOL_DESCRIPTIONS
@@ -292,6 +300,14 @@ def household_descriptions(
         quoted = "; ".join(f'"{name}"' for name in people)
         named = f"{described[_E.SEND_TO_PHONE]} People: {quoted}."
         described = MappingProxyType({**described, _E.SEND_TO_PHONE: named})
+    if lists:
+        quoted = "; ".join(f'"{name}"' for name in lists)
+        meant = " The first is meant when none is named." if len(lists) > 1 else ""
+        told = {
+            tool: f"{described[tool]} Lists: {quoted}.{meant}"
+            for tool in (_E.TODO_LIST, _E.TODO_ADD, _E.TODO_DONE)
+        }
+        described = MappingProxyType({**described, **told})
     if rooms:
         listed = "; ".join(rooms)
         named = f"{described[_E.SAY_IN_ROOM]} Rooms: {listed}."

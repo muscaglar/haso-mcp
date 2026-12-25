@@ -136,6 +136,7 @@ def _wired(
         telemetry,
         reads_taint=reads_taint,
         people=() if config.phones is None else config.phones.names,
+        lists=() if config.todo is None else _default_first(config.todo),
     )
     return Household(config, server, tuple(services), notes_shared)
 
@@ -149,6 +150,11 @@ def _written_zone(config: household.HouseholdConfig, spoken: SpokenForms) -> tzi
     if calendar is not None and "timezone" in calendar.model_fields_set:
         return ZoneInfo(calendar.timezone)
     return spoken.zone
+
+
+def _default_first(todo: household.TodoConfig) -> tuple[str, ...]:
+    """The names of the to-do lists as the tools' descriptions give them."""
+    return tuple(sorted(todo.names, key=lambda name: name != todo.default_name))
 
 
 def _speech(

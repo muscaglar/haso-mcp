@@ -8,6 +8,9 @@ a metric name) is marked **contract**.
 The first version, not released yet. Newest first; an entry marked **contract** adds to or changes what a
 client, an operator, a file or a log reader can rely on.
 
+- Fixed, **contract**: "add milk to the shopping list" reaches the list called `shopping` when the model
+  passes the words "the shopping list". Only the bare name was taken, no tool said what the names are, and the
+  refusal ended the turn. The descriptions of the three to-do tools now name the lists, the default one first.
 - Fixed, **contract**: `todo_add` takes everything a person named in one call: `also`, at most 19 more items
   beside `item`. It took one item a call and told the model to repeat the call, and a node that allows a turn
   four calls stopped after the fourth item with nobody saying what was missing. One call is one write of the

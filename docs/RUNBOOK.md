@@ -956,7 +956,8 @@ are not listed.
    -> the entity -> the cogwheel, and in `config/.storage/core.entity_registry`.
 3. **Name it in `household.yaml`** (section 6 sets that file up), and restart.
    - `name` is the household's own short word for the list, in lower case. It is what a person says, and the
-     only thing a speaker picks a list by.
+     only thing a speaker picks a list by ("the shopping list" is `shopping` too). The language model is told
+     the names.
    - `default` is the list meant when nobody names one.
 
    ```yaml

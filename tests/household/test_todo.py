@@ -68,7 +68,7 @@ def _row(summary: str, uid: str, status: str = "needs_action") -> dict[str, Json
 
 
 class Rig:
-    def __init__(self, *, reads_taint: bool = True) -> None:
+    def __init__(self, *, reads_taint: bool = True, section: dict[str, object] = SECTION) -> None:
         self.guard, self.taint = RecordingCallGuard(), RecordingTaintLedger()
         self.telemetry, self.clock = RecordingTelemetry(), FakeClock()
         house = elm_cottage(self.clock)
@@ -82,7 +82,7 @@ class Rig:
         }
         self.house, self.link = house, FakeHaLink(house, self.clock)
         self.view = StaticHouseView(self._snapshot())
-        config = parse_household({"todo": SECTION}).todo
+        config = parse_household({"todo": section}).todo
         assert config is not None
         desk = HouseholdDesk(
             self.guard, self.taint, self.clock, self.telemetry, reads_taint=reads_taint
@@ -125,6 +125,31 @@ async def test_a_list_home_assistant_cannot_reach_is_never_answered_as_done(rig:
     assert [answer.reason for answer in (added, ticked)] == [ReasonCode.HOUSE_UNAVAILABLE] * 2
     assert other.say == "Added.", "one list that is away takes nothing from another"
     assert rig.open_on("todo.shopping") == ["Bread"]
+
+
+@pytest.mark.parametrize(
+    ("asked", "meant"),
+    [("shopping list", "shopping"), ("the shopping list", "shopping"), ("The Jobs", "jobs")],
+)
+async def test_a_list_is_found_by_the_words_a_person_uses_for_it(
+    rig: Rig, asked: str, meant: str
+) -> None:
+    added = await rig.todo.todo_add(rig.ctx(), TodoItemRequest("oat milk", asked))
+
+    assert added.say == "Added."
+    assert "oat milk" in rig.open_on(f"todo.{meant}")
+    (done,) = rig.guard.concluded
+    assert done.text == f"{meant}: oat milk", "under the owner's own name for it"
+
+
+async def test_a_list_whose_own_name_has_those_words_comes_first() -> None:
+    rig = Rig(section={**SECTION, "lists": [
+        {"entity": SHOPPING, "name": "party"}, {"entity": JOBS, "name": "party list"}
+    ], "default": "party"})  # fmt: skip
+
+    await rig.todo.todo_add(rig.ctx(), TodoItemRequest("candles", "party list"))
+
+    assert "candles" in rig.open_on("todo.jobs")
 
 
 async def test_everything_named_in_one_breath_is_added_by_one_call(rig: Rig) -> None:

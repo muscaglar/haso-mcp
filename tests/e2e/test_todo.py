@@ -152,6 +152,19 @@ async def test_a_list_nobody_configured_a_list_that_is_gone_and_a_house_that_is_
     assert _open(cottage) == ["Bread"]
 
 
+async def test_a_model_is_told_the_names_of_the_lists_with_the_default_first(
+    tmp_path: Path,
+) -> None:
+    household = tmp_path / "household.yaml"
+    household.write_text(YAML.replace("default: shopping", "default: jobs"))
+    async with open_cottage(_furnish, household_file=household) as cottage:
+        listed = await cottage.rpc(KITCHEN_NODE_KEY, "tools/list", {}, mount=HOUSEHOLD)
+
+    told = {tool["name"]: tool["description"] for tool in listed.result["tools"]}
+    named = ' Lists: "jobs"; "shopping". The first is meant when none is named.'
+    assert list(told) == TOOLS and all(each.endswith(named) for each in told.values())
+
+
 async def test_the_tools_need_the_household_scopes_and_stay_on_their_mount(
     cottage: Cottage,
 ) -> None:

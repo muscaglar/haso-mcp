@@ -115,8 +115,17 @@ class TodoService:
         return await self._desk.serve(ctx, tool, self._on(name, work), writes=True, text=text)
 
     def _named(self, asked: str | None) -> str:
-        """The owner's name for the list a call is about: names ignore case and outer spaces."""
-        return self._config.default_name if asked is None else asked.strip().casefold()
+        """The owner's name for the list a call is about: names ignore case and outer spaces.
+
+        A person says "the shopping list" of the list called "shopping", and so may a model.
+        """
+        if asked is None:
+            return self._config.default_name
+        name = asked.strip().casefold()
+        if name in self._config.names:
+            return name
+        said = name.removeprefix("the ").removesuffix(" list").strip()
+        return said if said in self._config.names else name
 
     def _on(self, name: str, work: _Work) -> Callable[[], Awaitable[ToolEnvelope]]:
         """`work` on the list the owner gave this name, with every expected failure an envelope."""

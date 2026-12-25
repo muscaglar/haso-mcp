@@ -61,12 +61,14 @@ def build_household_server(
     *,
     reads_taint: bool = True,
     people: Sequence[str] = (),
+    lists: Sequence[str] = (),
 ) -> Server[Any]:
     """Build the server object of the household mount. Build a fresh one per ASGI app.
 
     `reads_taint` is household.yaml's: what the tools' descriptions say a read costs, which must
     be what the desk behind them does. `people` are the names of its `phones`, which the
-    description of `send_to_phone` lists. `say_in_room`'s description names the speech rooms.
+    description of `send_to_phone` lists, and `lists` those of its to-do lists, the default one
+    first, for the three to-do tools. `say_in_room`'s description names the speech rooms.
     """
     routes = _routes(services)
     rooms = () if services.speech is None else services.speech.rooms
@@ -78,7 +80,7 @@ def build_household_server(
         ids,
         telemetry,
         served=frozenset(routes),
-        descriptions=household_descriptions(reads_taint, people, rooms),
+        descriptions=household_descriptions(reads_taint, people, rooms, lists),
     )
     mount = _HouseholdMount(routes, door)
     return door.server(SERVER_NAME, mount.call_tool)
