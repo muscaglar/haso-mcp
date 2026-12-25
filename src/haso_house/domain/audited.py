@@ -55,7 +55,8 @@ class AuditedTargets:
         """What `scene` sets NOW that its review does not cover: `()` when that is nothing.
 
         A member of another domain than the reviewed ones, or one on the NEVER list, a group's
-        members included. None when a scene that must list its members lists none.
+        members included, and a light that shows a group of switches with a NEVER one in it. None
+        when a scene that must list its members lists none.
         """
         members = snapshot.members_of(scene.entity_id)
         if members is None:
@@ -68,9 +69,34 @@ class AuditedTargets:
                 continue
             seen.add(member)
             entity = snapshot.entities.get(EntityId(member))
-            pinned = entity is not None and never.match(entity) is not None
+            pinned = entity is not None and (
+                never.match(entity) is not None or _moves_a_never_switch(entity, snapshot, never)
+            )
             if pinned or member.partition(".")[0] not in reviewed:
                 beyond.add(member)
             elif entity is not None and entity.ref.platform == GROUP_PLATFORM:
                 queue.extend(snapshot.members_of(entity.entity_id) or ())
         return tuple(sorted(beyond))
+
+
+def _moves_a_never_switch(light: Entity, snapshot: HouseSnapshot, never: NeverRules) -> bool:
+    """Whether `light` SHOWS a group of switches with one behind it that the owner refuses to all.
+
+    Home Assistant passes a call on to each of them, and the policy engine refuses the light when
+    it is asked for by itself (`verdict_behind`). A rule for a whole kind ("never a switch") is not
+    about them, as in `NeverRule.matches`.
+    """
+    pointed = [rule for rule in never.rules if rule.singles_out]
+    queue, seen = [] if light.shows is None else [light.shows], set[EntityId]()
+    while queue:
+        switch = queue.pop()
+        if switch.entity_id in seen:
+            continue
+        seen.add(switch.entity_id)
+        if any(rule.matches(switch) for rule in pointed):
+            return True
+        if switch.ref.platform == GROUP_PLATFORM:
+            listed = snapshot.members_of(switch.entity_id) or ()
+            members = (snapshot.entities.get(EntityId(member)) for member in listed)
+            queue += [member for member in members if member is not None]
+    return False

@@ -2776,8 +2776,9 @@ lowest layer.
   that also opens a blind is written `holds: [light, cover]`.
 - What it sets is its state attribute `entity_id`, where Home Assistant lists the members of its own scenes. A
   group among them stands for its members.
-- One member of another domain, or one member on the NEVER list, and the scene is not run. A NEVER domain
-  (`NEVER_SERVICE_DOMAINS`) under `holds` is refused when the file loads.
+- One member of another domain, or one member on the NEVER list, and the scene is not run. So too for a light that
+  shows a GROUP of switches with one in it that the NEVER list names by its label or its platform: such a light is
+  refused by itself as well. A NEVER domain (`NEVER_SERVICE_DOMAINS`) under `holds` is refused when the file loads.
 - Another LIGHT in the scene is not a change: the review was of a scene of lights.
 - The answer is `miss / no_match`, with words of its own: "That scene has changed since the owner looked it
   over...". It is given only for a scene within the client's reach. On the fast path it is the silent miss.

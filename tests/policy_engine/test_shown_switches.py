@@ -21,9 +21,16 @@ from haso_house.domain import (
     NeverRule,
     ReasonCode,
     Tier,
+    VerdictRule,
 )
-from haso_house.testing import ELM_EPOCH, elm_policy, kitchen_node, make_entity
-from tests.policy_engine.bench import Bench, approved, asked, propose, refused
+from haso_house.testing import (
+    ELM_EPOCH,
+    KITCHEN_COOKING_SCENE,
+    elm_policy,
+    kitchen_node,
+    make_entity,
+)
+from tests.policy_engine.bench import Bench, approved, asked, light_group, propose, refused
 
 PLUG = make_entity("switch.freezer_plug", platform="tplink", unique_id="elm-freezer")
 LIGHT = replace(
@@ -131,3 +138,56 @@ def test_a_switch_group_whose_members_cannot_be_read_is_never_taken_for_harmless
     decision = refused(off(outlets(PLUG, groups=(listing(OUTLETS, *listed),))))
 
     assert decision.reason is ReasonCode.OUT_OF_SCOPE
+
+
+# ------------------------------------------------------------------------------------------------
+# An audited scene that sets such a light: Home Assistant moves the plugs behind it all the same.
+# ------------------------------------------------------------------------------------------------
+
+COOKING = make_entity(
+    "scene.kitchen_cooking",
+    area="kitchen",
+    platform="homeassistant",
+    unique_id=KITCHEN_COOKING_SCENE.unique_id,
+)
+
+
+def cooking(member: str, plug: Entity, *never: NeverRule) -> tuple[Bench, Decision]:
+    """What becomes of the kitchen's audited scene while it sets `member`, with `plug` behind it."""
+    policy = replace(
+        elm_policy(), never=(*elm_policy().never, *never), audited_scenes=frozenset({COOKING.ref})
+    )
+    bench = Bench.build(
+        policy,
+        without=[COOKING.entity_id],
+        extra=[plug, LAMP_PLUG, ALL_OUTLETS],
+        groups=[
+            listing(COOKING, member),
+            light_group("all", ALL_OUTLETS.entity_id),
+            listing(OUTLETS, LAMP_PLUG, INNER),
+            listing(INNER, OUTLETS, plug),  # and round again: a loop must end
+        ],
+    )
+    work = bench.act(ActionKind.TURN_ON, COOKING.entity_id)
+    return bench, bench.evaluate(propose(kitchen_node(), work))
+
+
+@pytest.mark.parametrize("member", [ALL_OUTLETS.entity_id, "light.all"])
+@pytest.mark.parametrize(("plug", "never"), [(CRITICAL, ()), (PLUG, (PIN,))], ids=["label", "pin"])
+def test_an_audited_scene_that_sets_a_light_over_a_never_plug_is_not_run(
+    member: str, plug: Entity, never: tuple[NeverRule, ...]
+) -> None:
+    bench, decision = cooking(member, plug, *never)
+    proposal = propose(kitchen_node(), bench.act(ActionKind.TURN_ON, COOKING.entity_id))
+
+    (verdict,) = bench.engine.explain(proposal, bench.snapshot).verdicts
+
+    assert refused(decision).reason is ReasonCode.OUT_OF_SCOPE
+    assert verdict.rule is VerdictRule.SCENE_CHANGED
+
+
+def test_an_audited_scene_that_sets_a_light_over_harmless_plugs_runs_as_reviewed() -> None:
+    # Nor does "never a switch" speak of plugs that the owner made one light on purpose.
+    _, decision = cooking(ALL_OUTLETS.entity_id, PLUG, NeverRule("elm.plugs", domain="switch"))
+
+    assert approved(decision).action.entity_ids == (COOKING.entity_id,)
