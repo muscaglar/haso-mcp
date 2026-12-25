@@ -85,6 +85,7 @@ _UNAUDITED_RULE_IDS: Final[Mapping[HouseService, str]] = MappingProxyType(
     }
 )
 _UNAUDITED_FALLBACK: Final = "unaudited_target"
+_SCENE_CHANGED: Final = "scene_changed"
 
 ENTITY_UNAVAILABLE: Final = "entity_unavailable"
 """Error code of a call this layer did not send: the target's device does not answer."""
@@ -238,6 +239,9 @@ class VoiceHa:
         if not self._audited.permits(service, entity):
             rule_id = _UNAUDITED_RULE_IDS.get(service, _UNAUDITED_FALLBACK)
             return UnauditedTargetError(entity_id, rule_id)
+        scene = service is HouseService.SCENE_TURN_ON
+        if scene and self._audited.unreviewed(entity, snapshot, self._never) != ():
+            return UnauditedTargetError(entity_id, _SCENE_CHANGED)
         return None
 
     def _malformed(self, service: HouseService | None, why: str) -> InvalidValueError:

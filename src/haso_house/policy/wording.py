@@ -10,7 +10,7 @@ sentence.
 from __future__ import annotations
 
 import unicodedata
-from collections.abc import Sequence
+from collections.abc import Container, Sequence
 
 from haso_house.domain import (
     DEFAULT_SAY,
@@ -25,6 +25,7 @@ from haso_house.domain import (
     ReasonCode,
     RoutineRun,
     SceneRun,
+    VerdictRule,
     say_many_at_once,
     say_too_many_from_here,
 )
@@ -80,6 +81,18 @@ def _ended(question: str) -> str:
     """
     text = question.rstrip()
     return text if unicodedata.category(text[-1]).startswith("P") else f"{text}."
+
+
+SCENE_CHANGED_SAY = (
+    "That scene has changed since the owner looked it over, so I've left it alone. "
+    "Please ask them to look at it again."
+)
+"""Said of an audited scene that sets more than its review covers. It is the owner's to mend."""
+
+
+def refused_say(rules: Container[VerdictRule]) -> str | None:
+    """The words of a refusal that `rules` cause; None is the reason's default sentence."""
+    return SCENE_CHANGED_SAY if VerdictRule.SCENE_CHANGED in rules else None
 
 
 def unavailable_say(

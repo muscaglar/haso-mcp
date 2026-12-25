@@ -11,10 +11,12 @@ from dataclasses import astuple, dataclass
 
 from haso_house.domain import (
     WITNESS_LABEL,
+    AuditedTargets,
     Client,
     ClientConfirm,
     EntityRef,
     HouseSnapshot,
+    NeverRules,
     PolicyDocument,
     Routine,
     Scope,
@@ -87,6 +89,7 @@ class HouseLint:
         for field, ref in references:
             if ref is not None:
                 yield self._resolved(field, ref)
+        yield from self._changed_scenes(policy)
         entities = self._snapshot.entities.values()
         for rule in policy.never:
             if rule.unique_id is not None:
@@ -95,6 +98,21 @@ class HouseLint:
                     f"never {rule.rule_id}: pins no entity of the house, so it protects nothing"
                 )
                 yield None if pins else nothing
+
+    def _changed_scenes(self, policy: PolicyDocument) -> Iterator[str]:
+        """The audited scenes that set more than they were reviewed for: the server refuses them."""
+        audited, never = AuditedTargets.of(policy), NeverRules.with_additions(policy.never)
+        for ref in sorted(policy.audited_scenes, key=astuple):
+            scene = self._snapshot.by_ref(ref)
+            beyond = () if scene is None else audited.unreviewed(scene, self._snapshot, never)
+            if scene is not None and beyond is None:
+                yield f"audited_scenes: {scene.entity_id} does not list what it sets"
+            elif scene is not None and beyond:
+                yield (
+                    f"audited_scenes: {scene.entity_id} sets {', '.join(beyond)}, which its entry "
+                    "does not cover: take that out of the scene, or name the domain under `holds` "
+                    "(nothing on the NEVER list can be named)"
+                )
 
     def household_problems(
         self, household: Household | None, house: HouseView

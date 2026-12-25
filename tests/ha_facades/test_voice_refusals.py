@@ -173,6 +173,20 @@ async def test_a_script_or_scene_nobody_reviewed_is_refused_and_nothing_is_sent(
     assert rig.link.service_calls == ()
 
 
+async def test_an_audited_scene_edited_since_the_decision_is_refused_in_this_layer_too() -> None:
+    rig = voice_rig()
+    call = ServiceCall(HouseService.SCENE_TURN_ON, (KITCHEN_COOKING,))
+    await rig.voice.call_service(call)  # the control: as it was reviewed
+    rig.house.set_state(KITCHEN_COOKING, "unknown", entity_id=[Elm.front_door])
+    rig.resync()
+
+    with pytest.raises(UnauditedTargetError) as refused:
+        await rig.voice.call_service(call)
+
+    assert refused.value.rule_id == "scene_changed"
+    assert len(rig.sent) == 1
+
+
 async def test_a_routines_script_the_owner_also_pinned_as_never_does_not_run() -> None:
     declared = elm_policy()
     pin = NeverRule(

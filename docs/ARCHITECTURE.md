@@ -468,7 +468,7 @@ This section follows one call through every stage, in order. A kitchen node call
    3. the NEVER list;
    4. the clamps: a number is brought inside the owner's bounds BEFORE a service is planned with it;
    5. the frozen service table;
-   6. the audited scenes and scripts;
+   6. the audited scenes and scripts, and whether a scene still sets only what was reviewed;
    7. the blast-radius tier: more than `limits.key_alone_max_entities` (6 by default) is WITNESS. A
       client's own `key_alone.max_entities` can lower that number for it, never raise it;
    8. labels and services that always need a witness;

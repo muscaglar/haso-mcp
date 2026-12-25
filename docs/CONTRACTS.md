@@ -996,6 +996,12 @@ Lounge as it is now?".
                 "limit": {"type": "integer", "minimum": 1, "maximum": 8, "default": 8}}}
 ```
 
+A key may READ what is inside its key-alone or witness scope and not NEVER, with one exception. A SETTING of a
+device (Home Assistant's entity category `config`) that is there only because its area is, is not read by
+`find`, `query` or the context documents: a device put in a room brings all its settings along. Name it under
+`key_alone.shared`, or label it, to have it read. A diagnostic (a battery) is a reading and is read. Acting is
+not changed by this.
+
 `find` searches the house for entities by name. It returns only entities the key may READ: inside its
 key-alone or witness scope, and not on the NEVER list.
 
@@ -1396,7 +1402,7 @@ it.
 |---|---|
 | within the key's own reach | `key_alone_area`, `key_alone_shared`, `key_alone_routine` |
 | it needs the button | `witness_scope`, `witness_service`, `witness_label`, `no_clamp` (a number, a light's colour temperature included, that no clamp bounds), `witness_color` (a colour that policy.yaml does not open to the key alone) |
-| it refuses the whole request | `out_of_scope`, `unaudited_scene`, `undeclared_script`, `never_rule`, `not_in_service_table` |
+| it refuses the whole request | `out_of_scope`, `unaudited_scene`, `scene_changed`, `undeclared_script`, `never_rule`, `not_in_service_table` |
 | it is sent nothing, and the others go ahead | `volume_unknown` (an `unmute` of a player that cannot mute, of which the server remembers no volume; with no other target left, the request is `refused / volume_unknown`) |
 
 `haso-mcp reach` prints the first three. What an owner changes for each, and which no file changes:
@@ -2517,7 +2523,7 @@ Owners edit it. v0.1 loads it at start-up, so a change needs a restart.
 | `never[]` | `{id, domain?, device_classes?, label?, platform?, unique_id?}` | ADDITIONS to the NEVER list; every given criterion must hold; `unique_id` needs `platform`; pin one entity with all of `domain`, `platform` and `unique_id` |
 | `clamps[]` | `{id, action, min, max, stated_max?, entity?: {domain, platform, unique_id}}` | numeric bounds, in the unit of the number (percent for volume, kelvin for a colour temperature); `stated_max` applies when the server finds the number in the turn transcript. `action` names the number by the action that sets it: see below. WITHOUT a clamp, `set_volume`, `set_temperature` and a colour temperature need a witness |
 | `routines[]` | `{id, script: {domain, platform, unique_id}, say, key_alone?: false, about?, phrases?: [str], ask?}` | what `run_routine` offers; the ONLY scripts that can ever run. At most 40. `about`, `phrases` and `ask`: see below. `about` and `phrases` change nothing a request may do; `ask` only adds a question before every run |
-| `audited_scenes[]` | `{domain, platform, unique_id}` | scenes the owner has reviewed; any other scene is out of scope |
+| `audited_scenes[]` | `{domain, platform, unique_id, holds?: [light]}` | scenes the owner has reviewed; any other scene is out of scope, and so is one that sets more than its review covers. `holds`: see "An audited scene" below |
 | `soft_confirm` | `{when_no_wake_word: true, when_media_playing: true}` | soft confirmation triggers (a third one is `limits.many_without_witness: ask`, a fourth a routine's `ask`; both below. A fifth is one client's own: `clients[].confirm`, section 7) |
 | `challenge_ttl_s` | number, at most 60 | seconds a person has to confirm (default 45) |
 | `weather` | `{entity: {domain: weather, platform, unique_id}, timezone?: UTC}` | optional. The ONE weather entity the `weather` tool reads (section 3.1). Part of every policy hash. See below |
@@ -2663,7 +2669,8 @@ nothing.
   `set_color_temp`. Any other word is refused, naming these.
 - A clamp's bounds lie within 0..100 (percent), -30..120 (temperature) or 1000..10000 (kelvin).
 - There is at most one clamp per action and entity. A clamp pinned to one entity wins over the general one.
-- A routine's script has domain `script`, an audited scene domain `scene`.
+- A routine's script has domain `script`, an audited scene domain `scene`. No NEVER domain stands under
+  `holds`.
 - An unknown key is an error, and no error repeats a value.
 
 **The BUILT-IN NEVER list** cannot be shortened by any file. It holds:
@@ -2699,6 +2706,23 @@ one.
 - Label a wide one `haso_witness`, pin it under `never`, or leave it without an area (then `areas: all` never
   covers it).
 - `haso-mcp reach` lists it like any light.
+
+**An audited scene** is reviewed once and edited afterwards, in Home Assistant's scene editor. So its entry is
+a review of what KIND of thing it sets, and what it sets is read again for every run, in the engine and in the
+lowest layer.
+
+- `holds` names the domains of the entities the scene may set. Left out, or empty, it is `[light]`. A scene
+  that also opens a blind is written `holds: [light, cover]`.
+- What it sets is its state attribute `entity_id`, where Home Assistant lists the members of its own scenes. A
+  group among them stands for its members.
+- One member of another domain, or one member on the NEVER list, and the scene is not run. A NEVER domain
+  (`NEVER_SERVICE_DOMAINS`) under `holds` is refused when the file loads.
+- Another LIGHT in the scene is not a change: the review was of a scene of lights.
+- The answer is `miss / no_match`, with words of its own: "That scene has changed since the owner looked it
+  over...". It is given only for a scene within the client's reach. On the fast path it is the silent miss.
+- A scene of platform `homeassistant` that lists nothing is refused too. A scene of an integration (a lighting
+  bridge) that lists nothing runs as reviewed: the server cannot see what it sets.
+- `haso-mcp lint` names the scene and the members its entry does not cover, and exits 1.
 
 **The frozen service table.** Independently of policy, the actuation path can only emit the nineteen (domain,
 service) pairs of `HouseService`.

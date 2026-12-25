@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import dataclasses
 import typing
+from dataclasses import replace
 
 from haso_house.domain import (
     ActionKind,
@@ -19,6 +20,7 @@ from haso_house.domain import (
     EntityId,
     EntityVerdict,
     HouseService,
+    LabelId,
     LightLook,
     PolicyExplanation,
     ReasonCode,
@@ -270,6 +272,20 @@ def test_a_never_entity_is_not_readable_even_inside_the_clients_scope() -> None:
     ]
     assert Elm.front_door not in ids
     assert Elm.door_release not in ids
+
+
+def test_a_setting_that_a_device_brought_into_a_room_is_read_only_where_it_is_named() -> None:
+    # Home Assistant asks for an area whenever a device is new. One tap, and every setting of a
+    # panel or a phone, a line somebody asked it to remember included, stands in that room.
+    line = make_entity("text.panel_memory_1", area="kitchen", entity_category="config")
+    battery = make_entity("sensor.panel_battery", area="kitchen", entity_category="diagnostic")
+    bench, both = Bench.build(extra=[line, battery]), (line, battery)
+    node, labelled = kitchen_node(), replace(line, labels=frozenset({LabelId("haso_witness")}))
+    pinned = replace(node, key_alone=replace(node.key_alone, shared=frozenset({line.ref})))
+
+    assert bench.engine.readable(node, both, bench.snapshot) == (battery,)
+    assert bench.engine.readable(pinned, both, bench.snapshot) == both
+    assert bench.engine.readable(node, [labelled], bench.snapshot) == (labelled,)
 
 
 def test_a_client_with_no_reach_reads_nothing() -> None:

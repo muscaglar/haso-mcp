@@ -8,6 +8,17 @@ a metric name) is marked **contract**.
 The first version, not released yet. Newest first; an entry marked **contract** adds to or changes what a
 client, an operator, a file or a log reader can rely on.
 
+- **contract** A SETTING of a device (entity category `config`) is no longer read by a voice client because
+  the device stands in its room: Home Assistant asks for an area whenever a device is new, and one tap put
+  everything a panel's or a phone's device remembers into that room's answers. Name one under
+  `key_alone.shared`, or label it, to have it read. Diagnostics (a battery) are read as before, and what a
+  key may do is unchanged.
+- **contract** An audited scene is run only while it sets what was reviewed. A scene is reviewed once and
+  edited later, by whoever may open the scene editor, and voice ran whatever it held by then: a switch, a
+  memory, a lock. Its entry now covers LIGHTS, and the domains its new key `holds` names (`holds: [light,
+  cover]`). A scene that sets anything else, or anything on the NEVER list, is not run and the person is
+  told; `haso-mcp lint` names it. **After the update, run `haso-mcp lint`:** an audited scene that sets a
+  cover or a player needs `holds`.
 - **contract** `find` and `query` mark an answer that holds words from outside: `"untrusted": true` in
   `detail` when the STATE of an entity in it is two words or more (a stream's title, a parcel notice, a
   sentence that is meant for the model). Until now such a sentence reached the model with no mark, though

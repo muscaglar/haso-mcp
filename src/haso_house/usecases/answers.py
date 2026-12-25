@@ -100,7 +100,12 @@ def refusal_of(
         # from them any more, and "it changed while you waited" is the truth. Not of a routine:
         # its one target is policy's own, and one nobody declared is unknown after a yes too.
         changed = confirmed and tool is not EntryPoint.RUN_ROUTINE
-        return ToolEnvelope.because(ReasonCode.POLICY_CHANGED) if changed else nothing_there(tool)
+        if changed:
+            return ToolEnvelope.because(ReasonCode.POLICY_CHANGED)
+        if decision.say is not None and tool is not EntryPoint.HANDLE_UTTERANCE:
+            # A scene within the caller's reach, so its being there is no secret (`refused_say`).
+            return ToolEnvelope.because(ReasonCode.NO_MATCH, say=decision.say)
+        return nothing_there(tool)
     if decision.reason is ReasonCode.NEVER_TIER and decision.blocked:
         return ToolEnvelope.because(decision.reason, detail={"blocked": list(decision.blocked)})
     if decision.reason is ReasonCode.TOO_MANY_TARGETS:

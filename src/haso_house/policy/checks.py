@@ -15,11 +15,14 @@ from haso_house.domain import (
     SCRIPT_DOMAIN,
     WITNESS_LABEL,
     AreaId,
+    AuditedTargets,
     Client,
     ConfirmationProof,
     Entity,
     EventOrigin,
     HouseService,
+    HouseSnapshot,
+    NeverRules,
     Routine,
     SoftConfirmation,
     Tier,
@@ -29,6 +32,9 @@ from haso_house.domain import (
 )
 
 _V = VerdictRule
+
+_SETTING = "config"
+"""The entity category of a device's settings. A `diagnostic` (a battery) is a reading."""
 
 MAX_PROOF_AGE = timedelta(seconds=MAX_CHALLENGE_TTL_S)
 """A proof older than one challenge lifetime proves nothing about THIS request."""
@@ -70,6 +76,36 @@ def witness_rule(
     if WITNESS_LABEL in entity.labels:
         return _V.WITNESS_LABEL
     return unbounded
+
+
+def audit_rule(
+    audited: AuditedTargets,
+    service: HouseService,
+    entity: Entity,
+    snapshot: HouseSnapshot,
+    never: NeverRules,
+) -> VerdictRule | None:
+    """The rule that refuses a scene (or a script) the owner has not reviewed as it is now."""
+    if not audited.permits(service, entity):
+        return _V.UNAUDITED_SCENE
+    if service is HouseService.SCENE_TURN_ON and audited.unreviewed(entity, snapshot, never) != ():
+        return _V.SCENE_CHANGED
+    return None
+
+
+def may_read(
+    client: Client, entity: Entity, areas: Container[AreaId], routines: Iterable[Routine]
+) -> bool:
+    """Whether `entity` is within the client's reach, and not a SETTING that a room brought in.
+
+    A device put in a room brings its settings along (`entity_category: config`): what a phone's
+    or a panel's device remembers for somebody is no reading of the room. A client reads one that
+    its entry names, under `shared` or by a label. To ACT on one is `reach_of`'s, as ever.
+    """
+    reach = reach_of(client, entity, areas, routines)
+    if reach is None or entity.entity_category != _SETTING:
+        return reach is not None
+    return reach is _V.KEY_ALONE_SHARED or bool(entity.labels & client.witness_scope.labels)
 
 
 def proof_is_enough(proof: ConfirmationProof, client: Client, tier: Tier, now: datetime) -> bool:

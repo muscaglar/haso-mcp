@@ -477,6 +477,7 @@ This table says what an owner changes to get another answer. "Code" means no fil
 | `witness_color` | would be sent a colour, and policy.yaml does not open colours to the key alone | policy.yaml `colors: {key_alone: true}`. For a light whose colour must stay a button's: the label `haso_witness` |
 | `out_of_scope` | is in neither scope of the client, or is the script of a routine its own `routines` leaves out. This is answered as if the entity did not exist, and for such a script the trail says `no_match` too | clients.yaml: `key_alone` or `witness_scope`; for such a script, `routines` |
 | `unaudited_scene` | is a scene the owner has not listed; refused as `out_of_scope` | policy.yaml `audited_scenes` |
+| `scene_changed` | is an audited scene that now sets something its entry does not cover; refused as `out_of_scope`. `haso-mcp lint` names what | Home Assistant: take it out of the scene. Or policy.yaml `audited_scenes[].holds`, after reading the scene again |
 | `undeclared_script` | is a routine's script that policy.yaml does not declare, or no script at all | policy.yaml `routines` |
 | `never_rule` | is on the NEVER list; `rule_id` names the rule | A rule of policy.yaml `never`: that file. The label `critical_power`: take it off in Home Assistant. Any other built-in rule: code. A cover with no device class: `docs/RUNBOOK.md` section 5 |
 | `not_in_service_table` | has no service for that action (a `switch`, a `fan`) | code: "A service, or a domain such as `switch`" in section 2 |

@@ -84,7 +84,7 @@ def make_entity(
 
 
 def make_state(
-    entity_id: str, state: str, at: datetime = ELM_EPOCH, **attributes: JsonValue
+    entity_id: str, state: str, /, at: datetime = ELM_EPOCH, **attributes: JsonValue
 ) -> EntityState:
     """Build a state that last changed, and was last updated, at `at`."""
     return EntityState(EntityId(entity_id), state, at, at, attributes)

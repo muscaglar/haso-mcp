@@ -57,6 +57,8 @@ routines:
     say: "Restarting Home Assistant."
 
 # Scenes the owner has read. Any other scene is out of scope, because a scene can set anything.
+# One that somebody edits later to set more than lights is refused, unless its entry says what
+# else it may set: `holds: [light, cover]`.
 audited_scenes:
   - {domain: scene, platform: homeassistant, unique_id: elm-kitchen-cooking}
   - {domain: scene, platform: homeassistant, unique_id: elm-lounge-movie}

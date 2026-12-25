@@ -69,7 +69,7 @@ from haso_house.domain import (
     outcome_of,
     strictest,
 )
-from haso_house.policy.checks import proof_is_enough, reach_of, witness_rule
+from haso_house.policy.checks import audit_rule, may_read, proof_is_enough, reach_of, witness_rule
 from haso_house.policy.planning import plan_target
 from haso_house.policy.questions import what_to_do
 from haso_house.policy.rules import (
@@ -79,7 +79,7 @@ from haso_house.policy.rules import (
     raised_by_count_alone,
     tier_for_count,
 )
-from haso_house.policy.wording import prompt_for, unavailable_say
+from haso_house.policy.wording import prompt_for, refused_say, unavailable_say
 from haso_house.ports import (
     Clock,
     LogEvent,
@@ -98,6 +98,7 @@ _REFUSALS: tuple[tuple[VerdictRule, ReasonCode], ...] = (
     (_V.OUT_OF_SCOPE, _R.OUT_OF_SCOPE),
     (_V.NEVER_RULE, _R.NEVER_TIER),
     (_V.UNAUDITED_SCENE, _R.OUT_OF_SCOPE),
+    (_V.SCENE_CHANGED, _R.OUT_OF_SCOPE),
     (_V.UNDECLARED_SCRIPT, _R.UNKNOWN_ROUTINE),
     (_V.NOT_IN_SERVICE_TABLE, _R.UNSUPPORTED_ACTION),
 )
@@ -233,13 +234,11 @@ class PolicyEngine:
     def readable(
         self, client: Client, entities: Sequence[Entity], snapshot: HouseSnapshot
     ) -> tuple[Entity, ...]:
-        """Return, in order, the entities `client` may READ: inside a scope and not NEVER."""
-        areas, routines = snapshot.areas, self._document.routines
-        return tuple(
-            e
-            for e in entities
-            if reach_of(client, e, areas, routines) and self._never.match(e) is None
-        )
+        """Return, in order, the entities `client` may READ (`may_read`), never a NEVER one."""
+        readable = [
+            e for e in entities if may_read(client, e, snapshot.areas, self._document.routines)
+        ]
+        return tuple(e for e in readable if self._never.match(e) is None)
 
     def explain(self, proposal: ProposedAction, snapshot: HouseSnapshot) -> PolicyExplanation:
         """Describe the decision `evaluate` would take, with the TRUE reason. Mints nothing."""
@@ -319,7 +318,7 @@ class PolicyEngine:
             never = {v.entity_id for v in verdicts if v.tier is Tier.NEVER}
             return _Stopped(refusal, verdicts, Tier.NEVER, tuple(sorted(never & named)))
         if refusal is not None:
-            return _Stopped(refusal, verdicts)
+            return _Stopped(refusal, verdicts, say=refused_say(seen))
         count = len(entities)
         tiers = [v.tier for v in verdicts if v.tier is not None]
         alone = raised_by_count_alone(by_count, tiers)  # only the NUMBER asks for a witness
@@ -361,8 +360,9 @@ class PolicyEngine:
         planned = plan.planned
         if planned is None:
             return _Target(EntityVerdict(entity_id, None, plan.refused))
-        if not self._audited.permits(planned.service, entity):
-            return _Target(EntityVerdict(entity_id, None, _V.UNAUDITED_SCENE))
+        stops = audit_rule(self._audited, planned.service, entity, case.snapshot, self._never)
+        if stops is not None:
+            return _Target(EntityVerdict(entity_id, None, stops))
         raised = witness_rule(reach, planned.service, entity, plan.unbounded)
         tier = Tier.KEY_ALONE if raised is None else Tier.WITNESS
         verdict = EntityVerdict(entity_id, tier, raised or reach, clamp=plan.clamp)

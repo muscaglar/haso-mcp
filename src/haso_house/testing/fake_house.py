@@ -269,6 +269,7 @@ class FakeHouse:
         self,
         entity_id: EntityId,
         state: str,
+        /,  # a group and a scene have an ATTRIBUTE called `entity_id`
         *,
         origin: EventOrigin = EventOrigin.LOCAL,
         **attributes: JsonValue,

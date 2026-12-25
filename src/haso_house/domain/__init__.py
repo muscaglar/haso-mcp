@@ -51,6 +51,7 @@ from haso_house.domain.agent_scenes import (
     without,
 )
 from haso_house.domain.audit import AuditEvent, AuditKind, AuditRecord, audit_text
+from haso_house.domain.audited import AuditedTargets
 from haso_house.domain.calls import (
     ENTRY_POINTS,
     MOUNT_CLIENT_KINDS,
@@ -306,7 +307,6 @@ from haso_house.domain.policy import (
     MAX_ROUTINES,
     NEVER_SERVICE_DOMAINS,
     WITNESS_LABEL,
-    AuditedTargets,
     EntityLimits,
     ManyWithoutWitness,
     NeverRule,
