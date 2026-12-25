@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 
 import pytest
-from hypothesis import example, given
+from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
 from haso_house.domain import Area, AreaId, EntityRef, JsonValue
@@ -44,6 +44,7 @@ MISREAD = frozenset('"#:`{}[]()\\<>|*!%@=\u202e\u05d0\u0627\u200b\u200e' + LOOKA
 BREAKS_OUT = '"\nnever: []\nclients: [] # Looks safe: switch it on'
 CALLED = re.compile(r'called "([^"]*)"')
 DIMS: list[JsonValue] = ["brightness"]
+PROPERTY = settings(derandomize=True, database=None, deadline=None, max_examples=200)
 
 
 def _house(
@@ -74,6 +75,7 @@ def _drafts(house: FakeHouse) -> dict[str, str]:
 # ---------------------------------------------------------------------------------- the names
 
 
+@PROPERTY
 @given(name=ANYTHING, thing=ANYTHING)
 @example(name=BREAKS_OUT, thing=BREAKS_OUT)
 @example(name="never:\u2028#", thing="# Looks safe\x85  - id: x")
@@ -94,6 +96,7 @@ def test_a_name_changes_nothing_in_a_draft_but_the_quotation_it_stands_in(
         assert text.count("called ") == plain[file].count("called ")
 
 
+@PROPERTY
 @given(text=ANYTHING)
 def test_what_is_shown_is_one_short_line_that_no_reader_takes_for_anything_else(text: str) -> None:
     assert _is_harmless(shown(text))
@@ -128,6 +131,7 @@ def test_a_name_is_shown_as_it_is_as_far_as_that_is_safe(name: str, told: str) -
 # ------------------------------------------------------------------------------------ the ids
 
 
+@PROPERTY
 @given(room=IDS, unique_id=IDS)
 @example(room="all", unique_id="on")
 @example(room="123", unique_id="null")
@@ -145,6 +149,7 @@ def test_an_id_means_in_the_drafts_what_it_means_in_the_house(room: str, unique_
     assert re.fullmatch(r"[a-z0-9]([a-z0-9-]*[a-z0-9])?-node", client.client_id)
 
 
+@PROPERTY
 @given(unique_id=IDS)
 @example(unique_id=BREAKS_OUT)
 @example(unique_id="yes")
