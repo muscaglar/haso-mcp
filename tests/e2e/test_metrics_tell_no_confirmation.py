@@ -7,6 +7,7 @@ calls beside it: not a question, not its answer, not the press.
 from __future__ import annotations
 
 from collections import Counter
+from collections.abc import Awaitable, Callable
 
 import pytest
 
@@ -78,8 +79,9 @@ async def _press(cottage: Cottage) -> None:
 
 
 @pytest.mark.parametrize("ending", [_yes, _no, _too_late, _press])
-async def test_no_label_on_the_page_tells_of_a_question_or_of_its_answer(ending: object) -> None:
-    assert callable(ending)
+async def test_no_label_on_the_page_tells_of_a_question_or_of_its_answer(
+    ending: Callable[[Cottage], Awaitable[None]],
+) -> None:
     async with open_cottage() as cottage:
         await ending(cottage)
 
