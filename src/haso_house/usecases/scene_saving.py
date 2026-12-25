@@ -51,6 +51,7 @@ from haso_house.domain import (
     ToolOutcome,
     args_digest,
     is_scene_name,
+    routine_key,
     save_question,
     say_too_many_lights,
     seen_light,
@@ -242,7 +243,7 @@ class SceneService(SceneRuns):
         self, client: Client, request: SaveSceneRequest, snapshot: HouseSnapshot
     ) -> _Draft | ToolEnvelope:
         """What saving would keep on `snapshot`, or why nothing can be kept."""
-        name = self._name(client, request)
+        name = self._name(request)
         if isinstance(name, ToolEnvelope):
             return name
         area = _area(client, request.area, snapshot)
@@ -270,15 +271,17 @@ class SceneService(SceneRuns):
         ids = tuple(sorted(entity.entity_id for entity, _ in told))
         return _Draft(scene, replacing, question, ids)
 
-    def _name(self, client: Client, request: SaveSceneRequest) -> str | ToolEnvelope:
+    def _name(self, request: SaveSceneRequest) -> str | ToolEnvelope:
         """The name as a phrase a person says, unless it is no such phrase or a routine's.
 
-        A routine there is not for `client` takes no name: "taken" would tell that there is one.
+        ANY routine's, one the client's own list leaves out included: saved under its name, a
+        scene would be put to everybody else who runs that routine, in the owner's own words.
+        "Taken" is the answer for another room's scene too, so it does not say what has the name.
         """
         name = spoken_phrase(request.name)
         if name is None or len(name) > MAX_SCENE_NAME_LENGTH or not is_scene_name(name):
             return ToolEnvelope.because(ReasonCode.INVALID_ARGUMENTS)
-        if self._routines.named(name, client) is not None:
+        if routine_key(name) in self._routines.by_key:
             return ToolEnvelope.because(ReasonCode.NAME_TAKEN)
         return name
 

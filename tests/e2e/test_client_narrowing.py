@@ -121,8 +121,12 @@ async def _after_a_lamp(cottage: Cottage) -> list[Answer]:
 
 
 async def _a_scene_of_its_name(cottage: Cottage) -> list[Answer]:
-    """Saved under the very name, listed, run by name, and said."""
-    _, saved = await save(cottage, "early night")
+    """Kept before the owner declared the routine: still listed, run by name, and said."""
+    _, saved = await save(cottage, "date night")
+    (kept,) = cottage.scene_store.scenes
+    await cottage.scene_store.delete(kept.scene_id)
+    await cottage.scene_store.save(replace(kept, name="early night"), most=1)
+    await cottage.clock.advance(5.0)  # the scenes file is read again
     listed = await cottage.rpc(LOUNGE_NODE_KEY, "tools/list", {})
     run = {"scene": "early night", "idempotency_key": "a"}
     return [
@@ -243,6 +247,37 @@ async def test_the_sentence_goes_on_to_home_assistant_as_any_sentence_does() -> 
         assert done.outcome == ("ok", None)
         assert done.detail["changed"] == [Elm.lounge_lamp]
         assert scripts_run(cottage) == []
+
+
+# ------------------------------------------------------------------------------ what is taken
+
+
+async def test_no_scene_is_kept_under_the_name_of_a_routine_the_client_is_not_told_of() -> None:
+    """The one difference there is, and why: everybody else would be told the scene IS the routine.
+
+    A guest's node that kept its lamps as "goodnight" would have had every other node's model,
+    and its vocabulary, offer that beside the routine, or instead of it.
+    """
+    guest = lounge_with(routines=frozenset({WELCOME}))
+    async with open_cottage(lounge_as_left, guest) as cottage:
+        await save(cottage, "cooking time", key=KITCHEN_NODE_KEY)
+        before = await _what_the_kitchen_is_told(cottage)
+
+        routines = await cottage.call(LOUNGE_NODE_KEY, "save_scene", {"name": "Good night!"})
+        phrase = await cottage.call(LOUNGE_NODE_KEY, "save_scene", {"name": "time for bed"})
+        scenes = await cottage.call(LOUNGE_NODE_KEY, "save_scene", {"name": "cooking time"})
+
+        assert routines.outcome == ("refused", "name_taken")
+        assert routines.body == phrase.body == scenes.body, "it does not say WHAT has the name"
+        assert [scene.name for scene in cottage.scene_store.scenes] == ["cooking time"]
+        assert await _what_the_kitchen_is_told(cottage) == before
+
+
+async def _what_the_kitchen_is_told(cottage: Cottage) -> list[bytes]:
+    listed = await cottage.rpc(KITCHEN_NODE_KEY, "tools/list", {})
+    words = await cottage.read(KITCHEN_NODE_KEY, VOCABULARY)
+    run = {"scene": "goodnight", "idempotency_key": cottage.clock.now().isoformat()}
+    return [listed.body, words.body, (await cottage.call(KITCHEN_NODE_KEY, "run_scene", run)).body]
 
 
 # ------------------------------------------------------------------------------ what is there

@@ -952,9 +952,9 @@ so again (`run_scene`, or the name said to `handle_utterance`).
 - It is made a phrase as the vocabulary makes a name one (section 4). It must keep the phrase rule, in at
   most 40 characters. Anything else is `invalid_arguments`.
 - Names compare as routines' do (section 8).
-- A name a routine is said by is `refused / name_taken`. A routine that the client's own list leaves out
-  (section 7) takes no name from it: "taken" would tell that there is one. A scene saved under such a name is
-  that client's to run. Where the routine does exist, its name still means the routine first.
+- A name a routine is said by is `refused / name_taken`, for EVERY client. So is the name of a routine that
+  the client's own list leaves out (section 7). Kept under that name, a scene would be offered to everybody
+  else who runs the routine, and would look like it.
 - A name an agent scene already has REPLACES that scene, which keeps its id, once the question said so. That
   holds only for a scene the caller may see (`run_scene`, above), or one none of whose lights the house has
   any more.
@@ -2287,7 +2287,7 @@ key alone.
 - **A routine outside the list is one that does not exist**, on every path:
   - `run_routine` answers `refused / unknown_routine`, as for an id nobody declared;
   - a sentence that names it is a sentence like any other (section 3.1, `handle_utterance`);
-  - `save_scene` treats its name as a free one, and `run_scene` never knew it;
+  - `run_scene` never knew it;
   - the description of `run_routine`, and the vocabulary (section 4), leave it out. A client with no routine at
     all is not offered `run_routine`, and is answered `Unknown tool`;
   - its script is out of the client's reach for `find`, `query` and `act`, even in a room the client may read.
@@ -2297,6 +2297,8 @@ key alone.
 - What the OWNER writes for every client is served as written: a `quirks_file` or a `persona_file` that names
   a routine tells of it.
 - An empty list and a blank value are refused: write `none`.
+- ONE answer is told apart, on purpose: `save_scene` refuses its name as `name_taken` (section 3.1). It says
+  the same of the name of another room's scene, so it does not say what has the name.
 - An id policy.yaml does not declare names no routine. The server starts, and `haso-mcp lint` reports it.
 - `haso-mcp reach` shows what is left.
 
