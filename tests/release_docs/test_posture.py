@@ -46,7 +46,10 @@ SAID_IN = ("README.md", MODEL, ARCHITECTURE, MAINTAINING, WALKTHROUGH)
 """The documents that explain the posture. Each holds both sentences, so none can drift alone."""
 
 STILL_OPEN = {
-    "A lost phone": ("Home Assistant itself", "many_without_witness", "`send_to_phone`"),
+    "A lost phone": (
+        *("Home Assistant itself", "Apple Home"),
+        *("many_without_witness", "`send_to_phone`"),
+    ),
     "A stolen login": ("door that authorises devices", "Mobile App", "new password"),
     "A guest key": ("`routines: none`", "`save_scene`"),
 }
@@ -173,10 +176,8 @@ def test_the_steps_for_a_lost_phone_close_home_assistant_in_the_order_that_leave
     steps = _section(RUNBOOK, "A phone was lost", "###")
 
     in_order = ("- **The password.**", "- **The sessions.**", "- **New users**")
-    places = [
-        steps.index(each)
-        for each in (*in_order, "- **The app's own addresses.**", "suspended: true")
-    ]
+    and_then = ("- **The app's own addresses.**", "- **Apple Home**", "suspended: true")
+    places = [steps.index(each) for each in (*in_order, *and_then)]
     assert places == sorted(places)
     assert "EVERY other entry that nobody can vouch for" in _one_line(steps)
 
@@ -190,7 +191,7 @@ def test_the_steps_for_a_lost_phone_keep_what_the_client_could_do() -> None:
 
 
 def test_the_steps_for_a_lost_phone_raise_the_serial_to_let_the_client_back_in() -> None:
-    # A client stays suspended until a HIGHER serial (`keys/memory.py`): the key alone is not enough.
+    # A client stays suspended until a HIGHER serial (`keys/memory.py`): the word alone is not all.
     steps = _one_line(_section(RUNBOOK, "A phone was lost", "###"))
 
     assert "Take `suspended` out" in (last := steps[steps.index("5. Take") :])

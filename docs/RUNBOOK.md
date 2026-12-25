@@ -215,14 +215,35 @@ routines. Both keys stand on that client's entry in `clients.yaml`, and both onl
    `challenge_mints_per_10_min` of its `limits` (6); beyond it the answer is `challenge_mint_limited`. Raise
    it for such a client. The same answer comes from a client two people share, while one of them walks to the
    button: give each person a client of their own.
-5. **Before you go back** to a version without these two keys, take the words `confirm` and `routines` out of
-   the clients.yaml that is THERE. An older version refuses a file that holds a key it does not know: at
-   start-up it does not start. **Never put an older clients.yaml back for this:** it names every key that was
-   taken out since, a lost phone's among them, and the older version lets them all in again.
+5. Before you go back to a version without these two keys, take them out of the file: "Updating the server, and
+   going back" below.
 
 **Which of the two holds against a stolen key, or a lost phone that has one:** `routines` does. `confirm` does
 not, because whoever holds the key can say yes. It guards against a sentence misheard. Nor does it say WHO said
 yes: whoever controls the Home Assistant that passes on two people's requests can ask as either of them.
+
+### Updating the server, and going back
+
+When: you install another version. Each file is read strictly: a version refuses a key it does not know, and then
+does not START. So the order matters in both directions.
+
+**Updating.** The server first, then the files. Write a new key (`confirm`, `routines`, `holds`,
+`audit_text_days`) only once the version that knows it runs. Then run `lint`: it names each audited scene that
+sets more than lights and needs `holds` before anybody can run it.
+
+**Going back.** The files first, then the server. In the files that are THERE:
+
+- `clients.yaml`: take out `confirm` and `routines`. **Never put an older clients.yaml back for this:** it names
+  every key that was taken out since, a lost phone's among them, and the older version lets them all in again. A
+  client may then do all that the rest of its entry says: suspend one that must not.
+- `policy.yaml`: take out every `holds`. The older version runs an audited scene WITHOUT checking what it sets, so
+  also take out the entry of a scene that must not set just anything.
+- A settings file (`--config FILE`), if you have one: take out `audit_text_days`. As a variable
+  (`HASO_MCP_AUDIT_TEXT_DAYS`) it may stay. Either way the older version no longer takes old words out of the
+  trail.
+- `household.yaml`: a file that holds only comments, as `init` drafts it, is refused too. Take
+  `HASO_MCP_HOUSEHOLD_FILE` away until something in it is switched on.
+- `client_keys.json` of the data directory may stay. The older version does not read it.
 
 ## 2. A node was stolen
 
@@ -287,6 +308,8 @@ answered 403, and each attempt is an `auth` / `suspended` record naming the clie
 - An older clients.yaml that is put back, or pushed over this one, does not revive the key. The log says
   `keys.kept_out` with the client's id. Then look at what else that file undid.
 - To let a `suspended` client back in, the file needs a HIGHER `serial` than the one that suspended it.
+- A copy of clients.yaml that was cut short counts too. If it ends where an entry ends it is valid, and the key of
+  every client below that place is out. `keys list` names them all.
 - **Taken out by mistake?** Put the entry back into the file, then give the key back on the machine:
 
   ```sh
@@ -396,7 +419,9 @@ against the code of 2026.12.2, in memory.
 leaves working what a later one ends.
 
 - **The password.** Change that person's. Until then a phone that has it saved, or whoever knows it, signs in
-  again behind you. A new password ends no session.
+  again behind you. A new password ends no session. If the old one no longer works, somebody has changed it: only
+  the OWNER's account of Home Assistant can then set a new one (Settings -> People -> Users). If the owner's own no
+  longer works, it is reset on the machine itself.
 - **The sessions.** Signed in as that person, in their profile under Security: delete every refresh token but the
   one you are using, and every long-lived access token they cannot vouch for. This ends open connections, too.
 - **New users**, if that person is an administrator. Settings -> People -> Users: delete any that nobody knows.
@@ -407,6 +432,11 @@ leaves working what a later one ends.
   included. Whoever had the login for a minute can have made one, on any computer and under any name. Under the
   name of the person's own phone it also gets the notes meant for that. In doubt delete it, and set that phone up
   again in its app.
+- **Apple Home**, if Home Assistant publishes the house there (its HomeKit Bridge integration). Whoever is in that
+  home works all that the bridge publishes, a lock included, with no login of Home Assistant: nothing above ends
+  that. Disable the bridge's entry (Settings -> Devices & services -> HomeKit Bridge) and it is shut, for everybody.
+  Then close the phone: mark it as lost or erase it with Find My, and take its person out of the home if it was only
+  shared with them. Enable the entry again after that. UNVERIFIED with a paired phone.
 - **The door** you put in front of Home Assistant, if yours knows devices: turn the device away. Revoke its client
   certificate, or take it out of the VPN.
 

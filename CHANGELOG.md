@@ -57,7 +57,7 @@ client, an operator, a file or a log reader can rely on.
   memory, a lock. Its entry now covers LIGHTS, and the domains its new key `holds` names (`holds: [light,
   cover]`). A scene that sets anything else, or anything on the NEVER list, is not run and the person is
   told; `haso-mcp lint` names it. **After the update, run `haso-mcp lint`:** an audited scene that sets a
-  cover or a player needs `holds`.
+  cover or a player needs `holds`. An older version does not start on a policy.yaml that has the word.
 - **contract** `find` and `query` mark an answer that holds words from outside: `"untrusted": true` in
   `detail` when the STATE of an entity in it is two words or more (a stream's title, a parcel notice, a
   sentence that is meant for the model). Until now such a sentence reached the model with no mark, though
@@ -74,6 +74,9 @@ client, an operator, a file or a log reader can rely on.
   gives the client. Two keys pasted the wrong way round were noticed by nobody, and each node acted in the
   other's name. A node that knows its own id can now see it before its first request. A node ignores a field
   it does not know, so nothing changes for one that does not look.
+- `docs/RUNBOOK.md` section 1 says how to update the server and how to go back ("Updating the server, and going
+  back"): each version refuses a file with a key it does not know, and an older one runs an audited scene without
+  looking at what it sets.
 - **contract** One client can be asked first, and can have routines of its own. Two optional keys of a voice
   client in clients.yaml, which only ever take away. A file with neither loads, decides and answers as it
   did. Going back to a version without them, take the two words out of the file that is there: an older
@@ -121,8 +124,8 @@ client, an operator, a file or a log reader can rely on.
     runs every key-alone routine, and can replace a saved scene.
   - `docs/RUNBOOK.md` section 2 has the steps for a lost phone and a stolen login, Home Assistant first: the
     password, the sessions, then EVERY entry of its Mobile App that nobody can vouch for, since such an entry
-    needs no sign-in and outlives the other two. UNVERIFIED on a running Home Assistant: played against its code
-    in memory (2026.12.2).
+    needs no sign-in and outlives the other two, and Apple Home, where a bridge publishes the house to it.
+    UNVERIFIED on a running Home Assistant: played against its code in memory (2026.12.2).
   - New tests hold the documents to each other, to the gate and to the listener, and play a lost phone and a
     guest key against the real server. UNVERIFIED: no real phone and no real node has asked.
 - **contract** A turn from a person's phone claims `wake_word: false`, since the node heard none

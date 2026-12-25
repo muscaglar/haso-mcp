@@ -106,11 +106,13 @@ Every action lands in exactly one tier, chosen by the policy engine from the ent
 - A node that serves several people holds a key for each, so a stolen one is all of them: delete every entry
   whose key it held.
 
-**A lost phone.** It is authorised and signed in: whoever holds it is its owner, in two places. It may not even
-have to be unlocked, since a phone can offer its assistant and shortcuts on the lock screen.
+**A lost phone.** It is authorised and signed in: whoever holds it is its owner, in up to three places. It may not
+even have to be unlocked, since a phone can offer its assistant and shortcuts on the lock screen.
 - In **Home Assistant itself**, with all that login can do there, locks included. This server cannot prevent
   that, so it is closed FIRST. The steps:
   [`docs/RUNBOOK.md` section 2](RUNBOOK.md#a-phone-was-lost-or-a-login-was-stolen).
+- In **Apple Home**, where Home Assistant publishes the house to it (its HomeKit Bridge). That way in asks for no
+  login of Home Assistant, so neither a new password nor an ended session closes it. The same steps do.
 - **Here**, as that person's client, notes and calendar included. It answers its own questions: a question guards
   against a mishearing, not against a thief. NEVER is refused, and the clamps, caps and rate limit apply. Without
   a `witness` in its entry, a yes opens nothing of the WITNESS tier but what only the number put there
@@ -121,7 +123,7 @@ have to be unlocked, since a phone can offer its assistant and shortcuts on the 
 
 **A stolen login** of Home Assistant, on a device nobody authorised.
 - From outside, a door that authorises devices stops it. Behind a door that does not, and on the home network,
-  it is worth a lost phone, in both places. This server has no part in that and sees no login.
+  it is worth a lost phone, there and here. This server has no part in that and sees no login.
 - It can leave a phone of its own behind, an entry of Home Assistant's Mobile App that takes no sign-in, and that
   gets a person's notes when it has the name of their phone. A new password and ended sessions do not close
   that; deleting the entry does (the same steps).

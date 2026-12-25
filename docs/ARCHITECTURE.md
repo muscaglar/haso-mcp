@@ -1079,9 +1079,10 @@ shorter: a test keeps the two to the same adversaries.
 
 **A lost phone**, in detail.
 
-- It is its owner in two places, and this server guards one of them. In **Home Assistant itself** the phone can do
-  what that login can do, locks included, from wherever the phone still gets in. So the order is: that door
-  first, then the entry here (`docs/RUNBOOK.md` section 2).
+- It is its owner in up to three places, and this server guards one of them. In **Home Assistant itself** the phone
+  can do what that login can do, locks included, from wherever the phone still gets in. In **Apple Home**, where
+  Home Assistant's HomeKit Bridge publishes the house to it, it works what the bridge publishes, with no login that
+  could be ended. So the order is: those doors first, then the entry here (`docs/RUNBOOK.md` section 2).
 - It may not have to be unlocked for that: a phone can offer its assistant and shortcuts on the lock screen
   (read in what the makers publish, not tried on a phone).
 - It is no stolen key. The node holds the key and the phone never did, so suspending the entry is enough here,
