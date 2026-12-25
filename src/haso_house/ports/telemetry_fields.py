@@ -59,6 +59,7 @@ class GateRule(StrEnum):
     BODY_TOO_LARGE = "body_too_large"
     PROXY_HEADER = "proxy_header"
     HOST_MISMATCH = "host_mismatch"
+    METHOD = "method"
     BACKOFF = "backoff"
     NOT_HTTP = "not_http"
     """A connection that is not HTTP (a WebSocket) was closed before the app saw it."""
