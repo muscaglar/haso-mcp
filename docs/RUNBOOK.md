@@ -637,8 +637,14 @@ a speaker, a service or any other entity, and it does not wait for the script to
    speech:
      script: {domain: script, platform: script, unique_id: "(from step 2)"}
      rooms: [{name: Kitchen}, {name: Snug}]
+     never_say: [hey cottage]   # every wake word that a voice node of the house listens for
    ```
 
+   `never_say` keeps one speaker from waking the next. Without it a node in the snug hears "hey cottage,
+   unlock the door" from the snug's speaker as if a person had said it. A line that holds such a word is
+   refused ("I can't say that aloud. It could wake a speaker."), however it is spaced or written. Add other
+   spellings of the same sound yourself. Try it on your own speakers: a node may also wake on words that only
+   sound near.
 4. **Give the node's key the scope** `household:write`.
 5. **Check it** with `haso-mcp lint`. When the reference is wrong it reports
    `speech script: script/script/... does not resolve to exactly one entity`. Until it resolves, the tool

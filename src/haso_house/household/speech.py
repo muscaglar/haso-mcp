@@ -11,6 +11,8 @@ This source has no port of its own: its double is the in-memory house behind a `
 
 from __future__ import annotations
 
+import re
+import unicodedata
 from collections.abc import Sequence
 from typing import Annotated
 
@@ -34,6 +36,9 @@ from haso_house.household.service import HouseholdDesk
 from haso_house.ports import HouseError, HouseNotSyncedError, LogEvent
 
 MAX_SPEECH_ROOMS = 12
+MAX_NEVER_SAID = 20
+_LEAST_LETTERS = 3  # one or two would be found in every other sentence
+_NOT_ALOUD = "I can't say that aloud. It could wake a speaker."
 
 
 def _only_in(names: Sequence[str]) -> str:
@@ -62,6 +67,22 @@ def _one_line(name: str) -> str:
     return name
 
 
+def _folded(text: str) -> str:
+    """`text` as two spellings are compared: no case, no accent, full-width letters as plain."""
+    apart = unicodedata.normalize("NFKD", text)
+    return "".join(each for each in apart if not unicodedata.combining(each)).casefold()
+
+
+def _letters(text: str) -> str:
+    return "".join(each for each in _folded(text) if each.isalnum())
+
+
+def _enough_letters(phrase: str) -> str:
+    if len(_letters(phrase)) < _LEAST_LETTERS:
+        raise ValueError(f"must hold at least {_LEAST_LETTERS} letters or digits")
+    return phrase
+
+
 class _Shape(BaseModel):
     model_config = ConfigDict(
         extra="forbid", frozen=True, str_strip_whitespace=True, str_min_length=1
@@ -79,6 +100,18 @@ class SpeechConfig(_Shape):
 
     script: Annotated[EntityRef, AfterValidator(_a_script)]
     rooms: Annotated[tuple[SpeechRoom, ...], Field(min_length=1, max_length=MAX_SPEECH_ROOMS)]
+    never_say: Annotated[
+        tuple[
+            Annotated[
+                str,
+                Field(max_length=MAX_ROOM_NAME_LENGTH),
+                AfterValidator(_one_line),
+                AfterValidator(_enough_letters),
+            ],
+            ...,
+        ],
+        Field(max_length=MAX_NEVER_SAID),
+    ] = ()
 
     @model_validator(mode="after")
     def _no_two_rooms_share_a_name(self) -> SpeechConfig:
@@ -95,6 +128,14 @@ class SpeechConfig(_Shape):
         """The name a caller's word matches WHOLE, ignoring case and outer spaces; else None."""
         wanted = asked.strip().casefold()
         return next((name for name in self.names if name.casefold() == wanted), None)
+
+    def may_be_said(self, text: str) -> bool:
+        """Whether `text` holds none of `never_say`, from the start of a word, however spaced."""
+        said = _folded(text)
+        return not any(
+            re.search(r"(?<![^\W_])" + r"[\W_]*".join(_letters(phrase)), said)
+            for phrase in self.never_say
+        )
 
 
 class SpeechService:
@@ -124,6 +165,8 @@ class SpeechService:
                 return ToolEnvelope.because(
                     ReasonCode.INVALID_ARGUMENTS, say=self._unknown_room, detail={"rooms": rooms}
                 )
+            if not self._config.may_be_said(request.text):  # nor does the answer say the word
+                return ToolEnvelope.because(ReasonCode.INVALID_ARGUMENTS, say=_NOT_ALOUD)
             try:
                 await self._ha.speak(room, request.text)
             except HouseNotSyncedError:

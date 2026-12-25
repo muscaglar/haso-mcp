@@ -92,6 +92,8 @@ owner's line in policy.yaml (`ask`, section 8), said as written.
 | `witness_unavailable` | no witness is set up, and ONLY the count asks for one: with `many_without_witness: refuse`, or for more than a yes can open | "That's 11 things at once. From here I can do up to 6 at a time." The second number is what would do from here: the key-alone cap this client meets, or, where more is asked about, what a yes opens |
 | `witness_unavailable` | no witness is set up, and anything ELSE asks for one: the label `haso_witness`, a witness-tier service or routine, the witness scope, a number no clamp bounds | "That one always needs a confirm button, and none is set up for this speaker." |
 | `invalid_arguments` | `send_to_phone`, for a note whose link or push would be too long to send (section 3.3) | "That's too long to send to a phone." |
+| `invalid_arguments` | `send_to_phone`, for a note that holds a web address (section 3.3) | "I can't put a web address on a phone." |
+| `invalid_arguments` | `say_in_room`, for a line that holds one of household.yaml's `speech.never_say` (section 3.3) | "I can't say that aloud. It could wake a speaker." It never repeats the word |
 | `invalid_arguments` | `say_in_room`, for a room household.yaml's `speech` does not list (section 3.3) | "I can only speak in the Kitchen or the Snug.", naming every room it lists, as it spells them |
 
 Within one reason, only the words differ from row to row. The reason CODE, the tier and the audit record are
@@ -1601,6 +1603,11 @@ Home Assistant script that the OWNER writes decides how: which speaker, which vo
   third-party text), and nothing is asked of Home Assistant.
 - A sentence is said as it was asked or not at all. An unprintable character is refused, never dropped: what
   is left after dropping one is not what the person asked to be said.
+- A line that holds one of household.yaml's `speech.never_say` is refused, from every client, and nothing is
+  sent: a speaker that said the wake word would wake the node beside it, and the rest of the line would be a
+  command there, in a conversation of its own with no taint. Only letters and digits are compared, from the
+  start of a word, whatever stands between them: "HEY-COTTAGE!", "h e y cottage" and "Hey cottages" are all
+  `hey cottage`, and "they cottage" is not. Another spelling of the same sound ("hay cottage") is not found.
 - The ONE request is `script.turn_on` on the script's entity with
   `{"variables": {"room": <the room as household.yaml spells it>, "message": <text>}}`. It returns once the
   script has STARTED. No other variable, no entity id, no service and no script comes from a client.
@@ -2898,6 +2905,7 @@ it should not be able to administer the house.
 | `reads_taint` | `true` | whether a household read that succeeds taints the session that made it, which ends house control and the five household writes in that conversation (section 3.3). `false` leaves the session as the read found it; a session tainted otherwise is refused as before. A YAML boolean and nothing else: `no` and `false` are the same, `"no"` or `0` is an error |
 | `speech.script` | required | the rename-proof reference `{domain: script, platform, unique_id}` of the ONE Home Assistant script `say_in_room` starts; its domain must be `script`. The owner writes it, with the two fields `room` and `message`, and it decides which speaker, which voice and how loud. Without the `speech` key the tool is NOT LISTED and answers as any unknown tool |
 | `speech.rooms` | required, 1..12 | `[{name}]`: the ONLY rooms a sentence can be said in, and what the tool's description names. `name` is 1..40 characters of one printable line, at most one space at a time, and no two rooms share one, ignoring case. The script is handed the name as written here |
+| `speech.never_say` | none | up to 20 lines that `say_in_room` never has said, in no room: write every wake word of the house here. Each is 1..40 characters of one printable line with at least three letters or digits. Without it every line is said |
 
 **Mail ingest** is a background service, not a tool. It never sends mail, never follows a link and never acts
 on what a message says.

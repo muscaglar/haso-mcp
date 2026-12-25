@@ -121,6 +121,9 @@ These are stated, not hidden:
 - A stolen key with `household:write` can have the owner's speech script say its own words in a room
   household.yaml lists, within the same six writes a minute. Whatever the script does, such a key can
   have it done, so the script should do nothing but speak.
+- A sentence said in another room can wake the voice node there, and what follows the wake word is then a
+  command in a new conversation. household.yaml's `speech.never_say` refuses a line with a wake word in it.
+  It is empty unless the owner fills it in, and it does not know a word that only sounds the same.
 - With `reads_taint: false` in household.yaml, the owner's choice, a household read taints nothing.
   What a calendar, a note, an email or a shared list says can then steer a model that goes on to act,
   or to write, send or say something, within the key's reach and tiers.

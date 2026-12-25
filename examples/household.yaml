@@ -55,3 +55,5 @@ speech:                         # a sentence said in another room; docs/RUNBOOK.
   # resolve. Whatever it does, a key with `household:write` can have it done.
   script: {domain: script, platform: script, unique_id: elm-speak-in-room}
   rooms: [{name: Kitchen}, {name: Snug}]   # ONLY these, as the script is handed them
+  # never_say: [hey cottage]    # every wake word of the house: a speaker that said one would wake the
+  # node beside it, and the rest of the line would be a command there. Left out, every line is said.
