@@ -482,8 +482,9 @@ resolved entities: policy, the taint rule included, is applied to the resulting 
   calls `act` instead, where an absent area means the caller's own room.
 - **The whole house.** "Turn off all the lights" and "turn the lights off everywhere" mean every light Home
   Assistant offers, not those of the caller's room. Policy places each of them, as for `act` with
-  `area: "*"`: more than the key-alone cap ask first, more than the upper cap are refused in words, and one
-  light outside the key's `areas` makes the sentence a silent miss.
+  `area: "*"`: more than the key-alone cap ask first, more than the upper cap are refused in words. One light
+  outside the key's `areas` (with `areas: all`, one that stands in no room) makes the sentence a silent miss,
+  and so does one this server does not know. It is never fewer lights than said, answered as done.
 - **Home Assistant down.** While Home Assistant is down the answer is `unavailable` for ANY sentence,
   whatever was said. So a node should let that fall through to its language model like a miss, instead of
   speaking it on every turn.

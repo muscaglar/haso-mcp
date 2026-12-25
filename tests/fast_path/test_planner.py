@@ -228,6 +228,15 @@ async def test_all_the_lights_is_every_light_and_not_those_of_the_callers_room()
     assert entity_ids(plan) == list(lights)
 
 
+async def test_all_the_lights_is_not_planned_when_one_of_them_is_not_known_here() -> None:
+    # Home Assistant offers a light this server cannot see. Switching the others is not "all".
+    rig = build_rig()
+    lights = (Elm.kitchen_ceiling, NOT_SYNCED_YET)
+    rig.teach("turn off all the lights", heard("HassTurnOff", *lights, domain="light"))
+
+    assert missed(await rig.plan("turn off all the lights")).reason is ReasonCode.NO_MATCH
+
+
 async def test_a_kind_of_device_with_a_name_is_still_the_one_in_the_callers_room() -> None:
     rig = build_rig()
     both = (Elm.kitchen_ceiling, LOUNGE_CEILING)

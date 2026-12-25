@@ -47,8 +47,10 @@ MAX_FAST_PATH_WORDS = 12
 """A longer sentence is not a plain command. It skips recognition and goes to the client's model."""
 
 _PLACE_SLOTS = frozenset({"area", "floor"})
-_WHOLE_HOUSE_UNLESS = _PLACE_SLOTS | {"name"}
 """The slots with which a sentence says WHERE. Without one, the caller's own room is preferred."""
+
+_WHOLE_HOUSE_UNLESS = _PLACE_SLOTS | {"name"}
+"""The slots without which a sentence that says a KIND of thing means every one in the house."""
 
 _STOCK_INTENT = re.compile(r"Hass[A-Za-z0-9_]*")
 """How Home Assistant names its own intents. Only such a name is ever written to the log."""
@@ -271,7 +273,9 @@ def _targets(
     ]
     kept = narrow(row, known, snapshot)
     if _is_whole_house(recognition.slots):
-        return kept  # "all the lights": policy places every one of them, as for `act` with "*"
+        # Policy places every one of them, as for `act` with "*". One this server does not know
+        # would stay on while "all the lights" is answered as done: then it is not planned.
+        return kept if len(known) == len(recognition.candidates) else ()
     if _PLACE_SLOTS.isdisjoint(recognition.slots):
         return _where_meant(client.area, kept)
     return kept

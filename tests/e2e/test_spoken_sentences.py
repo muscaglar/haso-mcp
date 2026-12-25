@@ -22,6 +22,7 @@ from haso_house.testing import (
     clients_document,
     elm_policy,
     kitchen_node,
+    make_entity,
 )
 from tests.e2e.harness import Answer, Cottage, act, open_cottage, turn
 
@@ -68,38 +69,67 @@ async def test_a_sentence_is_done_in_silence_and_the_same_call_again_is_a_replay
         assert await _state_the_node_is_told(cottage, Elm.kitchen_ceiling) == "on"
 
 
+EVERY_ROOM = KeyAloneScope(all_areas=True)
+NOBODY_HANDLED_IT = (("miss", "not_recognised"), None)
+
+
 @pytest.mark.parametrize(
-    ("key_alone", "outcome", "say"),
+    ("key_alone", "most", "without_a_room", "answered"),
     [
         (
-            KeyAloneScope(all_areas=True),
-            ("needs_confirmation", "soft_confirmation_required"),
-            "That's 13 things at once. Shall I go ahead?",
+            EVERY_ROOM,
+            16,
+            False,
+            (
+                ("needs_confirmation", "soft_confirmation_required"),
+                "That's 13 things at once. Shall I go ahead?",
+            ),
         ),
-        (kitchen_node().key_alone, ("miss", "not_recognised"), None),
+        (
+            EVERY_ROOM,
+            12,
+            False,
+            (
+                ("refused", "too_many_targets"),
+                "That would change too many things at once. Try one room.",
+            ),
+        ),
+        (EVERY_ROOM, 16, True, NOBODY_HANDLED_IT),
+        (kitchen_node().key_alone, 16, False, NOBODY_HANDLED_IT),
     ],
-    ids=["a key for every room", "a key for the kitchen"],
+    ids=[
+        "a key for every room",
+        "more than one call may ever touch",
+        "one light stands in no room",
+        "a key for the kitchen",
+    ],
 )
 async def test_all_the_lights_is_the_whole_house_and_never_quietly_the_callers_room(
-    key_alone: KeyAloneScope, outcome: tuple[str, str], say: str | None
+    key_alone: KeyAloneScope,
+    most: int,
+    without_a_room: bool,
+    answered: tuple[tuple[str, str], str | None],
 ) -> None:
-    # They are more than the first cap, so a key for every room is asked. The other misses, and the
-    # node hands the words to its language model. Neither darkens the kitchen and says "done".
+    # They are more than the first cap, so a key for every room is asked. Where the whole house is
+    # out of reach the person hears so, or the node hands the words to its language model. None of
+    # them darkens the kitchen, or all but one light, and says "done".
     everywhere = "turn the lights off everywhere"
     node = replace(kitchen_node(), key_alone=key_alone, witness_pin=None)
 
     def teach(house: FakeHouse) -> None:
+        if without_a_room:
+            house.add_entity(make_entity("light.garden_string"), "on")
         every = (state.entity_id for state in house.states())
         lights = tuple(e for e in every if e.startswith("light.") and e != Elm.door_release)
         heard = Recognition(RecognitionSource.BUILTIN, "HassTurnOff", {"domain": "light"}, lights)
         house.script_sentence(everywhere, heard)
 
     clients = clients_document(client_entry(node, KITCHEN_NODE_KEY))
-    policy = replace(elm_policy(), limits=EntityLimits(witness_max_entities=16))
+    policy = replace(elm_policy(), limits=EntityLimits(witness_max_entities=most))
     async with open_cottage(teach, clients, policy=policy) as cottage:
         answer = await cottage.call(KITCHEN_NODE_KEY, "handle_utterance", said(everywhere))
 
-        assert (answer.outcome, answer.envelope.get("say")) == (outcome, say)
+        assert (answer.outcome, answer.envelope.get("say")) == answered
         assert not cottage.link.service_calls
 
 
