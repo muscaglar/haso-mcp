@@ -15,7 +15,6 @@ import pytest
 from haso_house.domain import (
     ActionKind,
     DecisionOutcome,
-    EntryPoint,
     ReasonCode,
     Tier,
 )
@@ -41,29 +40,35 @@ REPORTED = {
         (Elm.kitchen_ceiling, Elm.hallway_ceiling),
         None,
         (DecisionOutcome.APPROVED, Tier.KEY_ALONE, None),
-        "key_alone",
+        ("approved", "none"),
     ),
-    "a soft question, with its reason": (
+    "a soft question, with its reason, counted like an approval": (
         (Elm.kitchen_ceiling,),
         unattended(),
         (DecisionOutcome.NEEDS_CONFIRMATION, Tier.KEY_ALONE, ReasonCode.SOFT_CONFIRMATION_REQUIRED),
-        "key_alone",
+        ("approved", "none"),
     ),
     "a refusal before any tier, counted under the tier `none`": (
         LAMPS,
         None,
         (DecisionOutcome.REFUSED, None, ReasonCode.TOO_MANY_TARGETS),
-        "none",
+        ("refused", "none"),
+    ),
+    "a refusal, counted under the tier it reached": (
+        (Elm.front_door,),
+        None,
+        (DecisionOutcome.REFUSED, Tier.NEVER, ReasonCode.NEVER_TIER),
+        ("refused", "never"),
     ),
 }
-"""targets, claims -> (outcome, tier, reason) as reported, and the tier LABEL of the counter."""
+"""targets, claims -> (outcome, tier, reason) as logged, and the (outcome, tier) as COUNTED."""
 
 
 @pytest.mark.parametrize("case", REPORTED)
 def test_every_evaluation_is_reported_as_one_span_one_decision_line_and_one_counter(
     case: str,
 ) -> None:
-    targets, claims, (outcome, tier, reason), tier_label = REPORTED[case]
+    targets, claims, (outcome, tier, reason), told = REPORTED[case]
     crowd = [make_entity(lamp, area="kitchen", platform="hue") for lamp in LAMPS]
     bench = Bench.build(extra=crowd)
 
@@ -76,10 +81,8 @@ def test_every_evaluation_is_reported_as_one_span_one_decision_line_and_one_coun
     assert line.level is LogLevel.INFO
     assert line.fields == {**facts, "confirmed": False, "dry_run": False, "policy_serial": 7}
     (counted,) = [m for m in bench.telemetry.metrics if m.metric is MetricName.POLICY_DECISIONS]
-    assert counted.labels == {
+    assert counted.labels == dict(zip(("outcome", "tier"), told, strict=True)) | {
         "tool": "act",
-        "tier": tier_label,
-        "outcome": outcome.value,
         "dry_run": "false",
     }
 
@@ -122,16 +125,10 @@ def test_a_question_and_its_confirmed_second_evaluation_are_told_apart() -> None
         DecisionOutcome.APPROVED,
         None,
     )
-    for outcome in (DecisionOutcome.NEEDS_CONFIRMATION, DecisionOutcome.APPROVED):
-        assert (
-            bench.telemetry.total(
-                MetricName.POLICY_DECISIONS,
-                tool=EntryPoint.RUN_ROUTINE,
-                tier=Tier.WITNESS,
-                outcome=outcome,
-            )
-            == 1
-        )
+    # Told apart in the log alone: on the page the two are one series, which names no press.
+    assert [m.labels for m in bench.telemetry.metrics if m.labels] == [
+        {"tool": "run_routine", "tier": "none", "outcome": "approved", "dry_run": "false"}
+    ] * 2
 
 
 def test_a_dry_run_is_decided_exactly_as_a_real_call_and_only_reported_apart() -> None:

@@ -223,11 +223,12 @@ class PolicyEngine:
             )
         if found.reason in AS_IF_ABSENT:
             return decision
+        refused = outcome is DecisionOutcome.REFUSED  # a question, a yes and a press go uncounted
         self._telemetry.count(
             MetricName.POLICY_DECISIONS,
             tool=proposal.tool,
-            tier=found.tier,
-            outcome=outcome,
+            tier=found.tier if refused else None,
+            outcome=outcome if refused else DecisionOutcome.APPROVED,
             dry_run=proposal.dry_run,
         )
         elapsed = self._clock.monotonic() - started

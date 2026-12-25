@@ -45,6 +45,17 @@ async def test_a_written_record_is_counted_by_kind_and_timed(
     assert telemetry.events == [], "a write that worked is not worth a log line"
 
 
+async def test_a_record_of_a_confirmation_is_written_and_neither_counted_nor_timed(
+    log: JsonlAuditLog, telemetry: RecordingTelemetry
+) -> None:
+    # When somebody is asked, or answers, is when somebody is at home. `/metrics` takes no key.
+    # Timed and not counted, it would be the difference of the two.
+    await log.record(numbered(1, AuditKind.CHALLENGE))
+
+    assert [record.kind for record in await log.tail(10)] == [AuditKind.CHALLENGE]
+    assert telemetry.metrics == []
+
+
 @pytest.mark.parametrize(
     "then_fail",
     [None, OSError(errno.ENOSPC, "No space left on device")],

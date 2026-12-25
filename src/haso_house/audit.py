@@ -91,8 +91,9 @@ class JsonlAuditLog:
             self._telemetry.event(LogEvent.AUDIT_WRITE_FAILED, kind=record.kind, error_type=reason)
             self._telemetry.count(MetricName.AUDIT_WRITE_FAILURES)
             raise AuditWriteError(f"{self._name} could not be written: {reason}") from error
-        self._telemetry.observe(MetricName.AUDIT_WRITE_DURATION, self._waited_since(started))
-        self._telemetry.count(MetricName.AUDIT_RECORDS, kind=record.kind)
+        if record.kind is not AuditKind.CHALLENGE:  # `/metrics` answers anyone: see its catalogue
+            self._telemetry.observe(MetricName.AUDIT_WRITE_DURATION, self._waited_since(started))
+            self._telemetry.count(MetricName.AUDIT_RECORDS, kind=record.kind)
         if lost is not None:
             # Days, where months are expected, means that something is writing the history out.
             age_s = round(max(0.0, self._clock.now().timestamp() - lost))
