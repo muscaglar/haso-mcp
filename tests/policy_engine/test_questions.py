@@ -6,7 +6,6 @@ sent, and never lets a name that cannot be said into a sentence.
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from dataclasses import replace
 
 import pytest
@@ -220,17 +219,14 @@ def test_one_the_client_can_see_and_did_not_mean_makes_it_not_all_of_them() -> N
     )
 
 
-@pytest.mark.parametrize(
-    "apart",
-    [
-        lambda entity: replace(entity, hidden=True),
-        lambda entity: replace(entity, entity_category="config"),
-    ],
-    ids=["hidden by the owner", "a setting"],
-)
-def test_what_nobody_would_count_does_not_count(apart: Callable[[Entity], Entity]) -> None:
+HIDDEN = replace(light("Status LED"), hidden=True)
+A_SETTING = replace(light("Status LED"), entity_category="config")
+
+
+@pytest.mark.parametrize("uncounted", [HIDDEN, A_SETTING], ids=["hidden by the owner", "a setting"])
+def test_what_nobody_would_count_does_not_count(uncounted: Entity) -> None:
     bench = Bench.build(
-        extra=(apart(light("Status LED")),),
+        extra=(uncounted,),
         groups=(light_group("lounge_all", *LOUNGE_LIGHTS, area="lounge"),),
     )
 

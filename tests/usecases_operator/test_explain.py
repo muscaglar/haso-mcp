@@ -178,9 +178,7 @@ async def test_a_sentence_that_names_a_routine_is_explained_as_that_routines_run
     assert "intent" not in detail
 
 
-async def test_a_routine_the_clients_own_list_leaves_out_is_any_sentence_and_the_operator_is_told() -> (
-    None
-):
+async def test_a_routine_left_out_is_any_sentence_to_the_client_and_named_to_the_operator() -> None:
     # What the client would get, and beside it the reason nobody tells the client.
     rig = bench(clients=clients_document(client_entry(replace(kitchen_node(), routines=NONE))))
     rig.planner.outcomes.append(FastPathMiss(ReasonCode.NOT_RECOGNISED))
