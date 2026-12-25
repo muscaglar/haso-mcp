@@ -11,6 +11,7 @@ from dataclasses import replace
 import pytest
 
 from haso_house.domain import (
+    DEFAULT_SAY,
     ActionKind,
     Area,
     AreaId,
@@ -23,6 +24,7 @@ from haso_house.domain import (
     KeyAloneScope,
     LightLook,
     ProposedWork,
+    ReasonCode,
     SceneId,
     SceneRun,
     WitnessScope,
@@ -373,6 +375,40 @@ def test_a_client_without_a_confirm_keeps_every_sentence_it_had() -> None:
 
     assert soft.prompt == "Shall I go ahead?"
     assert press.prompt == "Press the confirm button to open 1 thing in the Lounge."
+
+
+A_SCENE = SceneRun(
+    SceneId("date-night"), (Bench.build().act(ActionKind.TURN_OFF, "light.lounge_lamp"),)
+)
+ASKED_BECAUSE = {
+    "no wake word": unattended(),
+    "media is playing": unattended(wake_word=True, media_playing=True),
+    "both": unattended(media_playing=True),
+}
+
+
+@pytest.mark.parametrize("confirm", ClientConfirm)
+@pytest.mark.parametrize("why", ASKED_BECAUSE)
+@pytest.mark.parametrize(
+    "work",
+    [
+        Bench.build().act(ActionKind.TURN_OFF, "light.lounge_lamp"),
+        Bench.build().light("light.lounge_lamp", look=LightLook(brightness=40)),
+        Bench.build().act(ActionKind.TURN_OFF, *LOUNGE_LIGHTS, *STUDY_LIGHTS),
+        routine("goodnight"),
+        A_SCENE,
+    ],
+    ids=["one thing", "a look", "several", "a routine", "a scene"],
+)
+def test_whatever_else_asks_such_a_client_the_question_still_says_what(
+    work: ProposedWork, why: str, confirm: ClientConfirm
+) -> None:
+    """The bare question fits any request, so a yes to it could be a yes to something else."""
+    client = replace(EVERY_ROOM, confirm=confirm)
+    prompt = asked(Bench.build().evaluate(propose(client, work, claims=ASKED_BECAUSE[why]))).prompt
+
+    assert prompt.startswith("Shall I ")
+    assert DEFAULT_SAY[ReasonCode.SOFT_CONFIRMATION_REQUIRED] not in prompt
 
 
 def test_a_client_that_is_asked_before_routines_hears_what_policy_asks_about_in_full_too() -> None:

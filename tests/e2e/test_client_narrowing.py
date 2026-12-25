@@ -86,9 +86,15 @@ def with_early_night() -> PolicyDocument:
     return replace(policy, routines=(*policy.routines, routine))
 
 
+IN_THE_HOUSES_WORDS = "run the early night script"
+"""A sentence Home Assistant takes for the script itself, and no phrase of the routine."""
+
+
 def _its_script_and_a_lit_lounge(house: FakeHouse) -> None:
     lounge_as_left(house)
     house.add_entity(ITS_SCRIPT)
+    heard = Recognition(RecognitionSource.BUILTIN, "HassTurnOn", candidates=(ITS_SCRIPT.entity_id,))
+    house.script_sentence(IN_THE_HOUSES_WORDS, heard)
 
 
 def _run(**more: Any) -> dict[str, Any]:
@@ -166,6 +172,7 @@ PATHS: dict[str, Callable[[Cottage], Awaitable[list[Answer]]]] = {
         "handle_utterance", said("I am going up!"), claims=turn(tainted=True, wake_word=False)
     ),
     "said, as a dry run": _one("handle_utterance", said("early night", dry_run=True)),
+    "its script, in the house's own words": _one("handle_utterance", said(IN_THE_HOUSES_WORDS)),
     "a scene of its name": _a_scene_of_its_name,
     "run_scene with nothing saved": _one(
         "run_scene", {"scene": "early night", "idempotency_key": "a"}
@@ -194,6 +201,25 @@ async def test_a_routine_outside_the_list_is_answered_as_one_nobody_declared(pat
         assert [answer.body for answer in there] == [answer.body for answer in nowhere]
         assert EARLY_NIGHT.encode() not in b"".join(answer.body for answer in there)
         assert scripts_run(one) == []
+
+
+@pytest.mark.parametrize("path", ["run_routine", "a dry run", "its id, said", "its phrase, said"])
+async def test_the_counters_tell_the_two_apart_no_more_than_the_answers_do(path: str) -> None:
+    """`/metrics` takes no key, so whoever has a node's shell can read it before and after."""
+    listed = lounge_with(routines=frozenset({GOODNIGHT}))
+    withheld = open_cottage(_its_script_and_a_lit_lounge, listed, policy=with_early_night())
+
+    async with withheld as one, open_cottage(lounge_as_left, listed) as other:
+        for cottage in (one, other):
+            await PATHS[path](cottage)
+
+        assert counted(one) == counted(other)
+
+
+def counted(cottage: Cottage) -> list[str]:
+    """Every count so far. What is measured (a time, the size of the house) is left out."""
+    metrics = cottage.telemetry.metrics
+    return sorted(f"{m.metric} {dict(m.labels)}" for m in metrics if m.metric.endswith("_total"))
 
 
 @pytest.mark.parametrize("path", ["run_routine", "its id, said", "find", "what is listed"])
