@@ -51,6 +51,9 @@ from haso_house.domain import (
     frozen_object,
 )
 
+MAX_LANGUAGE_LENGTH = 35
+"""Characters: what RFC 5646 has software keep room for. No language tag needs more."""
+
 _ENTITY_ID_PATTERN = r"^[a-z0-9_]+\.[a-z0-9_]+$"
 _AREA_MEANING = (
     'an area name, alias or id; "*" means the whole house; absent means the caller\'s own room'
@@ -113,7 +116,11 @@ def _entity_ids(most: int, **keywords: JsonValue) -> dict[str, JsonValue]:
 _TEXT: JsonObject = {"type": "string"}
 _KEY: JsonObject = {"type": "string", "minLength": 1, "maxLength": MAX_IDEMPOTENCY_KEY_LENGTH}
 _UTTERANCE: JsonObject = {"type": "string", "minLength": 1, "maxLength": MAX_UTTERANCE_LENGTH}
-_LANGUAGE: JsonObject = {"type": "string", "default": DEFAULT_LANGUAGE}
+_LANGUAGE: JsonObject = {
+    "type": "string",
+    "maxLength": MAX_LANGUAGE_LENGTH,
+    "default": DEFAULT_LANGUAGE,
+}
 _DRY_RUN: JsonObject = {
     "type": "boolean",
     "default": False,

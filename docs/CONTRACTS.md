@@ -445,7 +445,7 @@ input schema first.
 ```json
 {"type": "object", "required": ["text", "idempotency_key"], "additionalProperties": false,
  "properties": {"text": {"type": "string", "minLength": 1, "maxLength": 500},
-                "language": {"type": "string", "default": "en-GB"},
+                "language": {"type": "string", "maxLength": 35, "default": "en-GB"},
                 "idempotency_key": {"type": "string", "minLength": 1, "maxLength": 128},
                 "dry_run": {"type": "boolean", "default": false, "description": "answer what WOULD happen and run nothing; set by the harness, never by a model"}}}
 ```
