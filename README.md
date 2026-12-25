@@ -384,7 +384,8 @@ export HASO_MCP_HA_TOKEN_FILE=$PWD/secrets/ha_token
 .venv/bin/haso-mcp init --out house.local
 
 # 5. Give the drafted node a key. keygen prints it ONCE, with the sha256 line that goes under `keys:`
-#    in clients.yaml, in place of the []. Every client has its OWN key: run keygen once per client.
+#    in clients.yaml, in place of the []. Indent that line further than `keys:`, as the note there
+#    shows. Every client has its OWN key: run keygen once per client.
 .venv/bin/haso-mcp keygen
 ${EDITOR:-vi} house.local/clients.yaml
 
@@ -394,7 +395,7 @@ export HASO_MCP_CLIENTS_FILE=$PWD/house.local/clients.yaml
 export HASO_MCP_DATA_DIR=$PWD/data
 
 # 7. Check, then serve on 127.0.0.1:8765. lint lists what does not resolve in your house, reach every
-#    single thing the key can do alone, and serve stays in the foreground.
+#    entity and routine the key can move alone, and serve stays in the foreground.
 .venv/bin/haso-mcp lint
 .venv/bin/haso-mcp reach
 .venv/bin/haso-mcp serve
@@ -412,9 +413,12 @@ What `init` gives you, and what it leaves to you:
 - **A "light" that may open a door is kept out.** Home Assistant shows some door releases and relays as
   lights. One that is not known to dim, and whose name or device speaks of a door, a lock or an appliance,
   is refused to every client under `never` in `policy.yaml`, until you have seen that it is a lamp. The
-  names it knows are English. So read the list of lights in `clients.yaml` yourself.
+  names it knows are English. So read the list of lights in `clients.yaml` yourself, and look there for a
+  bridge's own room or zone light too: that is one light to this server, and moves lamps in other rooms.
 - **Everything else is switched off.** Your scripts, scenes, calendars and to-do lists stand in the drafts
   as comments, each with why it looks safe or does not. No script is ever called safe: it can do anything.
+  A calendar or a list is personal whoever writes in it: anyone who can speak to the node can have it read
+  out, once you give the node that scope.
 - **A name proves nothing.** What stands in quotation marks behind an id was typed into Home Assistant by
   somebody. It can keep a light out, and never lets anything in, not even the name of the room.
 

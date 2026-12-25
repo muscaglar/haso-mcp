@@ -3021,18 +3021,22 @@ id of equals.
 | File | Switched on | Switched off, as comments |
 |---|---|---|
 | `clients.yaml` | ONE voice client, `<area>-node`: scopes `house:act`, `house:read`, `node:self`; `key_alone: {areas: [<area>], domains: [light]}`; no witness | the scenes that set only lights the key reaches, under `key_alone.shared` |
-| `policy.yaml` | under `never`, every "light" of the WHOLE house that may be something else (below) | every script as a routine (at most 40), every scene under `audited_scenes` (at most 40) |
+| `policy.yaml` | under `never`, every "light" of the WHOLE house that may be something else (below), with those that stand in no room | every script as a routine (at most 40), every scene under `audited_scenes` (at most 40) |
 | `household.yaml` | nothing | every calendar and every to-do list (at most 40 of each) |
 
 - `keys: []` stands in `clients.yaml` once, on a line of its own indented by four spaces: nobody can call the server
-  until a `sha256` line of `keygen` takes its place.
+  until `keys:` and, below it, a `sha256` line of `keygen` take its place. `keygen` prints that line indented by two
+  spaces, which is too few here; the note above `keys: []` shows how far in it goes.
+- `never` is written as `[ ... ]` with a comma behind each entry, so that any of them can be deleted, the last one too.
+- Where a file has no room for all of a kind, the ones that look safe come first.
 - A `#` hard against a key, or against the indentation of a list, switches a line off. Deleting that `#` alone
   switches it on. A note has a space behind its `#`.
 - Each candidate has its entity id, its name, and whether it looks safe, and why. In doubt it is not safe:
   - a script never is, because this server cannot see what it does;
   - a scene is when Home Assistant itself keeps it and lists under `entity_id` only lights the key reaches;
   - a calendar or a list is when Home Assistant itself keeps it (`local_calendar`, `local_todo`,
-    `shopping_list`), because then nobody outside writes in it.
+    `shopping_list`), because then nobody outside writes in it. That says nothing of who may HEAR it: whoever can
+    speak to a client with the scope can. The draft says both, and does not call one safe.
 
 **A light that may be something else.** Some door releases, relays and plugs are a `light` to Home Assistant. One
 whose `supported_color_modes` does not say that it dims is kept out when its id, name or alias has an English word
@@ -3064,7 +3068,9 @@ character but printable ASCII is escaped.
   wiring. DIR gets its name only when all three load, `lint` finds no error, and the reach (as `haso-mcp reach`
   lists it) is exactly the lights of the room. Otherwise nothing is left behind.
 
-Exit 0, or 2 with one line on standard error and nothing on standard output.
+Exit 0, or 2 with nothing on standard output and the reason as the LAST line on standard error, which begins with
+`haso-mcp: `. The server's own log goes to standard error too, a JSON object a line, so other lines may stand above it.
+What a terminal's encoding cannot write is a `?` in the report.
 
 **`--json`** prints one object, in ASCII. Every name in it is as shown above, never as Home Assistant has it.
 
@@ -3075,7 +3081,8 @@ Exit 0, or 2 with one line on standard error and nothing on standard output.
 | `room` | `{"id", "name", "lights"}`, `lights` being how many the key reaches |
 | `rooms` | the same for every room `--room` would take, the most lights first |
 | `reach` | the lines `haso-mcp reach` prints for the drafts |
+| `only_switch` | the entity ids of the lights the key reaches that are not known to dim: a person should see that each is a lamp |
 | `kept_out` | `[{"entity_id", "name", "why"}]`, what stands under `never` |
-| `candidates` | `[{"kind", "entity_id", "name", "safe", "why"}]`, `kind` being `routine`, `scene`, `calendar` or `todo_list`. All of them, also those a file had no room for |
+| `candidates` | `[{"kind", "entity_id", "name", "safe", "why"}]`, `kind` being `routine`, `scene`, `calendar` or `todo_list`. All of them, also those a file had no room for. Of a calendar or a list `safe` says only that nobody outside writes in it |
 | `lint` | the lines `haso-mcp lint` prints for the drafts |
 | `next` | what is left for a person to do, a sentence each |

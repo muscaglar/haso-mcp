@@ -18,6 +18,7 @@ build/
 *.local.yaml
 *.local.yml
 *.local/
+.haso-mcp-init-*/
 secrets/
 data/
 logs/

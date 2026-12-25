@@ -1,16 +1,19 @@
 """The three drafts of `haso-mcp init`, as text: policy.yaml, clients.yaml, household.yaml.
 
 Pure. What came from Home Assistant stands in two places only: as a YAML value, in double quotes
-with every other character escaped, and as a name behind an entity's or an area's id in a
+with all but plain ASCII escaped, and as a name behind an entity's or an area's id in a
 comment, through `house_survey.shown`. A note never holds a name anywhere else.
 """
 
 from __future__ import annotations
 
+import math
 import re
 import textwrap
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import astuple
+
+import yaml
 
 from haso_house.domain import (
     MAX_ROUTINES,
@@ -33,8 +36,10 @@ MAX_LISTED = 40
 NO_KEYS = "    keys: []"
 """The line of clients.yaml that a `sha256` line takes the place of. It stands there once."""
 
+KEYS_EXAMPLE = ("    #   keys:", '    #     - sha256: "64 characters"')
+"""How it looks then, as a note: how far in a line stands has a meaning in YAML."""
+
 _WIDTH = 98
-_PLAIN = re.compile(r"[ !#-\[\]-~]")  # printable ASCII but the quotation mark and the backslash
 
 _HOW_TO_READ = (
     "How to read this file. A note, like this one, has a space behind its `#`. Where the `#` "
@@ -72,14 +77,15 @@ def _policy(survey: Survey) -> Iterator[str]:
         yield from _notes(
             "KEPT OUT. Home Assistant shows these as lights, and each may be something else. No "
             "client reaches them, with a key or with a button. Delete a line only when you have "
-            "seen that it is a lamp."
+            "seen that it is a lamp. Each line ends with a comma, and the `]` stays."
         )
-        yield "never:"
+        yield "never: ["  # not a `-` a line: `never:` with every line gone would not load
         for number, kept in enumerate(survey.kept_out, 1):
             yield f"  # {called(kept.entity)}"
             yield from _notes(f"{_sentence(kept.why)}", indent="  ")
             ref = kept.entity.ref
-            yield f"  - {{id: draft.not_a_lamp_{number}, {_reference(ref)}}}"
+            yield f"  {{id: draft.not_a_lamp_{number}, {_reference(ref)}}},"
+        yield "  ]"
         yield ""
     yield from _notes(
         "ROUTINES. Every script of the house. None can run until its lines are switched on, and "
@@ -112,6 +118,12 @@ def _clients(survey: Survey) -> Iterator[str]:
         only = ". It is not known to dim: make sure that it is a lamp."
         yield f"  # {called(light)}{only if light.entity_id in room.only_switch else ''}"
     yield from _notes(
+        "Look for a bridge's own room or zone light among them. It counts as ONE light and moves "
+        "every lamp it stands for, in other rooms too, and Home Assistant does not always say so. "
+        "Refuse it under `never` in policy.yaml, or let it stand in no room.",
+        indent="  ",
+    )
+    yield from _notes(
         "A light that Home Assistant puts into this room later is reached as well: `haso-mcp "
         "reach` lists what a key reaches today.",
         indent="  ",
@@ -123,9 +135,11 @@ def _clients(survey: Survey) -> Iterator[str]:
     yield f"    area: {area}"
     yield from _notes(
         "NO KEY YET, so nobody can call the server as this client. `haso-mcp keygen` prints a key "
-        "once, and the `- sha256:` line to put here, under `keys:`, in place of the `[]`.",
+        "once, and a `- sha256:` line. Take the `[]` away and put that line under `keys:`, two "
+        "spaces further in than `keys:` stands. As it is printed it stands too far left. So:",
         indent="    ",
     )
+    yield from KEYS_EXAMPLE
     yield NO_KEYS
     yield "    key_alone:"
     yield f"      areas: [{area}]"
@@ -138,9 +152,10 @@ def _clients(survey: Survey) -> Iterator[str]:
             indent="      ",
         )
         yield from _switched_off(["      shared:"])
-        for scene in safe[:MAX_LISTED]:
+        for scene in safe[:MAX_LISTED]:  # those that `_section` lists in policy.yaml
             yield f"      # {called(scene.entity)}"
             yield from _switched_off([f"        - {{{_reference(scene.entity.ref)}}}"])
+        yield from _not_listed(len(safe) - MAX_LISTED, indent="      ")
 
 
 def _household(survey: Survey) -> Iterator[str]:
@@ -151,6 +166,12 @@ def _household(survey: Survey) -> Iterator[str]:
         "its own that is NOT an administrator, and a client needs the scope `household:read`, or "
         "`household:write` to change a list. Notes, mail, phones and speech are of your making and "
         "not of Home Assistant's: examples/household.yaml has them."
+    )
+    yield "#"
+    yield from _notes(
+        "IT IS PERSONAL. Whoever can speak to a client with that scope can have it read out, a "
+        "guest too. What stands with each calendar and list says who can WRITE in it, and not who "
+        "may hear it."
     )
     yield ""
     yield from _notes(f"CALENDARS, at most {MAX_CALENDARS}. Write your own time zone.")
@@ -184,6 +205,14 @@ def _heading(survey: Survey, name: str, what: str, section: int) -> Iterator[str
 _Entry = Callable[[Candidate], list[str]]
 """The YAML lines that would switch one candidate on."""
 
+_SAFE = {
+    CandidateKind.ROUTINE: "Looks safe",
+    CandidateKind.SCENE: "Looks safe",
+    CandidateKind.CALENDAR: "Nothing from outside",
+    CandidateKind.TODO_LIST: "Nothing from outside",
+}
+"""What a good verdict is worth: of a calendar or a list, only who can write in it is known."""
+
 
 def _section(
     survey: Survey,
@@ -192,19 +221,26 @@ def _section(
     entry: _Entry,
     most: int = MAX_LISTED,
 ) -> Iterator[str]:
-    """Every candidate of one kind: its name, whether it is safe and why, and its lines, off."""
-    found = survey.of_kind(kind)
+    """Every candidate of one kind: its name, whether it is safe and why, and its lines, off.
+
+    The safe ones come first, so that they are listed whatever else the house has.
+    """
+    found = sorted(survey.of_kind(kind), key=lambda candidate: not candidate.safe)
     if not found:
         yield from _notes("Home Assistant has none.")
         return
     yield from _switched_off(opening)
     for candidate in found[:most]:
         yield f"# {called(candidate.entity)}"
-        verdict = "Looks safe" if candidate.safe else "NOT SAFE as it stands"
+        verdict = _SAFE[kind] if candidate.safe else "NOT SAFE as it stands"
         yield from _notes(f"{verdict}: {candidate.why}.")
         yield from _switched_off(entry(candidate))
-    if len(found) > most:
-        yield from _notes(f"{len(found) - most} more are not listed here.")
+    yield from _not_listed(len(found) - most)
+
+
+def _not_listed(rest: int, *, indent: str = "") -> Iterator[str]:
+    if rest > 0:
+        yield from _notes(f"{rest} more are not listed here.", indent=indent)
 
 
 def _routine() -> _Entry:
@@ -288,8 +324,4 @@ def _reference(ref: EntityRef) -> str:
 
 def _quoted(text: str) -> str:
     """`text` as a YAML value on one line that means exactly `text`, whatever is in it."""
-    return f'"{"".join(char if _PLAIN.fullmatch(char) else _escaped(char) for char in text)}"'
-
-
-def _escaped(char: str) -> str:
-    return f"\\U{ord(char):08x}"
+    return yaml.safe_dump(text, default_style='"', width=math.inf).removesuffix("\n")

@@ -18,14 +18,15 @@ import shutil
 import tempfile
 from collections import Counter
 from collections.abc import Generator, Iterator
-from dataclasses import dataclass, replace
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
+from typing import TextIO
 
 from haso_house import ha
 from haso_house.audit import NoAuditLog
 from haso_house.domain import HasoError, HouseSnapshot, JsonValue, printable_line
 from haso_house.house_model import HouseModel
-from haso_house.policy import KeyAloneReach, render_reach
+from haso_house.policy import KeyAloneReach, PolicyDocumentError, parse_policy, render_reach
 from haso_house.ports import HaLink, IdSource, Telemetry
 from haso_mcp.app.container import Container, Overrides
 from haso_mcp.app.draft_files import (
@@ -42,6 +43,9 @@ from haso_mcp.app.scene_commands import Invocation
 from haso_mcp.app.startup import build_telemetry, home_assistant_link
 from haso_mcp.config import Settings
 
+HIDDEN_PREFIX = ".haso-mcp-init-"
+"""How the directory is called until it gets its name. `.gitignore` knows it: a kill leaves it."""
+
 _POINTED_AT = (POLICY_FILE, CLIENTS_FILE)
 _IN_WORDS = {
     CandidateKind.ROUTINE: "scripts",
@@ -56,7 +60,7 @@ _WRITTEN_LATER = {"policy_file": _NOT_NEEDED, "clients_file": _NOT_NEEDED, "data
 
 
 class InitError(HasoError):
-    """No draft was written. The message says why, and names no value of the house."""
+    """No draft was written. The message says why, and names no value of the house but an id."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -84,6 +88,7 @@ async def init_command(call: Invocation) -> int:
     telemetry = call.overrides.telemetry or build_telemetry(settings)[0]
     link, snapshot = await _read_house(call, settings, telemetry)
     survey = Survey.of(snapshot, call.args.room)
+    _refuse_what_no_file_can_name(survey)
     # The link is silent by now. The check asks the snapshot, and sends the house nothing.
     checking = replace(
         call.overrides,
@@ -97,13 +102,34 @@ async def init_command(call: Invocation) -> int:
         proof = await _write(out, survey, _Check(settings, checking, snapshot, call.ids))
     except OSError as error:
         raise InitError(f"{out} cannot be written ({type(error).__name__})") from None
-    call.out.write((_as_json if call.args.json else _as_text)(out, survey, proof))
+    report = (_as_json if call.args.json else _as_text)(out, survey, proof)
+    call.out.write(_as_the_stream_takes_it(report, call.out))
     return 0
+
+
+def _as_the_stream_takes_it(text: str, out: TextIO) -> str:
+    """`text` with a `?` for what the terminal has no way to write: DIR is made by now."""
+    encoding = out.encoding or "utf-8"
+    return text.encode(encoding, "replace").decode(encoding)
 
 
 def _refuse_what_exists(out: Path) -> None:
     if os.path.lexists(out):  # a dangling link too: it stands for a place somebody chose
         raise InitError(f"{out} is there already, and init writes over nothing: name a new one")
+
+
+def _refuse_what_no_file_can_name(survey: Survey) -> None:
+    """Held here and not by the loading of the drafts, which could only say `never[1]`."""
+    for kept in survey.kept_out:
+        rule = {"id": "draft.not_a_lamp", **asdict(kept.entity.ref)}
+        try:
+            parse_policy({"serial": 1, "never": [rule]})
+        except PolicyDocumentError:
+            raise InitError(
+                f"no draft was written: {kept.entity.entity_id} may be no lamp, and policy.yaml "
+                "cannot refuse it, because its unique id or its platform fits in no file. Give it "
+                "the label `critical_power` in Home Assistant, which refuses it to every client"
+            ) from None
 
 
 async def _read_house(
@@ -136,7 +162,7 @@ async def _write(out: Path, survey: Survey, check: _Check) -> _Proof:
 def _hidden_directory(out: Path) -> Generator[Path]:
     """A directory that only its owner may read, where `out` will be; gone if the block raises."""
     near = next(parent for parent in out.absolute().parents if parent.exists())  # one file system
-    hidden = Path(tempfile.mkdtemp(prefix=".haso-mcp-init-", dir=near))
+    hidden = Path(tempfile.mkdtemp(prefix=HIDDEN_PREFIX, dir=near))
     try:
         yield hidden
     except BaseException:
@@ -180,7 +206,8 @@ class _Check:
             container = Container(settings, self.overrides)
             await container.clients.reload()
         except HasoError as error:
-            raise InitError(f"no draft was written, because one does not load: {error}") from None
+            told = str(error).replace(f"{directory}{os.sep}", "")  # gone when this is read
+            raise InitError(f"no draft was written, because one does not load: {told}") from None
         clients = container.clients.everyone()
         reach = KeyAloneReach(container.explainer, self.ids).generate(
             clients, container.policy, self.snapshot
@@ -209,9 +236,12 @@ def _next_steps(out: Path, survey: Survey) -> Iterator[str]:
     yield "read the three files, and switch on what you want by deleting its #"
     yield (
         f"run `haso-mcp keygen`, and put its sha256 line under `keys:` of {client_id(survey)}, in "
-        "place of the []"
+        "place of the [], as far in as the note there shows"
     )
-    yield f"set HASO_MCP_POLICY_FILE={policy} and HASO_MCP_CLIENTS_FILE={clients}"
+    yield (
+        f"set HASO_MCP_POLICY_FILE={policy}, HASO_MCP_CLIENTS_FILE={clients} and HASO_MCP_DATA_DIR "
+        "to a directory that is there, for the server's own files"
+    )
     yield f"set HASO_MCP_HOUSEHOLD_FILE too, once something in {HOUSEHOLD_FILE} is switched on"
     yield "run `haso-mcp lint` and `haso-mcp reach` after every edit"
 
@@ -224,6 +254,11 @@ def _as_text(out: Path, survey: Survey, proof: _Proof) -> str:
         f"What {client_id(survey)} would reach with its key alone, once it has one:",
         *(f"  {line}" for line in proof.reach),
     ]
+    if room.only_switch:
+        lines += ["", "Reached, and not known to dim: make sure that each is a lamp:"]
+        lines += [
+            f"  {called(light)}" for light in room.lights if light.entity_id in room.only_switch
+        ]
     if survey.kept_out:
         lines += ["", "Shown as lights, and kept from every client until you have seen them:"]
         lines += [f"  {called(kept.entity)}: {kept.why}" for kept in survey.kept_out]
@@ -248,6 +283,7 @@ def _as_json(out: Path, survey: Survey, proof: _Proof) -> str:
         "room": _room_facts(room),
         "rooms": [_room_facts(other) for other in survey.rooms],
         "reach": list(proof.reach),
+        "only_switch": sorted(room.only_switch),
         "kept_out": [
             {"entity_id": kept.entity.entity_id, "name": shown(kept.entity.name), "why": kept.why}
             for kept in survey.kept_out

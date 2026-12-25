@@ -10,18 +10,21 @@ import io
 import json
 import os
 import re
+import sys
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from haso_house.domain import Area, AreaId, ClientKind, Scope
+from haso_house.domain import Area, AreaId, ClientKind, LabelId, Scope
 from haso_house.testing import make_entity
 from haso_mcp.app import cli, init_command
 from haso_mcp.app.container import Overrides
 from haso_mcp.app.house_survey import Survey
 from tests.cli.conftest import CommandLine
 from tests.cli.drafts import (
+    NEEDED,
     clients_of,
     drafted,
     household_of,
@@ -29,6 +32,7 @@ from tests.cli.drafts import (
     reached,
     server_on,
     switched_on,
+    with_a_key,
 )
 from tests.ha_link.harness import area_row, entity_row, state_json
 from tests.ha_link.scripted_transport import ScriptedTransport
@@ -83,12 +87,11 @@ async def test_the_drafted_client_is_one_voice_node_that_nobody_can_call_as_yet(
     assert not (client.key_alone.shared or client.witness_scope.areas or client.witness_pin)
 
 
-async def test_a_key_put_where_the_draft_says_is_a_key_of_the_client(haso: CommandLine) -> None:
+async def test_a_key_put_where_the_draft_shows_is_a_key_of_the_client(haso: CommandLine) -> None:
     text = ((await drafted(haso)) / "clients.yaml").read_text()
     line = (await haso("keygen")).out.splitlines()[-1]
 
-    assert text.count("\n    keys: []\n") == 1, "the one line a set-up script replaces"
-    (entry,) = clients_of(text.replace("    keys: []\n", f"    keys:\n    {line}\n")).entries
+    (entry,) = clients_of(with_a_key(text, line)).entries
 
     assert [key.sha256 for key in entry.keys] == re.findall(r"[0-9a-f]{64}", line)
 
@@ -104,6 +107,32 @@ async def test_nothing_is_switched_on_in_the_drafts_but_the_room_and_what_is_kep
     assert [rule.unique_id for rule in policy.never] == ["elm-door-release"]
     household = household_of((out / "household.yaml").read_text())
     assert household == household_of("")
+
+
+async def test_each_line_of_what_is_kept_out_can_be_deleted_the_last_one_too(
+    haso: CommandLine,
+) -> None:
+    haso.house.add_entity(make_entity("light.gate", area="study"), "off")
+    policy = (await drafted(haso)) / "policy.yaml"
+
+    for left in (["elm-gate"], []):  # as its note says: a line whose light is a lamp after all
+        text = re.sub(r"\n  \{id: draft\.not_a_lamp_\d+, .*", "", policy.read_text(), count=1)
+        policy.write_text(text)
+        assert [rule.unique_id for rule in policy_of(text).never] == left
+
+    linted = await haso("lint", environ=server_on(haso, policy.parent))
+    assert linted.code == cli.EXIT_OK, linted.err
+
+
+async def test_a_light_kept_out_in_no_room_stays_refused_when_it_is_given_the_room(
+    haso: CommandLine,
+) -> None:
+    haso.house.add_entity(make_entity("light.back_door_release"), "off")
+    out = await drafted(haso, "--room", "kitchen")
+
+    haso.house.update_entity(make_entity("light.back_door_release", area="kitchen"))
+
+    assert await reached(haso, out) == LIGHTS["kitchen"]
 
 
 async def test_a_light_that_opens_a_door_is_refused_to_a_key_the_owner_widens_later(
@@ -154,6 +183,8 @@ async def test_every_candidate_switched_on_as_the_draft_says_loads_and_is_what_i
 async def test_a_scene_of_the_rooms_own_lights_is_reached_once_both_its_lines_are_on(
     haso: CommandLine,
 ) -> None:
+    for number in range(45):  # a bridge brings dozens, and only so many are listed
+        haso.house.add_entity(make_entity(f"scene.hue_{number}", platform="hue"), "unknown")
     scene = make_entity("scene.supper", platform="homeassistant")
     haso.house.add_entity(scene, "unknown", entity_id=["light.kitchen_table"])
     out = await drafted(haso, "--room", "kitchen")
@@ -305,6 +336,43 @@ async def test_on_the_servers_own_wiring_the_directory_holds_the_three_drafts_an
     assert (_left_in(out), _left_in(haso.root)) == (FILES, ["house"])
 
 
+async def test_why_nothing_was_drafted_is_the_last_line_below_the_servers_own_log(
+    haso: CommandLine, capsys: pytest.CaptureFixture[str]
+) -> None:
+    only_the_house = Overrides(ha_link=haso.link, clock=haso.clock)
+    argv = cli.parse(["init", "--out", str(haso.root / "house"), "--room", "nowhere"])
+
+    running = asyncio.ensure_future(
+        cli.run(argv, only_the_house, haso.environ(), sys.stdout, sys.stderr)
+    )
+    await haso.clock.advance(1.0)
+
+    assert await asyncio.wait_for(running, 5.0) == cli.EXIT_UNUSABLE
+    told = capsys.readouterr()
+    *log, last = told.err.splitlines()
+    assert (told.out, last.startswith("haso-mcp: no room of this house")) == ("", True)
+    assert log and all(json.loads(line)["event"] for line in log)
+
+
+async def test_a_terminal_that_cannot_write_a_name_gets_the_report_all_the_same(
+    haso: CommandLine,
+) -> None:
+    haso.house.add_area(Area(AreaId("kitchen"), "K\u00fcche"))
+    out, written = haso.root / "house", io.BytesIO()
+    argv = cli.parse(["init", "--out", str(out), "--room", "kitchen"])
+    terminal = io.TextIOWrapper(written, encoding="ascii")
+
+    running = asyncio.ensure_future(
+        cli.run(argv, haso.overrides(), haso.environ(), terminal, io.StringIO())
+    )
+    await haso.clock.advance(1.0)
+
+    assert await asyncio.wait_for(running, 5.0) == cli.EXIT_OK
+    terminal.flush()
+    assert b'kitchen, called "K?che"' in written.getvalue()
+    assert _left_in(out) == FILES
+
+
 async def test_a_place_that_cannot_be_written_is_said_in_one_line(haso: CommandLine) -> None:
     (haso.root / "file").write_text("mine")
 
@@ -357,7 +425,23 @@ async def test_drafts_that_do_not_load_are_not_written(
 
     assert (ended.code, ended.out, _left_in(haso.root)) == (cli.EXIT_UNUSABLE, "", [])
     assert "because one does not load" in ended.err
+    assert ".haso-mcp-init-" not in ended.err, "a directory that is gone when this is read"
     assert ended.err.count("\n") == 1
+
+
+async def test_a_light_that_no_file_can_refuse_is_named_with_the_way_out(
+    haso: CommandLine,
+) -> None:
+    door = make_entity("light.back_door", area="hallway")
+    door = replace(door, ref=replace(door.ref, unique_id=""))  # only text, to Home Assistant
+    haso.house.add_entity(door, "off")
+
+    ended = await haso("init", "--out", str(haso.root / "house"), "--room", "kitchen")
+
+    assert (ended.code, ended.out, _left_in(haso.root)) == (cli.EXIT_UNUSABLE, "", [])
+    assert "light.back_door may be no lamp" in ended.err and "`critical_power`" in ended.err
+    haso.house.update_entity(replace(door, labels=frozenset({LabelId("critical_power")})))
+    assert await reached(haso, await drafted(haso, "--room", "hallway")) == LIGHTS["hallway"]
 
 
 def _tamper(monkeypatch: pytest.MonkeyPatch, name: str, old: str, new: str) -> None:
@@ -388,6 +472,45 @@ async def test_the_report_says_what_is_reached_what_is_kept_out_and_what_to_do_n
     assert "no problems found: 1 client" in told
     assert 'kitchen (called "Kitchen", 3)' in told and "hallway (called" not in told
     assert f"HASO_MCP_POLICY_FILE='{out}/policy.yaml'" in told, "it can be pasted into a shell"
+
+
+async def test_the_steps_of_the_report_lead_to_a_server_that_lints_clean(
+    haso: CommandLine,
+) -> None:
+    needed = {key: value for key, value in haso.environ().items() if key in NEEDED}
+    ended = await haso("init", "--out", str(haso.root / "house"), "--json", environ=needed)
+    steps = " ".join(step for step in json.loads(ended.out)["next"] if "HOUSEHOLD" not in step)
+
+    named = set(re.findall(r"HASO_MCP_[A-Z_]+", steps))
+    environ = server_on(haso, haso.root / "house")
+    linted = await haso("lint", environ={key: environ[key] for key in named | needed.keys()})
+
+    assert linted.code == cli.EXIT_OK, linted.err
+
+
+@pytest.mark.parametrize("found", [["light.output_9"], []])
+async def test_a_light_that_may_be_a_relay_is_told_apart_in_every_report(
+    haso: CommandLine, found: list[str]
+) -> None:
+    for relay in found:  # beside two lamps that dim
+        haso.house.add_entity(make_entity(relay, area="study"), "off")
+
+    told = (await haso("init", "--out", str(haso.root / "text"), "--room", "study")).out
+    as_json = await haso("init", "--out", str(haso.root / "json"), "--room", "study", "--json")
+
+    assert ("not known to dim: make sure" in told) == bool(found)
+    assert ('  light.output_9, called "Output 9"\n' in told) == bool(found)
+    assert json.loads(as_json.out)["only_switch"] == found
+
+
+async def test_a_calendar_kept_at_home_is_called_personal_and_not_safe(haso: CommandLine) -> None:
+    haso.house.add_entity(make_entity("calendar.therapy", platform="local_calendar"), "off")
+
+    text = ((await drafted(haso)) / "household.yaml").read_text()
+
+    assert "# Nothing from outside: it is kept in Home Assistant" in text
+    assert "Looks safe" not in text
+    assert "# IT IS PERSONAL. Whoever can speak to a client" in text
 
 
 async def test_the_same_report_as_json(haso: CommandLine) -> None:

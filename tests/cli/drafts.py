@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
+from textwrap import dedent, indent
 
 import yaml
 
@@ -34,6 +35,14 @@ async def drafted(haso: CommandLine, *argv: str) -> Path:
     ended = await haso("init", "--out", str(out), *argv, environ=environ)
     assert (ended.code, ended.err) == (cli.EXIT_OK, "")
     return out
+
+
+def with_a_key(text: str, printed: str) -> str:
+    """The drafted clients.yaml with the line `keygen` printed, put where its own note shows it."""
+    ((keys, line),) = re.findall(r"^    # ( *)keys:\n    # ( *)- sha256: ", text, re.MULTILINE)
+    assert text.count("\n    keys: []\n") == 1, "the one line a set-up script replaces"
+    placed = indent(dedent(printed), f"    {line.removeprefix(keys)}")
+    return text.replace("    keys: []\n", f"    keys:\n{placed}\n")
 
 
 def switched_on(text: str) -> str:

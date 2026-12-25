@@ -1,7 +1,8 @@
 """README's "Set it up on your house", done as it is written, on Elm Cottage.
 
 A stranger pastes that block. So its commands run here in its order, with its own variables and
-paths, and the one edit it asks for: the key's line in place of the `[]`.
+paths, and the one edit it asks for: the key's line in place of the `[]`, as far in as the note in
+clients.yaml shows.
 """
 
 from __future__ import annotations
@@ -15,8 +16,10 @@ import pytest
 
 from haso_house.keys import YamlKeySource
 from haso_mcp.app import cli
+from haso_mcp.app.init_command import HIDDEN_PREFIX
 from haso_mcp.config import Settings
 from tests.cli.conftest import CommandLine
+from tests.cli.drafts import with_a_key
 
 REPO = next(p for p in Path(__file__).resolve().parents if (p / "pyproject.toml").is_file())
 PROGRAM = ".venv/bin/haso-mcp"
@@ -31,9 +34,7 @@ def _typed() -> list[str]:
 
 
 def _store(line: str, clients: Path) -> None:
-    drafted = clients.read_text(encoding="utf-8")
-    assert drafted.count("    keys: []\n") == 1
-    clients.write_text(drafted.replace("    keys: []\n", f"    keys:\n    {line}\n"))
+    clients.write_text(with_a_key(clients.read_text(encoding="utf-8"), line), encoding="utf-8")
 
 
 async def test_the_block_a_stranger_pastes_sets_up_one_room_and_lints_clean(
@@ -75,6 +76,7 @@ def test_what_the_block_writes_is_ignored_by_git() -> None:
     typed = "\n".join(_typed())
     (drafts,) = re.findall(r"init --out (\S+)", typed)
     made = [*re.findall(r"^mkdir -p (.+)$", typed, re.MULTILINE)[0].split(), drafts]
+    made.append(f"{HIDDEN_PREFIX}x1y2z3")  # what is left beside them when `init` is killed
 
-    assert len(made) == 3
+    assert len(made) == 4
     assert all(any(fnmatch(f"{name}/", line) for line in ignored) for name in made), made
