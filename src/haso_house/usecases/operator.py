@@ -365,7 +365,7 @@ class ExplainService:
             # A clean turn that began with a wake word: the answer shows the tier, not a taint.
             claims = TurnClaims.attended(request.utterance or "")
             muted = self._muted
-            volumes: Mapping[EntityId, float] = {} if muted is None else muted.remembered()
+            volumes: Mapping[EntityId, float] = {} if muted is None else muted.to_set_back(snapshot)
             proposal = ProposedAction(
                 decision_id, client, tool, claims, False, work, volumes_before_mute=volumes
             )

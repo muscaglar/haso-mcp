@@ -200,7 +200,7 @@ class _Call:
             if isinstance(proposal, ToolEnvelope):
                 return await self._nothing_proposed(proposal, base, confirmed=closed is not None)
             # What an `unmute` sets back: the server's memory, under what an `undo` read itself.
-            volumes = {**deps.muted.remembered(), **proposal.volumes_before_mute}
+            volumes = {**deps.muted.to_set_back(snapshot), **proposal.volumes_before_mute}
             asked = ProposedAction(
                 decision_id,
                 ctx.client,

@@ -78,6 +78,43 @@ async def test_a_mute_sets_the_volume_to_0_and_the_unmute_sets_back_the_volume_i
     assert len(cottage.link.service_calls) == 2
 
 
+async def test_an_unmute_leaves_the_volume_that_somebody_set_by_hand_after_the_mute(
+    cottage: Cottage,
+) -> None:
+    # Muted at 25 %. Hours later somebody turns the speaker itself to 10 %, a child asleep. An
+    # "unmute" is no wish for what it was at before that.
+    await cottage.call(LOUNGE_NODE_KEY, "act", act("mute", "turn-1", ids=[SPEAKER]))
+    cottage.house.set_state(SPEAKER, "playing", volume_level=0.1)
+    await cottage.clock.settle()
+
+    explained = await cottage.call(LAPTOP_KEY, "policy_explain", explain("unmute"), mount=OPERATOR)
+    unmuted = await cottage.call(LOUNGE_NODE_KEY, "act", act("unmute", "turn-2", ids=[SPEAKER]))
+
+    assert (unmuted.outcome, unmuted.detail["changed"]) == (("ok", None), [SPEAKER])
+    assert "say" not in unmuted.envelope
+    assert attribute(cottage, SPEAKER, "volume_level") == 0.1
+    assert (explained.detail["outcome"], explained.detail["reason"]) == ("approved", None)
+    # And what it was at before the mute is forgotten: silenced by hand, it is not remembered.
+    cottage.house.set_state(SPEAKER, "playing", volume_level=0.0)
+    await cottage.clock.settle()
+    again = await cottage.call(LOUNGE_NODE_KEY, "act", act("unmute", "turn-3", ids=[SPEAKER]))
+    assert again.outcome == ("refused", "volume_unknown")
+
+
+async def test_undo_of_a_mute_sets_back_its_volume_after_somebody_set_another_by_hand(
+    cottage: Cottage,
+) -> None:
+    # "Undo that" is a wish for what it was at: it puts back what the mute changed.
+    await cottage.call(LOUNGE_NODE_KEY, "act", act("mute", "turn-1", ids=[SPEAKER]))
+    cottage.house.set_state(SPEAKER, "playing", volume_level=0.1)
+    await cottage.clock.settle()
+
+    undone = await cottage.call(LOUNGE_NODE_KEY, "undo", {"idempotency_key": "undo-1"})
+
+    assert (undone.outcome, undone.envelope["say"]) == (("ok", None), "Undone.")
+    assert attribute(cottage, SPEAKER, "volume_level") == 0.25
+
+
 async def test_an_unmute_of_a_player_the_server_never_muted_asks_for_a_volume(
     cottage: Cottage,
 ) -> None:
