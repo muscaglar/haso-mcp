@@ -111,6 +111,8 @@ Everything is wired in ONE place, `src/haso_mcp/app/`:
 - `src/haso_mcp/app/household.py` builds the household mount's sources.
 - `src/haso_mcp/app/lint.py` holds the checks of `haso-mcp lint`.
 - `src/haso_mcp/app/cli.py` is the `haso-mcp` command.
+- `src/haso_mcp/app/init_command.py` is `haso-mcp init`. It wires a container on the drafts it wrote, so what it
+  promises is what the server does.
 
 `src/haso_mcp/asgi.py` stacks the gate, the mounts and the plain routes. Telemetry goes through the `Telemetry`
 port (`src/haso_house/ports/telemetry.py`). The production side is `src/haso_house/telemetry/`. Nothing else
@@ -383,6 +385,20 @@ It can only know what an audit record holds. A new fact is first a field of `Aud
 (`src/haso_house/domain/audit.py`, `docs/CONTRACTS.md` section 9, a **contract** line), as `duration_ms` was. The
 command (`_insights` in `src/haso_mcp/app/cli.py`) reads the files with `read_audit_since` of
 `src/haso_house/audit.py`. It builds no container and never asks Home Assistant.
+
+### What `init` drafts
+
+`haso-mcp init` is three modules: `src/haso_mcp/app/house_survey.py` judges the house,
+`src/haso_mcp/app/draft_files.py` writes the text, `src/haso_mcp/app/init_command.py` reads, proves and reports. The
+rules are in `docs/CONTRACTS.md` section 14.
+
+1. **A reason to keep a light out, or to call something safe or not** goes into `house_survey.py`, with a row in
+   `tests/cli/test_house_survey.py`. A name may only ever speak AGAINST a thing: whoever can rename it wrote it.
+2. **A key of the three files the drafts should know** goes into `draft_files.py`: a value through `_quoted`, a name
+   through `shown` (or `called`) behind an id, a line that is off through `_switched_off`. Give the test house of
+   `tests/cli/test_init_untrusted_text.py` a case of it: that file feeds every name and id with the worst text.
+3. **Anything a draft switches ON** widens what a first key can do. `init` refuses drafts whose reach is not exactly
+   the lights of the room; do not loosen that check, add to the comments.
 
 ### A spoken form, a unit or a language
 

@@ -17,6 +17,7 @@ build/
 !.env.example
 *.local.yaml
 *.local.yml
+*.local/
 secrets/
 data/
 logs/

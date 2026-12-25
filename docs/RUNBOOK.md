@@ -51,7 +51,9 @@ as text.
    ```
 
 3. Install the configuration, starting from the examples. It is root-owned, readable by the service, and
-   writable by root only.
+   writable by root only. Drafts of YOUR house serve better than the examples: write them with `haso-mcp init`
+   from a checkout (steps 2 to 5 of "Set it up on your house" in `README.md`, on any machine that reaches Home
+   Assistant), and name `house.local/policy.yaml house.local/clients.yaml` below in place of the two examples.
 
    ```sh
    sudo install -d -m 0750 -o root -g haso-mcp /etc/haso-mcp
@@ -80,7 +82,7 @@ as text.
 
 6. Edit for your house: `/etc/haso-mcp/haso-mcp.env` (the Home Assistant address), `clients.yaml` and
    `policy.yaml`. The example files describe Elm Cottage. Every key hash in them is a placeholder that
-   authenticates nobody: issue real keys as in section 4.
+   authenticates nobody, and a draft of `init` has none: issue real keys as in section 4.
 7. Follow "After every edit" below.
 
 **`supervisor` mode** (a Home Assistant app) uses `deploy/addon/config.yaml`. Read the comments at its top

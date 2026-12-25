@@ -8,6 +8,19 @@ a metric name) is marked **contract**.
 The first version, not released yet. Newest first; an entry marked **contract** adds to or changes what a
 client, an operator, a file or a log reader can rely on.
 
+- **contract** A new command, `haso-mcp init --out DIR [--room AREA] [--json]`, reads your house and writes a
+  first `policy.yaml`, `clients.yaml` (without a key) and `household.yaml` (all comments) to a NEW directory,
+  so that a set-up no longer starts by rewriting the examples. What the one drafted client reaches is the
+  lights of one room, and the server itself proves it: the drafts are loaded, linted and their reach is listed
+  before the directory gets its name, and otherwise nothing is written. Scripts, scenes, calendars and to-do
+  lists stand there as comments, each with why it looks safe or does not. A "light" that is not known to dim
+  and that a name or a device links to a door, an alarm or an appliance is refused to every client under
+  `never`. Names and ids from Home Assistant are untrusted: a name stands in quotation marks behind an id, in
+  plain letters and at most 40 characters, and can only ever speak against a thing. It needs just the settings
+  that say where Home Assistant is, sends it no service call and leaves no audit record. `docs/CONTRACTS.md`
+  section 14 has the rules and the JSON report; README's "Set it up on your house" is built around it, and
+  `.gitignore` now covers `*.local/`. UNVERIFIED against a real Home Assistant: it has read the in-memory
+  house, and a small one over the real link code.
 - **contract** A household.yaml that holds nothing but comments is taken for what it says: nothing is
   switched on, and the mount is served with no tool in it. It used to stop the start ("the document: ...").
   Any other document that is not a mapping is refused as before.

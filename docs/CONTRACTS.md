@@ -28,6 +28,7 @@ a client, configure a house, or read the audit trail.
 | 11. Which failures are HTTP | 401, 403, 429 and the rest, against JSON-RPC errors and envelopes |
 | 12. `household.yaml` | calendars, notes, mail ingest, to-do lists, phones, the speech script and its rooms |
 | 13. Agent scenes | the file the server keeps them in, and `haso-mcp scenes list` and `delete` |
+| 14. `haso-mcp init` | what it drafts from a house, what it promises, and its JSON report |
 
 ## 1. The ToolEnvelope (`domain/envelope.py`)
 
@@ -2726,8 +2727,8 @@ They are validated once, at start-up.
 | `bind_host`, `bind_port` | `127.0.0.1`, `8765` | any host that is not loopback is refused, by design |
 | `allowed_hosts` | `["127.0.0.1:*", "localhost:*"]` | `Host` values the gate accepts |
 | `max_body_bytes` | `65536` | the gate's body cap |
-| `policy_file`, `clients_file` | required | paths of policy.yaml and clients.yaml |
-| `data_dir` | required | where `audit.jsonl` and `outbox.jsonl` live, beside the empty advisory lock `.audit.jsonl.lock` (safe to delete while the server is stopped), and with `agent_scenes` in policy.yaml `agent_scenes.json` and its lock (section 13). Needs a filesystem with `flock`: Linux and macOS are supported |
+| `policy_file`, `clients_file` | required, but for `init` (section 14) | paths of policy.yaml and clients.yaml |
+| `data_dir` | required, but for `init` | where `audit.jsonl` and `outbox.jsonl` live, beside the empty advisory lock `.audit.jsonl.lock` (safe to delete while the server is stopped), and with `agent_scenes` in policy.yaml `agent_scenes.json` and its lock (section 13). Needs a filesystem with `flock`: Linux and macOS are supported |
 | `audit_max_mb`, `audit_keep_files` | `50`, `5` | the audit log rotates at this size and keeps this many old files |
 | `clients_reload_s` | `5` | how often clients.yaml is checked for changes (also reloaded on SIGHUP) |
 | `persona_file`, `quirks_file` | optional | the text of the two owner-written resources |
@@ -2998,3 +2999,69 @@ while the server is stopped.
 - It writes into a trail it rotates as `serve` does, at the server's own `audit_max_mb` and
   `audit_keep_files` (section 10).
 - A record the command cannot write is said on standard error, and the deletion stands.
+
+## 14. `haso-mcp init`: drafts of the three files (`haso_mcp/app/init_command.py`)
+
+`haso-mcp init --out DIR [--room AREA] [--json]` reads the house once and writes a first `policy.yaml`,
+`clients.yaml` and `household.yaml` for its owner to go on from. This section is for owners, and for a program that
+sets a house up.
+
+**What it needs, and touches.** Of the settings (section 10) only those that say where Home Assistant is: `mode`,
+and in `standalone` mode `ha_url` and `ha_token_file`. It opens no policy_file, clients_file or household_file,
+writes nothing to `data_dir`, leaves no audit record and sends Home Assistant no service call.
+
+**The room.** `--room` takes an area's name, alias or id. An id wins over a name; a name that two areas share is
+refused, with their ids. Without `--room` it is the area with the most lights, the first by id of equals.
+
+**What the drafts say.**
+
+| File | Switched on | Switched off, as comments |
+|---|---|---|
+| `clients.yaml` | ONE voice client, `<area>-node`: scopes `house:act`, `house:read`, `node:self`; `key_alone: {areas: [<area>], domains: [light]}`; no witness | the scenes that set only lights the key reaches, under `key_alone.shared` |
+| `policy.yaml` | under `never`, every "light" of the WHOLE house that may be something else (below) | every script as a routine (at most 40), every scene under `audited_scenes` (at most 40) |
+| `household.yaml` | nothing | every calendar and every to-do list (at most 40 of each) |
+
+- `keys: []` stands in `clients.yaml` once, on a line of its own indented by four spaces: nobody can call the server
+  until a `sha256` line of `keygen` takes its place.
+- A `#` hard against a key, or against the indentation of a list, switches a line off. Deleting that `#` alone
+  switches it on. A note has a space behind its `#`.
+- Each candidate has its entity id, its name, and whether it looks safe, and why. In doubt it is not safe:
+  - a script never is, because this server cannot see what it does;
+  - a scene is when Home Assistant itself keeps it and lists under `entity_id` only lights the key reaches;
+  - a calendar or a list is when Home Assistant itself keeps it (`local_calendar`, `local_todo`,
+    `shopping_list`), because then nobody outside writes in it.
+
+**A light that may be something else.** Some door releases, relays and plugs are a `light` to Home Assistant. One
+whose `supported_color_modes` does not say that it dims is kept out when its id, name or alias has an English word
+for a way in, an alarm or an appliance (the words of its room's own name do not count), or when its device is also
+a lock, a camera, an alarm panel, a siren, a valve, a door or a gate. So is a light that stands for others
+(`entity_id`) unless each is a lamp of its room. A light that is not known to dim and that nothing speaks against is
+reached, and its line in `clients.yaml` says to look at it.
+
+**Names are untrusted.** Whoever can rename a thing in Home Assistant wrote its name. A name can keep a light out;
+it never lets one in and never makes a candidate safe. It is shown behind an entity's or an area's id only, in double
+quotes, as one line of at most 40 characters: letters and digits written from left to right, spaces and `-_'&+/`.
+Anything else is a `?`. An id is a double-quoted YAML value in which every character but printable ASCII is escaped.
+
+**What it promises.**
+
+- A DIR that exists, an empty one or a dangling link included, is refused before the house is asked anything.
+- The drafts are written to a hidden directory beside DIR, mode 0700, and loaded from there by the server's own
+  wiring. DIR gets its name only when all three load, `lint` finds no error, and the reach (as `haso-mcp reach`
+  lists it) is exactly the lights of the room. Otherwise nothing is left behind.
+
+Exit 0, or 2 with one line on standard error and nothing on standard output.
+
+**`--json`** prints one object, in ASCII. Every name in it is as shown above, never as Home Assistant has it.
+
+| Key | Value |
+|---|---|
+| `directory`, `files` | the absolute path of DIR; the names of the three files |
+| `client` | the id of the drafted client |
+| `room` | `{"id", "name", "lights"}`, `lights` being how many the key reaches |
+| `rooms` | the same for every room `--room` would take, the most lights first |
+| `reach` | the lines `haso-mcp reach` prints for the drafts |
+| `kept_out` | `[{"entity_id", "name", "why"}]`, what stands under `never` |
+| `candidates` | `[{"kind", "entity_id", "name", "safe", "why"}]`, `kind` being `routine`, `scene`, `calendar` or `todo_list`. All of them, also those a file had no room for |
+| `lint` | the lines `haso-mcp lint` prints for the drafts |
+| `next` | what is left for a person to do, a sentence each |
