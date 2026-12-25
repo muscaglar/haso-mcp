@@ -162,7 +162,7 @@ def _refuse_bare(value: object) -> object:
 
 
 _WRITTEN = BeforeValidator(_refuse_bare)
-"""For a key where only its ABSENCE means none: nothing after it (YAML's null) is a slip, refused."""
+"""For a key where only its ABSENCE means none: nothing after it (YAML's null) is refused."""
 
 
 class _Section(BaseModel):

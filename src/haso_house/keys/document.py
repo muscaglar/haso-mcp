@@ -110,14 +110,6 @@ def _cap(written: object) -> int:
     return written
 
 
-def _pin(written: object) -> object:
-    """Refuse a `witness` with nothing after it: only an ABSENT key means there is no button."""
-    if written is None:
-        told = "has nothing after it: write its value, or leave the key out"
-        raise PydanticCustomError("bare_key", told)
-    return written
-
-
 def _kind(written: object) -> object:
     """Say what replaced the one kind that is gone, where the validator would only list the rest."""
     if written == "automation":
@@ -138,6 +130,14 @@ class _KeyShape(_Shape):
     sha256: str = Field(strict=True, pattern=r"^[0-9a-f]{64}$")
     # Absent means no expiry; a line left blank, or a number, is a slip and refused, not guessed at.
     not_after: Annotated[datetime | None, BeforeValidator(_instant)] = None
+
+
+def _pin(written: object) -> object:
+    """Refuse a `witness` with nothing after it: only an ABSENT key means there is no button."""
+    if written is None:
+        told = "has nothing after it: write its value, or leave the key out"
+        raise PydanticCustomError("bare_key", told)
+    return written
 
 
 def _limits(written: object) -> object:
