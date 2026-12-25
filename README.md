@@ -183,8 +183,8 @@ result.
 ### Local, by design
 
 A request may come from an authorised device of a named person, through a node on the server's own
-machine. The server itself listens on loopback only, has no TLS, and refuses a request that carries a
-proxy's or a tunnel's header.
+machine. The server itself listens on loopback only, has no TLS, and refuses a request that carries one
+of the three headers by which it knows a proxy or a tunnel.
 
 - **Its clients run on the same machine**, as separate Unix users: a speaker's node, or a node that
   answers people's phones. There is no LAN or internet listener, no relay and no app of its own, and none
@@ -193,7 +193,7 @@ proxy's or a tunnel's header.
   the owner decides which devices are authorised. Home Assistant hands the words to the node, and the node
   calls this server with the key it keeps for that person. Never point a tunnel or a proxy at this server.
 - **The server sees a key, not a phone.** So each person's devices get a client entry of their own, bounded
-  like any other. Lose the phone, and one entry of `clients.yaml` stops it within seconds.
+  like any other. Lose the phone, and suspending that entry stops it HERE within seconds.
 - **The one thing that reaches out** is the server's own connection to Home Assistant. A note that
   `send_to_phone` sends goes on from Home Assistant, through Apple's or Google's push service, to a
   phone household.yaml lists; nothing comes back that way.
@@ -210,8 +210,9 @@ against and what it does not protect. In short:
 - A **stolen node or key** is bounded to the KEY_ALONE tier under a rate limit (per client: `limits` in
   `clients.yaml`, `docs/CONTRACTS.md` section 7). Everything wider needs a button the key cannot press.
   Revoking the key is deleting one entry of `clients.yaml`, effective within seconds.
-- A **lost phone** is worth its owner's client entry, with the notes if that entry opens them, and no
-  more. Suspend that one entry, and nobody else goes silent.
+- A **lost phone** is worth its owner's client entry here, with the notes if that entry opens them. It is
+  also signed in to Home Assistant itself, locks included, which this server cannot prevent: close that
+  first, then suspend the one entry, and nobody else goes silent (`docs/RUNBOOK.md` section 2).
 - A **voice** never widens anything. A node may use a narrower guest key for one it does not know.
 - A **network attacker** meets a loopback listener and a gate ahead of all protocol parsing.
 - An **operator tool** gets a separate, read-only mount. It serves what people SAID as a digest only,

@@ -182,9 +182,9 @@ in a log is a security bug: never "fix" it by relaxing the facade.
   SERVER observed: `tests/domain/test_approved.py`, `tests/meta/test_architecture_rules.py`.
 - A confirmation is single use, and out of scope looks byte for byte like absent: `tests/e2e/test_red_team.py`.
 - The decision is audited before anything runs: `tests/usecases_actuation/test_first_round_order.py`.
-- Loopback only: `tests/release_docs/test_posture.py`. No token setting: `tests/routes_config/test_settings_model.py`.
+- Loopback only, and the token is never a setting: `tests/routes_config/test_settings_model.py`.
 - No log field, attribute or label holds an entity id or what somebody said: `tests/e2e/test_telemetry.py`. The
-  operator mount cannot act: `tests/e2e/test_tiers.py`.
+  operator mount cannot act: `tests/e2e/test_tiers.py`. One posture everywhere: `tests/release_docs/test_posture.py`.
 
 ## 8. Read before you touch
 

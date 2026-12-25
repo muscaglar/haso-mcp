@@ -9,18 +9,25 @@ The first version, not released yet. Newest first; an entry marked **contract** 
 client, an operator, a file or a log reader can rely on.
 
 - A person's phone may ask, through a node on the server's own machine. This is a decision about what the
-  project is for, written down; the server behaves as before and no contract has changed. The documents used
-  to say that whoever asks stands beside a node, and that nothing else was planned. README, the security
-  model, `docs/ARCHITECTURE.md` sections 11 and 12, `docs/MAINTAINING.md`, the walkthrough, the RUNBOOK and
-  `AGENTS.md` now say one thing: a request may come from an authorised device of a named person, by the
-  owner's own door to Home Assistant and a node; the server itself still listens on loopback only, has no
-  TLS and refuses a request with a proxy's or a tunnel's header, and a LAN listener, a relay and an app of its
-  own are still not planned. The threat model covers a lost phone, a stolen login, a compromised Home
-  Assistant, a stranger's voice and a guest key, and says what the server cannot see: that a request came from
-  a phone at all, and a forwarder that adds no header. `docs/RUNBOOK.md` section 2 has the steps for a lost
-  phone. `docs/CONTRACTS.md` section 2 says what a node claims for a turn from a phone (`wake_word: false`: it
-  heard none). New tests hold the documents to each other, to the settings, the listener and the gate, and play
-  a lost phone and a guest key against the real server. UNVERIFIED: no real phone and no real node has asked.
+  project is for, written down; the server behaves as before. The documents used to say that whoever asks
+  stands beside a node, and that nothing else was planned. README, the security model, `docs/ARCHITECTURE.md`
+  sections 11 and 12, `docs/MAINTAINING.md`, the walkthrough, the RUNBOOK and `AGENTS.md` now say one thing: a
+  request may come from an authorised device of a named person, by the owner's own door to Home Assistant and a
+  node. The server itself still listens on loopback only, has no TLS and refuses the three headers by which it
+  knows a proxy or a tunnel, and a LAN listener, a relay and an app of its own are still not planned.
+  - The threat model covers a lost phone, a stolen login, a compromised Home Assistant, a stranger's voice and a
+    guest key. It says what each can STILL do: a lost phone is signed in to Home Assistant itself, says its own
+    yes to more things than the key-alone cap (`many_without_witness: ask`), is never asked about a household
+    write and goes on receiving notes; a guest key runs every key-alone routine and can replace a saved scene.
+  - `docs/RUNBOOK.md` section 2 has the steps for a lost phone, Home Assistant first. UNVERIFIED: read in Home
+    Assistant's source, not tried.
+  - New tests hold the documents to each other, to the gate and to the listener, and play a lost phone and a
+    guest key against the real server. UNVERIFIED: no real phone and no real node has asked.
+- **contract** A turn from a person's phone claims `wake_word: false`, since the node heard none
+  (`docs/CONTRACTS.md` section 2). The server cannot check it, and answers such a claim as it always did.
+- **contract** Corrected, with no change in behaviour: the audit trail records every 401 and 403 about a KEY. A
+  request the gate refuses for a proxy's header, a foreign `Host` or its size is only logged
+  (`http.gate.refused`) and counted. `docs/CONTRACTS.md` sections 6 and 9 promised a record of every 403.
 - **contract** A sentence in another room: `say_in_room(room, text)` on the household mount, and the
   household.yaml section that switches it on, `speech: {script: {domain: script, platform, unique_id},
   rooms: [{name}]}` (the owner's ONE Home Assistant script, with the fields `room` and `message`; 1 to 12
