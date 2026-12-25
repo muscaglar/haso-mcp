@@ -493,6 +493,11 @@ def test_every_source_is_optional_and_unknown_keys_are_errors() -> None:
         assert caught.value.__cause__ is None, "the validator's error holds the input"
 
 
+def test_a_document_with_nothing_but_comments_in_it_configures_nothing() -> None:
+    assert parse_household(None) == parse_household({})
+    assert parse_household(None).reads_taint is True
+
+
 @pytest.mark.parametrize("written", [False, True])
 def test_reads_taint_takes_a_yaml_boolean(written: bool) -> None:
     assert parse_household({"reads_taint": written}).reads_taint is written

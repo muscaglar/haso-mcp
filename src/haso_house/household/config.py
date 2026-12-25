@@ -214,11 +214,13 @@ class MailCredentials:
 def parse_household(raw: object) -> HouseholdConfig:
     """Validate the content of a household.yaml, all or nothing.
 
+    None, what a file with nothing but comments in it holds, configures nothing.
+
     Raises:
         HouseholdConfigError: Invalid; the message names the first offending path only.
     """
     try:
-        config = HouseholdConfig.model_validate(raw)
+        config = HouseholdConfig.model_validate({} if raw is None else raw)
     except ValidationError as error:
         first = error.errors(include_url=False, include_context=False, include_input=False)[0]
         path = ".".join(str(part) for part in first["loc"]) or "the document"

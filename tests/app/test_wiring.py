@@ -354,6 +354,18 @@ def test_a_household_file_that_cannot_be_served_stops_the_start(
     assert caught.value.source is ConfigSource.HOUSEHOLD_FILE and caught.value.__cause__ is None
 
 
+def test_a_household_file_of_comments_alone_starts_the_mount_with_nothing_in_it(
+    elm: Elm, tmp_path: Path
+) -> None:
+    household = tmp_path / "household.yaml"
+    household.write_text("# Nothing is switched on yet.\n#calendar:\n")
+
+    wired = elm.container(tmp_path, household_file=household).household
+
+    assert wired is not None
+    assert (wired.config.calendar, wired.config.todo, wired.services) == (None, None, ())
+
+
 def test_a_household_file_that_does_not_exist_is_said_to_be_missing_not_bad_yaml(
     elm: Elm, tmp_path: Path
 ) -> None:
