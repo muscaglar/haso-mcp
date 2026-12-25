@@ -2846,7 +2846,8 @@ at start-up.
 A calendar reference that does not resolve to exactly one `calendar` entity, or a to-do reference that does
 not resolve to exactly one `todo` entity, is NOT served. It is an error of `haso-mcp lint`. A speech script
 reference that does not resolve to exactly one `script` entity is one too: `say_in_room` is still listed, and
-answers `unavailable / house_unavailable` until the reference resolves.
+answers `unavailable / house_unavailable` until the reference resolves. So is a `phones.people[].notify` that
+Home Assistant has no action for: `send_to_phone` answers that person's notes in the same way.
 
 **Before enabling this mount on a real house:** in `standalone` mode the server's Home Assistant token must
 belong to a dedicated NON-admin user. This mount hands third-party text to a language model. The token behind

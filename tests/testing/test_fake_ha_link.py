@@ -22,6 +22,7 @@ from haso_house.domain import (
     FetchHistory,
     FetchLocation,
     FetchLogbook,
+    FetchNotifyActions,
     FetchRegistries,
     FetchState,
     FetchStates,
@@ -103,6 +104,7 @@ async def test_every_request_the_domain_exports_is_answered_with_its_typed_reply
     week = await port.ask(GetWeatherForecast(Elm.weather, ForecastKind.DAILY), timeout_s=T)
     located = await port.ask(FetchLocation(), timeout_s=T)
     still_open = await _ask_the_households_requests(link)
+    phones = await port.ask(FetchNotifyActions(), timeout_s=T)
     await port.ask(StartSpeechScript(Elm.goodnight, "Snug", "Dinner is ready."), timeout_s=T)
 
     # A new Home Assistant request must get its answer in the fake, and its line above: without
@@ -121,6 +123,7 @@ async def test_every_request_the_domain_exports_is_answered_with_its_typed_reply
     assert len(week) == 7  # the house holds ten days RAW: reduced and capped as the decoder does
     assert still_open == (TodoItem("Oat milk", "item-1"),), "RAW rows, reduced as the decoder does"
     assert (located.latitude, located.country) == (ELM_LATITUDE, "GB"), "RAW, reduced as decoded"
+    assert phones == {ALICE}
     assert link.house.phones == {
         ALICE: [{"message": "Supper is ready.", "data": {"group": "haso"}}]
     }, "kept as the codec writes it"

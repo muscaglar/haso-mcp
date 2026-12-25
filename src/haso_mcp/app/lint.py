@@ -19,7 +19,7 @@ from haso_house.domain import (
 from haso_house.household import resolve_calendars
 from haso_house.ports import HouseView
 from haso_mcp.app.household import Household
-from haso_mcp.app.lint_reach import label_problems, reach_warnings
+from haso_mcp.app.lint_reach import label_problems, phone_problems, reach_warnings
 from haso_mcp.config import Settings
 
 SHARED_NOTES = (
@@ -164,14 +164,16 @@ class LintReport:
         household: Household | None,
         house: HouseView,
         snapshot: HouseSnapshot,
+        phones: frozenset[str],
     ) -> LintReport:
-        """Check every file the server reads against `snapshot`."""
+        """Check every file the server reads against `snapshot` and the house's `phones`."""
         lint = HouseLint(snapshot)
         checks = [
             *_located(settings.clients_file, lint.client_problems(clients)),
             *_located(settings.policy_file, lint.policy_problems(policy)),
             *_located(settings.household_file, lint.household_problems(household, house)),
             *_located(settings.clients_file, label_problems(clients, snapshot)),
+            *_located(settings.household_file, phone_problems(household, phones)),
         ]
         errors = tuple(problem for problem in checks if problem)
         covers = lint.unclassified_covers()

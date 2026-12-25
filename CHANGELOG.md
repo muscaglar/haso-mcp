@@ -8,6 +8,11 @@ a metric name) is marked **contract**.
 The first version, not released yet. Newest first; an entry marked **contract** adds to or changes what a
 client, an operator, a file or a log reader can rely on.
 
+- **contract** `haso-mcp lint` reports a phone of household.yaml whose `notify` action Home Assistant does not
+  have (exit 1). Until now a misspelt one was found out by the note that never came. It reads the list of
+  actions with one NEW request (kind `notify_actions`, `FetchNotifyActions`, the WebSocket command
+  `get_services`), keeps the names under `notify`, and calls none. It asks only when `phones` is there, and
+  `serve` never asks. UNVERIFIED against a real Home Assistant.
 - **contract** `haso-mcp lint` speaks of names that match nothing and read as if they did. A label under
   `witness_scope.labels` that is on nothing in the house is a PROBLEM now (exit 1), so a script that runs
   `lint && restart` can stop where it did not. The rest are warnings: `haso_witness` listed and on nothing; a

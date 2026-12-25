@@ -1,8 +1,8 @@
 """What `haso-mcp lint` says of labels, rules, groups and caps that do less than they seem to.
 
-Every function reads one snapshot of the house. `label_problems` finds errors. All the others
-yield warnings: the server does exactly what `docs/CONTRACTS.md` says, and the owner may have
-meant it.
+`label_problems` and `phone_problems` find errors. All the others yield warnings, read from one
+snapshot of the house: the server does exactly what `docs/CONTRACTS.md` says, and the owner may
+have meant it.
 """
 
 from __future__ import annotations
@@ -25,6 +25,7 @@ from haso_house.domain import (
     covers,
 )
 from haso_house.policy import group_leaves, group_verdict
+from haso_mcp.app.household import Household
 
 _EVERYWHERE = frozenset({"climate", "cover", "light", "media_player", "vacuum"})
 """What a request about the whole house can be about; a scene or a script is asked for by name."""
@@ -40,6 +41,14 @@ def label_problems(clients: Sequence[Client], snapshot: HouseSnapshot) -> Iterat
         for label in sorted(client.witness_scope.labels - {WITNESS_LABEL}):
             nothing = f"client {client.client_id}: witness_scope.labels {label} is on nothing"
             yield None if label in worn else f"{nothing} in the house, so it opens nothing"
+
+
+def phone_problems(household: Household | None, phones: frozenset[str]) -> Iterator[str | None]:
+    """One answer per person of household.yaml; `phones` are the actions under `notify`."""
+    config = None if household is None else household.config.phones
+    for person in config.people if config is not None else ():
+        gone = f"phones {person.name}: Home Assistant has no action notify.{person.notify}"
+        yield None if person.notify in phones else gone
 
 
 def reach_warnings(

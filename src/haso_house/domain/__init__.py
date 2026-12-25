@@ -177,6 +177,7 @@ from haso_house.domain.ha_messages import (
     FetchHistory,
     FetchLocation,
     FetchLogbook,
+    FetchNotifyActions,
     FetchRegistries,
     FetchState,
     FetchStates,
@@ -457,7 +458,8 @@ __all__ = [
     "TailRequest",
     # requests and events of the Home Assistant link
     "AddTodoItem", "CallService", "CompleteTodoItem", "FetchHistory", "FetchLocation",
-    "FetchLogbook", "FetchRegistries", "FetchState", "FetchStates", "FetchStatistics",
+    "FetchLogbook", "FetchNotifyActions", "FetchRegistries", "FetchState", "FetchStates",
+    "FetchStatistics",
     "FetchSystemLog", "GetCalendarEvents", "GetTodoItems", "GetWeatherForecast", "HaRequest",
     "HaRequestKind", "HouseEvent", "HouseRegistries", "LinkDown", "LinkDownReason", "LinkUp",
     "NotifyPhone", "RecogniseSentence", "RegistryChanged", "RegistryKind", "StateChanged",

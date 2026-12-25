@@ -171,6 +171,7 @@ src/haso_house/
                           lists                                                 [tests/ha_facades]
     speech.py             SpeechHa: start the ONE speech script household.yaml names, for a room it lists
                                                                                   [tests/ha_facades]
+    notify_actions.py     NotifyActionsHa: the names under `notify`, read for `lint` alone [tests/ha_facades]
   executor.py             ApprovedAction -> per-entity calls, 11 s backstop, shielded, audited [tests/executor]
   house_model.py          registry mirror, resync, no snapshot before first sync  [tests/house_model_resolver]
   resolver.py             TargetResolver: never truncates; a description means what the action acts on; a name
@@ -648,7 +649,7 @@ the ledger refuses the id, `CallGuard.charge` takes the token after all. After t
 
 So a label added or an entity moved in the meantime cancels the action.
 
-## 7. One HaLink, nine facades, and why enforcement sits at the bottom
+## 7. One HaLink, ten facades, and why enforcement sits at the bottom
 
 This section explains why the last line of defence is structural, and what each facade may do. A facade is
 a narrow view of the one Home Assistant connection, built for one kind of caller.
@@ -667,7 +668,9 @@ line of defence is structural, and it sits in the lowest layer:
                                                         FetchLocation, NotifyPhone,
                                                         StartSpeechScript; TodoHa three:
                                                         GetTodoItems, AddTodoItem,
-                                                        CompleteTodoItem
+                                                        CompleteTodoItem;
+                                                        NotifyActionsHa, for `lint`:
+                                                        FetchNotifyActions
   SentenceRecogniser
   RecorderReader
 ```
@@ -720,6 +723,9 @@ witness watcher sees events but cannot call a service. Operator code has no actu
     condition of a fixed vocabulary, numbers inside their ranges, a time the server wrote.
   - There is no text field, so a forecast cannot carry a sentence to a client's language model. The read
     does not taint.
+- **`NotifyActionsHa`** (`ha/notify_actions.py`) can build ONE request, `FetchNotifyActions`: the list of Home
+  Assistant's actions, read with `get_services`, of which the decoder keeps the names under `notify`. It calls
+  none of them. Only `haso-mcp lint` builds it, when household.yaml lists phones; `serve` never asks.
 - **`LocationHa`** can build ONE request, `FetchLocation`: Home Assistant's own core configuration, read
   with the WebSocket command `get_config`.
   - It takes nothing from anybody, not even a kind. It is not a service call.

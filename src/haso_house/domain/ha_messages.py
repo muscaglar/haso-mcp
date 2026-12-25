@@ -66,6 +66,7 @@ class HaRequestKind(StrEnum):
     TODO_COMPLETE = "todo_complete"
     LOCATION = "location"
     NOTIFY_PHONE = "notify_phone"
+    NOTIFY_ACTIONS = "notify_actions"
     SPEECH = "speech"
 
 
@@ -162,6 +163,17 @@ class FetchLocation(HaRequest[HouseLocation]):
     """
 
     kind: ClassVar[HaRequestKind] = HaRequestKind.LOCATION
+
+
+@dataclass(frozen=True, slots=True)
+class FetchNotifyActions(HaRequest[frozenset[str]]):
+    """Load the names of the actions under `notify`, one of which each phone's app registers.
+
+    A read of the list of actions, not a call of one. It takes nothing from anybody; only
+    `NotifyActionsHa` builds it, for `haso-mcp lint`, and only the names survive decoding.
+    """
+
+    kind: ClassVar[HaRequestKind] = HaRequestKind.NOTIFY_ACTIONS
 
 
 @dataclass(frozen=True, slots=True)

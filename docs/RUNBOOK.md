@@ -1138,9 +1138,10 @@ Apple Maps or Google Maps, from wherever the phone is. Without the `phones` key 
    ```
 
 4. **Give the node's key the scope** `household:write`.
-5. **Check it** by asking the node to send each person a note. `lint` does not ask Home Assistant whether a
-   notify action exists. A wrong `notify` answers "The house isn't answering right now.", and the log has
-   `ha.request.failed` with `error_code=not_found`.
+5. **Check it** with `haso /opt/haso-mcp/bin/haso-mcp lint`: it reports (exit 1) a `notify` that Home Assistant
+   has no action for, and sends nothing. Then ask the node to send each person a note, because an action that is
+   there may still be another person's phone. With a wrong `notify` the tool answers "The house isn't answering
+   right now.", and the log has `ha.request.failed` with `error_code=not_found`.
 
 **What to expect.**
 
