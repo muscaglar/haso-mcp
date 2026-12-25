@@ -6,6 +6,7 @@ A row that holds a reading, a moment or a duration gets its words beside it (`sp
 
 from __future__ import annotations
 
+import re
 from collections import Counter
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
@@ -182,7 +183,10 @@ def history_rows(
         held = snapshot.state(entity.entity_id)
         own = _rows_of(entity, samples, held)
         row = _named(entity) | {"state": wanted}
-        if query.kind is QueryKind.WHEN_WAS:
+        others = _never_on(own) if query.state is None else None
+        if others is not None:
+            rows.append(row | {"states": others})
+        elif query.kind is QueryKind.WHEN_WAS:
             entered = _last_became(wanted, own, window, held)
             rows.append(_with_entry(row, "at", entered, said))
         else:
@@ -207,6 +211,23 @@ def _rows_of(
 
 _DROPPED_OUT = frozenset({"unavailable", "unknown"})
 """No states of a lamp: its radio is gone, or the integration that knows it is starting."""
+
+
+_MOST_STATES = 8
+_STATE_NAME = re.compile(r"[^\W\d]\w{0,31}")
+"""A state that can be asked for by name. A reading is none, and several words are somebody's."""
+
+
+def _never_on(rows: Sequence[StateSample]) -> list[JsonValue] | None:
+    """The states there were, of an entity asked about `on` that seems to have no such state.
+
+    A thermostat is `heat` or `auto`, a player `playing`: "on for no time at all" would be wrong of
+    either. None where it was `on`, or nothing but `off`, as a lamp nobody lit: that is an answer.
+    """
+    seen = {row.state for row in rows} - _DROPPED_OUT
+    if DEFAULT_STATE in seen or seen <= {"off"}:
+        return None
+    return [state for state in sorted(seen) if _STATE_NAME.fullmatch(state)][:_MOST_STATES]
 
 
 @dataclass(frozen=True, slots=True)
