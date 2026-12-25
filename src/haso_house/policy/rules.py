@@ -105,14 +105,11 @@ def group_leaves(snapshot: HouseSnapshot, targets: Iterable[Entity]) -> Leaves |
             leaves[entity.entity_id] = entity
             continue
         groups[entity.entity_id] = entity
-        state = snapshot.state(entity.entity_id)
-        listed = None if state is None else state.attributes.get("entity_id")
-        if not isinstance(listed, Sequence) or isinstance(listed, str) or not listed:
+        listed = snapshot.members_of(entity.entity_id)
+        if not listed:
             return None  # an unavailable group lists nothing, and would do nothing either
         for member_id in listed:
-            member = (
-                snapshot.entities.get(EntityId(member_id)) if isinstance(member_id, str) else None
-            )
+            member = snapshot.entities.get(EntityId(member_id))
             if member is None or len(seen) > _MAX_GROUP_WALK:  # unknown, or runaway nesting
                 return None
             if member.entity_id not in seen:
