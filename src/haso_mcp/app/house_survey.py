@@ -348,18 +348,20 @@ def _doubt_about(light: Entity, snapshot: HouseSnapshot) -> str | None:
     """
     if not _may_only_switch(light, snapshot):  # no door release and no boiler can be dimmed
         return None
-    words = frozenset(word for one in _switched_by(light, snapshot) for word in _words_of(one))
+    switched = tuple(_switched_by(light, snapshot))
+    words = frozenset(word for one in switched for word in _words_of(one))
     if _speaks_of(words, _WAY_IN):
         return "it is not known to dim, and its name speaks of a door, a lock or an alarm"
     if _speaks_of(words, _APPLIANCE):
         return "it is not known to dim, and its name speaks of an appliance"
-    if any(light.shares_device_with(one) and _guards(one) for one in snapshot.entities.values()):
+    guards = [one for one in snapshot.entities.values() if _guards(one)]
+    if any(one.shares_device_with(guard) for one in switched for guard in guards):
         return "it is not known to dim, and its device is also a lock, a camera, an alarm or a gate"
     return None
 
 
 def _switched_by(light: Entity, snapshot: HouseSnapshot) -> Iterable[Entity]:
-    """A light, the switch it shows and, when that is a group, all in it: each name can warn."""
+    """A light, the switch it shows and, when that is a group, all in it: each of them can warn."""
     yield light
     if light.shows is not None:
         yield light.shows

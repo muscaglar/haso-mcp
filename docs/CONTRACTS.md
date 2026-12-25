@@ -3318,10 +3318,10 @@ not count there: it may be a status light.
 whose `supported_color_modes` does not say that it dims is kept out when its id, name or alias has an English word
 for a way in, an alarm or an appliance, or when its device is also a lock, a camera, an alarm panel, a siren, a
 valve, a door or a gate. The word may be in the plural, have a number behind it or be joined to another (`Gate2`,
-`DoorRelease`, `frontdoor`). Of a light that SHOWS a switch ("Show as light"), the names of that switch count as its
-own, and of a group of switches those of each member. The channels of one relay are one device. That the ROOM is
-called a garage or a gate excuses nothing. A light that stands for others (`entity_id`) is kept out too, unless each
-is a lamp of its room. A light in no room is judged alike, so that giving it a room later does not bring it into
+`DoorRelease`, `frontdoor`). Of a light that SHOWS a switch ("Show as light"), the names and the device of that switch
+count as its own, and of a group of switches those of each member. The channels of one relay are one device. That the
+ROOM is called a garage or a gate excuses nothing. A light that stands for others (`entity_id`) is kept out too, unless
+each is a lamp of its room. A light in no room is judged alike, so that giving it a room later does not bring it into
 reach. A light that is not known to dim and that nothing speaks against is reached; its line in `clients.yaml` and the
 report say to look at it.
 

@@ -131,6 +131,18 @@ def test_the_relay_output_of_a_gate_controller_is_kept_out(house: FakeHouse) -> 
     assert "its device is also a lock" in _kept_out(_kitchen(house))["light.output_2"]
 
 
+def test_a_light_that_shows_a_group_with_the_output_of_a_gate_controller_in_it_is_kept_out(
+    house: FakeHouse,
+) -> None:
+    gate = make_entity("cover.back", device_id="channel-1", device_class="gate")
+    house.add_entity(replace(gate, parent_device_id="controller"), "closed")
+    output = make_entity("switch.output_2", device_id="channel-2")
+    house.add_entity(replace(output, parent_device_id="controller"), "off")
+    _shows(house, "switch.all_plugs", entity_id=["switch.output_2"])
+
+    assert "its device is also a lock" in _kept_out(_kitchen(house))["light.panel_3"]
+
+
 def test_a_light_that_does_not_say_whether_it_dims_is_judged_as_one_that_does_not(
     house: FakeHouse,
 ) -> None:
