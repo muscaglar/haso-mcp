@@ -131,6 +131,9 @@ haso /opt/haso-mcp/bin/haso-mcp reach
    - A restart reads BOTH files, so it needs no reload after it.
    - A reload that arrives while the server is still starting ends that start. The unit starts it again 5
      seconds later.
+   - **An entry you leave out is out for good**, even if you put it back a minute later: its key never works
+     again. To shut a client out for a while, write `suspended: true`. To undo a slip: `keys give-back`
+     (section 2).
 
 ### Choosing how many entities one request may touch
 
