@@ -126,7 +126,9 @@ async def test_an_evening_as_the_server_wrote_it_reads_back_from_the_disk_as_the
     witness = _paragraph(report.out, "Witness")
     assert witness[0].startswith("Witness: 1 asked for, 1 given; from the prompt to the press p50 ")
     assert witness[1:] == ["  act cover  1"]
-    assert _paragraph(report.out, "Actions") == ["Actions: 3 carried out (1 an undo); dry runs: 1"]
+    assert _paragraph(report.out, "Actions") == [
+        "Actions: 3 carried out (1 an undo); failed: 0; dry runs: 1"
+    ]
     misses = _paragraph(report.out, "Fast-path misses")
     assert misses[0].startswith("Fast-path misses: 1; different sentences: 1,")
     assert misses[1].startswith("  1x  (words not kept; sha256 "), "a miss leaves its digest only"

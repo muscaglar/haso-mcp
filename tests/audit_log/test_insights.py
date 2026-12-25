@@ -155,20 +155,22 @@ def test_a_witness_counts_when_asked_for_and_when_pressed_and_the_wait_runs_from
 
 
 def test_real_actions_undos_and_dry_runs_are_told_apart() -> None:
-    ran = AuditRecord(at=ELM_EPOCH, kind=AuditKind.EXECUTION, tool=TOOL.ACT)
+    lamp = (EntityId("light.kitchen_ceiling"),)
+    ran = AuditRecord(at=ELM_EPOCH, kind=AuditKind.EXECUTION, tool=TOOL.ACT, entity_ids=lamp)
     report = summarise(
         [
             ran,
             ran,
             replace(ran, tool=TOOL.UNDO, undo_of=DecisionId("d-17")),
+            replace(ran, entity_ids=(), failed_ids=lamp),  # a dead bulb: nothing changed
             call(TOOL.ACT, STATUS.OK, dry_run=True),
             call(TOOL.ACT, STATUS.OK),
         ],
         **WEEK,
     )
 
-    assert (report.actions, report.undos, report.dry_runs) == (3, 1, 1)
-    assert "Actions: 3 carried out (1 an undo); dry runs: 1\n" in render_text(report)
+    assert (report.actions, report.undos, report.failed, report.dry_runs) == (3, 1, 1, 1)
+    assert "Actions: 3 carried out (1 an undo); failed: 1; dry runs: 1\n" in render_text(report)
 
 
 def test_durations_are_nearest_rank_percentiles_per_tool_of_the_calls_that_carry_one() -> None:
@@ -211,7 +213,7 @@ def test_a_week_in_which_nothing_happened_is_still_a_whole_report() -> None:
         "Refusals by reason\n  none",
         "Fast-path misses: 0; different sentences: 0, the most frequent first\n  none",
         "Witness: 0 asked for, 0 given\n  none",
-        "Actions: 0 carried out (0 an undo); dry runs: 0",
+        "Actions: 0 carried out (0 an undo); failed: 0; dry runs: 0",
         "Request duration per tool\n  none\n",
     ]
 
@@ -249,6 +251,7 @@ def test_the_json_report_is_the_same_report_with_times_in_iso_format() -> None:
         "witness": {"asked": {"act cover": 1}, "given": 0, "press_s": None},
         "actions": 0,
         "undos": 0,
+        "failed": 0,
         "dry_runs": 0,
         "durations_ms": {"handle_utterance": {"samples": 1, "p50": 12, "p95": 12}},
     }

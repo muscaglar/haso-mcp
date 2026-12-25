@@ -108,6 +108,8 @@ class Insights:
     witness: WitnessUse
     actions: int
     undos: int
+    failed: int
+    """Actions the house was told and that changed nothing: a dead bulb, a hub that is away."""
     dry_runs: int
     durations_ms: Mapping[str, Spread]
 
@@ -121,6 +123,7 @@ def summarise(
     for record in every:
         of_kind[record.kind].append(record)
     calls, executions = of_kind[AuditKind.TOOL_CALL], of_kind[AuditKind.EXECUTION]
+    ran = [execution for execution in executions if execution.entity_ids]  # that changed something
     hidden = _hidden_refusals(calls, of_kind[AuditKind.DECISION])
     return Insights(
         since=since,
@@ -136,8 +139,9 @@ def summarise(
         ),
         missed=_missed([call for call in calls if id(call) not in hidden]),
         witness=_witness(of_kind[AuditKind.DECISION], of_kind[AuditKind.CHALLENGE]),
-        actions=len(executions),
-        undos=sum(1 for execution in executions if execution.undo_of is not None),
+        actions=len(ran),
+        undos=sum(1 for execution in ran if execution.undo_of is not None),
+        failed=len(executions) - len(ran),
         dry_runs=sum(_weight(call) for call in calls if call.dry_run),
         durations_ms=_durations(calls),
     )
@@ -282,7 +286,7 @@ def render_text(report: Insights) -> str:
         ],
         [
             f"Actions: {report.actions} carried out ({report.undos} an undo); "
-            f"dry runs: {report.dry_runs}"
+            f"failed: {report.failed}; dry runs: {report.dry_runs}"
         ],
         [
             "Request duration per tool",
