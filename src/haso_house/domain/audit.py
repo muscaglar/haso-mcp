@@ -91,8 +91,9 @@ class AuditRecord:
             a SCENE record: how many lights the scene holds.
         scene_id: The agent scene a SCENE record, or the DECISION of a scene's run, is about:
             its id, never its name, which is somebody's words.
-        confirm: On a DECISION on the key alone: the `confirm` of the client's entry that has it
-            asked about first, both when it is asked and when a yes let it run.
+        confirm: The `confirm` of the client's entry that has the request asked about first: on a
+            DECISION on the key alone, both when it is asked and when a yes let it run, and on
+            a CHALLENGE that was minted for it, or consumed by a yes.
         routine: On a DECISION that refused a routine policy.yaml declares and the client's own
             list leaves out (`out_of_scope`): its id. An id nobody declared is never recorded.
         text: The utterance, stored only when `audit_text` says so; `text_digest` always is.

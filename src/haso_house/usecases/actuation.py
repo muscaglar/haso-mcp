@@ -306,7 +306,9 @@ class _Call:
             deps.limiter.refund_mint(ctx.client)
             return ToolEnvelope.because(busy.reason)
         with deps.telemetry.bound(challenge_id=challenge.challenge_id):
-            await self._record_challenge(challenge.challenge_id, AuditEvent.MINTED)
+            await self._record_challenge(
+                challenge.challenge_id, AuditEvent.MINTED, kind=decision.kind
+            )
         return PendingConfirmation.of(challenge, deps.clock.now())
 
     async def _retry(self, challenge_id: ChallengeId) -> ToolOutcome:
@@ -333,7 +335,10 @@ class _Call:
             return await self._drop(challenge_id, ReasonCode.POLICY_CHANGED)
         closed = deps.challenges.consume(challenge_id)
         deps.limiter.refund_mint(ctx.client)  # the cap counts questions nobody said yes to
-        await self._record_challenge(challenge_id, AuditEvent.CONSUMED, proof=closed.proof)
+        asked = challenge.binding.kind
+        await self._record_challenge(
+            challenge_id, AuditEvent.CONSUMED, proof=closed.proof, kind=asked
+        )
         return await self._decide(closed)
 
     async def _drop(
@@ -359,10 +364,14 @@ class _Call:
         event: AuditEvent,
         reason: ReasonCode | None = None,
         proof: ConfirmationProof | None = None,
+        kind: ConfirmationKind | None = None,
     ) -> None:
         """Written after the fact: a record that is lost is reported, and the answer stands."""
         base = self._base(AuditKind.CHALLENGE)
         record = replace(base, event=event, reason=reason, challenge_id=challenge_id)
+        if kind is ConfirmationKind.SOFT:  # a press is policy's own to ask for
+            runs = self.ctx.tool is EntryPoint.RUN_ROUTINE
+            record = replace(record, confirm=self.ctx.client.own_rule(routine=runs))
         if isinstance(proof, Evidence):
             record = replace(record, evidence_kind=proof.kind, evidence_entity=proof.entity_id)
         await self._record(record)
@@ -433,10 +442,9 @@ def _decision_record(base: AuditRecord, asked: ProposedAction, decision: Decisio
     else:
         decided, services = decision, set(decision.services)
     alone = decided.tier is Tier.KEY_ALONE  # what needs a press is asked about by policy
-    asks_first = alone and client.asks_first(routine=runs is not None)
     return replace(
         record,
-        confirm=client.confirm if asks_first else None,
+        confirm=client.own_rule(routine=runs is not None) if alone else None,
         tier=decided.tier,
         entity_ids=record.entity_ids or tuple(sorted(decided.entity_ids)),
         entity_count=len(decided.entity_ids),

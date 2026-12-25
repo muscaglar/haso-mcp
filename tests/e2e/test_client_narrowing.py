@@ -531,6 +531,20 @@ async def test_the_trail_says_which_decisions_the_clients_own_rule_asked_about()
         assert question.confirm is let_run.confirm is ClientConfirm.ALWAYS
         assert press.confirm is None, "the button is policy's own, whatever the entry says"
         assert other.confirm is None
+        minted, consumed, wants_a_press = cottage.records(AuditKind.CHALLENGE)
+        assert minted.confirm is consumed.confirm is ClientConfirm.ALWAYS
+        assert wants_a_press.confirm is None
+
+
+async def test_the_trail_of_a_routine_named_in_a_sentence_says_that_its_rule_asked() -> None:
+    async with open_cottage(clients=lounge_with(confirm=ClientConfirm.ROUTINES)) as cottage:
+        await ask_and_say(cottage, "handle_utterance", said("Good night."))
+        asks_by_itself = act("turn_on", "b", ids=[Elm.lounge_lamp])
+        await cottage.call(LOUNGE_NODE_KEY, "act", asks_by_itself, claims=turn(wake_word=False))
+
+        minted, consumed, policys = cottage.records(AuditKind.CHALLENGE)
+        assert minted.confirm is consumed.confirm is ClientConfirm.ROUTINES
+        assert policys.confirm is None, "policy asks about a lamp in a turn with no wake word"
 
 
 async def test_each_tool_the_rule_covers_says_that_the_server_asks() -> None:

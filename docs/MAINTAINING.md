@@ -223,9 +223,9 @@ The hash guards against what CAN change while a challenge waits: a reload of cli
 an area, a device class). policy.yaml is read once, and the restart that a change of it needs drops every pending
 challenge.
 
-- **In it:** the policy's `serial`, `limits` and `weather`. Of the client: its id, kind, scopes, area, `suspended`,
-  both scopes, its own cap, its witness pin, its `confirm` and its `routines`. Of each resolved entity: its id, reference, area, labels and device
-  class. The tier. The calls.
+- **In it:** the policy's `serial`, `limits` and `weather`. Of the client: its id, kind, scopes, area,
+  `suspended`, both scopes, its own cap, its witness pin, its `confirm` and its `routines`. Of each resolved
+  entity: its id, reference, area, labels and device class. The tier. The calls.
 - **Left out on purpose:**
   - A client's rate limits, anchor and `announce_from`. They change nothing a request may do.
   - `never`, `clamps`, `routines`, `audited_scenes`, `colors`, `soft_confirm`, `challenge_ttl_s` and `agent_scenes`.
@@ -475,7 +475,7 @@ This table says what an owner changes to get another answer. "Code" means no fil
 | `witness_label` | carries the label `haso_witness` | take the label off in Home Assistant (`examples/home-assistant/labels.md`) |
 | `no_clamp` | would get a volume, a set-point or a light's colour temperature that no clamp bounds | policy.yaml `clamps` (`set_color_temp` for a light's white) |
 | `witness_color` | would be sent a colour, and policy.yaml does not open colours to the key alone | policy.yaml `colors: {key_alone: true}`. For a light whose colour must stay a button's: the label `haso_witness` |
-| `out_of_scope` | is in neither scope of the client, or is the script of a routine its own `routines` leaves out. This is answered as if the entity did not exist | clients.yaml: `key_alone` or `witness_scope`; for such a script, `routines` |
+| `out_of_scope` | is in neither scope of the client, or is the script of a routine its own `routines` leaves out. This is answered as if the entity did not exist, and for such a script the trail says `no_match` too | clients.yaml: `key_alone` or `witness_scope`; for such a script, `routines` |
 | `unaudited_scene` | is a scene the owner has not listed; refused as `out_of_scope` | policy.yaml `audited_scenes` |
 | `undeclared_script` | is a routine's script that policy.yaml does not declare, or no script at all | policy.yaml `routines` |
 | `never_rule` | is on the NEVER list; `rule_id` names the rule | A rule of policy.yaml `never`: that file. The label `critical_power`: take it off in Home Assistant. Any other built-in rule: code. A cover with no device class: `docs/RUNBOOK.md` section 5 |

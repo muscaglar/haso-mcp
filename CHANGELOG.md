@@ -32,7 +32,7 @@ client, an operator, a file or a log reader can rely on.
   `household:write`, whose tools ask nothing, and of a listed routine that needs a button the client has not
   got; `insights` has a paragraph on such clients, and its JSON a new field, `narrowing`; a client row of
   `registry_list` has `confirm` and `routines` where the entry does; `policy_explain` has a new field,
-  `routine_left_out`; the audit record has two new fields, `confirm` and `routine`. The tools a `confirm`
+  `routine_left_out`; the audit record has two new fields, `confirm` (on a `decision` and on a `challenge`) and `routine`. The tools a `confirm`
   covers say in their descriptions that the server asks first. The policy hash covers both keys (format 6).
   UNVERIFIED: asked, answered and refused by the test harness only, never by a real voice node, and with the
   names of the in-memory house.

@@ -722,7 +722,8 @@ a call ends (ok, partial, refused, asked to confirm, unavailable, miss), and a r
   out. The client itself was answered a plain miss, or that there is no such routine, by design.
 
 What to do: `haso-mcp policy-explain` says why one request is refused. `haso-mcp reach` shows a key's reach.
-`key_alone` or `witness_scope` of clients.yaml widens it, if it should reach.
+`key_alone` or `witness_scope` of clients.yaml widens it, if it should reach. For a routine it is the client's
+`routines`.
 
 **Fast-path misses.** Sentences the house did not recognise, the most frequent first. Each went on to the
 node's language model, which is slower.
@@ -753,7 +754,8 @@ did something in that stretch.
 - `asked first` far above `said yes`: people say no, or nobody answers. If most were meant, `routines` may be
   enough where the entry says `always`.
 - `asked for, not on its list`: which routines the client called for in vain, and how often. The client was
-  told there is no such routine. A sentence that names one is not counted here: it is a miss like any other.
+  told there is no such routine, or no such tool when its list is empty. A sentence that names one is not
+  counted here: it is a miss like any other.
 
 **Actions, dry runs.** What really ran, how many of those were an `undo`, and how many calls only asked
 "what would happen".

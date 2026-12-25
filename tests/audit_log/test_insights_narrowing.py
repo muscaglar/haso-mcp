@@ -13,10 +13,12 @@ from pathlib import Path
 
 from haso_house.audit import AUDIT_FILE, JsonlAuditLog
 from haso_house.domain import (
+    AuditEvent,
     AuditKind,
     AuditRecord,
     ClientConfirm,
     ClientId,
+    ClientLimits,
     DecisionOutcome,
     EntryPoint,
     EnvelopeStatus,
@@ -41,11 +43,17 @@ WEEK = {"since": ELM_EPOCH, "until": ELM_EPOCH + timedelta(days=7)}
 GOODNIGHT, WELCOME = RoutineId("goodnight"), RoutineId("welcome_home")
 TITLE = "Clients asked first, or with routines of their own (clients.yaml)"
 ASKED, LET_RUN = DecisionOutcome.NEEDS_CONFIRMATION, DecisionOutcome.APPROVED
+MINTED, CONSUMED = AuditEvent.MINTED, AuditEvent.CONSUMED
 
 
 def decision(outcome: DecisionOutcome, client: str = "lounge-node", **more: object) -> AuditRecord:
     base = AuditRecord(at=ELM_EPOCH, kind=AuditKind.DECISION, client_id=ClientId(client))
     return replace(base, tool=EntryPoint.RUN_ROUTINE, outcome=outcome, **more)
+
+
+def challenge(event: AuditEvent, client: str = "lounge-node", **more: object) -> AuditRecord:
+    base = AuditRecord(at=ELM_EPOCH, kind=AuditKind.CHALLENGE, client_id=ClientId(client))
+    return replace(base, event=event, **more)
 
 
 def left_out(routine: RoutineId, client: str = "lounge-node", **more: object) -> AuditRecord:
@@ -54,19 +62,24 @@ def left_out(routine: RoutineId, client: str = "lounge-node", **more: object) ->
 
 
 def test_each_narrowed_client_has_one_row_of_questions_answers_and_routines_left_out() -> None:
-    own = {"confirm": ClientConfirm.ALWAYS, "tier": Tier.KEY_ALONE}
+    own = {"confirm": ClientConfirm.ALWAYS}
     report = summarise(
         [
-            *[decision(ASKED, **own) for _ in range(3)],
-            decision(LET_RUN, **own),
+            *[challenge(MINTED, **own) for _ in range(3)],
+            challenge(CONSUMED, **own),
+            # A fourth that could not be asked: too many questions stood open already.
+            *[decision(ASKED, tier=Tier.KEY_ALONE, **own) for _ in range(4)],
+            decision(LET_RUN, tier=Tier.KEY_ALONE, **own),
             left_out(WELCOME),
             *[left_out(GOODNIGHT) for _ in range(2)],
             left_out(GOODNIGHT, "hall-phone"),
             # What another rule asked about, and what nobody was asked about, are not in it.
             decision(ASKED, "kitchen-node", tier=Tier.WITNESS),
+            challenge(MINTED, "kitchen-node"),
+            challenge(CONSUMED, "kitchen-node"),
             decision(LET_RUN, "kitchen-node", tier=Tier.KEY_ALONE),
             # Nor is what only a rehearsal would have asked, or left out.
-            decision(ASKED, dry_run=True, **own),
+            decision(ASKED, "study-node", dry_run=True, tier=Tier.KEY_ALONE, **own),
             left_out(GOODNIGHT, dry_run=True),
         ],
         **WEEK,
@@ -113,6 +126,33 @@ def test_a_routine_left_out_is_counted_under_its_true_reason() -> None:
     report = summarise([withheld, answered("r-1"), unknown, answered("r-2")], **WEEK)
 
     assert report.refusals == {"out_of_scope": 1, "unknown_routine": 1}
+
+
+async def test_only_a_question_that_was_asked_is_counted_as_one() -> None:
+    """Two may stand unanswered in ten minutes: the third and the fourth lamp ask nobody."""
+    limits = ClientLimits(challenge_mints_per_10_min=2)
+    narrowed = replace(lounge_node(), confirm=ClientConfirm.ALWAYS, limits=limits)
+    clients = edited_clients("lounge-node", client_entry(narrowed, LOUNGE_NODE_KEY))
+    async with open_cottage(clients=clients) as cottage:
+        for key in ("a", "b", "c", "d"):
+            lamp = act("turn_on", key, ids=[Elm.lounge_lamp])
+            await cottage.call(LOUNGE_NODE_KEY, "act", lamp)
+        report = summarise(cottage.audit.records, **WEEK)
+
+    assert report.narrowing == (Narrowing("lounge-node", 2, 0, {}),)
+    assert report.refusals == {"challenge_mint_limited": 2}
+
+
+async def test_what_a_client_with_no_routine_called_for_is_in_the_report() -> None:
+    narrowed = replace(lounge_node(), routines=frozenset[RoutineId]())
+    clients = edited_clients("lounge-node", client_entry(narrowed, LOUNGE_NODE_KEY))
+    async with open_cottage(clients=clients) as cottage:
+        run = {"routine": GOODNIGHT, "idempotency_key": "a"}
+        await cottage.call(LOUNGE_NODE_KEY, "run_routine", run)
+        report = summarise(cottage.audit.records, **WEEK)
+
+    assert report.narrowing == (Narrowing("lounge-node", 0, 0, {"goodnight": 1}),)
+    assert report.refusals == {"out_of_scope": 1}
 
 
 async def test_the_trail_the_server_writes_reads_back_from_the_disk_as_that_row(

@@ -269,6 +269,10 @@ class Client:
             return routine
         return self.confirm is ClientConfirm.ALWAYS
 
+    def own_rule(self, *, routine: bool = False) -> ClientConfirm | None:
+        """Its `confirm`, for the record of a request that it has asked about first; else None."""
+        return self.confirm if self.asks_first(routine=routine) else None
+
 
 def _announce_problem(kind: ClientKind, sources: Sequence[AnnounceSource]) -> str | None:
     """What is wrong with a client's `announce_from`, or None when nothing is."""

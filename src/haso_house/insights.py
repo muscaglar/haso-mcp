@@ -96,8 +96,9 @@ class WitnessUse:
 class Narrowing:
     """What one client's own `confirm` and `routines` did: too strict, or not strict enough?
 
-    `asked_first` counts the questions its `confirm` covers, `said_yes` those a yes let run, and
-    `left_out` how often it asked for each routine its list leaves out. No dry run is in them.
+    `asked_first` counts the questions its `confirm` had somebody asked, `said_yes` those that got
+    a yes, and `left_out` how often it asked for each routine its list leaves out. A dry run asks
+    nobody and is in none of them.
     """
 
     client: str
@@ -147,7 +148,7 @@ def summarise(records: Iterable[AuditRecord], *, since: datetime, until: datetim
         ),
         missed=_missed([call for call in calls if id(call) not in hidden]),
         witness=_witness(of_kind[AuditKind.DECISION], of_kind[AuditKind.CHALLENGE]),
-        narrowing=_narrowing(of_kind[AuditKind.DECISION]),
+        narrowing=_narrowing(of_kind[AuditKind.DECISION], of_kind[AuditKind.CHALLENGE]),
         actions=len(executions),
         undos=sum(1 for execution in executions if execution.undo_of is not None),
         dry_runs=sum(_weight(call) for call in calls if call.dry_run),
@@ -240,26 +241,31 @@ def _witness(decisions: Sequence[AuditRecord], challenges: Sequence[AuditRecord]
     return WitnessUse(asked, len(pressed), Spread.of(waits))
 
 
-def _narrowing(decisions: Sequence[AuditRecord]) -> tuple[Narrowing, ...]:
-    """What the clients' own rules asked and left out, by client; only clients with any."""
-    ruled: defaultdict[str, list[AuditRecord]] = defaultdict(list)
-    for decision in decisions:
-        told = decision.confirm is not None or decision.routine is not None
-        if told and not decision.dry_run:
-            ruled[_name(decision.client_id)].append(decision)
+def _narrowing(
+    decisions: Sequence[AuditRecord], challenges: Sequence[AuditRecord]
+) -> tuple[Narrowing, ...]:
+    """What the clients' own rules asked and left out, by client; only clients with any.
+
+    A question is counted by its challenge: a decision that wanted one, and could ask nobody (too
+    many questions already, a client that cannot be asked), left nobody waiting for an answer.
+    """
+    asked = [each for each in challenges if each.confirm is not None]
+    withheld = [each for each in decisions if each.routine is not None and not each.dry_run]
+
+    def times(client: str, event: AuditEvent) -> int:
+        return sum(1 for each in asked if (_name(each.client_id), each.event) == (client, event))
+
     return tuple(
         Narrowing(
             client,
-            asked_first=_ending(mine, DecisionOutcome.NEEDS_CONFIRMATION),
-            said_yes=_ending(mine, DecisionOutcome.APPROVED),
-            left_out=_most_common((each.routine, 1) for each in mine if each.routine is not None),
+            asked_first=times(client, AuditEvent.MINTED),
+            said_yes=times(client, AuditEvent.CONSUMED),
+            left_out=_most_common(
+                (str(each.routine), 1) for each in withheld if _name(each.client_id) == client
+            ),
         )
-        for client, mine in sorted(ruled.items())
+        for client in sorted({_name(each.client_id) for each in (*asked, *withheld)})
     )
-
-
-def _ending(decisions: Sequence[AuditRecord], outcome: DecisionOutcome) -> int:
-    return sum(1 for decision in decisions if decision.outcome is outcome)
 
 
 def _asked_for(decision: AuditRecord) -> str:
