@@ -8,6 +8,8 @@ a metric name) is marked **contract**.
 The first version, not released yet. Newest first; an entry marked **contract** adds to or changes what a
 client, an operator, a file or a log reader can rely on.
 
+- Documentation: the commands that look into the audit trail with `jq` pass over a line a power cut left torn, and
+  read the rotated files too. The one for a stolen key printed nothing but a parse error at the first such line.
 - Fixed: `insights` counts a dry run as a dry run only. A replay of a few hundred old turns filled the week's missed
   sentences, refusals and durations with calls nobody had made.
 - Fixed: `insights` no longer lists `no_match` under "Refusals by reason". Asking for a thing the house does not

@@ -271,9 +271,12 @@ room. An entity that has no area is not among them.
 **3. Read the audit trail for its client id.**
 
 ```sh
-sudo sh -c 'cat /var/lib/haso-mcp/audit*.jsonl' | jq -cs 'map(select(.client_id == "kitchen-node"
-  and (.kind | IN("tool_call", "decision", "execution", "challenge", "auth")))) | sort_by(.at) | .[]'
+sudo sh -c 'cat /var/lib/haso-mcp/audit*.jsonl' | jq -cR 'fromjson? | select(.client_id == "kitchen-node"
+  and (.kind | IN("tool_call", "decision", "execution", "challenge", "auth")))' | jq -cs 'sort_by(.at) | .[]'
 ```
+
+(`fromjson?` passes over a line that a power cut left torn. Such a line stays in the file, and without this jq
+stops at it.)
 
 Start from when the node was last known to be in the right hands. Check FIRST that the trail still reaches
 back that far:
@@ -499,7 +502,8 @@ script, or have a line said in a room household.yaml does not list. So:
 - Every read of a note is a TOOL_CALL audit record whose `text` is the query or the note id:
 
   ```sh
-  sudo jq -c 'select(.tool == "notes_read" or .tool == "notes_search")' /var/lib/haso-mcp/audit.jsonl
+  sudo sh -c 'cat /var/lib/haso-mcp/audit*.jsonl' \
+    | jq -cR 'fromjson? | select(.tool == "notes_read" or .tool == "notes_search")'
   ```
 
 ### "The house isn't answering right now", to every question about the calendar
@@ -1109,7 +1113,7 @@ How to tell it worked:
   a `scene / saved` or `replaced` record, which names the speaker:
 
   ```sh
-  sudo jq -c 'select(.kind == "scene")' /var/lib/haso-mcp/audit.jsonl
+  sudo sh -c 'cat /var/lib/haso-mcp/audit*.jsonl' | jq -cR 'fromjson? | select(.kind == "scene")'
   ```
 
 A scene's NAME is in no audit record and no log line: it is somebody's words, kept in the scenes file alone.

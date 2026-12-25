@@ -426,7 +426,7 @@ hlog | jq -c 'select(.request_id == "r-41")'
 hlog | jq -c 'select(.event == "tool.call.finished" and .status != "ok") | {timestamp, client_id, tool, status, reason}'
 hlog | jq -c 'select(.event == "policy.decision" and .client_id == "kitchen-node") | {tier, outcome, reason}'
 # The same call in the audit trail: entities and words.
-sudo jq -c 'select(.request_id == "r-41")' /var/lib/haso-mcp/audit.jsonl
+sudo sh -c 'cat /var/lib/haso-mcp/audit*.jsonl' | jq -cR 'fromjson? | select(.request_id == "r-41")'
 ```
 
 For a readable local run, set `HASO_MCP_LOG_FORMAT=console` and `HASO_MCP_LOG_LEVEL=debug`. `docs/TELEMETRY.md`

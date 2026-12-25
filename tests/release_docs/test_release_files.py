@@ -320,3 +320,24 @@ def test_the_example_household_file_is_valid_and_is_the_one_the_contract_prints(
 
     assert config.calendar is not None and config.notes is not None and config.mail is not None
     assert yaml.safe_load(printed) == example
+
+
+def _trail_commands() -> list[str]:
+    """Every documented shell command that reads the audit files with jq, continued lines joined."""
+    commands: list[str] = []
+    for guide in GUIDES:
+        blocks = (REPO / guide).read_text(encoding="utf-8").split("```sh\n")[1:]
+        for block in blocks:
+            joined = re.sub(r"\\?\n\s+", " ", block.split("```", 1)[0])
+            commands += [line for line in joined.splitlines() if "/audit" in line and "jq" in line]
+    return commands
+
+
+def test_a_documented_look_into_the_trail_survives_a_torn_line_and_reads_every_file() -> None:
+    # A power cut leaves half a line in the file for good, and jq stops at the first of them. What
+    # was rotated away from `audit.jsonl` is part of the trail too.
+    commands = _trail_commands()
+
+    assert len(commands) >= 4
+    for command in commands:
+        assert "audit*.jsonl" in command and "jq -cR 'fromjson? | " in command, command
