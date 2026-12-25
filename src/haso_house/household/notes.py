@@ -12,6 +12,7 @@ import hashlib
 import os
 import re
 import stat
+import unicodedata
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path, PurePosixPath
@@ -77,7 +78,7 @@ class NotesStore(Protocol):
     """Where the notes tools read and write. Every method may raise `NotesError`."""
 
     def search(self, query: str, limit: int) -> NoteSearch:
-        """Find up to `limit` notes holding `query` as a case-insensitive substring.
+        """Find up to `limit` notes holding `query` as a substring, both as `folded` reads them.
 
         A store that stops before it has looked at everything says so with `truncated`; stopping
         at `limit` is not that.
@@ -103,6 +104,20 @@ def single_line(text: str, most: int) -> str:
     return "".join(ch for ch in flat if ch.isprintable())[:most]
 
 
+def folded(text: str) -> str:
+    """How words are compared: the same words in another spelling are the same words.
+
+    Case does not count, nor how an accent is stored (NFKC), nor a curly apostrophe, which is what
+    a phone's keyboard writes and a language model does not. Only for comparing, never served.
+    """
+    plain = unicodedata.normalize("NFKC", text)
+    return (
+        plain.replace("\N{LEFT SINGLE QUOTATION MARK}", "'")
+        .replace("\N{RIGHT SINGLE QUOTATION MARK}", "'")
+        .casefold()
+    )
+
+
 class MarkdownNotes:
     """`NotesStore` over one folder of `.md` files. Nothing outside the folder is ever opened."""
 
@@ -116,7 +131,7 @@ class MarkdownNotes:
         only ever grows, so a cap drops the OLDEST mail and nothing else.
         """
         self._require_folder()
-        wanted = query.casefold()
+        wanted = folded(query)
         hits: list[NoteHit] = []
         scanned, cut = 0, False
         try:
@@ -135,7 +150,7 @@ class MarkdownNotes:
                     continue
                 with os.fdopen(self._open(path), encoding="utf-8", errors="replace") as file:
                     text = file.read()
-                if wanted in text.casefold():
+                if wanted in folded(text):
                     source = _source(text, path)
                     line = _matching_line(text, wanted, newest=source is NoteSource.VOICE)
                     hits.append(NoteHit(note_id, _title(text, path), source, line))
@@ -297,7 +312,7 @@ def _matching_line(text: str, wanted: str, *, newest: bool) -> str:
     """The line that holds the words, the last such line for the inbox; "" when they span lines."""
     lines = text.splitlines()
     for line in reversed(lines) if newest else lines:
-        at = line.casefold().find(wanted)
+        at = folded(line).find(wanted)
         if at >= 0:
             start = 0 if len(line) <= MAX_LINE_LENGTH else max(0, at - _BEFORE_THE_MATCH)
             return single_line(line[start:], MAX_LINE_LENGTH)

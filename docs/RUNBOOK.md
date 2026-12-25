@@ -980,8 +980,8 @@ are not listed.
 - With `reads_taint: false` in household.yaml it ends neither, and the tools tell the model so. Change the
   node in the same step (section 6).
 - Adding and ticking off end nothing, either way.
-- `todo_done` ticks an item only when exactly ONE open item has that name (case does not count). Otherwise it
-  says so and changes nothing.
+- `todo_done` ticks an item only when exactly ONE open item has that name (case does not count, nor a
+  curly apostrophe for a straight one). Otherwise it says so and changes nothing.
 - There is no delete, no rename and no due date.
 - The audit trail holds the list's name and the dictated words of every call (`text`, withheld from an
   operator key without `operator:transcripts`). No log line holds either.

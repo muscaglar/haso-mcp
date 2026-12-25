@@ -127,6 +127,21 @@ async def test_a_list_home_assistant_cannot_reach_is_never_answered_as_done(rig:
     assert rig.open_on("todo.shopping") == ["Bread"]
 
 
+async def test_an_item_typed_on_a_phone_is_ticked_off_by_the_same_words(rig: Rig) -> None:
+    rig.house.todo_lists[EntityId("todo.shopping")] = [
+        _row("Ben\u2019s birthday card", "c"),
+        _row("Cre\u0300me", "x"),
+        _row("Cr\u00e8me", "y"),
+    ]
+
+    ticked = await rig.todo.todo_done(rig.ctx(), TodoItemRequest("Ben's birthday card"))
+    twice = await rig.todo.todo_done(rig.ctx(), TodoItemRequest("cr\u00e8me"))
+
+    assert ticked.say == "Ticked off."
+    assert (twice.reason, twice.detail) == (ReasonCode.NO_MATCH, {"matches": 2}), "still only ONE"
+    assert rig.open_on("todo.shopping") == ["Cre\u0300me", "Cr\u00e8me"]
+
+
 async def test_add_milk_whats_on_the_list_tick_off_milk(rig: Rig) -> None:
     added = await rig.todo.todo_add(rig.ctx(), TodoItemRequest("oat milk"))
     ticked = await rig.todo.todo_done(rig.ctx(), TodoItemRequest("OAT Milk"))

@@ -26,6 +26,7 @@ from haso_house.domain import (
 )
 from haso_house.ha import TodoHa
 from haso_house.household.config import TodoConfig
+from haso_house.household.notes import folded
 from haso_house.household.service import HouseholdDesk
 from haso_house.ports import HouseError, HouseNotSyncedError, LogEvent
 
@@ -126,5 +127,5 @@ class TodoService:
 
 
 def _folded(item: TodoItem | str) -> str:
-    """How two summaries are compared: case and white space at either end do not count."""
-    return (item if isinstance(item, str) else item.summary).strip().casefold()
+    """How two summaries are compared: as `folded` reads them, white space at either end aside."""
+    return folded(item if isinstance(item, str) else item.summary).strip()

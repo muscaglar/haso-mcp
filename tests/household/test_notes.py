@@ -59,6 +59,20 @@ def test_a_search_is_a_case_insensitive_substring_and_issues_ids_a_read_accepts(
     assert note is not None and note.body.startswith("# Boiler") and not note.truncated
 
 
+def test_words_are_found_in_the_spelling_a_phone_wrote_them_in(
+    folder: Path, store: MarkdownNotes
+) -> None:
+    # A phone writes a curly apostrophe, and some store an accent as a mark of its own.
+    (folder / "gifts.md").write_text("Ben\u2019s birthday: the scarf from Cafe\u0301 Rouge\n")
+
+    for query in ("Ben's birthday", "ben\u2019s BIRTHDAY", "caf\u00e9 rouge"):
+        (hit,) = store.search(query, 5).hits
+        assert hit.line == "Ben\u2019s birthday: the scarf from Cafe\u0301 Rouge", (
+            "served as written"
+        )
+    assert store.search("Bens birthday", 5).hits == ()
+
+
 def test_a_query_is_never_a_pattern(store: MarkdownNotes) -> None:
     assert store.search(".*", 5).hits == ()
 

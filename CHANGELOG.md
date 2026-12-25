@@ -8,6 +8,9 @@ a metric name) is marked **contract**.
 The first version, not released yet. Newest first; an entry marked **contract** adds to or changes what a
 client, an operator, a file or a log reader can rely on.
 
+- Fixed: words typed on a phone are found by the same words said aloud. `notes_search` and `todo_done` told a
+  curly apostrophe from a straight one, and an accent stored as a mark of its own from a composed letter, so
+  "Ben's birthday" was not in the notes and could not be ticked off. What is served stays as it was written.
 - Fixed, **contract**: a dictated note can be read back however long the inbox has grown. `notes_read` cut
   `voice-inbox.md` to its FIRST 2,000 characters, so after some thirty notes every newer one was found by a
   search and never read. It now serves the newest whole lines that fit, still with `truncated: true`. And each
