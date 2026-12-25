@@ -85,7 +85,7 @@ class TodoService:
         request: TodoItemRequest,
         confirmation: ConfirmationRound = FIRST_ROUND,
     ) -> ToolOutcome:
-        """Add every item of the call, in an untainted session only.
+        """Add every item of the call, each once, in an untainted session only.
 
         One after the other, so that they stand on the list as they were said. The first that
         fails ends the call, and so does its time: the answer names what was not added, in the
@@ -98,7 +98,7 @@ class TodoService:
                 await self._ha.add(todo_list, item)
                 self._desk.telemetry.event(LogEvent.HOUSEHOLD_TODO_ADDED)
 
-            items = request.items
+            items = tuple(_meant_once(request.items).values())
             done, unsure = await self._one_by_one(items, one, started)
             if done == len(items):
                 return ToolEnvelope.ok(say="Added." if done == 1 else f"Added {done} things.")
@@ -147,12 +147,11 @@ class TodoService:
         The answer, when the call is about one thing and not ONE open item matches it.
         """
         still_open = await self._ha.open_items(todo_list)
-        asked = {_folded(item): item for item in request.items}  # said twice is meant once
         found = {
             item: [each for each in still_open if _folded(each) == wanted]
-            for wanted, item in asked.items()
+            for wanted, item in _meant_once(request.items).items()
         }
-        if len(found) == 1 and len(matches := found[request.items[-1]]) != 1:
+        if len(found) == 1 and len(matches := next(iter(found.values()))) != 1:
             say = _SEVERAL_MATCH if matches else _NOT_ON_THE_LIST
             return ToolEnvelope.because(
                 ReasonCode.NO_MATCH, say=say, detail={"matches": len(matches)}
@@ -197,7 +196,7 @@ class TodoService:
 
         async def question(todo_list: EntityRef) -> str | ToolEnvelope:
             if not done:
-                return todo_question(done, request.items, name)
+                return todo_question(done, tuple(_meant_once(request.items).values()), name)
             found = await self._found(todo_list, request)
             if isinstance(found, ToolEnvelope):
                 return found
@@ -302,6 +301,14 @@ def _aloud(items: Sequence[str]) -> str:
 def _core(name: str) -> str:
     """A list's name without the words that only say that it is a list."""
     return name.removeprefix("the ").removesuffix(" list").strip()
+
+
+def _meant_once(items: Sequence[str]) -> dict[str, str]:
+    """The items of a call by how they are compared, the first of each: twice is meant once."""
+    first: dict[str, str] = {}
+    for item in items:
+        first.setdefault(_folded(item), item)
+    return first
 
 
 def _folded(item: TodoItem | str) -> str:

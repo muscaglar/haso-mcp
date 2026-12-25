@@ -204,6 +204,17 @@ async def test_everything_named_in_one_breath_is_added_by_one_call(rig: Rig) -> 
     assert len(rig.telemetry.events_named(LogEvent.HOUSEHOLD_TODO_ADDED)) == 6
 
 
+async def test_a_thing_named_twice_in_one_call_is_added_once(rig: Rig) -> None:
+    # A model puts what it was told into `item`, and all of it once more into `also`.
+    twice = TodoItemRequest("eggs", also=("eggs", "Eggs", "milk", "Ben\u2019s cake", "ben's cake"))
+
+    added = await rig.todo.todo_add(rig.ctx(), twice)
+    alone = await rig.todo.todo_add(rig.ctx(), TodoItemRequest("Tea", also=("tea",)))
+
+    assert (added.say, alone.say) == ("Added 3 things.", "Added.")
+    assert rig.open_on("todo.shopping") == ["Bread", "eggs", "milk", "Ben\u2019s cake", "Tea"]
+
+
 async def test_when_the_house_stops_half_way_the_answer_says_what_is_not_on_the_list(
     rig: Rig, monkeypatch: pytest.MonkeyPatch
 ) -> None:
