@@ -15,6 +15,7 @@ import pytest
 
 from haso_house.domain import (
     CRITICAL_LABEL,
+    PRIVATE_LABEL,
     WITNESS_LABEL,
     Area,
     AreaId,
@@ -27,7 +28,7 @@ from haso_house.domain import (
     SoftConfirmPolicy,
     WitnessScope,
 )
-from haso_house.testing import make_entity
+from haso_house.testing import Elm, make_entity
 from haso_mcp.app import cli
 from tests.cli.conftest import CommandLine
 
@@ -86,7 +87,7 @@ async def test_haso_witness_on_nothing_is_only_a_warning_since_the_examples_list
 async def test_a_label_that_protects_things_does_nothing_on_an_area_and_lint_says_so(
     haso: CommandLine,
 ) -> None:
-    labels = frozenset({LabelId(CRITICAL_LABEL), NIGHT, LabelId("ground_floor")})
+    labels = frozenset({LabelId(CRITICAL_LABEL), PRIVATE_LABEL, NIGHT, LabelId("ground_floor")})
     haso.house.add_area(Area(AreaId("pantry"), "Pantry", labels=labels))
     rule = NeverRule("elm.night", label=NIGHT)
     haso.policy = replace(haso.policy, never=(*haso.policy.never, rule))
@@ -97,6 +98,7 @@ async def test_a_label_that_protects_things_does_nothing_on_an_area_and_lint_say
     assert code == cli.EXIT_OK
     assert about == [  # not of `ground_floor`, which means nothing to this server anywhere
         f"warning: area pantry: the label {CRITICAL_LABEL} {said}",
+        f"warning: area pantry: the label {PRIVATE_LABEL} {said}",
         f"warning: area pantry: the label {NIGHT} {said}",
     ]
 
@@ -159,6 +161,18 @@ async def test_lint_names_the_thing_without_a_room_that_all_areas_leaves_out(
         if named
         else []
     )
+
+
+async def test_what_could_not_be_read_is_named_so_that_somebody_mends_it(haso: CommandLine) -> None:
+    assert await _lint(haso, "left out") == (cli.EXIT_OK, [])
+
+    haso.house.garble(Elm.lounge_lamp)
+    haso.house.garble(Elm.kitchen_ceiling)
+
+    # No other line can tell: a thing that is left out has no name here, no room and no label.
+    _, (line,) = await _lint(haso, "left out")
+    assert line.startswith("warning: left out of the house, because Home Assistant gives no ")
+    assert line.endswith(f": {Elm.kitchen_ceiling}, {Elm.lounge_lamp}")
 
 
 async def test_the_whole_house_is_out_of_scope_for_as_long_as_one_thing_has_no_room(

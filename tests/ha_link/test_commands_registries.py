@@ -457,15 +457,15 @@ NO_IDENTITY = {"unique_id": None}
         pytest.param([RACK], [child_device_row("device-rack", "relay")], id="parent-not-found"),
     ],
 )
-def test_one_entity_that_cannot_be_read_is_left_out_whole_and_counted(
+def test_one_entity_that_cannot_be_read_is_left_out_whole_and_named(
     entities: list[dict[str, Any]], devices: list[dict[str, Any]]
 ) -> None:
     # One odd row of one integration is no reason for a house that answers nobody.
     read = merged([*entities, CEILING], devices=devices)
 
     assert [entity.entity_id for entity in read.entities] == ["light.kitchen_ceiling"]
-    assert read.unreadable == 1
-    assert merged([CEILING]).unreadable == 0
+    assert read.unreadable == {"switch.server_rack"}
+    assert merged([CEILING]).unreadable == frozenset()
 
 
 @pytest.mark.parametrize(
@@ -484,7 +484,7 @@ def test_a_light_does_not_stand_without_the_switch_it_shows(switch: dict[str, An
     read = merged([light, switch, CEILING])
 
     assert [entity.entity_id for entity in read.entities] == ["light.kitchen_ceiling"]
-    assert read.unreadable == 2
+    assert read.unreadable == {"light.freezer", "switch.freezer"}
 
 
 def test_a_disabled_entity_is_dropped_before_anything_about_it_can_fail_the_merge() -> None:

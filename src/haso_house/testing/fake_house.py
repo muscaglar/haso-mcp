@@ -213,6 +213,7 @@ class FakeHouse:
         self._clock = clock
         self._areas: dict[AreaId, Area] = {}
         self._entities: dict[EntityId, Entity] = {}
+        self._unreadable: set[EntityId] = set()
         self._states: dict[EntityId, EntityState] = {}
         self._sentences: dict[str, Recognition] = {}
         self._area_implicit: set[str] = set()
@@ -255,7 +256,10 @@ class FakeHouse:
 
     def registries(self) -> HouseRegistries:
         """Return every entity and area, as a fresh registry load would."""
-        return HouseRegistries(tuple(self._entities.values()), tuple(self._areas.values()))
+        read = (e for entity_id, e in self._entities.items() if entity_id not in self._unreadable)
+        return HouseRegistries(
+            tuple(read), tuple(self._areas.values()), frozenset(self._unreadable)
+        )
 
     def states(self) -> tuple[EntityState, ...]:
         """Return the current state of every entity."""
@@ -312,6 +316,14 @@ class FakeHouse:
         So it is while Home Assistant starts, until the entity's integration has loaded.
         """
         del self._states[entity_id]
+
+    def garble(self, entity_id: EntityId) -> None:
+        """Have an entity's registry row be one that cannot be read, and fire the event.
+
+        The house has the entity as before, and moves it when it is told to.
+        """
+        self._unreadable.add(entity_id)
+        self._tell(RegistryChanged(RegistryKind.ENTITY, self._clock.now()))
 
     def update_entity(self, entity: Entity) -> None:
         """Replace an entity's registry entry (a new area, new labels) and fire the event."""

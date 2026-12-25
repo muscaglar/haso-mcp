@@ -2,7 +2,7 @@
 
 A missing field stays empty rather than guessed, except where an empty one would drop the owner's
 "never touch this". Labels that cannot be read fail the whole merge. An entity without an identity
-to pin it by, or with a device that is not in the list, is left out whole, and counted.
+to pin it by, or with a device that is not in the list, is left out whole, and named as such.
 """
 
 from __future__ import annotations
@@ -74,7 +74,7 @@ def merge(results: Sequence[JsonValue]) -> HouseRegistries:
 
     Raises:
         HaDecodeError: A reply is missing or has the wrong shape. One entity without a readable
-            `unique_id` or device does not raise: it is left out, and counted in `unreadable`.
+            `unique_id` or device does not raise: it is left out, and stands in `unreadable`.
     """
     if len(results) < FIRST_REPLIES:
         raise HaDecodeError("the registries need four replies before they can be merged")
@@ -87,12 +87,12 @@ def merge(results: Sequence[JsonValue]) -> HouseRegistries:
         rows={text(row, "entity_id"): row for row in entity_rows},
     )
     entities: list[Entity] = []
-    unreadable = 0
+    unreadable: set[EntityId] = set()
     for row in entity_rows:
         try:
             entity = _entity(row, sources)
         except _UnreadableEntityError:
-            unreadable += 1
+            unreadable.add(EntityId(text(row, "entity_id")))
             continue
         if entity is not None:
             entities.append(entity)
@@ -105,7 +105,7 @@ def merge(results: Sequence[JsonValue]) -> HouseRegistries:
         )
         for row in _objects(area_rows, "the area list")
     )
-    return HouseRegistries(tuple(entities), tuple(areas), unreadable)
+    return HouseRegistries(tuple(entities), tuple(areas), frozenset(unreadable))
 
 
 def _objects(value: JsonValue, what: str) -> list[JsonObject]:

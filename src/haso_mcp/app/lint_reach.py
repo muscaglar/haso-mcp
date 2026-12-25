@@ -12,6 +12,7 @@ from collections.abc import Iterable, Iterator, Sequence
 from haso_house.domain import (
     CRITICAL_LABEL,
     GROUP_PLATFORM,
+    PRIVATE_LABEL,
     WITNESS_LABEL,
     Client,
     Entity,
@@ -62,6 +63,7 @@ def reach_warnings(
     never = NeverRules.with_additions(policy.never)
     acting = [c for c in clients if Scope.HOUSE_ACT in c.scopes and not c.suspended]
     kinds = (
+        _left_out(snapshot),
         _short_of_the_cap(acting, policy),
         _without_a_room(acting, never, snapshot),
         _unworn(clients, snapshot),
@@ -71,6 +73,17 @@ def reach_warnings(
         _shared_groups(clients, snapshot),
     )
     return [f"warning: {line}" for kind in kinds for line in sorted(kind)]
+
+
+def _left_out(snapshot: HouseSnapshot) -> Iterator[str]:
+    """What Home Assistant has and the server left out, so that no other check can name it."""
+    if snapshot.unreadable:
+        yield (
+            "left out of the house, because Home Assistant gives no readable unique id for it or "
+            "a device that is not in its device list, so its labels cannot be known; nobody can "
+            "move or read it, and a scene that sets it does not run: "
+            f"{', '.join(sorted(snapshot.unreadable))}"
+        )
 
 
 def _worn(snapshot: HouseSnapshot) -> frozenset[LabelId]:
@@ -135,7 +148,7 @@ def _labelled_areas(
     clients: Sequence[Client], policy: PolicyDocument, snapshot: HouseSnapshot
 ) -> Iterator[str]:
     """A label that means something to this server, put where it means nothing."""
-    telling = {CRITICAL_LABEL, WITNESS_LABEL}
+    telling = {CRITICAL_LABEL, PRIVATE_LABEL, WITNESS_LABEL}
     telling.update(rule.label for rule in policy.never if rule.label is not None)
     telling.update(label for client in clients for label in client.witness_scope.labels)
     for area in snapshot.areas.values():

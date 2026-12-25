@@ -281,6 +281,7 @@ class HouseModel:
             synced_at=self._clock.now(),
             connection_id=load.connection_id,
             generation=self._generation,
+            unreadable=load.registries.unreadable,
         )
         # A reply reaches this task a moment after the link read it, and the link may have
         # dispatched newer state changes in that moment. Replayed in order, they cannot be lost.
@@ -295,7 +296,7 @@ class HouseModel:
             generation=self._generation,
             entities=entities,
             areas=len(snapshot.areas),
-            unreadable=load.registries.unreadable,
+            unreadable=len(snapshot.unreadable),
             duration_ms=(self._synced_monotonic - started) * _MS_PER_SECOND,
         )
         self._telemetry.count(MetricName.HOUSE_SYNCS, result=SyncResult.OK)

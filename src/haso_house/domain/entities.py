@@ -176,6 +176,8 @@ class HouseSnapshot:
     """Registries and states as mirrored from Home Assistant, frozen at `synced_at` (UTC).
 
     Build one with `HouseSnapshot.build`; `generation` rises by one on every full registry load.
+    `unreadable` are entities that Home Assistant has and this server left out: what one is, or
+    which labels it wears, could not be read. To whoever asks, there is no such thing.
     """
 
     entities: Mapping[EntityId, Entity]
@@ -184,6 +186,7 @@ class HouseSnapshot:
     synced_at: datetime
     connection_id: HaConnectionId
     generation: int
+    unreadable: frozenset[EntityId] = frozenset()
 
     @classmethod
     def build(
@@ -195,6 +198,7 @@ class HouseSnapshot:
         synced_at: datetime,
         connection_id: HaConnectionId,
         generation: int = 1,
+        unreadable: frozenset[EntityId] = frozenset(),
     ) -> HouseSnapshot:
         """Index the given rows and freeze them."""
         return cls(
@@ -204,6 +208,7 @@ class HouseSnapshot:
             synced_at=synced_at,
             connection_id=connection_id,
             generation=generation,
+            unreadable=unreadable,
         )
 
     def entity(self, entity_id: EntityId) -> Entity | None:
@@ -270,6 +275,7 @@ class HouseSnapshot:
             synced_at=self.synced_at,
             connection_id=self.connection_id,
             generation=self.generation,
+            unreadable=self.unreadable,
         )
 
 

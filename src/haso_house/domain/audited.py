@@ -54,9 +54,10 @@ class AuditedTargets:
     ) -> tuple[str, ...] | None:
         """What `scene` sets NOW that its review does not cover: `()` when that is nothing.
 
-        A member of another domain than the reviewed ones, or one on the NEVER list, a group's
-        members included, and a light that shows a group of switches with a NEVER one in it. None
-        when a scene that must list its members lists none.
+        A member of another domain than the reviewed ones, one on the NEVER list or one that could
+        not be read (it may be on that list), a group's members included, and a light that shows a
+        group of switches with such a one in it. None when a scene that must list its members
+        lists none.
         """
         members = snapshot.members_of(scene.entity_id)
         if members is None:
@@ -72,7 +73,8 @@ class AuditedTargets:
             pinned = entity is not None and (
                 never.match(entity) is not None or _moves_a_never_switch(entity, snapshot, never)
             )
-            if pinned or member.partition(".")[0] not in reviewed:
+            unknown = member in snapshot.unreadable
+            if pinned or unknown or member.partition(".")[0] not in reviewed:
                 beyond.add(member)
             elif entity is not None and entity.ref.platform == GROUP_PLATFORM:
                 queue.extend(snapshot.members_of(entity.entity_id) or ())
@@ -80,7 +82,7 @@ class AuditedTargets:
 
 
 def _moves_a_never_switch(light: Entity, snapshot: HouseSnapshot, never: NeverRules) -> bool:
-    """Whether `light` SHOWS a group of switches with one behind it that the owner refuses to all.
+    """Whether `light` SHOWS a group of switches with one in it that nobody may move.
 
     Home Assistant passes a call on to each of them, and the policy engine refuses the light when
     it is asked for by itself (`verdict_behind`). A rule for a whole kind ("never a switch") is not
@@ -97,6 +99,8 @@ def _moves_a_never_switch(light: Entity, snapshot: HouseSnapshot, never: NeverRu
             return True
         if switch.ref.platform == GROUP_PLATFORM:
             listed = snapshot.members_of(switch.entity_id) or ()
+            if not snapshot.unreadable.isdisjoint(listed):
+                return True
             members = (snapshot.entities.get(EntityId(member)) for member in listed)
             queue += [member for member in members if member is not None]
     return False
