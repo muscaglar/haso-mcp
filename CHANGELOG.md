@@ -8,6 +8,9 @@ a metric name) is marked **contract**.
 The first version, not released yet. Newest first; an entry marked **contract** adds to or changes what a
 client, an operator, a file or a log reader can rely on.
 
+- Documentation: a call of a tool the key does not hold is in the log (`tool.call.denied`) and not in the audit
+  trail. `docs/SECURITY-MODEL.md` and section 9 of the contract said that every call is audited, and the runbook
+  sent the owner of a stolen key to the trail alone.
 - Documentation: how far back the audit trail reaches is asked with `insights --since 9999d`. Without it the report
   names the first record of the last week, and older evidence looked lost.
 - Documentation: after a stolen key, look for the agent scenes it saved or replaced as well. The command left their

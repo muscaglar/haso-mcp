@@ -296,7 +296,11 @@ back that far:
 | `auth` | Refused requests, coalesced to one record a minute with a `count`: `expired_key`, `suspended`, `wrong_mount` (the key was tried on the operator mount). |
 | `scene` | A scene the key `saved`, or `replaced`: its `scene_id`, and its lights as `entity_ids`. The scene OUTLIVES the key: the other speakers go on running it. |
 
-A `decision` and an `execution` with no `tool_call` record is a client that hung up. The action ran anyway.
+A `decision` and an `execution` with no `tool_call` record is a client that hung up, or a bug that ended the call
+(`tool.call.crashed` in the server's log). The action ran anyway.
+
+Calls of tools the key does not hold are NOT in the trail. They reached nothing. The log has them as
+`tool.call.denied`, with the client id: `journalctl -u haso-mcp -o cat | grep tool.call.denied`.
 
 **Where agent scenes are on, look at what the key left.** `haso-mcp scenes list` (section 13) names the speaker
 that saved each scene last, and when. Delete the ones the key saved or replaced while it was in the wrong hands:

@@ -92,8 +92,9 @@ Every action lands in exactly one tier, chosen by the policy engine from the ent
 
 ## What is written down
 
-Every call is audited in `audit.jsonl`. The decision is written **before** anything runs; if the audit
-cannot be written, nothing runs. `/metrics` names no client and counts no confirmation, because it
+Every call of a tool the key holds is audited in `audit.jsonl`, and so is every refused request. A call of a
+tool the key does NOT hold reaches nothing and is a line of the log only (`tool.call.denied`, with the client).
+The decision is written **before** anything runs; if the audit cannot be written, nothing runs. `/metrics` names no client and counts no confirmation, because it
 answers any process on the machine. Logs carry no entity ids and no words anyone said.
 
 ## What it does not protect
