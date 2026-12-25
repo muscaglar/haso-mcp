@@ -479,7 +479,8 @@ With `household:read` it can read:
 With `household:write` it can do this, six writes a minute in all, and nothing else:
 
 - add lines to `voice-inbox.md`;
-- where household.yaml has a `todo` key, add items to the listed lists and tick them off;
+- where household.yaml has a `todo` key, add items to the listed lists (at most twenty a write) and tick them
+  off;
 - where it has a `phones` key, put a note of its own words on the phone of a listed person, with
   directions to any place it names (section 14);
 - where it has a `speech` key, have its script say a line of up to 200 characters in a listed room.

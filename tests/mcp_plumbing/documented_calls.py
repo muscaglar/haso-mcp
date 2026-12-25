@@ -47,7 +47,7 @@ PARSERS: Mapping[EntryPoint, Parser] = {
     EntryPoint.NOTES_READ: arguments.parse_notes_read,
     EntryPoint.NOTES_APPEND: arguments.parse_notes_append,
     EntryPoint.TODO_LIST: arguments.parse_todo_list,
-    EntryPoint.TODO_ADD: arguments.parse_todo_item,
+    EntryPoint.TODO_ADD: arguments.parse_todo_add,
     EntryPoint.TODO_DONE: arguments.parse_todo_item,
     EntryPoint.SEND_TO_PHONE: arguments.parse_send_to_phone,
     EntryPoint.SAY_IN_ROOM: arguments.parse_say_in_room,
@@ -113,7 +113,7 @@ DOCUMENTED: Mapping[EntryPoint, Arguments] = {
     EntryPoint.NOTES_READ: {"note_id": "house/boiler.md"},
     EntryPoint.NOTES_APPEND: {"text": "buy oat milk"},
     EntryPoint.TODO_LIST: {"list": "shopping"},
-    EntryPoint.TODO_ADD: {"item": "oat milk", "list": "shopping"},
+    EntryPoint.TODO_ADD: {"item": "oat milk", "also": ["eggs", "tea"], "list": "shopping"},
     EntryPoint.TODO_DONE: {"item": "oat milk", "list": "shopping"},
     EntryPoint.SEND_TO_PHONE: {
         "person": "alice",

@@ -106,7 +106,7 @@ def _routes(services: HouseholdServices) -> Mapping[EntryPoint, _Route]:
     if todo is not None:
         routes |= {
             EntryPoint.TODO_LIST: lambda ctx, raw: todo.todo_list(ctx, parse.parse_todo_list(raw)),
-            EntryPoint.TODO_ADD: lambda ctx, raw: todo.todo_add(ctx, parse.parse_todo_item(raw)),
+            EntryPoint.TODO_ADD: lambda ctx, raw: todo.todo_add(ctx, parse.parse_todo_add(raw)),
             EntryPoint.TODO_DONE: lambda ctx, raw: todo.todo_done(ctx, parse.parse_todo_item(raw)),
         }
     if phones is not None:

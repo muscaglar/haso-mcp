@@ -127,6 +127,41 @@ async def test_a_list_home_assistant_cannot_reach_is_never_answered_as_done(rig:
     assert rig.open_on("todo.shopping") == ["Bread"]
 
 
+async def test_everything_named_in_one_breath_is_added_by_one_call(rig: Rig) -> None:
+    said = TodoItemRequest("milk", also=("eggs", "butter", "cheese", "apples", "tea"))
+
+    added = await rig.todo.todo_add(rig.ctx(), said)
+
+    assert (added.status, added.say) == ("ok", "Added 6 things.")
+    assert rig.open_on("todo.shopping") == [
+        "Bread", "milk", "eggs", "butter", "cheese", "apples", "tea"
+    ]  # fmt: skip
+    (done,) = rig.guard.concluded
+    assert done.text == "shopping: milk; eggs; butter; cheese; apples; tea"
+    assert len(rig.telemetry.events_named(LogEvent.HOUSEHOLD_TODO_ADDED)) == 6
+
+
+async def test_when_the_house_stops_half_way_the_answer_says_what_is_not_on_the_list(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    really_add, taken = rig.house.add_todo_item, list[str]()
+
+    def full_after_two(entity_id: EntityId, summary: str) -> None:
+        if len(taken) == 2:
+            raise KeyError(entity_id)
+        taken.append(summary)
+        really_add(entity_id, summary)
+
+    monkeypatch.setattr(rig.house, "add_todo_item", full_after_two)
+
+    added = await rig.todo.todo_add(rig.ctx(), TodoItemRequest("milk", also=("eggs", "tea")))
+
+    assert (added.status, added.reason) == ("partial", ReasonCode.SOME_CALLS_FAILED)
+    assert added.say == "I added 2 of 3 things, and couldn't add the rest."
+    assert added.detail == {"added": 2, "not_added": ["tea"]}
+    assert rig.open_on("todo.shopping") == ["Bread", "milk", "eggs"]
+
+
 async def test_an_item_typed_on_a_phone_is_ticked_off_by_the_same_words(rig: Rig) -> None:
     rig.house.todo_lists[EntityId("todo.shopping")] = [
         _row("Ben\u2019s birthday card", "c"),

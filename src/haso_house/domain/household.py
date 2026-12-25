@@ -9,7 +9,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
-from typing import cast
+from typing import ClassVar, cast
 
 from haso_house.domain.errors import InvalidValueError
 
@@ -158,16 +158,29 @@ class TodoItemRequest:
     """The arguments of `todo_add` and `todo_done`: ONE clean line, and which list by its name.
 
     Clean what a client sent with `printable_line` first. `list_name` None: the default list.
+    `also` is `todo_add`'s alone: what else was named in the same breath, each a line of its own.
 
     Raises:
-        InvalidValueError: An item that is not one printable line of 1 to `MAX_TODO_ITEM_LENGTH`.
+        InvalidValueError: An item that is not one printable line of 1 to `MAX_TODO_ITEM_LENGTH`,
+            or more than `MOST_AT_ONCE` of them.
     """
+
+    MOST_AT_ONCE: ClassVar[int] = 20
 
     item: str
     list_name: str | None = None
+    also: tuple[str, ...] = ()
+
+    @property
+    def items(self) -> tuple[str, ...]:
+        """Every item of the call, in the order it was said."""
+        return (self.item, *self.also)
 
     def __post_init__(self) -> None:
-        if self.item != printable_line(self.item) or not 0 < len(self.item) <= MAX_TODO_ITEM_LENGTH:
-            raise InvalidValueError(
-                f"item must be one printable line of 1 to {MAX_TODO_ITEM_LENGTH} characters"
-            )
+        for item in self.items:
+            if item != printable_line(item) or not 0 < len(item) <= MAX_TODO_ITEM_LENGTH:
+                raise InvalidValueError(
+                    f"item must be one printable line of 1 to {MAX_TODO_ITEM_LENGTH} characters"
+                )
+        if len(self.items) > self.MOST_AT_ONCE:
+            raise InvalidValueError(f"at most {self.MOST_AT_ONCE} items go into one call")

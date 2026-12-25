@@ -63,12 +63,24 @@ class TodoService:
         return await self._desk.serve(ctx, EntryPoint.TODO_LIST, self._on(name, read), text=name)
 
     async def todo_add(self, ctx: CallContext, request: TodoItemRequest) -> ToolEnvelope:
-        """Add one item, in an untainted session only."""
+        """Add every item of the call, in an untainted session only.
+
+        One after the other, so that they stand on the list as they were said. The first that
+        fails ends the call: what was added is said, and what was not is named in `detail`, in
+        the caller's own words. One that failed may still land, if its answer was only late.
+        """
 
         async def add(todo_list: EntityRef) -> ToolEnvelope:
-            await self._ha.add(todo_list, request.item)
-            self._desk.telemetry.event(LogEvent.HOUSEHOLD_TODO_ADDED)
-            return ToolEnvelope.ok(say="Added.")
+            for done, item in enumerate(request.items):
+                try:
+                    await self._ha.add(todo_list, item)
+                except HouseError:
+                    if done == 0:
+                        raise
+                    return _added_some(request.items, done)
+                self._desk.telemetry.event(LogEvent.HOUSEHOLD_TODO_ADDED)
+            total = len(request.items)
+            return ToolEnvelope.ok(say="Added." if total == 1 else f"Added {total} things.")
 
         return await self._write(ctx, EntryPoint.TODO_ADD, request, add)
 
@@ -99,7 +111,7 @@ class TodoService:
     ) -> ToolEnvelope:
         name = self._named(request.list_name)
         # The audit record holds the list's name and the item as a dictated note's text is held.
-        text = f"{name}: {request.item}"
+        text = f"{name}: {'; '.join(request.items)}"
         return await self._desk.serve(ctx, tool, self._on(name, work), writes=True, text=text)
 
     def _named(self, asked: str | None) -> str:
@@ -124,6 +136,14 @@ class TodoService:
                 return ToolEnvelope.because(ReasonCode.HOUSE_UNAVAILABLE)
 
         return guarded
+
+
+def _added_some(items: tuple[str, ...], done: int) -> ToolEnvelope:
+    left: list[JsonValue] = list(items[done:])
+    say = f"I added {done} of {len(items)} things, and couldn't add the rest."
+    return ToolEnvelope.because(
+        ReasonCode.SOME_CALLS_FAILED, say=say, detail={"added": done, "not_added": left}
+    )
 
 
 def _folded(item: TodoItem | str) -> str:

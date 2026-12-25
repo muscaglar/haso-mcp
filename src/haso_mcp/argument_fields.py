@@ -135,6 +135,20 @@ class Fields:
             raise self._broken(key, "must be a colour name such as red, or #rrggbb")
         return found
 
+    def texts(self, key: str, most: int, *, each: int) -> tuple[str, ...]:
+        """Read an array of at most `most` strings of 1 to `each` characters; it may be absent."""
+        if not self.has(key):
+            return ()
+        value = self._required(key)
+        if not isinstance(value, list | tuple):
+            raise self._broken(key, "must be an array of strings")
+        items = cast("Sequence[object]", value)
+        if len(items) > most:
+            raise self._broken(key, f"must hold {_span(0, most)} strings")
+        if any(not isinstance(item, str) or not 0 < len(item) <= each for item in items):
+            raise self._broken(key, f"must hold strings of {_span(1, each)} characters")
+        return tuple(cast("Sequence[str]", items))
+
     def entity_ids(self, key: str, most: int, *, least: int = 0) -> tuple[EntityId, ...]:
         """Read an array of `least..most` entity ids; with `least=0` it may be absent."""
         if least == 0 and not self.has(key):

@@ -8,6 +8,12 @@ a metric name) is marked **contract**.
 The first version, not released yet. Newest first; an entry marked **contract** adds to or changes what a
 client, an operator, a file or a log reader can rely on.
 
+- Fixed, **contract**: `todo_add` takes everything a person named in one call: `also`, at most 19 more items
+  beside `item`. It took one item a call and told the model to repeat the call, and a node that allows a turn
+  four calls stopped after the fourth item with nobody saying what was missing. One call is one write of the
+  `household_write_per_minute` bucket. "Added 6 things.", or, when the house stops half way,
+  `partial / some_calls_failed` with how many were added and which were not. UNVERIFIED against a real Home
+  Assistant.
 - Fixed: a mail whose `text/plain` part is blank beside a full HTML one is kept as its HTML text, and no
   longer moved to Rejected as `unreadable`. The contract and the runbook now say that a quotation mark in the
   provider's `Authentication-Results` header is a rejection, which it always was.

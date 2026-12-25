@@ -184,6 +184,19 @@ async def test_without_the_todo_key_the_tools_are_not_listed_and_answer_as_unkno
     assert _open(cottage) == ["Bread"]
 
 
+async def test_six_things_in_one_call_cost_one_write_and_all_stand_on_the_list(
+    cottage: Cottage,
+) -> None:
+    also = ["eggs", "butter", "cheese", "apples", "tea"]
+
+    answers = [
+        await _todo(cottage, "todo_add", {"item": "milk", "also": also}, "s1") for _ in range(2)
+    ]
+
+    assert [answer.envelope["say"] for answer in answers] == ["Added 6 things."] * 2
+    assert _open(cottage) == ["Bread", *["milk", *also] * 2]
+
+
 async def test_a_burst_of_writes_runs_into_the_small_household_write_bucket(
     cottage: Cottage,
 ) -> None:
