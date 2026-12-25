@@ -1034,9 +1034,20 @@ key-alone or witness scope, and not on the NEVER list.
 - Something the key may not read is as absent as ever: the same empty answer, byte for byte.
 
 `detail`:
-`{"entities": [{"entity_id", "name", "area", "domain", "state", "spoken"?: {"state"}}], "total": integer, "truncated": bool}`.
+`{"entities": [{"entity_id", "name", "area", "domain", "state", "spoken"?: {"state"}}], "total": integer, "truncated": bool, "untrusted"?: true}`.
 `spoken.state` says a state that is a reading in a unit, a moment, a day or a time of day ("Spoken forms",
 section 3).
+
+**`"untrusted": true`** is there when the state of an entity in the answer is WORDS: two or more, with a
+letter in them. The key is absent otherwise.
+
+- Home Assistant's own states are one token (`on`, `not_home`), a number, or a date and a time. Several words
+  were written by somebody: a stream's title, a parcel notice, or a sentence that is meant for a model.
+- The words the owner wrote are marked too (the name of a zone a person is in, an option of a helper): the
+  server cannot tell them apart.
+- A NAME carries no mark. The names are what this tool is searched by, and nearly all are several words.
+- It is a mark for the caller, and taints no session here. A client that keeps a rule about outside text (do
+  not write to memory after it) can go by it.
 
 Reasons: `scope_missing`, `client_suspended`, `rate_limited`, `invalid_arguments`, `house_unavailable`,
 `house_not_synced`.
@@ -1073,6 +1084,9 @@ unit, a moment, a day or a time of day; a moment; a duration; a figure in its un
 - `summary` counts everything the key may read, and is never cut.
 - A recorder read returns at most 500 rows (the newest).
 - `detail.truncated: true` says when either cut something. A client then narrows by domain or names ids.
+
+`detail.untrusted: true` marks an answer of `state`, `last_changed` or `summary` in which a state is words, as
+in `find`. The other kinds answer figures and the state that was asked for.
 
 **Targets.**
 

@@ -8,6 +8,11 @@ a metric name) is marked **contract**.
 The first version, not released yet. Newest first; an entry marked **contract** adds to or changes what a
 client, an operator, a file or a log reader can rely on.
 
+- **contract** `find` and `query` mark an answer that holds words from outside: `"untrusted": true` in
+  `detail` when the STATE of an entity in it is two words or more (a stream's title, a parcel notice, a
+  sentence that is meant for the model). Until now such a sentence reached the model with no mark, though
+  the household mount and the operator mount mark theirs. An ordinary state (`on`, `21.5`, a date and a
+  time) carries none, and the mark taints no session here.
 - The question before a household write says a number as it was dictated: "Shall I add 1.5 kg flour to the
   shopping list?". It said "1 5 kg flour" and "2 milk" for "2% milk", and wrote what was dictated, so the
   one question that is there against mishearing was itself misheard. Text that would lose a mark that means

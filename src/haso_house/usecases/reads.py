@@ -142,7 +142,7 @@ class ReadService:
         said = _Said(self._spoken, self._clock.now())
         listed: list[JsonValue] = [_listing(entity, snapshot, said) for entity in result.hits]
         detail = {"entities": listed, "total": result.total, "truncated": result.truncated}
-        return ToolEnvelope.ok(detail=detail)
+        return ToolEnvelope.ok(detail=detail | _mark(result.hits, snapshot))
 
     async def _answered(self, client: Client, query: ReadQuery) -> ToolEnvelope:
         snapshot = self._snapshot()
@@ -162,15 +162,17 @@ class ReadService:
         cut = query.kind is not QueryKind.SUMMARY and len(entities) > MAX_QUERY_ENTITIES
         entities = entities[:MAX_QUERY_ENTITIES] if cut else entities
         said = _Said(self._spoken, self._clock.now())
-        if query.kind in _MIRROR_KINDS:
+        mark: dict[str, JsonValue] = {}
+        if query.kind in _MIRROR_KINDS:  # the others answer figures, and the state that was asked
             self._log(len(entities), ReadSource.MIRROR, query.kind)
             rows = _mirror_rows(query.kind, entities, snapshot, said)
+            mark = _mark(entities, snapshot)
         else:
             reply = await self._from_recorder(query, entities, snapshot, said)
             if reply is None:
                 return ToolEnvelope.because(ReasonCode.HISTORY_UNAVAILABLE)
             rows, cut = reply[0], cut or reply[1]
-        detail: dict[str, JsonValue] = {"kind": query.kind.value, "rows": rows}
+        detail: dict[str, JsonValue] = {"kind": query.kind.value, "rows": rows} | mark
         return ToolEnvelope.ok(detail=detail | {"truncated": True} if cut else detail)
 
     def _asked_about(
@@ -272,6 +274,18 @@ def _named(entity: Entity) -> dict[str, JsonValue]:
 
 def _state_text(state: EntityState | None) -> str | None:
     return None if state is None else state.state
+
+
+def _mark(entities: Iterable[Entity], snapshot: HouseSnapshot) -> dict[str, JsonValue]:
+    """`"untrusted": true` when the state of one of `entities` is words, and else nothing.
+
+    A state of Home Assistant's own is one token (`not_home`) or a date and a time. Several words
+    are somebody's: a stream's title, a parcel notice, or a sentence that is meant for the model.
+    The mark tells the caller, and taints nothing here.
+    """
+    states = (_state_text(snapshot.state(entity.entity_id)) or "" for entity in entities)
+    words = any(len(state.split()) > 1 and any(map(str.isalpha, state)) for state in states)
+    return {"untrusted": True} if words else {}
 
 
 def _unit_of(state: EntityState | None) -> str | None:
