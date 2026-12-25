@@ -106,10 +106,11 @@ class QueryKind(StrEnum):
     """What is it now? Answered from the mirror; no recorder access."""
 
     LAST_CHANGED = "last_changed"
-    """When did it last change? Answered from the mirror."""
+    """When did it last change? A dropout is no change, so what the mirror saw written within the
+    period is looked up in the history. Without a recorder the mirror's own moment stands."""
 
     WHEN_WAS = "when_was"
-    """When was it last in `state`? Needs history."""
+    """When did it last come into `state`? Needs history."""
 
     HOW_LONG_ON = "how_long_on"
     """For how long was it in `state` (default `on`) during the period? Needs history."""

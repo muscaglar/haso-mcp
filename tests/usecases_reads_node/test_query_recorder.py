@@ -11,18 +11,24 @@ from __future__ import annotations
 
 from dataclasses import replace
 from datetime import timedelta
+from typing import Any
+
+import pytest
 
 from haso_house.domain import (
     EntityId,
     EntryPoint,
+    FetchHistory,
     FetchStatistics,
     JsonValue,
     NumericSummary,
     QueryKind,
     ReadQuery,
+    StateSample,
     TargetSelector,
     ToolEnvelope,
 )
+from haso_house.ports import HaRequestFailedError
 from haso_house.testing import ELM_EPOCH, Elm
 from tests.usecases_reads_node.rig import CannedRecorder, ReadRig, as_kitchen, build_read_rig
 
@@ -98,7 +104,7 @@ async def test_statistics_carry_the_recorders_own_unit_whatever_the_mirror_shows
     ]
 
 
-async def _rows(rig: ReadRig, kind: QueryKind, state: str = "on", hours: int = 1) -> JsonValue:
+async def _rows(rig: ReadRig, kind: QueryKind, state: str = "on", hours: int = 1) -> Any:
     query = ReadQuery(kind, TargetSelector(entity_ids=(PORCH,)), state=state, period_hours=hours)
     envelope = await rig.service.query(QUERY, query)
     assert envelope.detail is not None
@@ -218,3 +224,84 @@ async def test_a_light_back_from_a_radio_dropout_did_not_come_on_at_that_moment(
     assert when == [NAMED | {"state": "on", "at": switched_on}], (
         "asked when the porch light came on, a person is told when its radio came back"
     )
+
+
+LIT_AT = (ELM_EPOCH + timedelta(hours=1)).isoformat()
+
+
+@pytest.mark.parametrize("dropped_out", ["unavailable", "unknown"])
+@pytest.mark.parametrize(
+    ("kind", "said"), [(QueryKind.WHEN_WAS, "at"), (QueryKind.LAST_CHANGED, "last_changed")]
+)
+async def test_a_dropout_is_no_change_whichever_way_the_house_writes_it_down(
+    kind: QueryKind, said: str, dropped_out: str
+) -> None:
+    # A second of `unknown` is what a reload of an integration leaves; a radio's is `unavailable`.
+    rig = build_read_rig()
+    await _switch(rig, "on", HOUR)  # 09:00
+    await _switch(rig, dropped_out, 4 * HOUR)
+    await _switch(rig, "on", 60)  # back at 13:01, still lit
+    await rig.clock.advance(HOUR)
+    rig.sync()
+
+    assert await _rows(rig, kind, hours=24) == [NAMED | {"state": "on", said: LIT_AT}]
+
+
+@pytest.mark.parametrize(
+    ("kind", "said"), [(QueryKind.WHEN_WAS, "at"), (QueryKind.LAST_CHANGED, "last_changed")]
+)
+async def test_a_light_that_was_on_before_the_period_and_dropped_out_in_it_has_no_moment(
+    kind: QueryKind, said: str
+) -> None:
+    # The period begins with the light on. All that is known of 09:00 is that it lies before that,
+    # and the moment its radio came back is not when anybody switched it on.
+    rig = build_read_rig()
+    await _switch(rig, "on", HOUR)
+    await _switch(rig, "unavailable", 4 * HOUR)
+    await _switch(rig, "on", 60)
+    await rig.clock.advance(HOUR)
+    rig.sync()
+
+    assert await _rows(rig, kind, hours=3) == [
+        NAMED | {"state": "on", said: None, "before_period": True}
+    ]
+
+
+async def test_a_change_that_the_recorder_has_not_written_yet_is_the_mirrors_to_tell() -> None:
+    # Home Assistant writes its history a few seconds late. On in the morning, off at noon, on
+    # again five seconds ago: the morning is no answer.
+    rows = [("off", 0.0), ("on", HOUR), ("off", 4 * HOUR)]
+    late = tuple(StateSample(PORCH, state, ELM_EPOCH + timedelta(seconds=s)) for state, s in rows)
+    rig = build_read_rig(CannedRecorder(history=late))
+    await _switch(rig, "on", 8 * HOUR)
+    await rig.clock.advance(5)
+    rig.sync()
+
+    just_now = (ELM_EPOCH + timedelta(hours=8)).isoformat()
+    for kind, said in ((QueryKind.WHEN_WAS, "at"), (QueryKind.LAST_CHANGED, "last_changed")):
+        assert await _rows(rig, kind, hours=24) == [NAMED | {"state": "on", said: just_now}]
+    (how_long,) = await _rows(rig, QueryKind.HOW_LONG_ON, hours=24)
+    assert how_long["seconds"] == 3 * HOUR + 5
+
+
+async def test_when_something_last_changed_is_answered_although_the_recorder_is_down() -> None:
+    rig = build_read_rig()
+    await _switch(rig, "on", HOUR)
+    rig.sync()
+    rig.link.fail_next(FetchHistory, HaRequestFailedError("unknown_error"))
+
+    assert await _rows(rig, QueryKind.LAST_CHANGED, hours=24) == [
+        NAMED | {"state": "on", "last_changed": LIT_AT}
+    ]
+
+
+async def test_the_recorder_is_not_asked_about_what_did_not_change_in_the_period() -> None:
+    rig = build_read_rig()
+    await _switch(rig, "on", HOUR)
+    await rig.clock.advance(4 * HOUR)
+    rig.sync()
+
+    assert await _rows(rig, QueryKind.LAST_CHANGED, hours=1) == [
+        NAMED | {"state": "on", "last_changed": LIT_AT}
+    ]
+    assert rig.link.asked == []
