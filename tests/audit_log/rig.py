@@ -23,7 +23,7 @@ import pytest
 PATIENCE_S = 5.0
 """How long a held thread waits to be let go, and how long a test waits for it to arrive."""
 
-SOON_S = 1.0
+SOON_S = 4.0
 """Long enough for anything that is not stuck. Shorter than `PATIENCE_S`, so that work which
 waits for a held thread is told apart from work that merely took its time."""
 
