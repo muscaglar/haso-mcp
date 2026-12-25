@@ -115,13 +115,15 @@ def _entity(row: JsonObject, sources: _Sources) -> Entity | None:
     device_id = optional_text(entry, "device_id")
     device_area, device_labels = _inherited(device_id, sources.devices)
     area = optional_text(entry, "area_id") or device_area
-    labels = required_texts(entry, "labels") + device_labels + _labels_shown(entry, sources)
+    labels = required_texts(entry, "labels") + device_labels
+    shows = _shown(entry, sources)
     return Entity(
         entity_id=entity_id,
         ref=EntityRef(entity_domain(entity_id), text(entry, "platform"), _unique_id(entry)),
         name=_name(entry, attributes, entity_id),
         area_id=None if area is None else AreaId(area),
-        labels=frozenset(LabelId(label) for label in labels),
+        labels=frozenset(LabelId(label) for label in labels)
+        | (frozenset() if shows is None else shows.labels),
         aliases=texts(entry, "aliases"),
         device_class=(
             optional_text(entry, "device_class")  # the owner's override ("Show as")
@@ -134,6 +136,7 @@ def _entity(row: JsonObject, sources: _Sources) -> Entity | None:
         # behind a "show as" light, and people still say those names.
         hidden=entry.get("hidden_by") == "user",
         entity_category=optional_text(entry, "entity_category"),
+        shows=shows,
     )
 
 
@@ -157,8 +160,8 @@ def _inherited(
     return area or optional_text(parent, "area_id"), labels + required_texts(parent, "labels")
 
 
-def _labels_shown(entry: JsonObject, sources: _Sources) -> tuple[str, ...]:
-    """Return the labels of the switch that this entity shows as a light; () for any other entity.
+def _shown(entry: JsonObject, sources: _Sources) -> Entity | None:
+    """Return the switch that this entity shows as a light (cover, fan); None for any other entity.
 
     Whoever switches the light switches that switch, and Home Assistant copies no label to it.
     """
@@ -166,10 +169,10 @@ def _labels_shown(entry: JsonObject, sources: _Sources) -> tuple[str, ...]:
     shown = options.get(_SHOW_AS) if isinstance(options, Mapping) else None
     switch_id = shown.get("entity_id") if isinstance(shown, Mapping) else None
     switch = sources.rows.get(switch_id) if isinstance(switch_id, str) else None
-    if switch is None:  # it was removed: the light switches nothing
-        return ()
-    _, device_labels = _inherited(optional_text(switch, "device_id"), sources.devices)
-    return required_texts(switch, "labels") + device_labels
+    # None: it was removed, and the light switches nothing. What shows a switch is never one.
+    return (
+        None if switch is None or switch.get("platform") == _SHOW_AS else _entity(switch, sources)
+    )
 
 
 def _device(device_id: str, devices: Mapping[str, JsonObject]) -> JsonObject:

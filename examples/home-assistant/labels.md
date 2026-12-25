@@ -13,7 +13,8 @@ A label on a DEVICE counts for every entity of it, and for every entity of its c
 relay with four channels covers all four. A label on an AREA does nothing here.
 
 A plug SHOWN AS a light is two entities, a `switch` and a `light`. A label on the `switch`, or on the plug's
-device, counts for both. One on the `light` alone counts for the light.
+device, counts for both, and so does an entry under `never` in policy.yaml that pins the `switch`. A label on the
+`light` alone counts for the light.
 
 A label on a Home Assistant GROUP counts for every request that goes through the group: "turn off the server
 strip" is refused, or asks for the press. Each member, named by itself or with its own room, is judged by its

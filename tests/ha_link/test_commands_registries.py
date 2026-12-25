@@ -6,7 +6,14 @@ from typing import Any
 
 import pytest
 
-from haso_house.domain import Entity, EntityRef, FetchRegistries, HouseRegistries, NeverRules
+from haso_house.domain import (
+    Entity,
+    EntityRef,
+    FetchRegistries,
+    HouseRegistries,
+    NeverRule,
+    NeverRules,
+)
 from haso_house.ha.commands import HaDecodeError, decode, follow_up
 from haso_house.ha.commands.requests import ENTRIES_PER_FRAME
 from tests.ha_link.harness import (
@@ -143,6 +150,27 @@ def test_a_plug_shown_as_a_light_has_the_labels_of_its_switch(
     of_the_switch = {"critical_power", "haso_witness"} if protected else set[str]()
     assert shown.labels == {"warm"} | of_the_switch
     assert (NeverRules.with_additions().match(shown) is not None) is protected
+
+
+def test_a_never_pin_of_a_switch_holds_for_the_light_it_is_shown_as() -> None:
+    # The contract tells the owner to pin a door release by domain, platform and unique id: the
+    # switch's, the only ones he can read there. Voice can move the light alone.
+    pin = NeverRule("gate", domain="switch", platform="zwave", unique_id="elm-gate")
+    switch = entity_row("switch.gate", platform="zwave", unique_id="elm-gate")
+    options = {"switch_as_x": {"entity_id": "switch.gate", "invert": False}}
+    light = entity_row("light.gate", platform="switch_as_x", options=options)
+
+    release, shown = merged([switch, light]).entities
+
+    assert shown.shows == release
+    assert NeverRules.with_additions((pin,)).match(shown) == pin
+
+
+def test_a_light_that_names_itself_as_its_switch_shows_nothing() -> None:
+    options = {"switch_as_x": {"entity_id": "light.gate"}}
+    light = entity_row("light.gate", platform="switch_as_x", options=options)
+
+    assert only_entity([light]).shows is None
 
 
 def test_an_option_of_that_name_on_any_other_light_means_nothing() -> None:

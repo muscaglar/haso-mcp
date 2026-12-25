@@ -2499,8 +2499,12 @@ nothing.
 - locks, alarm panels, cameras, device trackers, persons, sirens, valves, buttons, automations, updates;
 - covers with device class `garage`, `door` or `gate`, AND covers with no device class at all;
 - anything labelled `critical_power`. A label counts when it is on the entity, on its device, or on the
-  parent of that device (a relay whose channels Home Assistant lists as child devices). One on a switch counts
-  for the light, cover or fan that Home Assistant SHOWS it AS (its platform `switch_as_x`) as well.
+  parent of that device (a relay whose channels Home Assistant lists as child devices).
+
+What is said of a SWITCH holds for the light, cover or fan that Home Assistant SHOWS it AS (its platform
+`switch_as_x`) as well, because that is a second entity and the only one of the two a client can move. So a
+label on the switch counts for the light, and so does a `never` entry that names the switch's `platform`, with
+or without its unique id. An entry for a whole kind (`domain: switch`) says nothing about such a light.
 
 A device class comes from a state attribute or an owner override, and can be missing. So an unclassified
 cover fails closed. Give every blind a device class in Home Assistant ("Show as": blind, shade, curtain).

@@ -55,6 +55,8 @@ class Entity:
             permission.
         entity_category: "config" or "diagnostic": a setting or a health reading, not a thing a
             person names; None for everything else. Only the vocabulary reads it.
+        shows: The switch that this light (cover, fan) SHOWS, whose power it is; None for any other
+            entity. The NEVER list reads it: what the owner said of that switch holds here.
 
     Raises:
         InvalidValueError: `ref` names another domain than `entity_id` does.
@@ -71,6 +73,7 @@ class Entity:
     device_id: str | None = None
     hidden: bool = False
     entity_category: str | None = None
+    shows: Entity | None = None
 
     def __post_init__(self) -> None:
         if self.ref.domain != entity_domain(self.entity_id):
