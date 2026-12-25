@@ -232,15 +232,36 @@ async def test_a_phone_home_assistant_refuses_or_does_not_have_is_unavailable(ri
     assert rig.telemetry.events_named(LogEvent.HOUSEHOLD_PHONE_SENT) == []
 
 
-async def test_a_send_that_hangs_is_given_up_on_within_the_facades_limit(rig: Rig) -> None:
-    rig.link.hold(NotifyPhone)
+@pytest.mark.parametrize("drops", [False, True], ids=["late", "dropped"])
+async def test_a_note_whose_answer_never_came_may_be_on_the_phone_and_is_told_as_that(
+    rig: Rig, drops: bool
+) -> None:
+    # Told that the house isn't answering, a person or a model sends it again: two notes.
+    rig.link.answer_late(NotifyPhone, 30.0)
 
     sending = asyncio.ensure_future(rig.phones.send_to_phone(rig.ctx(), SUPPER))
-    await rig.clock.advance(10.0)
+    await rig.clock.advance(1.0)
+    if drops:
+        rig.link.disconnect()
+    else:
+        await rig.clock.advance(9.0)
     answer = await asyncio.wait_for(sending, WAIT_S)
 
-    assert answer.reason is ReasonCode.HOUSE_UNAVAILABLE
+    assert rig.sent() == 1
+    assert (answer.status, answer.reason) == ("partial", ReasonCode.SOME_CALLS_FAILED)
+    assert answer.say == "I'm not sure that it was sent to Alice's phone."
+    assert answer.detail is None
     assert rig.link.timeouts == [10.0]
+    assert rig.telemetry.events_named(LogEvent.HOUSEHOLD_PHONE_SENT) == [], "not known"
+    assert [c.text for c in rig.guard.concluded] == [None]
+
+
+async def test_a_note_that_never_left_was_not_sent(rig: Rig) -> None:
+    rig.link.disconnect()
+
+    answer = await rig.phones.send_to_phone(rig.ctx(), SUPPER)
+
+    assert (answer.reason, rig.sent()) == (ReasonCode.HOUSE_UNAVAILABLE, 0)
 
 
 async def test_nothing_of_a_note_reaches_a_log_a_span_a_metric_or_the_audit_trail(

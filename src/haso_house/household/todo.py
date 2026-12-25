@@ -33,10 +33,8 @@ from haso_house.household.config import TodoConfig
 from haso_house.household.notes import folded
 from haso_house.household.service import HouseholdDesk
 from haso_house.ports import (
-    HaRequestTimeoutError,
     HouseError,
     HouseNotSyncedError,
-    HouseUnavailableError,
     LogEvent,
     wait_at_most,
 )
@@ -50,9 +48,6 @@ _NOT_ON_THE_LIST = "I can't find that on the list."
 _SEVERAL_MATCH = "More than one item matches that, so I've left them."
 _MOST_SAID_BACK = 200
 """Characters: of more items than this holds, the answer says only how many they are."""
-
-_NEVER_ANSWERED = (HaRequestTimeoutError, HouseUnavailableError, TimeoutError)
-"""Late, or the connection dropped on the way: what was asked for may have been done."""
 
 type _Work[AnswerT] = Callable[[EntityRef], Awaitable[AnswerT]]
 type _Found = Mapping[str, Sequence[TodoItem]]
@@ -169,9 +164,10 @@ class TodoService:
     ) -> tuple[int, bool]:
         """`do` each item until one fails or time is up: how many are done, and is the next unsure.
 
-        The first has the facade's own time, as the only one of a call has, and its failure rises.
+        Unsure is one that was sent and never answered: it may have been done. The first has the
+        facade's own time, as the only one of a call has, and rises when it failed for certain.
         The others share what is left of `SEVERAL_WITHIN_S`: none is begun that would not end in
-        it at the pace of the slowest so far. Unsure is one that was sent and never answered.
+        it at the pace of the slowest so far.
         """
         clock, slowest = self._desk.clock, 0.0
         for done, item in enumerate(items):
@@ -182,9 +178,10 @@ class TodoService:
             try:
                 await (wait_at_most(clock, do(item), left) if done else do(item))
             except (HouseError, TimeoutError) as error:
-                if not done:
+                unsure = not isinstance(error, HouseError) or error.maybe_done
+                if not (done or unsure):
                     raise
-                return done, isinstance(error, _NEVER_ANSWERED)
+                return done, unsure
             slowest = max(slowest, clock.monotonic() - began)
         return len(items), False
 
@@ -290,7 +287,8 @@ def _some_of_it(
             detail[key] = list(items)
             said.append(sentence.format(_aloud(items)))
     # Nothing done, and nothing failed: not one of them is on the list, or it could be several.
-    reason = ReasonCode.SOME_CALLS_FAILED if done else ReasonCode.NO_MATCH
+    maybe = done or "unknown" in detail
+    reason = ReasonCode.SOME_CALLS_FAILED if maybe else ReasonCode.NO_MATCH
     return ToolEnvelope.because(reason, say=" ".join(said), detail=detail)
 
 

@@ -151,7 +151,8 @@ class Conversation:
         """Send `frames` and return their results in the same order. The caller bounds the wait.
 
         Raises:
-            HouseUnavailableError: The connection is over, or ended before every reply came.
+            HouseUnavailableError: The connection is over, or ended before every reply came:
+                then what was sent is `maybe_done`.
             HaRequestFailedError: Home Assistant answered one of the frames with an error.
         """
         if self._over:
@@ -168,7 +169,8 @@ class Conversation:
                     await self._connection.send(numbered(frame, self._last_id))
             return list(await asyncio.gather(*mine.values()))
         except TransportError as error:
-            raise HouseUnavailableError("the connection failed while sending") from error
+            told = "the connection failed while sending"
+            raise HouseUnavailableError(told, maybe_done=True) from error
         finally:
             for message_id, asker in mine.items():
                 self._askers.pop(message_id, None)  # a reply that comes too late finds nobody
@@ -194,9 +196,10 @@ class Conversation:
                     self._settle(reply)
         finally:
             self._over = True
+            dropped = "the connection dropped mid-request"
             for asker in self._askers.values():
                 if not asker.done():
-                    asker.set_exception(HouseUnavailableError("the connection dropped mid-request"))
+                    asker.set_exception(HouseUnavailableError(dropped, maybe_done=True))
 
     def _settle(self, reply: ResultFrame | ErrorFrame) -> None:
         asker = self._askers.get(reply.message_id)
