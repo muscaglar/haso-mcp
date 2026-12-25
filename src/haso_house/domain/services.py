@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum, StrEnum
 from types import MappingProxyType
+from typing import ClassVar
 
 from haso_house.domain.errors import InvalidValueError
 from haso_house.domain.ids import (
@@ -220,18 +221,17 @@ class CallStatus(StrEnum):
     """The connection to Home Assistant was down."""
 
 
-LOST_AFTER_SENDING = "house_unavailable"
-"""The error code of an UNAVAILABLE call whose connection was lost: its outcome is not known.
-
-The other one, `house_not_synced`, is raised before anything is sent."""
-
-
 @dataclass(frozen=True, slots=True)
 class EntityOutcome:
     """The result for one entity.
 
     `error_code` is a short stable code when not EXECUTED, never free text from a third party.
     """
+
+    LOST_AFTER_SENDING: ClassVar[str] = "house_unavailable"
+    """The error code of an UNAVAILABLE call whose connection was lost: its outcome is not known.
+
+    The other one, `house_not_synced`, is raised before anything is sent."""
 
     entity_id: EntityId
     service: HouseService
@@ -242,7 +242,7 @@ class EntityOutcome:
     def may_have_changed(self) -> bool:
         """Whether the call was accepted, or was sent and never answered: the device may act yet."""
         if self.status is CallStatus.UNAVAILABLE:
-            return self.error_code == LOST_AFTER_SENDING
+            return self.error_code == self.LOST_AFTER_SENDING
         return self.status in (CallStatus.EXECUTED, CallStatus.TIMED_OUT)
 
 

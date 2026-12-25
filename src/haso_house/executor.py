@@ -11,7 +11,6 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 
 from haso_house.domain import (
-    LOST_AFTER_SENDING,
     REPLAY_WINDOW_S,
     ApprovalSeal,
     ApprovedAction,
@@ -291,7 +290,7 @@ _FIXED_CODES: tuple[tuple[tuple[type[Exception], ...], CallStatus, str], ...] = 
     # tampering) and reported it as blocked, so both layers' block counters agree.
     ((InvalidValueError,), CallStatus.BLOCKED, "malformed_call"),
     ((HouseNotSyncedError,), CallStatus.UNAVAILABLE, "house_not_synced"),
-    ((HouseUnavailableError,), CallStatus.UNAVAILABLE, LOST_AFTER_SENDING),
+    ((HouseUnavailableError,), CallStatus.UNAVAILABLE, EntityOutcome.LOST_AFTER_SENDING),
 )
 
 
