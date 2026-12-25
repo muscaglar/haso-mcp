@@ -6,7 +6,8 @@ first, a group's members would tell whether an entity the caller cannot see exis
 
 1. scope     a target outside the client's key-alone AND witness scopes is `out_of_scope`
 2. size      more targets than the policy's cap (12) is `too_many_targets`; nothing is trimmed
-3. NEVER     a target on the NEVER list is `never_tier`, for every client
+3. NEVER     a target on the NEVER list is `never_tier`, for every client, and so is a group the
+             owner put there: its label or pin holds for every member reached through it
 4. services  the frozen service table, then the owner's audited scenes and scripts
 5. tier      count, scope, service, label, a missing clamp or a colour the owner did not open
              can need a WITNESS; nothing lowers
@@ -70,8 +71,10 @@ from haso_house.domain import (
 from haso_house.policy.checks import proof_is_enough, reach_of, witness_rule
 from haso_house.policy.planning import plan_target
 from haso_house.policy.rules import (
+    Leaves,
     asked_not_refused,
     group_leaves,
+    group_verdict,
     policy_hash,
     raised_by_count_alone,
     tier_for_count,
@@ -120,6 +123,7 @@ class _Case:
     entities: tuple[Entity, ...]
     proof: ConfirmationProof | None
     now: datetime
+    groups: tuple[EntityVerdict, ...] = ()  # what the owner said of the groups taken apart
 
 
 @dataclass(frozen=True, slots=True)
@@ -198,7 +202,7 @@ class PolicyEngine:
         started = self._clock.monotonic()
         with self._telemetry.span(SpanName.POLICY_EVALUATE) as span:
             case = self._case(proposal, snapshot, proof)
-            self._report_never(case.entities)
+            self._report_never(case)
             found = self._settle(case)
             decision = self._decide(case, ref, found)
             outcome = outcome_of(decision)
@@ -268,6 +272,7 @@ class PolicyEngine:
 
         A group stands for its members; one that cannot be read leaves nothing to act on.
         """
+        groups: tuple[Entity, ...] = ()
         if not proposal.claims.well_formed:
             # Read as "tainted, no wake word, nothing said", whatever the claim's own flags say.
             proposal = replace(proposal, claims=TurnClaims.untrusted())
@@ -278,8 +283,11 @@ class PolicyEngine:
             entities = () if script is None else (script,)
         else:  # an action, or a scene's: one part per light
             named = (snapshot.entity(e.entity_id) or e for e in work.entities)
-            entities = group_leaves(snapshot, named) or ()
-        return _Case(proposal, snapshot, entities, proof, self._clock.now())
+            leaves = group_leaves(snapshot, named) or Leaves()
+            entities, groups = leaves.members, leaves.groups
+        said = (group_verdict(self._never, group) for group in groups)
+        marked = tuple(verdict for verdict in said if verdict is not None)
+        return _Case(proposal, snapshot, entities, proof, self._clock.now(), marked)
 
     def _settle(self, case: _Case) -> _Stopped | _Allowed:
         """Run every check, in the module's order. Shared by `evaluate` and `explain`."""
@@ -291,7 +299,7 @@ class PolicyEngine:
             judged = [self._judge_script(case.proposal.tool, work.routine, entities[0])]
         else:  # a group in a scene's place stands for lights no part of it sets: out of scope
             judged = [self._judge(case, work.part_for(e.entity_id), e) for e in entities]
-        verdicts = tuple(target.verdict for target in judged)
+        verdicts = (*(target.verdict for target in judged), *case.groups)
         seen = {verdict.rule for verdict in verdicts}
         caps = self._document.limits.lowered_to(case.proposal.client.key_alone.max_entities)
         by_count = tier_for_count(len(entities), caps)  # a group is its members, each once
@@ -412,10 +420,11 @@ class PolicyEngine:
             self._telemetry.event(LogEvent.POLICY_CLAMPED, clamp_id=found.adjustment.clamp_id)
         return Approved(action, found.adjustment, found.left_out, found.volume_unknown)
 
-    def _report_never(self, entities: Sequence[Entity]) -> None:
+    def _report_never(self, case: _Case) -> None:
         """Log every NEVER rule the targets fall under, whatever reason the refusal will name."""
-        matches = (self._never.match(entity) for entity in entities)
+        matches = (self._never.match(entity) for entity in case.entities)
         hits = Counter(rule.rule_id for rule in matches if rule is not None)
+        hits.update(verdict.rule_id for verdict in case.groups if verdict.rule_id is not None)
         for rule_id, n in sorted(hits.items()):
             self._telemetry.event(LogEvent.POLICY_NEVER_BLOCKED, rule_id=rule_id, entity_count=n)
             self._telemetry.count(MetricName.NEVER_BLOCKS, layer=PolicyLayer.ENGINE)

@@ -77,4 +77,13 @@ def test_a_group_is_replaced_by_its_members_or_the_whole_request_is_unreadable(
 
     found = group_leaves(snapshot, named)
 
-    assert (None if found is None else tuple(e.entity_id for e in found)) == leaves
+    assert (None if found is None else tuple(e.entity_id for e in found.members)) == leaves
+
+
+def test_the_groups_met_on_the_way_are_told_for_the_owner_may_have_labelled_one() -> None:
+    snapshot = house()
+
+    found = group_leaves(snapshot, [snapshot.entities[EntityId("light.nested")]])
+
+    assert found is not None
+    assert [group.entity_id for group in found.groups] == ["light.nested", "light.pair"]

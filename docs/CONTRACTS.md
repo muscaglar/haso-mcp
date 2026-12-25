@@ -2516,6 +2516,14 @@ under `never` by domain, platform and unique id.
   lamps is thirteen entities, and ELEVEN counted lights.
 - Every member is held to scope, labels (`critical_power`, `haso_witness`) and NEVER. Each is called one by
   one and written to the EXECUTION record. The DECISION record keeps the id the caller named.
+- What the owner says of the GROUP itself holds for every request that reaches its members through it, by its
+  name, its id, its area or a group around it. `critical_power` on it, or a `never` entry that fits it, is
+  `refused / never_tier`; `haso_witness` on it asks for the press. Its members, named one by one, are judged
+  by their own labels alone. So label the members of a group whose power matters, or their devices:
+  `haso-mcp lint` names the ones that lack `critical_power`.
+- A cover group with no device class is not taken for a door: its covers are judged by theirs.
+- A CLAMP pinned to a group bounds nothing, and a `shared` pin of one gives no reach: pin each member.
+  `haso-mcp lint` reports the first as a problem and warns of the second.
 - `haso-mcp reach` gives a group no line, because each member has its own.
 - A group whose member list cannot be read in full is answered like a target that is not there, and nothing
   is sent. That is a group that is unavailable, or that lists an entity the mirror does not hold.

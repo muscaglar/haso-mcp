@@ -8,6 +8,15 @@ a metric name) is marked **contract**.
 The first version, not released yet. Newest first; an entry marked **contract** adds to or changes what a
 client, an operator, a file or a log reader can rely on.
 
+- **contract** `critical_power`, `haso_witness` and a `never` entry now hold on a Home Assistant GROUP. A
+  group is judged as its members, and what the owner had said of the group itself was dropped on the way:
+  a labelled or pinned group was switched on the key alone, and nothing said so. Now a request that reaches
+  members through such a group is `refused / never_tier`, or asks for the press; so is "turn off the
+  kitchen" where such a group stands in the kitchen, as for any labelled light. It only ever gets stricter.
+  Members named one by one are still judged by their own labels. If you labelled or pinned a group and did
+  not mean this, take the label or the entry away. `haso-mcp lint` now fails on a clamp pinned to a group,
+  which bounds nothing, and warns of a `shared` pin of one, which gives no reach, and of a group labelled
+  `critical_power` with members that are not.
 - One media player no longer takes the house away. Home Assistant writes a changed feature mask to its
   registry, each time an Apple TV connects or leaves for one, and the mirror took that for a changed label:
   it stopped serving until a full load, so every request of every client was answered `unavailable` and the

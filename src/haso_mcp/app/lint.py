@@ -9,7 +9,15 @@ from __future__ import annotations
 from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import astuple, dataclass
 
-from haso_house.domain import Client, EntityRef, HouseSnapshot, PolicyDocument
+from haso_house.domain import (
+    CRITICAL_LABEL,
+    GROUP_PLATFORM,
+    Client,
+    Entity,
+    EntityRef,
+    HouseSnapshot,
+    PolicyDocument,
+)
 from haso_house.household import resolve_calendars
 from haso_house.ports import HouseView
 from haso_mcp.app.household import Household
@@ -72,6 +80,12 @@ class HouseLint:
         for field, ref in references:
             if ref is not None:
                 yield self._resolved(field, ref)
+        for clamp in policy.clamps:  # only its members are ever set to a number
+            if clamp.entity is not None and clamp.entity.platform == GROUP_PLATFORM:
+                yield (
+                    f"clamp {clamp.clamp_id}: entity {_written(clamp.entity)} is a group, so it "
+                    "bounds nothing: pin it to each member"
+                )
         entities = self._snapshot.entities.values()
         for rule in policy.never:
             if rule.unique_id is not None:
@@ -130,6 +144,39 @@ class HouseLint:
             )
         return sorted(warnings)
 
+    def groups(self, clients: Sequence[Client]) -> list[str]:
+        """Pins and labels on a Home Assistant GROUP that do less than they seem to.
+
+        A group is judged as its members: one `shared` names gives no reach, and one labelled
+        `critical_power` leaves each member to a request that names it, or its room.
+        """
+        shared = (
+            f"warning: client {client.client_id}: key_alone.shared {_written(ref)} is a group, so "
+            "it gives no reach: pin each member"
+            for client in clients
+            for ref in client.key_alone.shared
+            if ref.platform == GROUP_PLATFORM
+        )
+        critical = (
+            f"warning: {group.entity_id}: critical_power on a group refuses only a request that "
+            f"goes through the group; label its members, or their devices, too: {open_members}"
+            for group in self._snapshot.entities.values()
+            if group.ref.platform == GROUP_PLATFORM and CRITICAL_LABEL in group.labels
+            if (open_members := self._members_without(group))
+        )
+        return sorted((*shared, *critical))
+
+    def _members_without(self, group: Entity) -> str:
+        """The members of `group` that `critical_power` does not protect; empty when it does all."""
+        state = self._snapshot.state(group.entity_id)
+        listed = None if state is None else state.attributes.get("entity_id")
+        if not isinstance(listed, Sequence) or isinstance(listed, str) or not listed:
+            return "it lists none now"
+        labelled = {
+            e for e, each in self._snapshot.entities.items() if CRITICAL_LABEL in each.labels
+        }
+        return ", ".join(str(member) for member in listed if member not in labelled)
+
     def _resolved(self, field: str, ref: EntityRef) -> str | None:
         return None if self._snapshot.by_ref(ref) is not None else _unresolved(field, ref)
 
@@ -167,6 +214,7 @@ class LintReport:
             for client in clients
             if client.key_alone.all_areas and client.key_alone.domains is None
         )
+        wide += lint.groups(clients)
         notes = [SHARED_NOTES] if household is not None and household.notes_shared else []
         summary = (
             f"{counted(len(errors), 'problem') if errors else 'no problems'} found: "
@@ -187,5 +235,8 @@ def _located(where: object, checks: Iterable[str | None]) -> Iterator[str | None
 
 
 def _unresolved(field: str, ref: EntityRef) -> str:
-    named = f"{ref.domain}/{ref.platform}/{ref.unique_id}"
-    return f"{field} {named} does not resolve to exactly one entity"
+    return f"{field} {_written(ref)} does not resolve to exactly one entity"
+
+
+def _written(ref: EntityRef) -> str:
+    return f"{ref.domain}/{ref.platform}/{ref.unique_id}"

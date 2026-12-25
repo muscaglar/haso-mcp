@@ -1,0 +1,107 @@
+"""What `lint` says of a Home Assistant GROUP the owner's files or labels name.
+
+A group is judged as its members, so a clamp or a `shared` pin on it does nothing at all, and
+`critical_power` on it leaves each member open to a request that names the member or its room.
+"""
+
+from __future__ import annotations
+
+from dataclasses import replace
+
+import pytest
+
+from haso_house.domain import (
+    ClampKind,
+    ClientEntry,
+    EntityRef,
+    KeyAloneScope,
+    NumericClamp,
+)
+from haso_house.testing import Elm, make_entity
+from haso_mcp.app import cli
+from tests.cli.conftest import CommandLine
+
+STRIP = make_entity("light.server_strip", platform="group", labels=("critical_power",))
+COUNTER = "light.kitchen_counter"
+
+
+async def _lint(haso: CommandLine) -> tuple[int, list[str]]:
+    """The exit code, and every line about the group."""
+    ended = await haso("lint")
+    return ended.code, [line for line in ended.out.splitlines() if "server_strip" in line]
+
+
+async def test_lint_names_the_members_that_critical_power_on_their_group_does_not_protect(
+    haso: CommandLine,
+) -> None:
+    ceiling = haso.house.registries().entities
+    labelled = next(entity for entity in ceiling if entity.entity_id == Elm.kitchen_ceiling)
+    haso.house.update_entity(replace(labelled, labels=STRIP.labels))
+    haso.house.add_entity(STRIP, entity_id=[Elm.kitchen_ceiling, COUNTER])
+
+    assert await _lint(haso) == (
+        cli.EXIT_OK,
+        [
+            "warning: light.server_strip: critical_power on a group refuses only a request that "
+            f"goes through the group; label its members, or their devices, too: {COUNTER}"
+        ],
+    )
+
+
+async def test_lint_says_when_the_members_of_such_a_group_cannot_be_read(
+    haso: CommandLine,
+) -> None:
+    haso.house.add_entity(STRIP, "unavailable")  # Home Assistant drops the list with the group
+
+    _, about = await _lint(haso)
+
+    assert [line.endswith("too: it lists none now") for line in about] == [True]
+
+
+@pytest.mark.parametrize("members", [[Elm.kitchen_ceiling], [Elm.kitchen_ceiling, COUNTER]])
+async def test_a_group_whose_members_all_carry_the_label_is_nothing_to_warn_of(
+    haso: CommandLine, members: list[str]
+) -> None:
+    for entity in haso.house.registries().entities:
+        if entity.entity_id in members:
+            haso.house.update_entity(replace(entity, labels=STRIP.labels))
+    haso.house.add_entity(STRIP, entity_id=[*members])
+
+    assert await _lint(haso) == (cli.EXIT_OK, [])
+
+
+async def test_a_clamp_pinned_to_a_group_is_a_problem_because_it_bounds_nothing(
+    haso: CommandLine,
+) -> None:
+    group = replace(STRIP, labels=frozenset())
+    haso.house.add_entity(group, entity_id=[COUNTER])
+    clamp = NumericClamp("elm.dim", ClampKind.SET_BRIGHTNESS, 0.0, 30.0, entity=group.ref)
+    haso.policy = replace(haso.policy, clamps=(*haso.policy.clamps, clamp))
+
+    ended = await haso("lint")
+
+    assert ended.code == cli.EXIT_FINDINGS
+    assert ended.out.splitlines()[0] == (
+        f"{haso.root / 'policy.yaml'}: clamp elm.dim: entity light/group/{group.ref.unique_id} is "
+        "a group, so it bounds nothing: pin it to each member"
+    )
+
+
+async def test_a_shared_pin_of_a_group_is_warned_of_because_it_gives_no_reach(
+    haso: CommandLine,
+) -> None:
+    group = replace(STRIP, labels=frozenset())
+    haso.house.add_entity(group, entity_id=[COUNTER])
+    kitchen, *others = haso.clients.entries
+    button = EntityRef("light", "hue", "elm-hallway-ceiling")
+    shared = KeyAloneScope(kitchen.client.key_alone.areas, frozenset({group.ref, button}))
+    entry = ClientEntry(replace(kitchen.client, key_alone=shared), kitchen.keys)
+    haso.clients = replace(haso.clients, entries=(entry, *others))
+
+    ended = await haso("lint")
+
+    assert ended.code == cli.EXIT_OK
+    assert (
+        "warning: client kitchen-node: key_alone.shared "
+        f"light/group/{group.ref.unique_id} is a group, so it gives no reach: pin each member"
+    ) in ended.out.splitlines()
