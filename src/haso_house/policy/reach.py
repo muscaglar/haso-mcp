@@ -166,7 +166,7 @@ def request_caps(client: Client, limits: EntityLimits) -> str:
 
 
 def own_rules(client: Client) -> str:
-    """What the client's own `confirm` and `routines` add to its line; nothing without either.
+    """What the client's own `confirm` and `routines` say, for its owner; empty without either.
 
     A question takes nothing off the reach list: whoever holds the key can say yes to it.
     """
@@ -177,7 +177,7 @@ def own_rules(client: Client) -> str:
     if client.routines is not None:
         listed = ", ".join(sorted(client.routines))
         said.append(f"its only routines: {listed}" if listed else "it has no routine")
-    return "".join(f"; {each}" for each in said)
+    return "; ".join(said)
 
 
 def _probes(kind: ActionKind, entity: Entity) -> tuple[EntityAction, ...]:

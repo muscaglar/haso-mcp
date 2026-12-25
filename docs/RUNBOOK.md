@@ -205,7 +205,7 @@ routines. Both keys stand on that client's entry in `clients.yaml`, and both onl
 2. **Its own routines:** `routines: [goodnight]` leaves it that one, `routines: none` leaves it none. The
    others do not exist for it. It is not shown them, and asking for one gets the answer of a made-up name.
 3. Raise `serial`, run `lint` and `reach`. The routine lines that went are the ones you meant. The summary
-   says `it is asked first before every routine` and `its only routines: goodnight`.
+   of either command says `it is asked first before every routine; its only routines: goodnight`.
 4. A client that is asked about everything asks often. Every question that nobody says yes to counts toward
    `challenge_mints_per_10_min` of its `limits` (6); beyond it the answer is `challenge_mint_limited`. Raise
    it for such a client. The same answer comes from a client two people share, while one of them walks to the

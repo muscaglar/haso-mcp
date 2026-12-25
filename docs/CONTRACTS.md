@@ -2338,7 +2338,8 @@ key alone.
   a routine tells of it.
 - An empty list and a blank value are refused: write `none`.
 - An id policy.yaml does not declare names no routine. The server starts, and `haso-mcp lint` reports it.
-- `haso-mcp reach` shows what is left.
+- `haso-mcp reach` shows what is left. Its summary, and `lint` before its own, say both keys of a client that
+  has one.
 
 ```yaml
   - id: hall-phone                # asks before everything, and knows one routine

@@ -20,6 +20,7 @@ from haso_house.domain import (
     Scope,
 )
 from haso_house.household import resolve_calendars
+from haso_house.policy import own_rules
 from haso_house.ports import HouseView
 from haso_mcp.app.household import Household
 from haso_mcp.config import Settings
@@ -180,10 +181,14 @@ class HouseLint:
 
 @dataclass(frozen=True, slots=True)
 class LintReport:
-    """Everything `lint` found: errors fail the command, warnings do not."""
+    """Everything `lint` found: errors fail the command, warnings do not.
+
+    `own_rules` is no finding: what the `confirm` and `routines` of each client that has one say.
+    """
 
     errors: tuple[str, ...]
     warnings: tuple[str, ...]
+    own_rules: tuple[str, ...]
     summary: str
 
     @classmethod
@@ -219,11 +224,16 @@ class LintReport:
         )
         narrowing = lint.narrowing(clients, policy)
         warnings = (*covers, *wide, *lint.ignored_anchors(clients), *narrowing, *notes)
-        return cls(errors, warnings, summary)
+        own = sorted(
+            f"client {client.client_id}: {rules}"
+            for client in clients
+            if (rules := own_rules(client))
+        )
+        return cls(errors, warnings, tuple(own), summary)
 
     def lines(self) -> list[str]:
         """What the command prints, errors first, the summary last."""
-        return [*self.errors, *self.warnings, self.summary]
+        return [*self.errors, *self.warnings, *self.own_rules, self.summary]
 
 
 def _located(where: object, checks: Iterable[str | None]) -> Iterator[str | None]:

@@ -87,8 +87,28 @@ async def test_lint_names_a_routine_of_a_list_that_policy_does_not_declare(
     assert ended.code == cli.EXIT_FINDINGS
     assert [line for line in ended.out.splitlines() if not line.startswith("warning: ")] == [
         f"{clients}: client lounge-node: routines godnight is not a routine of policy.yaml",
+        "client lounge-node: its only routines: godnight, goodnight",
         "1 problem found: 4 clients, 22 references checked, 1 cover without a device class",
     ]
+
+
+async def test_lint_shows_what_each_narrowed_client_is_held_to_before_its_summary(
+    haso: CommandLine,
+) -> None:
+    *before, _ = (await haso("lint")).out.splitlines()
+    change(haso, "lounge-node", confirm=ClientConfirm.ROUTINES, routines=frozenset({GOODNIGHT}))
+    change(haso, "kitchen-node", confirm=ClientConfirm.ALWAYS)
+
+    ended = await haso("lint")
+
+    *found, kitchen, lounge, summary = ended.out.splitlines()
+    assert ended.code == cli.EXIT_OK
+    assert summary.startswith("no problems found")
+    assert [kitchen, lounge] == [
+        "client kitchen-node: it is asked first before everything",
+        "client lounge-node: it is asked first before every routine; its only routines: goodnight",
+    ]
+    assert found == before  # it is no finding: neither key has anything wrong with it here
 
 
 BUTTON = (
@@ -142,7 +162,7 @@ async def test_lint_warns_of_what_an_entry_says_and_cannot_do_and_never_fails(
 
     ended = await haso("lint")
 
-    about = lines_of(ended.out, "lounge-node")
+    about = [line for line in lines_of(ended.out, "lounge-node") if line.startswith("warning: ")]
     assert ended.code == cli.EXIT_OK
     assert len(about) == len(told)
     assert all(line.startswith(start) for line, start in zip(about, told, strict=True))

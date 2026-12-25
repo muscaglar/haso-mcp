@@ -248,7 +248,8 @@ def _reach_summary(
         services = counted(len({entry.service for entry in mine}), "service")
         line = f"{client.client_id}: with no witness it reaches {entities} through {services}"
         at_once = f", {request_caps(client, limits)}" if mine else ""
-        yield f"{line}{at_once}{own_rules(client)}"
+        rules = own_rules(client)
+        yield f"{line}{at_once}; {rules}" if rules else f"{line}{at_once}"
 
 
 async def _policy_explain(call: _Call) -> int:
