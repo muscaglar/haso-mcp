@@ -73,12 +73,14 @@ answers speak too:
 
 **The words are fixed.** Each reason has a fixed sentence (`DEFAULT_SAY` in
 `src/haso_house/domain/envelope.py`). Four reasons are worded by their CAUSE instead, in the fixed templates
-below. A template holds whole numbers, and never an entity, a name or an area. There are three exceptions.
+below. A template holds whole numbers, and never an entity, a name or an area. There are four exceptions.
 The question every `save_scene` asks names the area and the scene, because that is what the person says yes
 to. The answer of a `send_to_phone` that was sent names the person, as household.yaml spells the name,
 because that is whom the person asked for. The answers of a `say_in_room` name rooms, as household.yaml
 spells them: the room it was said in, or, for a room household.yaml does not list, every room it does,
-because those are where the house can speak. A routine's own question is no template at all: it is the
+because those are where the house can speak. The answer of a `todo_add` or `todo_done` that was done in part
+names the items that were not, in the caller's own words, because a person who hears only a number cannot say
+them again (section 3.3). A routine's own question is no template at all: it is the
 owner's line in policy.yaml (`ask`, section 8), said as written.
 
 | Reason | When | `say` |
