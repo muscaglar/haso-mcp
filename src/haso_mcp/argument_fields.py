@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import contextlib
 import math
+import re
 from collections.abc import Mapping, Sequence
 from enum import StrEnum
 from typing import cast
@@ -23,12 +24,16 @@ from haso_house.domain import (
     parse_entity_id,
 )
 
+_HALF_A_CHARACTER = re.compile("[\ud800-\udfff]")
+"""A lone surrogate: Python's strings hold one, and no encoding of a text can write it."""
+
 
 class Fields:
     """One JSON object of arguments, read field by field against its schema.
 
     Construction refuses a non-object and any key not in `allowed`; every reader raises
-    `InvalidValueError`.
+    `InvalidValueError`. No reader hands on a text with half of a Unicode character in it, which
+    JSON can write: Home Assistant answers a frame that holds one by closing the connection.
     """
 
     def __init__(self, raw: object, path: str, *allowed: str) -> None:
@@ -51,7 +56,7 @@ class Fields:
             raise self._broken(key, "must be a string")
         if len(value) < least or (most is not None and len(value) > most):
             raise self._broken(key, f"must be {_span(least, most)} characters long")
-        return value
+        return self._whole(key, value)
 
     def optional_text(self, key: str, *, most: int | None = None) -> str | None:
         """Read a string that may be absent. An explicit null is a wrong type, not an absence."""
@@ -100,7 +105,7 @@ class Fields:
             return None
         value = self._raw[key]
         if isinstance(value, str):
-            return value
+            return self._whole(key, value)
         amount = _finite(value)
         if amount is None:
             raise self._broken(key, "must be a finite number or a string")
@@ -147,7 +152,7 @@ class Fields:
             raise self._broken(key, f"must hold {_span(0, most)} strings")
         if any(not isinstance(item, str) or not 0 < len(item) <= each for item in items):
             raise self._broken(key, f"must hold strings of {_span(1, each)} characters")
-        return tuple(cast("Sequence[str]", items))
+        return tuple(self._whole(key, item) for item in cast("Sequence[str]", items))
 
     def entity_ids(self, key: str, most: int, *, least: int = 0) -> tuple[EntityId, ...]:
         """Read an array of `least..most` entity ids; with `least=0` it may be absent."""
@@ -168,6 +173,11 @@ class Fields:
     def child(self, key: str, *allowed: str) -> Fields:
         """Read a required nested object that accepts only the `allowed` keys."""
         return Fields(self._required(key), f"{self.path}.{key}", *allowed)
+
+    def _whole(self, key: str, text: str) -> str:
+        if _HALF_A_CHARACTER.search(text):
+            raise self._broken(key, "must be valid Unicode text")
+        return text
 
     def _required(self, key: str) -> object:
         if key not in self._raw:

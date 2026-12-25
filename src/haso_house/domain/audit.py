@@ -277,7 +277,8 @@ def audit_text(text: str, status: EnvelopeStatus, tool: EntryPoint) -> tuple[str
     The text is dropped for a `miss`, whose words went on to a language model, and for a SENTENCE
     answered `unavailable`: with the house away that is the answer to any sentence, and it went
     on too. A note or a list item that could not be saved stands nowhere else, so its words stay.
+    It never raises: a text no encoding can write must not cost the record of its call.
     """
-    digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
+    digest = hashlib.sha256(text.encode("utf-8", "surrogatepass")).hexdigest()
     lost = status is EnvelopeStatus.UNAVAILABLE and tool not in _A_SENTENCE
     return (text if lost or status in _TEXT_KEPT else None), digest
