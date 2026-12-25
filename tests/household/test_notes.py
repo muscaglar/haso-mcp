@@ -309,6 +309,21 @@ def test_a_hit_carries_the_line_that_matched_wherever_in_the_note_it_stands(
     assert store.search("one\nthe plumber", 5).hits[0].line == "", "words that span two lines"
 
 
+@pytest.mark.parametrize(
+    "ahead", ["\u2026" * 400, "\u2026 so " * 150, "Cafe\u0301 " * 300, "stra\u00dfe " * 200]
+)
+def test_the_words_are_in_the_line_that_is_served_also_where_comparing_changes_its_length(
+    folder: Path, store: MarkdownNotes, ahead: str
+) -> None:
+    # To compare, one "\u2026" is three dots, and an accent stored as a mark of its own is gone.
+    (folder / "long.md").write_text(f"{ahead}the boiler code is 4417 {'and so on ' * 80}\n")
+
+    (hit,) = store.search("Boiler Code", 5).hits
+
+    assert "the boiler code is 4417" in hit.line and len(hit.line) <= MAX_LINE_LENGTH
+    assert hit.line.index("boiler") <= 130, "with some of what stands before it, and not all"
+
+
 def test_an_append_is_one_timestamped_line_of_the_one_inbox_without_control_characters(
     folder: Path, store: MarkdownNotes
 ) -> None:

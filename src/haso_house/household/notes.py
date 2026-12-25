@@ -13,6 +13,7 @@ import os
 import re
 import stat
 import unicodedata
+from bisect import bisect_right
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
@@ -383,9 +384,19 @@ def _matching_line(text: str, wanted: str, *, newest: bool) -> str:
     for line in reversed(lines) if newest else lines:
         at = folded(line).find(wanted)
         if at >= 0:
-            start = 0 if len(line) <= MAX_LINE_LENGTH else max(0, at - _BEFORE_THE_MATCH)
-            return single_line(line[start:], MAX_LINE_LENGTH)
+            if len(line) <= MAX_LINE_LENGTH:
+                return single_line(line, MAX_LINE_LENGTH)
+            return single_line(
+                line[max(0, _unfolded(line, at) - _BEFORE_THE_MATCH) :], MAX_LINE_LENGTH
+            )
     return ""
+
+
+def _unfolded(line: str, at: int) -> int:
+    """Where in `line` itself the place `at` of `folded(line)` is: folding "…" makes it "..."."""
+    if line.isascii():
+        return at
+    return bisect_right(range(len(line)), at, key=lambda end: len(folded(line[:end]))) - 1
 
 
 def _title(text: str, path: Path) -> str:
