@@ -263,6 +263,7 @@ class Container:
                 core.book,
                 limiter,
                 audit,
+                deps.answers,
                 taint,
                 registry,
                 clock,

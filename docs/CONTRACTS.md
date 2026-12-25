@@ -97,7 +97,7 @@ line in policy.yaml (`ask`, section 8), said as written.
 | `witness_unavailable` | no witness is set up, and anything ELSE asks for one: the label `haso_witness`, a witness-tier service or routine, the witness scope, a number no clamp bounds | "That one always needs a confirm button, and none is set up for this speaker." |
 | `invalid_arguments` | `send_to_phone`, for a note whose link or push would be too long to send (section 3.3) | "That's too long to send to a phone." |
 | `invalid_arguments` | `say_in_room`, for a room household.yaml's `speech` does not list (section 3.3) | "I can only speak in the Kitchen or the Snug.", naming every room it lists, as it spells them |
-| `challenge_unknown` | the confirmation is used up, and by THIS call (same client, key and arguments; for a `save_scene`, the same question): it was carried out, that ended less than 60 seconds ago, and the answer was lost | what the lost answer said ("Saved.", for a scene); "I've already done that." when it was silent |
+| `challenge_unknown` | the confirmation is used up, and by THIS call (same client, key and arguments; for a `save_scene` and a household write, the same question): it was carried out, that ended less than 60 seconds ago, and the answer was lost | what the lost answer said ("Saved.", for a scene; "Added.", for a list); "I've already done that." when it was silent |
 | `challenge_unknown` | the same, from the moment the yes is used up until its run has ended | "I'm still working on that." |
 
 Within one reason, only the words differ from row to row. The reason CODE, the tier and the audit record are
@@ -1517,6 +1517,10 @@ No other client is asked anything on this mount.
   not, or a note too long for a phone, is answered at once, as below. So is a tainted session.
 - The yes is bound to the client, the tool and the digest of ALL the arguments. A session tainted before the
   yes comes is refused, and nothing is written.
+- The same yes sent again is `refused / challenge_unknown` and writes nothing, as every used-up confirmation.
+  For 60 seconds its `say` is what the first was answered: "Added.", or "I couldn't save that right now."
+  While the first is being written it is "I'm still working on that." (section 1). A write whose caller hung
+  up in the middle may have been done or not, and is told as "I tried, but it didn't respond."
 - The question itself is on no log line and not on the trail. A `challenge` record says that it was asked and
   answered (section 9).
 

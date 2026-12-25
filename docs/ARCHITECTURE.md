@@ -1242,6 +1242,7 @@ fits its port.
 | `PolicyDecider`, `PolicyExplainer` | `ScriptedPolicy` | queued decisions and explanations; remembers what it was asked |
 | `ActionRunner`, `UtterancePlanner` | `RecordingRunner`, `ScriptedPlanner` | reports every entity executed (or failing); queued plans, misses, errors |
 | `ChallengeLedger`, `EvidenceInbox` | `FakeChallengeLedger` | a small honest ledger: one pending per client, deadline, single use, proof handed out by the ledger |
+| `ConfirmedWords` | `FakeConfirmedWords` | what a confirmed call was answered, for one replay window, and that it is still running |
 | `WitnessSource` | `ScriptedWitnessSource` | queued evidence |
 | `WeatherReader` | `HouseWeather` | One entity's RAW forecast rows from the `FakeHouse`. The domain's own `typed_forecast` reduces them, as the real decoder does. Can be told to fail |
 | `LocationReader` | `HouseLocationReader` | The `FakeHouse`'s RAW configuration (`core_config`, Elm Cottage's, with its directories and URLs). The domain's own `HouseLocation.of` reduces it, as the real decoder does. Can be told to fail, and counts what it was asked |

@@ -60,8 +60,9 @@ client, an operator, a file or a log reader can rely on.
   still working on that.". A client that starts the call over (same key, no `requestState`) now gets the
   first answer also when it had hung up in the middle of the run, or when the run is still going, instead
   of being asked to confirm it again. That holds for a run longer than the 60 seconds an answer is kept, and
-  from the moment the yes is used up. The yes to a `save_scene`, sent again, hears "Saved.". UNVERIFIED
-  against a real voice node.
+  from the moment the yes is used up. The yes to a `save_scene`, sent again, hears "Saved.", and the
+  yes to a household write what the write was answered ("Added.", or "I couldn't save that right now.").
+  UNVERIFIED against a real voice node.
 - **contract** `haso-mcp lint` reports a phone of household.yaml whose `notify` action Home Assistant does not
   have (exit 1). Until now a misspelt one was found out by the note that never came. It reads the list of
   actions with one NEW request (kind `notify_actions`, `FetchNotifyActions`, the WebSocket command

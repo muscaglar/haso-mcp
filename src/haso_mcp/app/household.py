@@ -25,6 +25,7 @@ from haso_house.ports import (
     ClientDirectory,
     Clock,
     ConfigSource,
+    ConfirmedWords,
     HaLink,
     HouseView,
     IdSource,
@@ -46,6 +47,7 @@ class HouseholdDeps:
     challenges: ChallengeLedger
     limiter: RateLimiter
     audit: AuditSink
+    answers: ConfirmedWords
     taint: TaintLedger
     clients: ClientDirectory
     clock: Clock
@@ -101,7 +103,7 @@ def _wired(
     reads_taint = config.reads_taint  # the desk does it, and the descriptions say so
     # The house's ONE book of questions: a client has one open question, whichever mount asked it.
     asking = household.AskFirst(
-        deps.guard, deps.challenges, deps.limiter, deps.audit, clock, telemetry
+        deps.guard, deps.challenges, deps.limiter, deps.audit, deps.answers, clock, telemetry
     )
     desk = household.HouseholdDesk(
         deps.guard, deps.taint, clock, telemetry, reads_taint=reads_taint, asking=asking

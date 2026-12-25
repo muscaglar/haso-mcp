@@ -159,6 +159,7 @@ async def test_a_write_asks_what_it_would_do_and_a_yes_does_it_once(
 
     assert (yes.outcome, yes.envelope["say"]) == (("ok", None), done)
     assert again.outcome == ("refused", "challenge_unknown"), "one yes, one write"
+    assert again.envelope["say"] == done, "the first answer may be the one that was lost"
     assert left(cottage, tmp_path) == after
     minted, consumed, refused = cottage.records(AuditKind.CHALLENGE)
     assert [r.event for r in (minted, consumed, refused)] == [

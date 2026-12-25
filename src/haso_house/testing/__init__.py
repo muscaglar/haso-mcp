@@ -45,6 +45,7 @@ from haso_house.testing.elm import (
 )
 from haso_house.testing.fake_actuation_path import (
     FakeChallengeLedger,
+    FakeConfirmedWords,
     RecordingRunner,
     ScriptedPlanner,
     ScriptedPolicy,
@@ -103,8 +104,8 @@ __all__ = [
     "HouseLocationReader", "HouseWeather", "elm_clients", "elm_core_config", "elm_cottage",
     "elm_policy", "elm_snapshot", "kitchen_node", "lounge_node",
     # the actuation path
-    "FakeChallengeLedger", "RecordingRunner", "ScriptedPlanner", "ScriptedPolicy",
-    "ScriptedWitnessSource", "SimpleLookup", "StaticHouseView",
+    "FakeChallengeLedger", "FakeConfirmedWords", "RecordingRunner", "ScriptedPlanner",
+    "ScriptedPolicy", "ScriptedWitnessSource", "SimpleLookup", "StaticHouseView",
     # client state and admission
     "OpenLimiter", "RecordingCallGuard", "RecordingTaintLedger", "StaticClientDirectory",
     # stores and the announcement queue

@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import fields, replace
 
 import pytest
 
 from haso_house.domain import (
+    CallContext,
     ChallengeId,
     ClientConfirm,
+    ClientId,
     ConfirmationRound,
     EntryPoint,
     PendingConfirmation,
@@ -20,9 +23,11 @@ from haso_house.domain import (
     ToolEnvelope,
     ToolOutcome,
     args_digest,
+    say_for,
 )
 from haso_house.household import AskFirst, HouseholdDesk, NotesService
 from haso_house.household.asking import (
+    Write,
     note_question,
     phone_question,
     speech_question,
@@ -32,6 +37,7 @@ from haso_house.household.testing import InMemoryNotes
 from haso_house.testing import (
     FakeChallengeLedger,
     FakeClock,
+    FakeConfirmedWords,
     InMemoryAuditSink,
     OpenLimiter,
     RecordingCallGuard,
@@ -156,21 +162,34 @@ def test_a_yes_is_to_everything_the_write_does() -> None:
     assert {asked: {field.name for field in fields(asked)} for asked in said} == said
 
 
+async def _no_question() -> str:
+    raise AssertionError("it was asked already")
+
+
 class Rig:
     def __init__(self, *, can_ask: bool = True) -> None:
         clock, telemetry = FakeClock(), RecordingTelemetry()
+        self.clock = clock
         self.guard, self.notes, self.limiter = RecordingCallGuard(), InMemoryNotes(), OpenLimiter()
         self.audit = InMemoryAuditSink()
         ledger = FakeChallengeLedger(clock, SequentialIdSource())
-        asking = AskFirst(self.guard, ledger, self.limiter, self.audit, clock, telemetry)
-        desk = HouseholdDesk(
+        asking = AskFirst(
+            self.guard,
+            ledger,
+            self.limiter,
+            self.audit,
+            FakeConfirmedWords(clock),
+            clock,
+            telemetry,
+        )
+        self.desk = HouseholdDesk(
             self.guard,
             RecordingTaintLedger(),
             clock,
             telemetry,
             asking=asking if can_ask else None,
         )
-        self.tools = NotesService(desk, self.notes)
+        self.tools = NotesService(self.desk, self.notes)
         self.client = replace(kitchen_node(), confirm=ClientConfirm.ALWAYS)
 
     async def note(self, confirmation: ConfirmationRound) -> ToolOutcome:
@@ -239,3 +258,68 @@ async def test_a_yes_to_no_question_pays_like_any_call() -> None:
     assert answer == ToolEnvelope.because(ReasonCode.CHALLENGE_UNKNOWN)
     assert len(rig.guard.charged) == 1
     assert rig.notes.bodies == {}
+
+
+NOT_CONFIRMED = say_for(ReasonCode.CHALLENGE_UNKNOWN)
+
+
+async def _confirmed(rig: Rig) -> ConfirmationRound:
+    asked = await rig.note(ConfirmationRound())
+    assert isinstance(asked, PendingConfirmation)
+    return _yes_to(asked.challenge.challenge_id)
+
+
+def _told(answer: ToolOutcome) -> str | None:
+    assert isinstance(answer, ToolEnvelope)
+    assert answer.reason is ReasonCode.CHALLENGE_UNKNOWN
+    return answer.say
+
+
+async def test_a_yes_sent_again_hears_what_became_of_the_write_for_a_minute() -> None:
+    rig = Rig()
+    yes = await _confirmed(rig)
+    rig.notes.broken = True
+    failed = await rig.note(yes)
+    assert isinstance(failed, ToolEnvelope)
+    assert failed.reason is ReasonCode.HISTORY_UNAVAILABLE
+
+    assert _told(await rig.note(yes)) == failed.say, "that it could not be saved, too"
+    await rig.clock.advance(61.0)
+    assert _told(await rig.note(yes)) == NOT_CONFIRMED
+
+
+async def test_a_yes_sent_again_while_the_write_runs_is_told_so_and_writes_nothing() -> None:
+    rig = Rig()
+    yes = await _confirmed(rig)
+    at_it, go_on = asyncio.Event(), asyncio.Event()
+
+    async def slow() -> ToolEnvelope:
+        at_it.set()
+        await go_on.wait()
+        return ToolEnvelope.ok(say="Noted.")
+
+    write = Write(EntryPoint.NOTES_APPEND, {"text": "feed the cat"}, _no_question)
+    ctx = call_context(rig.client, EntryPoint.NOTES_APPEND)
+    first = asyncio.create_task(rig.desk.write(ctx, write, slow, yes))
+    await at_it.wait()
+
+    assert _told(await rig.note(yes)) == "I'm still working on that."
+    first.cancel()  # the client hung up: whether it was written, nobody knows
+    with pytest.raises(asyncio.CancelledError):
+        await first
+    assert _told(await rig.note(yes)) == say_for(ReasonCode.EXECUTION_FAILED)
+    assert rig.notes.appended == []
+
+
+async def test_what_became_of_a_write_is_told_to_its_own_client_and_call_only() -> None:
+    rig = Rig()
+    yes = await _confirmed(rig)
+    await rig.note(yes)
+
+    async def other_words(ctx: CallContext) -> ToolOutcome:
+        return await rig.tools.notes_append(ctx, "sell the cat", yes)
+
+    assert _told(await other_words(call_context(rig.client, EntryPoint.FIND))) == NOT_CONFIRMED
+    rig.client = replace(rig.client, client_id=ClientId("another-node"))
+    assert _told(await rig.note(yes)) == NOT_CONFIRMED
+    assert rig.notes.appended == ["feed the cat"]

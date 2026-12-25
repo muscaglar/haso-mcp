@@ -7,13 +7,15 @@ planner, a small honest challenge ledger and a scripted witness source.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Generator, Iterable, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import timedelta
 
 from haso_house.domain import (
     DEFAULT_CHALLENGE_TTL_S,
     MAX_CHALLENGE_ROUNDS,
+    REPLAY_WINDOW_S,
     ActionKind,
     ActuationRef,
     ApprovedAction,
@@ -42,6 +44,7 @@ from haso_house.domain import (
     FindRequest,
     FindResult,
     HouseSnapshot,
+    IdempotencyKey,
     PolicyExplanation,
     ProposedAction,
     Resolution,
@@ -49,6 +52,7 @@ from haso_house.domain import (
     SoftConfirmation,
     StateChanged,
     TargetSelector,
+    ToolEnvelope,
 )
 from haso_house.ports import (
     ChallengeBusyError,
@@ -413,6 +417,39 @@ class FakeChallengeLedger:
             self.cancel(challenge_id)
             raise ChallengeExpiredError("the deadline has passed")
         return challenge
+
+
+class FakeConfirmedWords:
+    """`ConfirmedWords` in two plain collections: the port's promises, unbounded."""
+
+    def __init__(self, clock: Clock) -> None:
+        self._clock = clock
+        self._running: set[tuple[ClientId, IdempotencyKey, ArgsDigest]] = set()
+        self._words: dict[tuple[ClientId, IdempotencyKey, ArgsDigest], tuple[str, float]] = {}
+
+    @contextmanager
+    def underway(self, client_id: ClientId, ref: ActuationRef) -> Generator[None]:
+        """Remember that it runs, however the block is left."""
+        call = (client_id, ref.idempotency_key, ref.args_digest)
+        self._running.add(call)
+        try:
+            yield
+        finally:
+            self._running.discard(call)
+
+    def keep_words(self, client_id: ClientId, ref: ActuationRef, answer: ToolEnvelope) -> None:
+        """Keep the words for one replay window from now."""
+        until = self._clock.monotonic() + REPLAY_WINDOW_S
+        call = (client_id, ref.idempotency_key, ref.args_digest)
+        self._words[call] = (answer.say or "I've already done that.", until)
+
+    def told(self, client_id: ClientId, ref: ActuationRef) -> str | None:
+        """That it is still running, or what it was answered."""
+        call = (client_id, ref.idempotency_key, ref.args_digest)
+        if call in self._running:
+            return "I'm still working on that."
+        words, until = self._words.get(call, (None, 0.0))
+        return words if self._clock.monotonic() < until else None
 
 
 class ScriptedWitnessSource:

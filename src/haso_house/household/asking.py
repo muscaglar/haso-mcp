@@ -1,8 +1,9 @@
 """A household write of a client that is asked first (`confirm: always`): the question and its yes.
 
 The same SOFT round as an action's (docs/CONTRACTS.md section 5): single use, bound to the client,
-the tool and the arguments, and one open question per client whichever mount asked it. Every other
-client writes as it did, and is never asked here.
+the tool and the arguments, and one open question per client whichever mount asked it. The same yes
+sent again, because its answer was lost, writes nothing and hears what became of the first. Every
+other client writes as it did, and is never asked here.
 
 The questions are below. What was dictated is said back when it is a phrase (`_dictated`), since
 mishearing it is what the question is for; any other text gives way to "that". The names of lists,
@@ -17,6 +18,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
 from haso_house.domain import (
+    ActuationRef,
     AuditEvent,
     AuditKind,
     AuditRecord,
@@ -26,6 +28,7 @@ from haso_house.domain import (
     ConfirmationKind,
     ConfirmationRound,
     EntryPoint,
+    IdempotencyKey,
     JsonObject,
     PendingConfirmation,
     PolicyHash,
@@ -43,6 +46,7 @@ from haso_house.ports import (
     ChallengeError,
     ChallengeLedger,
     Clock,
+    ConfirmedWords,
     RateLimiter,
     Telemetry,
     record_within,
@@ -74,20 +78,25 @@ class AskFirst:
     challenges: ChallengeLedger
     limiter: RateLimiter
     audit: AuditSink
+    answers: ConfirmedWords
     clock: Clock
     telemetry: Telemetry
 
     async def settle(
-        self, ctx: CallContext, write: Write, confirmation: ConfirmationRound
-    ) -> ToolOutcome | None:
-        """None: write now. Anything else is the answer to the call, and nothing is written."""
+        self,
+        ctx: CallContext,
+        write: Write,
+        work: Callable[[], Awaitable[ToolEnvelope]],
+        confirmation: ConfirmationRound,
+    ) -> ToolOutcome:
+        """The answer to the call. `work` is run at once, after a yes, or not at all."""
         challenge_id = confirmation.challenge_id
         if challenge_id is not None:
             with self.telemetry.bound(challenge_id=challenge_id):
-                return await self._answered(ctx, write, confirmation, challenge_id)
+                return await self._answered(ctx, write, work, confirmation, challenge_id)
         if ctx.client.asks_first(routine=False):
             return await self._ask(ctx, write, confirmation)
-        return None
+        return await work()
 
     async def _ask(
         self, ctx: CallContext, write: Write, confirmation: ConfirmationRound
@@ -121,13 +130,16 @@ class AskFirst:
         self,
         ctx: CallContext,
         write: Write,
+        work: Callable[[], Awaitable[ToolEnvelope]],
         confirmation: ConfirmationRound,
         challenge_id: ChallengeId,
-    ) -> ToolOutcome | None:
-        """A later round: a yes closes the question, once; no answer asks it once more."""
-        digest = args_digest(write.arguments)
+    ) -> ToolOutcome:
+        """A later round: a yes does the write, once; no answer asks the question once more."""
+        client_id, digest = ctx.client.client_id, args_digest(write.arguments)
+        # A write takes no idempotency key: its question, asked once, stands for one.
+        question = ActuationRef(ctx.request_id, IdempotencyKey(challenge_id), digest)
         try:
-            challenge = self.challenges.retry(challenge_id, ctx.client.client_id, ctx.tool, digest)
+            challenge = self.challenges.retry(challenge_id, client_id, ctx.tool, digest)
             if confirmation.answer is SoftAnswer.DECLINED:
                 self.challenges.cancel(challenge_id)
                 await self._record(
@@ -139,12 +151,22 @@ class AskFirst:
             self.challenges.consume(challenge_id)
         except ChallengeError as error:
             charged = self.guard.charge(ctx)  # no retry after all: it pays like any call
-            if charged is None:
-                await self._record(ctx, AuditEvent.REFUSED, challenge_id, error.reason)
-            return charged or ToolEnvelope.because(error.reason)
-        self.limiter.refund_mint(ctx.client)  # the cap counts questions nobody said yes to
-        await self._record(ctx, AuditEvent.CONSUMED, challenge_id)
-        return None
+            if charged is not None:
+                return charged
+            await self._record(ctx, AuditEvent.REFUSED, challenge_id, error.reason)
+            used_up = error.reason is ReasonCode.CHALLENGE_UNKNOWN
+            say = self.answers.told(client_id, question) if used_up else None
+            return ToolEnvelope.because(error.reason, say=say)
+        with self.answers.underway(client_id, question):
+            self.limiter.refund_mint(ctx.client)  # the cap counts questions nobody said yes to
+            await self._record(ctx, AuditEvent.CONSUMED, challenge_id)
+            # What stays when the caller hangs up in the middle: it may have been written.
+            answer = ToolEnvelope.because(ReasonCode.EXECUTION_FAILED)
+            try:
+                answer = await work()
+            finally:
+                self.answers.keep_words(client_id, question, answer)
+            return answer
 
     async def _record(
         self,

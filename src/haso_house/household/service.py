@@ -130,19 +130,23 @@ class HouseholdDesk:
             if tainted:
                 outcome = ToolEnvelope.because(ReasonCode.TAINTED_SESSION)
             else:
-                settled = await self._settled(ctx, write, confirmation)
-                outcome = await work() if settled is None else settled
+                outcome = await self._settled(ctx, write, work, confirmation)
         envelope = outcome if isinstance(outcome, ToolEnvelope) else outcome.envelope
         await self._guard.conclude(ctx, envelope, started, tainted=tainted, text=text)
         return outcome
 
     async def _settled(
-        self, ctx: CallContext, write: Write, confirmation: ConfirmationRound
-    ) -> ToolOutcome | None:
+        self,
+        ctx: CallContext,
+        write: Write,
+        work: Callable[[], Awaitable[ToolEnvelope]],
+        confirmation: ConfirmationRound,
+    ) -> ToolOutcome:
         if self._asking is not None:
-            return await self._asking.settle(ctx, write, confirmation)
-        asks = confirmation.is_retry or ctx.client.asks_first(routine=False)
-        return ToolEnvelope.because(ReasonCode.CONFIRMATION_UNSUPPORTED) if asks else None
+            return await self._asking.settle(ctx, write, work, confirmation)
+        if confirmation.is_retry or ctx.client.asks_first(routine=False):
+            return ToolEnvelope.because(ReasonCode.CONFIRMATION_UNSUPPORTED)
+        return await work()
 
 
 def agenda_window(span: AgendaRange, now: datetime, zone: ZoneInfo) -> AgendaWindow:
