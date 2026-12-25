@@ -1,4 +1,4 @@
-"""The `haso-mcp` command: `serve`, `keygen`, three that evaluate, `insights` and `scenes`.
+"""The `haso-mcp` command: `serve`, `keygen`, three that evaluate, `insights`, `keys`, `scenes`.
 
 Exit codes: 0 clean (a `lint` warning does not change it), 1 `lint` or `policy-explain` found
 something refused, 2 nothing could be evaluated or served. A `HasoError` is one line on standard
@@ -51,7 +51,7 @@ from haso_house.domain import (
     TurnClaims,
 )
 from haso_house.insights import render_json, render_text, summarise
-from haso_house.keys import generate_key
+from haso_house.keys import KeyMemory, generate_key
 from haso_house.policy import KeyAloneReach, own_rules, render_reach, request_caps
 from haso_house.ports import (
     Clock,
@@ -68,6 +68,7 @@ from haso_house.telemetry import (
     configure_logging,
 )
 from haso_mcp.app.container import Container, Overrides
+from haso_mcp.app.key_commands import configure_keys, keys_command
 from haso_mcp.app.lint import LintReport, counted
 from haso_mcp.app.scene_commands import configure_scenes, scenes_command
 from haso_mcp.arguments import parse_policy_explain
@@ -130,8 +131,10 @@ class _Call:
 
         The server runs beside it on the same `data_dir`, and its audit trail says what the
         HOUSE did: a `clients_loaded` there is how an owner proves that a revocation took effect.
+        Nor does a file somebody only looks at take a key out.
         """
-        return Container(settings, replace(self.overrides, audit=NoAuditLog()))
+        alone = replace(self.overrides, audit=NoAuditLog(), key_memory=KeyMemory(self.clock))
+        return Container(settings, alone)
 
 
 _Command = Callable[[_Call], Coroutine[Any, Any, int]]
@@ -181,6 +184,7 @@ def parse(argv: Sequence[str] | None) -> argparse.Namespace:
         ("lint", _lint, "report references that do not resolve (exit 1); warn of wide reach"),
         ("policy-explain", _policy_explain, "say what policy would answer, and why"),
         ("insights", _insights, "sum up the audit log: asked, refused, missed, witnessed"),
+        ("keys", keys_command, "list the keys that were taken out, or give one back, offline"),
         ("scenes", scenes_command, "list or delete the agent scenes, offline: `scenes list`"),
     )
     for name, command, summary in described:
@@ -194,6 +198,7 @@ def parse(argv: Sequence[str] | None) -> argparse.Namespace:
     insights.add_argument("--since", type=_age, default="7d", help="how far back: 7d, 36h")
     insights.add_argument("--json", action="store_true", help="the same report as JSON")
     configure_scenes(commands.choices["scenes"])
+    configure_keys(commands.choices["keys"])
     return parser.parse_args(argv)
 
 

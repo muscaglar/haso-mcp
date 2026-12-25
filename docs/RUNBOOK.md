@@ -210,8 +210,10 @@ routines. Both keys stand on that client's entry in `clients.yaml`, and both onl
    `challenge_mints_per_10_min` of its `limits` (6); beyond it the answer is `challenge_mint_limited`. Raise
    it for such a client. The same answer comes from a client two people share, while one of them walks to the
    button: give each person a client of their own.
-5. **Before you go back** to a version without these two keys, put the file back first. An older version
-   refuses a clients.yaml that holds a key it does not know: at start-up it does not start.
+5. **Before you go back** to a version without these two keys, take the words `confirm` and `routines` out of
+   the clients.yaml that is THERE. An older version refuses a file that holds a key it does not know: at
+   start-up it does not start. **Never put an older clients.yaml back for this:** it names every key that was
+   taken out since, a lost phone's among them, and the older version lets them all in again.
 
 **Which of the two holds against a stolen key, or a lost phone that has one:** `routines` does. `confirm` does
 not, because whoever holds the key can say yes. It guards against a sentence misheard. Nor does it say WHO said
@@ -273,6 +275,29 @@ From the moment of the reload:
 
 To see those attempts attributed, set `suspended: true` on the entry instead of deleting it. The key is then
 answered 403, and each attempt is an `auth` / `suspended` record naming the client. Delete the entry later.
+
+**The key stays out.** The server remembers it, over restarts too (`docs/CONTRACTS.md` section 7):
+
+- `keys.taken_out` in the log names the client. That line is the proof.
+- An older clients.yaml that is put back, or pushed over this one, does not revive the key. The log says
+  `keys.kept_out` with the client's id. Then look at what else that file undid.
+- To let a `suspended` client back in, the file needs a HIGHER `serial` than the one that suspended it.
+- **Taken out by mistake?** Put the entry back into the file, then give the key back on the machine:
+
+  ```sh
+  # Every client a key was taken out of, and when.
+  sudo systemd-run --pipe --wait --collect --quiet -p User=haso-mcp \
+    -p EnvironmentFile=/etc/haso-mcp/haso-mcp.env \
+    -E HASO_MCP_MODE=standalone -E HASO_MCP_HA_TOKEN_FILE=/dev/null \
+    /opt/haso-mcp/bin/haso-mcp keys list
+  #   ... haso-mcp keys give-back kitchen-node
+  sudo systemctl reload haso-mcp
+  ```
+
+- `keys.memory.failed` in the log: the key is out, but a restart may forget it. `error_type` says why:
+  a full disk (`OSError`; make room, then reload), a file root left behind (`PermissionError`; section 3), or
+  a damaged file (move `client_keys.json` aside, then reload: the keys taken out before this run are
+  forgotten, so make sure clients.yaml names none of them).
 
 **2. Read what the key could do alone.**
 
@@ -345,7 +370,7 @@ Both edits take effect within 5 seconds. Every read that carried words is an `op
 - Raise `serial`, run `lint` and `reach`, reload.
 - Give the key to the node over a channel you trust. It is stored nowhere, so a lost key means another
   `keygen`.
-- Never put the old hash back.
+- Never put the old hash back. It would not work: a node that is found again gets a new key like any other.
 - If the confirm button went missing with the node, remove that device from Home Assistant first. The
   entry's `witness` pins its `unique_id`.
 - Delete `clients.before.yaml` when you are done.
@@ -407,7 +432,8 @@ Rotate without downtime. A client may hold two keys at once for exactly this.
 2. Raise `serial`, reload, and check for `keys.loaded`.
 3. Move the node to the new key.
 4. Watch it say hello: `node.hello` in the log, with the node's `client_id`.
-5. Remove the old entry (or give it a `not_after` a few days ahead). Raise `serial`, reload.
+5. Remove the old entry (or give it a `not_after` a few days ahead). Raise `serial`, reload. A removed key
+   never works again (section 2).
 
 **The form of `not_after`:** an ISO 8601 timestamp WITH a UTC offset, such as
 `"2027-01-01T00:00:00+00:00"`. Only an absent `not_after` means "never expires", and anything else refuses
@@ -1116,8 +1142,9 @@ sudo systemd-run --pipe --wait --collect --quiet -p User=haso-mcp \
 ```
 
 A house's own dashboard runs exactly these, as the service's user, with no language model in between.
-**Never as plain root:** a scenes file root wrote is one the server cannot read. Section 3 says how to hand a
-file back with `chown`.
+**Never as plain root:** a scenes file root wrote is one the server cannot read. `scenes delete` and
+`keys give-back` refuse that and say which user to run them as. Section 3 says how to hand a file back with
+`chown`.
 
 How to tell it worked:
 

@@ -8,6 +8,19 @@ a metric name) is marked **contract**.
 The first version, not released yet. Newest first; an entry marked **contract** adds to or changes what a
 client, an operator, a file or a log reader can rely on.
 
+- **contract** A key that was taken out of clients.yaml stays out, whatever file comes after it. An older
+  copy, put back from a backup or pushed from another machine, gave a lost phone its key again, and with a
+  raised `serial` nothing could tell. The server now remembers in `client_keys.json` of `data_dir`, over
+  restarts, which key hashes were taken out: a file that names one is in force without it (`keys.kept_out`).
+  A client that was `suspended` stays so until a file with a HIGHER `serial` lets it in: raise it, as after
+  every edit. No file is refused for it. A phone that is found again gets a new key; `haso-mcp keys list`
+  and `haso-mcp keys give-back ID` undo a mistake, on the machine. New log events: `keys.taken_out`,
+  `keys.kept_out`, `keys.kept_suspended`, `keys.memory.failed`. A clients.yaml that changes while it is read
+  is read again.
+- `haso-mcp scenes delete` run as root, in a data directory that is the server's own user's, refuses and
+  names the user to run it as. It left a scenes file and a lock file the server could not touch again, and
+  on a new directory an audit log: from then on the house did nothing. The new `keys give-back` holds to the
+  same rule.
 - **contract** A SETTING of a device (entity category `config`) is no longer read by a voice client because
   the device stands in its room: Home Assistant asks for an area whenever a device is new, and one tap put
   everything a panel's or a phone's device remembers into that room's answers. Name one under
@@ -37,8 +50,9 @@ client, an operator, a file or a log reader can rely on.
   it does not know, so nothing changes for one that does not look.
 - **contract** One client can be asked first, and can have routines of its own. Two optional keys of a voice
   client in clients.yaml, which only ever take away. A file with neither loads, decides and answers as it
-  did. Going back to a version without them, put the file back first: an older version refuses a clients
-  file that holds a key it does not know. `confirm: routines` asks before every routine and
+  did. Going back to a version without them, take the two words out of the file that is there: an older
+  version refuses a clients file that holds a key it does not know. Never put an older clients file back for
+  it, which revives every key taken out since. `confirm: routines` asks before every routine and
   `confirm: always` before everything the client has the house do (`act`, `undo`, `run_scene`, `run_routine`, a
   sentence, and the five writes of the household mount, which now answer a confirmation round to such a
   client and to no other), after a wake word too. It is a soft confirmation: the tier stays, a press that is

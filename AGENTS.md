@@ -48,7 +48,7 @@ Without a house: `uv run haso-mcp-demo tour` (or `serve`), Elm Cottage behind th
 | `src/haso_house/ha/` | the ONE Home Assistant connection, its nine facades | `facades.py` | `ha_facades`, `ha_link` |
 | `src/haso_house/ha/commands/` | the ONLY Home Assistant command strings | `requests.py` | `ha_link` |
 | `src/haso_house/fast_path/` | from a sentence to a plan, executing nothing | `planner.py` | `fast_path` |
-| `src/haso_house/keys/` | the clients.yaml parser, the key registry and its reload, keygen | `registry.py` | `keys` |
+| `src/haso_house/keys/` | the clients.yaml parser, the key registry and its memory, keygen | `registry.py` | `keys` |
 | `src/haso_house/household/` | calendar, notes, mail, to-do, phone, speech; all optional | `service.py` | `household` |
 | `src/haso_house/telemetry/` | the production `Telemetry`: logs, traces, metrics | `facade.py` | `telemetry` |
 | `src/haso_house/testing/` | the shared doubles and Elm Cottage; for tests only | `elm.py` | `testing` |

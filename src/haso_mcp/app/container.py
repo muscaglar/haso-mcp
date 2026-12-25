@@ -32,7 +32,7 @@ from haso_house.domain import (
 )
 from haso_house.fast_path import FastPathPlanner
 from haso_house.household import Mailbox
-from haso_house.keys import KeyRegistry, YamlKeySource
+from haso_house.keys import KEY_MEMORY_FILE, KeyMemory, KeyRegistry, YamlKeySource
 from haso_house.outbox import JsonlOutboxStore, Outbox
 from haso_house.ports import (
     AgentSceneStore,
@@ -106,6 +106,8 @@ class Overrides:
     audit: AuditSink | None = None
     outbox_store: OutboxStore | None = None
     key_source: KeySource | None = None
+    key_memory: KeyMemory | None = None
+    """What keeps a key out that was taken out: with a `key_source`, for this process alone."""
     policy: PolicyDocument | None = None
     serve: Serve | None = None
     mailbox: Mailbox | None = None
@@ -147,7 +149,12 @@ class Container:
         )
         key_source = overrides.key_source or YamlKeySource(settings.clients_file)
         ceiling = self._policy.limits.key_alone_max_entities  # a client's own cap only lowers it
-        self._registry = KeyRegistry(key_source, clock, telemetry, key_alone_ceiling=ceiling)
+        memory = overrides.key_memory
+        if memory is None and overrides.key_source is None:
+            memory = KeyMemory(clock, data_file(settings, KEY_MEMORY_FILE))
+        self._registry = KeyRegistry(
+            key_source, clock, telemetry, key_alone_ceiling=ceiling, memory=memory
+        )
         self._cue = BusOutboxCue()
         self._journal = AuthJournal(audit, clock, telemetry)
         self._serve = overrides.serve or functools.partial(

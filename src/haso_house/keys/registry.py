@@ -31,6 +31,7 @@ from haso_house.domain import (
     key_hash,
 )
 from haso_house.keys.document import parse_clients
+from haso_house.keys.memory import KeptOut, KeyMemory
 from haso_house.ports import (
     Clock,
     KeySource,
@@ -45,6 +46,7 @@ KEY_ENTROPY_BYTES = 32
 SOURCE_TIMEOUT_S = 10.0  # the longest the registry waits for its source
 EXPIRY_WARNING_DAYS = 14.0
 WARNING_REPEAT_S = 86_400.0  # between loads, an expiry warning is repeated once a day
+READS_AT_MOST = 3  # of a source that changes under the read, before the load is given up
 FAILURE_REPEAT_S = 3_600.0  # a poll that keeps failing in the same way says so once an hour
 
 
@@ -143,6 +145,7 @@ class KeyRegistry:
     It runs no task of its own: the composition root calls `reload` and `reload_if_changed`.
     A failed load never takes a working document away. `key_alone_ceiling` is the policy's
     key-alone entity cap: a document in which a client states a HIGHER one fails its load.
+    `memory` keeps out what an earlier document took away; the default remembers no restart.
     """
 
     def __init__(
@@ -152,8 +155,10 @@ class KeyRegistry:
         telemetry: Telemetry,
         *,
         key_alone_ceiling: int = DEFAULT_KEY_ALONE_MAX_ENTITIES,
+        memory: KeyMemory | None = None,
     ) -> None:
         self._source = source
+        self._memory = memory or KeyMemory(clock)
         self._ceiling = key_alone_ceiling
         self._clock = clock
         self._telemetry = telemetry
@@ -223,22 +228,52 @@ class KeyRegistry:
         async with self._loading:
             fingerprint = None
             try:
-                # Taken BEFORE the read, so that an edit landing during the read differs next time.
                 fingerprint = await self._ask(self._source.fingerprint())
                 if polled and fingerprint == self._fingerprint:
                     return False
-                document = await self._ask(self._source.load())
+                fingerprint, document = await self._read(fingerprint)
                 _refuse_raised_caps(document, self._ceiling)
             except Exception as error:  # whatever a source raises, the poll must outlive it
                 return self._failed(error, fingerprint, polled=polled)
+            admitted = await self._memory.admit(document)
+            document = admitted.document
             self._install(document)
             self._fingerprint, self._last_failure = fingerprint, None
             clients = [entry.client for entry in document.entries]
             wide = sum(c.key_alone.all_areas or c.witness_scope.all_areas for c in clients)
             counts = {"clients": len(clients), "all_area_clients": wide}
             self._telemetry.event(LogEvent.KEYS_LOADED, serial=document.serial, **counts)
+            self._report(admitted)
             self._expiry.publish(document, loaded=True)
             return True
+
+    async def _read(self, before: str) -> tuple[str, ClientsDocument]:
+        """The document, read whole, with the fingerprint it had BEFORE and still had after.
+
+        A file caught in the middle of a save can be valid: without its last lines a suspended
+        client is not suspended, and the clients after them are gone.
+        """
+        for _ in range(READS_AT_MOST):
+            document = await self._ask(self._source.load())
+            after = await self._ask(self._source.fingerprint())
+            if after == before:
+                return before, document
+            before = after
+        raise KeySourceError("it went on changing while it was read")
+
+    def _report(self, admitted: KeptOut) -> None:
+        """Say which clients lost a key by this load, and what it could not give back."""
+        for event, clients in (
+            (LogEvent.KEYS_TAKEN_OUT, admitted.gone),
+            (LogEvent.KEYS_KEPT_OUT, admitted.refused),
+            (LogEvent.KEYS_KEPT_SUSPENDED, admitted.held),
+        ):
+            for client_id in clients:
+                self._telemetry.event(event, key_owner=client_id, serial=admitted.document.serial)
+        if self._memory.failed is not None:
+            operation, kind = self._memory.failed
+            event = LogEvent.KEYS_MEMORY_FAILED
+            self._telemetry.event(event, operation=operation, error_type=kind)
 
     def _failed(self, error: Exception, fingerprint: str | None, *, polled: bool) -> KeySourceError:
         """Log a failed load, a lasting one not at every poll, and word it as the port's error."""

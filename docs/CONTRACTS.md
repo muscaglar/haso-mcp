@@ -2283,6 +2283,32 @@ only. `haso-mcp keygen` prints a new key once, with its hash; the key is never s
 | `clients[].routines` | `[routine id]` \| `none`, optional | the ONLY routines there are for this client (voice only). Absent: every routine of policy.yaml. Details below |
 | `clients[].suspended` | boolean | refuses everything while keeping the entry and its audit trail |
 
+**What a file took away, no later file gives back.** A copy of clients.yaml says who might call on the day it
+was made. Put back, or pushed from the machine that had the older copy, it would revive the key of a lost
+phone, and its serial does not tell. So the server remembers, over restarts, in `client_keys.json` of its
+`data_dir`:
+
+- **A key hash that was in force and is not in the next file is TAKEN OUT.** From then on it opens nothing,
+  whatever file names it and with whatever `serial`. The rest of that file is in force. The log says
+  `keys.taken_out` once, and `keys.kept_out` at every load of a file that still names it.
+- **A client that was `suspended` stays so** until a file with a HIGHER `serial` no longer suspends it
+  (`keys.kept_suspended` until then).
+- **No file is refused for its serial.** One that only takes away is taken, with the same serial or a lower
+  one.
+- A hash that moves to another entry was not taken out: the client was renamed.
+- A client that comes back, a phone that was found, gets a NEW key (`haso-mcp keygen`).
+- A key taken out by mistake is given back on the machine, with `haso-mcp keys give-back ID`, as the
+  service's user. No file and no tool can do it. `haso-mcp keys list` prints a line per key that was taken
+  out: client, time, serial, never a hash. `give-back` exits 1 when none was taken out of those clients; both
+  exit 2 when the file cannot be read or written, and `give-back` when root runs it in a `data_dir` that is
+  another user's.
+- The file (mode 0600) holds the hashes in force, those taken out with their client, date and serial, and
+  the clients suspended with their serial: no key. Beside it is its advisory lock `.client_keys.json.lock`.
+- Damaged or unreadable, it is never written over. clients.yaml is still taken, held to what the running
+  process saw, and the log says `keys.memory.failed` at every load. Deleting the file forgets everything
+  above.
+- `lint`, `reach` and `policy-explain` neither read nor write it.
+
 **`key_alone.max_entities`** (1 to 32) LOWERS, for this client, how many entities one call may touch on the
 key alone.
 
@@ -2928,7 +2954,7 @@ They are validated once, at start-up.
 | `allowed_hosts` | `["127.0.0.1:*", "localhost:*"]` | `Host` values the gate accepts |
 | `max_body_bytes` | `65536` | the gate's body cap |
 | `policy_file`, `clients_file` | required | paths of policy.yaml and clients.yaml |
-| `data_dir` | required | where `audit.jsonl` and `outbox.jsonl` live, beside the empty advisory lock `.audit.jsonl.lock` (safe to delete while the server is stopped), and with `agent_scenes` in policy.yaml `agent_scenes.json` and its lock (section 13). Needs a filesystem with `flock`: Linux and macOS are supported |
+| `data_dir` | required | where `audit.jsonl` and `outbox.jsonl` live, beside the empty advisory lock `.audit.jsonl.lock` (safe to delete while the server is stopped), `client_keys.json` and its lock (section 7), and with `agent_scenes` in policy.yaml `agent_scenes.json` and its lock (section 13). Needs a filesystem with `flock`: Linux and macOS are supported |
 | `audit_max_mb`, `audit_keep_files` | `50`, `5` | the audit log rotates at this size and keeps this many old files |
 | `clients_reload_s` | `5` | how often clients.yaml is checked for changes (also reloaded on SIGHUP) |
 | `persona_file`, `quirks_file` | optional | the text of the two owner-written resources |
@@ -3190,7 +3216,7 @@ while the server is stopped.
 |---|---|---|
 | `haso-mcp scenes list` | one line per scene: its id, name, area, how many lights, when and by which client it was saved | 0; 2 when the file cannot be read |
 | `haso-mcp scenes list --json` | `{"scenes": [{"id", "name", "area", "lights", "saved_at", "saved_by"}]}`, `lights` being how many, in the file's order; `{"scenes": []}` with no file | as above |
-| `haso-mcp scenes delete ID` | `deleted ID` | 0; 1 when no scene has that id; 2 when the file cannot be read or written |
+| `haso-mcp scenes delete ID` | `deleted ID` | 0; 1 when no scene has that id; 2 when the file cannot be read or written, or when root runs it in a `data_dir` that is another user's (the error names that user) |
 
 **A deletion is audited** as a `scene / deleted` record in the server's audit trail (section 9).
 

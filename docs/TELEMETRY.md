@@ -144,6 +144,10 @@ has exactly one level; if two are needed, there are two events. "Emitted by" nam
 | `keys.loaded` | info | `all_area_clients`, `clients`, `serial` | `keys/registry.py` | clients.yaml was (re)loaded. `all_area_clients` counts the clients whose `key_alone` or `witness_scope` says `areas: all`: above zero, read `haso-mcp reach`. |
 | `keys.load.failed` | error | `error_type` | `keys/registry.py` | A reload failed; the previous document stays in force, so revocations in the file on disk are NOT. On the 5-second poll an identical failure is logged at once and then once an hour; a different failure, a forced reload and a failure after a success always log. |
 | `keys.expiring` | warning | `days_left`, `key_owner` | `keys/registry.py` | A client's longest-lived key expires within 14 days, or already has. After every load, and at most once a day between loads. |
+| `keys.taken_out` | info | `key_owner`, `serial` | `keys/registry.py` | A key of this client was in the last clients.yaml and is not in this one (`serial`). From now on no file gives it back. One line per client: it is how an owner sees that a revocation took effect. |
+| `keys.kept_out` | error | `key_owner`, `serial` | `keys/registry.py` | clients.yaml names, for this client, a key that an earlier file took out. The file is in force without it. It is an older copy put back, or a found phone given its old key. At every load while it lasts. |
+| `keys.kept_suspended` | error | `key_owner`, `serial` | `keys/registry.py` | clients.yaml no longer suspends this client, but its `serial` is not higher than that of the file that did. The client stays suspended. At every load while it lasts. |
+| `keys.memory.failed` | error | `error_type`, `operation` | `keys/registry.py` | `client_keys.json` in `data_dir` could not be read (`load`) or written (`put`). clients.yaml is in force all the same, by what this process saw; what it took out may be forgotten at the next restart. |
 | `node.hello` | info | `compatible`, `contract_max`, `contract_min`, `node_name`, `node_version` | `usecases/announcements.py` | A node said hello (also its 30 s heartbeat). |
 | `reads.answered` | debug | `entities`, `kind`, `source` | `usecases/reads.py` | A voice read was answered: `find`, `query`, or a read of `house://map/self` or `house://vocabulary`, whose `entities` is how many the key may read. Never a name or a line of either. |
 | `operator.read` | info | `redacted`, `rows`, `transcripts` | `usecases/operator.py` | An operator read was SERVED (status `ok`, `policy_explain` included). `rows` is the number of rows sent; `redacted` the number of values dropped, masked, cut or withheld, never the values. `transcripts` true: what somebody SAID (the `text` of an audit record) left the server in this result, which only `audit_tail` for a key with the scope `operator:transcripts` can do; the bound `client_id` says whose key. |
@@ -298,6 +302,8 @@ These events deserve a page or a look when they appear.
 | `house.sync.starved` | Every tool answers `unavailable` while Home Assistant is up: something changes the registries faster than a load completes. |
 | `tool.call.crashed` | A bug. The client is answered `isError` over HTTP 200 and the call never reaches `haso_tool_calls_total`, so this is the only signal. |
 | `keys.load.failed` | A revocation written to clients.yaml is NOT in force. |
+| `keys.kept_out`, `keys.kept_suspended` | An older clients.yaml was put back or pushed over the newer one. What it would have revived stays out; look for what else it undid (`docs/RUNBOOK.md` section 2). |
+| `keys.memory.failed` | A key that is taken out now may come back with an older file after a restart. |
 | `outbox.store.failed` | Announcements are not durable, or are being lost. |
 | `scenes.store.failed` | Agent scenes cannot be saved, or a deletion on the command line is not taken in: look at the scenes file in `data_dir` (`docs/RUNBOOK.md` section 13). |
 

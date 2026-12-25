@@ -103,7 +103,9 @@ src/haso_house/
                                                                   [tests/usecases_reads_node, tests/policy_engine]
     policy.py             NeverRule, the built-in NEVER list, NEVER_SERVICE_DOMAINS; PolicyDocument, clamps,
                           routines, RoutineNames (the ONE rule for which routine a sentence names), the colour
-                          opt-in, KEY_ALONE_SERVICES, AuditedTargets
+                          opt-in, KEY_ALONE_SERVICES
+    audited.py            AuditedTargets: the scripts and scenes the owner reviewed, and whether a scene still
+                          sets only what was reviewed                      [tests/policy_engine, tests/ha_facades]
     withheld.py           what a client's own `routines` takes out of the house for it: `withheld_scripts`, and
                           `house_known_to`, which every lookup for a client looks in    [tests/policy_engine, tests/e2e]
     challenges.py         server-observed evidence and proofs; Challenge, ConfirmedChallenge; confirmation rounds
@@ -208,6 +210,7 @@ src/haso_house/
                           delete                                                  [tests/agent_scenes]
   keys/                   who may call; `from haso_house.keys import X`           [tests/keys]
     document.py registry.py   the clients.yaml parser; YamlKeySource, KeyRegistry, the expiry report, keygen
+    memory.py             KeyMemory: what an earlier clients.yaml took away stays away, over restarts
   usecases/               application services; `from haso_house.usecases import X`
     admission.py          the CallGuard: admit, charge and conclude               [tests/admission_limits]
     actuation.py control.py   the one actuation path (a dry run stops on it); act, run_routine, undo,
@@ -283,10 +286,11 @@ src/haso_mcp/
   app/location.py         its location corner: built only when policy.yaml has a `location` key [tests/e2e]
   app/vocabulary.py       its vocabulary corner: the policy's routines and scenes, the audit trail [tests/app]
   app/scenes.py           its agent scenes corner: built only when policy.yaml says `agent_scenes` [tests/e2e]
-  app/cli.py              serve, keygen, policy-explain, reach, lint, insights, scenes [tests/cli]
+  app/cli.py              serve, keygen, policy-explain, reach, lint, insights, keys, scenes [tests/cli]
   app/lint.py             what `lint` checks: HouseLint over one snapshot, LintReport; a finding never
                           quotes a key, a hash or a token                         [tests/cli]
   app/scene_commands.py   `scenes list` and `scenes delete`, offline, as the server's user [tests/cli]
+  app/key_commands.py     `keys list` and `keys give-back`: a key taken out by mistake     [tests/cli]
 src/haso_demo/            `haso-mcp-demo`: Elm Cottage behind the real server; nothing in the server
                           imports it, and it may use the test doubles             [tests/demo]
   cli.py                  the command: `tour` (the rules in a few seconds), `serve` (on 127.0.0.1)
@@ -1023,7 +1027,8 @@ gives the short answer. The longer rows are explained below it.
 - **NEVER** is refused twice and is mostly unrepresentable.
 - It cannot probe what exists: out of scope looks like absent.
 - It cannot fill the audit log to switch the house off (rotation, coalescing).
-- Revocation is deleting one line of clients.yaml. It takes seconds, pending confirmations included.
+- Revocation is deleting one line of clients.yaml. It takes seconds, pending confirmations included. It
+  lasts: an older clients.yaml put back later does not revive the key (`keys/memory.py`).
 - **Agent scenes** (section 14):
   - A scene adds no reach. Its run is `act` on each of its lights, so a key runs no scene it could not run
     light by light.

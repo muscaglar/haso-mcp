@@ -5,7 +5,8 @@ nothing, so they work with the server stopped, and they take no key: they run as
 user, whose file it is (docs/RUNBOOK.md section 13). That is how a house's own dashboard lists and
 deletes scenes with no language model in between. A deletion is put on the server's audit trail,
 as a `scene / deleted` record that names the scene by its id. Standard output holds the answer and
-nothing else: exit 0, 1 when no scene has the id given, 2 when the file cannot be read or written.
+nothing else: exit 0, 1 when no scene has the id given, 2 when the file cannot be read or written,
+or when root would delete one in a directory that is the server's.
 """
 
 from __future__ import annotations
@@ -28,6 +29,7 @@ from haso_house.domain import (
 from haso_house.ports import AuditWriteError, Clock, Telemetry
 from haso_house.scene_store import SCENES_FILE, delete_scene, read_scenes
 from haso_mcp.app.container import Overrides
+from haso_mcp.app.startup import writable_by_the_server
 from haso_mcp.config import Settings
 
 _NO_SUCH_SCENE = 1
@@ -91,6 +93,7 @@ async def scenes_command(call: Invocation) -> int:
         if not scenes and not call.args.json:  # a wrong `data_dir` must not read like no scenes
             call.err.write(f"haso-mcp: no agent scene in {path}\n")
         return 0
+    path = writable_by_the_server(settings, SCENES_FILE)
     gone = delete_scene(path, SceneId(call.args.scene_id))
     if gone is None:
         call.err.write("haso-mcp: no agent scene has that id\n")

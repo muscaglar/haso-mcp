@@ -8,6 +8,7 @@ chained to the `ConfigError` either.
 from __future__ import annotations
 
 import os
+import pwd
 from collections.abc import Callable
 from pathlib import Path
 
@@ -15,7 +16,7 @@ import yaml
 
 from haso_house import ha
 from haso_house.audit import AUDIT_FILE, JsonlAuditLog
-from haso_house.domain import PolicyDocument
+from haso_house.domain import HasoError, PolicyDocument
 from haso_house.policy import PolicyDocumentError, PolicyDocumentParser
 from haso_house.ports import Clock, ConfigSource, IdSource, Telemetry
 from haso_house.telemetry import (
@@ -68,6 +69,34 @@ def data_file(settings: Settings, name: str) -> Path:
         cause = FileNotFoundError() if missing else PermissionError()
         raise config_error(ConfigSource.SETTINGS_FILE, told, cause)
     return settings.data_dir / name
+
+
+class NotAsRootError(HasoError):
+    """A command that writes for the server was run as root, whose files the server cannot use."""
+
+
+def writable_by_the_server(settings: Settings, name: str) -> Path:
+    """A file in `data_dir` that a COMMAND may write, beside the server.
+
+    One root-owned file there, a lock file is enough, and the server that runs as its own user
+    can write no audit record, so that it refuses to act.
+
+    Raises:
+        ConfigError: `data_dir` is missing or cannot be written.
+        NotAsRootError: Run by root, in a directory that is another user's.
+    """
+    path = data_file(settings, name)
+    owner = settings.data_dir.stat().st_uid
+    if os.geteuid() == 0 and owner != 0:
+        try:
+            user = pwd.getpwuid(owner).pw_name
+        except KeyError:  # a user of a container, or one that was deleted
+            user = f"'#{owner}'"
+        raise NotAsRootError(
+            f"not as root: it would leave files in {settings.data_dir} that the server cannot use. "
+            f"Run the same command with: sudo -u {user}"
+        )
+    return path
 
 
 def open_audit_log(settings: Settings, clock: Clock, telemetry: Telemetry) -> JsonlAuditLog:
