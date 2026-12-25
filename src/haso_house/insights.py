@@ -126,7 +126,7 @@ class Insights:
     actions: int
     undos: int
     failed: int
-    """Actions the house was told and that changed nothing: a dead bulb, a hub that is away."""
+    """Actions of which nothing is known to have changed: a dead bulb, a hub that never answered."""
     dry_runs: int
     durations_ms: Mapping[str, Spread]
 

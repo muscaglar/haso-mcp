@@ -1704,9 +1704,10 @@ another shape is `unavailable / house_unavailable`; a row of another shape is sk
   - the notes tools keep working meanwhile;
 - `history_unavailable`: the notes directory cannot be read or written.
 
-**Audit.** Every call is audited as a TOOL_CALL record. Its `text` is the query, the note id, the appended
-words or, for the to-do tools, `<list name>: <item>`, several items parted by `; ` (`todo_list`: the list's name). That text never reaches a
-log line. A `send_to_phone` record has no `text` at all: nothing of the note, its title, its destination or
+**Audit.** Every call that ends is audited as a TOOL_CALL record; one whose client hung up in the middle is not
+(section 9). Its `text` is the query, the note id, the appended words or, for the to-do tools, `<list name>:
+<item>`, several items parted by `; ` (`todo_list`: the list's name). That text never reaches a log line. A
+`send_to_phone` record has no `text` at all: nothing of the note, its title, its destination or
 its link, and neither the person nor the phone's action, is kept in the audit trail or written to a log line,
 a span or a metric. `say_in_room`'s record keeps neither the room nor the words: it has no `text` and no
 `text_digest` (section 9).

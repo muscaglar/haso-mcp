@@ -285,15 +285,16 @@ class TodoUseCase(Protocol):
     async def todo_add(
         self, ctx: CallContext, request: TodoItemRequest, confirmation: ConfirmationRound
     ) -> ToolOutcome:
-        """Add one item to one list. Scope `household:write`."""
+        """Add every item of the call to one list, or say which are not. Scope `household:write`."""
         ...
 
     async def todo_done(
         self, ctx: CallContext, request: TodoItemRequest, confirmation: ConfirmationRound
     ) -> ToolOutcome:
-        """Complete the ONE open item whose summary equals the asked one, ignoring case.
+        """Complete, for each item of the call, the ONE open item whose summary equals it.
 
-        No match and more than one match change nothing. Scope `household:write`.
+        Case does not count. One with no match, or with several, changes nothing, and the answer
+        says which. Scope `household:write`.
         """
         ...
 

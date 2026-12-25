@@ -163,9 +163,10 @@ even have to be unlocked, since a phone can offer its assistant and shortcuts on
 - A tainted conversation cannot write either, so a poisoned entry cannot have itself sent to a phone
   or said aloud in another room. `send_to_phone` reaches only the people household.yaml lists, and the
   server writes any link it carries, to Apple Maps or Google Maps: a model cannot put a link of its own
-  on a phone, because words, a title or a place that hold a web address are refused. An address spelt out
-  ("bank dot example") is not found. `say_in_room` starts only the ONE script household.yaml names, in a
-  room it lists.
+  on a phone, because words, a title or a place that hold a web address are refused. Two kinds are not found:
+  one spelt out ("bank dot example"), and one in Chinese or Japanese characters behind their own full stop,
+  which nothing tells from two sentences. A telephone number is no web address.
+  `say_in_room` starts only the ONE script household.yaml names, in a room it lists.
 
 **A manipulated operator agent.**
 - The operator mount is a separate server with its own tool list. It is read-only and has no path to
@@ -186,8 +187,10 @@ even have to be unlocked, since a phone can offer its assistant and shortcuts on
 
 ## What is written down
 
-Every call of a tool the key holds is audited in `audit.jsonl`, and so is every refused request. A call of a
-tool the key does NOT hold reaches nothing and is a line of the log only (`tool.call.denied`, with the client).
+Every call of a tool the key holds is audited in `audit.jsonl` when it ends, and so is every request refused for
+its key. A call of a tool the key does NOT hold reaches nothing and is a line of the log only (`tool.call.denied`,
+with the client). Of a call whose client hangs up in the middle the decision and what ran are kept, but of a
+household write nothing more than the question, if one was asked: the note may be written or sent all the same.
 The decision is written **before** anything runs; if the audit cannot be written, nothing runs. `/metrics`
 names no client and counts no confirmation, because it answers any process on the machine. Logs carry no
 entity ids and no words anyone said.
