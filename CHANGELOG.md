@@ -8,6 +8,11 @@ a metric name) is marked **contract**.
 The first version, not released yet. Newest first; an entry marked **contract** adds to or changes what a
 client, an operator, a file or a log reader can rely on.
 
+- Fixed, **contract**: a dictated note can be read back however long the inbox has grown. `notes_read` cut
+  `voice-inbox.md` to its FIRST 2,000 characters, so after some thirty notes every newer one was found by a
+  search and never read. It now serves the newest whole lines that fit, still with `truncated: true`. And each
+  hit of `notes_search` carries `line`, the line that matched, so an old line of the inbox, or a match past
+  the cut of any long note, is served as well.
 - Fixed: `todo_add`, `todo_done` and `say_in_room` no longer answer "Added.", "Ticked off." or "Said it in the
   Kitchen." about a to-do list or a speech script that Home Assistant has as `unavailable`. Home Assistant
   skips such an entity in silence and reports success. They now answer `unavailable / house_unavailable`, as

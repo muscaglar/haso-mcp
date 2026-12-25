@@ -472,7 +472,8 @@ With `household:read` it can read:
 
 - the start, end and title of the events of the LISTED calendars (never a description, a location or an
   attendee);
-- every `.md` file of the notes directory, stored mail included, 2,000 characters a read;
+- every `.md` file of the notes directory, stored mail included, 2,000 characters a read (of `voice-inbox.md`
+  the newest), and the line a search matched, wherever it stands;
 - the open items of the to-do lists household.yaml names.
 
 With `household:write` it can do this, six writes a minute in all, and nothing else:

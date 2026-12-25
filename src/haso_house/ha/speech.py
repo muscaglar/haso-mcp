@@ -23,9 +23,9 @@ class SpeechHa:
     owner named, spelled as named; the words are one clean line (`StartSpeechScript` refuses any
     other). The script is found by reference on the mirror and must be a script. It never touches
     the frozen service table or the executor. `speak` raises the three errors of `HaLink.ask`,
-    `HouseNotSyncedError`, and `HouseUnavailableError` for a reference that resolves to no script, or
-    to one that is `unavailable`: a script whose last edit does not validate keeps its place, and
-    Home Assistant would start nothing and answer success.
+    `HouseNotSyncedError`, and `HouseUnavailableError` for a reference that resolves to no script,
+    or to one that is `unavailable`: a script whose last edit does not validate keeps its place,
+    and Home Assistant would start nothing and answer success.
     """
 
     def __init__(

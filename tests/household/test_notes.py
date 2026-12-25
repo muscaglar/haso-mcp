@@ -20,6 +20,7 @@ from haso_house.household import MarkdownNotes
 from haso_house.household import notes as notes_module
 from haso_house.household.notes import (
     INBOX_NAME,
+    MAX_LINE_LENGTH,
     MAX_MAIL_BODY_LENGTH,
     AcceptedMail,
     NotesError,
@@ -183,6 +184,45 @@ def test_a_long_note_is_cut_and_says_so(folder: Path, store: MarkdownNotes) -> N
     note = store.read("long.md")
 
     assert note is not None and len(note.body) == MAX_NOTE_BODY_LENGTH and note.truncated
+
+
+def test_a_line_just_dictated_is_read_back_however_long_the_inbox_has_grown(
+    folder: Path, store: MarkdownNotes
+) -> None:
+    for number in range(80):
+        store.append(f"note number {number} of a café with a very long name", AT)
+    store.append("the spare key is with Alice", AT)
+
+    note = store.read(INBOX_NAME)
+
+    assert note is not None and note.truncated and len(note.body) <= MAX_NOTE_BODY_LENGTH
+    lines = note.body.splitlines()
+    assert lines[-1] == "- 2026-03-02 09:30 the spare key is with Alice"
+    assert all(line.startswith("- 2026-03-02 09:30 note number ") for line in lines[:-1])
+    assert note.source is NoteSource.VOICE
+
+    (folder / INBOX_NAME).write_text("z" * (5 * MAX_NOTE_BODY_LENGTH))  # one line, by hand
+    whole = store.read(INBOX_NAME)
+    assert whole is not None and (len(whole.body), whole.truncated) == (MAX_NOTE_BODY_LENGTH, True)
+
+
+def test_a_hit_carries_the_line_that_matched_wherever_in_the_note_it_stands(
+    folder: Path, store: MarkdownNotes
+) -> None:
+    store.append("ring the plumber about the tap", AT)
+    for number in range(80):
+        store.append(f"note number {number} of a café with a very long name", AT)
+    store.append("the plumber comes on Friday", AT)
+    (folder / "long.md").write_text("one\n" * 900 + "the PLUMBER is Bob\n" + "word " * 400 + "tail")
+
+    inbox, long = store.search("tap", 5).hits[0], store.search("plumber", 5).hits[0]
+    assert inbox.line == "- 2026-03-02 09:30 ring the plumber about the tap", "an old line too"
+    assert (long.note_id, long.line) == ("long.md", "the PLUMBER is Bob")
+    newest = store.search("plumber", 5).hits[1]
+    assert newest.line == "- 2026-03-02 09:30 the plumber comes on Friday", "the newest of several"
+    (far,) = store.search("tail", 5).hits
+    assert far.line.endswith("word tail") and len(far.line) <= MAX_LINE_LENGTH
+    assert store.search("one\nthe plumber", 5).hits[0].line == "", "words that span two lines"
 
 
 def test_an_append_is_one_timestamped_line_of_the_one_inbox_without_control_characters(

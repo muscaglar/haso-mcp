@@ -38,6 +38,14 @@ MAX_STORED_MAIL = 2000
 """With `MAX_MAIL_BODY_LENGTH`, at most some 64 MB under `mail/`, all within a search's reach."""
 
 MAX_TITLE_LENGTH = 120
+MAX_LINE_LENGTH = 520
+"""How much of a matching line a search serves: a whole dictated line, its time included."""
+
+_BEFORE_THE_MATCH = 120
+"""Of a longer line: how much of it is served ahead of the words that were searched for."""
+
+_BYTES_OF_A_BODY = 4 * (MAX_NOTE_BODY_LENGTH + 1)
+"""A character of UTF-8 takes at most four bytes, so these always hold one body and more."""
 
 _FRONT_MATTER = re.compile(r"\A---\n(.*?)\n---\n", re.DOTALL)
 _BACKTICKS = re.compile(r"`+")
@@ -128,24 +136,45 @@ class MarkdownNotes:
                 with os.fdopen(self._open(path), encoding="utf-8", errors="replace") as file:
                     text = file.read()
                 if wanted in text.casefold():
-                    hits.append(NoteHit(note_id, _title(text, path), _source(text, path)))
+                    source = _source(text, path)
+                    line = _matching_line(text, wanted, newest=source is NoteSource.VOICE)
+                    hits.append(NoteHit(note_id, _title(text, path), source, line))
         except OSError as error:
             raise NotesError(f"the notes could not be searched ({type(error).__name__})") from None
         return NoteSearch(tuple(hits), cut)
 
     def read(self, note_id: str) -> Note | None:
-        """Serve a note only when its id resolves to a regular `.md` file INSIDE the folder."""
+        """Serve a note only when its id resolves to a regular `.md` file INSIDE the folder.
+
+        A long note is cut after its beginning; the voice inbox before its newest whole lines.
+        """
         self._require_folder()
         path = self._path_of(note_id)
         if path is None:
             return None
-        try:  # never more than is served: a note may be of any size
+        try:  # never much more than is served: a note may be of any size
+            if path == self._root / INBOX_NAME:
+                body, cut = self._newest_lines(path)
+                return Note(note_id, NoteSource.VOICE, body, cut)
             with os.fdopen(self._open(path), encoding="utf-8", errors="replace") as file:
                 text = file.read(MAX_NOTE_BODY_LENGTH + 1)
         except OSError as error:
             raise NotesError(f"a note could not be read ({type(error).__name__})") from None
         cut = len(text) > MAX_NOTE_BODY_LENGTH
         return Note(note_id, _source(text, path), text[:MAX_NOTE_BODY_LENGTH], cut)
+
+    def _newest_lines(self, path: Path) -> tuple[str, bool]:
+        """The last whole lines of the inbox that fit in a body, and whether older ones exist."""
+        with os.fdopen(self._open(path), "rb") as file:
+            size = file.seek(0, os.SEEK_END)
+            start = max(0, size - _BYTES_OF_A_BODY)
+            file.seek(start)
+            text = file.read().decode("utf-8", errors="replace")
+        if start == 0 and len(text) <= MAX_NOTE_BODY_LENGTH:
+            return text, False
+        tail = text[-MAX_NOTE_BODY_LENGTH:]
+        begun, _, whole = tail.partition("\n")  # the first line is a piece of one
+        return whole or begun, True
 
     def append(self, text: str, at: datetime) -> None:
         """Append `- <time> <text>` to the inbox, which is never followed as a symlink."""
@@ -262,6 +291,17 @@ def _source(text: str, path: Path) -> NoteSource:
     if _front_matter(text).get("source") == NoteSource.EMAIL.value:
         return NoteSource.EMAIL
     return NoteSource.VOICE if path.name == INBOX_NAME else NoteSource.FILE
+
+
+def _matching_line(text: str, wanted: str, *, newest: bool) -> str:
+    """The line that holds the words, the last such line for the inbox; "" when they span lines."""
+    lines = text.splitlines()
+    for line in reversed(lines) if newest else lines:
+        at = line.casefold().find(wanted)
+        if at >= 0:
+            start = 0 if len(line) <= MAX_LINE_LENGTH else max(0, at - _BEFORE_THE_MATCH)
+            return single_line(line[start:], MAX_LINE_LENGTH)
+    return ""
 
 
 def _title(text: str, path: Path) -> str:

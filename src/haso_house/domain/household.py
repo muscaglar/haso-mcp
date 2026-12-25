@@ -85,16 +85,25 @@ class NotesSearchRequest:
 
 @dataclass(frozen=True, slots=True)
 class NoteHit:
-    """One search result: the opaque id `notes_read` takes, a title, and the provenance."""
+    """One search result: the opaque id `notes_read` takes, a title, and the provenance.
+
+    `line` is the line the words stand on, so that a match is served even where `notes_read` cuts
+    the note before it; empty when they span lines.
+    """
 
     note_id: str
     title: str
     source: NoteSource
+    line: str = ""
 
 
 @dataclass(frozen=True, slots=True)
 class Note:
-    """One note as it is served: its body cut to `MAX_NOTE_BODY_LENGTH`, and whether it was cut."""
+    """One note as it is served: its body cut to `MAX_NOTE_BODY_LENGTH`, and whether it was cut.
+
+    A cut body is the BEGINNING of the note, and of the voice inbox, which only ever grows, its
+    newest lines.
+    """
 
     note_id: str
     source: NoteSource

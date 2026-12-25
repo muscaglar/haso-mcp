@@ -179,7 +179,7 @@ class NotesService:
         return await wait_at_most(self._desk.clock, job, NOTES_TIMEOUT_S)
 
     async def notes_search(self, ctx: CallContext, request: NotesSearchRequest) -> ToolEnvelope:
-        """Answer with ids, titles and provenance; the bodies are read one by one."""
+        """Answer with ids, titles, provenance and the matching line; bodies are read one by one."""
 
         async def search() -> ToolEnvelope:
             found = await self._ask(self._notes.search, request.query, request.limit)
@@ -192,6 +192,7 @@ class NotesService:
                 return ToolEnvelope.because(ReasonCode.NO_MATCH, detail=cut or None)
             listed: list[JsonValue] = [
                 {"note_id": hit.note_id, "title": hit.title, "source": hit.source.value}
+                | ({"line": hit.line} if hit.line else {})
                 for hit in found.hits
             ]
             return ToolEnvelope.ok(detail={"untrusted": True, "notes": listed, **cut})
