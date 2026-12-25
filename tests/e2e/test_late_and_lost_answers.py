@@ -102,6 +102,18 @@ async def test_a_sentence_the_house_may_have_carried_out_is_final_and_says_so(
     assert len(called(cottage)) == 1
 
 
+async def test_a_scene_named_by_voice_that_ran_out_of_time_is_final_too(cottage: Cottage) -> None:
+    saving = {"name": "date night"}
+    asked = await ask(cottage, "save_scene", saving)
+    await ask(cottage, "save_scene", saving, state=asked.state, confirm=True)
+    cottage.link.answer_late(CallService, TOO_LATE_S)
+
+    late = await ask(cottage, "handle_utterance", said("date night"), after_s=CALL_LIMIT_S)
+
+    assert late.outcome == ("partial", "some_calls_failed"), "final: no model gets the words"
+    assert late.envelope["say"] == DID_NOT_RESPOND
+
+
 async def test_a_connection_lost_under_a_sentence_leaves_it_open_whether_it_was_done(
     cottage: Cottage,
 ) -> None:
