@@ -38,6 +38,9 @@ from haso_house.ha.commands.json_fields import (
 FIRST_REPLIES = 4
 """Entity list, device list, area list, state dump: what arrives before the extended entries."""
 
+_SHOW_AS = "switch_as_x"
+"""Home Assistant's platform, and option, behind a switch's "Show as light" (cover, fan, ...)."""
+
 
 @dataclass(frozen=True, slots=True)
 class _Sources:
@@ -46,6 +49,7 @@ class _Sources:
     devices: Mapping[str, JsonObject]
     states: Mapping[EntityId, EntityState]
     extended: Mapping[str, JsonObject]
+    rows: Mapping[str, JsonObject]
 
 
 def enabled_entity_ids(entity_list: JsonValue) -> tuple[str, ...]:
@@ -66,13 +70,15 @@ def merge(results: Sequence[JsonValue]) -> HouseRegistries:
     """
     if len(results) < FIRST_REPLIES:
         raise HaDecodeError("the registries need four replies before they can be merged")
-    entity_rows, device_rows, area_rows, state_dump = results[:FIRST_REPLIES]
+    entity_list, device_rows, area_rows, state_dump = results[:FIRST_REPLIES]
+    entity_rows = _objects(entity_list, "the entity list")
     sources = _Sources(
         devices={text(row, "id"): row for row in _objects(device_rows, "the device list")},
         states={state.entity_id: state for state in states_from(state_dump)},
         extended=_extended_entries(results[FIRST_REPLIES:]),
+        rows={text(row, "entity_id"): row for row in entity_rows},
     )
-    entities = (_entity(row, sources) for row in _objects(entity_rows, "the entity list"))
+    entities = (_entity(row, sources) for row in entity_rows)
     areas = (
         Area(AreaId(text(row, "area_id")), text(row, "name"), texts(row, "aliases"))
         for row in _objects(area_rows, "the area list")
@@ -109,14 +115,13 @@ def _entity(row: JsonObject, sources: _Sources) -> Entity | None:
     device_id = optional_text(entry, "device_id")
     device_area, device_labels = _inherited(device_id, sources.devices)
     area = optional_text(entry, "area_id") or device_area
+    labels = required_texts(entry, "labels") + device_labels + _labels_shown(entry, sources)
     return Entity(
         entity_id=entity_id,
         ref=EntityRef(entity_domain(entity_id), text(entry, "platform"), _unique_id(entry)),
         name=_name(entry, attributes, entity_id),
         area_id=None if area is None else AreaId(area),
-        labels=frozenset(
-            LabelId(label) for label in required_texts(entry, "labels") + device_labels
-        ),
+        labels=frozenset(LabelId(label) for label in labels),
         aliases=texts(entry, "aliases"),
         device_class=(
             optional_text(entry, "device_class")  # the owner's override ("Show as")
@@ -150,6 +155,21 @@ def _inherited(
         return area, labels
     parent = _device(parent_id, devices)
     return area or optional_text(parent, "area_id"), labels + required_texts(parent, "labels")
+
+
+def _labels_shown(entry: JsonObject, sources: _Sources) -> tuple[str, ...]:
+    """Return the labels of the switch that this entity shows as a light; () for any other entity.
+
+    Whoever switches the light switches that switch, and Home Assistant copies no label to it.
+    """
+    options = entry.get("options") if entry.get("platform") == _SHOW_AS else None
+    shown = options.get(_SHOW_AS) if isinstance(options, Mapping) else None
+    switch_id = shown.get("entity_id") if isinstance(shown, Mapping) else None
+    switch = sources.rows.get(switch_id) if isinstance(switch_id, str) else None
+    if switch is None:  # it was removed: the light switches nothing
+        return ()
+    _, device_labels = _inherited(optional_text(switch, "device_id"), sources.devices)
+    return required_texts(switch, "labels") + device_labels
 
 
 def _device(device_id: str, devices: Mapping[str, JsonObject]) -> JsonObject:

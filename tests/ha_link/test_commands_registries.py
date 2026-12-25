@@ -114,6 +114,44 @@ def test_a_label_on_a_relay_reaches_the_things_on_its_channels() -> None:
     assert NeverRules.with_additions().match(entity) is not None
 
 
+@pytest.mark.parametrize(
+    ("options", "protected"),
+    [
+        ({"switch_as_x": {"entity_id": "switch.freezer", "invert": False}}, True),
+        # Nothing to read the label from: the light is left with its own, and the house is served.
+        ({"switch_as_x": {"entity_id": "switch.taken_away"}}, False),
+        ({"switch_as_x": {}}, False),
+        ({"switch_as_x": None}, False),
+        ({"conversation": {"should_expose": True}}, False),
+        (None, False),
+    ],
+)
+def test_a_plug_shown_as_a_light_has_the_labels_of_its_switch(
+    options: dict[str, Any] | None, protected: bool
+) -> None:
+    # "Show as light" makes a second entity, which switches the first and gets none of its labels.
+    # Voice cannot move a switch, so the light is the only way it could cut the freezer's power.
+    switch = entity_row("switch.freezer", labels=["critical_power"], device_id="plug")
+    light = entity_row(
+        "light.freezer", platform="switch_as_x", options=options, labels=["warm"], device_id="strip"
+    )
+    devices = [device_row("plug", labels=["haso_witness"]), device_row("strip")]
+
+    registries = merged([switch, light], devices=devices)
+
+    shown = next(entity for entity in registries.entities if entity.entity_id == "light.freezer")
+    of_the_switch = {"critical_power", "haso_witness"} if protected else set[str]()
+    assert shown.labels == {"warm"} | of_the_switch
+    assert (NeverRules.with_additions().match(shown) is not None) is protected
+
+
+def test_an_option_of_that_name_on_any_other_light_means_nothing() -> None:
+    switch = entity_row("switch.freezer", labels=["critical_power"])
+    light = entity_row("light.porch", options={"switch_as_x": {"entity_id": "switch.freezer"}})
+
+    assert not merged([switch, light]).entities[1].labels
+
+
 def test_device_class_is_the_owners_override_then_the_integrations_then_the_states() -> None:
     state = [state_json(BLIND, "open", device_class="shade")]
     override = [extended_entry(BLIND, device_class="curtain", original_device_class="blind")]

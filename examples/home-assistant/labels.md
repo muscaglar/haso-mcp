@@ -12,6 +12,9 @@ when the label is made, so name them exactly `critical_power` and `haso_witness`
 A label on a DEVICE counts for every entity of it, and for every entity of its child devices: one label on a
 relay with four channels covers all four. A label on an AREA does nothing here.
 
+A plug SHOWN AS a light is two entities, a `switch` and a `light`. A label on the `switch`, or on the plug's
+device, counts for both. One on the `light` alone counts for the light.
+
 A label on a Home Assistant GROUP counts for every request that goes through the group: "turn off the server
 strip" is refused, or asks for the press. Each member, named by itself or with its own room, is judged by its
 own labels. So for `critical_power` label the members, or their devices, as well: `haso-mcp lint` names the ones

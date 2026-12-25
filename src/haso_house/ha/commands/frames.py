@@ -156,7 +156,6 @@ _DESCRIPTIVE: Mapping[RegistryKind, frozenset[str]] = MappingProxyType(
             {
                 "capabilities",
                 "icon",
-                "options",
                 "original_icon",
                 "original_name",
                 "supported_features",
@@ -179,7 +178,8 @@ _DESCRIPTIVE: Mapping[RegistryKind, frozenset[str]] = MappingProxyType(
 )
 """The fields no permission is read from, and which Home Assistant changes by itself: an Apple TV
 gives its entity another `supported_features` each time it connects. A device class is not among
-them: it can turn a blind into a garage door."""
+them: it can turn a blind into a garage door. Nor are the options: they name the switch behind a
+"Show as light", whose labels hold for the light."""
 
 
 def subscription_frames() -> tuple[JsonObject, ...]:

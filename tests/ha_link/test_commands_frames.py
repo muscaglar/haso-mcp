@@ -178,6 +178,7 @@ def _update(**changes: object) -> dict[str, Any]:
         ("entity_registry_updated", _update(supported_features=0, labels=[]), False),
         ("entity_registry_updated", _update(area_id=None), False),
         ("entity_registry_updated", _update(hidden_by=None), False),
+        ("entity_registry_updated", _update(options={}), False),  # names the switch behind a light
         ("entity_registry_updated", _update(original_device_class="blind"), False),
         ("device_registry_updated", _update(labels=[]), False),
         ("device_registry_updated", _update(area_id="lounge"), False),

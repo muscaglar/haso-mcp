@@ -8,6 +8,11 @@ a metric name) is marked **contract**.
 The first version, not released yet. Newest first; an entry marked **contract** adds to or changes what a
 client, an operator, a file or a log reader can rely on.
 
+- **contract** A label on a switch now holds for the light (cover, fan) that Home Assistant SHOWS it AS. That
+  light is a second entity, which gets no label of the first, and it is the one voice can move: with
+  `critical_power` on a freezer's plug, as the guide says, "turn off the kitchen lights" cut its power. Such a
+  light is now on the NEVER list, and one whose switch is labelled `haso_witness` asks for the press. A
+  `witness_scope` that lists the label reaches that light too, with the press.
 - **contract** `critical_power`, `haso_witness` and a `never` entry now hold on a Home Assistant GROUP. A
   group is judged as its members, and what the owner had said of the group itself was dropped on the way:
   a labelled or pinned group was switched on the key alone, and nothing said so. Now a request that reaches
@@ -21,7 +26,7 @@ client, an operator, a file or a log reader can rely on.
   registry, each time an Apple TV connects or leaves for one, and the mirror took that for a changed label:
   it stopped serving until a full load, so every request of every client was answered `unavailable` and the
   later lights of a running action failed. A registry update that names only descriptions (feature mask,
-  capabilities, icon, options, the integration's own name, unit; of a device its versions, maker and model)
+  capabilities, icon, the integration's own name, unit; of a device its versions, maker and model)
   now asks for the load while the mirror keeps serving. Everything else still fails closed.
 - A thing answers to its WHOLE name again. Since Home Assistant 2026.12 the registry keeps a name the owner
   gave without the device's name in front ("Light" of the device "Reading Corner"), and this server put
