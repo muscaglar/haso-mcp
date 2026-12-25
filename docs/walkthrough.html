@@ -1056,7 +1056,7 @@ export HASO_MCP_DATA_DIR=$PWD/data</code></pre><button type="button" data-copy>C
         </div></li>
         <li class="stage"><div>
           <h3><span data-cli="lint">lint</span>, then <span data-cli="reach">reach</span></h3>
-          <p>The drafts are clean as they come. After every edit run <code>lint</code> until it is clean again, then read every line of <code>reach</code>: that list is what a stolen key can move on its own; what else it can do is in its <code>scopes</code>. Both need a real Home Assistant. A token it refuses ends them at once; a Home Assistant they cannot reach ends them after 30 seconds with the link's last cause.</p>
+          <p>The drafts pass as they come. After every edit run <code>lint</code> until its last line says <code>no problems found</code> (exit code 0), and read its warnings. One stands in fresh drafts too, and may stay: <code data-key="policy:soft_confirm.when_media_playing">soft_confirm.when_media_playing</code> is on, and has no effect with the voice node, which does not send <code>media_playing</code> yet; <code>false</code> ends it. A cover without a device class may stay so on purpose: it is refused to every client. Then read every line of <code>reach</code>: that list is what a stolen key can move on its own; what else it can do is in its <code>scopes</code>. Both need a real Home Assistant. A token it refuses ends them at once; a Home Assistant they cannot reach ends them after 30 seconds with the link's last cause.</p>
           <div class="cmd"><pre><code>.venv/bin/haso-mcp lint && .venv/bin/haso-mcp reach</code></pre><button type="button" data-copy>Copy</button></div>
         </div></li>
         <li class="stage"><div>

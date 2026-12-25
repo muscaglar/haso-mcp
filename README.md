@@ -534,8 +534,12 @@ What `init` gives you, and what it leaves to you:
 Then make it yours:
 
 1. Read the three files. Delete the `#` in front of what you want, and raise `serial`.
-2. After every edit run `lint` until it is clean, then `reach`, and read every line of it. `clients.yaml` is
-   picked up within seconds, `policy.yaml` and `household.yaml` at the next start.
+2. After every edit run `lint` until its last line says `no problems found` (exit code 0), and read its warnings.
+   One stands in fresh drafts too, and may stay: `soft_confirm.when_media_playing` is on, and has no effect with
+   the voice node, which does not send `media_playing` yet. `soft_confirm: {when_media_playing: false}` in
+   `policy.yaml` ends it. A cover without a device class may stay so on purpose: it is refused to every client.
+   Then run `reach`, and read every line of it. `clients.yaml` is picked up within seconds, `policy.yaml` and
+   `household.yaml` at the next start.
 3. A voice client connects to `http://127.0.0.1:8765/voice/mcp` with its own key.
 4. More rooms, a confirm button, clamps, routines with a question of their own: `examples/` shows every key
    on a fictional house, `docs/CONTRACTS.md` sections 7, 8 and 12 explain them. The key hashes in the
