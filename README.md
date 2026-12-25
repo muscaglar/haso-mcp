@@ -203,8 +203,8 @@ What a lost phone, a stolen login, a stranger's voice or a guest key can do:
 
 ## Security
 
-[`docs/SECURITY-MODEL.md`](docs/SECURITY-MODEL.md) explains, on one page, whom the server defends
-against and what it does not protect. In short:
+[`docs/SECURITY-MODEL.md`](docs/SECURITY-MODEL.md) explains whom the server defends against and what it
+does not protect. In short:
 
 - A **manipulated model** on an honest node is stopped by session taint and by scopes.
 - A **stolen node or key** is bounded to the KEY_ALONE tier under a rate limit (per client: `limits` in
@@ -212,7 +212,8 @@ against and what it does not protect. In short:
   Revoking the key is deleting one entry of `clients.yaml`, effective within seconds.
 - A **lost phone** is worth its owner's client entry here, with the notes if that entry opens them. It is
   also signed in to Home Assistant itself, locks included, which this server cannot prevent: close that
-  first, then suspend the one entry, and nobody else goes silent (`docs/RUNBOOK.md` section 2).
+  first, then suspend the one entry, and nobody else goes silent (`docs/RUNBOOK.md` section 2). A new
+  password alone closes neither that phone nor one that a **stolen login** registered for itself.
 - A **voice** never widens anything. A node may use a narrower guest key for one it does not know.
 - A **network attacker** meets a loopback listener and a gate ahead of all protocol parsing.
 - An **operator tool** gets a separate, read-only mount. It serves what people SAID as a digest only,
@@ -451,7 +452,7 @@ Assistant they cannot reach ends them after 30 seconds, with the link's last cau
 
 | | |
 |---|---|
-| [`docs/SECURITY-MODEL.md`](docs/SECURITY-MODEL.md) | Whom the server defends against, how, and what it does not protect, on one page |
+| [`docs/SECURITY-MODEL.md`](docs/SECURITY-MODEL.md) | Whom the server defends against, how, and what it does not protect |
 | [`docs/walkthrough.html`](docs/walkthrough.html) | The repository in one page, with diagrams (below) |
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | How it is put together and why; the request path; the threat model; the roadmap |
 | [`docs/CONTRACTS.md`](docs/CONTRACTS.md) | Everything a client, an operator or an automation can depend on: tools, envelopes, confirmation rounds, `clients.yaml`, `policy.yaml`, the audit record, settings |

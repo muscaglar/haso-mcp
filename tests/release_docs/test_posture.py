@@ -21,6 +21,7 @@ import pytest
 from starlette.applications import Starlette
 
 from haso_house.domain import TurnClaims
+from haso_house.household import HouseholdConfigError, parse_household
 from haso_mcp.asgi import uvicorn_config
 from haso_mcp.gate import FORBIDDEN_HEADERS, GateSettings
 from tests.meta.test_repository_rules import tracked_text_files
@@ -46,7 +47,7 @@ SAID_IN = ("README.md", MODEL, ARCHITECTURE, MAINTAINING, WALKTHROUGH)
 
 STILL_OPEN = {
     "A lost phone": ("Home Assistant itself", "many_without_witness", "`send_to_phone`"),
-    "A stolen login": ("door that authorises devices",),
+    "A stolen login": ("door that authorises devices", "Mobile App", "new password"),
     "A guest key": ("routine", "`save_scene`"),
 }
 """What each adversary can do all the same, as BOTH threat models have to say beside its name: a
@@ -126,11 +127,11 @@ def test_no_file_still_says_that_whoever_asks_is_in_the_room() -> None:
     assert not still, f"say it as {MODEL} does"
 
 
-def test_the_one_page_model_and_the_threat_table_name_the_same_adversaries() -> None:
+def test_the_security_model_and_the_threat_table_name_the_same_adversaries() -> None:
     table = set(_BOLD_CELL.findall(_section(ARCHITECTURE, "12. Threat model")))
-    one_page = set(_BOLD_OPENING.findall(_section(MODEL, "Who the server defends against")))
+    model = set(_BOLD_OPENING.findall(_section(MODEL, "Who the server defends against")))
 
-    assert table == one_page
+    assert table == model
     assert {*STILL_OPEN, "A compromised Home Assistant", "A stranger's voice"} <= table
 
 
@@ -144,24 +145,55 @@ def test_both_threat_models_say_what_each_of_them_can_still_do(
     assert [words for words in STILL_OPEN[adversary] if words not in said] == []
 
 
-def test_the_one_page_model_says_which_requests_from_a_phone_are_never_asked_about() -> None:
+@pytest.mark.parametrize(
+    ("document", "heading"),
+    [(MODEL, "What it does not protect"), (ARCHITECTURE, "12. Threat model")],
+)
+def test_both_threat_models_say_whose_token_the_server_holds_as_a_home_assistant_app(
+    document: str, heading: str
+) -> None:
+    said = _one_line(_section(document, heading))
+
+    assert "In `supervisor` mode" in said and "own token is an administrator's" in said
+
+
+def test_the_security_model_says_which_requests_from_a_phone_are_never_asked_about() -> None:
     said = _one_line(_section(MODEL, "A request from somewhere else"))
 
     assert "a routine without an `ask` of its own runs at once" in said
     assert "goes through the household mount is never asked about" in said
 
 
-def test_the_steps_for_a_lost_phone_close_the_house_first_and_keep_what_the_client_could_do() -> (
-    None
-):
-    # Suspending a client leaves the phone signed in to Home Assistant, webhook included, and
-    # empties the client's lines of `reach`: without a copy the thief seems to have had nothing.
+def test_the_steps_for_a_lost_phone_close_home_assistant_in_the_order_that_leaves_no_gap() -> None:
+    # A new password ends no session, and an ended session takes no Mobile App entry with it, one
+    # that a thief made included. The other way round, a phone signs in and registers again.
     steps = _section(RUNBOOK, "A phone was lost", "###")
 
-    assert steps.index("Mobile App") < steps.index("suspended: true")
+    in_order = ("- **The password.**", "- **The sessions.**", "- **New users**")
+    places = [
+        steps.index(each)
+        for each in (*in_order, "- **The app's own addresses.**", "suspended: true")
+    ]
+    assert places == sorted(places)
+    assert "EVERY other entry that nobody can vouch for" in _one_line(steps)
+
+
+def test_the_steps_for_a_lost_phone_keep_what_the_client_could_do() -> None:
+    # Suspending a client empties its lines of `reach`: without a copy the thief had nothing.
+    steps = _section(RUNBOOK, "A phone was lost", "###")
+
     assert steps.index("cp -p /etc/haso-mcp/clients.yaml") < steps.index("suspended: true")
     assert "HASO_MCP_CLIENTS_FILE=/etc/haso-mcp/clients.before.yaml" in steps
-    assert "`phones.people`" in steps
+
+
+def test_the_steps_for_a_lost_phone_never_leave_a_file_the_server_does_not_start_on() -> None:
+    steps = _one_line(_section(RUNBOOK, "A phone was lost", "###"))
+
+    with pytest.raises(HouseholdConfigError, match=r"phones\.people"):
+        parse_household({"phones": {"people": []}})  # the only person listed, taken out
+    assert parse_household({}).phones is None
+    assert "If nobody else is listed there, take out the whole `phones` key" in steps
+    assert "run `lint` before you restart" in steps
 
 
 @pytest.mark.parametrize("document", [MODEL, ARCHITECTURE])

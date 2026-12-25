@@ -335,24 +335,35 @@ nothing. The same sign-in is its way to a node on this machine that answers peop
 first, and the client here second. (No such node: a phone cannot ask this server at all, and steps 3 and 4 fall
 away.) The phone never held a key of this server, so nothing is issued again.
 
-Step 1 is UNVERIFIED: read in the source of Home Assistant 2026.12, not tried on a real one.
+Step 1 is UNVERIFIED on a running Home Assistant. What each part of it ends, and what it leaves, was played
+against the code of 2026.12.2, in memory.
 
-**1. Close Home Assistant to it.** In this order:
+**1. Close Home Assistant to it.** The same for a lost phone and for a stolen login, and in this order: each part
+leaves working what a later one ends.
 
-- Signed in as that person, in their profile under Security: delete the phone's refresh token, and every
-  long-lived access token they cannot vouch for. This ends connections that are open, too.
-- Settings -> Devices & services -> Mobile App -> the phone -> Delete. The app has an address of its own there
-  (a webhook) that takes no sign-in, so ended sessions and a new password leave it working, and it can call any
-  action as that person, the node's own agent included. Deleting the entry closes it.
-- At the door you put in front of Home Assistant, turn the device away, if yours knows devices: revoke its
-  client certificate, or take it out of the VPN. A door that does not know devices lets in anybody who has the
-  login, until the next line.
-- Change that person's password. For a stolen LOGIN with no device this is the first thing to do, and then the
-  refresh tokens you do not recognise.
+- **The password.** Change that person's. Until then a phone that has it saved, or whoever knows it, signs in
+  again behind you. A new password ends no session.
+- **The sessions.** Signed in as that person, in their profile under Security: delete every refresh token but the
+  one you are using, and every long-lived access token they cannot vouch for. This ends open connections, too.
+- **New users**, if that person is an administrator. Settings -> People -> Users: delete any that nobody knows.
+  What else such a login may have changed, this list does not undo.
+- **The app's own addresses.** Settings -> Devices & services -> Mobile App: delete the lost phone, and EVERY
+  other entry that nobody can vouch for. Each has an address (a webhook) that takes no sign-in, so a new password
+  and ended sessions leave it working. It can call any action as that person, locks and the agent of a node
+  included. Whoever had the login for a minute can have made one, on any computer and under any name. Under the
+  name of the person's own phone it also gets the notes meant for that. In doubt delete it, and set that phone up
+  again in its app.
+- **The door** you put in front of Home Assistant, if yours knows devices: turn the device away. Revoke its client
+  certificate, or take it out of the VPN.
 
-**2. Stop what is sent to it.** Suspending a client stops what the phone ASKS, never what others send: a note by
-`send_to_phone` goes on arriving. Take the person out of `phones.people` in household.yaml (section 14) and
-restart, until the new phone is set up.
+**2. Stop what is sent to it.** Suspending a client stops what the phone ASKS, never what others send. A note by
+`send_to_phone` goes on arriving while the phone has its Mobile App entry. Once step 1 has deleted that, a note
+fails, so the rest of this step can wait until after step 4:
+
+- Until the new phone is set up, take the person out of `phones.people` in household.yaml (section 14).
+- If nobody else is listed there, take out the whole `phones` key. An empty list is refused, and the server then
+  does not start, for anybody.
+- So run `lint` before you restart.
 
 **3. Suspend that person's phone client.** Keep the file as it was, for step 4:
 
@@ -381,7 +392,7 @@ haso HASO_MCP_CLIENTS_FILE=/etc/haso-mcp/clients.before.yaml /opt/haso-mcp/bin/h
   things at once than the key-alone cap ("Choosing how many entities one request may touch", section 1).
 
 **5. Take `suspended` out** again once step 1 is done and the new device is authorised, and reload. The key is
-the same one. Put the person back under `phones.people` with the new phone's action and restart, and delete
+the same one. Put the person back under `phones.people` with the new phone's action, run `lint` and restart. Delete
 `clients.before.yaml`.
 
 ## 3. `audit.write.failed` fires

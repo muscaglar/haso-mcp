@@ -1,4 +1,4 @@
-# Security model, on one page
+# Security model, in short
 
 This page is for anyone deciding whether to trust haso-mcp with a house, or reviewing it. It says what
 the server protects, against whom, how, and what it does not protect. The full table is in
@@ -40,9 +40,9 @@ headers by which it knows a proxy or a tunnel.
 ## A request from somewhere else
 
 A person may ask from a phone what they may ask from a room, their notes included. Three things have to say
-yes, and only the last is this server: the **door** the owner put in front of Home Assistant (a tunnel or a
-VPN, which knows the authorised devices), the **node** Home Assistant hands the words to (it knows who is
-signed in, and holds a key for that person), and **this server**, which sees a key and nothing else
+yes, and only the last is this server: the **door** the owner put in front of Home Assistant (a VPN, or a tunnel
+that asks each device for a client certificate of its own), the **node** Home Assistant hands the words to (it
+knows who is signed in, and holds a key for that person), and **this server**, which sees a key and nothing else
 ([`docs/ARCHITECTURE.md` section 11](ARCHITECTURE.md#11-scope-of-v01-and-the-roadmap)). For the owner, and for
 whoever writes such a node:
 
@@ -100,19 +100,25 @@ Every action lands in exactly one tier, chosen by the policy engine from the ent
 - A node that serves several people holds a key for each, so a stolen one is all of them: delete every entry
   whose key it held.
 
-**A lost phone.** It is authorised and signed in: whoever unlocks it is its owner, in two places.
+**A lost phone.** It is authorised and signed in: whoever holds it is its owner, in two places. It may not even
+have to be unlocked, since a phone can offer its assistant and shortcuts on the lock screen.
 - In **Home Assistant itself**, with all that login can do there, locks included. This server cannot prevent
   that, so it is closed FIRST. The steps:
   [`docs/RUNBOOK.md` section 2](RUNBOOK.md#a-phone-was-lost-or-a-login-was-stolen).
-- **Here**, as that person's client, notes and calendar included, and it answers its own questions. NEVER is
-  refused, and the clamps, caps and rate limit apply. Without a `witness` in its entry, a yes opens nothing of
-  the WITNESS tier but what only the number put there (`many_without_witness`, above).
-- `suspended: true` on that entry stops what it asks here within seconds, and nobody else goes silent. What
-  others send TO the phone still arrives, a `send_to_phone` note too, until household.yaml no longer lists it.
+- **Here**, as that person's client, notes and calendar included. It answers its own questions: a question guards
+  against a mishearing, not against a thief. NEVER is refused, and the clamps, caps and rate limit apply. Without
+  a `witness` in its entry, a yes opens nothing of the WITNESS tier but what only the number put there
+  (`many_without_witness`, above).
+- `suspended: true` on that entry stops what it asks here within seconds, if the file loads, and nobody else goes
+  silent. What others send TO the phone still arrives, a `send_to_phone` note too, until its entry in Home
+  Assistant is deleted or household.yaml no longer lists it.
 
 **A stolen login** of Home Assistant, on a device nobody authorised.
 - From outside, a door that authorises devices stops it. Behind a door that does not, and on the home network,
   it is worth a lost phone, in both places. This server has no part in that and sees no login.
+- It can leave a phone of its own behind, an entry of Home Assistant's Mobile App that takes no sign-in, and that
+  gets a person's notes when it has the name of their phone. A new password and ended sessions do not close
+  that; deleting the entry does (the same steps).
 
 **A compromised Home Assistant.**
 - It is given no key of this server, and no way to its policy, its key hashes or its audit trail. That is true
@@ -184,6 +190,9 @@ These are stated, not hidden:
   still confirm a short, guessable sentence by guessing it.
 - Device names reach a node's speech-to-text as hints. Anyone who can rename a device can write a
   name; the node must treat names as words to spell, never as instructions.
+- In `supervisor` mode (a Home Assistant app) the server's own token is an administrator's, and no setting makes
+  it less. Whoever takes this server over then has all of Home Assistant, its users and settings too, and the
+  app's own options with the secrets in them.
 - A Home Assistant administrator, or whoever took Home Assistant over, can change what this server sees: a
   state, a name, a press of the button that nobody made. Where a node serves devices through Home Assistant,
   they can also ask as any of its people, and so read what those people's keys read, notes included.

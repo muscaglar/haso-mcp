@@ -19,8 +19,10 @@ client, an operator, a file or a log reader can rely on.
     guest key. It says what each can STILL do: a lost phone is signed in to Home Assistant itself, says its own
     yes to more things than the key-alone cap (`many_without_witness: ask`), is never asked about a household
     write and goes on receiving notes; a guest key runs every key-alone routine and can replace a saved scene.
-  - `docs/RUNBOOK.md` section 2 has the steps for a lost phone, Home Assistant first. UNVERIFIED: read in Home
-    Assistant's source, not tried.
+  - `docs/RUNBOOK.md` section 2 has the steps for a lost phone and a stolen login, Home Assistant first: the
+    password, the sessions, then EVERY entry of its Mobile App that nobody can vouch for, since such an entry
+    needs no sign-in and outlives the other two. UNVERIFIED on a running Home Assistant: played against its code
+    in memory (2026.12.2).
   - New tests hold the documents to each other, to the gate and to the listener, and play a lost phone and a
     guest key against the real server. UNVERIFIED: no real phone and no real node has asked.
 - **contract** A turn from a person's phone claims `wake_word: false`, since the node heard none
@@ -117,7 +119,7 @@ client, an operator, a file or a log reader can rely on.
   key check. Since 1.46 the SDK logs a span processor's exception itself instead of raising it.
 - The documents are rewritten in plain, shorter sentences, with lists for steps and cases; no rule, number
   or name changed. The README starts with what the server is for and a five-minute demo, and a new page,
-  `docs/SECURITY-MODEL.md`, says on one page whom the server defends against and what it does not protect.
+  `docs/SECURITY-MODEL.md`, says whom the server defends against and what it does not protect.
 - A demo with no Home Assistant: `haso-mcp-demo tour` walks through the rules (a key alone, a WITNESS action
   confirmed by a button, NEVER, taint, no existence oracle, the read-only operator mount, the audit trail)
   in a few seconds, against Elm Cottage, the fictional test house, behind the real server.
