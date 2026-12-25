@@ -66,6 +66,30 @@ def client_id(survey: Survey) -> str:
     return f"{room or 'room'}-node"
 
 
+# ------------------------------------------------------------------------- the room as a whole
+
+
+def in_the_way_told(survey: Survey) -> str | None:
+    """Why "turn off the lights" is refused in this room, and the way out; None when it is not.
+
+    `reach` cannot show it: it asks for one light at a time.
+    """
+    if not survey.in_the_way:
+        return None
+    lights = ", ".join(light.entity_id for light in survey.in_the_way)
+    told = (
+        f"give another area in Home Assistant to {lights}: while a light that this key does not "
+        'reach stands in the room, every request for the whole room ("turn off the lights") is '
+        "refused, and only a light named by itself is switched"
+    )
+    if survey.room.kept_out:
+        told += (
+            ". One that you have seen is a lamp can stay, once its line under `never` in "
+            f"{POLICY_FILE} is deleted"
+        )
+    return told
+
+
 # ------------------------------------------------------------------------------------ the files
 
 
@@ -76,8 +100,10 @@ def _policy(survey: Survey) -> Iterator[str]:
     if survey.kept_out:
         yield from _notes(
             "KEPT OUT. Home Assistant shows these as lights, and each may be something else. No "
-            "client reaches them, with a key or with a button. Delete a line only when you have "
-            "seen that it is a lamp. Each line ends with a comma, and the `]` stays."
+            "client reaches them, with a key or with a button. While one stands in a room, a "
+            "request for that whole room is refused with it: give it another area in Home "
+            "Assistant, where it stays refused. Delete a line only when you have seen that it is a "
+            "lamp. Each line ends with a comma, and the `]` stays."
         )
         yield "never: ["  # not a `-` a line: `never:` with every line gone would not load
         for number, kept in enumerate(survey.kept_out, 1):
@@ -120,9 +146,11 @@ def _clients(survey: Survey) -> Iterator[str]:
     yield from _notes(
         "Look for a bridge's own room or zone light among them. It counts as ONE light and moves "
         "every lamp it stands for, in other rooms too, and Home Assistant does not always say so. "
-        "Refuse it under `never` in policy.yaml, or let it stand in no room.",
+        "Give it another area there, and this key does not reach it.",
         indent="  ",
     )
+    if hurdle := in_the_way_told(survey):
+        yield from _notes(f"NOT THE WHOLE ROOM YET. {_sentence(hurdle)}", indent="  ")
     yield from _notes(
         "A light that Home Assistant puts into this room later is reached as well: `haso-mcp "
         "reach` lists what a key reaches today.",

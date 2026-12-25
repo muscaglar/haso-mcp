@@ -137,6 +137,8 @@ class Survey:
 
     `kept_out` is of the whole house, as policy.yaml is, with what stands in no room: neither a room
     that the owner gives the key later nor a light that is given a room brings a door release.
+    `in_the_way` are the other lights that stand in the room: policy decides on a request for the
+    room as a whole, so each of them has "turn off the lights" refused.
     """
 
     read_at: datetime
@@ -144,6 +146,7 @@ class Survey:
     rooms: tuple[Room, ...]
     kept_out: tuple[KeptOut, ...]
     candidates: tuple[Candidate, ...]
+    in_the_way: tuple[Entity, ...] = ()
 
     @classmethod
     def of(cls, snapshot: HouseSnapshot, asked: str | None = None) -> Survey:
@@ -168,7 +171,8 @@ class Survey:
         kept_out += _kept_out_of_no_room(snapshot)
         kept_out.sort(key=lambda kept: kept.entity.entity_id)
         lit = tuple(room for room in rooms if room.lights)
-        return cls(snapshot.synced_at, room, lit, tuple(kept_out), candidates)
+        in_the_way = _in_the_way(room, snapshot)
+        return cls(snapshot.synced_at, room, lit, tuple(kept_out), candidates, in_the_way)
 
     def of_kind(self, kind: CandidateKind) -> tuple[Candidate, ...]:
         """The candidates of one kind, by entity id."""
@@ -252,6 +256,26 @@ def _room(area: Area, snapshot: HouseSnapshot) -> Room:
     lights = tuple(light for light in found if light.entity_id not in doubts)
     switches = (light.entity_id for light in lights if _may_only_switch(light, snapshot))
     return Room(area, lights, _kept_out(found, doubts), frozenset(switches))
+
+
+def _in_the_way(room: Room, snapshot: HouseSnapshot) -> tuple[Entity, ...]:
+    """The lights that stand in `room` and that the key does not reach, for whatever reason.
+
+    A group of nothing but lights it does reach is none of them: policy takes a group apart.
+    """
+    reached = {light.entity_id for light in room.lights}
+    groups = {
+        entity.entity_id: _members(entity, snapshot)
+        for entity in snapshot.entities.values()
+        if entity.ref.platform == GROUP_PLATFORM
+    }
+    for _ in groups:  # a group of groups is reached a round after those in it
+        reached |= {group for group, held in groups.items() if held and reached.issuperset(held)}
+    return tuple(
+        entity
+        for entity in snapshot.entities_in(room.area.area_id)
+        if entity.domain == "light" and entity.entity_id not in reached
+    )
 
 
 def _kept_out_of_no_room(snapshot: HouseSnapshot) -> Iterable[KeptOut]:

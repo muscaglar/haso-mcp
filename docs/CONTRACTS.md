@@ -2504,7 +2504,9 @@ cover fails closed. Give every blind a device class in Home Assistant ("Show as"
 `haso-mcp lint` lists the covers that lack one.
 
 A door release that an integration exposes as a `light` or a `switch` is known to no built-in rule. Pin it
-under `never` by domain, platform and unique id.
+under `never` by domain, platform and unique id. Give one that is a `light` an area of its own in Home
+Assistant too. "Turn off the lights" of a room is ONE request for every light there, and is refused as a whole
+when one of them is NEVER, needs a witness that the client has not got, or is out of its scopes.
 
 **Group lights.** A GROUP light (any entity of Home Assistant's own platform `group`) is never one target.
 
@@ -2524,7 +2526,7 @@ one.
 - That is still ONE target. Home Assistant acts on all its members, whatever their area, labels or NEVER pins.
 - It counts as one entity.
 - Label a wide one `haso_witness`, pin it under `never`, or leave it without an area (then `areas: all` never
-  covers it).
+  covers it). While it stands in a room, the first two hold up every request for that whole room, as above.
 - `haso-mcp reach` lists it like any light.
 
 **The frozen service table.** Independently of policy, the actuation path can only emit the nineteen (domain,
@@ -3052,6 +3054,14 @@ One thing `init` cannot see: a bridge's own room or zone light whose members Hom
 light to this server and moves all it stands for, in other rooms too (section 8, "Group lights"). `clients.yaml` says
 to look for one.
 
+**The room as a whole.** The key is proven light by light. "Turn off the lights" is ONE request for every light that
+Home Assistant has in the room (section 8), and can be refused while each lamp by itself works. The drafts and `next`
+say it, with the way out:
+
+- Another light stands in the room: one that is kept out, one labelled `critical_power` or `haso_witness`, or a group
+  that lists no members, or one that the key does not reach. Another area in Home Assistant takes it out of the way,
+  and it stays out of reach. The line under `never` is to be deleted only for a lamp.
+
 A light to keep out whose unique id or platform `policy.yaml` cannot hold (an empty one, say) stops `init`, with the
 light's entity id: the label `critical_power` in Home Assistant refuses it to every client instead.
 
@@ -3085,6 +3095,7 @@ What a terminal's encoding cannot write is a `?` in the report.
 | `reach` | the lines `haso-mcp reach` prints for the drafts |
 | `only_switch` | the entity ids of the lights the key reaches that are not known to dim: a person should see that each is a lamp |
 | `kept_out` | `[{"entity_id", "name", "why"}]`, what stands under `never` |
+| `in_the_way` | the entity ids of the lights that stand in the room and that the key does not reach. While there is one, every request for the whole room is refused |
 | `candidates` | `[{"kind", "entity_id", "name", "safe", "why"}]`, `kind` being `routine`, `scene`, `calendar` or `todo_list`. All of them, also those a file had no room for. Of a calendar or a list `safe` says only that nobody outside writes in it |
 | `lint` | the lines `haso-mcp lint` prints for the drafts |
 | `next` | what is left for a person to do, a sentence each |

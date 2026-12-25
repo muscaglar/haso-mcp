@@ -35,6 +35,7 @@ from haso_mcp.app.draft_files import (
     POLICY_FILE,
     client_id,
     draft_files,
+    in_the_way_told,
 )
 from haso_mcp.app.house_survey import CandidateKind, Room, Survey, called, rooms_told, shown
 from haso_mcp.app.lint import LintReport
@@ -234,6 +235,8 @@ class _Check:
 def _next_steps(out: Path, survey: Survey) -> Iterator[str]:
     policy, clients = (shlex.quote(str(out.absolute() / name)) for name in _POINTED_AT)
     yield "read the three files, and switch on what you want by deleting its #"
+    if hurdle := in_the_way_told(survey):
+        yield hurdle
     yield (
         f"run `haso-mcp keygen`, and put its sha256 line under `keys:` of {client_id(survey)}, in "
         "place of the [], as far in as the note there shows"
@@ -288,6 +291,7 @@ def _as_json(out: Path, survey: Survey, proof: _Proof) -> str:
             {"entity_id": kept.entity.entity_id, "name": shown(kept.entity.name), "why": kept.why}
             for kept in survey.kept_out
         ],
+        "in_the_way": [light.entity_id for light in survey.in_the_way],
         "candidates": [
             {
                 "kind": found.kind.value,

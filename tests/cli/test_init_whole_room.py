@@ -1,0 +1,196 @@
+"""What the drafts of `haso-mcp init` do with a request for the whole room, asked of the server.
+
+`reach` lists one light at a time, and "turn off the lights" asks for all that a room holds: one of
+them out of reach refuses the request. The drafts say so, with the way out, and here the REAL server
+runs on them to show that what they say is so.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import json
+from collections.abc import AsyncGenerator, Callable
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+
+from haso_house.domain import AreaId, EntityId, JsonValue, Recognition, RecognitionSource
+from haso_house.keys import generate_key
+from haso_house.testing import Elm, FakeHouse, make_entity
+from tests.cli.conftest import CommandLine
+from tests.cli.drafts import (
+    clients_of,
+    drafted,
+    policy_of,
+    reached,
+    with_a_key,
+)
+from tests.e2e.harness import Cottage, act, open_cottage
+
+type Furnish = Callable[[FakeHouse], None]
+
+DIMS: list[JsonValue] = ["brightness"]
+KITCHEN = {"light.kitchen_ceiling", "light.kitchen_counter", "light.kitchen_table"}
+
+
+@contextlib.asynccontextmanager
+async def _served(out: Path, furnish: Furnish) -> AsyncGenerator[tuple[Cottage, str]]:
+    """The server on the drafts in `out`, with a key put where their note shows it."""
+    key, stored = generate_key()
+    clients = with_a_key((out / "clients.yaml").read_text(), f'  - sha256: "{stored}"')
+    policy = policy_of((out / "policy.yaml").read_text())
+    async with open_cottage(furnish, clients_of(clients), policy=policy) as cottage:
+        yield cottage, key
+
+
+async def _asked_for_the_room(
+    cottage: Cottage, key: str, room: str
+) -> tuple[tuple[str | None, str | None], set[str]]:
+    """How "turn off the lights" of `room` is answered, and what it changed."""
+    answer = await cottage.call(key, "act", act("turn_off", area=room))
+    return answer.outcome, set(answer.detail.get("changed", ()))
+
+
+def _in_one_line(text: str) -> str:
+    """The notes of a draft without the ends of their lines."""
+    return " ".join(text.replace("#", " ").split())
+
+
+def _nothing(_house: FakeHouse) -> None:
+    pass
+
+
+def _light(entity_id: str, *labels: str, platform: str = "demo", members: object = None) -> Furnish:
+    """A light of the kitchen that dims, with `labels`, or one that stands for `members`."""
+
+    def furnish(house: FakeHouse) -> None:
+        light = make_entity(entity_id, area="kitchen", labels=labels, platform=platform)
+        listed = {} if members is None else {"entity_id": members}
+        house.add_entity(light, "on", supported_color_modes=DIMS, **listed)  # type: ignore[arg-type]
+
+    return furnish
+
+
+# --------------------------------------------------------- a light that the key does not reach
+
+
+@pytest.mark.parametrize(
+    ("room", "furnish", "in_the_way", "answered"),
+    [
+        ("hallway", _nothing, "light.front_door_release", ("refused", "never_tier")),
+        (
+            "kitchen",
+            _light("light.kitchen_freezer", "critical_power"),
+            "light.kitchen_freezer",
+            ("refused", "never_tier"),
+        ),
+        (
+            "kitchen",
+            _light("light.kitchen_heat", "haso_witness"),
+            "light.kitchen_heat",
+            ("refused", "witness_unavailable"),
+        ),
+        (
+            "kitchen",
+            _light("light.downstairs", platform="group", members=[*KITCHEN, "light.lounge_lamp"]),
+            "light.downstairs",
+            ("miss", "no_match"),
+        ),
+        (
+            "kitchen",
+            _light("light.downstairs", platform="group"),
+            "light.downstairs",
+            ("miss", "no_match"),
+        ),
+    ],
+    ids=["kept out", "critical", "witness", "group of another room too", "group that says nothing"],
+)
+async def test_a_light_out_of_reach_refuses_the_whole_room_and_every_report_names_it(
+    haso: CommandLine,
+    room: str,
+    furnish: Furnish,
+    in_the_way: str,
+    answered: tuple[str, str],
+) -> None:
+    furnish(haso.house)
+    out = await drafted(haso, "--room", room)
+    told = (await haso("init", "--out", str(haso.root / "text"), "--room", room)).out
+    as_json = await haso("init", "--out", str(haso.root / "json"), "--room", room, "--json")
+
+    def moved(house: FakeHouse) -> None:  # the way out that all of them name
+        furnish(house)
+        (light,) = [e for e in house.registries().entities if e.entity_id == in_the_way]
+        house.update_entity(replace(light, area_id=AreaId("study")))
+
+    lamps = await reached(haso, out)
+    async with _served(out, furnish) as (cottage, key):
+        assert await _asked_for_the_room(cottage, key, room) == (answered, set())
+        alone = await cottage.call(key, "act", act("turn_off", "turn-2", ids=[min(lamps)]))
+        assert alone.outcome == ("ok", None), "one lamp by name still works"
+    async with _served(out, moved) as (cottage, key):
+        assert await _asked_for_the_room(cottage, key, room) == (("ok", None), lamps)
+    assert json.loads(as_json.out)["in_the_way"] == [in_the_way]
+    for text in (told, _in_one_line((out / "clients.yaml").read_text())):
+        assert f"ive another area in Home Assistant to {in_the_way}: " in text
+        assert '("turn off the lights") is refused' in text
+
+
+async def test_the_sentence_itself_is_refused_too_and_the_door_stays_shut(
+    haso: CommandLine,
+) -> None:
+    def understood(house: FakeHouse) -> None:
+        lights = (Elm.hallway_ceiling, EntityId("light.hallway_porch"), Elm.door_release)
+        heard = Recognition(RecognitionSource.BUILTIN, "HassTurnOff", candidates=lights)
+        house.script_sentence("turn off the lights", heard)
+
+    out = await drafted(haso, "--room", "hallway")
+
+    async with _served(out, understood) as (cottage, key):
+        said = {"text": "turn off the lights", "idempotency_key": "turn-1"}
+        answer = await cottage.call(key, "handle_utterance", said)
+
+        assert answer.outcome == ("refused", "never_tier")
+        assert cottage.house.service_calls == []
+
+
+async def test_a_light_seen_to_be_a_lamp_joins_the_room_once_its_line_is_deleted(
+    haso: CommandLine,
+) -> None:
+    def furnish(house: FakeHouse) -> None:
+        house.add_entity(make_entity("light.garage_strip", area="kitchen"), "on")
+
+    furnish(haso.house)
+    out = await drafted(haso, "--room", "kitchen")
+    policy = out / "policy.yaml"
+    text = policy.read_text()
+    assert "a request for that whole room is refused" in _in_one_line(text)
+    (line,) = [line for line in text.splitlines() if '"elm-garage-strip"' in line]
+    policy.write_text(text.replace(f"{line}\n", ""))
+
+    async with _served(out, furnish) as (cottage, key):
+        asked = await _asked_for_the_room(cottage, key, "kitchen")
+
+    assert asked == (("ok", None), {*KITCHEN, "light.garage_strip"})
+
+
+def _groups(house: FakeHouse) -> None:
+    """A group of the kitchen's own lamps, and a group of that group."""
+    _light("light.kitchen_all", platform="group", members=sorted(KITCHEN))(house)
+    _light("light.kitchen_any", platform="group", members=["light.kitchen_all"])(house)
+
+
+@pytest.mark.parametrize(
+    "furnish", [_nothing, _groups], ids=["the demo house", "groups of its own"]
+)
+async def test_a_room_with_nothing_in_the_way_is_switched_as_a_whole_and_nothing_is_said_of_it(
+    haso: CommandLine, furnish: Furnish
+) -> None:
+    furnish(haso.house)
+    out = await drafted(haso, "--room", "kitchen")
+    as_json = await haso("init", "--out", str(haso.root / "json"), "--room", "kitchen", "--json")
+
+    async with _served(out, furnish) as (cottage, key):
+        assert await _asked_for_the_room(cottage, key, "kitchen") == (("ok", None), KITCHEN)
+    assert json.loads(as_json.out)["in_the_way"] == []
+    assert "turn off the lights" not in (out / "clients.yaml").read_text() + as_json.out
