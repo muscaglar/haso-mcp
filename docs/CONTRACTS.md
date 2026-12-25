@@ -2275,9 +2275,11 @@ key alone.
 - A client that cannot be asked (section 5) is refused what it would have been asked about:
   `confirmation_unsupported`.
 - It guards against a sentence misheard and a model that misunderstood. It does NOT guard against a stolen
-  key: whoever holds the key can say yes. To bound a stolen key, narrow `key_alone` and `routines`.
-- It does not reach the household mount, whose tools ask nothing (section 3.3). Leave `household:write` out of
-  the client's scopes instead.
+  key, or a lost phone that holds one: whoever holds the key can say yes. To bound a stolen key, narrow
+  `key_alone` and `routines`.
+- It asks the client, not a person: which person said yes, the server cannot tell. Whoever controls what
+  sends a client's requests, a Home Assistant that relays for two phones for one, can ask as either of them,
+  and answer.
 - No other word is accepted, and a blank value is refused: there is no word here that switches a question off.
 
 **`routines`: which routines there are** (voice only). It only takes away.

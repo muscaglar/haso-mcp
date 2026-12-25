@@ -60,8 +60,8 @@ Every action lands in exactly one tier, chosen by the policy engine from the ent
   single use, and expires.
 - A routine is bounded by no room. `routines` in the client's entry lists the only ones there are for it, or
   says `none`; any other is answered as one that does not exist. `confirm` there has the client asked before
-  its routines, or before everything. That stops a request nobody meant. It does not stop a thief, who
-  answers the question too.
+  its routines, or before everything. That stops a request nobody meant. It does not stop a thief, or the
+  finder of a phone that holds the key, who answers the question too.
 - A live button challenge can only be replaced by the same conversation, so a copied key cannot take a
   press a person was asked for.
 - It cannot probe what exists: an entity out of its scope gets the same answer, byte for byte, as one
@@ -111,7 +111,9 @@ These are stated, not hidden:
   still confirm a short, guessable sentence by guessing it.
 - Device names reach a node's speech-to-text as hints. Anyone who can rename a device can write a
   name; the node must treat names as words to spell, never as instructions.
-- A Home Assistant administrator can change what this server sees.
+- A Home Assistant administrator can change what this server sees. Where Home Assistant passes on the
+  requests of several clients, whoever controls it can ask as any of them, and say yes to the question a
+  `confirm` asks.
 - A note `send_to_phone` sends leaves the house: Home Assistant hands it to Apple's or Google's push
   service. A stolen key with `household:write` can put its own words on a listed person's phone, six
   writes a minute, and they look like the household's own.

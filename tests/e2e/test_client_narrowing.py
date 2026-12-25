@@ -549,14 +549,34 @@ async def test_the_trail_of_a_routine_named_in_a_sentence_says_that_its_rule_ask
 
 async def test_each_tool_the_rule_covers_says_that_the_server_asks() -> None:
     async def told(confirm: ClientConfirm | None) -> set[str]:
-        async with open_cottage(clients=lounge_with(confirm=confirm)) as cottage:
+        async with open_cottage(lounge_as_left, lounge_with(confirm=confirm)) as cottage:
+            await save(cottage, "date night")  # a scene is named after what is said here
             listed = await cottage.rpc(LOUNGE_NODE_KEY, "tools/list", {})
             tools = {tool["name"]: tool["description"] for tool in listed.result["tools"]}
+            assert "date night" in tools["run_scene"]
             return {name for name, words in tools.items() if "asks the person before it" in words}
 
     assert await told(None) == set()
     assert await told(ClientConfirm.ROUTINES) == {"run_routine"}
     assert await told(ClientConfirm.ALWAYS) == {"run_routine", "act", "undo", "run_scene"}
+
+
+async def test_a_question_takes_the_place_of_a_press_in_its_own_conversation_only() -> None:
+    """One open question per client: with more questions, that rule is met more often."""
+    kitchen = replace(kitchen_node(), confirm=ClientConfirm.ALWAYS)
+    document = edited_clients("kitchen-node", client_entry(kitchen, KITCHEN_NODE_KEY))
+    blind = act("open", "a", ids=[Elm.lounge_blind])
+    lamp = act("turn_on", "b", ids=[Elm.kitchen_ceiling])
+    async with open_cottage(clients=document) as cottage:
+        press = await cottage.call(KITCHEN_NODE_KEY, "act", blind)
+
+        elsewhere = await cottage.call(KITCHEN_NODE_KEY, "act", lamp, claims=turn("upstairs"))
+        here = await cottage.call(KITCHEN_NODE_KEY, "act", lamp)
+        walked_for_nothing = await cottage.call(KITCHEN_NODE_KEY, "act", blind, state=press.state)
+
+        assert elsewhere.outcome == ("refused", "challenge_mint_limited")
+        assert here.outcome == ASKED
+        assert walked_for_nothing.outcome == ("refused", "challenge_unknown")
 
 
 async def test_an_entry_edited_during_the_round_confirms_nothing() -> None:

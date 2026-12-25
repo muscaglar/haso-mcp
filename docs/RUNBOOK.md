@@ -208,10 +208,14 @@ routines. Both keys stand on that client's entry in `clients.yaml`, and both onl
    says `it is asked first before every routine` and `its only routines: goodnight`.
 4. A client that is asked about everything asks often. Every question that nobody says yes to counts toward
    `challenge_mints_per_10_min` of its `limits` (6); beyond it the answer is `challenge_mint_limited`. Raise
-   it for such a client.
+   it for such a client. The same answer comes from a client two people share, while one of them walks to the
+   button: give each person a client of their own.
+5. **Before you go back** to a version without these two keys, put the file back first. An older version
+   refuses a clients.yaml that holds a key it does not know: at start-up it does not start.
 
-**Which of the two holds against a stolen key:** `routines` does. `confirm` does not, because whoever holds
-the key can say yes.
+**Which of the two holds against a stolen key, or a lost phone that has one:** `routines` does. `confirm` does
+not, because whoever holds the key can say yes. It guards against a sentence misheard. Nor does it say WHO said
+yes: whoever controls the Home Assistant that passes on two people's requests can ask as either of them.
 
 ## 2. A node was stolen
 
