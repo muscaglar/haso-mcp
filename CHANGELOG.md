@@ -8,6 +8,8 @@ a metric name) is marked **contract**.
 The first version, not released yet. Newest first; an entry marked **contract** adds to or changes what a
 client, an operator, a file or a log reader can rely on.
 
+- Fixed: at log level `debug` the library that answers clients of an older protocol wrote every answer into the
+  log, an outbox address with its token included. It is held at `info`.
 - Documentation: a call of a tool the key does not hold is in the log (`tool.call.denied`) and not in the audit
   trail. `docs/SECURITY-MODEL.md` and section 9 of the contract said that every call is audited, and the runbook
   sent the owner of a stolen key to the trail alone.
