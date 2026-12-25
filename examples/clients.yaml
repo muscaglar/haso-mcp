@@ -72,11 +72,19 @@ clients:
       areas: [lounge]
     announce_from:                # the same helper: a whole-house announcement
       - entity: {domain: input_text, platform: input_text, unique_id: elm-house-notice}
+    # Two optional keys that only ever take away. Leave them out and policy.yaml decides alone.
+    # `confirm` has this client asked first, in words that name the action, the thing and the room
+    # ("Shall I turn off the lights in the Lounge?"): `routines` before every routine, `always`
+    # before everything it has the house do. It stops a request nobody meant, not a stolen key.
+    # `routines` is the ONLY routines there are for this client, by their id in policy.yaml, or
+    # the word `none`; any other is answered as one nobody declared. docs/CONTRACTS.md section 7.
+    # confirm: routines
+    # routines: [goodnight]
 
   # Scoping by TYPE and by ALL areas: `areas` also takes the one word `all` (every area the house
   # has; an entity with NO area is never covered), and `domains` narrows a scope to those entity
   # types. Pins under `shared`, `labels` and the key-alone routines of policy.yaml are not
-  # narrowed. Everything else still applies on top: NEVER, clamps, the entity caps of policy.yaml.
+  # narrowed (`routines` narrows those). Everything else still applies on top: NEVER, clamps, the entity caps of policy.yaml.
   # A Home Assistant GROUP light is judged and counted as its MEMBERS. An integration's own room or
   # zone light is ONE target, whatever its members are: keep a wide one out of reach with the
   # label `haso_witness`. `haso-mcp reach` lists the result, and `haso-mcp lint` warns of

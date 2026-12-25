@@ -75,12 +75,16 @@ The tier is decided by the server on the entities a request resolves to, never o
   inside a configured clamp; a light's colour where `policy.yaml` says `colors: {key_alone: true}`).
 - How many: at most 6 entities a request (`limits.key_alone_max_entities` in `policy.yaml`, 1 to 32).
 - Routines the owner marked `key_alone: true` are house-wide: every voice key with `house:act` reaches
-  them, whatever its room.
+  them, whatever its room. A client's own list (`routines` in `clients.yaml`, or `routines: none`) narrows
+  that, and a routine outside it is answered as one that does not exist.
 - When the turn had no wake word, or media is playing, the server also asks for a spoken or pressed
   "yes". That defeats a television, not a stolen node.
 - A routine with its own question (`ask` in `policy.yaml`) asks it before every run, after a wake word
   too: "Restart Home Assistant? The house will be offline for a minute or two." A routine that needs the
   button says it before asking for the press.
+- One client can be asked first more often than the rest: `confirm: routines` in `clients.yaml` before
+  every routine, `confirm: always` before everything it has the house do. Its questions name the action,
+  the thing and the room: "Shall I turn off the lights in the Lounge?"
 - A speaker with no confirm button is asked the same "yes" for more entities than that, up to the
   witness cap ("That's 11 things at once. Shall I go ahead?"; `limits.many_without_witness: ask`, the
   default).
@@ -106,8 +110,8 @@ A few rules apply to all three:
 - More entities than the witness cap is refused, never trimmed. A group light counts as its members,
   each once.
 - A tool that can do nothing is not listed. `run_routine` appears only when `policy.yaml` declares a
-  routine, and its description then names every routine (with its `about` line), so no client's prompt
-  has to.
+  routine, and its description then names every routine there is for that client (with its `about` line),
+  so no client's prompt has to.
 - What each key can do with NO witness is a generated list (`haso-mcp reach`). Reading that list is the
   acceptance test of your configuration.
 
@@ -280,6 +284,9 @@ in-memory doubles, never against the real thing.
 - **A routine's own question** (`ask` in `policy.yaml`). UNVERIFIED: asked and answered by the test
   harness only. No real voice node has spoken a routine's own question in place of "Shall I go ahead?",
   or before a press, and no real routine has run after it.
+- **A client's own `confirm` and `routines`** (`clients.yaml`). UNVERIFIED: asked, answered and refused by
+  the test harness only. No real voice node has spoken a question that names the thing and the room, and
+  the names in it have come from the in-memory house, never from a real one.
 - **The `weather` tool.** UNVERIFIED against a real Home Assistant, above all the shape of what
   `weather.get_forecasts` answers. It was written from the documented service and is parsed
   defensively: rows that cannot be read are dropped, and an envelope that cannot be read answers "I
@@ -417,7 +424,7 @@ Both are untried (see Status).
 |---|---|
 | `haso-mcp serve` | Runs the server: one process, one worker, loopback only. SIGHUP re-reads `clients.yaml`. |
 | `haso-mcp keygen` | Prints a new key once, with the hash to store. Nothing is written anywhere. |
-| `haso-mcp lint` | Reports references that do not resolve. Warns of covers that lack a device class, of a client whose `key_alone` says `areas: all` with no `domains`, of a client whose anchor the fast path ignores (another room, no area, no device), and of a notes directory its group or others can write. Its last line always sums up: `no problems found: 4 clients, 20 references checked, 1 cover without a device class`. Exit 1 when a reference does not resolve (a warning never changes the exit code); 2 when the files or Home Assistant cannot be read. |
+| `haso-mcp lint` | Reports references that do not resolve. Warns of covers that lack a device class, of a client whose `key_alone` says `areas: all` with no `domains`, of a client whose anchor the fast path ignores (another room, no area, no device), of a client whose `confirm` or `routines` says something it cannot do, and of a notes directory its group or others can write. Its last line always sums up: `no problems found: 4 clients, 20 references checked, 1 cover without a device class`. Exit 1 when a reference does not resolve (a warning never changes the exit code); 2 when the files or Home Assistant cannot be read. |
 | `haso-mcp reach` | Prints everything each key can do with no witness, one line each, on standard output. Then, on standard error, one line per client that counts the entities and services it reaches alone. |
 | `haso-mcp insights [--since 7d] [--json]` | Sums up the audit log, offline and read-only: requests per client and tool (one column per way a call ended, and a row adds up); refusals by reason (`out_of_scope` included, although the client heard a plain miss); how often each sentence the house did not recognise came up (by digest: the log does not keep the words of a miss); how the witness button is used; dry runs and undos; p50 and p95 of each tool's duration. `docs/RUNBOOK.md` section 7 says how to read it once a week. It takes no key: it reads the audit files directly, so only the service's user and root can run it. |
 | `haso-mcp scenes list [--json]`, `haso-mcp scenes delete ID` | The agent scenes, offline: every scene with its id, room, number of lights, when and by which speaker it was saved, as text or as JSON for a dashboard; and deleting one, which the server notices within 5 seconds and the audit trail records. Like `insights` it takes no key, reads `data_dir` and runs as the service's user (`docs/RUNBOOK.md` section 13). Exit 1: no scene has that id; 2: the file cannot be read or written. |

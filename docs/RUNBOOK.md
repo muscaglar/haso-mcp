@@ -194,6 +194,25 @@ To raise the number, when the question itself is one too many:
 A request that may run for longer also holds its answer for longer when devices are dead: 10 seconds for
 every four entities (`docs/CONTRACTS.md` section 5, "Request timeout").
 
+### Having one client asked first, or giving it few routines
+
+When: one client is easier to misunderstand than the others, or serves people who should not run the house's
+routines. Both keys stand on that client's entry in `clients.yaml`, and both only take away.
+
+1. **Asked first:** `confirm: routines` asks before every routine, `confirm: always` before everything the
+   client has the house do. The question says what a yes would do: "Shall I turn off the lights in the
+   Lounge?" There is no word that switches a question off.
+2. **Its own routines:** `routines: [goodnight]` leaves it that one, `routines: none` leaves it none. The
+   others do not exist for it. It is not shown them, and asking for one gets the answer of a made-up name.
+3. Raise `serial`, run `lint` and `reach`. The routine lines that went are the ones you meant. The summary
+   says `it is asked first before every routine` and `its only routines: goodnight`.
+4. A client that is asked about everything asks often. Every question that nobody says yes to counts toward
+   `challenge_mints_per_10_min` of its `limits` (6); beyond it the answer is `challenge_mint_limited`. Raise
+   it for such a client.
+
+**Which of the two holds against a stolen key:** `routines` does. `confirm` does not, because whoever holds
+the key can say yes.
+
 ## 2. A node was stolen
 
 When: a voice node, or its key, is in the wrong hands. **Revoke first, investigate afterwards.**
@@ -205,7 +224,8 @@ When: a voice node, or its key, is in the wrong hands. **Revoke first, investiga
 - reversible services;
 - numbers inside your clamps (a light's white among them);
 - a light's colour, if your policy.yaml says `colors: {key_alone: true}`;
-- the routines you marked `key_alone: true` (any voice key runs those, whatever its room).
+- the routines you marked `key_alone: true` (any voice key runs those, whatever its room, unless its entry has
+  a `routines` list that leaves them out).
 
 Anything wider needed a press of the confirm button. The server observes the press through Home Assistant,
 and a key cannot fake it.
@@ -698,8 +718,8 @@ a call ends (ok, partial, refused, asked to confirm, unavailable, miss), and a r
 - `tainted_session`: people asking for actions after a calendar, notes or web question. This is by design.
   After a calendar or notes question it happens only while household.yaml's `reads_taint` is true.
 - `never_tier`: somebody asking for a door.
-- `out_of_scope`: a client asking for something outside its key's reach. The client itself was answered a
-  plain miss, by design.
+- `out_of_scope`: a client asking for something outside its key's reach, or for a routine its own list leaves
+  out. The client itself was answered a plain miss, or that there is no such routine, by design.
 
 What to do: `haso-mcp policy-explain` says why one request is refused. `haso-mcp reach` shows a key's reach.
 `key_alone` or `witness_scope` of clients.yaml widens it, if it should reach.
@@ -726,6 +746,14 @@ Teach the house the ones that are commands:
 
 - Asked for often and seldom given: the button is in the wrong place, or the thing belongs in a routine.
 - A p95 near `challenge_ttl_s` of policy.yaml (45 s unless you set it): people only just make the deadline.
+
+**Clients asked first, or with routines of their own.** Only there when a client's own `confirm` or `routines`
+did something in that stretch.
+
+- `asked first` far above `said yes`: people say no, or nobody answers. If most were meant, `routines` may be
+  enough where the entry says `always`.
+- `asked for, not on its list`: which routines the client called for in vain, and how often. The client was
+  told there is no such routine. A sentence that names one is not counted here: it is a miss like any other.
 
 **Actions, dry runs.** What really ran, how many of those were an `undo`, and how many calls only asked
 "what would happen".

@@ -25,7 +25,8 @@ clamps:
 
 # What `run_routine` offers, and the ONLY scripts that can ever run. A routine needs a witness
 # unless `key_alone: true`; a key-alone routine is reachable by EVERY voice client with
-# `house:act`, whatever its area, so read the script before you mark it. `about` (optional) says
+# `house:act`, whatever its area (unless its own `routines` in clients.yaml leaves it out), so
+# read the script before you mark it. `about` (optional) says
 # in one line of at most 100 characters what the routine does: the description of `run_routine`
 # names every routine, with its `about`, so a client's language model learns them from the server.
 # A sentence a node hears that names a routine WHOLE runs it at once, with no language model: its

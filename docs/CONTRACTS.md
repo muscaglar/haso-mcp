@@ -449,8 +449,9 @@ From there the call IS that `run_routine` call:
   other words is still `idempotency_conflict`.
 - It is admitted, charged and decided as `run_routine`. That means WITNESS unless the routine is `key_alone`;
   a soft confirmation when the turn had no wake word or media is playing, or when the client has a `confirm`
-  (section 7); the routine's own question, on every run, when it has one (`ask`); and `refused / tainted_session` in a tainted session, after a wake
-  word too, since on this mount a script is only ever turned on by `run_routine`.
+  (section 7); the routine's own question, on every run, when it has one (`ask`); and
+  `refused / tainted_session` in a tainted session, after a wake word too, since on this mount a script is
+  only ever turned on by `run_routine`.
 - It is confirmed as `run_routine` is: the client retries this same `handle_utterance` call, as section 5
   says.
 - It is answered as `run_routine` is. `say` is the routine's own sentence. `detail` is
@@ -1762,8 +1763,8 @@ caller's own. It is named by its name, never by its id.
      since. That is a weak sign of how much the house recorded, never of what anybody did.
 3. Every other area that holds a listed entity: more actable entities first, then by name.
 4. The routines there are for the caller (section 7), only for a key that holds `house:act`, in policy.yaml's
-   order. Each is SAID as its id, with
-   every run of `_`, `.`, `+` and `-` read as one space (`welcome_home` is `welcome home`). Never its
+   order. Each is SAID as its id, with every run of `_`, `.`, `+` and `-` read as one space (`welcome_home`
+   is `welcome home`). Never its
    `about`, its `phrases` (sentences, not names), its script's name or its `say`. Then, for the same key, the
    names of the agent scenes it may see (section 3.1, `run_scene`), in the order they were first saved.
 5. The actable entities not named yet, by domain (`light`, `climate`, `cover`, `media_player`, `scene`,
@@ -2264,6 +2265,9 @@ key alone.
   would ask as well, it is still ONE question.
 - What needs the button still needs the press. A yes never stands in for it.
 - The question names the action, the thing and the room (section 5).
+- A question nobody says yes to counts toward `challenge_mints_per_10_min`, as any does (`limits`, below).
+- A client that cannot be asked (section 5) is refused what it would have been asked about:
+  `confirmation_unsupported`.
 - It guards against a sentence misheard and a model that misunderstood. It does NOT guard against a stolen
   key: whoever holds the key can say yes. To bound a stolen key, narrow `key_alone` and `routines`.
 - It does not reach the household mount, whose tools ask nothing (section 3.3). Leave `household:write` out of
@@ -2287,8 +2291,11 @@ key alone.
   - the description of `run_routine`, and the vocabulary (section 4), leave it out. A client with no routine at
     all is not offered `run_routine`, and is answered `Unknown tool`;
   - its script is out of the client's reach for `find`, `query` and `act`, even in a room the client may read.
-- The true reason is kept from the client only. The audit trail says `out_of_scope` and names the routine
-  (section 9), and `policy_explain` names it as `routine_left_out` (section 3.2).
+- The true reason is kept from the client only. The `decision` record of a `run_routine` says `out_of_scope`
+  and names the routine (section 9). `policy_explain` names it as `routine_left_out` (section 3.2), for a
+  sentence too, which leaves a miss like any other on the trail.
+- What the OWNER writes for every client is served as written: a `quirks_file` or a `persona_file` that names
+  a routine tells of it.
 - An empty list and a blank value are refused: write `none`.
 - An id policy.yaml does not declare names no routine. The server starts, and `haso-mcp lint` reports it.
 - `haso-mcp reach` shows what is left.

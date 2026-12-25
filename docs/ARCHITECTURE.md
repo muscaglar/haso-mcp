@@ -183,6 +183,8 @@ src/haso_house/
                           clamp bounds, a colour the owner did not open; a mute of a player that cannot
                           mute, as a volume (pure) [tests/policy_engine]
     wording.py            the confirmation prompt; a refusal worded by its cause  [tests/policy_engine]
+    questions.py          the question of a client with a `confirm`: the action, the thing and the room, in
+                          names it may read (pure)                                [tests/policy_engine]
     engine.py             tiers, decisions, the only minter; scope first, then size [tests/policy_engine]
     checks.py             the engine's pure checks of one target and one proof: `reach_of` (which scope
                           reaches it), `witness_rule`, `proof_is_enough`          [tests/policy_engine]
@@ -453,7 +455,8 @@ This section follows one call through every stage, in order. A kitchen node call
      decision reads.
 
    On resolved ids, the engine applies these rules in order:
-   1. the client's scopes;
+   1. the client's scopes, and its own list of routines (`Client.may_run`): a routine outside it is out of
+      scope, as an entity is, and is answered as a routine nobody declared;
    2. the size limit: more than `limits.witness_max_entities` of policy.yaml (12 by default) is refused;
    3. the NEVER list;
    4. the clamps: a number is brought inside the owner's bounds BEFORE a service is planned with it;
@@ -465,7 +468,7 @@ This section follows one call through every stage, in order. A kitchen node call
    9. a missing clamp (WITNESS);
    10. a colour policy.yaml did not open to the key alone (WITNESS);
    11. the taint rule;
-   12. the soft-confirmation triggers.
+   12. the soft-confirmation triggers: policy.yaml's, a routine's own question, and the client's `confirm`.
 
    **Why scope comes first, then size.** A refusal must never depend on something the caller could not
    already see. Counted first, a group of twelve lights beside one more id would tell whether that id
@@ -582,8 +585,9 @@ SDK makes after unsealing.
 
 The two kinds of confirmation:
 
-- **Soft** (KEY_ALONE tier, asked when the turn had no wake word or media is playing, and before every run
-  of a routine with its own question, `ask` in policy.yaml, in the owner's words).
+- **Soft** (KEY_ALONE tier, asked when the turn had no wake word or media is playing, before every run
+  of a routine with its own question, `ask` in policy.yaml, in the owner's words, and before whatever the
+  `confirm` of a client's entry covers, in words that name what a yes would do).
   - The round carries a yes/no form. The client asks the person (a spoken code word, a knob press) and
     retries with the answer.
   - This defeats a television talking to the node. It does not defeat a compromised node.
@@ -1004,6 +1008,7 @@ gives the short answer. The longer rows are explained below it.
   - a rate limit that stale confirmation states and malformed calls cannot get around.
 - The generated `key_alone_reach` list is exactly what such a key can do. Reviewing it is the acceptance
   test.
+- A client's own `routines` takes routines off that list. Its `confirm` takes nothing off: the thief says yes.
 - **WITNESS** needs evidence the server observes itself, on a button the key cannot press. The evidence is
   bound to one request, single use, with a deadline.
 - **NEVER** is refused twice and is mostly unrepresentable.

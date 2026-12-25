@@ -58,6 +58,10 @@ Every action lands in exactly one tier, chosen by the policy engine from the ent
   request, reversible services, values inside the owner's clamps, under a rate limit.
 - Anything wider needs the button, which the key cannot press. A challenge is bound to one request,
   single use, and expires.
+- A routine is bounded by no room. `routines` in the client's entry lists the only ones there are for it, or
+  says `none`; any other is answered as one that does not exist. `confirm` there has the client asked before
+  its routines, or before everything. That stops a request nobody meant. It does not stop a thief, who
+  answers the question too.
 - A live button challenge can only be replaced by the same conversation, so a copied key cannot take a
   press a person was asked for.
 - It cannot probe what exists: an entity out of its scope gets the same answer, byte for byte, as one
