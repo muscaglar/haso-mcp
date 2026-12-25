@@ -12,7 +12,8 @@ client, an operator, a file or a log reader can rely on.
   and never answered, the answer was `unavailable / execution_failed`, which a node hands to its language
   model, and the model asked for the same thing under a key of its own: a second song skipped, a routine
   started again. It is `partial / some_calls_failed` now, with the same words ("I tried, but it didn't
-  respond."), and final. What Home Assistant refused is answered as before.
+  respond."), and final. What Home Assistant refused is answered as before. UNVERIFIED against a real Home
+  Assistant.
 - **contract** "Turn off all the lights" means all of them. Said to a speaker, it switched off the lights of
   that speaker's room and was answered as done. The sentence now stands for every light Home Assistant
   offers, and policy decides: more than the key-alone cap ask first. For a client whose `areas` do not

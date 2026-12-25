@@ -314,6 +314,13 @@ in-memory doubles, never against the real thing.
     does.
 
   Only the test-suite's own client has asked for a look.
+- **Answers that come late or are lost**, and what `undo`, `unmute` and a yes sent again make of them.
+  UNVERIFIED against a real Home Assistant and a real slow hub: the in-memory link answers late, or drops
+  the connection, when a test says so. Assumed: that an action Home Assistant was sent and did not answer in
+  ten seconds may still be carried out. No voice node has sent a yes again yet, or started a call over.
+- **"Turn off all the lights"** for the whole house. UNVERIFIED against a real Home Assistant: that it
+  answers the sentence with every light it has as a target, and with the `domain` and no `area`, as the
+  scripted recogniser does.
 - **Agent scenes** (`save_scene`, `run_scene`, `haso-mcp scenes`). UNVERIFIED against a real Home
   Assistant and real lights: what a scene keeps is read from `brightness`, `color_mode`,
   `color_temp_kelvin` and `rgb_color` as the in-memory house reports them, and a run sends what
