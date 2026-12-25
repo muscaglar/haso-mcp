@@ -144,7 +144,29 @@ def test_a_few_things_are_named_and_a_room_they_share_is_said_once() -> None:
     )
     assert off(reading, desk, "light.kitchen_table") == (
         "Shall I turn off the Reading Light in the Lounge, the Desk in the Study "
-        "and the Kitchen Table?"
+        "and the Kitchen Table in the Kitchen?"
+    )
+
+
+def test_of_things_in_two_rooms_no_one_is_heard_to_be_in_the_room_of_another() -> None:
+    reading = light("Reading Light", "study", object_id="reading")
+    fairy = light("Fairy Lights", None, object_id="fairy")
+    tower = light("Tower", "study", object_id="tower")
+    client = replace(EVERY_ROOM, key_alone=replace(ANYWHERE, shared=frozenset({fairy.ref})))
+    bench = Bench.build(extra=(reading, fairy, tower))
+
+    def on(*ids: str) -> str:
+        return question(bench, bench.act(ActionKind.TURN_ON, *ids), client)
+
+    assert on("light.lounge_lamp", "light.reading") == (
+        "Shall I turn on the Lounge Lamp in the Lounge and the Reading Light in the Study?"
+    )
+    assert on("light.lounge_lamp", "light.study_desk") == (
+        "Shall I turn on the Lounge Lamp and the Study Desk?"
+    )
+    # A thing that stands in no room is said after the one that does.
+    assert on("light.fairy", "light.tower") == (
+        "Shall I turn on the Tower in the Study and the Fairy Lights?"
     )
 
 

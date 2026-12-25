@@ -127,11 +127,15 @@ def _what(
     if len(entities) > _FEW or not told_apart:
         counted = one if len(entities) == 1 else f"{len(entities)} {many}"
         return f"{counted}{_in_rooms(areas, rooms)}"
-    if len(areas) > 1:
-        return _listed([n + _in_own_room(n, e, rooms) for n, e in zip(said, entities, strict=True)])
     # One room for all of them is said once, after the last, unless every name says it already.
     last = max((_in_own_room(n, e, rooms) for n, e in zip(said, entities, strict=True)), key=len)
-    return f"{_listed(said)}{last}"
+    if not last or len(areas) == 1:
+        return f"{_listed(said)}{last}"
+    # A room said for one of several is heard as the room of those before it: each has its own said,
+    # and a thing whose room is not known comes last.
+    where = [_in_rooms([entity.area_id], rooms) for entity in entities]
+    in_order = sorted(zip(said, where, strict=True), key=lambda each: not each[1])
+    return _listed([f"{name}{room}" for name, room in in_order])
 
 
 def _is_all_of_a_room(entities: Sequence[Entity], readable: Iterable[Entity]) -> bool:

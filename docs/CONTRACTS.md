@@ -1949,7 +1949,7 @@ Those of the household mount are in section 3.3.
 |---|---|
 | one thing | "Shall I turn off the Reading Light in the Lounge?" The room is left out when the name says it: "Shall I turn off the Lounge Lamp?" |
 | everything of one kind in a room | "Shall I turn off the lights in the Lounge?" |
-| two or three things | "Shall I turn off the Lounge Lamp and the Study Desk?" |
+| two or three things | "Shall I turn off the Lounge Lamp and the Study Desk?" When one of them needs its room said and they are in several rooms, each has its room said: "... the Lounge Lamp in the Lounge and the Reading Light in the Study?" |
 | more | "Shall I turn off 5 lights in the Lounge and the Study?"; from four rooms on, "in 4 rooms" |
 | a number | as it would be SENT, inside the owner's bounds: "Shall I set the Lounge Thermostat to 21 degrees?" |
 | a routine | its own `ask` when it has one, else its id said as words: "Shall I run goodnight?" |
