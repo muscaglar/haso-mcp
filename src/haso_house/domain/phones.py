@@ -47,17 +47,24 @@ _TEMPLATE = re.compile(r"\{[{%#]")
 """How a Jinja template opens: `{{`, `{%` or `{#`. A Home Assistant before 2024.10 renders a notify
 action's message and title as a template, which reads any entity's state, past this server's scopes
 and its NEVER list, and can stall Home Assistant in a loop. No note needs one."""
+_CHINESE_OR_JAPANESE = (
+    "\u3005-\u312f\u31a0-\u31ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff"
+    "\U0001aff0-\U0001b16f\U00020000-\U0003ffff"
+)
+"""The characters of both, as ranges of a character class: Chinese ones, kana and bopomofo."""
 _WEB_ADDRESS = re.compile(
     r"[a-z][a-z0-9+.-]*://"  # any scheme
     r"|\bwww\."
     r"|\b\d{1,3}(?:\.\d{1,3}){3}\b"  # a machine by its number
     r"|[^\s.]\.(?:[^\W\d_]{2,}|xn--)"  # a domain name: letters right behind a full stop
-    "|[^\\s\N{IDEOGRAPHIC FULL STOP}]\N{IDEOGRAPHIC FULL STOP}(?:[a-z]{2,}|xn--)",
+    "|[^\\s\N{IDEOGRAPHIC FULL STOP}]\N{IDEOGRAPHIC FULL STOP}"
+    rf"(?:[^\W\d_{_CHINESE_OR_JAPANESE}]{{2,}}|xn--)",
     re.IGNORECASE,
 )
 """What a phone or a person takes for a web address. "3.50", "8.30pm", "e.g. milk" and "St. Mary"
 are none; "St.Mary" is taken for one, since nothing tells it from a name such as that. A browser
-reads the full stop of Chinese and Japanese as a dot too."""
+reads the full stop of Chinese and Japanese as a dot too: with letters of their own behind it, it
+ends a sentence, and with any others it is taken for a dot."""
 _SENT_TEXTS = ("text", "title", "destination")
 """The texts of a request that reach Home Assistant: the message, and the title or its stand-in."""
 
@@ -123,11 +130,14 @@ def _holds_web_address(text: str | None) -> bool:
     """Whether `text` holds a link or a domain name.
 
     Read as a person sees it and a browser takes it: full-width letters and dots as plain ones,
-    and nothing in between that is not drawn.
+    and nothing in between that is not drawn. Marks are left out: many scripts write a vowel as a
+    mark on the letter before it, and "India" as a domain name would look like single letters.
     """
     if text is None:
         return False
-    return _WEB_ADDRESS.search(unicodedata.normalize("NFKC", as_drawn(text))) is not None
+    plain = unicodedata.normalize("NFKC", as_drawn(text))
+    letters = "".join(char for char in plain if not unicodedata.category(char).startswith("M"))
+    return _WEB_ADDRESS.search(letters) is not None
 
 
 def _is_allowed_link(link: str) -> bool:
