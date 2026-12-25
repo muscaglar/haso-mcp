@@ -137,6 +137,8 @@ async def test_a_light_out_of_reach_refuses_the_whole_room_and_every_report_name
     for text in (told, _in_one_line((out / "clients.yaml").read_text())):
         assert f"ive another area in Home Assistant to {in_the_way}: " in text
         assert '("turn off the lights") is refused' in text
+        may_be_a_lamp = "once its line under `never` in policy.yaml is deleted" in text
+        assert may_be_a_lamp == (in_the_way == Elm.door_release), "the others have no such line"
 
 
 async def test_the_sentence_itself_is_refused_too_and_the_door_stays_shut(
@@ -222,6 +224,11 @@ def _more_lights(total: int) -> Furnish:
             "limits: {key_alone_max_entities: 7, witness_max_entities: 12}",
         ),
         (
+            12,
+            ("needs_confirmation", "soft_confirmation_required"),
+            "limits: {key_alone_max_entities: 12, witness_max_entities: 12}",
+        ),
+        (
             13,
             ("refused", "too_many_targets"),
             "limits: {key_alone_max_entities: 13, witness_max_entities: 13}",
@@ -246,8 +253,10 @@ async def test_a_room_of_many_lights_gets_the_line_that_lets_one_request_switch_
         assert (await _asked_for_the_room(cottage, key, "kitchen"))[0] == as_drafted
     written = [one for one in policy.read_text().splitlines() if one.startswith("#limits:")]
     assert written == ([] if line is None else [f"#{line}"])
-    steps = json.loads(as_json.out)["next"]
-    assert any(f"all {lights} lights" in step for step in steps) == (line is not None)
+    told = [step for step in json.loads(as_json.out)["next"] if f"all {lights} lights" in step]
+    assert len(told) == len(written)
+    now = "it is refused" if as_drafted[0] == "refused" else "it is asked about first"
+    assert all(step.startswith("switch on the line `limits`") and now in step for step in told)
     policy.write_text(switched_on(policy.read_text()))
     async with _served(out, furnish) as (cottage, key):
         outcome, changed = await _asked_for_the_room(cottage, key, "kitchen")
