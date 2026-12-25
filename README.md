@@ -414,14 +414,15 @@ What `init` gives you, and what it leaves to you:
   is refused to every client under `never` in `policy.yaml`, until you have seen that it is a lamp. The
   names it knows are English. So read the list of lights in `clients.yaml` yourself.
 - **Everything else is switched off.** Your scripts, scenes, calendars and to-do lists stand in the drafts
-  as comments, each with why it looks safe or does not. No script does: a script can do anything.
+  as comments, each with why it looks safe or does not. No script is ever called safe: it can do anything.
 - **A name proves nothing.** What stands in quotation marks behind an id was typed into Home Assistant by
   somebody. It can keep a light out, and never lets anything in.
 
 Then make it yours:
 
-1. Read the three files. Delete the `#` in front of what you want.
-2. Run `lint` until it is clean, then `reach`, after every edit. Read every line of `reach`.
+1. Read the three files. Delete the `#` in front of what you want, and raise `serial`.
+2. After every edit run `lint` until it is clean, then `reach`, and read every line of it. `clients.yaml` is
+   picked up within seconds, `policy.yaml` and `household.yaml` at the next start.
 3. A voice client connects to `http://127.0.0.1:8765/voice/mcp` with its own key.
 4. More rooms, a confirm button, clamps, routines with a question of their own: `examples/` shows every key
    on a fictional house, `docs/CONTRACTS.md` sections 7, 8 and 12 explain them. The key hashes in the
@@ -430,8 +431,8 @@ Then make it yours:
    at `http://127.0.0.1:8765/operator/mcp` with the header `Authorization: Bearer <the laptop key>`.
    `registry_list` and `entity_get` show the area ids and the `platform` and `unique_id` of your entities,
    which is how `clients.yaml` and `policy.yaml` name things.
-6. Something in `household.yaml` is switched on: set `HASO_MCP_HOUSEHOLD_FILE` to its path, and read
-   `docs/RUNBOOK.md` section 6 first.
+6. Before you switch on anything in `household.yaml`, read `docs/RUNBOOK.md` section 6. Then set
+   `HASO_MCP_HOUSEHOLD_FILE` to its path.
 
 To run it as its own Unix user with the token as a systemd credential, use
 `deploy/systemd/haso-mcp.service` and follow `docs/RUNBOOK.md` section 1. `deploy/addon/config.yaml` is
