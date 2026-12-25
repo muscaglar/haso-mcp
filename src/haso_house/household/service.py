@@ -14,12 +14,14 @@ from collections.abc import Awaitable, Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, replace
 from datetime import date, datetime, timedelta, tzinfo
+from typing import Protocol
 from zoneinfo import ZoneInfo
 
 from haso_house.domain import (
     AgendaRange,
     AgendaWindow,
     CallContext,
+    ClientId,
     ConfirmationRound,
     EntryPoint,
     EnvelopeStatus,
@@ -53,6 +55,14 @@ _NOT_SAVED = "I couldn't save that right now."
 _WEEK_DAYS = 7
 
 
+class LastAction(Protocol):
+    """What `undo` reverses for a client (`haso_house.usecases.UndoMemory`), as a write sees it."""
+
+    def not_undoable(self, client_id: ClientId) -> None:
+        """Make something that has no inverse the client's last action."""
+        ...
+
+
 class HouseholdDesk:
     """What every household call has in common: admit, watch the session's taint, conclude."""
 
@@ -65,15 +75,18 @@ class HouseholdDesk:
         *,
         reads_taint: bool = True,
         asking: AskFirst | None = None,
+        last_action: LastAction | None = None,
     ) -> None:
         """`reads_taint` is household.yaml's: False leaves a session as a read found it.
 
         Without `asking` nobody can be asked: a client that is asked first is then refused.
+        `last_action` is told of every write that was done or may have been.
         """
         self._guard = guard
         self._taint = taint
         self._reads_taint = reads_taint
         self._asking = asking
+        self._last_action = last_action
         self.clock = clock
         self.telemetry = telemetry
 
@@ -132,6 +145,9 @@ class HouseholdDesk:
             else:
                 outcome = await self._settled(ctx, write, work, confirmation)
         envelope = outcome if isinstance(outcome, ToolEnvelope) else outcome.envelope
+        written = envelope.status in (EnvelopeStatus.OK, EnvelopeStatus.PARTIAL)
+        if written and self._last_action is not None:  # "undo that" is no older light now
+            self._last_action.not_undoable(ctx.client.client_id)
         await self._guard.conclude(ctx, envelope, started, tainted=tainted, text=text)
         return outcome
 

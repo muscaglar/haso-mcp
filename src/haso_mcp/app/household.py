@@ -50,6 +50,7 @@ class HouseholdDeps:
     limiter: RateLimiter
     audit: AuditSink
     answers: ConfirmedWords
+    undo: household.LastAction
     taint: TaintLedger
     clients: ClientDirectory
     clock: Clock
@@ -108,7 +109,13 @@ def _wired(
         deps.guard, deps.challenges, deps.limiter, deps.audit, deps.answers, clock, telemetry
     )
     desk = household.HouseholdDesk(
-        deps.guard, deps.taint, clock, telemetry, reads_taint=reads_taint, asking=asking
+        deps.guard,
+        deps.taint,
+        clock,
+        telemetry,
+        reads_taint=reads_taint,
+        asking=asking,
+        last_action=deps.undo,
     )
     agenda = notes = store = todo = phones = None
     notes_shared = False

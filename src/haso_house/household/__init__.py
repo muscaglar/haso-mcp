@@ -26,7 +26,12 @@ from haso_house.household.config import (
 from haso_house.household.mail import ImapMailbox, Mailbox, MailIngest
 from haso_house.household.notes import MarkdownNotes, NotesStore
 from haso_house.household.phones import PhoneService
-from haso_house.household.service import AgendaService, HouseholdDesk, NotesService
+from haso_house.household.service import (
+    AgendaService,
+    HouseholdDesk,
+    LastAction,
+    NotesService,
+)
 from haso_house.household.speech import SpeechConfig, SpeechService
 from haso_house.household.todo import TodoService
 
@@ -40,6 +45,7 @@ __all__ = [
     "HouseholdConfigError",
     "HouseholdDesk",
     "ImapMailbox",
+    "LastAction",
     "MailConfig",
     "MailCredentials",
     "MailIngest",

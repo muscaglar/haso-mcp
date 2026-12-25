@@ -6,7 +6,7 @@ answering too late. The questions of a house in order: tests/e2e/test_household_
 
 from __future__ import annotations
 
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Callable
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -16,19 +16,22 @@ import pytest
 from haso_house.domain import (
     AddTodoItem,
     AuditKind,
+    CallService,
     ClientConfirm,
     EntityId,
     NotifyPhone,
     StartSpeechScript,
 )
+from haso_house.ports import HaRequestFailedError
 from haso_house.testing import (
     KITCHEN_NODE_KEY,
+    Elm,
     FakeHouse,
     client_entry,
     kitchen_node,
     make_entity,
 )
-from tests.e2e.harness import Answer, Cottage, edited_clients, open_cottage, turn
+from tests.e2e.harness import Answer, Cottage, act, edited_clients, open_cottage, turn
 
 HOUSEHOLD = "/household/mcp"
 SPEAKER, SHOPPING = EntityId("script.speak_in_room"), EntityId("todo.shopping")
@@ -176,3 +179,78 @@ async def test_a_yes_whose_write_may_have_been_done_is_told_so_and_again_when_it
     assert again.outcome == ("refused", "challenge_unknown")
     assert again.envelope["say"] == told
     assert sum(isinstance(request, kind) for request in cottage.link.asked) == 1
+
+
+# ------------------------------------------------------------------------- after: "undo that"
+
+
+async def _light_on(cottage: Cottage) -> None:
+    lit = await cottage.call(KITCHEN_NODE_KEY, "act", act("turn_on", ids=[Elm.kitchen_ceiling]))
+    assert lit.outcome == ("ok", None)
+
+
+async def _undo(cottage: Cottage) -> Answer:
+    return await cottage.call(KITCHEN_NODE_KEY, "undo", {"idempotency_key": "undo-1"})
+
+
+@pytest.mark.parametrize("tool", WRITES)
+async def test_undo_after_a_household_write_does_not_reverse_the_light_before_it(
+    cottage: Cottage, tool: str
+) -> None:
+    await _light_on(cottage)
+    assert (await _write(cottage, tool, WRITES[tool])).outcome == ("ok", None)
+    before = len(cottage.link.asked)
+
+    undone = await _undo(cottage)
+
+    assert undone.outcome == ("refused", "not_undoable")
+    assert not any(isinstance(each, CallService) for each in cottage.link.asked[before:])
+    assert cottage.state_of(Elm.kitchen_ceiling) == "on"
+
+
+async def test_undo_after_an_item_that_may_have_been_added_reverses_nothing_either(
+    cottage: Cottage,
+) -> None:
+    await _light_on(cottage)
+    cottage.link.answer_late(AddTodoItem, 12.0)
+    adding = cottage.begin(_write(cottage, "todo_add", WRITES["todo_add"]))
+    assert (await cottage.finish(adding, after_s=10.0)).outcome == MAYBE
+
+    assert (await _undo(cottage)).outcome == ("refused", "not_undoable")
+
+
+def _refuses(cottage: Cottage) -> dict[str, Any]:
+    cottage.link.fail_next(AddTodoItem, HaRequestFailedError("service_not_found"))
+    return WRITES["todo_add"]
+
+
+def _knows_no_such_list(cottage: Cottage) -> dict[str, Any]:
+    return WRITES["todo_add"] | {"list": "garden"}
+
+
+@pytest.mark.parametrize("fails", [_refuses, _knows_no_such_list], ids=["refused", "no such list"])
+async def test_a_write_that_did_nothing_leaves_the_light_to_be_undone(
+    cottage: Cottage, fails: Callable[[Cottage], dict[str, Any]]
+) -> None:
+    await _light_on(cottage)
+    arguments = fails(cottage)
+    assert (await _write(cottage, "todo_add", arguments)).envelope["status"] != "ok"
+
+    undone = await _undo(cottage)
+
+    assert (undone.outcome, undone.detail["changed"]) == (("ok", None), [Elm.kitchen_ceiling])
+
+
+async def test_a_question_that_was_only_asked_leaves_the_light_to_be_undone(
+    cottage: Cottage,
+) -> None:
+    await _light_on(cottage)
+    asking = replace(kitchen_node(), confirm=ClientConfirm.ALWAYS)
+    asks_first = client_entry(asking, KITCHEN_NODE_KEY)
+    await cottage.edit_clients(edited_clients("kitchen-node", asks_first, serial=5))
+    asked = await _write(cottage, "todo_add", WRITES["todo_add"])
+    assert asked.outcome == ASKED
+    no = await _write(cottage, "todo_add", WRITES["todo_add"], state=asked.state, confirm=False)
+    assert no.outcome == ("refused", "confirmation_declined")
+
+    assert (await _undo(cottage)).outcome == ASKED, "there is something to undo"

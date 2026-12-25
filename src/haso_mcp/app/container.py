@@ -264,6 +264,7 @@ class Container:
                 limiter,
                 audit,
                 deps.answers,
+                deps.undo,
                 taint,
                 registry,
                 clock,
