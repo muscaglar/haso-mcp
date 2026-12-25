@@ -811,6 +811,28 @@ SHA-256 digest (`docs/CONTRACTS.md` section 9). So a missed sentence shows as
 printf '%s' 'put the telly on' | sha256sum
 ```
 
+### Taking what somebody said out of the trail
+
+The trail holds the words of every handled or refused request. Once a phone is a client of its own, that is a
+diary of one person. By size alone it reaches back years.
+
+- **For everybody, after a time:** set `audit_text_days` (`HASO_MCP_AUDIT_TEXT_DAYS=30`) and restart. The words
+  and their digests leave every older record, and the log says `audit.words.forgotten`. Below 7, the weekly
+  `insights` no longer counts the sentences the house missed on the days before.
+- **For one client, now** (somebody asks for it, or moved out). List every id that person had:
+
+  ```sh
+  sudo systemd-run --pipe --wait --collect --quiet -p User=haso-mcp \
+    -p EnvironmentFile=/etc/haso-mcp/haso-mcp.env \
+    -E HASO_MCP_MODE=standalone -E HASO_MCP_HA_TOKEN_FILE=/dev/null \
+    /opt/haso-mcp/bin/haso-mcp forget-words phone-ana
+  ```
+
+  How to tell it worked: `3 records hold no words any more.` A second run exits 1. The server need not stop.
+- Who did what to the house stays, by client id. So does every copy of the files elsewhere: a backup that holds
+  `/var/lib/haso-mcp` keeps the words until it is replaced.
+- After a theft (section 2), read the trail BEFORE you take words out of it.
+
 ## 8. Home Assistant over TLS on the home network
 
 When: the server refuses to start because `ha_url` is `ws://` to another machine, or it says

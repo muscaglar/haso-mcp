@@ -8,6 +8,11 @@ a metric name) is marked **contract**.
 The first version, not released yet. Newest first; an entry marked **contract** adds to or changes what a
 client, an operator, a file or a log reader can rely on.
 
+- **contract** What people said can leave the audit log while who did what stays. The new setting
+  `audit_text_days` takes `text` and `text_digest` out of every record older than so many days, at the start
+  and once a day (`audit.words.forgotten`, `audit.words.failed`); unset, as before, they stay as long as the
+  record. `haso-mcp forget-words ID` does it at once for one client, on the machine. A trail bounded by size
+  alone reached back years, and with a client per phone it is one person's diary.
 - **contract** A key that was taken out of clients.yaml stays out, whatever file comes after it. An older
   copy, put back from a backup or pushed from another machine, gave a lost phone its key again, and with a
   raised `serial` nothing could tell. The server now remembers in `client_keys.json` of `data_dir`, over

@@ -21,6 +21,7 @@ from typing import Any
 from starlette.types import ASGIApp
 
 from haso_house import ha, usecases
+from haso_house.audit import AUDIT_FILE
 from haso_house.clock import RandomIdSource, SystemClock
 from haso_house.domain import (
     CONTRACT_VERSION,
@@ -71,6 +72,7 @@ from haso_mcp.app.startup import (
 )
 from haso_mcp.app.vocabulary import wire_vocabulary
 from haso_mcp.app.weather import wire_weather
+from haso_mcp.app.words import OldWords
 from haso_mcp.asgi import BackgroundServices, build_asgi_app, refuse_public_listener, serve
 from haso_mcp.auth import StaticKeyVerifier
 from haso_mcp.auth_journal import AuthJournal
@@ -176,6 +178,9 @@ class Container:
             )
             services.append(("link", real_link.run))
         self._app = self._wire(link, services, metrics_page)
+        if settings.audit_text_days is not None and overrides.audit is None:
+            path, days = settings.data_dir / AUDIT_FILE, settings.audit_text_days
+            self._to_run.append(("audit-words", OldWords(path, days, clock, telemetry).run))
 
     def _wire(
         self, link: HaLink, services: list[_Service], metrics_page: Callable[[], bytes]

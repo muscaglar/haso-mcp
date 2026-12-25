@@ -141,6 +141,8 @@ has exactly one level; if two are needed, there are two events. "Emitted by" nam
 | `outbox.store.repaired` | warning | `lines`, `tidied` | `app/container.py` | At start-up the outbox file had `lines` unreadable lines, or could not be tidied (`tidied` false); the damaged original is kept beside it as `<name>.damaged`. Emitted once after the outbox has loaded, from what the store reports. |
 | `audit.write.failed` | error | `error_type`, `kind` | `audit.py` and every caller of `record_within` | An audit record could not be written. The sink reports a write that FAILED. A caller reports, once, a write it gave up on after its bounded wait (`error_type` `TimeoutError`; the record may still land, a worker thread cannot be cancelled) or an error the port does not declare (its class name); it never repeats the sink's own report. |
 | `audit.history.dropped` | warning | `age_s` | `audit.py` | Rotation deleted the oldest audit file. `age_s` is how long ago its newest record was written: how far back the trail still reaches. |
+| `audit.words.forgotten` | info | `lines` | `app/words.py` | `audit_text_days`: what was said was taken out of this many records that had become older than that. At the start and once a day, when there were any. |
+| `audit.words.failed` | error | `error_type` | `app/words.py` | The pass of `audit_text_days` could not read or rewrite the audit log: older words are still in it. It is tried again a day later, and at a restart. |
 | `keys.loaded` | info | `all_area_clients`, `clients`, `serial` | `keys/registry.py` | clients.yaml was (re)loaded. `all_area_clients` counts the clients whose `key_alone` or `witness_scope` says `areas: all`: above zero, read `haso-mcp reach`. |
 | `keys.load.failed` | error | `error_type` | `keys/registry.py` | A reload failed; the previous document stays in force, so revocations in the file on disk are NOT. On the 5-second poll an identical failure is logged at once and then once an hour; a different failure, a forced reload and a failure after a success always log. |
 | `keys.expiring` | warning | `days_left`, `key_owner` | `keys/registry.py` | A client's longest-lived key expires within 14 days, or already has. After every load, and at most once a day between loads. |
@@ -301,6 +303,7 @@ These events deserve a page or a look when they appear.
 | `server.service.crashed` | A bug: a background service ended on its own and the server stopped to be restarted. |
 | `house.sync.starved` | Every tool answers `unavailable` while Home Assistant is up: something changes the registries faster than a load completes. |
 | `tool.call.crashed` | A bug. The client is answered `isError` over HTTP 200 and the call never reaches `haso_tool_calls_total`, so this is the only signal. |
+| `audit.words.failed` | What people said is kept longer than `audit_text_days` says. The cause is a disk that is full, or a file that is not the server's (`docs/RUNBOOK.md` section 3). |
 | `keys.load.failed` | A revocation written to clients.yaml is NOT in force. |
 | `keys.kept_out`, `keys.kept_suspended` | An older clients.yaml was put back or pushed over the newer one. What it would have revived stays out; look for what else it undid (`docs/RUNBOOK.md` section 2). |
 | `keys.memory.failed` | A key that is taken out now may come back with an older file after a restart. |

@@ -203,7 +203,9 @@ src/haso_house/
     planner.py            FastPathPlanner: recognise WITHOUT executing, narrow, settle where [tests/fast_path]
   challenges.py witness.py  ChallengeBook; WitnessWatcher, EntityEdgeWitness      [tests/challenges_witness]
   taint.py ratelimit.py   SessionTaint mirror; token buckets                      [tests/admission_limits]
-  audit.py                JSONL audit log with rotation; the offline read of it; NoAuditLog [tests/audit_log]
+  audit.py                JSONL audit log with rotation; the offline read of it; NoAuditLog; `forget_words`,
+                          the one thing that changes a written line                        [tests/audit_log]
+  audit_words.py          a line of the log without what a person said in it              [tests/audit_log]
   insights.py             audit records -> the owner's weekly report, as text and JSON (pure) [tests/audit_log]
   outbox.py               Outbox + JSONL store                                    [tests/outbox]
   scene_store.py          the agent scenes file, written whole under a lock; the commands' offline read and
@@ -286,10 +288,13 @@ src/haso_mcp/
   app/location.py         its location corner: built only when policy.yaml has a `location` key [tests/e2e]
   app/vocabulary.py       its vocabulary corner: the policy's routines and scenes, the audit trail [tests/app]
   app/scenes.py           its agent scenes corner: built only when policy.yaml says `agent_scenes` [tests/e2e]
-  app/cli.py              serve, keygen, policy-explain, reach, lint, insights, keys, scenes [tests/cli]
+  app/cli.py              serve, keygen, policy-explain, reach, lint, insights, keys, scenes,
+                          forget-words                                                    [tests/cli]
   app/lint.py             what `lint` checks: HouseLint over one snapshot, LintReport; a finding never
                           quotes a key, a hash or a token                         [tests/cli]
   app/scene_commands.py   `scenes list` and `scenes delete`, offline, as the server's user [tests/cli]
+  app/words.py            `audit_text_days`: old words leave the audit log once a day        [tests/app]
+  app/word_commands.py    `forget-words`: one client's words leave it at once                [tests/cli]
   app/key_commands.py     `keys list` and `keys give-back`: a key taken out by mistake     [tests/cli]
 src/haso_demo/            `haso-mcp-demo`: Elm Cottage behind the real server; nothing in the server
                           imports it, and it may use the test doubles             [tests/demo]

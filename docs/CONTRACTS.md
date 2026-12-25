@@ -2903,7 +2903,17 @@ allow-list of its own. It also drops `text` and `text_digest` from announcement,
 and from the acknowledgement and the outbox read.
 
 **Retention of what a person said.** `text` is stored only when the call was handled or refused. For a `miss`
-(the words went on to a language model), only `text_digest` is kept.
+(the words went on to a language model), only `text_digest` is kept. How long:
+
+- As long as the rest of the record, unless `audit_text_days` (section 10) is set. Then the server takes
+  `text` and `text_digest` out of every record older than that many days: at its start, and once a day.
+- At once for one client: `haso-mcp forget-words ID [ID ...]`, offline, as the service's user. Exit 0, and it
+  says from how many records; 1 when no record of those clients holds words; 2 when the trail cannot be
+  rewritten, or when root runs it in a `data_dir` that is another user's. What the client says from then on
+  is kept again.
+- Both leave everything else of the record: who did what, when, and how it ended. This is the only way a
+  line changes once it is written, and no tool can ask for it.
+- A copy of the files that somebody made elsewhere (a backup) keeps its words.
 
 **Who reads it.**
 
@@ -2956,6 +2966,7 @@ They are validated once, at start-up.
 | `policy_file`, `clients_file` | required | paths of policy.yaml and clients.yaml |
 | `data_dir` | required | where `audit.jsonl` and `outbox.jsonl` live, beside the empty advisory lock `.audit.jsonl.lock` (safe to delete while the server is stopped), `client_keys.json` and its lock (section 7), and with `agent_scenes` in policy.yaml `agent_scenes.json` and its lock (section 13). Needs a filesystem with `flock`: Linux and macOS are supported |
 | `audit_max_mb`, `audit_keep_files` | `50`, `5` | the audit log rotates at this size and keeps this many old files |
+| `audit_text_days` | unset | after how many days what people said (`text`, `text_digest`) is taken out of the audit log, whose records stay (section 9). Unset: it stays as long as its record |
 | `clients_reload_s` | `5` | how often clients.yaml is checked for changes (also reloaded on SIGHUP) |
 | `persona_file`, `quirks_file` | optional | the text of the two owner-written resources |
 | `household_file` | optional | the path of household.yaml (section 12). Unset: there is no `/household/mcp` at all |
@@ -2967,7 +2978,7 @@ They are validated once, at start-up.
 - `bind_host` is a LITERAL loopback IP. `localhost` is refused.
 - `max_body_bytes`: 1..1048576.
 - `clients_reload_s`: in (0, 300].
-- `audit_max_mb`: 1..1024. `audit_keep_files`: 0..100.
+- `audit_max_mb`: 1..1024. `audit_keep_files`: 0..100. `audit_text_days`: 1..3650.
 - `log_format` is `json` or `console`. `log_level` is `debug`, `info`, `warning` or `error`.
 - `ha_url` is `ws://` or `wss://`, and `otlp_endpoint` is `http://` or `https://`. Each has a host and no user,
   password, query or fragment.

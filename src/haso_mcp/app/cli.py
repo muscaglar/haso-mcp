@@ -1,4 +1,4 @@
-"""The `haso-mcp` command: `serve`, `keygen`, three that evaluate, `insights`, `keys`, `scenes`.
+"""The `haso-mcp` command: `serve`, `keygen`, three that evaluate, and four offline.
 
 Exit codes: 0 clean (a `lint` warning does not change it), 1 `lint` or `policy-explain` found
 something refused, 2 nothing could be evaluated or served. A `HasoError` is one line on standard
@@ -71,6 +71,7 @@ from haso_mcp.app.container import Container, Overrides
 from haso_mcp.app.key_commands import configure_keys, keys_command
 from haso_mcp.app.lint import LintReport, counted
 from haso_mcp.app.scene_commands import configure_scenes, scenes_command
+from haso_mcp.app.word_commands import configure_forget_words, forget_words_command
 from haso_mcp.arguments import parse_policy_explain
 from haso_mcp.asgi import BackgroundServices
 from haso_mcp.config import ConfigError, Settings, load_settings, report_config_error
@@ -185,6 +186,7 @@ def parse(argv: Sequence[str] | None) -> argparse.Namespace:
         ("policy-explain", _policy_explain, "say what policy would answer, and why"),
         ("insights", _insights, "sum up the audit log: asked, refused, missed, witnessed"),
         ("keys", keys_command, "list the keys that were taken out, or give one back, offline"),
+        ("forget-words", forget_words_command, "take what some clients said out of the audit log"),
         ("scenes", scenes_command, "list or delete the agent scenes, offline: `scenes list`"),
     )
     for name, command, summary in described:
@@ -199,6 +201,7 @@ def parse(argv: Sequence[str] | None) -> argparse.Namespace:
     insights.add_argument("--json", action="store_true", help="the same report as JSON")
     configure_scenes(commands.choices["scenes"])
     configure_keys(commands.choices["keys"])
+    configure_forget_words(commands.choices["forget-words"])
     return parser.parse_args(argv)
 
 

@@ -2,7 +2,8 @@
 
 `JsonlAuditLog` is the async face, `_WorkerThread` takes blocking work off the event loop, and
 `_AuditFiles` is that work. `read_audit_since` is the offline read of a command that serves nothing,
-and `NoAuditLog` the sink of one that only evaluates. POSIX only: the files are guarded by `flock`.
+and `NoAuditLog` the sink of one that only evaluates. `forget_words` is the ONE thing that changes a
+line once it is written. POSIX only: the files are guarded by `flock`.
 """
 
 from __future__ import annotations
@@ -13,7 +14,7 @@ import json
 import os
 import re
 import stat
-from collections.abc import Callable, Generator, Iterator, Mapping
+from collections.abc import Callable, Container, Generator, Iterator, Mapping
 from contextlib import ExitStack, contextmanager, suppress
 from dataclasses import fields
 from datetime import datetime
@@ -22,6 +23,7 @@ from itertools import chain, islice
 from pathlib import Path
 from typing import BinaryIO, cast
 
+from haso_house.audit_words import UTTERANCE_FIELDS, SaidBy, as_line
 from haso_house.domain import AuditKind, AuditRecord, EntryPoint, JsonValue
 from haso_house.ports import AuditReadError, AuditWriteError, Clock, LogEvent, MetricName, Telemetry
 
@@ -40,7 +42,6 @@ _NO_DISK_OR_NO_THREAD = (OSError, RuntimeError)
 
 _RECORD_FIELDS = frozenset(spec.name for spec in fields(AuditRecord))
 """The ONLY keys a line may hold, whatever type of record a caller hands over."""
-_UTTERANCE_FIELDS = frozenset({"text", "text_digest"})
 _KINDS_WITHOUT_UTTERANCE = frozenset({AuditKind.ANNOUNCEMENT, AuditKind.AUTH, AuditKind.CONFIG})
 _TOOLS_WITHOUT_UTTERANCE = frozenset({EntryPoint.OUTBOX_ACK, EntryPoint.RESOURCE_OUTBOX})
 
@@ -147,6 +148,27 @@ def read_audit_since(path: Path, since: datetime) -> tuple[AuditRecord, ...]:
     except OSError as error:
         reason = type(error).__name__
         raise AuditReadError(f"{path.name} could not be read: {reason}") from error
+
+
+def forget_words(
+    path: Path, *, before: datetime | None = None, clients: Container[str] = frozenset()
+) -> int:
+    """Take what people said out of the log, rotated files included; from how many records.
+
+    `text` and `text_digest` go, for whoever guesses a short sentence can check it against the
+    digest, from every record written before `before` and every record of `clients`, whenever it
+    was written. Who did what, and when, stays. It BLOCKS on the disk, though never an append for
+    longer than the last few lines take. A second pass waits for the first.
+
+    Raises:
+        AuditWriteError: A file could not be read or rewritten. Each is replaced whole or not at
+            all, so the next pass goes on from there.
+    """
+    try:
+        return _AuditFiles(path).forget(SaidBy(clients, before))
+    except OSError as error:
+        reason = type(error).__name__
+        raise AuditWriteError(f"{path.name} could not be rewritten: {reason}") from error
 
 
 class _WorkerThread:
@@ -285,6 +307,45 @@ class _AuditFiles:
         matches = ((self._rotated_name.fullmatch(sibling.name), sibling) for sibling in siblings)
         return {int(match.group(1)): sibling for match, sibling in matches if match}
 
+    def forget(self, said: SaidBy) -> int:
+        """Take the words out of every record that `said` names; from how many."""
+        copy = self._path.with_name(f".{self._path.name}.words.tmp")
+        directory = os.open(self._path.parent, os.O_RDONLY)
+        try:
+            # One pass at a time: a second would put back what the first took out of the same file.
+            fcntl.flock(directory, fcntl.LOCK_EX)
+            with ExitStack() as opened:
+                files = self._opened_newest_first(opened)
+                changed = sum(self._rewrite(file, copy, said) for file in files)
+            os.fsync(directory)
+            return changed
+        finally:
+            copy.unlink(missing_ok=True)  # words of a pass that failed, now or before a restart
+            os.close(directory)
+
+    def _rewrite(self, file: BinaryIO, copy: Path, said: SaidBy) -> int:
+        """Put a copy without those words in the file's place; from how many records they went.
+
+        The copy is made while others append, and only what they appended meanwhile is copied under
+        the lock: an action waits for its audit record, and is refused when that takes too long.
+        """
+        if all(said.taken_out_of(line) is line for line in file):
+            return 0  # not even written: a memory card wears out
+        file.seek(0)
+        descriptor = os.open(copy, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, _OWNER_ONLY)
+        with os.fdopen(descriptor, "wb") as new:
+            changed = _copy_on(file, new, said, torn=False)
+            with self._locked():
+                was = os.fstat(file.fileno())
+                candidates = (self._path, *self._rotated().values())
+                there = [p for p in candidates if p.exists() and os.path.samestat(p.stat(), was)]
+                if there:  # else a rotation has deleted it, words and all
+                    changed += _copy_on(file, new, said, torn=True)
+                    os.fchmod(new.fileno(), stat.S_IMODE(was.st_mode))
+                    os.utime(copy, ns=(was.st_atime_ns, was.st_mtime_ns))  # what rotating reads
+                    copy.replace(there[0])
+        return changed
+
 
 def _encode(record: AuditRecord) -> bytes:
     """One record as one line, holding only the fields `AuditRecord` itself declares.
@@ -295,9 +356,9 @@ def _encode(record: AuditRecord) -> bytes:
     no_utterance = (
         record.kind in _KINDS_WITHOUT_UTTERANCE or record.tool in _TOOLS_WITHOUT_UTTERANCE
     )
-    allowed = _RECORD_FIELDS - _UTTERANCE_FIELDS if no_utterance else _RECORD_FIELDS
+    allowed = _RECORD_FIELDS - UTTERANCE_FIELDS if no_utterance else _RECORD_FIELDS
     wire = {name: value for name, value in record.to_wire().items() if name in allowed}
-    return json.dumps(wire, ensure_ascii=True, separators=(",", ":")).encode("ascii") + b"\n"
+    return as_line(wire)
 
 
 def _decode(line: bytes) -> AuditRecord | None:
@@ -307,6 +368,24 @@ def _decode(line: bytes) -> AuditRecord | None:
         if isinstance(wire, dict):
             return AuditRecord.from_wire(cast("Mapping[str, JsonValue]", wire))
     return None
+
+
+def _copy_on(file: BinaryIO, into: BinaryIO, said: SaidBy, *, torn: bool) -> int:
+    """Copy the lines from where `file` stands to its end, durably; how many lost their words.
+
+    Without `torn` it stops before a line with no end, which is being written or was cut short.
+    """
+    changed = 0
+    for line in file:
+        if not torn and not line.endswith(b"\n"):
+            file.seek(-len(line), os.SEEK_CUR)
+            break
+        kept = said.taken_out_of(line)
+        changed += kept is not line
+        into.write(kept)
+    into.flush()
+    os.fsync(into.fileno())
+    return changed
 
 
 def _ends_mid_line(file: BinaryIO) -> bool:
