@@ -197,6 +197,7 @@ src/haso_house/
     checks.py             the engine's pure checks of one target and one proof: `reach_of` (which scope
                           reaches it), `witness_rule`, `proof_is_enough`          [tests/policy_engine]
     document.py reach.py  policy.yaml parser; key-alone reach generator           [tests/policy_document_reach]
+    sections.py           what may stand under each key of policy.yaml, each judged by itself [tests/policy_document_reach]
     problems.py           how a policy.yaml that cannot load is told: a path and a fixed phrase, never
                           the file's words                                        [tests/policy_document_reach]
   fast_path/              from a sentence to a plan, executing nothing; `from haso_house.fast_path import X`

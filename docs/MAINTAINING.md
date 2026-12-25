@@ -213,7 +213,8 @@ First decide which of four things you mean:
   - A pure helper belongs in `src/haso_house/policy/rules.py`.
   - A new `VerdictRule` (`src/haso_house/domain/decisions.py`) names the rule in `policy_explain` and in the reach
     list. It also gets a row in the table of rules in section 3.
-  - A new policy.yaml key is parsed in `src/haso_house/policy/document.py` into `PolicyDocument`.
+  - A new policy.yaml key is a field in `src/haso_house/policy/sections.py`, or of `_PolicyFile` in
+    `src/haso_house/policy/document.py`, which makes the `PolicyDocument`.
 
 #### The policy hash
 

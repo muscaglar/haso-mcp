@@ -9,7 +9,7 @@ import pytest
 import yaml
 
 from haso_house.domain import BUILT_IN_NEVER, InvalidValueError
-from haso_house.policy import document, parse_policy
+from haso_house.policy import parse_policy, sections
 from tests.policy_document_reach.policy_files import (
     REMOVED,
     SECRET,
@@ -358,7 +358,7 @@ def test_a_rule_the_domain_model_gains_later_is_still_refused_without_quoting_th
     def refuse(*_: object) -> None:
         raise InvalidValueError(f"clamp {SECRET!r} breaks a rule nobody has written yet")
 
-    monkeypatch.setattr(document, "NumericClamp", refuse)
+    monkeypatch.setattr(sections, "NumericClamp", refuse)
 
     error = refusal_of(copy.deepcopy(valid_file()))
 

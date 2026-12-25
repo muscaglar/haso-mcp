@@ -1,81 +1,47 @@
 """Turns the loaded content of policy.yaml into the domain's `PolicyDocument`.
 
-The schema is docs/CONTRACTS.md section 8. An error names a path and never quotes the file, so
-it is safe to log: `problems` words it.
+The schema is docs/CONTRACTS.md section 8. `sections` holds what each key may say; here is the
+whole file, and what its entries must not say about each other. An error names a path and never
+quotes the file, so it is safe to log: `problems` words it.
 """
 
 from __future__ import annotations
 
-import re
-import zoneinfo
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from types import MappingProxyType
-from typing import Annotated, LiteralString, cast
+from typing import cast
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic import Field, ValidationError, field_validator
 from pydantic_core import PydanticCustomError
 
 from haso_house.domain import (
     DEFAULT_CHALLENGE_TTL_S,
-    DEFAULT_KEY_ALONE_MAX_ENTITIES,
-    DEFAULT_LOCATION_DECIMALS,
-    DEFAULT_WITNESS_MAX_ENTITIES,
-    HARD_KEY_ALONE_MAX_ENTITIES,
-    HARD_MAX_AGENT_SCENES,
-    HARD_WITNESS_MAX_ENTITIES,
     MAX_CHALLENGE_TTL_S,
-    MAX_LOCATION_DECIMALS,
-    MAX_ROUTINE_ABOUT_LENGTH,
-    MAX_ROUTINE_PHRASES,
     MAX_ROUTINES,
-    NEVER_SERVICE_DOMAINS,
-    NO_SPOKEN_LANGUAGE,
-    WEATHER_DOMAIN,
-    ActionKind,
-    ClampKind,
-    EntityLimits,
-    EntityRef,
     HouseService,
     InvalidValueError,
-    LabelId,
-    LocationConfig,
-    ManyWithoutWitness,
-    NeverRule,
-    NumericClamp,
     PolicyDocument,
     Routine,
-    RoutineId,
     SoftConfirmPolicy,
-    SpokenConfig,
-    SpokenLanguage,
-    WeatherConfig,
-    is_one_line,
-    is_place,
-    is_routine_phrase,
-    is_routine_question,
     routine_key,
 )
 from haso_house.policy.problems import ROOT, PolicyDocumentError, first_problem
-from haso_house.ports import MAX_TOKEN_LENGTH, LogEvent, Telemetry
-
-_RESERVED_ID_PREFIX = "builtin."
-_S = HouseService
-_ACTIONS = frozenset(kind.value for kind in ActionKind)
-_CLAMPABLE: Mapping[ClampKind, tuple[str, float, float]] = MappingProxyType(
-    {
-        ClampKind.SET_BRIGHTNESS: (_S.LIGHT_TURN_ON.domain, 0.0, 100.0),
-        ClampKind.SET_TEMPERATURE: (_S.CLIMATE_SET_TEMPERATURE.domain, -30.0, 120.0),
-        ClampKind.SET_VOLUME: (_S.MEDIA_VOLUME_SET.domain, 0.0, 100.0),
-        ClampKind.SET_POSITION: (_S.COVER_SET_POSITION.domain, 0.0, 100.0),
-        ClampKind.SET_COLOR_TEMP: (_S.LIGHT_TURN_ON.domain, 1000.0, 10000.0),
-    }
+from haso_house.policy.sections import (
+    AgentScenesSection,
+    ClampSection,
+    ColorsSection,
+    LimitsSection,
+    LocationSection,
+    NeverSection,
+    RefSection,
+    RoutineSection,
+    SceneSection,
+    Section,
+    SoftConfirmSection,
+    SpokenSection,
+    WeatherSection,
 )
-"""The numbers a clamp bounds: the domain of their targets and the widest range ever sent.
-
-The range is in the unit of the number (percent for a volume, kelvin for a colour temperature);
-a test keeps it equal to `SERVICE_DATA`.
-"""
-_CLAMP_WORDS = ", ".join(sorted(kind.value for kind in ClampKind))
+from haso_house.ports import LogEvent, Telemetry
 
 
 def parse_policy(raw: Mapping[str, object]) -> PolicyDocument:
@@ -118,273 +84,22 @@ class PolicyDocumentParser:
         return document
 
 
-def _held_to(rule: Callable[[str], object], code: LiteralString) -> AfterValidator:
-    def check(value: str) -> str:
-        if not rule(value):
-            raise PydanticCustomError(code, "refused")  # only the code is ever read
-        return value
-
-    return AfterValidator(check)
-
-
-def _shaped(pattern: str, code: LiteralString) -> AfterValidator:
-    return _held_to(re.compile(pattern).fullmatch, code)
-
-
-_Text = Annotated[str, Field(min_length=1)]
-_Name = Annotated[_Text, _shaped(r"[a-z0-9_]+", "not_a_name")]
-"""A domain, platform, label or device class, in the alphabet Home Assistant writes them in."""
-_Id = Annotated[_Text, _shaped(rf"[A-Za-z0-9._+-]{{1,{MAX_TOKEN_LENGTH}}}", "not_an_id")]
-"""A rule, clamp or routine id. It is logged as a token and printed in the reach list."""
-_Line = Annotated[
-    _Text, _held_to(lambda text: is_one_line(text, MAX_ROUTINE_ABOUT_LENGTH), "not_one_line")
-]
-"""A routine's `about`: the description of `run_routine` shows it to a model, beside the id."""
-_Question = Annotated[_Text, _held_to(is_routine_question, "not_a_question")]
-"""A routine's `ask`, which a person hears before every run: a `_Line` with a word in it."""
-_Phrase = Annotated[_Text, _held_to(is_routine_phrase, "not_a_phrase")]
-"""A sentence that names a routine on the fast path, besides its id said as words."""
-_Place = Annotated[_Text, _held_to(is_place, "not_a_place")]
-"""The owner's words for where the house is: the `location` tool answers them as written."""
-
-
-class _Section(BaseModel):
-    """What every part of the file shares: no unknown key, no coercion, no NaN and no infinity."""
-
-    model_config = ConfigDict(extra="forbid", strict=True, frozen=True, allow_inf_nan=False)
-
-
-class _RefSection(_Section):
-    """`{domain, platform, unique_id}`: the only way this file names an entity."""
-
-    domain: _Name
-    platform: _Name
-    unique_id: _Text
-
-    def to_ref(self, path: str, domain: str) -> EntityRef:
-        if self.domain != domain:
-            raise PolicyDocumentError(f"{path}.domain", f"must be `{domain}`")
-        return EntityRef(self.domain, self.platform, self.unique_id)
-
-
-class _SceneSection(_RefSection):
-    """An audited scene, and the domains it was reviewed to set: lights when it names none."""
-
-    holds: list[_Name] = Field(default_factory=list[str])
-
-    def to_ref(self, path: str, domain: str) -> EntityRef:
-        if NEVER_SERVICE_DOMAINS.intersection(self.holds):
-            raise PolicyDocumentError(f"{path}.holds", "names a domain no action may touch")
-        return super().to_ref(path, domain)
-
-
-class _NeverSection(_Section):
-    """One ADDITION to the NEVER list. No key of it can reach a built-in rule."""
-
-    rule_id: _Id = Field(alias="id")
-    domain: _Name | None = None
-    device_classes: list[_Name] = Field(default_factory=list[str])
-    label: _Name | None = None
-    platform: _Name | None = None
-    unique_id: _Text | None = None
-
-    def to_rule(self, path: str) -> NeverRule:
-        if self.rule_id.lower().startswith(_RESERVED_ID_PREFIX):
-            # An audit record naming a `builtin.` rule must mean a built-in rule.
-            reserved = f"must not start with `{_RESERVED_ID_PREFIX}`, which names built-in rules"
-            raise PolicyDocumentError(f"{path}.id", reserved)
-        if self.unique_id is not None and self.platform is None:
-            raise PolicyDocumentError(f"{path}.unique_id", "needs `platform` beside it")
-        if not (self.domain or self.device_classes or self.label or self.platform):
-            raise PolicyDocumentError(path, "needs a domain, device_classes, a label or a platform")
-        return NeverRule(
-            self.rule_id,
-            domain=self.domain,
-            device_classes=frozenset(self.device_classes),
-            label=None if self.label is None else LabelId(self.label),
-            platform=self.platform,
-            unique_id=self.unique_id,
-        )
-
-
-class _ClampSection(_Section):
-    """Numeric bounds for one action, optionally for one entity only."""
-
-    clamp_id: _Id = Field(alias="id")
-    action: _Text
-    minimum: float = Field(alias="min")
-    maximum: float = Field(alias="max")
-    stated_maximum: float | None = Field(default=None, alias="stated_max")
-    entity: _RefSection | None = None
-
-    def to_clamp(self, path: str) -> NumericClamp:
-        if self.action not in ClampKind:
-            if self.action in _ACTIONS:
-                raise PolicyDocumentError(f"{path}.action", "is not an action that takes a number")
-            raise PolicyDocumentError(f"{path}.action", f"must be one of {_CLAMP_WORDS}")
-        kind = ClampKind(self.action)
-        domain, lowest, highest = _CLAMPABLE[kind]
-        top = self.maximum if self.stated_maximum is None else self.stated_maximum
-        if self.maximum < self.minimum:
-            raise PolicyDocumentError(f"{path}.max", "must not be below min")
-        if top < self.maximum:
-            raise PolicyDocumentError(f"{path}.stated_max", "must not be below max")
-        if self.minimum < lowest or top > highest:
-            span = f"must stay within {lowest:g}..{highest:g}, the range of its action"
-            raise PolicyDocumentError(path, span)
-        entity = None if self.entity is None else self.entity.to_ref(f"{path}.entity", domain)
-        return NumericClamp(
-            self.clamp_id, kind, self.minimum, self.maximum, self.stated_maximum, entity
-        )
-
-
-class _RoutineSection(_Section):
-    """One routine of `run_routine`: an audited script and the sentence that follows it.
-
-    `about`, a line on what it does, is what the tool's description shows of it, beside the id.
-    `phrases` are sentences that run it on the fast path, as its id said as words does. `ask` is
-    a question asked before every run of it, by the rule of `about` and with a letter or a digit.
-    """
-
-    routine_id: _Id = Field(alias="id")
-    script: _RefSection
-    say: _Text
-    key_alone: bool = False
-    about: _Line | None = None
-    phrases: list[_Phrase] = Field(default_factory=list[str])
-    ask: _Question | None = None
-
-    def to_routine(self, path: str) -> Routine:
-        if len(self.phrases) > MAX_ROUTINE_PHRASES:
-            most = f"must hold at most {MAX_ROUTINE_PHRASES} phrases"
-            raise PolicyDocumentError(f"{path}.phrases", most)
-        script = self.script.to_ref(f"{path}.script", _S.SCRIPT_TURN_ON.domain)
-        return Routine(
-            RoutineId(self.routine_id),
-            script,
-            self.say,
-            self.key_alone,
-            self.about,
-            tuple(self.phrases),
-            self.ask,
-        )
-
-
-class _SoftConfirmSection(_Section):
-    """When a KEY_ALONE action still asks the client for a yes."""
-
-    when_no_wake_word: bool = True
-    when_media_playing: bool = True
-
-
-class _LimitsSection(_Section):
-    """How many entities one call may touch: the owner's two caps, inside the code's bounds."""
-
-    key_alone_max_entities: int = DEFAULT_KEY_ALONE_MAX_ENTITIES
-    witness_max_entities: int = DEFAULT_WITNESS_MAX_ENTITIES
-    many_without_witness: _Text = ManyWithoutWitness.ASK.value
-
-    def to_limits(self, path: str) -> EntityLimits:
-        alone, most = self.key_alone_max_entities, self.witness_max_entities
-        if not 1 <= alone <= HARD_KEY_ALONE_MAX_ENTITIES:
-            bound = f"must be 1 to {HARD_KEY_ALONE_MAX_ENTITIES}"
-            raise PolicyDocumentError(f"{path}.key_alone_max_entities", bound)
-        if not alone <= most <= HARD_WITNESS_MAX_ENTITIES:
-            # Also the file that raises the key-alone cap alone: the witness cap never follows.
-            bound = (
-                f"must be at least key_alone_max_entities and at most {HARD_WITNESS_MAX_ENTITIES}"
-                f" ({DEFAULT_WITNESS_MAX_ENTITIES} when not written)"
-            )
-            raise PolicyDocumentError(f"{path}.witness_max_entities", bound)
-        if self.many_without_witness not in ManyWithoutWitness:
-            words = " or ".join(f"`{word.value}`" for word in ManyWithoutWitness)
-            raise PolicyDocumentError(f"{path}.many_without_witness", f"must be {words}")
-        return EntityLimits(alone, most, ManyWithoutWitness(self.many_without_witness))
-
-
-class _ColorsSection(_Section):
-    """Whether a key alone may give a light a colour. A file that says nothing says no."""
-
-    key_alone: bool = False
-
-
-class _AgentScenesSection(_Section):
-    """Voice nodes may keep agent scenes, and the server keeps at most `max_scenes` of them."""
-
-    max_scenes: int
-
-    def to_most(self, path: str) -> int:
-        if not 1 <= self.max_scenes <= HARD_MAX_AGENT_SCENES:
-            bound = f"must be 1 to {HARD_MAX_AGENT_SCENES}"
-            raise PolicyDocumentError(f"{path}.max_scenes", bound)
-        return self.max_scenes
-
-
-def _known_zone(name: str, path: str) -> str:
-    try:
-        zoneinfo.ZoneInfo(name)
-    except (zoneinfo.ZoneInfoNotFoundError, ValueError, OSError):
-        zone = PolicyDocumentError(path, "must be an IANA time zone")
-    else:
-        return name
-    raise zone  # out here: the lookup's own error repeats the name that was written
-
-
-class _WeatherSection(_Section):
-    """The ONE weather entity the `weather` tool reads, and the zone its days are days of."""
-
-    entity: _RefSection
-    timezone: _Text = "UTC"
-
-    def to_config(self, path: str) -> WeatherConfig:
-        entity = self.entity.to_ref(f"{path}.entity", WEATHER_DOMAIN)
-        return WeatherConfig(entity, _known_zone(self.timezone, f"{path}.timezone"))
-
-
-class _SpokenSection(_Section):
-    """The language of the words beside a read's values (or `none`), and the house's zone."""
-
-    language: _Text = SpokenLanguage.EN_GB.value
-    timezone: _Text | None = None
-
-    def to_config(self, path: str) -> SpokenConfig:
-        languages = [language.value for language in SpokenLanguage]
-        if self.language not in [*languages, NO_SPOKEN_LANGUAGE]:
-            words = " or ".join(f"`{word}`" for word in [*languages, NO_SPOKEN_LANGUAGE])
-            raise PolicyDocumentError(f"{path}.language", f"must be {words}")
-        language = None if self.language == NO_SPOKEN_LANGUAGE else SpokenLanguage(self.language)
-        zone = None if self.timezone is None else _known_zone(self.timezone, f"{path}.timezone")
-        return SpokenConfig(language, zone)
-
-
-class _LocationSection(_Section):
-    """How finely the `location` tool lets the coordinates out, and the owner's words for where."""
-
-    decimals: int = DEFAULT_LOCATION_DECIMALS
-    place: _Place | None = None
-
-    def to_config(self, path: str) -> LocationConfig:
-        if not 0 <= self.decimals <= MAX_LOCATION_DECIMALS:
-            raise PolicyDocumentError(f"{path}.decimals", f"must be 0 to {MAX_LOCATION_DECIMALS}")
-        return LocationConfig(self.decimals, self.place)
-
-
-class _PolicyFile(_Section):
+class _PolicyFile(Section):
     """The whole file, key for key as docs/CONTRACTS.md section 8 lists it."""
 
     serial: int
-    never: list[_NeverSection] = Field(default_factory=list[_NeverSection])
-    clamps: list[_ClampSection] = Field(default_factory=list[_ClampSection])
-    routines: list[_RoutineSection] = Field(default_factory=list[_RoutineSection])
-    audited_scenes: list[_SceneSection] = Field(default_factory=list[_SceneSection])
-    soft_confirm: _SoftConfirmSection = Field(default_factory=_SoftConfirmSection)
+    never: list[NeverSection] = Field(default_factory=list[NeverSection])
+    clamps: list[ClampSection] = Field(default_factory=list[ClampSection])
+    routines: list[RoutineSection] = Field(default_factory=list[RoutineSection])
+    audited_scenes: list[SceneSection] = Field(default_factory=list[SceneSection])
+    soft_confirm: SoftConfirmSection = Field(default_factory=SoftConfirmSection)
     challenge_ttl_s: float = DEFAULT_CHALLENGE_TTL_S
-    limits: _LimitsSection = Field(default_factory=_LimitsSection)
-    weather: _WeatherSection | None = None
-    location: _LocationSection | None = None
-    colors: _ColorsSection = Field(default_factory=_ColorsSection)
-    agent_scenes: _AgentScenesSection | None = None
-    spoken: _SpokenSection = Field(default_factory=_SpokenSection)
+    limits: LimitsSection = Field(default_factory=LimitsSection)
+    weather: WeatherSection | None = None
+    location: LocationSection | None = None
+    colors: ColorsSection = Field(default_factory=ColorsSection)
+    agent_scenes: AgentScenesSection | None = None
+    spoken: SpokenSection = Field(default_factory=SpokenSection)
 
     @field_validator("location", "spoken", mode="before")
     @classmethod
@@ -414,7 +129,7 @@ class _PolicyFile(_Section):
         routines = tuple(r.to_routine(f"routines[{i}]") for i, r in enumerate(self.routines))
         _refuse_shared_names(routines)
         scenes = {
-            scene.to_ref(f"audited_scenes[{i}]", _S.SCENE_TURN_ON.domain): scene.holds
+            scene.to_ref(f"audited_scenes[{i}]", HouseService.SCENE_TURN_ON.domain): scene.holds
             for i, scene in enumerate(self.audited_scenes)
         }
         return PolicyDocument(
@@ -439,23 +154,23 @@ class _PolicyFile(_Section):
         )
 
 
-_SECTIONS: Mapping[tuple[str, ...], type[_Section]] = MappingProxyType(
+_SECTIONS: Mapping[tuple[str, ...], type[Section]] = MappingProxyType(
     {
         (): _PolicyFile,
-        ("never",): _NeverSection,
-        ("clamps",): _ClampSection,
-        ("clamps", "entity"): _RefSection,
-        ("routines",): _RoutineSection,
-        ("routines", "script"): _RefSection,
-        ("audited_scenes",): _SceneSection,
-        ("soft_confirm",): _SoftConfirmSection,
-        ("limits",): _LimitsSection,
-        ("weather",): _WeatherSection,
-        ("weather", "entity"): _RefSection,
-        ("location",): _LocationSection,
-        ("colors",): _ColorsSection,
-        ("agent_scenes",): _AgentScenesSection,
-        ("spoken",): _SpokenSection,
+        ("never",): NeverSection,
+        ("clamps",): ClampSection,
+        ("clamps", "entity"): RefSection,
+        ("routines",): RoutineSection,
+        ("routines", "script"): RefSection,
+        ("audited_scenes",): SceneSection,
+        ("soft_confirm",): SoftConfirmSection,
+        ("limits",): LimitsSection,
+        ("weather",): WeatherSection,
+        ("weather", "entity"): RefSection,
+        ("location",): LocationSection,
+        ("colors",): ColorsSection,
+        ("agent_scenes",): AgentScenesSection,
+        ("spoken",): SpokenSection,
     }
 )
 """Which section sits where, by the key names on the way to it (list positions left out)."""
