@@ -829,9 +829,12 @@ does it. It is harness-only: never declared to a model, never fed model output.
      `set_brightness`.
    - Sentence triggers, timers and intents with no house target are `not_actionable`.
    - Nothing recognised is `not_recognised`.
-   - These are `no_match`: nothing left after filtering; a target of a domain the table does not plan;
-     targets that are neither in the caller's room nor in one single other area. A plan is the whole of
-     what the sentence meant, or there is no plan.
+   - A sentence that names a kind of thing, and no name, area or floor ("turn off all the lights"), means the
+     whole house: every candidate is kept, in whatever room.
+   - These are `no_match`: nothing left after filtering; a target of a domain the table does not plan; for a
+     sentence that means the whole house, one thing Home Assistant names and the snapshot does not have; for
+     any other, targets that are neither in the caller's room nor in one single other area. A plan is the
+     whole of what the sentence meant, or there is no plan.
    - Those are the PLANNER's outcomes (`fast_path.planned`, `policy_explain`). On the wire every miss is
      the same silent `miss / not_recognised`, in a tainted session too. So the reason cannot tell a name
      that exists from one that does not. The client falls through to its model.

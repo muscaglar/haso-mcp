@@ -70,16 +70,17 @@ async def test_a_sentence_is_done_in_silence_and_the_same_call_again_is_a_replay
 
 
 EVERY_ROOM = KeyAloneScope(all_areas=True)
+IN_NO_ROOM = EntityId("light.garden_string")
 NOBODY_HANDLED_IT = (("miss", "not_recognised"), None)
 
 
 @pytest.mark.parametrize(
-    ("key_alone", "most", "without_a_room", "answered"),
+    ("key_alone", "most", "besides", "answered"),
     [
         (
             EVERY_ROOM,
             16,
-            False,
+            None,
             (
                 ("needs_confirmation", "soft_confirmation_required"),
                 "That's 13 things at once. Shall I go ahead?",
@@ -88,18 +89,25 @@ NOBODY_HANDLED_IT = (("miss", "not_recognised"), None)
         (
             EVERY_ROOM,
             12,
-            False,
+            None,
             (
                 ("refused", "too_many_targets"),
                 "That would change too many things at once. Try one room.",
             ),
         ),
-        (EVERY_ROOM, 16, True, NOBODY_HANDLED_IT),
-        (kitchen_node().key_alone, 16, False, NOBODY_HANDLED_IT),
+        (
+            EVERY_ROOM,
+            16,
+            Elm.door_release,
+            (("refused", "never_tier"), "That's something I never control by voice."),
+        ),
+        (EVERY_ROOM, 16, IN_NO_ROOM, NOBODY_HANDLED_IT),
+        (kitchen_node().key_alone, 16, None, NOBODY_HANDLED_IT),
     ],
     ids=[
         "a key for every room",
         "more than one call may ever touch",
+        "one is on the NEVER list",
         "one light stands in no room",
         "a key for the kitchen",
     ],
@@ -107,20 +115,23 @@ NOBODY_HANDLED_IT = (("miss", "not_recognised"), None)
 async def test_all_the_lights_is_the_whole_house_and_never_quietly_the_callers_room(
     key_alone: KeyAloneScope,
     most: int,
-    without_a_room: bool,
+    besides: EntityId | None,
     answered: tuple[tuple[str, str], str | None],
 ) -> None:
     # They are more than the first cap, so a key for every room is asked. Where the whole house is
-    # out of reach the person hears so, or the node hands the words to its language model. None of
-    # them darkens the kitchen, or all but one light, and says "done".
+    # out of reach, or one light is on the NEVER list, the person hears so, or the node hands the
+    # words to its language model. None of them darkens the kitchen, or all but one light, and
+    # says "done".
     everywhere = "turn the lights off everywhere"
     node = replace(kitchen_node(), key_alone=key_alone, witness_pin=None)
 
     def teach(house: FakeHouse) -> None:
-        if without_a_room:
-            house.add_entity(make_entity("light.garden_string"), "on")
+        if besides == IN_NO_ROOM:
+            house.add_entity(make_entity(IN_NO_ROOM), "on")
         every = (state.entity_id for state in house.states())
-        lights = tuple(e for e in every if e.startswith("light.") and e != Elm.door_release)
+        # The front door's release poses as a light, and is on the NEVER list: a case of its own.
+        left_out = {Elm.door_release} - {besides}
+        lights = tuple(e for e in every if e.startswith("light.") and e not in left_out)
         heard = Recognition(RecognitionSource.BUILTIN, "HassTurnOff", {"domain": "light"}, lights)
         house.script_sentence(everywhere, heard)
 

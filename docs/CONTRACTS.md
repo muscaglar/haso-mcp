@@ -486,7 +486,9 @@ resolved entities: policy, the taint rule included, is applied to the resulting 
   Assistant offers, not those of the caller's room. Policy places each of them, as for `act` with
   `area: "*"`: more than the key-alone cap ask first, more than the upper cap are refused in words. One light
   outside the key's `areas` (with `areas: all`, one that stands in no room) makes the sentence a silent miss,
-  and so does one this server does not know. It is never fewer lights than said, answered as done.
+  and so does one this server does not know. One light on the NEVER list, in any room, makes it
+  `refused / never_tier`: "That's something I never control by voice." That is final, so no language model
+  gets the words. It is never fewer lights than said, answered as done.
 - **Home Assistant down.** While Home Assistant is down the answer is `unavailable` for ANY sentence,
   whatever was said. So a node should let that fall through to its language model like a miss, instead of
   speaking it on every turn.

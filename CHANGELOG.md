@@ -16,7 +16,9 @@ client, an operator, a file or a log reader can rely on.
 - **contract** "Turn off all the lights" means all of them. Said to a speaker, it switched off the lights of
   that speaker's room and was answered as done. The sentence now stands for every light Home Assistant
   offers, and policy decides: more than the key-alone cap ask first. For a client whose `areas` do not
-  cover them it is a silent miss, so its language model takes it. "Turn off the lights" is still the room.
+  cover them it is a silent miss, so its language model takes it. One light on the NEVER list, in any room,
+  makes it `refused / never_tier`, which is final. "Turn off the lights" is still the room. UNVERIFIED
+  against a real Home Assistant.
 - **contract** "Undo that" takes back the action it means. An action whose call ran out of time counted as
   one that changed nothing, so `undo` switched off the light of the action BEFORE it and said "Undone.", and
   a mute whose answer came late could not be lifted. It counts now. An action also counts from the moment it
