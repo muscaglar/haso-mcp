@@ -314,7 +314,7 @@ async def test_the_recorder_is_not_asked_about_what_did_not_change_in_the_period
 async def test_a_thermostat_is_never_on_and_says_which_states_there_were_to_ask_for() -> None:
     # "How long was the heating on today?" A thermostat has no state `on`. Zero seconds, with
     # "no time at all" beside it, is read out as a cold house.
-    rig = build_read_rig(spoken=SPOKEN)
+    rig = build_read_rig(spoken=SPOKEN)  # it is in `heat` when the day begins, at 08:00
     await _set_heating(rig, "auto", HOUR)
     await _set_heating(rig, "heat", 4 * HOUR)
     await _set_heating(rig, "unavailable", HOUR)
@@ -329,7 +329,7 @@ async def test_a_thermostat_is_never_on_and_says_which_states_there_were_to_ask_
     (asked,) = _all_rows(
         await _ask(rig, _about(QueryKind.HOW_LONG_ON, Elm.lounge_thermostat, state="heat"))
     )
-    assert asked["seconds"] == HOUR, "and with one of them named it is answered"
+    assert asked["seconds"] == 2 * HOUR, "and with one of them named it is answered"
 
 
 async def _set_heating(rig: ReadRig, state: str, after_s: float) -> None:

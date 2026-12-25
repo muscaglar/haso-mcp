@@ -227,7 +227,8 @@ def _never_on(rows: Sequence[StateSample]) -> list[JsonValue] | None:
     seen = {row.state for row in rows} - _DROPPED_OUT
     if DEFAULT_STATE in seen or seen <= {"off"}:
         return None
-    return [state for state in sorted(seen) if _STATE_NAME.fullmatch(state)][:_MOST_STATES]
+    names = [state for state in sorted(seen) if _STATE_NAME.fullmatch(state)]
+    return [*names[:_MOST_STATES]]
 
 
 @dataclass(frozen=True, slots=True)
