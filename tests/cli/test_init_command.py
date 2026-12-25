@@ -202,7 +202,11 @@ async def test_of_two_rooms_with_one_name_the_id_says_which(haso: CommandLine) -
 
 @pytest.mark.parametrize(
     ("asked", "told"),
-    [("cellar", "no room of this house goes by that name"), ("pantry", "that room has no light")],
+    [
+        ("cellar", 'no room of this house goes by the name "cellar"'),
+        ("cel\x1b[2Jlar", 'no room of this house goes by the name "cel??2Jlar"'),
+        ("pantry", 'pantry (called "Pantry", 0) has no light'),
+    ],
 )
 async def test_a_room_that_will_not_do_is_answered_with_the_rooms_that_will(
     haso: CommandLine, asked: str, told: str

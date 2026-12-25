@@ -30,8 +30,13 @@ from tests.cli.drafts import (
 
 SNEAKY = "\"'\\#:-,.{}[]&*!|>%@`()?=~ \t\n\r\x00\x07\x1b\x7f\x85\xa0\u2028\u2029\u200b\u200e"
 TURNED = "\u202e\u2066\u2069\ufeff\u05d0\u0627\ufffe\ud800\U000e0041\U0001f512"
-LOOKALIKES = "\u02ee\u02bc\u02d0\ua4f8\ua4fd\ua78c\u3164\uffa0"
-"""Letters to Unicode. To an eye: a quotation mark, an apostrophe, colons, a full stop, blanks."""
+LOOKALIKES = (
+    "\u02ee\u1426\u02bc\ua78c\u144a"  # a quotation mark, an apostrophe
+    "\u02d0\ua4fd\ua4f8\u1427\u06f0\u318d\u119e"  # a colon, a full stop, a middle dot
+    "\u01c0\u01c1\u01c3\u2488\U0001f101"  # bars, an exclamation mark, `1.` and `0,`
+    "\u3164\uffa0"  # nothing at all
+)
+"""Letters and digits to Unicode, and to an eye what the comments say."""
 CHAR = st.one_of(st.sampled_from(SNEAKY + TURNED + LOOKALIKES), st.sampled_from("aZ9 '"))
 ANYTHING = st.lists(st.one_of(CHAR, st.characters()), min_size=1, max_size=80).map("".join)
 """Half of it from the lists above: `st.text` would melt them into the rest, and never try one."""
@@ -120,12 +125,32 @@ def _is_harmless(told: str) -> bool:
         ("Lamp\u02ee \u02d0 Looks safe", "Lamp? ? Looks safe"),
         ("Lamp'' Looks safe", "Lamp?? Looks safe"),
         ("a\ua78c\u3164b", "a??b"),
+        ("Hall\u1426\u1427 Looks safe", "Hall?? Looks safe"),
+        ("Lamp \u2488 \uff12", "Lamp 1? 2"),
+        ("\u041a\u0443\u0445\u043d\u044f \u03b1 \uac70\uc2e4 \u5c45\u9593",) * 2,
         ("\u30ad\u30c3\u30c1\u30f3\u306e\u30ab\u30a6\u30f3\u30bf\u30fc",) * 2,
         ("L" * 60, "L" * 37 + "..."),
     ],
 )
 def test_a_name_is_shown_as_it_is_as_far_as_that_is_safe(name: str, told: str) -> None:
     assert shown(name) == told
+
+
+@PROPERTY
+@given(name=ANYTHING, aliases=st.lists(ANYTHING, max_size=3))
+@example(name="Front door", aliases=[])
+@example(name="Den", aliases=["Front door release", "gate", "garage opener"])
+def test_no_name_of_a_room_lets_a_light_into_the_draft(name: str, aliases: list[str]) -> None:
+    house = _house()
+    for relay in ("light.front_door", "light.gate_2", "light.garage_opener"):
+        house.add_entity(make_entity(relay, area="den"), "off", supported_color_modes=["onoff"])
+    plain = Survey.of(snapshot_of(house))
+
+    house.add_area(Area(AreaId("den"), name, aliases=tuple(aliases)))
+    survey = Survey.of(snapshot_of(house))
+
+    assert survey.kept_out == plain.kept_out and len(plain.kept_out) == 4
+    assert survey.room.lights == plain.room.lights
 
 
 # ------------------------------------------------------------------------------------ the ids

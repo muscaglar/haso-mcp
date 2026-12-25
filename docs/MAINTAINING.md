@@ -393,7 +393,9 @@ command (`_insights` in `src/haso_mcp/app/cli.py`) reads the files with `read_au
 rules are in `docs/CONTRACTS.md` section 14.
 
 1. **A reason to keep a light out, or to call something safe or not** goes into `house_survey.py`, with a row in
-   `tests/cli/test_house_survey.py`. A name may only ever speak AGAINST a thing: whoever can rename it wrote it.
+   `tests/cli/test_house_survey.py`. A name, a room's too, may only ever speak AGAINST a thing: whoever can rename
+   it wrote it. Before `shown` lets the letters of one more alphabet through, look at them all: one that passes for a
+   quotation mark ends the quotation.
 2. **A key of the three files the drafts should know** goes into `draft_files.py`: a value through `_quoted`, a name
    through `shown` (or `called`) behind an id, a line that is off through `_switched_off`. Give the test house of
    `tests/cli/test_init_untrusted_text.py` a case of it: that file feeds every name and id with the worst text.

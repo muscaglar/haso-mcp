@@ -416,7 +416,7 @@ What `init` gives you, and what it leaves to you:
 - **Everything else is switched off.** Your scripts, scenes, calendars and to-do lists stand in the drafts
   as comments, each with why it looks safe or does not. No script is ever called safe: it can do anything.
 - **A name proves nothing.** What stands in quotation marks behind an id was typed into Home Assistant by
-  somebody. It can keep a light out, and never lets anything in.
+  somebody. It can keep a light out, and never lets anything in, not even the name of the room.
 
 Then make it yours:
 

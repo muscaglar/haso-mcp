@@ -47,6 +47,17 @@ def _candidate(house: FakeHouse, entity_id: str) -> Candidate:
         ("light.relay_1", "Frontdoor", (), "a door, a lock or an alarm"),
         ("light.garagedoor", "Relay", (), "a door, a lock or an alarm"),
         ("light.relay_1", "Roller shutter", (), "a door, a lock or an alarm"),
+        ("light.door1", "Door1", (), "a door, a lock or an alarm"),
+        ("light.shelly_garagedoor1", "Relay", (), "a door, a lock or an alarm"),
+        ("light.relay_1", "Relay", ("Gate2",), "a door, a lock or an alarm"),
+        ("light.relay_1", "MainGate", (), "a door, a lock or an alarm"),
+        ("light.relay_1", "hallLOCK", (), "a door, a lock or an alarm"),
+        ("light.dooropener", "Relay", (), "a door, a lock or an alarm"),
+        ("light.relay_1", "Gatelatch", (), "a door, a lock or an alarm"),
+        ("light.relay_1", "Doorrelease 3", (), "a door, a lock or an alarm"),
+        ("light.sirens", "Relay", (), "a door, a lock or an alarm"),
+        ("light.latches", "Relay", (), "a door, a lock or an alarm"),
+        ("light.waterpump2", "Relay", (), "an appliance"),
         ("light.relay_1", "FREEZER plug", (), "an appliance"),
         ("light.boiler", "Kitchen warmth", (), "an appliance"),
     ],
@@ -75,7 +86,9 @@ def test_a_light_that_does_not_say_whether_it_dims_is_judged_as_one_that_does_no
     assert "light.larder" in survey.room.only_switch, "reached, and the draft says to look at it"
 
 
-@pytest.mark.parametrize("name", ["Outdoor", "Clock light", "Wall blocks"])
+@pytest.mark.parametrize(
+    "name", ["Outdoor", "Clock light", "Wall blocks", "Gateway", "Bellflower 2"]
+)
 def test_a_word_that_only_holds_the_word_for_a_door_or_a_lock_keeps_nothing_out(
     house: FakeHouse, name: str
 ) -> None:
@@ -92,21 +105,56 @@ def test_a_lamp_that_dims_is_a_lamp_whatever_it_is_called(house: FakeHouse) -> N
     assert "light.door_lamp" in _lit(_kitchen(house)) - _kitchen(house).room.only_switch
 
 
-def test_the_rooms_own_name_says_nothing_about_a_light_in_it() -> None:
-    house = FakeHouse(FakeClock())
-    house.add_area(Area(AreaId("garage"), "Garage"))
-    for name in ("light.garage_strip", "light.garage_opener"):
-        house.add_entity(make_entity(name, area="garage"), "off", supported_color_modes=ON_OFF)
+@pytest.mark.parametrize(
+    ("name", "aliases"),
+    [
+        ("Front door", ()),
+        ("Garage", ()),
+        ("Gate", ()),
+        ("Kitchen", ("Front door release", "gate", "garage")),
+    ],
+)
+def test_no_name_of_a_room_excuses_a_light_in_it(
+    house: FakeHouse, name: str, aliases: tuple[str, ...]
+) -> None:
+    house.add_area(Area(AreaId("kitchen"), name, aliases))
+    relays = {"light.front_door", "light.gate_relay", "light.garage", "light.door_release"}
+    for relay in relays:
+        house.add_entity(make_entity(relay, area="kitchen"), "off", supported_color_modes=ON_OFF)
 
-    survey = Survey.of(snapshot_of(house))
+    survey = _kitchen(house)
 
-    assert _lit(survey) == {"light.garage_strip"}
-    assert set(_kept_out(survey)) == {"light.garage_opener"}
+    assert _lit(survey) == {"light.kitchen_ceiling", "light.kitchen_counter", "light.kitchen_table"}
+    assert set(_kept_out(survey)) == {*relays, "light.front_door_release"}
+
+
+@pytest.mark.parametrize("area", [None, "gone"])
+def test_a_light_that_stands_in_no_room_is_judged_too(house: FakeHouse, area: str | None) -> None:
+    lock = make_entity("light.back_gate_lock", area=area)
+    house.add_entity(lock, "off", supported_color_modes=ON_OFF)
+    zone = make_entity("light.downstairs", area=area, platform="hue")
+    members: list[JsonValue] = ["light.kitchen_table", "light.lounge_lamp"]
+    house.add_entity(zone, "off", supported_color_modes=DIMS, entity_id=members)
+    house.add_entity(make_entity("light.spare", area=area), "off", supported_color_modes=ON_OFF)
+    house.add_entity(make_entity("light.all", area=area, platform="group"), "off")
+
+    kept_out = _kept_out(_kitchen(house))
+
+    assert set(kept_out) == {"light.front_door_release", "light.back_gate_lock", "light.downstairs"}
+    assert "stands for something else" in kept_out["light.downstairs"]
 
 
 @pytest.mark.parametrize(
     ("beside", "device_class"),
-    [("lock.back", None), ("camera.back", None), ("cover.back", "gate"), ("cover.back", None)],
+    [
+        ("alarm_control_panel.back", None),
+        ("camera.back", None),
+        ("cover.back", "gate"),
+        ("cover.back", None),
+        ("lock.back", None),
+        ("siren.back", None),
+        ("valve.back", None),
+    ],
 )
 def test_a_switched_light_on_the_device_of_a_lock_is_kept_out_whatever_it_is_called(
     house: FakeHouse, beside: str, device_class: str | None
@@ -176,8 +224,43 @@ def test_a_room_whose_only_light_is_kept_out_is_no_room_to_draft_for(house: Fake
     house.add_area(Area(AreaId("shed"), "Shed"))
     house.add_entity(make_entity("light.gate", area="shed"), "off", supported_color_modes=ON_OFF)
 
-    with pytest.raises(SurveyError, match="that room has no light a key alone could switch"):
+    with pytest.raises(SurveyError, match="has no light a key alone could switch") as told:
         Survey.of(snapshot_of(house), "shed")
+
+    assert "may be no lamp: light.gate)" in str(told.value), "nobody looks for it in vain"
+
+
+# ------------------------------------------------------------------------------ the room meant
+
+
+def _two_rooms(first: Area, second: Area, *lights: str) -> FakeHouse:
+    """Two rooms, and a lamp in each room whose id is among `lights`."""
+    house = FakeHouse(FakeClock())
+    for area in (first, second):
+        house.add_area(area)
+    for area_id in lights:
+        lamp = make_entity(f"light.lamp_in_{area_id}", area=area_id)
+        house.add_entity(lamp, "off", supported_color_modes=DIMS)
+    return house
+
+
+def test_an_id_means_the_room_that_has_it_and_not_one_that_is_called_so_by_now() -> None:
+    renamed = Area(AreaId("office"), "Nursery")  # Home Assistant keeps the id of a renamed room
+    house = _two_rooms(renamed, Area(AreaId("office_2"), "Office"), "office", "office_2")
+
+    found = {asked: _lit(Survey.of(snapshot_of(house), asked)) for asked in ("office", "Office")}
+
+    assert found == {"office": {"light.lamp_in_office"}, "Office": {"light.lamp_in_office_2"}}
+
+
+def test_a_name_that_two_rooms_share_is_refused_also_when_one_of_them_has_no_light() -> None:
+    second = Area(AreaId("porch"), "Porch", ("nursery",))
+    house = _two_rooms(Area(AreaId("play"), "Nursery"), second, "porch")
+
+    with pytest.raises(SurveyError, match="more than one room") as told:
+        Survey.of(snapshot_of(house), "Nursery")
+
+    assert 'porch (called "Porch", 1), play (called "Nursery", 0)' in str(told.value)
 
 
 # ------------------------------------------------------------------------------- the verdicts

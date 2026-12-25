@@ -3011,8 +3011,10 @@ sets a house up.
 and in `standalone` mode `ha_url` and `ha_token_file`. It opens no policy_file, clients_file or household_file,
 writes nothing to `data_dir`, leaves no audit record and sends Home Assistant no service call.
 
-**The room.** `--room` takes an area's name, alias or id. An id wins over a name; a name that two areas share is
-refused, with their ids. Without `--room` it is the area with the most lights, the first by id of equals.
+**The room.** `--room` takes an area's name, alias or id. An id wins over a name, also over the name another area
+has by now: Home Assistant keeps the id of an area that is renamed. A name that two areas share is refused, with
+their ids, also when only one of them has lights. Without `--room` it is the area with the most lights, the first by
+id of equals.
 
 **What the drafts say.**
 
@@ -3034,15 +3036,26 @@ refused, with their ids. Without `--room` it is the area with the most lights, t
 
 **A light that may be something else.** Some door releases, relays and plugs are a `light` to Home Assistant. One
 whose `supported_color_modes` does not say that it dims is kept out when its id, name or alias has an English word
-for a way in, an alarm or an appliance (the words of its room's own name do not count), or when its device is also
-a lock, a camera, an alarm panel, a siren, a valve, a door or a gate. So is a light that stands for others
-(`entity_id`) unless each is a lamp of its room. A light that is not known to dim and that nothing speaks against is
-reached, and its line in `clients.yaml` says to look at it.
+for a way in, an alarm or an appliance, or when its device is also a lock, a camera, an alarm panel, a siren, a
+valve, a door or a gate. The word may be in the plural, have a number behind it or be joined to another (`Gate2`,
+`DoorRelease`, `frontdoor`). That the ROOM is called a garage or a gate excuses nothing. A light that stands for
+others (`entity_id`) is kept out too, unless each is a lamp of its room. A light in no room is judged alike, so that
+giving it a room later does not bring it into reach. A light that is not known to dim and that nothing speaks against
+is reached; its line in `clients.yaml` and the report say to look at it.
 
-**Names are untrusted.** Whoever can rename a thing in Home Assistant wrote its name. A name can keep a light out;
-it never lets one in and never makes a candidate safe. It is shown behind an entity's or an area's id only, in double
-quotes, as one line of at most 40 characters: letters and digits written from left to right, spaces and `-_'&+/`.
-Anything else is a `?`. An id is a double-quoted YAML value in which every character but printable ASCII is escaped.
+One thing `init` cannot see: a bridge's own room or zone light whose members Home Assistant does not list. It is ONE
+light to this server and moves all it stands for, in other rooms too (section 8, "Group lights"). `clients.yaml` says
+to look for one.
+
+A light to keep out whose unique id or platform `policy.yaml` cannot hold (an empty one, say) stops `init`, with the
+light's entity id: the label `critical_power` in Home Assistant refuses it to every client instead.
+
+**Names are untrusted.** Whoever can rename a thing in Home Assistant wrote its name, a room's included. A name can
+keep a light out; it never lets one in and never makes a candidate safe. It is shown behind an entity's or an area's
+id only, in double quotes, as one line of at most 40 characters: the digits 0 to 9, spaces, `-_'&+/` and the letters
+of the Latin, Greek, Cyrillic, Armenian, Georgian, Han, Japanese, Korean, Thai, Devanagari, Bengali and Tamil scripts
+(a wide or a joined form as its plain one). Anything else is a `?`. An id is a double-quoted YAML value in which every
+character but printable ASCII is escaped.
 
 **What it promises.**
 

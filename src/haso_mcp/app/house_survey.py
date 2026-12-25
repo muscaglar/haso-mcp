@@ -2,14 +2,15 @@
 
 Pure, over one snapshot. Whoever can rename a thing in Home Assistant wrote its name, so a name
 never speaks in anything's favour here: one that speaks of a door can keep a light out of the
-draft, and no name lets one in or makes a script safe. `shown` is the only way a name leaves.
+draft, and no name, a room's included, lets one in or makes a script safe. `shown` is the only way
+a name leaves.
 """
 
 from __future__ import annotations
 
 import re
 import unicodedata
-from collections.abc import Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
@@ -18,7 +19,6 @@ from haso_house.domain import (
     GROUP_PLATFORM,
     WITNESS_LABEL,
     Area,
-    AreaId,
     Entity,
     EntityId,
     HasoError,
@@ -27,6 +27,7 @@ from haso_house.domain import (
     NeverRules,
     folded,
     parts_taken,
+    singular_key,
 )
 
 MAX_ROOMS_TOLD = 40
@@ -35,21 +36,25 @@ MAX_ROOMS_TOLD = 40
 MAX_SHOWN = 40
 """The most characters of a name that are shown."""
 
-_SHOWN_MARKS = frozenset(" -_'&+/")
-_LEFT_TO_RIGHT = frozenset({"L", "EN"})
-_WRITTEN_IN_WORDS = frozenset("\u3005\u30fc\uff70\u0e46")
-"""The modifier letters of ordinary Japanese and Thai words. Others can pass for a quotation mark,
-an apostrophe, a colon or a full stop."""
-_NO_LETTER_TO_THE_EYE = frozenset("\ua78b\ua78c\u115f\u1160\u3164\uffa0")
-"""Letters to Unicode: two apostrophes, and four blanks."""
+_SHOWN = frozenset("0123456789 -_'&+/\u3005\u30fc\u0e46")
+"""Digits, the few marks a name needs, and three signs of ordinary Japanese and Thai words."""
+_TWO_CASES = ("LATIN ", "GREEK ", "CYRILLIC ", "ARMENIAN ", "GEORGIAN ")
+_ONE_CASE = (
+    *("CJK UNIFIED IDEOGRAPH-", "HIRAGANA LETTER ", "KATAKANA LETTER ", "HANGUL SYLLABLE "),
+    *("THAI CHARACTER ", "DEVANAGARI LETTER ", "BENGALI LETTER ", "TAMIL LETTER "),
+)
+"""How Unicode begins the names of the letters that are shown. A list of what to leave out would
+never be complete: other scripts have letters that pass for a quotation mark, a colon or a stop."""
+_SALTILLO = frozenset("\ua78b\ua78c")
+"""Latin letters in two cases to Unicode, and apostrophes to the eye."""
 _IDENTIFIER = re.compile(r"[a-z0-9_]{1,40}")
-_WORD = re.compile(r"[a-z0-9]+")
+_WORD = re.compile(r"[a-z]+")
+_HUMP = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+")
+"""The words of `GateLock` and `mainGATE`, before the case that tells them apart is folded away."""
 
 _WAY_IN = frozenset(
-    {"alarm", "barrier", "bell", "buzzer", "door", "doorbell", "doors", "garage", "gate", "gates"}
-    | {"intercom", "latch", "lock", "locks", "opener", "release", "roller", "shutter", "shutters"}
-    | {"siren", "strike", "unlock"}
-    | {"backdoor", "doorlock", "frontdoor", "garagedoor", "maglock"}  # as an id often has it
+    {"alarm", "barrier", "bell", "buzzer", "deadbolt", "door", "garage", "gate", "intercom"}
+    | {"latch", "lock", "opener", "release", "roller", "shutter", "siren", "strike", "unlock"}
 )
 _APPLIANCE = frozenset(
     {"boiler", "charger", "cooker", "freezer", "fridge", "heater", "heating", "hob", "kettle"}
@@ -58,7 +63,12 @@ _APPLIANCE = frozenset(
 _DRASTIC = frozenset(
     {"arm", "delete", "disarm", "open", "reboot", "reset", "restart", "shutdown", "wipe"}
 )
-"""English words only, which the drafts say."""
+"""English words only, which the drafts say, and in the singular."""
+_JOINED = frozenset(
+    {"back", "car", "dead", "fire", "front", "garden", "heat", "house", "mag", "main", "pad"}
+    | {"patio", "pool", "rear", "side", "smoke", "water"}
+)
+"""What stands before such a word in ONE word, as an id often has it: `frontdoor`, `maglock`."""
 
 _GUARDS = frozenset({"alarm_control_panel", "camera", "lock", "siren", "valve"})
 """Beside one of these on ONE device, a light that only switches may be a door release."""
@@ -102,7 +112,7 @@ class Candidate:
 
 @dataclass(frozen=True, slots=True)
 class KeptOut:
-    """A `light` of any room that may be no lamp. The draft refuses it to every client."""
+    """A `light`, in a room or in none, that may be no lamp: the draft refuses it to everybody."""
 
     entity: Entity
     why: str
@@ -125,8 +135,8 @@ class Room:
 class Survey:
     """What the drafts are written from: the room, every room with lights, and the candidates.
 
-    `kept_out` is of the whole house, as policy.yaml is: a room that the owner gives the key later
-    brings no door release with it.
+    `kept_out` is of the whole house, as policy.yaml is, with what stands in no room: neither a room
+    that the owner gives the key later nor a light that is given a room brings a door release.
     """
 
     read_at: datetime
@@ -145,9 +155,8 @@ class Survey:
             SurveyError: No such room, more than one, or no light to reach in it.
         """
         rooms = [_room(area, snapshot) for area in snapshot.areas.values()]
-        lit = [room for room in rooms if room.lights]
-        lit.sort(key=lambda room: (-len(room.lights), room.area.area_id))
-        room = _chosen(snapshot, lit, asked)
+        rooms.sort(key=lambda room: (-len(room.lights), room.area.area_id))
+        room = _chosen(snapshot, rooms, asked)
         entities = [snapshot.entities[entity_id] for entity_id in sorted(snapshot.entities)]
         candidates = tuple(
             _judged(kind, entity, room, snapshot)
@@ -156,8 +165,10 @@ class Survey:
             if entity.domain == _DOMAINS[kind]
         )
         kept_out = [kept for each in rooms for kept in each.kept_out]
+        kept_out += _kept_out_of_no_room(snapshot)
         kept_out.sort(key=lambda kept: kept.entity.entity_id)
-        return cls(snapshot.synced_at, room, tuple(lit), tuple(kept_out), candidates)
+        lit = tuple(room for room in rooms if room.lights)
+        return cls(snapshot.synced_at, room, lit, tuple(kept_out), candidates)
 
     def of_kind(self, kind: CandidateKind) -> tuple[Candidate, ...]:
         """The candidates of one kind, by entity id."""
@@ -167,13 +178,12 @@ class Survey:
 def shown(text: str) -> str:
     """`text` from Home Assistant as it may stand in a comment or on a terminal: one short line.
 
-    Letters and digits written from left to right stay, with spaces and a few marks. Anything
-    else is a `?`: what would end the line or the quotation, or look as if it did, move the cursor,
-    turn the text around (direction marks, and letters written from right to left) or punctuate a
-    sentence.
+    The letters of the scripts names are written in stay (from left to right all of them), with
+    digits, spaces and a few marks. Anything else is a `?`: what would end the line or the
+    quotation, or look as if it did, move the cursor, turn the text around or punctuate a sentence.
     """
-    line = " ".join(unicodedata.normalize("NFC", text).split()).replace("''", "??")
-    kept = "".join(char if _may_be_shown(char) else "?" for char in line)
+    line = " ".join(unicodedata.normalize("NFKC", text).split()).replace("''", "??")
+    kept = "".join(char if char in _SHOWN or _is_a_plain_letter(char) else "?" for char in line)
     return kept if len(kept) <= MAX_SHOWN else f"{kept[: MAX_SHOWN - 3]}..."
 
 
@@ -182,37 +192,40 @@ def called(entity: Entity) -> str:
     return f'{entity.entity_id}, called "{shown(entity.name)}"'
 
 
-def _may_be_shown(char: str) -> bool:
-    if char in _SHOWN_MARKS or char in _WRITTEN_IN_WORDS:
-        return True
-    a_mark = unicodedata.category(char) == "Lm" or char in _NO_LETTER_TO_THE_EYE
-    return char.isalnum() and not a_mark and unicodedata.bidirectional(char) in _LEFT_TO_RIGHT
+def _is_a_plain_letter(char: str) -> bool:
+    scripts = {"Lu": _TWO_CASES, "Ll": _TWO_CASES, "Lo": _ONE_CASE}.get(unicodedata.category(char))
+    return (
+        scripts is not None and unicodedata.name(char).startswith(scripts) and char not in _SALTILLO
+    )
 
 
 # ------------------------------------------------------------------------------------ the room
 
 
-def _chosen(snapshot: HouseSnapshot, lit: Sequence[Room], asked: str | None) -> Room:
-    """The room asked for, or the first of `lit`."""
+def _chosen(snapshot: HouseSnapshot, rooms: Sequence[Room], asked: str | None) -> Room:
+    """The room asked for, or the first of `rooms`, which has the most lights."""
+    lit = [room for room in rooms if room.lights]
     if not lit:
         raise SurveyError(
-            "no room of this house has a light a key alone could switch: give a light an area in "
-            "Home Assistant first"
+            "no room of this house has a light a key alone could switch"
+            f"{_kept_out_told(kept for room in rooms for kept in room.kept_out)}: give a light an "
+            "area in Home Assistant first"
         )
     if asked is None:
         return lit[0]
-    called = snapshot.areas_called(asked)
-    if asked in called:  # two rooms of one name, and this is the id of one of them
-        called = frozenset({AreaId(asked)})
-    found = [room for room in lit if room.area.area_id in called]
-    if len(found) == 1:
+    ids = {asked} if asked in snapshot.areas else snapshot.areas_called(asked)
+    found = [room for room in rooms if room.area.area_id in ids]
+    if len(found) == 1 and found[0].lights:
         return found[0]
-    if len(found) > 1:
-        problem = "more than one room goes by that name: give the id of one"
-    elif called:
-        problem = "that room has no light a key alone could switch"
+    if len(found) > 1:  # also when only one of them has lights: the other may be the one meant
+        raise SurveyError(
+            f"more than one room goes by that name, so give the id of one: {rooms_told(found)}"
+        )
+    if found:
+        kept_out = _kept_out_told(found[0].kept_out)
+        problem = f"{rooms_told(found)} has no light a key alone could switch{kept_out}"
     else:
-        problem = "no room of this house goes by that name"
+        problem = f'no room of this house goes by the name "{shown(asked)}"'
     raise SurveyError(f"{problem}. Rooms with lights: {rooms_told(lit)}")
 
 
@@ -225,44 +238,71 @@ def rooms_told(rooms: Sequence[Room]) -> str:
     return ", ".join(told)
 
 
+def _kept_out_told(kept_out: Iterable[KeptOut]) -> str:
+    """The lights that are missing for a reason, so that nobody looks for them in vain."""
+    lights = [kept.entity.entity_id for kept in kept_out][:MAX_ROOMS_TOLD]
+    told = f" (by its name or its device this may be no lamp: {', '.join(lights)})"
+    return told if lights else ""
+
+
 def _room(area: Area, snapshot: HouseSnapshot) -> Room:
-    """The lights of `area` that a key alone would reach, by the rules the engine will apply.
+    """The lights of `area` that a key alone would reach, by the rules the engine will apply."""
+    found = [entity for entity in snapshot.entities_in(area.area_id) if _is_one_light(entity)]
+    doubts = _doubts_about(found, snapshot)
+    lights = tuple(light for light in found if light.entity_id not in doubts)
+    switches = (light.entity_id for light in lights if _may_only_switch(light, snapshot))
+    return Room(area, lights, _kept_out(found, doubts), frozenset(switches))
+
+
+def _kept_out_of_no_room(snapshot: HouseSnapshot) -> Iterable[KeptOut]:
+    """The same of the lights that stand in no room as yet, each judged alone."""
+    for light in snapshot.entities.values():
+        if light.area_id not in snapshot.areas and _is_one_light(light):
+            yield from _kept_out([light], _doubts_about([light], snapshot))
+
+
+def _kept_out(found: Iterable[Entity], doubts: Mapping[EntityId, str]) -> tuple[KeptOut, ...]:
+    return tuple(KeptOut(one, doubts[one.entity_id]) for one in found if one.entity_id in doubts)
+
+
+def _is_one_light(entity: Entity) -> bool:
+    """Whether policy would judge `entity` as one light, and let a key alone act on it.
 
     A group light is no light of its own: policy judges its members, each in its own room.
     """
-    found = [
-        entity
-        for entity in snapshot.entities_in(area.area_id)
-        if entity.domain == "light"
+    return (
+        entity.domain == "light"
         and entity.ref.platform != GROUP_PLATFORM
         and WITNESS_LABEL not in entity.labels
         and _NEVER.match(entity) is None
-    ]
-    doubts = {light.entity_id: _doubt_about(light, area, snapshot) for light in found}
+    )
+
+
+def _doubts_about(found: Sequence[Entity], snapshot: HouseSnapshot) -> dict[EntityId, str]:
+    """Which lights of one room may be something else than a lamp of it, and why."""
+    doubts = {one.entity_id: why for one in found if (why := _doubt_about(one, snapshot))}
     single = {
         light.entity_id
         for light in found
-        if doubts[light.entity_id] is None and not _members(light, snapshot)
+        if light.entity_id not in doubts and not _members(light, snapshot)
     }
     for light in found:  # one that stands for others is no better than the worst of them
         if any(member not in single for member in _members(light, snapshot)):
             doubts[light.entity_id] = "it stands for something else than the lamps of its room"
-    lights = tuple(light for light in found if doubts[light.entity_id] is None)
-    kept_out = tuple(
-        KeptOut(light, doubt) for light in found if (doubt := doubts[light.entity_id]) is not None
-    )
-    switches = (light.entity_id for light in lights if _may_only_switch(light, snapshot))
-    return Room(area, lights, kept_out, frozenset(switches))
+    return doubts
 
 
-def _doubt_about(light: Entity, area: Area, snapshot: HouseSnapshot) -> str | None:
-    """Why a `light` may be something else than a lamp; None when nothing says so."""
+def _doubt_about(light: Entity, snapshot: HouseSnapshot) -> str | None:
+    """Why a `light` may be something else than a lamp; None when nothing says so.
+
+    That its ROOM is called a garage or a gate excuses no word: a room's name is a name too.
+    """
     if not _may_only_switch(light, snapshot):  # no door release and no boiler can be dimmed
         return None
-    words = _words_of(light) - _words(area.name, *area.aliases, area.area_id)
-    if words & _WAY_IN:
+    words = _words_of(light)
+    if _speaks_of(words, _WAY_IN):
         return "it is not known to dim, and its name speaks of a door, a lock or an alarm"
-    if words & _APPLIANCE:
+    if _speaks_of(words, _APPLIANCE):
         return "it is not known to dim, and its name speaks of an appliance"
     if light.device_id is not None and any(
         other.device_id == light.device_id and _guards(other)
@@ -298,12 +338,20 @@ def _guards(entity: Entity) -> bool:
 
 
 def _words(*texts: str) -> frozenset[str]:
-    return frozenset(word for text in texts for word in _WORD.findall(folded(text)))
+    """The words of `texts`, singular and without digits: "Gate2" is a gate, "FrontDoors" a door."""
+    found = [
+        word for text in texts for word in (*_WORD.findall(folded(text)), *_HUMP.findall(text))
+    ]
+    return frozenset(singular_key(word.lower()) for word in found)
 
 
 def _words_of(entity: Entity) -> frozenset[str]:
-    object_id = entity.entity_id.partition(".")[2].replace("_", " ")
-    return _words(entity.name, *entity.aliases, object_id)
+    return _words(entity.name, *entity.aliases, entity.entity_id.partition(".")[2])
+
+
+def _speaks_of(words: Iterable[str], subject: frozenset[str]) -> bool:
+    """Whether one of `words` is of `subject`, alone or behind another word: `dooropener`."""
+    return any(word.removeprefix(first) in subject for word in words for first in subject | _JOINED)
 
 
 # ------------------------------------------------------------------------------ the candidates
@@ -323,7 +371,7 @@ def _judged(kind: CandidateKind, entity: Entity, room: Room, snapshot: HouseSnap
 
 
 def _why_no_script_is_safe(script: Entity) -> str:
-    if _words_of(script) & (_WAY_IN | _APPLIANCE | _DRASTIC):
+    if _speaks_of(_words_of(script), _WAY_IN | _APPLIANCE | _DRASTIC):
         return (
             "a script can do anything, and the name of this one speaks of a door, a lock, an "
             "alarm, an appliance or a restart"
