@@ -15,7 +15,7 @@ import re
 import stat
 from collections.abc import Callable, Generator, Iterator, Mapping
 from contextlib import ExitStack, contextmanager, suppress
-from dataclasses import fields
+from dataclasses import dataclass, fields
 from datetime import datetime
 from functools import partial
 from itertools import chain, islice
@@ -132,7 +132,19 @@ class NoAuditLog:
         return ()
 
 
-def read_audit_since(path: Path, since: datetime) -> tuple[AuditRecord, ...]:
+@dataclass(frozen=True, slots=True)
+class AuditStretch:
+    """A stretch of the trail, oldest record first.
+
+    `unreadable` is how many lines of the files read are no record this build knows: torn by a
+    power cut, damaged, or a newer build's. Nobody can say when they were written.
+    """
+
+    records: tuple[AuditRecord, ...]
+    unreadable: int = 0
+
+
+def read_audit_since(path: Path, since: datetime) -> AuditStretch:
     """Return the records written from `since` on, oldest first, rotated files included.
 
     It BLOCKS on the disk: for an offline command, never for the server. Records are not in time
@@ -220,17 +232,23 @@ class _AuditFiles:
         with ExitStack() as opened:
             return tuple(reversed(list(islice(self._newest_first(opened), limit))))
 
-    def since(self, at: datetime) -> tuple[AuditRecord, ...]:
-        """Return the readable records from `at` on, oldest first."""
+    def since(self, at: datetime) -> AuditStretch:
+        """Return the readable records from `at` on, and how many lines could not be read."""
         kept: list[AuditRecord] = []
+        unreadable = 0
         with ExitStack() as opened:
             for file in self._opened_newest_first(opened):
-                records = list(_records_from_the_end(file))
+                records: list[AuditRecord] = []
+                for line in _lines_from_the_end(file):
+                    if (record := _decode(line)) is not None:
+                        records.append(record)
+                    elif line.strip():
+                        unreadable += 1
                 recent = [record for record in records if record.at >= at]
                 if records and not recent:
                     break  # a whole file of older records: the files before it are older still
                 kept.extend(recent)
-        return tuple(reversed(kept))
+        return AuditStretch(tuple(reversed(kept)), unreadable)
 
     def _newest_first(self, opened: ExitStack) -> Iterator[AuditRecord]:
         files = self._opened_newest_first(opened)

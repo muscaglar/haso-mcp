@@ -192,6 +192,16 @@ def test_the_header_names_the_first_record_so_that_a_log_that_starts_late_shows(
     )
 
 
+def test_the_header_says_how_much_of_the_trail_could_not_be_read() -> None:
+    report = summarise([call(TOOL.ACT, STATUS.OK)], **WEEK, unreadable=2)
+
+    assert (
+        render_text(report)
+        .splitlines()[0]
+        .endswith("1 audit records, the first at 2026-03-02 08:00, 2 lines that cannot be read")
+    )
+
+
 def test_a_week_in_which_nothing_happened_is_still_a_whole_report() -> None:
     report = summarise([], **WEEK)
 
@@ -220,6 +230,7 @@ def test_the_json_report_is_the_same_report_with_times_in_iso_format() -> None:
         "until": "2026-03-09T08:00:00+00:00",
         "records": 2,
         "first": "2026-03-02T08:00:00+00:00",
+        "unreadable": 0,
         "calls": [
             {
                 "client": "kitchen-node",

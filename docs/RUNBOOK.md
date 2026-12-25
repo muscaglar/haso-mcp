@@ -690,7 +690,8 @@ sudo systemd-run --pipe --wait --collect --quiet -p User=haso-mcp \
   `read_per_minute` for nodes that need less.
 
 **Check the first line.** It names the first record it read (`the first at ...`). Later than the start of the
-stretch means the log does not reach back that far. With no record at all, it says on standard error which
+stretch means the log does not reach back that far. It also counts the lines that cannot be read, when there
+are any: cut short by a power cut, damaged, or written by a newer version before a rollback. With no record at all, it says on standard error which
 file it looked in. Check `HASO_MCP_DATA_DIR` before you believe a quiet week.
 
 ### What each paragraph tells you

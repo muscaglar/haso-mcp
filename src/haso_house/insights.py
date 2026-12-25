@@ -100,6 +100,8 @@ class Insights:
     records: int
     first: datetime | None
     """The earliest record read: later than `since` when the log does not reach back that far."""
+    unreadable: int
+    """Lines of the files read that are no record: torn, damaged, or written by a newer build."""
     calls: tuple[CallTally, ...]
     refusals: Mapping[str, int]
     missed: tuple[MissedSentence, ...]
@@ -110,7 +112,9 @@ class Insights:
     durations_ms: Mapping[str, Spread]
 
 
-def summarise(records: Iterable[AuditRecord], *, since: datetime, until: datetime) -> Insights:
+def summarise(
+    records: Iterable[AuditRecord], *, since: datetime, until: datetime, unreadable: int = 0
+) -> Insights:
     """Sum up `records`, which the caller has already cut to the stretch from `since` to `until`."""
     every = tuple(records)
     of_kind: defaultdict[AuditKind, list[AuditRecord]] = defaultdict(list)
@@ -123,6 +127,7 @@ def summarise(records: Iterable[AuditRecord], *, since: datetime, until: datetim
         until=until,
         records=len(every),
         first=min((record.at for record in every), default=None),
+        unreadable=unreadable,
         calls=_tallies(calls),
         refusals=_most_common(
             (_name(hidden.get(id(call), call.reason)), _weight(call))
@@ -251,13 +256,14 @@ def render_text(report: Insights) -> str:
     witness, press = report.witness, report.witness.press_s
     pressed = "" if press is None else f"; from the prompt to the press {_spread(press, 's')}"
     first = "" if report.first is None else f", the first at {report.first:%Y-%m-%d %H:%M}"
+    lost = f", {report.unreadable} lines that cannot be read" if report.unreadable else ""
     sentences = [
         (f"{missed.times}x", _sentence(missed)) for missed in report.missed[:_SENTENCES_SHOWN]
     ]
     paragraphs: list[list[str]] = [
         [
             f"haso-mcp insights, {report.since:%Y-%m-%d %H:%M} to {report.until:%Y-%m-%d %H:%M} "
-            f"UTC: {report.records} audit records{first}"
+            f"UTC: {report.records} audit records{first}{lost}"
         ],
         [
             "Requests per client and tool",

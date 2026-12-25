@@ -2704,6 +2704,11 @@ sentence, and a node lets it fall through to its model like a miss (section 4).
   `house://vocabulary` (section 4). Of an `execution` record it reads only `client_id`, `entity_ids` and
   `undo_of`. What one client did orders that client's list only.
 
+**Lines this build cannot read.** An unknown key is ignored. A word this build does not know (a tool or a
+reason of a newer build, after a rollback) leaves its field unset, and the rest of the record is read. A line
+that is torn or damaged, or whose `kind` or `status` is unknown, is skipped: it stays in the file, and
+`haso-mcp insights` counts it.
+
 **Fail closed.**
 
 - The `decision` record is written BEFORE an action runs. If it cannot be written, the call is answered

@@ -141,10 +141,15 @@ class AuditRecord:
 
     @classmethod
     def from_wire(cls, wire: Mapping[str, JsonValue]) -> AuditRecord:
-        """Parse one audit log line; unknown keys are ignored, so an old build reads a new log.
+        """Parse one audit log line, so that an old build reads a new log.
+
+        An unknown key is ignored, and a word this build does not know leaves its field unset:
+        who did what, and when, is still told. `kind` and `status` are what a record IS; without
+        them it could be counted as something it is not.
 
         Raises:
-            InvalidValueError: `at` or `kind` is missing, or a value has the wrong shape.
+            InvalidValueError: `at` or `kind` is missing, a value has the wrong shape, or this
+                build knows no such `kind` or `status`.
         """
         try:
             # Each reader has checked and converted its value, which a type checker cannot see.
@@ -201,6 +206,12 @@ def _member[E: StrEnum](enum: type[E]) -> Callable[[JsonValue], E]:
     return lambda value: enum(_text(value))
 
 
+def _known_member[E: StrEnum](enum: type[E]) -> Callable[[JsonValue], E | None]:
+    """As `_member`, and None for a word a newer build wrote."""
+    words = {member.value: member for member in enum}
+    return lambda value: words.get(_text(value))
+
+
 _ENUMS: Mapping[str, type[StrEnum]] = {
     "kind": AuditKind,
     "event": AuditEvent,
@@ -214,13 +225,14 @@ _ENUMS: Mapping[str, type[StrEnum]] = {
     "evidence_kind": EvidenceKind,
     "priority": OutboxPriority,
 }
+_WHAT_IT_IS = ("kind", "status")
 _LISTS = ("entity_ids", "failed_ids", "services")
 _FLAGS = ("tainted", "wake_word", "dry_run", "replayed")
 
 
 def _reader_for(name: str) -> Callable[[JsonValue], object]:
     if name in _ENUMS:
-        return _member(_ENUMS[name])
+        return (_member if name in _WHAT_IT_IS else _known_member)(_ENUMS[name])
     if name in _LISTS:
         return _texts
     if name in _FLAGS:

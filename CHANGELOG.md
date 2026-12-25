@@ -8,6 +8,9 @@ a metric name) is marked **contract**.
 The first version, not released yet. Newest first; an entry marked **contract** adds to or changes what a
 client, an operator, a file or a log reader can rely on.
 
+- Fixed: after a rollback, one word an older version does not know (a new tool, a new reason) no longer makes the
+  whole audit record vanish from `audit_tail` and `insights`: only that field is left out. `insights` says how
+  many lines it could not read (`unreadable` with `--json`).
 - Fixed: a copy of the audit log put aside under a date (`audit.20260302.jsonl`) is no longer taken for a rotated
   file, and deleted by the next rotation. Only numbers of up to three digits are.
 - Fixed: `insights` and `audit_tail` create no lock file. Run as root in a `data_dir` without one (a backup put

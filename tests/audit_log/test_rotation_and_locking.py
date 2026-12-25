@@ -84,7 +84,7 @@ async def test_no_record_is_lost_split_or_out_of_order_across_many_rotations(
     assert in_files == [[n, n + 1] for n in range(1, 48, 2)] + [[49]], "each line a whole record"
     assert numbers(await log.tail(100)) == list(range(1, 50))
     assert numbers(await log.tail(30)) == list(range(20, 50))
-    assert numbers(read_audit_since(log_path, numbered(5).at)) == list(range(5, 50))
+    assert numbers(read_audit_since(log_path, numbered(5).at).records) == list(range(5, 50))
 
 
 async def test_at_most_keep_files_old_files_remain(log_path: Path, line_size: int) -> None:
@@ -160,10 +160,10 @@ async def test_an_offline_read_returns_the_records_from_a_time_on_out_of_every_f
     for record in (*map(numbered, range(1, 5)), unset_clock, *map(numbered, range(5, 8))):
         await log.record(record)
 
-    assert numbers(read_audit_since(log_path, numbered(3).at)) == [3, 4, 5, 6, 7]
-    assert numbers(read_audit_since(log_path, numbered(1).at)) == [1, 2, 3, 4, 5, 6, 7]
-    assert read_audit_since(log_path, numbered(8).at) == ()
-    assert read_audit_since(log_path.parent / "missing" / "audit.jsonl", numbered(1).at) == ()
+    assert numbers(read_audit_since(log_path, numbered(3).at).records) == [3, 4, 5, 6, 7]
+    assert numbers(read_audit_since(log_path, numbered(1).at).records) == [1, 2, 3, 4, 5, 6, 7]
+    assert read_audit_since(log_path, numbered(8).at).records == ()
+    assert read_audit_since(log_path.parent / "no" / "audit.jsonl", numbered(1).at).records == ()
 
 
 def test_an_offline_read_goes_past_a_file_that_holds_no_record(log_path: Path) -> None:
@@ -171,7 +171,7 @@ def test_an_offline_read_goes_past_a_file_that_holds_no_record(log_path: Path) -
     disk.write(log_path.with_name("audit.1.jsonl"), as_line(numbered(1)), as_line(numbered(2)))
     disk.make_empty_file(log_path)
 
-    assert numbers(read_audit_since(log_path, numbered(2).at)) == [2]
+    assert numbers(read_audit_since(log_path, numbered(2).at).records) == [2]
 
 
 def test_an_offline_read_of_a_log_that_cannot_be_read_is_a_read_error(log_path: Path) -> None:
@@ -217,6 +217,17 @@ async def test_old_files_beyond_a_lowered_keep_files_go_at_the_next_rotation(
 
     assert disk.audit_files(log_path) == ["audit.1.jsonl", "audit.2.jsonl", "audit.jsonl"]
     assert numbers(await log.tail(50)) == [99, 101, 102, 103]
+
+
+def test_an_offline_read_counts_the_lines_that_are_no_record(log_path: Path) -> None:
+    torn = as_line(numbered(9))[:40] + b"\n"
+    newer_kind = as_line(numbered(9)).replace(b'"decision"', b'"gossip"')
+    disk.write(log_path.with_name("audit.1.jsonl"), as_line(numbered(1)), torn, b"\n")
+    disk.write(log_path, as_line(numbered(2)), newer_kind, as_line(numbered(3)))
+
+    read = read_audit_since(log_path, numbered(1).at)
+
+    assert (numbers(read.records), read.unreadable) == ([1, 2, 3], 2), "a blank line is no loss"
 
 
 async def test_files_that_only_look_like_rotated_ones_are_left_alone(
@@ -331,7 +342,7 @@ async def test_a_read_leaves_no_file_behind(log_path: Path) -> None:
     disk.write(log_path, as_line(numbered(1)))
     log = JsonlAuditLog(log_path, RecordingTelemetry(), clock=FakeClock())
 
-    assert numbers(read_audit_since(log_path, numbered(1).at)) == [1]
+    assert numbers(read_audit_since(log_path, numbered(1).at).records) == [1]
     assert numbers(await log.tail(5)) == [1]
 
     assert [path.name for path in log_path.parent.iterdir()] == [log_path.name]
