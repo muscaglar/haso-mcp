@@ -117,6 +117,30 @@ async def test_a_load_tells_which_clients_it_changed_and_no_others(
     assert registry.changed == {KITCHEN, others[0].client.client_id}, "a key less, an entry less"
 
 
+async def test_a_file_written_again_as_it_was_is_no_new_document_to_a_poll(
+    clock: FakeClock, telemetry: RecordingTelemetry
+) -> None:
+    source = InMemoryKeySource(elm_clients())
+    registry = KeyRegistry(source, clock, telemetry)
+    await registry.reload()
+
+    source.replace(elm_clients())
+    assert await registry.reload_if_changed() is False
+    assert source.loads == 2
+    assert await registry.reload_if_changed() is False
+    assert source.loads == 2, "its new fingerprint is known"
+    assert len(telemetry.events_named(LogEvent.KEYS_LOADED)) == 1
+
+    await registry.reload()  # a SIGHUP is always answered
+    assert len(telemetry.events_named(LogEvent.KEYS_LOADED)) == 2
+
+    source.failing = True
+    assert await registry.reload_if_changed() is False
+    source.failing = False
+    source.replace(elm_clients())  # a bad edit, taken back: the log says that it loads again
+    assert await registry.reload_if_changed() is True
+
+
 async def test_the_poll_reloads_only_when_the_fingerprint_changed_and_says_whether_it_did(
     clock: FakeClock, telemetry: RecordingTelemetry
 ) -> None:

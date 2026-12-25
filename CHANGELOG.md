@@ -26,6 +26,7 @@ client, an operator, a file or a log reader can rely on.
 - A reload of clients.yaml no longer cuts every node off. It ended the cue streams of ALL clients, and a node
   takes that for the end of its connection: it dropped the call in flight and was away for a second because
   somebody edited another client. Only the clients the reload added, removed or changed are let go.
+  And a file copied again as it was is no reload: every deployment wrote a `clients_loaded` audit record.
 - A clients.yaml that changes while it is read is not put in force; it is read again. Cut off at a line it can
   be a valid document in which a suspended client is not suspended, or the last clients are missing.
 - A suspended client's old key no longer holds `haso_key_days_until_expiry` down, nor is it warned about every

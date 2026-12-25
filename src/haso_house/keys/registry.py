@@ -217,6 +217,8 @@ class KeyRegistry:
     async def reload_if_changed(self) -> bool:
         """Reload when the source's fingerprint changed; return whether a new document is in force.
 
+        A file that was written again as it was (every deployment copies it) is no new document.
+
         Never raises: a failure is logged (a lasting one every `FAILURE_REPEAT_S`) and retried
         at the next poll.
         """
@@ -236,8 +238,11 @@ class KeyRegistry:
                 _refuse_raised_caps(document, self._ceiling)
             except Exception as error:  # whatever a source raises, the poll must outlive it
                 return self._failed(error, fingerprint, polled=polled)
-            self._install(document)
+            calm = self._fingerprint is not None and self._last_failure is None
             self._fingerprint, self._last_failure = fingerprint, None
+            if polled and calm and document == self._document:
+                return False  # the file was written again as it was: nothing to put on record
+            self._install(document)
             clients = [entry.client for entry in document.entries]
             wide = sum(c.key_alone.all_areas or c.witness_scope.all_areas for c in clients)
             counts = {"clients": len(clients), "all_area_clients": wide}
