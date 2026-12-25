@@ -43,6 +43,10 @@ class SpeechHa:
         self._rooms = frozenset(rooms)
         self._write_timeout_s = write_timeout_s
 
+    def check(self) -> None:
+        """Raise what `speak` would raise before anything is sent, and start nothing."""
+        self._entity_id()
+
     async def speak(self, room: str, message: str) -> None:
         """Start the script with `room` and `message` as its variables; it is not waited for.
 

@@ -196,6 +196,7 @@ class TodoService:
 
         async def question(todo_list: EntityRef) -> str | ToolEnvelope:
             if not done:
+                self._ha.check(todo_list)
                 return todo_question(done, tuple(_meant_once(request.items).values()), name)
             found = await self._found(todo_list, request)
             if isinstance(found, ToolEnvelope):
