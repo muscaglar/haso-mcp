@@ -12,7 +12,6 @@ import json
 import re
 from collections.abc import Callable
 from datetime import timedelta
-from itertools import chain
 from pathlib import Path
 from typing import Any, cast
 
@@ -137,11 +136,11 @@ def test_an_example_that_is_cut_short_gives_no_key_more_than_the_whole_file_does
 def test_every_client_the_contract_shows_ends_with_its_keys() -> None:
     contract = (REPO / "docs/CONTRACTS.md").read_text(encoding="utf-8")
     blocks = [block for block in _YAML_BLOCK.findall(contract) if "\n    keys:" in block]
-    shown = map(yaml.safe_load, blocks)
-    lists = [each["clients"] if isinstance(each, dict) else each for each in shown]
-    clients = [each for each in chain.from_iterable(lists) if "keys" in each]
+    clients: list[dict[str, Any]] = []
+    for block in blocks:
+        clients += yaml.safe_load(block[block.index("  - id:") :])
 
-    assert clients, "the contract shows clients, with their keys"
+    assert len(clients) > len(blocks), "some blocks show a whole file, with more than one client"
     assert [each["id"] for each in clients if [*each][-1] != "keys"] == []
 
 

@@ -1124,9 +1124,9 @@ shorter: a test keeps the two to the same adversaries.
 - It cannot fill the audit log to switch the house off (rotation, coalescing).
 - Revocation is deleting the client's WHOLE entry from clients.yaml, or adding the one line `suspended: true`
   to it. It takes seconds, pending confirmations included, once `keys.loaded` is logged. A file that does not
-  parse revokes nothing: the previous one stays in force and `keys.load.failed` is logged. Steps:
-  `docs/RUNBOOK.md` section 2. It lasts: an older clients.yaml put back later does not revive the key
-  (`keys/memory.py`).
+  parse revokes nothing: the previous one stays in force, as `keys.load.failed` in the log and `haso-mcp keys
+  in-force` say. Steps: `docs/RUNBOOK.md` section 2. It lasts: an older clients.yaml put back later does not
+  revive the key (`keys/memory.py`).
 - **Agent scenes** (section 14):
   - A scene adds no reach. Its run is `act` on each of its lights, so a key runs no scene it could not run
     light by light.
