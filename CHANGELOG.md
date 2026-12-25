@@ -23,6 +23,9 @@ client, an operator, a file or a log reader can rely on.
   is sent: while it runs there is `nothing_to_undo`, and of two that overlap the one asked last is undone.
 - **contract** "Undo that" after a scene was saved is `refused / not_undoable`. It switched off the light that
   was set BEFORE the save and said "Undone.", which reads as if the scene had not been kept.
+- A scene that could not be kept in time is not kept later. When the disk stalled for more than 5 seconds the
+  answer was `store_unavailable`, "nothing was kept", and the write went on in its thread and replaced the
+  old scene when the disk came back, with no audit record. It stops before it takes the old file's place.
 - **contract** A light at its lowest level stays lit. Its brightness was rounded to 0 percent, which is off to
   Home Assistant, so `undo` and a saved scene switched a night light out. It is kept as 1 percent now.
 - **contract** The retry of a yes whose answer was lost is no longer told "That wasn't confirmed, so I've left

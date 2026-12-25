@@ -990,7 +990,7 @@ Lounge as it is now?".
 
 - On `ok`: `say` "Saved.", `detail` `{"scene": name, "lights": n, "replaced": bool}`.
 - A scenes file that cannot be written within 5 seconds is `unavailable / store_unavailable`, and nothing was
-  kept.
+  kept. The write that was left behind does not land later: it stops before it takes the old file's place.
 - A voice key cannot delete a scene. The owner does, from the command line (section 13).
 - Reasons: `scope_missing`, `client_suspended`, `rate_limited` (the `act_per_minute` bucket),
   `invalid_arguments`, `tainted_session`, `too_many_targets`, `too_many_scenes`, `name_taken`, `no_match`,
