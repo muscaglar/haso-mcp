@@ -127,14 +127,25 @@ def test_device_class_is_the_owners_override_then_the_integrations_then_the_stat
     assert only_entity([entity_row(BLIND)], states=state, extended=neither).device_class == "shade"
 
 
-def test_supported_features_and_the_fallback_name_come_from_the_state() -> None:
-    state = [state_json(BLIND, "open", supported_features=15, friendly_name="Lounge Blind")]
-    named_by_owner = entity_row(BLIND, name="The Big Blind", original_name="Blind")
+def test_the_name_is_the_whole_one_the_state_carries_and_the_registrys_until_there_is_a_state() -> (
+    None
+):
+    # Home Assistant 2026.12 keeps the owner's name WITHOUT the device's ("Light" on the device
+    # "Reading Corner"). The whole name, the one people see and say, is in the state alone.
+    state = [state_json(BLIND, "open", friendly_name="Lounge Big Blind")]
+    named_by_owner = entity_row(BLIND, name="Big Blind", original_name="Blind")
     named_by_integration = entity_row(BLIND, original_name="Blind")
 
-    assert only_entity([named_by_owner], states=state).name == "The Big Blind"
-    assert only_entity([named_by_integration], states=state).name == "Lounge Blind"
-    assert only_entity([named_by_integration], states=state).supported_features == 15
+    assert only_entity([named_by_owner], states=state).name == "Lounge Big Blind"
+    assert only_entity([named_by_integration], states=state).name == "Lounge Big Blind"
+    assert only_entity([named_by_owner]).name == "Big Blind"
+    assert only_entity([named_by_owner], states=[state_json(BLIND, "open")]).name == "Big Blind"
+
+
+def test_supported_features_come_from_the_state() -> None:
+    state = [state_json(BLIND, "open", supported_features=15)]
+
+    assert only_entity([entity_row(BLIND)], states=state).supported_features == 15
     flag = [state_json(BLIND, "open", supported_features=True)]
     assert only_entity([entity_row(BLIND)], states=flag).supported_features == 0, "no mask"
 

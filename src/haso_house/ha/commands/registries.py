@@ -168,9 +168,11 @@ def _unique_id(entry: JsonObject) -> str:
 
 
 def _name(entry: JsonObject, attributes: JsonObject, entity_id: EntityId) -> str:
+    # The state's first: it is the whole name, as people see it. Since Home Assistant 2026.12 the
+    # registry keeps the owner's own name without the device's in front ("Light", of two lamps).
     return (
-        optional_text(entry, "name")  # the owner's own name for it
-        or optional_text(attributes, "friendly_name")
+        optional_text(attributes, "friendly_name")
+        or optional_text(entry, "name")
         or optional_text(entry, "original_name")
         or entity_id
     )

@@ -8,6 +8,11 @@ a metric name) is marked **contract**.
 The first version, not released yet. Newest first; an entry marked **contract** adds to or changes what a
 client, an operator, a file or a log reader can rely on.
 
+- A thing answers to its WHOLE name again. Since Home Assistant 2026.12 the registry keeps a name the owner
+  gave without the device's name in front ("Light" of the device "Reading Corner"), and this server put
+  that ahead of the name people see: "Reading Corner Light" matched nothing, "Light" matched two lamps at
+  once, and `house://vocabulary` taught the recogniser "Light". The state's `friendly_name` now comes first,
+  and the registry's name only until an entity has a state.
 - The things on a CHILD device (one channel of a relay, one endpoint of a Matter device) now stand in the
   room of its parent when neither they nor the child have one of their own, as Home Assistant shows them.
   They had no room: "turn off the kitchen" left such a light on and said nothing about it, and a key could
