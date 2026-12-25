@@ -33,10 +33,8 @@ from haso_house.household.config import TodoConfig
 from haso_house.household.notes import folded
 from haso_house.household.service import HouseholdDesk
 from haso_house.ports import (
-    HaRequestTimeoutError,
     HouseError,
     HouseNotSyncedError,
-    HouseUnavailableError,
     LogEvent,
     wait_at_most,
 )
@@ -50,9 +48,6 @@ _NOT_ON_THE_LIST = "I can't find that on the list."
 _SEVERAL_MATCH = "More than one item matches that, so I've left them."
 _MOST_SAID_BACK = 200
 """Characters: of more items than this holds, the answer says only how many they are."""
-
-_NEVER_ANSWERED = (HaRequestTimeoutError, HouseUnavailableError, TimeoutError)
-"""Late, or the connection dropped on the way: what was asked for may have been done."""
 
 type _Work[AnswerT] = Callable[[EntityRef], Awaitable[AnswerT]]
 type _Found = Mapping[str, Sequence[TodoItem]]
@@ -90,7 +85,7 @@ class TodoService:
         request: TodoItemRequest,
         confirmation: ConfirmationRound = FIRST_ROUND,
     ) -> ToolOutcome:
-        """Add every item of the call, in an untainted session only.
+        """Add every item of the call, each once, in an untainted session only.
 
         One after the other, so that they stand on the list as they were said. The first that
         fails ends the call, and so does its time: the answer names what was not added, in the
@@ -103,7 +98,7 @@ class TodoService:
                 await self._ha.add(todo_list, item)
                 self._desk.telemetry.event(LogEvent.HOUSEHOLD_TODO_ADDED)
 
-            items = request.items
+            items = tuple(_meant_once(request.items).values())
             done, unsure = await self._one_by_one(items, one, started)
             if done == len(items):
                 return ToolEnvelope.ok(say="Added." if done == 1 else f"Added {done} things.")
@@ -152,12 +147,11 @@ class TodoService:
         The answer, when the call is about one thing and not ONE open item matches it.
         """
         still_open = await self._ha.open_items(todo_list)
-        asked = {_folded(item): item for item in request.items}  # said twice is meant once
         found = {
             item: [each for each in still_open if _folded(each) == wanted]
-            for wanted, item in asked.items()
+            for wanted, item in _meant_once(request.items).items()
         }
-        if len(found) == 1 and len(matches := found[request.items[-1]]) != 1:
+        if len(found) == 1 and len(matches := next(iter(found.values()))) != 1:
             say = _SEVERAL_MATCH if matches else _NOT_ON_THE_LIST
             return ToolEnvelope.because(
                 ReasonCode.NO_MATCH, say=say, detail={"matches": len(matches)}
@@ -169,9 +163,10 @@ class TodoService:
     ) -> tuple[int, bool]:
         """`do` each item until one fails or time is up: how many are done, and is the next unsure.
 
-        The first has the facade's own time, as the only one of a call has, and its failure rises.
+        Unsure is one that was sent and never answered: it may have been done. The first has the
+        facade's own time, as the only one of a call has, and rises when it failed for certain.
         The others share what is left of `SEVERAL_WITHIN_S`: none is begun that would not end in
-        it at the pace of the slowest so far. Unsure is one that was sent and never answered.
+        it at the pace of the slowest so far.
         """
         clock, slowest = self._desk.clock, 0.0
         for done, item in enumerate(items):
@@ -182,9 +177,10 @@ class TodoService:
             try:
                 await (wait_at_most(clock, do(item), left) if done else do(item))
             except (HouseError, TimeoutError) as error:
-                if not done:
+                unsure = not isinstance(error, HouseError) or error.maybe_done
+                if not (done or unsure):
                     raise
-                return done, isinstance(error, _NEVER_ANSWERED)
+                return done, unsure
             slowest = max(slowest, clock.monotonic() - began)
         return len(items), False
 
@@ -200,7 +196,8 @@ class TodoService:
 
         async def question(todo_list: EntityRef) -> str | ToolEnvelope:
             if not done:
-                return todo_question(done, request.items, name)
+                self._ha.check(todo_list)
+                return todo_question(done, tuple(_meant_once(request.items).values()), name)
             found = await self._found(todo_list, request)
             if isinstance(found, ToolEnvelope):
                 return found
@@ -290,7 +287,8 @@ def _some_of_it(
             detail[key] = list(items)
             said.append(sentence.format(_aloud(items)))
     # Nothing done, and nothing failed: not one of them is on the list, or it could be several.
-    reason = ReasonCode.SOME_CALLS_FAILED if done else ReasonCode.NO_MATCH
+    maybe = done or "unknown" in detail
+    reason = ReasonCode.SOME_CALLS_FAILED if maybe else ReasonCode.NO_MATCH
     return ToolEnvelope.because(reason, say=" ".join(said), detail=detail)
 
 
@@ -304,6 +302,14 @@ def _aloud(items: Sequence[str]) -> str:
 def _core(name: str) -> str:
     """A list's name without the words that only say that it is a list."""
     return name.removeprefix("the ").removesuffix(" list").strip()
+
+
+def _meant_once(items: Sequence[str]) -> dict[str, str]:
+    """The items of a call by how they are compared, the first of each: twice is meant once."""
+    first: dict[str, str] = {}
+    for item in items:
+        first.setdefault(_folded(item), item)
+    return first
 
 
 def _folded(item: TodoItem | str) -> str:

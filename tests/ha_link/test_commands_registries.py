@@ -403,7 +403,6 @@ RACK = entity_row("switch.server_rack", device_id="device-rack")
         ["not a list", [], [], []],
         [[], [], [], [], "not an object"],
         [[without(entity_row("light.kitchen_ceiling"), "platform")], [], [], []],
-        [[entity_row("light.kitchen_ceiling") | {"unique_id": None}], [], [], []],
         [[], [{"area_id": "lounge"}], [], []],
         [[], [], [{"area_id": "lounge"}], []],
         [[], [], [], [{"entity_id": "light.kitchen_ceiling"}]],
@@ -426,8 +425,6 @@ def test_a_reply_of_the_wrong_shape_is_loud_rather_than_an_empty_house(results: 
             [RACK | {"labels": ["critical_power", 7]}], [device_row("device-rack")], id="not-text"
         ),
         pytest.param([RACK], [without(device_row("device-rack"), "labels")], id="device-labels"),
-        pytest.param([RACK], [device_row("device-hallway")], id="device-not-found"),
-        pytest.param([RACK], [child_device_row("device-rack", "relay")], id="parent-not-found"),
         pytest.param(
             [RACK],
             [child_device_row("device-rack", "relay"), without(device_row("relay"), "labels")],
@@ -444,6 +441,50 @@ def test_labels_that_cannot_be_read_are_never_read_as_no_labels(
         merged(entities, devices=devices)
 
     assert "critical_power" not in str(refusal.value)
+
+
+CEILING = entity_row("light.kitchen_ceiling")
+NO_IDENTITY = {"unique_id": None}
+
+
+@pytest.mark.parametrize(
+    ("entities", "devices"),
+    [
+        pytest.param([RACK | NO_IDENTITY], [device_row("device-rack")], id="no-identity"),
+        pytest.param([RACK | {"unique_id": True}], [device_row("device-rack")], id="odd-identity"),
+        # Its labels are read, and those of its device cannot be: it might be one nobody may touch.
+        pytest.param([RACK], [device_row("device-hallway")], id="device-not-found"),
+        pytest.param([RACK], [child_device_row("device-rack", "relay")], id="parent-not-found"),
+    ],
+)
+def test_one_entity_that_cannot_be_read_is_left_out_whole_and_counted(
+    entities: list[dict[str, Any]], devices: list[dict[str, Any]]
+) -> None:
+    # One odd row of one integration is no reason for a house that answers nobody.
+    read = merged([*entities, CEILING], devices=devices)
+
+    assert [entity.entity_id for entity in read.entities] == ["light.kitchen_ceiling"]
+    assert read.unreadable == 1
+    assert merged([CEILING]).unreadable == 0
+
+
+@pytest.mark.parametrize(
+    "switch",
+    [
+        entity_row("switch.freezer", labels=["critical_power"]) | NO_IDENTITY,
+        entity_row("switch.freezer", labels=["critical_power"], device_id="device-gone"),
+    ],
+    ids=["no-identity", "device-not-found"],
+)
+def test_a_light_does_not_stand_without_the_switch_it_shows(switch: dict[str, Any]) -> None:
+    # The light would be there with no label, and it is the one way voice could cut that power.
+    shows = {"switch_as_x": {"entity_id": "switch.freezer"}}
+    light = entity_row("light.freezer", platform="switch_as_x", options=shows)
+
+    read = merged([light, switch, CEILING])
+
+    assert [entity.entity_id for entity in read.entities] == ["light.kitchen_ceiling"]
+    assert read.unreadable == 2
 
 
 def test_a_disabled_entity_is_dropped_before_anything_about_it_can_fail_the_merge() -> None:

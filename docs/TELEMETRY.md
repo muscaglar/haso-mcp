@@ -103,7 +103,7 @@ has exactly one level; if two are needed, there are two events. "Emitted by" nam
 | `ha.request.timed_out` | warning | `request`, `timeout_s` | `ha/link.py` | A request got no reply in the time its caller allowed. |
 | `ha.event.dropped` | warning | `error_type` | `ha/link.py` | An event frame could not be decoded, or a listener raised on it (`error_type` is then the exception's class). |
 | `ha.voice.blocked` | error | `rule_id`, `service` | `ha/facades.py` | The facade's own re-check fired: the engine let something through. `rule_id` is a NEVER rule id, or `unknown_target`, `unaudited_script`, `unaudited_scene`, `scene_changed`, `unaudited_target`, or `malformed_call` (a call that breaks its own invariants). |
-| `house.sync.finished` | info | `areas`, `duration_ms`, `entities`, `generation` | `house_model.py` | Registries and states were reloaded. |
+| `house.sync.finished` | info | `areas`, `duration_ms`, `entities`, `generation`, `unreadable` | `house_model.py` | Registries and states were reloaded. `unreadable` counts the entities that were left out: Home Assistant gave no readable `unique_id` for them, or a device that is not in its list. |
 | `house.sync.failed` | error | `error_type` | `house_model.py` | A reload failed; the mirror stays unsynced. |
 | `house.sync.starved` | warning | `consecutive` | `house_model.py` | Three loads in a row were superseded: the registries change faster than a load completes. Said once per starvation; the count starts again after a load that was served or that failed by itself. |
 | `house.unsynced` | warning | `cause` | `house_model.py` | The mirror stopped serving snapshots. |

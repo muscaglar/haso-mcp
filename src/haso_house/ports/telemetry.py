@@ -186,7 +186,9 @@ LOG_EVENTS: Mapping[LogEvent, LogEventSpec] = MappingProxyType(
         _E.HA_REQUEST_TIMED_OUT: _warning("request", "timeout_s"),
         _E.HA_EVENT_DROPPED: _warning("error_type"),
         _E.HA_VOICE_BLOCKED: _error("rule_id", "service"),
-        _E.HOUSE_SYNC_FINISHED: _info("generation", "entities", "areas", "duration_ms"),
+        _E.HOUSE_SYNC_FINISHED: _info(
+            "generation", "entities", "areas", "unreadable", "duration_ms"
+        ),
         _E.HOUSE_SYNC_FAILED: _error("error_type"),
         _E.HOUSE_SYNC_STARVED: _warning("consecutive"),
         _E.HOUSE_UNSYNCED: _warning("cause"),

@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Awaitable, Callable
 from dataclasses import replace
+from typing import Any
 
 import pytest
 
@@ -203,6 +204,17 @@ async def test_everything_named_in_one_breath_is_added_by_one_call(rig: Rig) -> 
     assert len(rig.telemetry.events_named(LogEvent.HOUSEHOLD_TODO_ADDED)) == 6
 
 
+async def test_a_thing_named_twice_in_one_call_is_added_once(rig: Rig) -> None:
+    # A model puts what it was told into `item`, and all of it once more into `also`.
+    twice = TodoItemRequest("eggs", also=("eggs", "Eggs", "milk", "Ben\u2019s cake", "ben's cake"))
+
+    added = await rig.todo.todo_add(rig.ctx(), twice)
+    alone = await rig.todo.todo_add(rig.ctx(), TodoItemRequest("Tea", also=("tea",)))
+
+    assert (added.say, alone.say) == ("Added 3 things.", "Added.")
+    assert rig.open_on("todo.shopping") == ["Bread", "eggs", "milk", "Ben\u2019s cake", "Tea"]
+
+
 async def test_when_the_house_stops_half_way_the_answer_says_what_is_not_on_the_list(
     rig: Rig, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -270,6 +282,75 @@ async def test_an_item_whose_answer_never_came_is_not_called_missing(
     assert added.say == ("I added 2 of 4 things. I'm not sure that c was added. I couldn't add d.")
     assert rig.open_on("todo.shopping") == ["Bread", "a", "b", "c"], "it was, only late"
     assert took_s <= 6.2
+
+
+def _runs_out_of_time(rig: Rig) -> None:
+    """The facade gives up on an answer that comes later."""
+
+
+def _drops_the_connection(rig: Rig) -> None:
+    rig.link.disconnect()
+
+
+LOST = pytest.mark.parametrize(
+    "lose", [_runs_out_of_time, _drops_the_connection], ids=["late", "dropped"]
+)
+
+
+async def _lost(rig: Rig, lose: Callable[[Rig], None], write: Awaitable[ToolEnvelope]) -> Any:
+    """What `write` answers when the house does it and the answer never arrives."""
+    for kind in (AddTodoItem, CompleteTodoItem):
+        rig.link.answer_late(kind, 30.0)
+    asking = asyncio.ensure_future(write)
+    await rig.clock.advance(1.0)
+    lose(rig)
+    return (await _over(rig, asking))[0]
+
+
+@LOST
+async def test_an_only_item_whose_answer_never_came_is_told_as_that_so_nobody_adds_it_again(
+    rig: Rig, lose: Callable[[Rig], None]
+) -> None:
+    added = await _lost(rig, lose, rig.todo.todo_add(rig.ctx(), TodoItemRequest("oat milk")))
+
+    assert rig.open_on("todo.shopping") == ["Bread", "oat milk"]
+    assert (added.status, added.reason) == ("partial", ReasonCode.SOME_CALLS_FAILED)
+    assert added.say == "I'm not sure that oat milk was added."
+    assert added.detail == {"added": 0, "unknown": ["oat milk"]}
+
+
+@LOST
+async def test_a_first_item_whose_answer_never_came_is_apart_from_those_that_were_never_sent(
+    rig: Rig, lose: Callable[[Rig], None]
+) -> None:
+    said = TodoItemRequest("milk", also=("eggs", "tea"))
+
+    added = await _lost(rig, lose, rig.todo.todo_add(rig.ctx(), said))
+
+    assert rig.open_on("todo.shopping") == ["Bread", "milk"]
+    assert added.say == "I'm not sure that milk was added. I couldn't add eggs and tea."
+    assert added.detail == {"added": 0, "unknown": ["milk"], "not_added": ["eggs", "tea"]}
+
+
+@LOST
+async def test_an_only_item_that_may_have_been_ticked_off_is_told_as_that(
+    rig: Rig, lose: Callable[[Rig], None]
+) -> None:
+    ticked = await _lost(rig, lose, rig.todo.todo_done(rig.ctx(), TodoItemRequest("bread")))
+
+    assert rig.open_on("todo.shopping") == []
+    assert (ticked.status, ticked.reason) == ("partial", ReasonCode.SOME_CALLS_FAILED)
+    assert ticked.say == "I'm not sure that bread was ticked off."
+    assert ticked.detail == {"ticked_off": 0, "unknown": ["bread"]}
+
+
+async def test_a_list_nobody_could_ask_about_was_not_written(rig: Rig) -> None:
+    rig.link.disconnect()
+
+    added = await rig.todo.todo_add(rig.ctx(), TodoItemRequest("oat milk", also=("eggs",)))
+
+    assert (added.reason, added.detail) == (ReasonCode.HOUSE_UNAVAILABLE, None)
+    assert rig.open_on("todo.shopping") == ["Bread"]
 
 
 async def test_the_only_item_of_a_call_has_the_time_it_always_had(rig: Rig) -> None:

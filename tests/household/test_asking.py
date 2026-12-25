@@ -73,6 +73,15 @@ QUESTIONS = [
         phone_question(LONG, "Ana", LONG),
         "Shall I send that note to Ana's phone, with directions?",
     ),
+    (
+        phone_question("Dinner", "Ana", None, "Ben is late"),
+        "Shall I send the note Dinner, titled Ben is late, to Ana's phone?",
+    ),
+    (
+        phone_question(LONG, "Ana", "Old Mill", LONG),
+        "Shall I send that note, with a title of its own, to Ana's phone, "
+        "with directions to Old Mill?",
+    ),
     (speech_question("dinner is ready", "Snug"), "Shall I say dinner is ready in the Snug?"),
     (speech_question(LONG, "Snug"), "Shall I say that in the Snug?"),
 ]
@@ -140,7 +149,7 @@ def test_what_was_dictated_ends_no_question_before_its_end() -> None:
         note_question(TRAP),
         todo_question(False, ["tea", TRAP], "shopping"),
         todo_question(False, [TRAP], "shopping"),
-        phone_question(TRAP, "Ana", TRAP),
+        phone_question(TRAP, "Ana", TRAP, TRAP),
         speech_question(TRAP, "Snug"),
     ]
 
@@ -159,9 +168,9 @@ def test_a_yes_is_to_everything_the_write_does() -> None:
     said = {
         TodoItemRequest: {"item", "also", "list_name"},
         SayInRoomRequest: {"room", "text"},
-        # Not said, and docs/CONTRACTS.md section 3.3 tells of the title: neither changes for whom
-        # the note is, what it says or where it leads.
-        PhoneMessageRequest: {"person", "text", "destination"} | {"title", "mode"},
+        # `mode` is not said: it changes how to travel, and not for whom the note is, what it says
+        # or where it leads.
+        PhoneMessageRequest: {"person", "text", "destination", "title"} | {"mode"},
     }
 
     assert {asked: {field.name for field in fields(asked)} for asked in said} == said

@@ -212,6 +212,20 @@ def broken_variants(example: Arguments) -> Iterator[tuple[str, Arguments]]:
             )
 
 
+def half_character_variants(example: Arguments) -> Iterator[tuple[str, Arguments]]:
+    """The call with half of a Unicode character at the end of ONE of its texts, at any depth.
+
+    JSON can write one ("\\ud800"), and Python reads it; no text that is sent on may hold it.
+    """
+    for path in _paths(example):
+        text = _at(example, path)
+        if isinstance(text, str):
+            for half in ("\ud800", "\udfff"):
+                broken = copy.deepcopy(example)
+                _replace(broken, path, text + half)
+                yield ".".join(str(step) for step in path), broken
+
+
 def _paths(node: object, prefix: tuple[object, ...] = ()) -> list[tuple[object, ...]]:
     children: list[tuple[object, object]] = []
     if isinstance(node, dict):

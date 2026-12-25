@@ -294,29 +294,31 @@ async def test_a_script_that_cannot_be_started_is_unavailable_and_never_another_
 async def test_a_script_that_hangs_is_given_up_on_within_the_facades_limit(rig: Rig) -> None:
     rig.link.hold(StartSpeechScript)
 
-    asking = asyncio.ensure_future(
-        rig.speech.say_in_room(rig.ctx(), SayInRoomRequest("Snug", SAID))
-    )
+    asking = asyncio.ensure_future(rig.say("Snug"))
     await rig.clock.advance(10.0)
     answer = await asyncio.wait_for(asking, WAIT_S)
 
-    assert answer.reason is ReasonCode.HOUSE_UNAVAILABLE
+    assert answer.reason is ReasonCode.SOME_CALLS_FAILED
 
 
-async def test_a_start_answered_too_late_is_unavailable_and_may_have_been_said_all_the_same(
-    rig: Rig,
+@pytest.mark.parametrize("drops", [False, True], ids=["late", "dropped"])
+async def test_a_start_whose_answer_never_came_may_have_been_said_and_is_told_as_that(
+    rig: Rig, drops: bool
 ) -> None:
-    # Home Assistant started the script and only its answer was late, so the sentence was said. A
+    # Home Assistant started the script and only its answer was lost, so the sentence was said. A
     # household write takes no idempotency key: the contract says a client never repeats it unasked.
     rig.link.answer_late(StartSpeechScript, 30.0)
 
-    asking = asyncio.ensure_future(
-        rig.speech.say_in_room(rig.ctx(), SayInRoomRequest("Snug", SAID))
-    )
-    await rig.clock.advance(10.0)
+    asking = asyncio.ensure_future(rig.say("Snug"))
+    await rig.clock.advance(1.0)
+    if drops:
+        rig.link.disconnect()
+    else:
+        await rig.clock.advance(9.0)
     answer = await asyncio.wait_for(asking, WAIT_S)
 
-    assert (answer.status, answer.reason) == ("unavailable", ReasonCode.HOUSE_UNAVAILABLE)
+    assert (answer.status, answer.reason) == ("partial", ReasonCode.SOME_CALLS_FAILED)
+    assert (answer.say, answer.detail) == ("I'm not sure that it was said in the Snug.", None)
     assert rig.house.script_runs == [(SPEAKER, {"room": "Snug", "message": SAID})]
     assert rig.telemetry.events_named(LogEvent.HOUSEHOLD_SPEECH_STARTED) == [], "not known"
 

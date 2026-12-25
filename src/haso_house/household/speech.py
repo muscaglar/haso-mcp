@@ -173,17 +173,21 @@ class SpeechService:
         room = self._ready(request)
 
         async def question() -> str | ToolEnvelope:
-            return room if isinstance(room, ToolEnvelope) else speech_question(request.text, room)
+            if isinstance(room, ToolEnvelope):
+                return room
+            try:
+                self._ha.check()
+            except HouseError as error:
+                return _not_said(error, room)
+            return speech_question(request.text, room)
 
         async def speak() -> ToolEnvelope:
             if isinstance(room, ToolEnvelope):
                 return room
             try:
                 await self._ha.speak(room, request.text)
-            except HouseNotSyncedError:
-                return ToolEnvelope.because(ReasonCode.HOUSE_NOT_SYNCED)
-            except HouseError:  # down, refused, no one script; or late, when it may have been said
-                return ToolEnvelope.because(ReasonCode.HOUSE_UNAVAILABLE)
+            except HouseError as error:
+                return _not_said(error, room)
             self._desk.telemetry.event(LogEvent.HOUSEHOLD_SPEECH_STARTED)
             return ToolEnvelope.ok(say=f"Said it in the {room}.")
 
@@ -201,3 +205,13 @@ class SpeechService:
         if not self._config.may_be_said(request.text):  # nor does the answer say the word
             return ToolEnvelope.because(ReasonCode.INVALID_ARGUMENTS, say=_NOT_ALOUD)
         return room
+
+
+def _not_said(error: HouseError, room: str) -> ToolEnvelope:
+    """The answer when the script was not started, or nobody knows whether it was."""
+    if isinstance(error, HouseNotSyncedError):
+        return ToolEnvelope.because(ReasonCode.HOUSE_NOT_SYNCED)
+    if error.maybe_done:  # told that it was not, somebody has it said twice
+        say = f"I'm not sure that it was said in the {room}."
+        return ToolEnvelope.because(ReasonCode.SOME_CALLS_FAILED, say=say)
+    return ToolEnvelope.because(ReasonCode.HOUSE_UNAVAILABLE)  # down, refused, or no one script

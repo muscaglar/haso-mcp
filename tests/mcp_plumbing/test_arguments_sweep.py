@@ -25,6 +25,7 @@ from tests.mcp_plumbing.documented_calls import (
     PARSERS,
     Arguments,
     broken_variants,
+    half_character_variants,
     smuggled_variants,
 )
 
@@ -93,3 +94,12 @@ def test_nothing_the_published_schema_refuses_is_let_in(
     for label, arguments in broken_variants(example):
         if _outcome(tool, arguments) is None:
             assert not _breaks_the_schema(tool, arguments), f"{tool.value}: {label} is let in"
+
+
+@every_documented_call
+def test_no_text_with_half_a_character_is_let_in(tool: EntryPoint, example: Arguments) -> None:
+    # Home Assistant answers a frame that holds one by closing the connection of everybody.
+    for label, arguments in half_character_variants(example):
+        refusal = _outcome(tool, arguments)
+        assert refusal is not None, f"{tool.value}: {label} was let in"
+        str(refusal).encode()  # and the refusal, which can be logged, does not hold it

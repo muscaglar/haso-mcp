@@ -57,7 +57,12 @@ class PhoneService:
             ready = self._ready(request)
             if isinstance(ready, ToolEnvelope):
                 return ready
-            return phone_question(request.text, ready[0].name, request.destination)
+            try:
+                self._ha.check()
+            except HouseError:
+                return ToolEnvelope.because(ReasonCode.HOUSE_UNAVAILABLE)
+            name = ready[0].name
+            return phone_question(request.text, name, request.destination, request.title)
 
         async def send() -> ToolEnvelope:
             ready = self._ready(request)
@@ -66,7 +71,10 @@ class PhoneService:
             person, push = ready
             try:
                 await self._ha.send(person.notify, push)
-            except HouseError:  # down, late or refused; an action it does not know is refused
+            except HouseError as error:  # an action it does not know is refused
+                if error.maybe_done:  # told that it was not, somebody sends it twice
+                    say = f"I'm not sure that it was sent to {person.name}'s phone."
+                    return ToolEnvelope.because(ReasonCode.SOME_CALLS_FAILED, say=say)
                 return ToolEnvelope.because(ReasonCode.HOUSE_UNAVAILABLE)
             self._desk.telemetry.event(LogEvent.HOUSEHOLD_PHONE_SENT)
             return ToolEnvelope.ok(say=f"Sent to {person.name}'s phone.")

@@ -1,7 +1,8 @@
 """The registries, merged into `HouseRegistries` the way Home Assistant itself inherits.
 
-A missing field stays empty rather than guessed, except labels and devices: those fail the whole
-merge, because an empty label set would drop the owner's "never touch this".
+A missing field stays empty rather than guessed, except where an empty one would drop the owner's
+"never touch this". Labels that cannot be read fail the whole merge. An entity without an identity
+to pin it by, or with a device that is not in the list, is left out whole, and counted.
 """
 
 from __future__ import annotations
@@ -44,6 +45,10 @@ _SHOW_AS = "switch_as_x"
 """Home Assistant's platform, and option, behind a switch's "Show as light" (cover, fan, ...)."""
 
 
+class _UnreadableEntityError(HaDecodeError):
+    """What THIS entity is, or which labels it inherits, cannot be told; the others can stand."""
+
+
 @dataclass(frozen=True, slots=True)
 class _Sources:
     """Everything an entity's registry row is merged with, keyed for look-up."""
@@ -68,7 +73,8 @@ def merge(results: Sequence[JsonValue]) -> HouseRegistries:
     """Merge the four first replies and every extended-entries reply into `HouseRegistries`.
 
     Raises:
-        HaDecodeError: A reply is missing or has the wrong shape.
+        HaDecodeError: A reply is missing or has the wrong shape. One entity without a readable
+            `unique_id` or device does not raise: it is left out, and counted in `unreadable`.
     """
     if len(results) < FIRST_REPLIES:
         raise HaDecodeError("the registries need four replies before they can be merged")
@@ -80,7 +86,16 @@ def merge(results: Sequence[JsonValue]) -> HouseRegistries:
         extended=_extended_entries(results[FIRST_REPLIES:]),
         rows={text(row, "entity_id"): row for row in entity_rows},
     )
-    entities = (_entity(row, sources) for row in entity_rows)
+    entities: list[Entity] = []
+    unreadable = 0
+    for row in entity_rows:
+        try:
+            entity = _entity(row, sources)
+        except _UnreadableEntityError:
+            unreadable += 1
+            continue
+        if entity is not None:
+            entities.append(entity)
     areas = (
         Area(
             AreaId(text(row, "area_id")),
@@ -90,7 +105,7 @@ def merge(results: Sequence[JsonValue]) -> HouseRegistries:
         )
         for row in _objects(area_rows, "the area list")
     )
-    return HouseRegistries(tuple(e for e in entities if e is not None), tuple(areas))
+    return HouseRegistries(tuple(entities), tuple(areas), unreadable)
 
 
 def _objects(value: JsonValue, what: str) -> list[JsonObject]:
@@ -107,7 +122,11 @@ def _extended_entries(replies: Sequence[JsonValue]) -> dict[str, JsonObject]:
 
 
 def _entity(row: JsonObject, sources: _Sources) -> Entity | None:
-    """Merge one registry row; None for a disabled entity or one this project cannot name."""
+    """Merge one registry row; None for a disabled entity or one this project cannot name.
+
+    Raises:
+        _UnreadableEntityError: It, or the switch it shows, has no readable identity or device.
+    """
     if row.get("disabled_by") is not None:
         return None
     try:
@@ -188,7 +207,7 @@ def _shown(entry: JsonObject, sources: _Sources) -> Entity | None:
 def _device(device_id: str, devices: Mapping[str, JsonObject]) -> JsonObject:
     device = devices.get(device_id)
     if device is None:
-        raise HaDecodeError("an entity names a device that the device list does not hold")
+        raise _UnreadableEntityError("an entity names a device that the device list does not hold")
     return device
 
 
@@ -197,7 +216,7 @@ def _unique_id(entry: JsonObject) -> str:
     value = entry.get("unique_id")
     if isinstance(value, str | int) and not isinstance(value, bool):
         return str(value)
-    raise HaDecodeError("the field 'unique_id' is missing or is neither text nor a number")
+    raise _UnreadableEntityError("the field 'unique_id' is neither text nor a number")
 
 
 def _name(entry: JsonObject, attributes: JsonObject, entity_id: EntityId) -> str:

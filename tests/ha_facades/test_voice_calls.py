@@ -171,6 +171,23 @@ async def test_a_light_that_is_unavailable_is_a_failed_call_and_nothing_is_sent(
     assert rig.telemetry.metrics == []
 
 
+async def test_a_light_that_has_no_state_yet_is_a_failed_call_and_nothing_is_sent() -> None:
+    # Home Assistant is starting: the registry has the light, and its integration is not up. It
+    # would accept the call and answer success, and a person in a dark room heard nothing.
+    rig = voice_rig()
+    rig.house.lose_state(TABLE)
+    rig.resync()
+
+    with pytest.raises(HaRequestFailedError) as failed:
+        await rig.voice.call_service(
+            ServiceCall(HouseService.LIGHT_TURN_ON, (Elm.kitchen_ceiling, TABLE))
+        )
+
+    assert failed.value.code == "entity_unavailable"
+    assert rig.sent == []
+    assert rig.telemetry.events == []
+
+
 async def test_a_never_target_that_is_unavailable_is_still_reported_as_never() -> None:
     rig = voice_rig()
     rig.house.set_state(Elm.door_release, "unavailable")

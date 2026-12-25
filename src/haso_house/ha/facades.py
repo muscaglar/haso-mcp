@@ -97,14 +97,20 @@ _DEAD: Final = "unavailable"
 """Exactly this state. `unknown` is NOT dead: it is the normal state of a scene that never ran."""
 
 
-def reachable(entity_id: EntityId, snapshot: HouseSnapshot) -> EntityId:
-    """`entity_id`, or `HouseUnavailableError` while its state is `unavailable`.
+def _is_dead(entity_id: EntityId, snapshot: HouseSnapshot) -> bool:
+    """Whether a call on the entity would do nothing.
 
-    Home Assistant would accept the call, skip the dead target and answer success, and a person
-    would be told it was done.
+    Home Assistant would accept it, skip the dead target and answer success, and a person would
+    be told it was done. It is `unavailable`, or has no state at all: while Home Assistant starts,
+    the registry holds an entity long before its integration has loaded.
     """
     state = snapshot.state(entity_id)
-    if state is not None and state.state == _DEAD:
+    return state is None or state.state == _DEAD
+
+
+def reachable(entity_id: EntityId, snapshot: HouseSnapshot) -> EntityId:
+    """`entity_id`, or `HouseUnavailableError` while a call on it would do nothing."""
+    if _is_dead(entity_id, snapshot):
         raise HouseUnavailableError("the entity is unavailable, so a call would do nothing")
     return entity_id
 
@@ -202,12 +208,8 @@ class VoiceHa:
             if refusal is not None:
                 self._report(refusal.rule_id, service)
                 raise refusal
-        for entity_id in entity_ids:
-            state = snapshot.state(entity_id)
-            if state is not None and state.state == _DEAD:
-                # Home Assistant would accept the call, skip the dead target and answer success,
-                # and a person would be told it was done. Not a block: nothing is reported.
-                raise HaRequestFailedError(ENTITY_UNAVAILABLE)
+        if any(_is_dead(entity_id, snapshot) for entity_id in entity_ids):
+            raise HaRequestFailedError(ENTITY_UNAVAILABLE)  # not a block: nothing is reported
         try:
             return ServiceCall(service, entity_ids, data)
         except InvalidValueError:
@@ -336,6 +338,10 @@ class TodoHa:
         self._read_timeout_s = read_timeout_s
         self._write_timeout_s = write_timeout_s
 
+    def check(self, todo_list: EntityRef) -> None:
+        """Raise what a write to this list would raise before anything is sent, and send nothing."""
+        self._entity_id(todo_list)
+
     async def open_items(self, todo_list: EntityRef) -> tuple[TodoItem, ...]:
         """Return the list's open items, each reduced to a clean summary and its uid."""
         request = GetTodoItems(self._entity_id(todo_list))
@@ -377,6 +383,11 @@ class PhoneHa:
         self._link = link
         self._actions = frozenset(actions)
         self._write_timeout_s = write_timeout_s
+
+    def check(self) -> None:
+        """Raise `HouseUnavailableError` while there is no connection that could carry a push."""
+        if self._link.connection_id is None:
+            raise HouseUnavailableError("there is no connection to Home Assistant")
 
     async def send(self, action: str, push: PhonePush) -> None:
         """Put `push` on the phone behind `action`; `NotifyPhone` refuses one too big to send."""

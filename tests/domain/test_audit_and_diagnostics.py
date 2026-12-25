@@ -33,6 +33,7 @@ from haso_house.domain import (
     RequestId,
     SessionId,
     Tier,
+    audit_text,
 )
 
 NOW = datetime(2026, 3, 2, 8, 0, tzinfo=UTC)
@@ -145,3 +146,12 @@ def test_policy_explain_refuses_a_sentence_nobody_could_have_said(utterance: str
     with pytest.raises(InvalidValueError):
         ExplainRequest(ClientId("kitchen-node"), utterance=utterance)
     assert ExplainRequest(ClientId("kitchen-node"), utterance="x" * 500).utterance
+
+
+def test_the_digest_of_a_text_nobody_can_write_down_is_a_digest_and_no_error() -> None:
+    """Half of a Unicode character: the record of the call comes before anything about its text."""
+    kept, digest = audit_text("lights \ud800", EnvelopeStatus.REFUSED, EntryPoint.HANDLE_UTTERANCE)
+    _, other = audit_text("lights \udfff", EnvelopeStatus.REFUSED, EntryPoint.HANDLE_UTTERANCE)
+
+    assert kept == "lights \ud800"
+    assert len(digest) == 64 and digest != other

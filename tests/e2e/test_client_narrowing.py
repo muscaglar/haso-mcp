@@ -221,9 +221,8 @@ PATHS: dict[str, Callable[[Cottage], Awaitable[list[Answer]]]] = {
     "a sentence for its script and a lamp": _one("handle_utterance", said(IN_WORDS_FOR_BOTH)),
     "find": _one("find", {"query": "early night"}),
     "find a script": _one("find", {"domain": "script"}),
-    "query its script": _one("query", {"targets": {"entity_ids": [ITS_SCRIPT.entity_id]}}),
-    "query it by name": _one("query", {"targets": {"name": "early night"}}),
-    "query every script of the room": _one("query", {"targets": {"domain": "script"}}),
+    "query its script": _one("query", {"kind": "state", "entity_ids": [ITS_SCRIPT.entity_id]}),
+    "query every script of the room": _one("query", {"kind": "state", "domain": "script"}),
     "what is listed": _lists,
 }
 
@@ -253,7 +252,13 @@ def counted(cottage: Cottage) -> list[str]:
     return sorted(f"{m.metric} {dict(m.labels)}" for m in metrics if m.metric.endswith("_total"))
 
 
-@pytest.mark.parametrize("path", ["run_routine", "its id, said", "find", "what is listed"])
+TOLD_APART = (
+    "run_routine", "its id, said", "find", "query its script", "query every script of the room",
+    "what is listed",
+)  # fmt: skip
+
+
+@pytest.mark.parametrize("path", TOLD_APART)
 async def test_the_twins_do_tell_a_routine_that_is_there(path: str) -> None:
     """The control: for a client without a list the same requests are answered differently."""
     declared = open_cottage(_its_script_and_a_lit_lounge, policy=with_early_night())

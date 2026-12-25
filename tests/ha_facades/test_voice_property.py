@@ -212,10 +212,14 @@ def _facade_over(world: _World) -> tuple[VoiceHa, FakeHaLink, RecordingTelemetry
     for entity in world.entities.values():
         house.add_entity(entity)
     link = FakeHaLink(house, clock)
+    states = {entity_id: make_state(entity_id, "unknown") for entity_id in world.known}
+    states |= {
+        scene: make_state(scene, "unknown", entity_id=[*m]) for scene, m in world.sets.items()
+    }
     snapshot = HouseSnapshot.build(
         entities=[world.entities[entity_id] for entity_id in sorted(world.known)],
         areas=(),
-        states=[make_state(scene, "unknown", entity_id=[*m]) for scene, m in world.sets.items()],
+        states=states.values(),
         synced_at=clock.now(),
         connection_id=FIRST_CONNECTION,
     )

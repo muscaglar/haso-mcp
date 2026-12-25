@@ -306,6 +306,13 @@ class FakeHouse:
         del self._states[entity_id]
         self._tell(RegistryChanged(RegistryKind.ENTITY, self._clock.now()))
 
+    def lose_state(self, entity_id: EntityId) -> None:
+        """Take an entity's state away and leave its registry entry. Silent, like `add_entity`.
+
+        So it is while Home Assistant starts, until the entity's integration has loaded.
+        """
+        del self._states[entity_id]
+
     def update_entity(self, entity: Entity) -> None:
         """Replace an entity's registry entry (a new area, new labels) and fire the event."""
         self._entities[entity.entity_id] = entity
@@ -371,7 +378,7 @@ class FakeHouse:
         imitated: what it does is the owner's, and no state changes here. A script that is
         `unavailable` (its last edit does not validate) is skipped in silence, as in Home Assistant.
         """
-        if entity_id not in self._states:
+        if entity_id not in self._entities:
             raise KeyError(entity_id)
         if self._is_dead(entity_id):
             return
@@ -380,26 +387,28 @@ class FakeHouse:
     def carry_out(self, call: ServiceCall) -> None:
         """Do what a service call says to every target that is alive, and remember the call.
 
-        A target whose state is `unavailable` is skipped in silence and the call still succeeds,
-        as in Home Assistant: a dead device never obeys. `unknown` is NOT dead (a scene that
-        never ran). Raises `KeyError` for a target the house does not know.
+        A target whose state is `unavailable`, or that has none yet, is skipped in silence and the
+        call still succeeds, as in Home Assistant: a dead device never obeys. `unknown` is NOT
+        dead (a scene that never ran). Raises `KeyError` for a target the house does not know.
         """
-        unknown = [entity_id for entity_id in call.entity_ids if entity_id not in self._states]
+        unknown = [entity_id for entity_id in call.entity_ids if entity_id not in self._entities]
         if unknown:
             raise KeyError(unknown[0])
         self.service_calls.append(call)
         now = self._clock.now()
         for entity_id in call.entity_ids:
-            current = self._states[entity_id]
-            if current.state == _DEAD:
+            if self._is_dead(entity_id):
                 continue
+            current = self._states[entity_id]
             state = state_after(call.service, call.data, current.state, now)
             attributes = attributes_after(call.data, current.attributes)
             self._apply(entity_id, state, attributes, EventOrigin.LOCAL)
 
     def _is_dead(self, entity_id: EntityId) -> bool:
         state = self._states.get(entity_id)
-        return state is not None and state.state == _DEAD
+        if state is None:  # not judged when a test gave a to-do list and no entity for it
+            return entity_id in self._entities
+        return state.state == _DEAD
 
     def _apply(
         self, entity_id: EntityId, state: str, attributes: JsonObject, origin: EventOrigin

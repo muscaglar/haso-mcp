@@ -101,10 +101,11 @@ async def test_the_end_of_the_connection_fails_what_is_in_flight_and_refuses_wha
     with pytest.raises(type(ending)):
         await soon(receiver)
     assert await soon(answered) == ["made it"]
-    with pytest.raises(HouseUnavailableError, match="dropped mid-request"):
+    with pytest.raises(HouseUnavailableError, match="dropped mid-request") as lost:
         await soon(in_flight)
-    with pytest.raises(HouseUnavailableError, match="has ended"):
+    with pytest.raises(HouseUnavailableError, match="has ended") as never_sent:
         await soon(talk.exchange([{"type": "c"}]))
+    assert (lost.value.maybe_done, never_sent.value.maybe_done) == (True, False)
     assert wire.sent == [{"type": "a", "id": 1}, {"type": "b", "id": 2}]
 
 
@@ -177,8 +178,9 @@ async def _a_send_dies_on_a_connection_that_just_dropped() -> None:
     wire.send_fails = True
     wire.unblocked.set()
 
-    with pytest.raises(HouseUnavailableError):
+    with pytest.raises(HouseUnavailableError) as half_sent:
         await soon(exchange)
+    assert half_sent.value.maybe_done
     await soon(asyncio.gather(receiver, return_exceptions=True))
 
 

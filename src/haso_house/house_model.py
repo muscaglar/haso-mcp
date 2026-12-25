@@ -295,6 +295,7 @@ class HouseModel:
             generation=self._generation,
             entities=entities,
             areas=len(snapshot.areas),
+            unreadable=load.registries.unreadable,
             duration_ms=(self._synced_monotonic - started) * _MS_PER_SECOND,
         )
         self._telemetry.count(MetricName.HOUSE_SYNCS, result=SyncResult.OK)

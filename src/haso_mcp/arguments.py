@@ -78,6 +78,7 @@ _ROOT = "arguments"
 _ACTION_KEYS = ("action", "targets", "value", "unit", "light")
 _TARGET_KEYS = ("entity_ids", "area", "domain", "name")
 _LOOK_KEYS = ("brightness", "color_temp", "color")
+_MAX_LANGUAGE_LENGTH = 35  # what RFC 5646 has software keep room for: no language needs more
 
 
 def _idempotency_key(fields: Fields) -> IdempotencyKey:
@@ -86,7 +87,7 @@ def _idempotency_key(fields: Fields) -> IdempotencyKey:
 
 
 def _language(fields: Fields) -> str:
-    return fields.optional_text("language") or DEFAULT_LANGUAGE
+    return fields.optional_text("language", most=_MAX_LANGUAGE_LENGTH) or DEFAULT_LANGUAGE
 
 
 def _selector(fields: Fields, most: int) -> TargetSelector:
