@@ -72,6 +72,8 @@ from haso_house.domain import (
     strictest,
 )
 from haso_house.policy.checks import (
+    AS_IF_ABSENT,
+    REFUSALS,
     audit_rule,
     may_read,
     proof_is_enough,
@@ -104,19 +106,6 @@ from haso_house.service_table import PlannedService, routine_service
 
 _R = ReasonCode
 _V = VerdictRule
-
-_REFUSALS: tuple[tuple[VerdictRule, ReasonCode], ...] = (
-    (_V.OUT_OF_SCOPE, _R.OUT_OF_SCOPE),
-    (_V.NEVER_RULE, _R.NEVER_TIER),
-    (_V.UNAUDITED_SCENE, _R.OUT_OF_SCOPE),
-    (_V.SCENE_CHANGED, _R.OUT_OF_SCOPE),
-    (_V.UNDECLARED_SCRIPT, _R.UNKNOWN_ROUTINE),
-    (_V.NOT_IN_SERVICE_TABLE, _R.UNSUPPORTED_ACTION),
-)
-"""The verdicts that refuse a WHOLE request, in the order they are looked for across its targets.
-Scope precedes NEVER, so a NEVER refusal only ever concerns what the caller may already see.
-
-`volume_unknown` is not one of them: that target is sent nothing, and the others go ahead."""
 
 _ASKED: Mapping[ConfirmationKind, ReasonCode] = MappingProxyType(
     {
@@ -214,8 +203,8 @@ class PolicyEngine:
         started = self._clock.monotonic()
         with self._telemetry.span(SpanName.POLICY_EVALUATE) as span:
             case = self._case(proposal, snapshot, proof)
-            self._report_never(case)
             found = self._settle(case)
+            self._report_never(case, found.reason)
             decision = self._decide(case, ref, found)
             outcome = outcome_of(decision)
             facts: dict[str, TelemetryValue] = {
@@ -232,6 +221,8 @@ class PolicyEngine:
                 dry_run=proposal.dry_run,
                 **facts,
             )
+        if found.reason in AS_IF_ABSENT:
+            return decision
         self._telemetry.count(
             MetricName.POLICY_DECISIONS,
             tool=proposal.tool,
@@ -323,7 +314,7 @@ class PolicyEngine:
         if _V.OUT_OF_SCOPE in seen or by_count is None:
             beyond = _V.OUT_OF_SCOPE in seen
             return _Stopped(_R.OUT_OF_SCOPE, verdicts) if beyond else _Stopped(_R.TOO_MANY_TARGETS)
-        refusal = next((reason for rule, reason in _REFUSALS if rule in seen), None)
+        refusal = next((reason for rule, reason in REFUSALS if rule in seen), None)
         if refusal is None and all(target.planned is None for target in judged):
             # Every target is a player that cannot mute, asked to `unmute`, whose volume nobody
             # remembers: there is nothing to send at all.
@@ -443,14 +434,15 @@ class PolicyEngine:
             self._telemetry.event(LogEvent.POLICY_CLAMPED, clamp_id=found.adjustment.clamp_id)
         return Approved(action, found.adjustment, found.left_out, found.volume_unknown)
 
-    def _report_never(self, case: _Case) -> None:
-        """Log every NEVER rule the targets fall under, whatever reason the refusal will name."""
+    def _report_never(self, case: _Case, reason: ReasonCode | None) -> None:
+        """Log every NEVER rule the targets fall under, whatever `reason` the refusal names."""
         matches = (self._never.match(entity) for entity in case.entities)
         hits = Counter(rule.rule_id for rule in matches if rule is not None)
         hits.update(verdict.rule_id for verdict in case.beside if verdict.rule_id is not None)
         for rule_id, n in sorted(hits.items()):
             self._telemetry.event(LogEvent.POLICY_NEVER_BLOCKED, rule_id=rule_id, entity_count=n)
-            self._telemetry.count(MetricName.NEVER_BLOCKS, layer=PolicyLayer.ENGINE)
+            if reason not in AS_IF_ABSENT:
+                self._telemetry.count(MetricName.NEVER_BLOCKS, layer=PolicyLayer.ENGINE)
 
 
 def _calls(judged: Sequence[_Target]) -> tuple[ServiceCall, ...]:

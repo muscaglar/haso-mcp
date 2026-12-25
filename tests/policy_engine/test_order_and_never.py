@@ -106,7 +106,8 @@ def test_an_out_of_scope_never_entity_is_out_of_scope_names_nothing_and_is_still
     assert (decision.tier, decision.blocked) == (None, ())
     (blocked,) = bench.telemetry.events_named(LogEvent.POLICY_NEVER_BLOCKED)
     assert blocked.fields == {"rule_id": "builtin.critical_power", "entity_count": 1}
-    assert bench.telemetry.total(MetricName.NEVER_BLOCKS, layer=PolicyLayer.ENGINE) == 1
+    # The log is the owner's. `/metrics` answers anyone, and would say that it exists, and is NEVER.
+    assert bench.telemetry.total(MetricName.NEVER_BLOCKS) == 0
 
 
 def test_scope_is_checked_before_the_never_list_across_the_targets_of_one_request() -> None:

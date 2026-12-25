@@ -408,6 +408,10 @@ How two kinds of value are exported:
 - `haso_tool_calls_total` counts dry runs like any other call: they are admitted, charged and answered.
   `haso_policy_decisions_total{dry_run="true"}` says how many of the decisions ran nothing.
   `haso_executor_calls_total` counts only what really reached the house.
+- A decision that its caller hears as "there is no such thing" (`out_of_scope`, `unknown_routine`) is logged and is
+  not on the page: `haso_policy_decisions_total`, `haso_policy_evaluate_duration_seconds` and
+  `haso_never_blocks_total` leave it out. What does not exist is never decided about, so a count here would tell a
+  key which things exist beyond its reach, and which of them are locks.
 - `haso_house_syncs_total{result="superseded"}` counts loads that the house or the connection overtook. They are
   dropped, and the load that follows reports `ok` or `failed`.
 - `haso_house_snapshot_age_seconds` is the age of the last COMPLETE load, served or not. It is written when a

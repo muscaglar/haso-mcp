@@ -20,10 +20,20 @@ from haso_house.domain import (
     Tier,
 )
 from haso_house.ports import LogEvent, LogLevel, MetricName, SpanName, TelemetryValue
-from haso_house.testing import Elm, FakeClock, RecordingTelemetry, clean_claims, kitchen_node
+from haso_house.testing import (
+    Elm,
+    FakeClock,
+    RecordingTelemetry,
+    clean_claims,
+    kitchen_node,
+    make_entity,
+)
 from tests.policy_engine.bench import Bench, button_press, propose, routine, unattended
 
 K = ActionKind
+
+LAMPS = tuple(f"light.kitchen_spot_{n}" for n in range(40))
+"""More of the kitchen's own lights than any request may move."""
 
 
 REPORTED = {
@@ -40,9 +50,9 @@ REPORTED = {
         "key_alone",
     ),
     "a refusal before any tier, counted under the tier `none`": (
-        ("light.bedroom_lamp",),
+        LAMPS,
         None,
-        (DecisionOutcome.REFUSED, None, ReasonCode.OUT_OF_SCOPE),
+        (DecisionOutcome.REFUSED, None, ReasonCode.TOO_MANY_TARGETS),
         "none",
     ),
 }
@@ -54,7 +64,8 @@ def test_every_evaluation_is_reported_as_one_span_one_decision_line_and_one_coun
     case: str,
 ) -> None:
     targets, claims, (outcome, tier, reason), tier_label = REPORTED[case]
-    bench = Bench.build()
+    crowd = [make_entity(lamp, area="kitchen", platform="hue") for lamp in LAMPS]
+    bench = Bench.build(extra=crowd)
 
     bench.evaluate(propose(kitchen_node(), bench.act(K.TURN_ON, *targets), claims=claims))
 
@@ -71,6 +82,22 @@ def test_every_evaluation_is_reported_as_one_span_one_decision_line_and_one_coun
         "outcome": outcome.value,
         "dry_run": "false",
     }
+
+
+def test_what_the_caller_hears_as_absent_is_logged_and_neither_counted_nor_timed() -> None:
+    # `/metrics` takes no key. A light of another room is answered like one that does not exist, and
+    # the one that does not exist never comes here: a count of the first would tell the two apart.
+    bench = Bench.build()
+
+    bench.evaluate(propose(kitchen_node(), bench.act(K.TURN_ON, "light.bedroom_lamp")))
+    bench.evaluate(propose(kitchen_node(), routine("no_such_routine")))
+
+    lines = bench.telemetry.events_named(LogEvent.POLICY_DECISION)
+    assert [line.fields["reason"] for line in lines] == [
+        ReasonCode.OUT_OF_SCOPE,
+        ReasonCode.UNKNOWN_ROUTINE,
+    ]
+    assert bench.telemetry.metrics == []
 
 
 def test_a_question_and_its_confirmed_second_evaluation_are_told_apart() -> None:

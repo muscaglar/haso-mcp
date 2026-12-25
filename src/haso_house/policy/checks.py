@@ -27,6 +27,7 @@ from haso_house.domain import (
     HouseService,
     HouseSnapshot,
     NeverRules,
+    ReasonCode,
     Routine,
     SoftConfirmation,
     Tier,
@@ -36,11 +37,29 @@ from haso_house.domain import (
 )
 from haso_house.policy.rules import Leaves, group_verdict, switched_behind, verdict_behind
 
+_R = ReasonCode
 _V = VerdictRule
 
 _SCENE = HouseService.SCENE_TURN_ON.domain
 _SETTING = "config"
 """The entity category of a device's settings. A `diagnostic` (a battery) is a reading."""
+
+REFUSALS: tuple[tuple[VerdictRule, ReasonCode], ...] = (
+    (_V.OUT_OF_SCOPE, _R.OUT_OF_SCOPE),
+    (_V.NEVER_RULE, _R.NEVER_TIER),
+    (_V.UNAUDITED_SCENE, _R.OUT_OF_SCOPE),
+    (_V.SCENE_CHANGED, _R.OUT_OF_SCOPE),
+    (_V.UNDECLARED_SCRIPT, _R.UNKNOWN_ROUTINE),
+    (_V.NOT_IN_SERVICE_TABLE, _R.UNSUPPORTED_ACTION),
+)
+"""The verdicts that refuse a WHOLE request, in the order they are looked for across its targets.
+Scope precedes NEVER, so a NEVER refusal only ever concerns what the caller may already see.
+
+`volume_unknown` is not one of them: that target is sent nothing, and the others go ahead."""
+
+AS_IF_ABSENT = frozenset({_R.OUT_OF_SCOPE, _R.UNKNOWN_ROUTINE})
+"""The refusals that a caller hears as "there is no such thing". `/metrics` takes no key, so what
+it counted of one would tell a key what its answer withheld: the log has it, the page does not."""
 
 MAX_PROOF_AGE = timedelta(seconds=MAX_CHALLENGE_TTL_S)
 """A proof older than one challenge lifetime proves nothing about THIS request."""
