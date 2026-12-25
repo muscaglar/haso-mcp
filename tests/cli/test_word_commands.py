@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import os
-
 import pytest
 
 from haso_house.audit import AUDIT_FILE
@@ -37,15 +35,11 @@ async def test_an_id_with_no_words_on_the_trail_is_exit_one_and_says_where_it_lo
     assert str(haso.root / AUDIT_FILE) in ended.err
 
 
-async def test_root_is_sent_to_the_servers_user_and_nothing_is_rewritten(
-    haso: CommandLine, monkeypatch: pytest.MonkeyPatch
-) -> None:
+@pytest.mark.usefixtures("run_by_root")
+async def test_root_is_sent_to_the_servers_user_and_nothing_is_rewritten(haso: CommandLine) -> None:
     trail = haso.root / AUDIT_FILE
     disk.write(trail, as_line(said(1, "phone-ana")))
     before = trail.read_bytes()
-    if os.geteuid() == 0:
-        os.chown(haso.root, 65534, 65534)
-    monkeypatch.setattr(os, "geteuid", lambda: 0)
 
     ended = await haso("forget-words", "phone-ana")
 

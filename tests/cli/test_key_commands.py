@@ -7,7 +7,6 @@ own user could not touch again.
 from __future__ import annotations
 
 import json
-import os
 from pathlib import Path
 
 import pytest
@@ -26,7 +25,6 @@ from tests.cli.conftest import CommandLine
 
 KITCHEN = client_entry(kitchen_node(), "kitchen-key", "kitchen-next-key")
 LOUNGE = client_entry(lounge_node(), "lounge-key")
-SOMEBODY_ELSE = 65534
 
 
 async def _lounge_deleted(root: Path) -> Path:
@@ -96,15 +94,13 @@ async def test_a_damaged_memory_is_exit_two_and_is_left_as_it_is(haso: CommandLi
 @pytest.mark.parametrize(
     "command", [("keys", "give-back", "lounge-node"), ("scenes", "delete", "sc-1")]
 )
+@pytest.mark.usefixtures("run_by_root")
 async def test_root_is_told_to_run_a_command_that_writes_as_the_servers_user(
-    haso: CommandLine, monkeypatch: pytest.MonkeyPatch, command: tuple[str, ...]
+    haso: CommandLine, command: tuple[str, ...]
 ) -> None:
     await _lounge_deleted(haso.root)
     scenes = haso.root / "agent_scenes.json"
     scenes.write_text(json.dumps({"format": 1, "scenes": []}))
-    if os.geteuid() == 0:  # a test run by root owns its directory: it is given away
-        os.chown(haso.root, SOMEBODY_ELSE, SOMEBODY_ELSE)
-    monkeypatch.setattr(os, "geteuid", lambda: 0)
     before = {each.name: each.stat().st_mtime_ns for each in haso.root.iterdir()}
 
     ended = await haso(*command)
