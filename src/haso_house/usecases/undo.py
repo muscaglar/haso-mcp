@@ -330,7 +330,7 @@ class UndoMemory:
         Unless the action before it was never answered and had the same targets: then that one,
         until a repeat of it is answered. After an answered one there is nothing, as ever.
         """
-        earlier = self._actions.get(client_id, (repeat,))[0]
+        earlier = next(iter(self._actions.get(client_id, ())), repeat)
         if earlier.undone_by is None and earlier.unanswered == targets:
             return replace(earlier, unanswered=repeat.unanswered)
         return repeat
