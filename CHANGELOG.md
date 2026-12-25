@@ -13,6 +13,10 @@ client, an operator, a file or a log reader can rely on.
   model, and the model asked for the same thing under a key of its own: a second song skipped, a routine
   started again. It is `partial / some_calls_failed` now, with the same words ("I tried, but it didn't
   respond."), and final. What Home Assistant refused is answered as before.
+- **contract** "Turn off all the lights" means all of them. Said to a speaker, it switched off the lights of
+  that speaker's room and was answered as done. The sentence now stands for every light Home Assistant
+  offers, and policy decides: more than the key-alone cap ask first. For a client whose `areas` do not
+  cover them it is a silent miss, so its language model takes it. "Turn off the lights" is still the room.
 - **contract** "Undo that" takes back the action it means. An action whose call ran out of time counted as
   one that changed nothing, so `undo` switched off the light of the action BEFORE it and said "Undone.", and
   a mute whose answer came late could not be lifted. It counts now. An action also counts from the moment it
