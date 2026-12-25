@@ -55,6 +55,7 @@ class Entity:
             permission.
         entity_category: "config" or "diagnostic": a setting or a health reading, not a thing a
             person names; None for everything else. Only the vocabulary reads it.
+        parent_device_id: Opaque too: the device that the entity's own is a channel (a CHILD) of.
         shows: The switch that this light (cover, fan) SHOWS, whose power it is; None for any other
             entity. The NEVER list reads it: what the owner said of that switch holds here.
 
@@ -73,6 +74,7 @@ class Entity:
     device_id: str | None = None
     hidden: bool = False
     entity_category: str | None = None
+    parent_device_id: str | None = None
     shows: Entity | None = None
 
     def __post_init__(self) -> None:
@@ -83,6 +85,15 @@ class Entity:
     def domain(self) -> str:
         """The entity's domain (`light`, `cover`, ...)."""
         return entity_domain(self.entity_id)
+
+    def shares_device_with(self, other: Entity) -> bool:
+        """Whether both belong to one device, the channels of a relay counted as that relay.
+
+        Never compare `device_id` for it: the gate and the lamp of one gate controller can each
+        have a device of their own, and the parent alone says that they are one box.
+        """
+        mine = self.parent_device_id or self.device_id
+        return mine is not None and mine == (other.parent_device_id or other.device_id)
 
     def supports(self, feature_bit: int) -> bool:
         """Whether every bit of `feature_bit` is set in `supported_features`."""

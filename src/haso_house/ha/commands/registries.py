@@ -120,7 +120,7 @@ def _entity(row: JsonObject, sources: _Sources) -> Entity | None:
     state = sources.states.get(entity_id)
     attributes: JsonObject = {} if state is None else state.attributes
     device_id = optional_text(entry, "device_id")
-    device_area, device_labels = _inherited(device_id, sources.devices)
+    device_area, device_labels, parent_id = _inherited(device_id, sources.devices)
     area = optional_text(entry, "area_id") or device_area
     labels = required_texts(entry, "labels") + device_labels
     shows = _shown(entry, sources)
@@ -144,28 +144,30 @@ def _entity(row: JsonObject, sources: _Sources) -> Entity | None:
         # behind a "show as" light, and people still say those names.
         hidden=entry.get("hidden_by") == "user",
         entity_category=optional_text(entry, "entity_category"),
+        parent_device_id=parent_id,
         shows=shows,
     )
 
 
 def _inherited(
     device_id: str | None, devices: Mapping[str, JsonObject]
-) -> tuple[str | None, tuple[str, ...]]:
-    """Return the area and the labels an entity inherits from its device.
+) -> tuple[str | None, tuple[str, ...], str | None]:
+    """Return the area and the labels an entity inherits from its device, and that one's parent.
 
     A CHILD device (one channel of a relay) stands in its parent's area when it has none, and has
     its parent's labels as well: Home Assistant takes a label on a device to mean its children too.
     A child is never the parent of another.
     """
     if device_id is None:
-        return None, ()
+        return None, (), None
     device = _device(device_id, devices)
     area, labels = optional_text(device, "area_id"), required_texts(device, "labels")
     parent_id = optional_text(device, "parent_device_id")
     if parent_id is None:
-        return area, labels
+        return area, labels, None
     parent = _device(parent_id, devices)
-    return area or optional_text(parent, "area_id"), labels + required_texts(parent, "labels")
+    labels += required_texts(parent, "labels")
+    return area or optional_text(parent, "area_id"), labels, parent_id
 
 
 def _shown(entry: JsonObject, sources: _Sources) -> Entity | None:

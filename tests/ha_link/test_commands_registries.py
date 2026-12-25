@@ -126,6 +126,28 @@ def test_a_label_on_a_relay_reaches_the_things_on_its_channels() -> None:
     assert NeverRules.with_additions().match(entity) is not None
 
 
+def test_the_gate_and_the_lamp_of_one_gate_controller_are_known_to_be_on_one_device() -> None:
+    # Each on a channel, so each with a `device_id` of its own: whoever compares those takes the
+    # controller's relay output for a lamp that has nothing to do with a gate.
+    rows = [
+        entity_row("cover.drive", device_id="channel-1"),
+        entity_row("light.output_2", device_id="channel-2"),
+        entity_row("sensor.controller_power", device_id="controller"),
+        entity_row("light.lounge_lamp", device_id="lamp"),
+        entity_row("light.loose_1"),
+        entity_row("light.loose_2"),
+    ]
+    channels = [child_device_row(f"channel-{number}", "controller") for number in (1, 2)]
+    devices = [device_row("controller"), device_row("lamp"), *channels]
+
+    gate, output, power, lamp, *loose = merged(rows, devices=devices).entities
+
+    assert output.shares_device_with(gate) and gate.shares_device_with(output)
+    assert output.shares_device_with(power) and power.shares_device_with(output)
+    assert not output.shares_device_with(lamp)
+    assert not loose[0].shares_device_with(loose[1]), "no device is not a device they share"
+
+
 @pytest.mark.parametrize(
     ("options", "protected"),
     [
