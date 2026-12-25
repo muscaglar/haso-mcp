@@ -158,6 +158,29 @@ async def test_an_ordinary_state_change_costs_no_reload() -> None:
     assert state.state == "on"
 
 
+def feature_mask_changes(house: RestartedHouse, features: int) -> None:
+    """What Home Assistant sends when a player connects: the registry first, then the state."""
+    old = {"supported_features": features - 1}
+    changed = {"action": "update", "entity_id": SPEAKER, "changes": old}
+    assert house.harness.transport.push_event("entity_registry_updated", changed)
+    house.integration_loads(SPEAKER, "idle", supported_features=features)
+
+
+async def test_a_speaker_that_keeps_coming_and_going_never_takes_the_house_away() -> None:
+    async with restarted({CEILING: state_json(CEILING, "off")}) as house:
+        for features in range(1, 41):  # ten seconds, four times a second
+            feature_mask_changes(house, features)
+            await house.harness.clock.settle()
+            assert house.model.is_synced
+            await house.harness.clock.advance(0.25)
+        snapshot = await house.some_time_passes()
+
+    speaker = snapshot.entity(SPEAKER)
+    assert speaker is not None
+    assert speaker.supported_features == 40, "it is still loaded, once it is quiet"
+    assert not house.harness.telemetry.events_named(LogEvent.HOUSE_UNSYNCED)
+
+
 LAMP = EntityId("light.lounge_lamp")
 KITCHEN_ON = ServiceCall(HouseService.LIGHT_TURN_ON, (CEILING,))
 

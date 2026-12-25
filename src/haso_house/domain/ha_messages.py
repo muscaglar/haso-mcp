@@ -377,10 +377,15 @@ class StateChanged:
 
 @dataclass(frozen=True, slots=True)
 class RegistryChanged:
-    """An entry of a registry was created, updated or removed."""
+    """An entry of a registry was created, updated or removed.
+
+    `describes_only`: the update touched only how a thing is described (its feature mask, its
+    icon, a firmware version), which no permission is read from. False when that is not certain.
+    """
 
     registry: RegistryKind
     fired_at: datetime
+    describes_only: bool = False
 
 
 @dataclass(frozen=True, slots=True)

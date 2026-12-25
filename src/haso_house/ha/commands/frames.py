@@ -150,6 +150,36 @@ _REGISTRY_EVENTS: Mapping[str, RegistryKind] = MappingProxyType(
         "label_registry_updated": RegistryKind.LABEL,
     }
 )
+_DESCRIPTIVE: Mapping[RegistryKind, frozenset[str]] = MappingProxyType(
+    {
+        RegistryKind.ENTITY: frozenset(
+            {
+                "capabilities",
+                "icon",
+                "options",
+                "original_icon",
+                "original_name",
+                "supported_features",
+                "translation_key",
+                "unit_of_measurement",
+            }
+        ),
+        RegistryKind.DEVICE: frozenset(
+            {
+                "configuration_url",
+                "hw_version",
+                "manufacturer",
+                "model",
+                "model_id",
+                "serial_number",
+                "sw_version",
+            }
+        ),
+    }
+)
+"""The fields no permission is read from, and which Home Assistant changes by itself: an Apple TV
+gives its entity another `supported_features` each time it connects. A device class is not among
+them: it can turn a blind into a garage door."""
 
 
 def subscription_frames() -> tuple[JsonObject, ...]:
@@ -173,7 +203,19 @@ def decode_event(frame: JsonObject) -> StateChanged | RegistryChanged | None:
     if event_type == _STATE_CHANGED:
         return _state_changed(event)
     registry = _REGISTRY_EVENTS.get(event_type) if isinstance(event_type, str) else None
-    return None if registry is None else RegistryChanged(registry, _fired_at(event))
+    if registry is None:
+        return None
+    return RegistryChanged(registry, _fired_at(event), _describes_only(registry, event))
+
+
+def _describes_only(registry: RegistryKind, event: JsonObject) -> bool:
+    """Whether an update names what it changed, and all of it is `_DESCRIPTIVE`. Else False."""
+    data = event.get("data")
+    if not isinstance(data, Mapping) or data.get("action") != "update":
+        return False
+    changes = data.get("changes")  # the old value of every field that changed, by its name
+    known = _DESCRIPTIVE.get(registry, frozenset())
+    return isinstance(changes, Mapping) and bool(changes) and known.issuperset(changes)
 
 
 def _fired_at(event: JsonObject) -> datetime:

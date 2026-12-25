@@ -8,6 +8,12 @@ a metric name) is marked **contract**.
 The first version, not released yet. Newest first; an entry marked **contract** adds to or changes what a
 client, an operator, a file or a log reader can rely on.
 
+- One media player no longer takes the house away. Home Assistant writes a changed feature mask to its
+  registry, each time an Apple TV connects or leaves for one, and the mirror took that for a changed label:
+  it stopped serving until a full load, so every request of every client was answered `unavailable` and the
+  later lights of a running action failed. A registry update that names only descriptions (feature mask,
+  capabilities, icon, options, the integration's own name, unit; of a device its versions, maker and model)
+  now asks for the load while the mirror keeps serving. Everything else still fails closed.
 - A thing answers to its WHOLE name again. Since Home Assistant 2026.12 the registry keeps a name the owner
   gave without the device's name in front ("Light" of the device "Reading Corner"), and this server put
   that ahead of the name people see: "Reading Corner Light" matched nothing, "Light" matched two lamps at

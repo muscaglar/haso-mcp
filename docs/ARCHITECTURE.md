@@ -866,6 +866,10 @@ The start order:
    0.5 s (5 s at most).
    - A state change that brings a new name, feature mask or device class asks for the same load, while the
      mirror KEEPS serving. The first real states after a restart of Home Assistant do that.
+   - So does a registry update that names only fields no permission is read from (`describes_only`): a
+     player's feature mask, which Home Assistant writes to the registry each time an Apple TV connects, or a
+     device's firmware version. A label, an area, a device class, or an update that does not say what
+     changed, stops the serving at once.
    - A failed load is retried with a back-off of 2 s, doubling to 60 s.
 4. `WitnessWatcher.run`.
 5. `AnnouncementPull.run`: queues what a listed text helper says. It only ever reads.
