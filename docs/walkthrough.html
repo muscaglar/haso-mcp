@@ -1047,7 +1047,7 @@ export HASO_MCP_DATA_DIR=$PWD/data</code></pre><button type="button" data-copy>C
         </div></li>
         <li class="stage"><div>
           <h3><span data-cli="keygen">keygen</span>: one key per client</h3>
-          <p><code>keygen</code> prints a key once, with the <code>sha256</code> line that goes under <code>keys:</code> of the client in clients.yaml, in place of the <code>[]</code>. Nothing is written anywhere. A hash that appears twice refuses the whole file.</p>
+          <p><code>keygen</code> prints a key once, with the <code>sha256</code> line that goes under <code>keys:</code> of the client in clients.yaml, in place of the <code>[]</code>, and further in than <code>keys:</code> itself. Nothing is written anywhere. A hash that appears twice refuses the whole file.</p>
           <div class="cmd"><pre><code>.venv/bin/haso-mcp keygen</code></pre><button type="button" data-copy>Copy</button></div>
         </div></li>
         <li class="stage"><div>

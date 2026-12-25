@@ -388,8 +388,9 @@ def _what_a_scene_sets(scene: Entity, room: Room, snapshot: HouseSnapshot) -> tu
     others = [member for member in told if member not in lights]
     if not others:
         return True, "Home Assistant says that it sets only the lights this key reaches"
-    first = next((other for other in others if EntityId(other) in snapshot.entities), None)
-    what = "something this server does not know" if first is None else first
+    known = [found for other in others if (found := snapshot.entity(EntityId(other))) is not None]
+    known.sort(key=lambda found: (not _guards(found), found.domain == "light"))
+    what = known[0].entity_id if known else "something this server does not know"  # worst first
     more = f" and {len(others) - 1} more" if len(others) > 1 else ""
     return False, f"it also sets {what}{more}, which this key does not reach"
 

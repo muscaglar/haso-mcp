@@ -3033,7 +3033,8 @@ id of equals.
   switches it on. A note has a space behind its `#`.
 - Each candidate has its entity id, its name, and whether it looks safe, and why. In doubt it is not safe:
   - a script never is, because this server cannot see what it does;
-  - a scene is when Home Assistant itself keeps it and lists under `entity_id` only lights the key reaches;
+  - a scene is when Home Assistant itself keeps it and lists under `entity_id` only lights the key reaches.
+    Otherwise the draft names the worst that it sets besides: a lock or another way in first, a light last;
   - a calendar or a list is when Home Assistant itself keeps it (`local_calendar`, `local_todo`,
     `shopping_list`), because then nobody outside writes in it. That says nothing of who may HEAR it: whoever can
     speak to a client with the scope can. The draft says both, and does not call one safe.
@@ -3066,7 +3067,8 @@ character but printable ASCII is escaped.
 - A DIR that exists, an empty one or a dangling link included, is refused before the house is asked anything.
 - The drafts are written to a hidden directory beside DIR, mode 0700, and loaded from there by the server's own
   wiring. DIR gets its name only when all three load, `lint` finds no error, and the reach (as `haso-mcp reach`
-  lists it) is exactly the lights of the room. Otherwise nothing is left behind.
+  lists it) is exactly the lights of the room. Otherwise nothing is left behind, unless the process is killed: then a
+  `.haso-mcp-init-*` directory may stay beside DIR, and can be deleted.
 
 Exit 0, or 2 with nothing on standard output and the reason as the LAST line on standard error, which begins with
 `haso-mcp: `. The server's own log goes to standard error too, a JSON object a line, so other lines may stand above it.

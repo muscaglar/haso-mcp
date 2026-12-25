@@ -294,6 +294,18 @@ def test_a_script_that_speaks_of_something_drastic_is_told_apart(house: FakeHous
             False,
             "it also sets lock.front_door and 1 more, which this key does not reach",
         ),
+        (
+            "homeassistant",
+            ["light.gone", "light.lounge_lamp", "climate.lounge_thermostat", "lock.front_door"],
+            False,
+            "it also sets lock.front_door and 3 more, which",  # not the first, but the worst
+        ),
+        (
+            "homeassistant",
+            ["light.lounge_lamp", "climate.lounge_thermostat"],
+            False,
+            "it also sets climate.lounge_thermostat and 1 more",
+        ),
         ("homeassistant", ["light.gone"], False, "something this server does not know"),
         ("homeassistant", [["light.kitchen_table"]], False, "something this server does not know"),
     ],
