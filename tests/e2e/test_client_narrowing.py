@@ -156,7 +156,6 @@ async def _lists(cottage: Cottage) -> list[Answer]:
     ]
 
 
-_ON_ITS_SCRIPT = {"ids": [ITS_SCRIPT.entity_id]}
 PATHS: dict[str, Callable[[Cottage], Awaitable[list[Answer]]]] = {
     "run_routine": _one("run_routine", _run()),
     "a dry run": _one("run_routine", _run(dry_run=True)),
@@ -178,7 +177,7 @@ PATHS: dict[str, Callable[[Cottage], Awaitable[list[Answer]]]] = {
         "run_scene", {"scene": "early night", "idempotency_key": "a"}
     ),
     "undo": _after_a_lamp,
-    "act on its script by id": _one("act", act("turn_on", **_ON_ITS_SCRIPT)),
+    "act on its script by id": _one("act", act("turn_on", ids=[ITS_SCRIPT.entity_id])),
     "act on its script by name": _one("act", act("turn_on", name="Early Night")),
     "find": _one("find", {"query": "early night"}),
     "query its script": _one("query", {"targets": {"entity_ids": [ITS_SCRIPT.entity_id]}}),
