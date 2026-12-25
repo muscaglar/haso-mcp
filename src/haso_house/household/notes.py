@@ -71,7 +71,7 @@ class NoteSearch:
     """What a search found, and whether something was not looked at: a miss may then be no miss.
 
     `more`: other notes hold the words too, beyond the `limit` that was asked for. `unreadable`:
-    how many files this process may not open.
+    how many files and folders could not be opened.
     """
 
     hits: tuple[NoteHit, ...]
@@ -139,34 +139,34 @@ class MarkdownNotes:
         self._require_folder()
         wanted = folded(query)
         hits: list[NoteHit] = []
-        scanned, cut, more, unreadable = 0, False, False, 0
-        try:
-            ids = sorted(path.relative_to(self._root).as_posix() for path in self._files())
-            mail = [note_id for note_id in ids if note_id.startswith(f"{MAIL_FOLDER}/")]
-            own = [note_id for note_id in ids if not note_id.startswith(f"{MAIL_FOLDER}/")]
-            for number, note_id in enumerate(own + mail[::-1]):
-                path = self._path_of(note_id)
+        looked_at, scanned, cut, more = 0, 0, False, False
+        ids, unreadable = self._listed()
+        mail = [note_id for note_id in ids if note_id.startswith(f"{MAIL_FOLDER}/")]
+        own = [note_id for note_id in ids if not note_id.startswith(f"{MAIL_FOLDER}/")]
+        for number, note_id in enumerate(own + mail[::-1]):
+            path = self._path_of(note_id)
+            try:
                 scanned += path.stat().st_size if path is not None else 0
                 cut = number >= MAX_SCANNED_FILES or scanned > MAX_SCANNED_BYTES
                 if cut:
                     break
                 if path is None:
                     continue
-                try:
-                    with os.fdopen(self._open(path), encoding="utf-8", errors="replace") as file:
-                        text = file.read()
-                except PermissionError:  # one file of another user's must not hide all the others
-                    unreadable += 1
-                    continue
-                if wanted in folded(text):
-                    more = len(hits) == limit
-                    if more:
-                        break
-                    source = _source(text, path)
-                    line = _matching_line(text, wanted, newest=source is NoteSource.VOICE)
-                    hits.append(NoteHit(note_id, _title(text, path), source, line))
-        except OSError as error:
-            raise NotesError(f"the notes could not be searched ({type(error).__name__})") from None
+                with os.fdopen(self._open(path), encoding="utf-8", errors="replace") as file:
+                    text = file.read()
+            except OSError:  # one file of another user's, or damaged, must not hide all the others
+                unreadable += 1
+                continue
+            looked_at += 1
+            if wanted in folded(text):
+                more = len(hits) == limit
+                if more:
+                    break
+                source = _source(text, path)
+                line = _matching_line(text, wanted, newest=source is NoteSource.VOICE)
+                hits.append(NoteHit(note_id, _title(text, path), source, line))
+        if unreadable and not looked_at:  # that is the folder's trouble, and no "no such note"
+            raise NotesError("not one of the notes could be read")
         return NoteSearch(tuple(hits), cut or unreadable > 0, more, unreadable)
 
     def read(self, note_id: str) -> Note | None:
@@ -264,8 +264,32 @@ class MarkdownNotes:
         if not self._root.is_dir():
             raise NotesError("the notes folder is not there")
 
-    def _files(self) -> list[Path]:
-        return [path for path in self._root.rglob("*.md") if path.is_file()]
+    def _listed(self) -> tuple[list[str], int]:
+        """The ids of all that may be a note, in name order, and how many folders are closed to us.
+
+        A hidden folder is not looked into: no id reaches it (`_path_of`).
+        """
+        ids: list[str] = []
+        closed = 0
+
+        def refused(error: OSError) -> None:
+            nonlocal closed
+            closed += 1
+            if Path(error.filename) == self._root:
+                raise NotesError(f"the notes could not be listed ({type(error).__name__})")
+
+        for folder, below, names in self._root.walk(on_error=refused):
+            below[:] = [name for name in below if not name.startswith(".")]
+            if not os.access(folder, os.X_OK):  # its names can be read, and nothing behind them
+                closed += 1
+                below.clear()
+                continue
+            ids += [
+                (folder / name).relative_to(self._root).as_posix()
+                for name in names
+                if name.endswith(".md") and not name.startswith(".")
+            ]
+        return sorted(ids), closed
 
     def _path_of(self, note_id: str) -> Path | None:
         """The file behind an id, or None: absolute, `..`, hidden, not `.md`, or outside."""

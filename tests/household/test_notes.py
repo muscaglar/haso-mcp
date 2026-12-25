@@ -113,14 +113,14 @@ def test_a_search_never_serves_a_hidden_file_a_symlink_out_or_another_suffix(
 
 
 @pytest.mark.parametrize("swapped", ["house/boiler.md", "house"])
-@pytest.mark.parametrize("checks_before_the_swap", [1, 2])  # a read checks once; a search, twice
+@pytest.mark.parametrize("asked", ["read", "search"])
 def test_a_symlink_swapped_in_between_the_check_and_the_open_is_never_followed(
     folder: Path,
     store: MarkdownNotes,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     swapped: str,
-    checks_before_the_swap: int,
+    asked: str,
 ) -> None:
     elsewhere = tmp_path / "elsewhere"
     elsewhere.mkdir()
@@ -131,18 +131,20 @@ def test_a_symlink_swapped_in_between_the_check_and_the_open_is_never_followed(
         found = is_file(path)
         checked[0] += path.name == "boiler.md" and folder in path.parents
         victim = folder / swapped
-        if checked[0] == checks_before_the_swap and not victim.is_symlink():
+        if checked[0] == 1 and not victim.is_symlink():
             victim.rename(tmp_path / "moved-away")
             victim.symlink_to(elsewhere / "boiler.md" if victim.suffix else elsewhere)
         return found
 
     monkeypatch.setattr(Path, "is_file", check_then_swap)
 
-    with pytest.raises(NotesError):
-        if checks_before_the_swap == 1:
+    if asked == "read":
+        with pytest.raises(NotesError):
             store.read("house/boiler.md")
-        else:
-            store.search("token", 5)
+    else:
+        found = store.search("token", 5)
+        assert (found.hits, found.unreadable) == ((), 1), "a note that could not be read"
+    assert (folder / swapped).is_symlink(), "it was swapped in time"
 
 
 def test_a_fifo_swapped_in_for_a_note_is_refused_and_hangs_nothing(
@@ -170,9 +172,8 @@ def test_a_search_stops_at_its_limit_its_file_cap_and_its_byte_cap(
     assert (len(at_its_limit.hits), at_its_limit.truncated) == (2, False), "a limit is no cut"
     assert at_its_limit.more, "it says that there are more"
     assert not store.search("same word", 4).more, "and only when there are"
-    # In name order: .secret.md, alias.md, escape.md, house/boiler.md, n0.md, n1.md: a refused
-    # file counts too.
-    monkeypatch.setattr(notes_module, "MAX_SCANNED_FILES", 6)
+    # In name order: alias.md, escape.md, house/boiler.md, n0.md, n1.md: a refused file counts too.
+    monkeypatch.setattr(notes_module, "MAX_SCANNED_FILES", 5)
     capped = store.search("same word", 5)
     assert [hit.note_id for hit in capped.hits] == ["n0.md", "n1.md"] and capped.truncated
     monkeypatch.setattr(notes_module, "MAX_SCANNED_BYTES", 50)  # boiler.md and n0.md fit
@@ -180,8 +181,9 @@ def test_a_search_stops_at_its_limit_its_file_cap_and_its_byte_cap(
     assert (len(by_bytes.hits), by_bytes.truncated) == (1, True)
 
 
-def test_a_note_the_server_may_not_read_hides_no_other_and_the_search_says_so(
-    folder: Path, store: MarkdownNotes, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("cause", [errno.EACCES, errno.EIO], ids=["root's own", "a bad sector"])
+def test_a_note_that_cannot_be_read_hides_no_other_and_the_search_says_so(
+    folder: Path, store: MarkdownNotes, monkeypatch: pytest.MonkeyPatch, cause: int
 ) -> None:
     # Copied in with `sudo`: root's own, mode 0600. (No mode stops root, who may run these tests.)
     (folder / "a-root-only.md").write_text("the boiler, by root\n")
@@ -189,7 +191,7 @@ def test_a_note_the_server_may_not_read_hides_no_other_and_the_search_says_so(
 
     def refuse_that_one(path: str | Path, *how: int, **more: int) -> int:
         if path == "a-root-only.md":
-            raise PermissionError(errno.EACCES, "Permission denied")
+            raise OSError(cause, os.strerror(cause))
         return really_open(path, *how, **more)
 
     monkeypatch.setattr(os, "open", refuse_that_one)
@@ -200,6 +202,48 @@ def test_a_note_the_server_may_not_read_hides_no_other_and_the_search_says_so(
     assert (found.truncated, found.unreadable) == (True, 1), "a miss could be no miss"
 
 
+@pytest.mark.parametrize("closed_to", ["listing", "entering"])
+def test_a_folder_that_cannot_be_opened_is_not_passed_over_in_silence(
+    folder: Path, store: MarkdownNotes, monkeypatch: pytest.MonkeyPatch, closed_to: str
+) -> None:
+    # Copied in with `sudo cp -r`: root's own, mode 0700, or 0744.
+    private = folder / "private"
+    private.mkdir()
+    (private / "alarm.md").write_text("the alarm company's number\n")
+    (folder / ".trash").mkdir()  # hidden: never served, so never missed either
+    really_list, really_ask = os.scandir, os.access
+
+    def list_it(path: Path) -> object:
+        if Path(path).name in {"private", ".trash"} and closed_to == "listing":
+            raise PermissionError(errno.EACCES, "Permission denied", path)
+        return really_list(path)
+
+    def ask(path: Path, mode: int) -> bool:
+        return (closed_to != "entering" or path != private) and really_ask(path, mode)
+
+    monkeypatch.setattr(os, "scandir", list_it)
+    monkeypatch.setattr(os, "access", ask)
+
+    found = store.search("alarm", 5)
+
+    assert (found.hits, found.truncated, found.unreadable) == ((), True, 1)
+
+
+def test_when_not_one_note_can_be_read_that_is_no_miss(
+    folder: Path, store: MarkdownNotes, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuse(*_: object, **__: object) -> NoReturn:
+        raise OSError(errno.EIO, "a share that went away", folder)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(MarkdownNotes, "_open", refuse)
+        with pytest.raises(NotesError):
+            store.search("boiler", 5)
+    monkeypatch.setattr(os, "scandir", refuse)
+    with pytest.raises(NotesError):
+        store.search("boiler", 5)
+
+
 def test_a_cap_only_ever_drops_the_oldest_mail(
     folder: Path, store: MarkdownNotes, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -207,8 +251,8 @@ def test_a_cap_only_ever_drops_the_oldest_mail(
     for day in ("2026-01-05", "2026-02-05", "2026-03-05"):
         (folder / "mail" / f"{day}-abc.md").write_text("the school wrote about Friday\n")
     (folder / INBOX_NAME).write_text("- ask the school about Friday\n")
-    # The folder's own six names (the inbox sorts after `mail/`), then the newest mail.
-    monkeypatch.setattr(notes_module, "MAX_SCANNED_FILES", 7)
+    # The folder's own five names (the inbox sorts after `mail/`), then the newest mail.
+    monkeypatch.setattr(notes_module, "MAX_SCANNED_FILES", 6)
 
     found = store.search("friday", 5)
 

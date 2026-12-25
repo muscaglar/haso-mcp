@@ -63,9 +63,11 @@ client, an operator, a file or a log reader can rely on.
   `voice-inbox.md` stay as they are.
 - Fixed, **contract**: `notes_search` says `more: true` when more notes hold the words than the five it
   answers; it used to stop at the fifth in silence, so the note asked for could be one of the others.
-- Fixed, **contract**: one note file the server's user may not open (copied in with `sudo`) no longer stops
-  every notes search. The search goes on and says `truncated: true`, and `household.notes.searched` has a new
-  field `unreadable`, the number of such files.
+- Fixed, **contract**: one note file the server's user may not open (copied in with `sudo`), or that the disk
+  cannot read, no longer stops every notes search, and a folder it may not open is no longer passed over in
+  silence. The search goes on and says `truncated: true`, and `household.notes.searched` has a new field
+  `unreadable`, the number of such files and folders. Only when not one note can be read is the answer
+  `unavailable / history_unavailable`.
 - Fixed: words typed on a phone are found by the same words said aloud. `notes_search` and `todo_done` told a
   curly apostrophe from a straight one, and an accent stored as a mark of its own from a composed letter, so
   "Ben's birthday" was not in the notes and could not be ticked off. What is served stays as it was written.
