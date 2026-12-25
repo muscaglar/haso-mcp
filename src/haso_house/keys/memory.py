@@ -82,18 +82,21 @@ class KnownKeys:
     in_force: Mapping[KeyHash, ClientId] = field(default=MappingProxyType({}))
     taken_out: Mapping[KeyHash, TakenOut] = field(default=MappingProxyType({}))
     suspended: Mapping[ClientId, int] = field(default=MappingProxyType({}))
-    """The highest serial that suspended the client. A file that leaves the client out keeps it."""
+    """The highest serial that suspended the client. A file that leaves the client out keeps it,
+    and so does a file that has one of its keys under another name."""
 
     def admit(self, document: ClientsDocument, now: datetime) -> KeptOut:
         """`document` without what was taken away before it, and what it takes away itself.
 
-        A hash that moved to another client is not taken out: its client was renamed.
+        A hash that moved to another client is not taken out: its client was renamed. A client that
+        was suspended is held under every name it goes by.
         """
         serial = document.serial
         listed = {key.sha256 for entry in document.entries for key in entry.keys}
         lost = {k: c for k, c in self.in_force.items() if k not in listed | self.taken_out.keys()}
         taken_out = {**self.taken_out, **{k: TakenOut(c, now, serial) for k, c in lost.items()}}
-        suspended = dict(self.suspended)
+        suspends: dict[ClientId, int] = {}
+        lifted: set[ClientId] = set()
         entries: list[ClientEntry] = []
         refused: list[ClientId] = []
         held: list[ClientId] = []
@@ -101,20 +104,31 @@ class KnownKeys:
             client, kept = entry.client, tuple(k for k in entry.keys if k.sha256 not in taken_out)
             if len(kept) < len(entry.keys):
                 refused.append(client.client_id)
-            since = suspended.get(client.client_id)
+            names = self._names_of(entry)
+            since = max((at for whose, at in self.suspended.items() if whose in names), default=-1)
             if client.suspended:
-                suspended[client.client_id] = serial if since is None else max(since, serial)
-            elif since is not None and serial <= since:
+                suspends[client.client_id] = max(since, serial)
+            elif serial <= since:
                 held.append(client.client_id)
+                suspends[client.client_id] = since
                 client = replace(client, suspended=True)
-            elif since is not None:
-                del suspended[client.client_id]
+            else:
+                lifted |= names
             entries.append(ClientEntry(client, kept))
+        suspended = {k: at for k, at in self.suspended.items() if k not in lifted} | suspends
         admitted = replace(document, entries=tuple(entries))
         in_force = {k.sha256: e.client.client_id for e in admitted.entries for k in e.keys}
         known = KnownKeys(in_force, taken_out, suspended)
         gone = tuple(dict.fromkeys(lost.values()))
         return KeptOut(admitted, known, gone, tuple(refused), tuple(held))
+
+    def _names_of(self, entry: ClientEntry) -> set[ClientId]:
+        """What this client is called, and what its keys were called until now.
+
+        A file from before a rename has the phone under a name that nobody ever suspended.
+        """
+        before = (self.in_force.get(key.sha256) for key in entry.keys)
+        return {entry.client.client_id, *(whose for whose in before if whose is not None)}
 
     def given_back(self, clients: frozenset[ClientId]) -> KnownKeys:
         """These keys, with every one that was taken out of `clients` forgotten."""

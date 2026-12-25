@@ -181,6 +181,57 @@ async def test_a_suspended_client_stays_so_until_a_file_with_a_higher_serial_let
     assert server.said(LogEvent.KEYS_KEPT_SUSPENDED) == [("phone", 7)], "said once, of that file"
 
 
+def _named(name: str, *, suspended: bool = False) -> ClientEntry:
+    """The one phone, with its one key, under the name that some file gave it."""
+    return client_entry(replace(PHONE, client_id=ClientId(name), suspended=suspended), PHONE_KEY)
+
+
+@pytest.mark.parametrize("restarted", [False, True], ids=["running", "restarted"])
+@pytest.mark.parametrize(
+    "files",
+    [
+        [_named("phone"), _named("ben-phone"), _named("ben-phone", suspended=True)],
+        [_named("phone"), _named("ben-phone", suspended=True)],
+        [_named("phone"), _named("hall-phone"), _named("ben-phone", suspended=True)],
+    ],
+    ids=["renamed before", "renamed in the same edit", "renamed twice"],
+)
+async def test_a_file_from_before_a_rename_does_not_let_a_suspended_phone_in(
+    server: Server, files: list[ClientEntry], restarted: bool
+) -> None:
+    for serial, entry in enumerate(files, start=1):
+        await server.load(serial, *WITHOUT, entry)
+    last = len(files)
+    assert not server.opens(PHONE_KEY)
+    if restarted:
+        server.restart()
+
+    # Every older file in turn, the oldest first: each one names the phone in another way.
+    for serial, entry in enumerate(files[:-1], start=1):
+        await server.load(serial, *WITHOUT, entry)
+        assert not server.opens(PHONE_KEY)
+        assert server.said(LogEvent.KEYS_KEPT_SUSPENDED)[-1] == (entry.client.client_id, serial)
+
+    await server.load(last + 1, *WITHOUT, files[0])
+    assert server.opens(PHONE_KEY), "a higher serial lets it in, whatever it calls the phone"
+
+
+@pytest.mark.parametrize("order", [1, -1], ids=["the lost one first", "the lost one last"])
+async def test_a_key_that_leaves_a_suspended_client_works_and_the_client_stays_suspended(
+    server: Server, order: int
+) -> None:
+    """Two keys in one entry, of which one was lost: the other goes to an entry of its own."""
+    await server.load(1, client_entry(_suspended(PHONE), PHONE_KEY, NEW_KEY))
+    lost, kept = client_entry(_suspended(PHONE), PHONE_KEY), client_entry(MAC, NEW_KEY)
+
+    await server.load(2, *(lost, kept)[::order])
+    assert (server.opens(NEW_KEY), server.opens(PHONE_KEY)) == (True, False)
+
+    await server.load(2, *(client_entry(PHONE, PHONE_KEY), kept)[::order])
+    assert (server.opens(NEW_KEY), server.opens(PHONE_KEY)) == (True, False)
+    assert server.said(LogEvent.KEYS_KEPT_SUSPENDED) == [("phone", 2)]
+
+
 async def test_a_copy_that_changes_nothing_still_says_who_stays_suspended_and_a_lost_memory(
     server: Server,
 ) -> None:
