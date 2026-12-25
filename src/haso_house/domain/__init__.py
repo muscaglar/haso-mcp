@@ -256,6 +256,7 @@ from haso_house.domain.lights import (
     LookPart,
     color_named,
     kelvin_named,
+    lit_percent,
     parts_taken,
     rgb_of,
 )
@@ -423,7 +424,7 @@ __all__ = [
     "strictest",
     # how a light should look: brightness, colour temperature, colour
     "COLOR_MODES", "COLOR_NAMES", "WARMTH", "LightLook", "LookPart",
-    "color_named", "kelvin_named", "parts_taken", "rgb_of",
+    "color_named", "kelvin_named", "lit_percent", "parts_taken", "rgb_of",
     # the frozen service table and execution reports
     "ACTUATABLE_DOMAINS", "HVAC_MODES", "LOST_AFTER_SENDING", "SCOPE_DOMAINS", "SERVICE_DATA",
     "TARGET_KEYS", "CallStatus", "DataField", "EntityOutcome", "ExecutionReport", "HouseService",

@@ -950,8 +950,9 @@ so again (`run_scene`, or the name said to `handle_utterance`).
   - More of them than the key-alone cap the client meets (section 8, `limits`; 6 by default) is
     `refused / too_many_targets` with `detail.limit`. A scene keeps at most what a key moves alone, and is
     never trimmed.
-- **Each light as Home Assistant reports it:** off; or on, with its brightness (in percent of 255) and, in the
-  colour mode it is in, a white (`color_temp_kelvin`) or a colour (`rgb_color`), as far as those are reported.
+- **Each light as Home Assistant reports it:** off; or on, with its brightness (in whole percent of 255,
+  and never less than 1: 0 is off) and, in the colour mode it is in, a white (`color_temp_kelvin`) or a
+  colour (`rgb_color`), as far as those are reported.
   - Every number is brought inside the owner's clamp of it (`set_brightness`, `set_color_temp`; a pinned clamp
     wins). It is brought to the clamp's `max`, never its `stated_max`: nobody said the number.
   - Every number is also brought inside what a light is ever sent.

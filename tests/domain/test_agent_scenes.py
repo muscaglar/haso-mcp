@@ -251,6 +251,15 @@ def test_a_lit_light_keeps_its_brightness_and_the_colour_or_white_of_its_mode() 
     assert seen_light(LAMP, white, ()) == SceneLight(LAMP.ref, True, LightLook(color_temp=2700.0))
 
 
+@pytest.mark.parametrize(
+    ("level", "percent"), [(1, 1.0), (2, 1.0), (3, 1.0), (4, 2.0), (255, 100.0)]
+)
+def test_a_lit_light_is_never_kept_as_dark(level: int, percent: float) -> None:
+    dim = make_state("light.lounge_lamp", "on", brightness=level, color_mode="brightness")
+
+    assert seen_light(LAMP, dim, ()) == SceneLight(LAMP.ref, True, LightLook(percent))
+
+
 def test_a_colour_that_is_no_colour_is_not_kept() -> None:
     black = make_state(
         "light.lounge_lamp", "on", brightness=255, color_mode="hs", rgb_color=[0, 0, 0]

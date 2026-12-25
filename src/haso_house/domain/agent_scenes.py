@@ -28,7 +28,14 @@ from haso_house.domain.actions import (
 from haso_house.domain.entities import Entity, EntityRef, EntityState
 from haso_house.domain.errors import InvalidValueError, SceneLimitError
 from haso_house.domain.ids import AreaId, ArgsDigest, ClientId, IdempotencyKey, JsonValue, SceneId
-from haso_house.domain.lights import COLOR_MODES, LightLook, LookPart, color_named, rgb_of
+from haso_house.domain.lights import (
+    COLOR_MODES,
+    LightLook,
+    LookPart,
+    color_named,
+    lit_percent,
+    rgb_of,
+)
 from haso_house.domain.policy import is_one_line, routine_key
 from haso_house.domain.services import SERVICE_DATA, DataField, HouseService
 
@@ -43,8 +50,6 @@ LIGHT_DOMAIN = HouseService.LIGHT_TURN_ON.domain
 _SCENE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
 """What a scene id looks like: never a leading `-`, which a command line reads as an option."""
 
-_FULL_BRIGHTNESS = 255
-_PERCENT = 100
 _LIGHT_FIELDS = SERVICE_DATA[HouseService.LIGHT_TURN_ON]
 _SCENE_KEYS = frozenset({"id", "name", "area", "saved_at", "saved_by", "lights"})
 _LIGHT_KEYS = frozenset({"entity", "on", "brightness", "color_temp", "color"})
@@ -320,7 +325,7 @@ def seen_light(
     if state.state == "off":
         return SceneLight(entity.ref, on=False)
     level = _number(state, "brightness")
-    brightness = None if level is None else float(round(level * _PERCENT / _FULL_BRIGHTNESS))
+    brightness = None if level is None else lit_percent(level)
     kelvin, color = None, None
     mode = state.attributes.get("color_mode")
     if mode == "color_temp":

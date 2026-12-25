@@ -23,6 +23,8 @@ client, an operator, a file or a log reader can rely on.
   is sent: while it runs there is `nothing_to_undo`, and of two that overlap the one asked last is undone.
 - **contract** "Undo that" after a scene was saved is `refused / not_undoable`. It switched off the light that
   was set BEFORE the save and said "Undone.", which reads as if the scene had not been kept.
+- **contract** A light at its lowest level stays lit. Its brightness was rounded to 0 percent, which is off to
+  Home Assistant, so `undo` and a saved scene switched a night light out. It is kept as 1 percent now.
 - **contract** The retry of a yes whose answer was lost is no longer told "That wasn't confirmed, so I've left
   things as they are." about something that was done. It is still `refused / challenge_unknown`, since a
   confirmation is used once, but its `say` is what the lost answer said, "I've already done that." or "I'm

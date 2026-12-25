@@ -28,6 +28,7 @@ from haso_house.domain import (
     IdempotencyKey,
     LightLook,
     ProposedWork,
+    lit_percent,
     mutes_by_volume,
     rgb_of,
 )
@@ -42,7 +43,6 @@ UNDONE = "Undone."
 UNDONE_WITHIN_BOUNDS = "I put it back as far as I'm allowed to."
 """What `undo` says when a clamp kept the old value away: "Undone." would not be true."""
 
-_FULL_BRIGHTNESS = 255
 _PERCENT = 100
 _PLAIN_MODES = frozenset({"onoff", "brightness", "white"})
 _DEAD = "unavailable"
@@ -89,7 +89,7 @@ def _level(attribute: str, kind: ActionKind, scale: float = 1.0) -> _Reader:
 def _brightness(state: EntityState) -> Restore | None:
     level = _number(state, "brightness")
     if state.state == "on" and level is not None:
-        return Restore(_K.SET_BRIGHTNESS, round(level * _PERCENT / _FULL_BRIGHTNESS))
+        return Restore(_K.SET_BRIGHTNESS, lit_percent(level))
     return Restore(_K.TURN_OFF) if state.state == "off" else None
 
 
@@ -102,7 +102,7 @@ def _look(state: EntityState) -> Restore | None:
     if state.state != "on":
         return Restore(_K.TURN_OFF) if state.state == "off" else None
     level = _number(state, "brightness")
-    brightness = None if level is None else float(round(level * _PERCENT / _FULL_BRIGHTNESS))
+    brightness = None if level is None else lit_percent(level)
     mode = state.attributes.get("color_mode")
     if mode in _PLAIN_MODES:  # a light that shows no colour and no white of its own
         return Restore(_K.TURN_ON) if brightness is None else Restore(_K.SET_BRIGHTNESS, brightness)
