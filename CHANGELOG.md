@@ -47,7 +47,8 @@ client, an operator, a file or a log reader can rely on.
   answer was `store_unavailable`, "nothing was kept", and the write went on in its thread and replaced the
   old scene when the disk came back, with no audit record. It stops before it takes the old file's place.
 - **contract** A light at its lowest level stays lit. Its brightness was rounded to 0 percent, which is off to
-  Home Assistant, so `undo` and a saved scene switched a night light out. It is kept as 1 percent now.
+  Home Assistant, so `undo` and a saved scene switched a night light out. It is kept as 1 percent now, and a
+  scene that was kept with 0 before is read as 1: it need not be saved again. UNVERIFIED against a real light.
 - **contract** The retry of a yes whose answer was lost is no longer told "That wasn't confirmed, so I've left
   things as they are." about something that was done. It is still `refused / challenge_unknown`, since a
   confirmation is used once, but its `say` is what the lost answer said, "I've already done that." or "I'm

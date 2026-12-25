@@ -179,6 +179,15 @@ def test_a_file_is_read_whole_or_not_at_all(wire: JsonValue) -> None:
         scenes_from_wire(wire)
 
 
+def test_a_night_light_kept_as_zero_by_an_early_version_is_read_as_lit() -> None:
+    lights: list[JsonValue] = [_light_wire(brightness=0.0, color_temp=2700.0)]
+
+    (kept,) = scenes_from_wire({"format": 1, "scenes": [_scene_wire(lights=lights)]})
+
+    (light,) = kept.lights
+    assert (light.on, light.look) == (True, LightLook(1.0, color_temp=2700.0)), "0 % is off"
+
+
 # ---------------------------------------------------------------- names, saving beside, deleting
 
 

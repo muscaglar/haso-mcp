@@ -381,6 +381,8 @@ def _light_from_wire(wire: JsonValue) -> SceneLight:
     if not isinstance(on, bool):
         raise InvalidValueError("a light of a scene says whether it was on")
     brightness = _optional_number(fields.get(LookPart.BRIGHTNESS.value))
+    if on and brightness is not None and 0 <= brightness < 1:
+        brightness = 1.0  # a night light, as an early version kept it: 0 % is off, and it was lit
     kelvin = _optional_number(fields.get(LookPart.COLOR_TEMP.value))
     written = fields.get(LookPart.COLOR.value)
     color = None if written is None else color_named(_text(written))
