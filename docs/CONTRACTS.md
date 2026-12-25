@@ -2458,6 +2458,19 @@ phone, and its serial does not tell. So the server remembers, over restarts, in 
   above.
 - `lint`, `reach` and `policy-explain` neither read nor write it.
 
+**Which file is in force.** `haso-mcp keys in-force` prints the `serial` and the time of the last
+`clients_loaded` record in the audit trail (section 9), then compares it with the `serial` of clients.yaml on
+disk. It is offline, only reads, and prints no hash.
+
+| Exit | Meaning |
+|---|---|
+| 0 | the file on disk has the serial that is in force |
+| 1 | it has another one: `NOT in force` |
+| 2 | the file does not load, so the one before it stays in force; or no such record is in the trail; or the trail cannot be read |
+
+Only the serials are compared, so raise `serial` with every edit. It tells what a server loaded last, not
+whether one is running.
+
 **`key_alone.max_entities`** (1 to 32) LOWERS, for this client, how many entities one call may touch on the
 key alone.
 

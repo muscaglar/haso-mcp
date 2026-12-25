@@ -329,6 +329,25 @@ How to tell it worked:
 **`keys.load.failed` means the edit did not parse: the PREVIOUS file stays in force and the key still
 works.** Fix the file and reload again.
 
+**Ask which file is in force.** A file that looks right proves nothing, so ask before you call a lost phone's
+key dead:
+
+```sh
+sudo systemd-run --pipe --wait --collect --quiet -p User=haso-mcp \
+  -p EnvironmentFile=/etc/haso-mcp/haso-mcp.env \
+  -E HASO_MCP_MODE=standalone -E HASO_MCP_HA_TOKEN_FILE=/dev/null \
+  /opt/haso-mcp/bin/haso-mcp keys in-force
+```
+
+- `in force: serial 9, loaded ...`, and the file on disk has 9 too (exit 0): the server took your edit in.
+- `NOT in force` (exit 1): the server has not loaded the file on disk. Ask again after some seconds. If it
+  stays so, the server does not run or could not load the file: its log says which.
+- An error that names a line or a client (exit 2): the file does not load, and every key of the file before
+  it still works.
+
+It compares only the two serials, so an edit that did not raise `serial` looks as if it were in force. It
+reads the audit log and clients.yaml, asks the server nothing, and shows no key and no hash.
+
 From the moment of the reload:
 
 - the key is answered 401;

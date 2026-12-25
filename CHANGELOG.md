@@ -8,6 +8,10 @@ a metric name) is marked **contract**.
 The first version, not released yet. Newest first; an entry marked **contract** adds to or changes what a
 client, an operator, a file or a log reader can rely on.
 
+- Added, **contract**: `haso-mcp keys in-force` says which `clients.yaml` is in force: the serial a server loaded
+  last, beside the serial of the file on disk. A file with a slip in it, or one that a full card cut short, leaves
+  the file before it in force. That is on purpose, but whoever had just taken a lost phone's key out saw only a file
+  without the key. Exit 1 when the two serials differ, 2 when the file does not load or no load is on record.
 - Changed: `lint` warns while `soft_confirm.when_media_playing` is on, which it is by default. It counts only for a
   client that says that media is playing, and the voice node does not say so yet, so an owner who relied on it had
   no question over a television, and nothing told him. The exit code does not change. `false` ends the warning.

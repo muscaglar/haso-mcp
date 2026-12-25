@@ -303,7 +303,7 @@ src/haso_mcp/
   app/scene_commands.py   `scenes list` and `scenes delete`, offline, as the server's user [tests/cli]
   app/words.py            `audit_text_days`: old words leave the audit log once a day        [tests/app]
   app/word_commands.py    `forget-words`: one client's words leave it at once                [tests/cli]
-  app/key_commands.py     `keys list` and `keys give-back`: a key taken out by mistake     [tests/cli]
+  app/key_commands.py     `keys`: which clients.yaml is in force; a key taken out by mistake [tests/cli]
   app/house_survey.py     what `init` makes of a house (pure): the room, the lights that may be something else,
                           what looks safe and why; `shown`, the one way a name leaves [tests/cli]
   app/draft_files.py      the three drafts as text (pure): every value quoted, every name in a comment [tests/cli]
