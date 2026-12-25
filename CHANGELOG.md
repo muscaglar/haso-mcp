@@ -8,6 +8,10 @@ a metric name) is marked **contract**.
 The first version, not released yet. Newest first; an entry marked **contract** adds to or changes what a
 client, an operator, a file or a log reader can rely on.
 
+- `haso-mcp lint` warns of a plug whose `switch` is labelled `critical_power` while the light it is SHOWN AS
+  is not. Home Assistant makes that light a second entity on the same device and copies no label to it, and
+  the light is the one voice can move: "turn off the kitchen lights" cut the plug's power. Label the device,
+  which covers both; `examples/home-assistant/labels.md` now says so.
 - **contract** `critical_power`, `haso_witness` and a `never` entry now hold on a Home Assistant GROUP. A
   group is judged as its members, and what the owner had said of the group itself was dropped on the way:
   a labelled or pinned group was switched on the key alone, and nothing said so. Now a request that reaches

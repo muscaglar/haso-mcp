@@ -30,6 +30,9 @@ SHARED_NOTES = (
 )
 """What `lint` says where the server logs `household.notes.shared_directory`."""
 
+_SHOWN_AS = "switch_as_x"
+"""Home Assistant's platform behind a switch's "Show as light" (cover, fan, ...)."""
+
 
 def counted(count: int, noun: str, plural: str | None = None) -> str:
     """`count` and the noun, plural when it is not one: "1 client", "3 references"."""
@@ -166,6 +169,26 @@ class HouseLint:
         )
         return sorted((*shared, *critical))
 
+    def unprotected_twins(self) -> list[str]:
+        """Switches shown as a light (or a cover, a fan) beside a switch labelled `critical_power`.
+
+        Home Assistant makes the second entity on the switch's own device and gives it no label, so
+        the label on the switch, which voice cannot move anyway, leaves open the one it can.
+        """
+        labelled = {
+            entity.device_id: entity.entity_id
+            for entity in self._snapshot.entities.values()
+            if entity.domain == "switch" and CRITICAL_LABEL in entity.labels and entity.device_id
+        }
+        return sorted(
+            f"warning: {twin.entity_id}: a switch shown as a {twin.domain}, on the device of "
+            f"{labelled[twin.device_id]}, which is labelled critical_power while this is not: "
+            "label the device, or this too if it is the same switch"
+            for twin in self._snapshot.entities.values()
+            if twin.ref.platform == _SHOWN_AS and twin.device_id in labelled
+            if CRITICAL_LABEL not in twin.labels
+        )
+
     def _members_without(self, group: Entity) -> str:
         """The members of `group` that `critical_power` does not protect; empty when it does all."""
         state = self._snapshot.state(group.entity_id)
@@ -214,7 +237,7 @@ class LintReport:
             for client in clients
             if client.key_alone.all_areas and client.key_alone.domains is None
         )
-        wide += lint.groups(clients)
+        wide += [*lint.groups(clients), *lint.unprotected_twins()]
         notes = [SHARED_NOTES] if household is not None and household.notes_shared else []
         summary = (
             f"{counted(len(errors), 'problem') if errors else 'no problems'} found: "
