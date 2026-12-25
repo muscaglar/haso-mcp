@@ -29,24 +29,18 @@ from haso_house.domain import (
     Decision,
     DecisionId,
     DecisionOutcome,
-    EntityAction,
     EntityLimits,
     EntryPoint,
     EnvelopeStatus,
-    Evidence,
     HouseSnapshot,
     NeedsConfirmation,
     PendingConfirmation,
     ProposedAction,
     ReasonCode,
     Refused,
-    RoutineRun,
-    SceneRun,
     SoftAnswer,
-    Tier,
     ToolEnvelope,
     ToolOutcome,
-    outcome_of,
 )
 from haso_house.ports import (
     ActionRunner,
@@ -76,6 +70,7 @@ from haso_house.usecases.answers import (
     silent_dry_run,
     would,
 )
+from haso_house.usecases.call_records import call_record, challenge_record, decision_record
 from haso_house.usecases.muting import MutedVolumes
 from haso_house.usecases.undo import UndoMemory, prior_of
 
@@ -190,7 +185,7 @@ class _Call:
         proposal = await self.propose(snapshot)
         with deps.telemetry.bound(decision_id=decision_id):
             base = replace(
-                self._base(AuditKind.DECISION),
+                call_record(ctx, AuditKind.DECISION, deps.clock.now()),
                 decision_id=decision_id,
                 undo_of=self.ref.undo_of,
                 dry_run=True if self.dry_run else None,
@@ -215,7 +210,7 @@ class _Call:
             )
             proof = None if closed is None else closed.proof
             decision = deps.policy.evaluate(asked, self.ref, snapshot, proof)
-            recorded = await self._record(_decision_record(base, asked, decision))
+            recorded = await self._record(decision_record(base, asked, decision))
             if not recorded and not _hidden_on_the_fast_path(decision, ctx.tool, closed):
                 # FAIL CLOSED: attribution lives only in the trail, so without it nothing runs.
                 return ToolEnvelope.because(ReasonCode.AUDIT_UNAVAILABLE)
@@ -367,27 +362,9 @@ class _Call:
         kind: ConfirmationKind | None = None,
     ) -> None:
         """Written after the fact: a record that is lost is reported, and the answer stands."""
-        base = self._base(AuditKind.CHALLENGE)
-        record = replace(base, event=event, reason=reason, challenge_id=challenge_id)
-        if kind is ConfirmationKind.SOFT:  # a press is policy's own to ask for
-            runs = self.ctx.tool is EntryPoint.RUN_ROUTINE
-            record = replace(record, confirm=self.ctx.client.own_rule(routine=runs))
-        if isinstance(proof, Evidence):
-            record = replace(record, evidence_kind=proof.kind, evidence_entity=proof.entity_id)
-        await self._record(record)
-
-    def _base(self, kind: AuditKind) -> AuditRecord:
-        """What every record of this call shares: when, who asked, and through which tool."""
-        ctx = self.ctx
-        return AuditRecord(
-            at=self.deps.clock.now(),
-            kind=kind,
-            request_id=ctx.request_id,
-            client_id=ctx.client.client_id,
-            client_kind=ctx.client.kind,
-            session_id=ctx.claims.session_id,
-            tool=ctx.tool,
-        )
+        base = call_record(self.ctx, AuditKind.CHALLENGE, self.deps.clock.now())
+        base = replace(base, event=event, reason=reason, challenge_id=challenge_id)
+        await self._record(challenge_record(base, self.ctx, proof, kind))
 
     async def _record(self, record: AuditRecord) -> bool:
         """Write one audit record within a time limit. False means it is NOT on the trail."""
@@ -416,38 +393,3 @@ def _differs(decision: Approved, closed: ConfirmedChallenge | None) -> bool:
         return False
     action, binding = decision.action, closed.challenge.binding
     return action.entity_ids != binding.entity_ids or action.policy_hash != binding.policy_hash
-
-
-def _decision_record(base: AuditRecord, asked: ProposedAction, decision: Decision) -> AuditRecord:
-    """The DECISION record. It keeps the TRUE reason, `out_of_scope` included.
-
-    Of a scene's run it names the scene, by its id: the name is somebody's words. Of a routine
-    that the client's own list leaves out it names the routine: no other field would say which.
-    """
-    work, client = asked.work, asked.client
-    runs = work.routine if isinstance(work, RoutineRun) else None
-    acted = isinstance(work, EntityAction | SceneRun)
-    proposed = sorted(e.entity_id for e in work.entities) if acted else []
-    scene = work.scene if isinstance(work, SceneRun) else None
-    record = replace(base, outcome=outcome_of(decision), entity_ids=tuple(proposed), scene_id=scene)
-    if isinstance(decision, Refused):
-        counted, reason = decision.counted, decision.reason
-        left_out = runs if reason is ReasonCode.OUT_OF_SCOPE else None
-        record = replace(record, tier=decision.tier, routine=left_out)
-        return replace(record, reason=reason, entity_count=counted)
-    # An approval and a request for confirmation both name a tier, the targets, the policy and
-    # the services: a challenge nobody confirms leaves no other record of what was asked.
-    if isinstance(decision, Approved):
-        decided, services = decision.action, {call.service for call in decision.action.calls}
-    else:
-        decided, services = decision, set(decision.services)
-    alone = decided.tier is Tier.KEY_ALONE  # what needs a press is asked about by policy
-    return replace(
-        record,
-        confirm=client.own_rule(routine=runs is not None) if alone else None,
-        tier=decided.tier,
-        entity_ids=record.entity_ids or tuple(sorted(decided.entity_ids)),
-        entity_count=len(decided.entity_ids),
-        services=tuple(sorted(service.dotted for service in services)),
-        policy_hash=decided.policy_hash,
-    )

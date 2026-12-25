@@ -219,6 +219,8 @@ src/haso_house/
     actuation.py control.py   the one actuation path (a dry run stops on it); act, run_routine, undo,
                           handle_utterance, which makes a sentence that names a routine that routine's
                           run_routine, and plans one that names a scene as its run [tests/usecases_actuation]
+    call_records.py       what the trail keeps of one call on that path: its decision, its questions and
+                          presses (pure)                                          [tests/usecases_actuation]
     named_plans.py        how the fast path reports a sentence that names a routine or scene whole, never
                           WHICH one                                               [tests/usecases_actuation]
     agent_scenes.py       AgentScenes, the scenes in force (read in the background, never by a request), who
