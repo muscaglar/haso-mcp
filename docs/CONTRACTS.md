@@ -2330,6 +2330,8 @@ Also:
 - So deleting a client's entry, or setting `suspended: true`, takes effect within seconds.
 - The key is then answered 401 (or 403). A confirmation the client was waiting for can no longer complete.
 - A reload that fails keeps the previous document in force, and is logged at `error`.
+- The open cue streams (section 5) of the clients it removed or changed are ended. Every other client keeps
+  its own.
 
 **A complete file.** The file below is `tests/fixtures/elm_clients.yaml`, with the hashes of published TEST
 keys. A meta-test keeps it equal to the Elm Cottage test double.

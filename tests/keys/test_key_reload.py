@@ -99,6 +99,24 @@ async def test_after_a_reload_that_removed_a_client_its_key_is_unknown_and_it_is
     assert registry.authenticate(LOUNGE_NODE_KEY).principal == lounge_node()
 
 
+async def test_a_load_tells_which_clients_it_changed_and_no_others(
+    clock: FakeClock, telemetry: RecordingTelemetry
+) -> None:
+    source = InMemoryKeySource(elm_clients())
+    registry = KeyRegistry(source, clock, telemetry)
+    await registry.reload()
+    assert len(registry.changed) == 4, "at first, everybody"
+
+    await registry.reload()
+    assert registry.changed == frozenset(), "a SIGHUP with nothing new"
+
+    kitchen, lounge, *others = elm_clients().entries
+    one_key_less = replace(kitchen, keys=kitchen.keys[1:])
+    source.replace(clients_document(one_key_less, lounge, *others[1:], serial=4))
+    await registry.reload()
+    assert registry.changed == {KITCHEN, others[0].client.client_id}, "a key less, an entry less"
+
+
 async def test_the_poll_reloads_only_when_the_fingerprint_changed_and_says_whether_it_did(
     clock: FakeClock, telemetry: RecordingTelemetry
 ) -> None:

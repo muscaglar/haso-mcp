@@ -162,7 +162,10 @@ class KeyRegistry:
         self._fingerprint: str | None = None
         self._last_failure: tuple[str, str | None] | None = None
         self._failure_said = -math.inf
-        self._install(ClientsDocument(0, ()))
+        self._document = ClientsDocument(0, ())
+        self.changed: frozenset[ClientId] = frozenset()
+        """The clients the last load added, removed or changed, a key of theirs included."""
+        self._install(self._document)
 
     def __repr__(self) -> str:
         return f"KeyRegistry(serial={self.serial}, clients={len(self._clients)})"
@@ -255,6 +258,11 @@ class KeyRegistry:
         return wait_at_most(self._clock, work, SOURCE_TIMEOUT_S)
 
     def _install(self, document: ClientsDocument) -> None:
+        before, now = (
+            {entry.client.client_id: entry for entry in held.entries}
+            for held in (self._document, document)
+        )
+        self.changed = frozenset(i for i in before | now if before.get(i) != now.get(i))
         self._document = document
         self._clients = {entry.client.client_id: entry.client for entry in document.entries}
         self._credentials = [(key, e.client) for e in document.entries for key in e.keys]

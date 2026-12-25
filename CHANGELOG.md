@@ -23,6 +23,9 @@ client, an operator, a file or a log reader can rely on.
   is sent: while it runs there is `nothing_to_undo`, and of two that overlap the one asked last is undone.
 - **contract** "Undo that" after a scene was saved is `refused / not_undoable`. It switched off the light that
   was set BEFORE the save and said "Undone.", which reads as if the scene had not been kept.
+- A reload of clients.yaml no longer cuts every node off. It ended the cue streams of ALL clients, and a node
+  takes that for the end of its connection: it dropped the call in flight and was away for a second because
+  somebody edited another client. Only the clients the reload added, removed or changed are let go.
 - A scene that could not be kept in time is not kept later. When the disk stalled for more than 5 seconds the
   answer was `store_unavailable`, "nothing was kept", and the write went on in its thread and replaced the
   old scene when the disk came back, with no audit record. It stops before it takes the old file's place.

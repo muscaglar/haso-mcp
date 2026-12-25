@@ -386,8 +386,8 @@ class Container:
                     await self.reload_clients()
 
     async def _clients_loaded(self) -> None:
-        # A node that is still welcome listens again and is checked again; a revoked one is not.
-        self._cue.end_streams()
+        # One that is still welcome listens again and is checked again; a revoked one is not.
+        self._cue.end_streams(self._registry.changed)
         await self._put_on_record(AuditEvent.CLIENTS_LOADED, self._registry.serial)
 
     async def _put_on_record(self, event: AuditEvent, serial: int) -> None:

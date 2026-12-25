@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 from collections import Counter
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -113,12 +113,13 @@ class BusOutboxCue:
     every stream that asked for tool-list changes.
 
     The composition root owns the one cue: it calls `end_streams` after every reload of the
-    clients document, and `close` before the HTTP server stops, or open streams hold the shutdown.
+    clients document, for the clients it changed, and `close` before the HTTP server stops, or open
+    streams hold the shutdown.
     """
 
     def __init__(self) -> None:
         self._bus = InMemorySubscriptionBus()
-        self._streams = ListenHandler(self._bus)
+        self._streams: dict[ClientId, ListenHandler] = {}
         self._open: Counter[ClientId] = Counter()
         self._closed = False
 
@@ -143,18 +144,25 @@ class BusOutboxCue:
             raise MCPError(types.INTERNAL_ERROR, "Subscription limit reached")
         self._open[node] += 1
         try:
-            return await self._streams(ctx, params)
+            streams = self._streams.setdefault(node, ListenHandler(self._bus))
+            return await streams(ctx, params)
         finally:
             self._open[node] -= 1
 
-    def end_streams(self) -> None:
-        """End every open stream gracefully, so that a node listens again and is checked again."""
-        self._streams.close()
+    def end_streams(self, nodes: Iterable[ClientId]) -> None:
+        """End the open streams of `nodes` gracefully, so that each listens and is checked again.
+
+        Only of those whose entry changed: a node takes the end of its stream for the end of its
+        connection, and drops the call it has in flight.
+        """
+        for node in nodes:
+            if (streams := self._streams.pop(node, None)) is not None:
+                streams.close()
 
     def close(self) -> None:
         """End every open stream and serve no new one: the server is shutting down."""
         self._closed = True
-        self.end_streams()
+        self.end_streams(tuple(self._streams))
 
 
 def build_voice_server(
