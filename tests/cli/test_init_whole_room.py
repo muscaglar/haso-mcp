@@ -1,8 +1,8 @@
 """What the drafts of `haso-mcp init` do with a request for the whole room, asked of the server.
 
 `reach` lists one light at a time, and "turn off the lights" asks for all that a room holds: one of
-them out of reach refuses the request. The drafts say so, with the way out, and here the REAL server
-runs on them to show that what they say is so.
+them out of reach refuses the request, and so do more than policy lets a request touch. The drafts
+say both, with the way out, and here the REAL server runs on them to show that what they say is so.
 """
 
 from __future__ import annotations
@@ -18,12 +18,15 @@ import pytest
 from haso_house.domain import AreaId, EntityId, JsonValue, Recognition, RecognitionSource
 from haso_house.keys import generate_key
 from haso_house.testing import Elm, FakeHouse, make_entity
+from haso_mcp.app import cli
 from tests.cli.conftest import CommandLine
 from tests.cli.drafts import (
     clients_of,
     drafted,
     policy_of,
     reached,
+    server_on,
+    switched_on,
     with_a_key,
 )
 from tests.e2e.harness import Cottage, act, open_cottage
@@ -194,3 +197,71 @@ async def test_a_room_with_nothing_in_the_way_is_switched_as_a_whole_and_nothing
         assert await _asked_for_the_room(cottage, key, "kitchen") == (("ok", None), KITCHEN)
     assert json.loads(as_json.out)["in_the_way"] == []
     assert "turn off the lights" not in (out / "clients.yaml").read_text() + as_json.out
+
+
+# ------------------------------------------------------------------ more lights than one request
+
+
+def _more_lights(total: int) -> Furnish:
+    """A kitchen of `total` lights that dim."""
+
+    def furnish(house: FakeHouse) -> None:
+        for number in range(total - len(KITCHEN)):
+            _light(f"light.kitchen_spot_{number}")(house)
+
+    return furnish
+
+
+@pytest.mark.parametrize(
+    ("lights", "as_drafted", "line"),
+    [
+        (6, ("ok", None), None),
+        (
+            7,
+            ("needs_confirmation", "soft_confirmation_required"),
+            "limits: {key_alone_max_entities: 7, witness_max_entities: 12}",
+        ),
+        (
+            13,
+            ("refused", "too_many_targets"),
+            "limits: {key_alone_max_entities: 13, witness_max_entities: 13}",
+        ),
+        (
+            32,
+            ("refused", "too_many_targets"),
+            "limits: {key_alone_max_entities: 32, witness_max_entities: 32}",
+        ),
+    ],
+)
+async def test_a_room_of_many_lights_gets_the_line_that_lets_one_request_switch_them(
+    haso: CommandLine, lights: int, as_drafted: tuple[str, str | None], line: str | None
+) -> None:
+    furnish = _more_lights(lights)
+    furnish(haso.house)
+    out = await drafted(haso, "--room", "kitchen")
+    as_json = await haso("init", "--out", str(haso.root / "json"), "--room", "kitchen", "--json")
+    policy = out / "policy.yaml"
+
+    async with _served(out, furnish) as (cottage, key):
+        assert (await _asked_for_the_room(cottage, key, "kitchen"))[0] == as_drafted
+    written = [one for one in policy.read_text().splitlines() if one.startswith("#limits:")]
+    assert written == ([] if line is None else [f"#{line}"])
+    steps = json.loads(as_json.out)["next"]
+    assert any(f"all {lights} lights" in step for step in steps) == (line is not None)
+    policy.write_text(switched_on(policy.read_text()))
+    async with _served(out, furnish) as (cottage, key):
+        outcome, changed = await _asked_for_the_room(cottage, key, "kitchen")
+        assert (outcome, len(changed)) == (("ok", None), lights)
+
+
+async def test_a_room_of_more_lights_than_any_policy_allows_is_told_so_without_a_line(
+    haso: CommandLine,
+) -> None:
+    _more_lights(33)(haso.house)
+    out = await drafted(haso, "--room", "kitchen")
+    text = (out / "policy.yaml").read_text()
+
+    assert "#limits:" not in text
+    assert "a key alone never switches more than 32" in _in_one_line(text)
+    linted = await haso("lint", environ=server_on(haso, out))
+    assert linted.code == cli.EXIT_OK

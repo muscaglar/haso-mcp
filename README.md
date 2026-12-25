@@ -416,8 +416,9 @@ What `init` gives you, and what it leaves to you:
   names it knows are English. So read the list of lights in `clients.yaml` yourself, and look there for a
   bridge's own room or zone light too: that is one light to this server, and moves lamps in other rooms.
 - **"Turn off the lights" may need one more step.** It asks for every light of the room at once, so it is
-  refused while a light that is kept out stands there: give that one another area in Home Assistant. The
-  report says so when it applies.
+  refused while a light that is kept out stands there: give that one another area in Home Assistant. A room
+  of more than 6 lights is asked about first, and one of more than 12 is refused, until you switch on the
+  `limits` line that `init` then writes into `policy.yaml`. The report says so when it applies.
 - **Everything else is switched off.** Your scripts, scenes, calendars and to-do lists stand in the drafts
   as comments, each with why it looks safe or does not. No script is ever called safe: it can do anything.
   A calendar or a list is personal whoever writes in it: anyone who can speak to the node can have it read

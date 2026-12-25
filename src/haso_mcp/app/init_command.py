@@ -36,6 +36,7 @@ from haso_mcp.app.draft_files import (
     client_id,
     draft_files,
     in_the_way_told,
+    too_many_told,
 )
 from haso_mcp.app.house_survey import CandidateKind, Room, Survey, called, rooms_told, shown
 from haso_mcp.app.lint import LintReport
@@ -235,8 +236,7 @@ class _Check:
 def _next_steps(out: Path, survey: Survey) -> Iterator[str]:
     policy, clients = (shlex.quote(str(out.absolute() / name)) for name in _POINTED_AT)
     yield "read the three files, and switch on what you want by deleting its #"
-    if hurdle := in_the_way_told(survey):
-        yield hurdle
+    yield from filter(None, (in_the_way_told(survey), too_many_told(survey)))
     yield (
         f"run `haso-mcp keygen`, and put its sha256 line under `keys:` of {client_id(survey)}, in "
         "place of the [], as far in as the note there shows"

@@ -3023,7 +3023,7 @@ id of equals.
 | File | Switched on | Switched off, as comments |
 |---|---|---|
 | `clients.yaml` | ONE voice client, `<area>-node`: scopes `house:act`, `house:read`, `node:self`; `key_alone: {areas: [<area>], domains: [light]}`; no witness | the scenes that set only lights the key reaches, under `key_alone.shared` |
-| `policy.yaml` | under `never`, every "light" of the WHOLE house that may be something else (below), with those that stand in no room | every script as a routine (at most 40), every scene under `audited_scenes` (at most 40) |
+| `policy.yaml` | under `never`, every "light" of the WHOLE house that may be something else (below), with those that stand in no room | every script as a routine (at most 40), every scene under `audited_scenes` (at most 40), and `limits` for a room of more than 6 lights (below) |
 | `household.yaml` | nothing | every calendar and every to-do list (at most 40 of each) |
 
 - `keys: []` stands in `clients.yaml` once, on a line of its own indented by four spaces: nobody can call the server
@@ -3055,12 +3055,15 @@ light to this server and moves all it stands for, in other rooms too (section 8,
 to look for one.
 
 **The room as a whole.** The key is proven light by light. "Turn off the lights" is ONE request for every light that
-Home Assistant has in the room (section 8), and can be refused while each lamp by itself works. The drafts and `next`
-say it, with the way out:
+Home Assistant has in the room (section 8), and can be refused while each lamp by itself works. `init` looks for the
+two causes, and the drafts and `next` say each with its way out:
 
 - Another light stands in the room: one that is kept out, one labelled `critical_power` or `haso_witness`, or a group
   that lists no members, or one that the key does not reach. Another area in Home Assistant takes it out of the way,
   and it stays out of reach. The line under `never` is to be deleted only for a lamp.
+- The room has more lights than one request may touch on the key alone (section 8, `limits`): more than 6 are asked
+  about first, more than 12 are refused. `policy.yaml` then holds the `limits` line for that number, switched off. For
+  more than 32 there is no such line, because no policy lets a key alone switch more at once.
 
 A light to keep out whose unique id or platform `policy.yaml` cannot hold (an empty one, say) stops `init`, with the
 light's entity id: the label `critical_power` in Home Assistant refuses it to every client instead.

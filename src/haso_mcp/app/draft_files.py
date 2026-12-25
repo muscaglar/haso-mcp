@@ -16,6 +16,9 @@ from dataclasses import astuple
 import yaml
 
 from haso_house.domain import (
+    DEFAULT_KEY_ALONE_MAX_ENTITIES,
+    DEFAULT_WITNESS_MAX_ENTITIES,
+    HARD_KEY_ALONE_MAX_ENTITIES,
     MAX_ROUTINES,
     MAX_TODO_LIST_NAME_LENGTH,
     MAX_TODO_LISTS,
@@ -90,6 +93,27 @@ def in_the_way_told(survey: Survey) -> str | None:
     return told
 
 
+def too_many_told(survey: Survey) -> str | None:
+    """Why one request does not switch every light of the room, and the way out; None if it does."""
+    lights, most = len(survey.room.lights), HARD_KEY_ALONE_MAX_ENTITIES
+    if lights <= DEFAULT_KEY_ALONE_MAX_ENTITIES:
+        return None
+    asked = f'a request for all {lights} lights of the room ("turn off the lights")'
+    if lights > most:
+        return (
+            "make two areas of the room in Home Assistant, or ask for fewer of its lights at once: "
+            f"{asked} is refused, because a key alone never switches more than {most}"
+        )
+    if lights > DEFAULT_WITNESS_MAX_ENTITIES:
+        now = f"refused, because it is for more than {DEFAULT_WITNESS_MAX_ENTITIES}"
+    else:
+        now = f"asked about first, because it is for more than {DEFAULT_KEY_ALONE_MAX_ENTITIES}"
+    return (
+        f"switch on the line `limits` of {POLICY_FILE}, if {asked} should run: without it, it is "
+        f"{now}. A key reaches no light more by it, only more of them at once"
+    )
+
+
 # ------------------------------------------------------------------------------------ the files
 
 
@@ -113,6 +137,10 @@ def _policy(survey: Survey) -> Iterator[str]:
             yield f"  {{id: draft.not_a_lamp_{number}, {_reference(ref)}}},"
         yield "  ]"
         yield ""
+    if many := too_many_told(survey):
+        yield from _notes(f"LIMITS. {_sentence(many)}")
+        yield from _switched_off(_limits(len(survey.room.lights)))
+        yield ""
     yield from _notes(
         "ROUTINES. Every script of the house. None can run until its lines are switched on, and "
         "none is safe to switch on unread. Switched on as it stands here, a routine still needs a "
@@ -127,6 +155,13 @@ def _policy(survey: Survey) -> Iterator[str]:
         "before you list it, and again when somebody has changed it."
     )
     yield from _section(survey, CandidateKind.SCENE, ["audited_scenes:"], _scene)
+
+
+def _limits(lights: int) -> Iterator[str]:
+    """The line that lets one request switch `lights` of them, where policy can."""
+    if lights <= HARD_KEY_ALONE_MAX_ENTITIES:
+        most = max(lights, DEFAULT_WITNESS_MAX_ENTITIES)  # written out: it never follows by itself
+        yield f"limits: {{key_alone_max_entities: {lights}, witness_max_entities: {most}}}"
 
 
 def _clients(survey: Survey) -> Iterator[str]:
