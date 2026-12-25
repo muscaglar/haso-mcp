@@ -302,6 +302,10 @@ def test_a_text_that_opens_a_template_is_refused_since_an_older_home_assistant_r
         "Write to ben@bank.example",
         "Open 192.0.2.7/login",
         "\uff48\uff54\uff54\uff50\uff1a//x",
+        # Drawn as "bank.example" to the letter, and a browser that is handed it leaves them out.
+        "Log in at bank.\N{VARIATION SELECTOR-16}example",
+        "Log in at bank.e\N{COMBINING GRAPHEME JOINER}x\N{VARIATION SELECTOR-1}ample",
+        "Log in at bank.\N{MONGOLIAN FREE VARIATION SELECTOR ONE}example",
     ],
 )
 @pytest.mark.parametrize("field", ["text", "title", "destination"])

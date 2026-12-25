@@ -19,6 +19,7 @@ from urllib.parse import quote, urlencode, urlsplit
 
 from haso_house.domain.errors import InvalidValueError
 from haso_house.domain.household import printable_line
+from haso_house.domain.phrases import as_drawn
 
 PHONE_TEXT_LENGTHS: Mapping[str, int] = MappingProxyType(
     {"person": 40, "text": 400, "title": 60, "destination": 200}
@@ -119,10 +120,14 @@ def _opens_template(text: str | None) -> bool:
 
 
 def _holds_web_address(text: str | None) -> bool:
-    """Whether `text` holds a link or a domain name, full-width letters and dots read as plain."""
+    """Whether `text` holds a link or a domain name.
+
+    Read as a person sees it and a browser takes it: full-width letters and dots as plain ones,
+    and nothing in between that is not drawn.
+    """
     if text is None:
         return False
-    return _WEB_ADDRESS.search(unicodedata.normalize("NFKC", text)) is not None
+    return _WEB_ADDRESS.search(unicodedata.normalize("NFKC", as_drawn(text))) is not None
 
 
 def _is_allowed_link(link: str) -> bool:

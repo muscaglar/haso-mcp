@@ -296,7 +296,7 @@ from haso_house.domain.phones import (
     TravelMode,
     phone_push,
 )
-from haso_house.domain.phrases import spoken_name, spoken_phrase
+from haso_house.domain.phrases import as_drawn, spoken_name, spoken_phrase
 from haso_house.domain.policy import (
     BUILT_IN_NEVER,
     CLAMPED_KEY_ALONE_SERVICES,
@@ -483,7 +483,7 @@ __all__ = [
     "WeatherRequest", "WeatherUnits", "WeatherWhen", "typed_forecast",
     # spoken forms: the words a model reads out beside a reading, a duration or a time; a name
     "NO_SPOKEN_LANGUAGE", "SPOKEN_OFF", "WORDINGS", "SpokenConfig", "SpokenForms",
-    "SpokenLanguage", "Wording", "spoken_name", "spoken_phrase", "with_spoken",
+    "SpokenLanguage", "Wording", "as_drawn", "spoken_name", "spoken_phrase", "with_spoken",
     # where the house is: the owner's rounding and words, and typed fields only
     "DEFAULT_LOCATION_DECIMALS", "MAX_LOCATION_DECIMALS",
     "MAX_PLACE_LENGTH", "HouseLocation", "LocationConfig", "is_place",

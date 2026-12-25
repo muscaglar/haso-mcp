@@ -1585,7 +1585,8 @@ in the order of household.yaml. Nothing is asked of Home Assistant.
 
 **A web address in a note.** `refused / invalid_arguments`, "I can't put a web address on a phone.", when
 `text`, `title` or `destination` (it stands in for a title that is not given) holds one. The only link of a note
-is the server's own. What counts, after full-width characters are read as plain ones:
+is the server's own. What counts, after full-width characters are read as plain ones and characters that are
+not drawn at all are left out:
 
 - a scheme and `://`, and `www.`;
 - a full stop with a character that is no space right before it and two letters, or `xn--`, right behind it:
@@ -1721,9 +1722,10 @@ Home Assistant script that the OWNER writes decides how: which speaker, which vo
   is left after dropping one is not what the person asked to be said.
 - A line that holds one of household.yaml's `speech.never_say` is refused, from every client, and nothing is
   sent: a speaker that said the wake word would wake the node beside it, and the rest of the line would be a
-  command there, in a conversation of its own with no taint. Only letters and digits are compared, from the
-  start of a word, whatever stands between them: "HEY-COTTAGE!", "h e y cottage" and "Hey cottages" are all
-  `hey cottage`, and "they cottage" is not. Another spelling of the same sound ("hay cottage") is not found.
+  command there, in a conversation of its own with no taint. Only letters and digits that somebody can see are
+  compared, from the start of a word, whatever stands between them: "HEY-COTTAGE!", "h e y cottage" and "Hey
+  cottages" are all `hey cottage`, and "they cottage" is not. Another spelling of the same sound ("hay
+  cottage") is not found.
 - The ONE request is `script.turn_on` on the script's entity with
   `{"variables": {"room": <the room as household.yaml spells it>, "message": <text>}}`. It returns once the
   script has STARTED. No other variable, no entity id, no service and no script comes from a client.

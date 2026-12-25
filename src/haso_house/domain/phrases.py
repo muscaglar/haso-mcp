@@ -28,6 +28,11 @@ nothing at all. Among them are letters (the Hangul fillers) and marks (the varia
 so neither category keeps them out of a phrase."""
 
 
+def as_drawn(text: str) -> str:
+    """`text` without the characters that nobody sees, for a rule about what a person reads."""
+    return "".join(char for char in text if not _ignorable(char))
+
+
 def spoken_phrase(text: str) -> str | None:
     """`text` as a phrase of the vocabulary, or None when it cannot be one.
 

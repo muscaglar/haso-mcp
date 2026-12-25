@@ -32,6 +32,7 @@ from haso_house.domain import (
     SayInRoomRequest,
     ToolEnvelope,
     ToolOutcome,
+    as_drawn,
     spoken_line,
 )
 from haso_house.ha import SpeechHa
@@ -72,8 +73,11 @@ def _one_line(name: str) -> str:
 
 
 def _folded(text: str) -> str:
-    """`text` as two spellings are compared: no case, no accent, full-width letters as plain."""
-    apart = unicodedata.normalize("NFKD", text)
+    """`text` as two spellings are compared: no case, no accent, full-width letters as plain.
+
+    Nor what nobody sees: a voice may read a word with an invisible letter in it as the word.
+    """
+    apart = unicodedata.normalize("NFKD", as_drawn(text))
     return "".join(each for each in apart if not unicodedata.combining(each)).casefold()
 
 
