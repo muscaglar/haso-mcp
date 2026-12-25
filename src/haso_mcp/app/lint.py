@@ -164,9 +164,13 @@ class LintReport:
         household: Household | None,
         house: HouseView,
         snapshot: HouseSnapshot,
-        phones: frozenset[str],
+        phones: frozenset[str] | None = None,
     ) -> LintReport:
-        """Check every file the server reads against `snapshot` and the house's `phones`."""
+        """Check every file the server reads against `snapshot`.
+
+        `phones` are the actions Home Assistant has under `notify`; None when nobody asked it, and
+        then the phones of household.yaml are not checked.
+        """
         lint = HouseLint(snapshot)
         checks = [
             *_located(settings.clients_file, lint.client_problems(clients)),

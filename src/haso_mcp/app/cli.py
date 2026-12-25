@@ -288,7 +288,7 @@ async def _lint(call: _Call) -> int:
     async with _mirrored(container, call.clock) as snapshot:
         household = container.household
         listed = household is not None and household.config.phones is not None
-        phones = await NotifyActionsHa(container.link).names() if listed else frozenset[str]()
+        phones = await NotifyActionsHa(container.link).names() if listed else None
         report = LintReport.of(
             settings,
             container.clients.everyone(),

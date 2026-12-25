@@ -43,10 +43,12 @@ def label_problems(clients: Sequence[Client], snapshot: HouseSnapshot) -> Iterat
             yield None if label in worn else f"{nothing} in the house, so it opens nothing"
 
 
-def phone_problems(household: Household | None, phones: frozenset[str]) -> Iterator[str | None]:
-    """One answer per person of household.yaml; `phones` are the actions under `notify`."""
+def phone_problems(
+    household: Household | None, phones: frozenset[str] | None
+) -> Iterator[str | None]:
+    """One answer per person of household.yaml, against `phones`; see `LintReport.of`."""
     config = None if household is None else household.config.phones
-    for person in config.people if config is not None else ():
+    for person in config.people if config is not None and phones is not None else ():
         gone = f"phones {person.name}: Home Assistant has no action notify.{person.notify}"
         yield None if person.notify in phones else gone
 
