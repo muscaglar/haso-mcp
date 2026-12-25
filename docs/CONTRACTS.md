@@ -51,11 +51,13 @@ Every tool on every mount answers with one connector-neutral JSON object:
 |---|---|---|
 | `contract` | integer | The contract version the envelope was written for. Currently `1`. |
 | `status` | string | One of the six values below. A client can switch on it. |
-| `say` | string, optional | Server-authored text a voice client may speak VERBATIM. Absent means stay SILENT. A complete success says nothing. Neither does any `miss` of `handle_utterance` (the words go on to the client's language model). A `no_match` of `act` or `query` is spoken. `find` has none: nothing found is `ok` with no entities, and silent. |
+| `say` | string, optional | Server-authored text a voice client may speak VERBATIM. Absent means stay SILENT. Speak it whenever it is there, whatever the `status`. A complete success of `act` says nothing. Neither does any `miss` of `handle_utterance` (the words go on to the client's language model). A `no_match` of `act` or `query` is spoken. `find` has none: nothing found is `ok` with no entities, and silent. |
 | `detail` | object, optional | Opaque data for the client's language model. Shapes per tool are in section 3. Client code never branches on it. |
 | `reason` | string, optional | A stable machine code. Present for every status except `ok`. |
 
-An absent optional field is OMITTED, never sent as `null`. A reader treats an explicit `null` as absent.
+An absent optional field OF THE ENVELOPE is OMITTED, never sent as `null`. A reader treats an explicit `null`
+as absent. A row inside `detail` may hold a `null` where its shape below says so. An explicit `null` in the
+ARGUMENTS of a call is `invalid_arguments`.
 
 **When there is a `say`.** Every `refused`, `unavailable` and `partial` envelope carries `say`. A few `ok`
 answers speak too:
@@ -71,20 +73,23 @@ answers speak too:
   there any more." (section 3.1).
 - `send_to_phone`: "Sent to Alice's phone." (section 3.3).
 - `say_in_room`: "Said it in the Kitchen." (section 3.3).
+- `undo`: "Undone." `notes_append`: "Noted." `todo_add`: "Added.", or "Added 3 things." `todo_done`: "Ticked
+  off.", or "Ticked off 3 things."
 
 **The words are fixed.** Each reason has a fixed sentence (`DEFAULT_SAY` in
-`src/haso_house/domain/envelope.py`). Five reasons are worded by their CAUSE instead, in the fixed templates
-below. A template holds whole numbers, and never an entity, a name or an area. There are five exceptions.
-The question every `save_scene` asks names the area and the scene, because that is what the person says yes
-to. The answer of a `send_to_phone` that was sent names the person, as household.yaml spells the name,
-because that is whom the person asked for. The answers of a `say_in_room` name rooms, as household.yaml
-spells them: the room it was said in, or, for a room household.yaml does not list, every room it does,
-because those are where the house can speak. The question of a client whose clients.yaml entry sets
-`confirm` names the action, the thing and the room, because that is what the person says yes to; it names
-only what that client may read (section 5). The answer of a `todo_add` or `todo_done` that was done in part
-names the items that were not, in the caller's own words, because a person who hears only a number cannot say
-them again (section 3.3). A routine's own question is no template at all: it is the owner's line in
-policy.yaml (`ask`, section 8), said as written.
+`src/haso_house/domain/envelope.py`). Some reasons are worded by their CAUSE instead, in the fixed templates
+below; `no_match`, `some_calls_failed` and `history_unavailable` have words of their own at some tools
+(sections 3.1 and 3.3). A template holds whole numbers, and never an entity, a name or an area, with these
+exceptions. The prompt for a press names the one area it acts in, or the routine (section 5). The question
+every `save_scene` asks names the area and the scene, because that is what the person says yes to. The answer
+of a `send_to_phone` that was sent names the person, as household.yaml spells the name, because that is whom
+the person asked for. The answers of a `say_in_room` name rooms, as household.yaml spells them: the room it
+was said in, or, for a room household.yaml does not list, every room it does, because those are where the
+house can speak. The question of a client whose clients.yaml entry sets `confirm` names the action, the thing
+and the room, because that is what the person says yes to; it names only what that client may read (section
+5). The answer of a `todo_add` or `todo_done` that was done in part names the items that were not, in the
+caller's own words, because a person who hears only a number cannot say them again (section 3.3). A routine's
+own question is no template at all: it is the owner's line in policy.yaml (`ask`, section 8), said as written.
 
 | Reason | When | `say` |
 |---|---|---|
@@ -111,7 +116,7 @@ the same in every row.
 |---|---|---|
 | `ok` | Done, completely. | - |
 | `partial` | Some of it was done; `detail` says which part. Also a SENTENCE that ran out of time, and may have been done (section 3.1). | no |
-| `refused` | The server decided not to. | no, the same call will be refused again |
+| `refused` | The server decided not to. | not by a program: the same call is refused again. Exceptions: `rate_limited` after `detail.retry_after_s`, and `challenge_mint_limited` later. A confirmation that failed, or `policy_changed`, only when the person asks again. `tainted_session` of `handle_utterance` after the wake word |
 | `needs_confirmation` | A confirmation round is open (section 5). Never sent as a tool RESULT: it travels only in the result `_meta` of an input-required result. | the SAME call, as that section says |
 | `unavailable` | The request was fine; the house could not serve it. | later |
 | `miss` | Understood, but nothing matched. On the fast path: fall through to the language model. | no |
@@ -123,7 +128,8 @@ is answered with:
 - a fixed text that never repeats the exception's message;
 - NO structured content.
 
-The SDK may produce JSON-RPC `-32603` instead. A client treats both alike: not retryable, nothing to speak.
+That is a crash in a tool. One in a resource read is JSON-RPC `-32603`. A client treats both alike: not
+retryable, nothing to speak.
 Section 11 lists which failures are HTTP statuses, which are JSON-RPC errors and which are envelopes.
 
 **The contract version** is the integer `CONTRACT_VERSION = 1`.
@@ -179,8 +185,9 @@ A voice client tells the server about the current turn: was there a wake word, i
 section is for client authors. A claim can only make the server stricter, never more lenient.
 
 The client sends its description of the turn with every tool call it makes INSIDE a turn. Those calls are
-`handle_utterance`, `act`, `run_routine`, `undo`, `run_scene`, `save_scene`, `find`, `query`, `weather` and
-`location`. The claim goes in the request `_meta`, under the key **`io.github.voice-node/turn`**:
+`handle_utterance`, `act`, `run_routine`, `undo`, `run_scene`, `save_scene`, `find`, `query`, `weather`,
+`location` and every tool of `/household/mcp`. The claim goes in the request `_meta`, under the key
+**`io.github.voice-node/turn`**:
 
 ```json
 {"_meta": {"io.github.voice-node/turn": {
@@ -198,7 +205,7 @@ The prefix of this key is a fixed string of contract version 1. So is the prefix
 | `tainted` | boolean | | The session has consumed untrusted content. |
 | `sources` | string[] | at most 16, each at most 64 | Opaque labels for where the session's untrusted content came from: connector ids (`house`) and tool names (`notes__search`) are both fine. `[]` when clean. The server never interprets them. |
 | `transcript` | string | at most 2000 | The verbatim words of the turn. `""` is valid. |
-| `media_playing` | boolean, optional | | Media is audible in the room. Can only ADD a soft confirmation. |
+| `media_playing` | boolean, optional | | Media is audible in the room. Can only ADD a soft confirmation. The voice node does not send it yet, so `soft_confirm.when_media_playing` has no effect there |
 
 **Rules.**
 
@@ -224,11 +231,14 @@ The prefix of this key is a fixed string of contract version 1. So is the prefix
   that named an agent scene (section 3.1).
 - The exception is a sentence that names a routine. That is `run_routine`'s call, and it is refused as
   `run_routine` is, wake word or not.
+- Every tool of `/household/mcp`: a write in a tainted session, a write without a usable claim and, while
+  household reads taint, a read without one are `refused / tainted_session`.
 - `find`, `query`, `weather`, `location`, `node_hello`, `outbox_ack` and resource reads are never refused for
   taint.
 
-`wake_word: false` or `media_playing: true` on a KEY_ALONE action adds a SOFT confirmation (section 5). A
-routine with its own question (`ask`, section 8) asks it whatever the claim says.
+`wake_word: false` or `media_playing: true` on a KEY_ALONE action adds a SOFT confirmation (section 5), unless
+the owner switched that trigger off in policy.yaml's `soft_confirm` (section 8). A routine with its own
+question (`ask`, section 8) asks it whatever the claim says.
 
 **Calls outside a turn.** A node's own code makes some calls outside any turn: `node_hello`, `outbox_ack`,
 every resource read and `tools/list`. These normally carry NO claim.
@@ -236,7 +246,9 @@ every resource read and `tools/list`. These normally carry NO claim.
 - The server reads a missing claim as the unusable claim above. That changes nothing for these entry points.
 - It is NOT an event worth a warning. With no session id there is no session to taint. So nothing is logged
   at `warning` and no taint metric is raised.
-- Only the actuating tools fold a claim into the server's taint ledger.
+- The five actuating tools (never a dry run), `save_scene` and every tool of the household mount fold a claim
+  into the server's taint ledger. `find`, `query`, `weather`, `location`, `node_hello`, `outbox_ack`, resource
+  reads and the operator tools do not.
 
 ## 3. Tools (`domain/calls.py`, `ports/application.py`)
 
@@ -251,9 +263,14 @@ spoken forms. Sections 3.1 to 3.3 then describe each tool, mount by mount.
 - The same key with other arguments is `idempotency_conflict`.
 - The key is IDENTICAL in every round and retry of one call. It differs between any two calls, across a
   restart of the node too. The server checks only its length.
-- Only actions that EXECUTED, or may have, are stored. A refusal or a miss is evaluated again.
-- Five tools take no key: `save_scene` (it changes nothing of the house), `find`, `query`, `node_hello` and
-  `outbox_ack`.
+- Only actions that EXECUTED, or may have, are stored. A refusal or a miss is evaluated again. A run in which
+  every call failed is not stored either, but the executor still replays it for 60 seconds: the same key gets
+  the same failure and nothing is sent. To really try a failed action again, use a NEW key.
+- Only `handle_utterance`, `act`, `run_routine`, `undo` and `run_scene` take a key. No other tool does, and
+  sending one is `invalid_arguments`.
+- So nothing protects the five household writes (section 3.3) of a client that is not asked first. Sent again
+  after a lost answer, a note, an item, a push or a spoken sentence happens twice. A program never retries
+  them by itself.
 
 **A call sent again because its answer was lost.** This is the same client, key and arguments, with NO
 `requestState`. The server answers it from an answer memory.
@@ -275,8 +292,9 @@ What the memory stores:
 - in memory only (a restart forgets it);
 - at most 256 answers (the one not asked for the longest goes first).
 
-What it never stores, so is evaluated again: a refusal, a miss, a run in which nothing can have changed, and
-a dry run. A dry run is never ANSWERED from it either.
+What it never stores, so policy evaluates it again: a refusal, a miss, a run in which nothing can have
+changed, and a dry run. Of these the run in which nothing can have changed is still replayed by the executor
+for 60 seconds under its own key ("The idempotency key", above). A dry run is never ANSWERED from it either.
 
 Three more cases:
 
@@ -331,8 +349,9 @@ Why it is safe:
   (JSON-RPC `-32602`, section 5).
 
 How it is audited: as a `decision` record and a `tool_call` record, both with `dry_run: true`, and NO
-`execution` record (section 9). A dry run that misses, or is refused at the door, leaves the `tool_call`
-record alone, still marked.
+`execution` record (section 9). A dry run refused at the door, or a `handle_utterance` dry run that misses,
+leaves the `tool_call` record alone, still marked. An `act` or `run_scene` that misses writes its `decision`
+record (`refused / no_match`) as a real call does.
 
 **Arguments.** The schemas below are published as each tool's `inputSchema`, word for word.
 
@@ -388,8 +407,8 @@ What is said, in British English (`en-GB`, policy.yaml's `spoken`, section 8; th
 - A number with no unit, or in a unit the table does not hold.
 - A number that is not finite, or is a billion or more.
 - A time or a day, unless the owner wrote a time zone (section 8). The zone is policy.yaml's
-  `spoken.timezone`, else its `weather.timezone`. With neither, no time or day gets words: a time said in the
-  wrong zone is worse than none.
+  `spoken.timezone`, else its `weather.timezone`. With neither, no moment and no day gets words, since a time
+  said in the wrong zone is worse than none; a bare time of day, which has no zone, still does.
 - Anything at all with `spoken: {language: none}`: then no answer carries `spoken`.
 
 **Which zone.** A `weather` answer says its times in `weather.timezone`. An `agenda` says its events in
@@ -497,9 +516,11 @@ resolved entities: policy, the taint rule included, is applied to the resulting 
   tainted session would be answered "Ask me again after the wake word".
 - **Length.** A `text` that is blank once stripped is `invalid_arguments`. A sentence of more than 12 words
   is a silent `miss / not_recognised`.
-- **No area named.** A sentence that names no area ("turn on the lights") is only matched for a client whose
-  `anchor` is configured (section 7). For other clients it is a silent miss. The client's language model then
-  calls `act` instead, where an absent area means the caller's own room.
+- **No area named.** A sentence that names neither a place nor a thing ("turn on the lights") needs a client
+  whose `anchor` stands in its own area (section 7). For other clients it is a silent miss. One that names a
+  thing and no place is planned for any client: the match in the caller's room, else a match in one single
+  other area. After a miss the client's language model calls `act` instead, where an absent area means the
+  caller's own room.
 - **The whole house.** "Turn off all the lights" and "turn the lights off everywhere" mean every light Home
   Assistant offers, not those of the caller's room. Policy places each of them, as for `act` with
   `area: "*"`: more than the key-alone cap ask first, more than the upper cap are refused in words. One light
@@ -686,7 +707,7 @@ or more.
 | - | any target outside both of the client's scopes | `miss / no_match`, exactly as if it did not exist. Checked second. |
 | - | more resolved entities than that cap, counted as section 8 says | `refused / too_many_targets`; the resolver never truncates. Checked third, after scope, so a group padded with one id cannot tell whether that id exists |
 | NEVER | any target on the NEVER list | `refused / never_tier`, for every client |
-| KEY_ALONE | every target in the client's own area or its named shared set, at most `limits.key_alone_max_entities` entities (6 by default; a client's own `key_alone.max_entities` can lower it), a key-alone service (lights, audited scenes, media transport and volume, climate set-point), for volume, set-point and a light's colour temperature a CONFIGURED clamp the value is brought inside (`set_color_temp` for the white of `set_light`), and a colour only where policy.yaml says `colors: {key_alone: true}` | runs at once; or a SOFT confirmation when the turn had no wake word or media is playing |
+| KEY_ALONE | every target inside the client's `key_alone` reach of clients.yaml: the areas it lists (or `all`), narrowed by `domains` when given, and its `shared` entities (section 7). That need not be the client's own room. At most `limits.key_alone_max_entities` entities (6 by default; a client's own `key_alone.max_entities` can lower it), a key-alone service (lights, audited scenes, media transport and volume, climate set-point), for volume, set-point and a light's colour temperature a CONFIGURED clamp the value is brought inside (`set_color_temp` for the white of `set_light`), and a colour only where policy.yaml says `colors: {key_alone: true}` | runs at once; or a SOFT confirmation when the turn had no wake word or media is playing (each unless `soft_confirm` switches it off) |
 | KEY_ALONE, asked | every target key-alone as above, MORE of them than the key-alone cap and at most the witness cap (never more than 32), a client with NO witness set up, and `limits.many_without_witness: ask` (the default) | a SOFT confirmation that says how many ("That's 11 things at once. Shall I go ahead?"); after the yes it runs on the key alone and is audited like any soft-confirmed action. A client that HAS a witness is not asked: it needs the press, as below |
 | WITNESS | another area inside the witness scope, more entities than the key-alone cap and at most the witness cap (7 to 12 by default), covers, vacuum, climate mode, anything labelled `haso_witness`, a volume, set-point or colour temperature for which policy.yaml has NO clamp, and a colour a light would be sent where policy.yaml does not open colours to the key alone | a WITNESS challenge; `witness_unavailable` when the client has no usable pinned witness, in words that say why (section 1). A spoken yes never opens this row, whatever `many_without_witness` says |
 | - | a tainted session | `refused / tainted_session` ("ask me again after the wake word") |
@@ -695,8 +716,8 @@ or more.
 
 | Status | Shape |
 |---|---|
-| `ok`, `partial` | `{"changed": [entity_id], "failed": [entity_id], "replayed": bool, "clamped"?: {"clamp_id": str, "requested": number, "applied": number}, "left_out"?: {entity_id: ["brightness" \| "color_temp" \| "color"]}, "volume_unknown"?: [entity_id]}`; `left_out` only for a `set_light` a light could not take all of, `volume_unknown` only for an `unmute` that sent a player that cannot mute nothing, and then an `ok` says so (above) |
-| `ok` of a dry run | `{"dry_run": true, "services": [str], "would_change": [entity_id], "would_need"?: "soft" \| "witness", "count"?: int, "clamped"?: {...}, "left_out"?: {...}, "volume_unknown"?: [...]}`; with `"witness"`, `would_change` is only what the caller named itself and `count` is how many would change (section 3, "Dry run") |
+| `ok`, `partial` | `{"changed": [entity_id], "failed": [entity_id], "replayed": bool, "clamped"?: {"clamp_id": str, "requested": number, "applied": number}, "left_out"?: {entity_id: ["brightness" \| "color_temp" \| "color"]}, "volume_unknown"?: [entity_id]}`; `left_out` only for a `set_light` a light could not take all of, `volume_unknown` only for an `unmute` that sent a player that cannot mute nothing, and then an `ok` says so (above). `clamped` is the FIRST adjustment only: with several targets under different clamps, or a `set_light` whose white and brightness were both bounded, others were made that it does not list |
+| `ok` of a dry run | `{"dry_run": true, "services": [str], "would_change": [entity_id], "would_need"?: "soft" \| "witness", "count"?: int, "clamped"?: {...}, "left_out"?: {...}, "volume_unknown"?: [...]}`; `clamped`, `left_out` and `volume_unknown` only without `would_need`: a dry run that would be asked about does not say what would be bounded or left out; with `"witness"`, `would_change` is only what the caller named itself and `count` is how many would change (section 3, "Dry run") |
 | `needs_confirmation` (only in the result `_meta` of a confirmation round, section 5) | `{"kind": "soft" \| "witness", "expires_in_s": whole seconds, never negative}` |
 | `refused / never_tier` | `{"blocked": [entity_id]}`: only ids the caller named itself; absent otherwise |
 | `refused / too_many_targets` | `{"limit": 12}`: the witness cap in force (not how many matched: that would count what the caller may not see) |
@@ -829,9 +850,8 @@ client since.
 
 **How it works.** Before an approved action runs, the server reads the state of each target from its mirror.
 `undo` turns that into an ORDINARY action on the entities that were changed, or may have been (their call ran
-out of time, and a slow hub often did it all the same): `turn_on`/`turn_off`,
-`set_brightness`, `set_volume`, `mute`/`unmute`, `media_play`/`media_pause`, `set_temperature` or
-`set_position`.
+out of time, and a slow hub often did it all the same): `turn_on`/`turn_off`, `set_brightness`, `set_light`,
+`set_volume`, `mute`/`unmute`, `media_play`/`media_pause`, `set_temperature` or `set_position`.
 
 - It sends that action down the same path as `act`: scope, the NEVER list, clamps, the tier, the taint rule,
   the rate limit, the audit trail. Undo is never a way round policy.
@@ -845,11 +865,12 @@ out of time, and a slow hub often did it all the same): `turn_on`/`turn_off`,
 - lights: on, off, brightness, and the look a `set_light` changed. The look is put back as the light reported
   it: a colour as `rgb_color`, a white as `color_temp_kelvin`, at its brightness. A light that was off is
   switched off again.
-- media volume, mute, play and pause. A `mute` of a player that cannot mute (`act`, above) is put back by
-  `unmute`, which sets the volume it had again: the volume `undo` read itself before the mute, as it does
-  for `set_volume`, even when another client has unmuted that player since. So a muted area that held
-  both kinds of player, or two such players at two volumes, is put back by one `unmute`. An `unmute` of
-  one is put back by `mute` where it was at 0, else by `set_volume`;
+- media volume and mute; play and pause of a player that was playing or paused (one that was idle or off has
+  no inverse). A `mute` of a player that cannot mute (`act`, above) is put back by `unmute`, which sets the
+  volume it had again: the volume `undo` read itself before the mute, as it does for `set_volume`, even when
+  another client has unmuted that player since. So a muted area that held both kinds of player, or two such
+  players at two volumes, is put back by one `unmute`. An `unmute` of one is put back by `mute` where it was
+  at 0, else by `set_volume`;
 - a climate set-point;
 - a cover (`open`, `close`, `set_position`), put back to the position it had.
 
@@ -861,7 +882,8 @@ A colour or a white is put back through policy like any look: it needs what a `s
 - an action whose targets were in DIFFERENT states before. Three lights at three brightnesses have no single
   inverse. Lights that were simply all on, or all off, do;
 - a target whose state the mirror could not tell: a light that was lit and reported no colour mode, or a
-  colour mode without its colour, or a player that cannot mute and reported no volume;
+  colour mode without its colour, or, for a `set_brightness`, no brightness; a player that cannot mute and
+  reported no volume; a thermostat with no set-point;
 - a target that no longer exists;
 - a scene that was saved (`save_scene`): it is kept, and only the owner forgets one.
 
@@ -870,7 +892,8 @@ A colour or a white is put back through policy like any look: it needs what a `s
 - after an undo;
 - after 5 minutes;
 - after a restart;
-- after an action that changed nothing;
+- after an action whose targets were all as asked already (one in which every call FAILED is different: it
+  leaves the place to the action before it, which `undo` then puts back if it is under five minutes old);
 - for a client that has done nothing.
 
 A dry run leaves nothing to undo.
@@ -887,6 +910,8 @@ A dry run leaves nothing to undo.
 
 - Repeating the SAME `undo` (same key) within the idempotency window (60 seconds) replays the first answer
   (`detail.replayed: true`) and calls nothing.
+  If the client did something else in between, the same key is answered `idempotency_conflict`. Nothing is
+  undone then either.
 - After the window, the same key is answered `nothing_to_undo`, like any other.
 - An undo is never run a second time. Of two undos in flight under two keys, the one that reaches the
   executor first runs. The other is answered `nothing_to_undo`. Its approved DECISION record then has no
@@ -928,8 +953,10 @@ scenes. `scene` names one as a sentence names a routine (`handle_utterance`, abo
   opt-in and the service table, as that `act` would be.
 - The tier of the run is the strictest of its parts' and of its count. Nothing is trimmed. A scene can never
   do what its lights could not be told directly.
-- What a light cannot take of its look is left out and said, as `act` says it.
-- A soft confirmation when the turn had no wake word or media is playing.
+- What a light cannot take of its look is left out and said, as `act` says it. When lights are missing as well
+  (below), only the missing lights are said; `detail.left_out` still lists the other.
+- A soft confirmation when the turn had no wake word or media is playing, unless `soft_confirm` switches it
+  off.
 - A witness where a part needs one: "Press the confirm button to set 4 things in the Lounge.", which names no
   scene.
 - `refused / tainted_session` in a tainted session.
@@ -1084,7 +1111,8 @@ key-alone or witness scope, and not on the NEVER list.
 - Something the key may not read is as absent as ever: the same empty answer, byte for byte.
 
 `detail`:
-`{"entities": [{"entity_id", "name", "area", "domain", "state", "spoken"?: {"state"}}], "total": integer, "truncated": bool, "untrusted"?: true}`.
+`{"entities": [{"entity_id", "name", "area": string | null, "domain", "state": string | null, "spoken"?:
+{"state"}}], "total": integer, "truncated": bool, "untrusted"?: true}`.
 `spoken.state` says a state that is a reading in a unit, a moment, a day or a time of day ("Spoken forms",
 section 3).
 
@@ -1112,16 +1140,18 @@ Reasons: `scope_missing`, `client_suspended`, `rate_limited`, `invalid_arguments
                 "period_hours": {"type": "integer", "minimum": 1, "maximum": 168, "default": 24}}}
 ```
 
-`query` answers a question about the state or history of readable entities. `detail` is
-`{"kind": str, "rows": [row]}`, one row per readable entity (one per domain for `summary`):
+`query` answers a question about the state or history of readable entities. `detail` is `{"kind": str, "rows":
+[row]}`, one row per readable entity (one per domain for `summary`). One written-out id that does not exist,
+or that the key may not read, makes the whole call `miss / no_match`: ask about the others without it. A
+description simply leaves out what the key may not read.
 
 | `kind` | Row | Answered from |
 |---|---|---|
-| `state` | `{"entity_id", "name", "state", "unit"?, "spoken"?: {"state"}}` | the mirror |
-| `last_changed` | `{"entity_id", "name", "state", "last_changed", "spoken"?: {"last_changed"}}` | the mirror |
+| `state` | `{"entity_id", "name", "state": string \| null, "unit"?, "spoken"?: {"state"}}` | the mirror |
+| `last_changed` | `{"entity_id", "name", "state": string \| null, "last_changed": timestamp \| null, "spoken"?: {"last_changed"}}` | the mirror |
 | `when_was` | `{"entity_id", "name", "state", "at": timestamp \| null, "spoken"?: {"at"}}` | history |
 | `how_long_on` | `{"entity_id", "name", "state", "seconds", "spoken"?: {"seconds"}}` | history |
-| `min_max_avg` | `{"entity_id", "name", "min", "max", "mean", "unit"?, "spoken"?: {"min", "max", "mean"}}` | statistics |
+| `min_max_avg` | `{"entity_id", "name", "min", "max", "mean": number \| null, "unit"?, "spoken"?: {"min", "max", "mean"}}`; all three are `null` when the recorder holds no numbers for the entity | statistics |
 | `summary` | `{"domain", "counts": {state: integer}}` | the mirror |
 
 `spoken` holds the words of the fields it names ("Spoken forms", section 3): a state that is a reading in a
@@ -1281,9 +1311,10 @@ trail or to any log line.
 
 #### `node_hello` — scope `node:self`, harness-only. Also the 30-second liveness heartbeat.
 
-A node's harness says hello to tell the server which contract versions it speaks, and to learn its outbox
-URI. A successful hello, like a successful outbox read, writes NO audit record: a heartbeat every 30 seconds
-would bury everything else. A refused one is always audited.
+A node's harness says hello to tell the server which contract versions it speaks, and to learn its outbox URI.
+A successful hello, like a successful outbox read, writes NO audit record: a heartbeat every 30 seconds would
+bury everything else. A hello refused `invalid_arguments` or `contract_unsupported` is an audit record each
+time. Refusals of admission are coalesced into one record a minute, with a `count` (section 9).
 
 ```json
 {"type": "object", "required": ["manifest"], "additionalProperties": false,
@@ -1322,8 +1353,8 @@ carries the usual `say` (a harness tool: never spoken) and NO `detail`.
 
 - Once after every (re)connect, and then every 30 seconds.
 - Take `outbox_uri` from EVERY successful answer (section 4).
-- Every refused hello is an audit record. So a node that was refused should slow down: every 300 seconds is
-  plenty.
+- A refused hello leaves audit records (above). So a node that was refused should slow down: every 300 seconds
+  is plenty.
 
 #### `outbox_ack` — scope `node:self`, harness-only
 
@@ -1410,8 +1441,8 @@ it.
 | `registry_list` | `{"kind": "entities" \| "areas" \| "clients", "area"?, "domain"?, "limit"?: 1..200 (50)}` | `{"rows": [...], "total", "truncated"}`. A client row has id, kind, scopes, area, suspended, and `confirm` and `routines` (a sorted list, empty for `none`) when its entry sets them (section 7). It never has key material. |
 | `entity_get` | `{"entity_id"}` | `{"entity": {"entity_id", "name", "platform", "unique_id", "area", "labels", "device_class"}, "state": {"state", "last_changed", "attributes": allow-listed}}` |
 | `history` | `{"entity_ids": 1..8, "period_hours"?: 1..168 (24)}` | `{"rows": [{"entity_id", "state", "at"}], "truncated"}`; at most 2000 rows, the newest |
-| `logbook` | as `history` | `{"rows": [{"at", "name", "message", "entity_id"?}], "untrusted": true}` |
-| `system_log` | `{"limit"?: 1..200 (50)}` | `{"rows": [{"at", "level", "source", "message", "count"}], "untrusted": true}`. Home Assistant serves its system log to ADMINISTRATORS only: in `standalone` mode with a non-admin token this tool answers `unavailable / history_unavailable` |
+| `logbook` | as `history` | `{"rows": [{"at", "name", "message", "entity_id"?}], "truncated", "untrusted": true}` |
+| `system_log` | `{"limit"?: 1..200 (50)}` | `{"rows": [{"at", "level", "source", "message", "count"}], "truncated", "untrusted": true}`. Home Assistant serves its system log to ADMINISTRATORS only: in `standalone` mode with a non-admin token this tool answers `unavailable / history_unavailable` |
 | `audit_tail` | `{"limit"?: 1..200 (50)}` | `{"rows": [audit record], "untrusted": true}` (section 9). Without the scope `operator:transcripts` a record that holds a `text` comes without it, as `{..., "text_digest", "text_withheld": true}`; with it, `text` is served masked. `session_id` is masked either way |
 | `policy_explain` | `{"client": str, "utterance"?: str, "language"?: str, "action"?: {"action", "targets", "value"?, "unit"?, "light"?}}`, exactly one of `utterance` and `action` | `{"outcome", "tier", "reason", "confirmation", "services": [str], "verdicts": [{"entity_id", "tier", "rule", "rule_id"?, "clamp_id"?}], "adjustment"?: {"clamp_id", "requested", "applied"}, "left_out"?: {entity_id: [part]}, "policy_serial"}`. See below the table |
 
@@ -1436,7 +1467,8 @@ it.
   command `haso-mcp policy-explain` knows none, so it gives a player that cannot mute, in an `unmute`, the
   rule `volume_unknown`.
 - A sentence that misses is `miss / not_recognised`, `not_actionable` or `no_match`, with
-  `detail: {"fast_path", "admission"}`.
+  `detail: {"fast_path", "admission"}`. An `action` that resolves to nothing is `miss / no_match`, with
+  `detail: {"resolution", "admission"}`.
 - A blank or over-long utterance is `invalid_arguments`.
 
 **`rule`** in a verdict of `policy_explain` says which rule placed that entity (`VerdictRule` in
@@ -1468,13 +1500,17 @@ sentence in another room. Read it before you switch the mount on: everything it 
 
 **Everything this mount returns is untrusted, on every read.**
 
-- `detail` always carries `"untrusted": true`.
+- The `detail` of every read answered `ok` carries `"untrusted": true`. Other details hold only the owner's
+  own words or counts, and no such mark.
 - Calendar titles, notes, stored mail and the items of a shared list are text a third party may have written,
   WHOEVER wrote it and WHENEVER.
 - There is no trusted namespace.
 - Nothing of it is ever put into `say`.
 
-**A read ends house control for the session, unless household.yaml says otherwise.**
+**A read ends house control for the session, unless household.yaml says otherwise.** A tainted session refuses
+the tools that act (`act`, `run_routine`, `undo`, `run_scene`, `save_scene`), the five household writes, and
+any sentence without a wake word. A sentence that followed the wake word is still carried out through
+`handle_utterance`, unless it names a routine.
 
 - Every `agenda`, `notes_search`, `notes_read` and `todo_list` answered `ok` marks the caller's session
   tainted in the SERVER's mirror (cause `household_read`). That holds whatever the client claims afterwards.
@@ -1497,7 +1533,7 @@ first rule off, and only the first.
 - So what the household's calendar, notes, mail and lists say can steer a model that goes on to act.
 - A session tainted by anything ELSE is refused exactly as before: by the client's own claim (a web page it
   read), an unusable claim, an announcement (section 4), or a mirror that had to forget.
-- Everything the mount returns still says `"untrusted": true`.
+- Every read answered `ok` still says `"untrusted": true`.
 
 **A client with `confirm: always` is asked before each of the five writes** (`clients[].confirm`, section 7).
 No other client is asked anything on this mount.
@@ -1529,10 +1565,11 @@ No other client is asked anything on this mount.
 - The question itself is on no log line and not on the trail. A `challenge` record says that it was asked and
   answered (section 9).
 
-**The descriptions say which rule holds.** The descriptions of the eight tools that read or write say so. A
-model then neither refuses what the server would do, nor promises what it would refuse.
+**The descriptions say which rule holds.** The descriptions of all the tools but `notes_read` say so. A model
+then neither refuses what the server would do, nor promises what it would refuse.
 
-- With the default, they say that a read "ends house control for this conversation".
+- With the default, `agenda`, `notes_search` and `todo_list` say that reading "ends house control for this
+  conversation", and the five writes that they are refused once the conversation has read untrusted content.
 - Without it, they say that it does not. They also say that a write is still refused once the conversation
   has taken in untrusted content from elsewhere, such as a web page or an announcement, or when the house
   cannot tell whether it has (an unusable claim, a mirror that had to forget).
@@ -1542,7 +1579,7 @@ model then neither refuses what the server would do, nor promises what it would 
 | `agenda` | `household:read`, the `read_per_minute` bucket | `{"range": "today" \| "tomorrow" \| "week"}`, whole days of `calendar.timezone` | `{"untrusted": true, "range", "events": [{"start", "end", "all_day", "summary", "spoken"?: {"start", "end"?}}], "truncated"?: true, "unread_calendars"?: integer}`. `spoken` says when the event starts and ends, in `calendar.timezone` ("Spoken forms", section 3). Of an all-day event, whose `end` is the day AFTER its last, it says the first day, and as `end` the last day when that is another; the server words it from the times it parsed, never from the event's text. At most 20 events, oldest first by the moment they start, of the LISTED calendars only: `truncated` when there were more (the latest are left out), `unread_calendars` the number of listed calendars whose reference no longer resolves (both absent otherwise). `summary` is one printable line (control and invisible characters are dropped) cut to 120 characters. Description, location, attendees, links and organiser are dropped where the reply is decoded. There are no calendar writes |
 | `notes_search` | `household:read`, `read_per_minute` | `{"query": 1..80 characters, "limit"?: 1..5 (5)}`. A SUBSTRING, never a pattern. Neither case counts, nor how an accent is stored (both sides are read as NFKC), nor a curly apostrophe for a straight one | `{"untrusted": true, "notes": [{"note_id", "title", "source", "line"?}]}`; nothing found is `miss / no_match`. `line` is the line that holds the words, wherever in the note it stands (the first such line, and in `voice-inbox.md` the newest), one printable line cut to 520 characters; absent when the words span lines. Scans at most 2,000 files and 20 MB: the folder's own notes in name order, then `mail/` newest first. `"truncated": true` in `detail` when a cap cut the scan, or a file or a folder could not be read, on a miss too (the key is absent otherwise); when NOT ONE note could be read the answer is `unavailable / history_unavailable`. `"more": true` when more notes hold the words than `limit` lets it list: search again with more exact words (absent otherwise) |
 | `notes_read` | `household:read`, `read_per_minute` | `{"note_id": 1..200 characters}`, an opaque id a search answered | `{"untrusted": true, "note_id", "source": "voice" \| "email" \| "file", "body", "truncated"}`; the body is cut to 2,000 characters: the note's beginning, but of `voice-inbox.md`, which only ever grows, the newest whole lines that fit. ANY id that does not resolve to a regular `.md` file inside the notes directory (`..`, an absolute path, a symlink out, a hidden file, another suffix) is `miss / no_match`, exactly like a note that does not exist. The file is then opened from the directory down with no symlink followed at any step. So a file or folder swapped for a symlink AFTER that check is `unavailable / history_unavailable`, never another file's text |
-| `notes_append` | `household:write`, the `household_write_per_minute` bucket | `{"text": 1..500 characters, not blank}` | none; `say` is "Noted.". Appends `- <date> <time> <text>` to the ONE file `voice-inbox.md`, in the household's zone: `calendar.timezone` where household.yaml writes one, else the zone policy.yaml says times in ("Spoken forms", section 3). With neither, the time is in UTC and is followed by ` UTC`. Control characters and line breaks are removed. The client never names a file |
+| `notes_append` | `household:write`, the `household_write_per_minute` bucket | `{"text": 1..500 characters, not blank}` | none; `say` is "Noted.". An append that ran out of time (5 s) may still land. Appends `- <date> <time> <text>` to the ONE file `voice-inbox.md`, in the household's zone: `calendar.timezone` where household.yaml writes one, else the zone policy.yaml says times in ("Spoken forms", section 3). With neither, the time is in UTC and is followed by ` UTC`. Control characters and line breaks are removed. The client never names a file |
 | `todo_list` | `household:read`, `read_per_minute` | `{"list"?: 1..32 characters}`: the OWNER's name for one of the lists household.yaml names (section 12), ignoring case and outer spaces; absent means `todo.default`. Never an entity id: there is no field for one | `{"untrusted": true, "list": name, "items": [summary]}`: the OPEN items in the list's own order, summaries only (description, due date and uid are dropped where the reply is decoded), each one printable line cut to 200 characters, at most 50. `"truncated": true` when the list holds more (the key is absent otherwise). An empty list is `ok` with `items: []` |
 | `todo_add` | `household:write`, `household_write_per_minute` | `{"item": 1..200 characters, "also"?: at most 19 strings of 1..200 characters, "list"?}`. `item` and each entry of `also` is reduced to ONE printable line (white space runs become a space, control and invisible characters go); nothing left is `invalid_arguments` | none; `say` is "Added.", or "Added 6 things.". `also` holds what else was named in the same breath: one call and one write of the bucket, sent to Home Assistant one item after the other. The first that fails ends the call: `unavailable` when nothing was added, else `partial / some_calls_failed` ("Several items in one call", below) |
 | `todo_done` | `household:write`, `household_write_per_minute` | as `todo_add` | none; `say` is "Ticked off.", or "Ticked off 5 things.". Marks completed, for `item` and for each entry of `also`, the ONE open item whose summary equals it, ignoring case, white space at either end, how an accent is stored (NFKC) and a curly apostrophe for a straight one. The list is read once. When one thing was asked for, no such item is `miss / no_match`, "I can't find that on the list.", `{"matches": 0}`; several are `miss / no_match`, "More than one item matches that, so I've left them.", `{"matches": n}`; both change nothing. Of several, those with one match are ticked off and the others are named ("Several items in one call", below). Nothing that was read is answered, so it does not taint. No delete, no rename, no due dates |
@@ -1682,7 +1719,7 @@ another shape is `unavailable / house_unavailable`; a row of another shape is sk
 
 - `scope_missing`, `client_suspended`, `rate_limited`, `invalid_arguments`, `no_match`;
 - `some_calls_failed` (`todo_add` and `todo_done` of several items);
-- `tainted_session` (the five writes);
+- `tainted_session` (the five writes; while reads taint, also a read without a usable claim);
 - `house_unavailable` and `house_not_synced`:
   - for `agenda`: Home Assistant is down, or NOT ONE listed calendar resolves any more. That is never
     answered as an empty day. So too when ONE listed calendar resolves and cannot be read: half a day is not
@@ -1702,7 +1739,8 @@ another shape is `unavailable / house_unavailable`; a row of another shape is sk
     takes no idempotency key, so a client does not send it again unless the person asks. No other script is
     ever started;
   - the notes tools keep working meanwhile;
-- `history_unavailable`: the notes directory cannot be read or written.
+- `history_unavailable`: the notes directory cannot be read or written, or did not answer within 5 seconds. An
+  append may then have been written all the same.
 
 **Audit.** Every call that ends is audited as a TOOL_CALL record; one whose client hung up in the middle is not
 (section 9). Its `text` is the query, the note id, the appended words or, for the to-do tools, `<list name>:
@@ -2007,8 +2045,11 @@ taint ledger knows (cause `outbox_delivery`).
 
 - The node must do the same locally for its open session.
 - A node that does not will claim `tainted: false` for a session the server holds as tainted. That is logged
-  as `taint.claim.contradicted` and answered `refused / tainted_session`.
-- A new wake opens a new session, which is clean on both sides.
+  as `taint.claim.contradicted`. The calls a tainted session may not make (section 3.3, "A read ends house
+  control") are answered `refused / tainted_session`.
+- A new wake opens a new session, which is clean on both sides. One exception: the server remembers 64
+  sessions of a client, each for an hour after it was last seen. If a tainted one is pushed out by newer ones,
+  new sessions of that client start tainted for the next hour (cause `forgotten_taint`).
 
 ## 5. The confirmation protocol, round by round (`domain/challenges.py`)
 
@@ -2330,10 +2371,10 @@ For example, in Elm Cottage the kitchen node lists the house notice helper (sect
 | What is spoken | the helper's NEW state, when it is not empty (nor `unknown` / `unavailable`) and differs from the state before it. Control characters are dropped, white space and line breaks become single spaces, and the text is cut to 300 characters |
 | To whom | every voice client that lists the helper (several may: a whole-house announcement), each with the `priority` and `tainted` of ITS entry; a suspended client is skipped. Life in the outbox: 300 s |
 | The same sentence again | needs a change in between: the automation clears the helper (sets it to the empty text) a few seconds after writing it. An empty value queues nothing |
-| Only an EDGE counts | a change the server SEES as an event. The value a helper holds when the server starts, when it reconnects and reloads the house, or when the helper first appears, is the baseline and is never spoken: a restart never replays an old sentence. A change that arrives while the mirror is loading (seconds after a reconnect or a registry change) belongs to that load's baseline and is dropped (`house_not_synced`) |
-| `tainted` (default `true`) | whoever can write the helper in Home Assistant decides what the node SAYS, and may be pasting text from outside. A tainted item taints the node's sessions on delivery (section 4), which bars house actions in them. Set `tainted: false` only for a helper that only fixed-text automations write. Either way the words are spoken verbatim and never given to a language model |
+| Only an EDGE counts | a change the server SEES as an event. The value a helper holds when the server starts, when it reconnects and reloads the house, when the helper first appears, or when it comes back from `unavailable` (Home Assistant reloaded its helpers), is the baseline and is never spoken: a restart never replays an old sentence. A change that arrives while the mirror is loading (seconds after a reconnect or a registry change) belongs to that load's baseline and is dropped (`house_not_synced`) |
+| `tainted` (default `true`) | whoever can write the helper in Home Assistant decides what the node SAYS, and may be pasting text from outside. A tainted item taints the node's sessions on delivery (section 4), with what that stops (section 3.3, "A read ends house control"). Set `tainted: false` only for a helper that only fixed-text automations write. Either way the words are spoken verbatim and never given to a language model |
 | Limits | `announce_per_minute` (12) per listing client: what exceeds it is dropped and counted, as is what finds 32 items waiting (`outbox_full`). Items kept across a restart come back tainted, whatever they were |
-| What it leaves | per node an `announcement / queued` audit record (section 9) and `outbox.queued`; per change `announce.pulled` or `announce.dropped` with its reason, and `haso_announcements_pulled_total` by outcome (docs/TELEMETRY.md). The words are in none of them |
+| What it leaves | per node an `announcement / queued` audit record (section 9) and `outbox.queued`; `announce.dropped` with its reason for each node that did not get it, `announce.pulled` once for each spoken change, with the number of nodes that did (`clients`, possibly 0), and `haso_announcements_pulled_total` by outcome (docs/TELEMETRY.md). The words are in none of them |
 
 **Removed in this contract version** (a breaking change, made while the contract is still alpha):
 
@@ -2351,7 +2392,9 @@ What a node uses is UNCHANGED: `node_hello`, the outbox resource and its item, t
 
 - So the gate counts only 401 answers, and turns away only requests that do not carry a valid key. One revoked
   node that keeps saying hello cannot lock the house's other clients out.
-- The back-off covers the three mounts only. `/healthz` and `/metrics` are never refused and never counted.
+- The back-off covers the three mounts only. It never refuses or counts `/healthz` and `/metrics`. The rules
+  on `Host` and on proxy headers hold for those two as well (421, 403): probe the server's own port directly,
+  with a `Host` that is in `allowed_hosts`.
 - Every 401 and 403 about a key, on any mount, is classified in ONE place, the gate: `missing`, `unknown_key`,
   `expired_key`, `suspended`, `wrong_mount`.
 - Each is logged as `auth.failed` and written to the audit trail. Records are coalesced to one per mount,
@@ -2363,7 +2406,7 @@ What a node uses is UNCHANGED: `node_hello`, the outbox resource and its item, t
 **Also served:**
 
 - `GET /healthz`: liveness ONLY. It answers 200 `{"status": "ok"}` whenever the process runs, even with Home
-  Assistant down. It is unauthenticated.
+  Assistant down, to a request the gate lets through (above). It is unauthenticated.
 - `GET /metrics`: Prometheus text, localhost only.
 
 ## 7. `clients.yaml` (`domain/clients.py`)
@@ -2553,7 +2596,9 @@ return all ask it.
 - `domains` is ANDed with the areas.
   - It does NOT apply to `shared` pins or to `labels`: each of those names its entities one by one.
   - Nor does it apply to `run_routine`: a key-alone routine stays within EVERY voice key's reach, whatever its
-    scopes say (section 8). `clients[].routines` is what narrows routines.
+    scopes say (section 8). The exception is a script labelled `haso_witness`: it needs the button although
+    the routine says `key_alone: true`, and `reach` has no line for it. `clients[].routines` is what narrows
+    routines.
   - ABSENT means any domain.
   - An empty or blank `domains` is refused: it would grant nothing by area.
   - So is a domain no scope can grant, so that nobody takes it for a grant: one no service of the frozen table
@@ -2566,7 +2611,8 @@ return all ask it.
 - What is hidden by `domains` is answered exactly like a name that does not exist.
 
 `key_alone: {areas: all}` with no `domains` is the widest reach a key alone can have. `haso-mcp lint` warns of
-it, naming the client, and `keys.loaded` counts such clients (`all_area_clients`).
+it, naming the client, and `keys.loaded` has a count, `all_area_clients`, which counts more: every client
+whose `key_alone` or `witness_scope` says `areas: all`, with or without `domains`.
 
 One thing without an area puts a WHOLE-HOUSE request ("turn off all the lights") out of scope for such a
 client, since a request with any target beyond the scopes is refused as a whole. `haso-mcp lint` names those
@@ -2604,7 +2650,7 @@ problem (exit 1), or a warning when that label is `haso_witness`, which many lis
   id, or either stands on a client that is not `voice`;
 - an unknown key is present;
 - a client id is longer than 64 characters, contains white space, or equals a key or a hash of the same file
-  (it is a log token and a metric label);
+  (it is a log token);
 - a `not_after` is anything but an ISO 8601 timestamp WITH a UTC offset. Only an ABSENT `not_after` means
   "never expires";
 - a mapping key is written twice.
@@ -2628,19 +2674,21 @@ Also:
 - The open cue streams (section 5) of the clients it removed or changed are ended. Every other client keeps
   its own.
 
-**A complete file.** The file below is `tests/fixtures/elm_clients.yaml`, with the hashes of published TEST
-keys. A meta-test keeps it equal to the Elm Cottage test double.
+**An excerpt.** A complete file that loads is `examples/clients.yaml`; `tests/fixtures/elm_clients.yaml` is
+the same house with the hashes of published TEST keys. The block below shows the shape, with a key rotation
+under way and the two household scopes. Its hashes are placeholders and do not load.
 
 ```yaml
 serial: 3
 clients:
   - id: kitchen-node
     kind: voice
-    scopes: [house:act, house:read, node:self]
+    scopes: [house:act, house:read, household:read, household:write, node:self]
     area: kitchen
     keys:
-      - sha256: "8a8aaf…(64 hex characters)"
-      - sha256: "9f9d7c…(the next key, during a rotation; `not_after: "2027-01-01T00:00:00Z"` would retire one)"
+      # The old key, retired by itself on that day, and the new one beside it.
+      - {sha256: "<64 hex digits>", not_after: "2027-01-01T00:00:00Z"}
+      - {sha256: "<64 hex digits>"}
     key_alone:
       areas: [kitchen]
       shared:
@@ -2656,7 +2704,7 @@ clients:
   - id: laptop
     kind: operator
     scopes: [operator:read]
-    keys: [{sha256: "d802fa…"}]
+    keys: [{sha256: "<64 hex digits>"}]
 ```
 
 ## 8. `policy.yaml` (`domain/policy.py`)
@@ -2669,9 +2717,9 @@ Owners edit it. v0.1 loads it at start-up, so a change needs a restart.
 | `serial` | integer | increases with every edit; reported by `node_hello`, part of every policy hash |
 | `never[]` | `{id, domain?, device_classes?, label?, platform?, unique_id?}` | ADDITIONS to the NEVER list; every given criterion must hold; `unique_id` needs `platform`; pin one entity with all of `domain`, `platform` and `unique_id` |
 | `clamps[]` | `{id, action, min, max, stated_max?, entity?: {domain, platform, unique_id}}` | numeric bounds, in the unit of the number (percent for volume, kelvin for a colour temperature); `stated_max` applies when the server finds the number in the turn transcript. `action` names the number by the action that sets it: see below. WITHOUT a clamp, `set_volume`, `set_temperature` and a colour temperature need a witness |
-| `routines[]` | `{id, script: {domain, platform, unique_id}, say, key_alone?: false, about?, phrases?: [str], ask?}` | what `run_routine` offers; the ONLY scripts that can ever run. At most 40. `about`, `phrases` and `ask`: see below. `about` and `phrases` change nothing a request may do; `ask` only adds a question before every run |
+| `routines[]` | `{id, script: {domain, platform, unique_id}, say, key_alone?: false, about?, phrases?: [str], ask?}` | what `run_routine` offers, and the only scripts it can start. The server does not see what a script does: read each one before you list it. One more script can run: the one household.yaml names under `speech` (section 12). At most 40. `about`, `phrases` and `ask`: see below. `about` and `phrases` change nothing a request may do; `ask` only adds a question before every run |
 | `audited_scenes[]` | `{domain, platform, unique_id, holds?: [light]}` | scenes the owner has reviewed; any other scene is out of scope, and so is one that sets more than its review covers. `holds`: see "An audited scene" below |
-| `soft_confirm` | `{when_no_wake_word: true, when_media_playing: true}` | soft confirmation triggers (a third one is `limits.many_without_witness: ask`, a fourth a routine's `ask`; both below. A fifth is one client's own: `clients[].confirm`, section 7) |
+| `soft_confirm` | `{when_no_wake_word: true, when_media_playing: true}` | soft confirmation triggers. `when_media_playing` goes by the client's claim `media_playing` alone (section 2), which the voice node does not send yet: with it this key has no effect (a third one is `limits.many_without_witness: ask`, a fourth a routine's `ask`; both below. A fifth is one client's own: `clients[].confirm`, section 7) |
 | `challenge_ttl_s` | number, at most 60 | seconds a person has to confirm (default 45) |
 | `weather` | `{entity: {domain: weather, platform, unique_id}, timezone?: UTC}` | optional. The ONE weather entity the `weather` tool reads (section 3.1). Part of every policy hash. See below |
 | `location` | `{decimals?: 2, place?}` | optional. Switches the `location` tool on (section 3.1). See below |
@@ -2878,6 +2926,10 @@ one.
   covers it). While it stands in a room, the first two hold up every request for that whole room, as above.
 - `haso-mcp reach` lists it like any light.
 
+Nor can the server see what a routine's script does: NEVER, labels, clamps and caps are not applied to what it
+touches. Read each script before you list it, and never set `key_alone: true` for one that opens, unlocks or
+disarms anything. Of an audited scene it sees what the scene lists, and judges that as follows.
+
 **An audited scene** is reviewed once and edited afterwards, in Home Assistant's scene editor. So its entry is
 a review of what KIND of thing it sets, and what it sets is read again for every run, in the engine and in the
 lowest layer.
@@ -2963,11 +3015,15 @@ the clamp that bounds it.
   `light.turn_on` line with that clamp (`[2200..6500]`). One whose colour it reaches has a line
   `[any colour]`. A dimmer, or a light that only switches, has neither.
 - A key-alone routine is house-wide: EVERY voice client with `house:act` reaches it, whatever its area, unless
-  its own `routines` leaves it out (section 7). The list shows that line for each that does.
+  its own `routines` leaves it out (section 7). The list shows that line for each that does. The exception is
+  a script labelled `haso_witness`: it needs the button although the routine says `key_alone: true`, and the
+  list has no line for it.
 - A key-alone routine with its own question (`ask`) has the same line as any other. The client answers the
   question itself, so a stolen key can say yes to it. A client's `confirm` takes no line away either, for the
   same reason.
-- Reviewing that list is the acceptance test for the tier model. It is also the first page of the "a node was
+- The list is what a key can MOVE. It does not show what the key may read, the household tools or the scenes
+  it can save, and a routine's line does not say what its script does. Reviewing it with the `scopes` of each
+  entry beside it is the acceptance test for the tier model. It is also the first page of the "a node was
   stolen" runbook (`docs/RUNBOOK.md`).
 - Its summary (on standard error) says, for each client, how many of those entities ONE request may touch:
   the caps as that client meets them. For a client with no witness set up, it also says whether more is
@@ -2993,7 +3049,7 @@ attribution lives here. This section is for operators and for anyone who reads t
 | `count` | integer | how many identical events one record stands for (coalesced `auth` records and coalesced admission refusals) |
 | `request_id`, `client_id`, `client_kind`, `session_id`, `tool` | string | whatever is known |
 | `target_client_id` | string | the node an announcement is for (`announcement`) |
-| `mount` | `voice` \| `operator` \| `household` | the mount a request was refused on (`auth`); absent for a path outside the mounts |
+| `mount` | `voice` \| `operator` \| `household` | the mount a request was refused on (`auth`). A refusal on a path outside the mounts leaves no record |
 | `status`, `reason` | envelope status, reason code | `tool_call`; `reason` also on refusals |
 | `duration_ms` | integer | `tool_call`: how long the call took, in whole milliseconds, a witness long-poll included. `haso-mcp insights` reads its p50 and p95 per tool from it |
 | `decision_id`, `outcome`, `tier`, `policy_hash` | string | `decision`, `execution` |
@@ -3008,7 +3064,8 @@ attribution lives here. This section is for operators and for anyone who reads t
 | `failed_ids` | string[] | `execution` |
 | `services` | string[] | dotted names from the frozen table: on an `execution`, and on a `decision` that was approved or that asked for a confirmation (a challenge nobody confirms leaves no other record of whether a cover was to open or to close). A refused `decision` has none |
 | `serial` | integer | `config`, `decision` |
-| `challenge_id`, `evidence_kind`, `evidence_entity` | string | `challenge`, and the `execution` it unlocked |
+| `challenge_id` | string | `challenge`, the `decision` taken after the confirmation, and the `execution` after a spoken yes |
+| `evidence_kind`, `evidence_entity` | string | `challenge / consumed` after a press, and the `execution` it unlocked. To follow a press from challenge to execution, go through the `decision_id` of the decision |
 | `item_id` | string | `announcement` |
 | `priority` | `normal` \| `high` | `announcement / queued`: as clients.yaml rates the helper |
 | `tainted`, `wake_word` | boolean | the SERVER's view of the session (what its taint ledger answered), or on `announcement / queued` whether the item is tainted; the client's wake-word claim |
@@ -3019,7 +3076,7 @@ attribution lives here. This section is for operators and for anyone who reads t
 | `tool_call` | - | the call guard, at the end of every call it admitted or refused. Not for a call of a tool the key's scopes do not open, which is answered "unknown tool" before the guard (log event `tool.call.denied`). Not for a successful `node_hello` or outbox read (30-second polls). Repeated refusals that admission itself gives (`rate_limited`, `client_suspended`, `scope_missing`) are coalesced into one record a minute per client, bucket and reason, with `count`; the first is written at once. A call the client abandoned has no `tool_call` record: a `decision` and an `execution` without one is how a hang-up looks. So does a call that crashed after it ran, a bug, which logs `tool.call.crashed`. |
 | `decision` | - | the actuation use case, BEFORE anything runs |
 | `execution` | - | the executor itself, inside the run it shields from cancellation, so the record exists even when the client has hung up |
-| `challenge` | `minted`, `consumed`, `declined` (reason `confirmation_declined`), `refused` (with `reason`: a ledger refusal, `client_suspended` or `policy_changed`) | the actuation use case, and the household mount's writes for a client with `confirm: always`, whose `tool_call` is the only other record. A challenge that silently expires or is superseded leaves no audit record (it is a log event); its later retry is `refused`. |
+| `challenge` | `minted`, `consumed`, `declined` (reason `confirmation_declined`), `refused` (with `reason`: a ledger refusal, `client_suspended` or `policy_changed`) | the actuation use case; `save_scene` for its own question (after which there is no `decision` and no `execution`, only the `scene` record); and the household mount's writes for a client with `confirm: always`, whose `tool_call` is the only other record. A challenge that silently expires or is superseded leaves no audit record (it is a log event); its later retry is `refused`. |
 | `announcement` | `queued`, `acked` | `queued`: the announcement pull, once per listing node, with `target_client_id`, `entity_ids` (the helper), `item_id`, `priority` and `tainted`, and NO `client_id`, `request_id` or `tool`, because no client asked. `acked`: the node's `outbox_ack` |
 | `auth` | `missing_key`, `unknown_key`, `expired_key`, `suspended`, `wrong_mount` | the gate, for every 401 and 403 about a key (never for a request it refused for its headers, `Host` or size); at most one record per mount, event and recognised client a minute, with `count` and `mount`; `client_id` is set whenever the key was recognised |
 | `config` | `clients_loaded`, `policy_loaded` | the composition root of `serve` only, at start-up and on every reload, with `serial`. The evaluating commands (`lint`, `reach`, `policy-explain`) write no audit record of any kind |
@@ -3173,13 +3230,13 @@ says which is which, so a client author knows where to look.
 | Failure | Wire |
 |---|---|
 | no key, an unknown key, an expired key, a client whose entry was deleted | **HTTP 401**, `WWW-Authenticate: Bearer`, no envelope |
-| a key of another kind than the mount serves, a SUSPENDED client, a request carrying `CF-Connecting-IP`, `Cf-Ray` or `X-Forwarded-For` | **HTTP 403** |
+| a key of another kind than the mount serves, a SUSPENDED client, a request carrying `CF-Connecting-IP`, `Cf-Ray` or `X-Forwarded-For`, or one with an `Origin` header (no page in a browser can be a client; with a valid key the audit trail shows it as `wrong_mount`) | **HTTP 403** |
 | too many requests WITHOUT a valid key from this address (the gate's back-off; a valid key is never delayed). After 5 answers of 401 the address waits 1 second, and each further one doubles the wait, up to 300 seconds; 300 quiet seconds forget it. Not a setting | **HTTP 429** with `Retry-After` |
 | a `Host` outside `allowed_hosts` / a body over `max_body_bytes` | **HTTP 421** / **413** |
 | a tool the key's scopes do not open, or that does not exist | JSON-RPC `-32602` "Unknown tool" (HTTP 400) |
 | an invalid or expired `requestState` (section 5) | JSON-RPC `-32602` "Invalid or expired requestState" |
 | an unknown resource, and EVERY refused resource read (section 4) | JSON-RPC `-32602` "Unknown resource" |
-| a crash inside the server | a tool result with `isError: true`, a fixed text and no structured content; the SDK may produce JSON-RPC `-32603` instead |
+| a crash inside the server | in a tool: a result with `isError: true`, a fixed text and no structured content; in a resource read: JSON-RPC `-32603` |
 | EVERYTHING else: refusals, misses, the house being down, bad arguments, rate limits, failed confirmations | an ordinary tool result holding a ToolEnvelope, `isError: false` (section 1) |
 
 **What a client sees.**
@@ -3225,12 +3282,12 @@ it should not be able to administer the house.
 |---|---|---|
 | `calendar.calendars` | required, 1..8 | rename-proof references `{domain, platform, unique_id}` of the ONLY calendars `agenda` reads |
 | `calendar.timezone` | `UTC` | an IANA zone; "today" is a whole day of it |
-| `notes.directory` | required | the Markdown folder. Every `.md` file in it is served, as untrusted text; one that its group or others can write is served, with the warning `household.notes.shared_directory` |
+| `notes.directory` | required | the Markdown folder. Every `.md` file in it and below it is served, as untrusted text, except hidden files and folders. When the directory ITSELF can be written by its group or by others, the server warns once at start-up (`household.notes.shared_directory`). It does not check the files or the folders below it |
 | `mail.host`, `mail.port` | required, `993` | the IMAPS server of ONE dedicated mailbox. TLS verification cannot be switched off |
 | `mail.credentials_file` | required | a mode-600 file: the username on line one, the password on line two. Never logged |
 | `mail.authserv_id` | required | the authserv-id the RECEIVING provider writes into `Authentication-Results`. Only safe when that provider stamps this header on EVERY delivered message and removes incoming ones that carry its id (RFC 8601 section 5); check a delivered message before enabling. Never the id of an upstream relay: nothing would stop a sender from forging that header |
 | `mail.allowed_senders` | required, 1..32 | the household's own addresses |
-| `mail.rejected_folder` | `Rejected` | where rejected mail is moved; it must exist. A name with a space is written as it is |
+| `mail.rejected_folder` | `Rejected` | where rejected mail is moved. It must exist, and nothing checks that: while a message cannot be filed there, no later mail is stored. A name with a space is written as it is |
 | `mail.poll_s` | `300` | 30..86400; a failed poll is retried with a doubling delay, one hour at most |
 | `todo.lists` | required, 1..8 | the ONLY to-do lists the to-do tools reach: `{entity: {domain: todo, platform, unique_id}, name}`. `entity` is a rename-proof reference whose domain must be `todo`. `name` is the owner's short word for the list, the only thing a caller picks a list by: 1..32 characters of `a-z`, `0-9`, space, `_` and `-`, starting with a letter or digit, and no two lists share one. Without the `todo` key the three tools are NOT LISTED and answer as any unknown tool |
 | `todo.default` | the first list | the `name` a call that gives no `list` is about; it must be one of the listed names |
@@ -3262,13 +3319,16 @@ How that header is read:
   quoted envelope address, which a provider would copy there. A provider that quotes a harmless value (a
   signature's `header.b="ab/cdEF"`) is refused for it too, on the days it does.
 - A pass for another domain is a rejection.
+- Only the first `dmarc=` result in that header counts.
 - A bare From match is never enough.
 
 **Rejected mail** is moved to `rejected_folder` and counted by reason: `too_large`, `sender_not_listed`,
 `not_authenticated`, `unreadable`. Nothing of it is stored.
 
-- A message that makes the parser or the notes store raise is `unreadable` too. No message can stop the
-  server.
+- A message that makes the parser fail, or that causes an unexpected error, is `unreadable` too, and so is one
+  with no text in it (a photo alone, for one). No message can stop the server.
+- When the notes folder cannot take a message, nothing is rejected: the poll fails, the message stays unseen
+  and is tried again.
 - Nor may one stall it. A `From` or `Content-*` header longer than 2 KB, in the message or in any body part,
   is `unreadable` before anything is parsed. The standard library's parsers take quadratic time on those. A
   real one is a tenth of that, and headers nobody parses may be of any length.

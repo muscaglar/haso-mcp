@@ -198,9 +198,12 @@ First decide which of four things you mean:
 
 - **Something one house forbids or bounds.** No code: `never`, `clamps`, `routines`, `audited_scenes` and `colors`
   in policy.yaml (`docs/CONTRACTS.md` section 8, `examples/policy.yaml`).
-- **Something NO house should allow.** A `NeverRule` in `BUILT_IN_NEVER`, or a domain in `NEVER_SERVICE_DOMAINS`, both
-  in `src/haso_house/domain/policy.py`. The engine and `VoiceHa` share the resulting `NeverRules` object, so the rule
-  is enforced twice with no further code. Test it in `tests/domain/test_never.py`.
+- **Something NO house should allow.** Add a `NeverRule` to `BUILT_IN_NEVER` in
+  `src/haso_house/domain/policy.py`. The engine and `VoiceHa` share the resulting `NeverRules` object, so the
+  rule is enforced twice with no further code. Test it in `tests/domain/test_never.py`.
+  `NEVER_SERVICE_DOMAINS`, in the same file, refuses no request: it keeps such a domain out of what an audited
+  scene may `hold`, and the tests use it to keep the domain out of `HouseService`. Add the domain there as
+  well, never instead.
 - **What a client's scope covers** (areas or `all`, `domains`, `shared` pins, labels). This is ONE function: `covers`
   in `src/haso_house/domain/clients.py`. The engine, `reach` and the reads all ask it, so change it there and nowhere
   else. Its table of cases is in `tests/domain/test_policy_rules_and_clients.py`. A new field of a scope is parsed in
@@ -292,7 +295,8 @@ answers `not_in_service_table` for one. To add a service:
 5. A new DOMAIN also joins `SCOPE_DOMAINS`, so clients.yaml begins to accept it under `domains`. Today
    `tests/keys/test_parse_clients.py` and `docs/CONTRACTS.md` section 7 name `switch` as refused.
 6. Check by hand, since no test asks: its `_STATE_AFTER` row in `src/haso_house/testing/fake_house.py`; a row in
-   `src/haso_house/fast_path/intent_table.py`; and "nineteen" in `README.md` and `docs/CONTRACTS.md` section 8.
+   `src/haso_house/fast_path/intent_table.py`; and every place that counts the table
+   (`grep -rnw -e nineteen -e 19 README.md AGENTS.md docs`; `CHANGELOG.md` stays as history).
 7. Finish with the golden reach review of "A policy rule", and a **contract** line in the changelog.
 
 ### A witness source
@@ -460,7 +464,7 @@ section 3 lists the events worth an alert.
 | Start-up warns `ha.credential.admin` | its `is_admin`, `is_owner` | The token belongs to a Home Assistant administrator. Make a dedicated non-admin user and a new token (`README.md`). Only the operator tool `system_log` needs an administrator. The question is asked in `src/haso_house/ha/link.py` (`_report_credential`). |
 | A node gets 401 or 403 | `auth.failed` (`failure`), `keys.load.failed`, `keys.expiring`; `keys.kept_out` or `keys.kept_suspended`: the file gives back what an earlier one took away | `docs/RUNBOOK.md` sections 2 and 4 |
 | Every request gets 403 `proxied requests are refused`, or 421 | `http.gate.refused` with `rule` `proxy_header` or `host_mismatch` | A tunnel or a proxy leads straight to this server. Take it away and lead it to Home Assistant: a person's device reaches this server through a node, never directly (`docs/ARCHITECTURE.md` section 11). No setting lets it in. The log is the only trace: such a refusal is never in `audit.jsonl`. A `host_mismatch` alone can also be a local client that calls the server by a name outside `allowed_hosts`. |
-| "It refused and I do not know why" | `policy.decision` (`reason`, `tier`); the DECISION audit record | `haso-mcp policy-explain --client ID --action JSON` shows the TRUE reason and the rule per entity: see the table of rules below. The JSON is `{"action", "targets", "value"?, "unit"?}` and nothing else (an `act` call pasted with its `idempotency_key` is refused). A `run_routine` call cannot be put to it. |
+| "It refused and I do not know why" | `policy.decision` (`reason`, `tier`); the DECISION audit record | `haso-mcp policy-explain --client ID --action JSON` shows the TRUE reason and the rule per entity: see the table of rules below. The JSON is `{"action", "targets", "value"?, "unit"?}` and nothing else (an `act` call pasted with its `idempotency_key` is refused). For a routine use `--utterance "<its name or a phrase>"`: it is explained as that routine's `run_routine`. |
 | It asks for the button (`needs_confirmation / witness_required`) where I expected it to act | the same two. This is a TIER, not a refusal: `policy-explain` exits 0 for it | `verdicts[].rule` in the answer of `policy-explain`, then the table of rules below. If every rule is `key_alone_*` and the tier is still `witness`, the request touches more entities than the key-alone cap. |
 | "Turn off the lights" is refused or not found in ONE room, while each lamp by its name works | `policy.decision` (`reason`, `entity_count`) | A light that stands there is on the NEVER list, labelled `haso_witness`, or out of scope (a group with a member elsewhere), and one of them refuses the whole request. `haso-mcp policy-explain --client ID --action '{"action": "turn_off", "targets": {"area": "kitchen"}}'` names it. Give it another area in Home Assistant, or see what changes its rule below. |
 | A routine asks a question first (`needs_confirmation / soft_confirmation_required`) even after the wake word | the routine's `ask` in policy.yaml; `policy.decision` (`tier`, `reason`) | By design: a routine with `ask` asks it before every run (`docs/CONTRACTS.md` section 8), and one that needs the button says it before the press. The rule is `_question` and `_owed` in `src/haso_house/policy/engine.py`, the words `prompt_for` in `src/haso_house/policy/wording.py`. Take the line out, and restart, to run it without the question. |

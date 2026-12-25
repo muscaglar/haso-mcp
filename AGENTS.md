@@ -51,7 +51,7 @@ Without a house: `uv run haso-mcp-demo tour` (or `serve`), Elm Cottage behind th
 | `src/haso_house/keys/` | the clients.yaml parser, the key registry and its memory, keygen | `registry.py` | `keys` |
 | `src/haso_house/household/` | calendar, notes, mail, to-do, phone, speech; all optional | `service.py` | `household` |
 | `src/haso_house/telemetry/` | the production `Telemetry`: logs, traces, metrics | `facade.py` | `telemetry` |
-| `src/haso_house/testing/` | the shared doubles and Elm Cottage; for tests only | `elm.py` | `testing` |
+| `src/haso_house/testing/` | shared doubles and Elm Cottage; for tests and the demo only | `elm.py` | `testing` |
 | `src/haso_mcp/` | the adapter: gate, auth, arguments, a server per mount | `voice_server.py` | `mcp_*`, `http_gate` |
 | `src/haso_mcp/app/` | the ONE composition root, and the `haso-mcp` command | `container.py` | `app`, `cli` |
 | `src/haso_mcp/config/` | the settings model and its loader (`HASO_MCP_*`) | `models.py` | `routes_config` |
@@ -68,9 +68,9 @@ packages: `tests/integration_core` (the core wired, no protocol), `tests/e2e` (t
 
 Every stage with its log events and spans, and every other entry point: `docs/MAINTAINING.md` "1. How a request flows".
 
-1. Every call: `src/haso_mcp/gate.py` (ahead of all SDK parsing), `src/haso_mcp/auth.py` (key to principal, tool
-   visibility), the mount's server and `src/haso_mcp/arguments.py` (a typed request), then
-   `src/haso_house/usecases/admission.py`: suspension, scope, rate bucket, taint. It concludes and audits EVERY call.
+1. Every call: `src/haso_mcp/gate.py` (ahead of SDK parsing), `src/haso_mcp/auth.py` (key to principal, visible tools),
+   the mount's server, `src/haso_mcp/arguments.py` (a typed request), `src/haso_house/usecases/admission.py`: kind,
+   suspension, scope, rate; it concludes every call and audits all but a good hello or outbox read. Taint comes LATER.
 2. A read: `ReadService` in `src/haso_house/usecases/reads.py` filters with `PolicyDecider.readable` (inside a scope
    and not NEVER) BEFORE it searches. NO ORACLE: a named id the caller may not read gets `no_match`, exactly as an
    absent one does (`_answered`). Out go ids, names, states and units, never the raw `EntityState.attributes`.

@@ -9,7 +9,8 @@
 # Entities are named by {domain, platform, unique_id}, never by entity id, so a rename in
 # Home Assistant changes nothing. `haso-mcp lint` lists every reference that does not resolve to
 # exactly one entity of YOUR house; the operator tool `entity_get` shows an entity's platform and
-# unique id.
+# unique id (or `[redacted]` for one that looks like a secret: read that one in Home Assistant's own
+# config/.storage/core.entity_registry).
 #
 # The server re-reads this file every 5 seconds and on SIGHUP. Raise `serial` with every edit: it
 # is what the `keys.loaded` log line and the audit record of a reload show.
@@ -18,8 +19,10 @@ clients:
   # A voice node in the kitchen.
   - id: kitchen-node            # the principal: appears in every audit record
     kind: voice                 # voice | operator: which mount the key works on
-    # The two household scopes open /household/mcp (calendar, notes, to-do lists), served only with a
-    # household.yaml: docs/CONTRACTS.md sections 3.3 and 12. Leave them out and the key sees no tool there.
+    # Two household scopes open /household/mcp, served only with a household.yaml. household:read:
+    # calendars, notes (mail included), to-do lists. household:write: adds to notes and lists, puts a
+    # note on a listed phone, has a sentence spoken in a listed room. No button is asked for either.
+    # docs/CONTRACTS.md sections 3.3 and 12. Leave them out and the key sees no tool there.
     scopes: [house:act, house:read, household:read, household:write, node:self]
     area: kitchen               # the caller's room ALWAYS comes from here, never from an argument
     keys:                       # at most two: two at once is how a key is rotated
@@ -53,8 +56,8 @@ clients:
     # Rate limits, per client. Optional, any subset; these are the defaults, and 0 closes a bucket.
     # (How many ENTITIES one call may touch is another thing: `limits` in policy.yaml.)
     # limits:
-    #   act_per_minute: 30              # act, run_routine, undo, handle_utterance
-    #   read_per_minute: 60             # find, query, weather, the household reads, the context
+    #   act_per_minute: 30              # act, run_routine, undo, handle_utterance, run_scene, save_scene
+    #   read_per_minute: 60             # find, query, weather, location, the household reads, the context
     #   self_per_minute: 12             # node_hello, outbox_ack, the outbox
     #   announce_per_minute: 12         # what the helpers of `announce_from` may queue for it
     #   household_write_per_minute: 6   # notes_append, todo_add, todo_done, send_to_phone, say_in_room

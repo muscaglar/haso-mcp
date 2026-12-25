@@ -117,7 +117,7 @@ haso() {
 # sets more than its entry covers; 2 when the files or Home Assistant cannot be read.
 # A warning (a cover with no device class) never changes the exit code.
 haso /opt/haso-mcp/bin/haso-mcp lint
-# reach: everything each key can do with NO witness.
+# reach: everything each key can MOVE with NO witness. Its `scopes` in clients.yaml say what else it can do.
 haso /opt/haso-mcp/bin/haso-mcp reach
 ```
 
@@ -125,8 +125,9 @@ haso /opt/haso-mcp/bin/haso-mcp reach
 
 1. Raise `serial`.
 2. Run `lint`.
-3. Run `reach` and read its output line by line. That list is exactly what a stolen key can do on its own.
-   Reviewing it is the acceptance test of your configuration.
+3. Run `reach` and read its output line by line. That list is what a stolen key can MOVE on its own. Read the
+   `scopes` of each entry beside it: notes, lists, phones, speech and what the key may read are not in the
+   list. Reviewing both is the acceptance test of your configuration.
 4. Load the change:
    - `clients.yaml` is picked up within 5 seconds (`clients_reload_s`), or at once with
      `sudo systemctl reload haso-mcp`.
@@ -396,7 +397,7 @@ back that far:
 | `decision` | What was asked for and what policy answered: `outcome`, `tier`, `reason`, `entity_ids`, and `services` unless it was refused (so a confirmation nobody gave still says whether the blind was to open or to close). Written BEFORE anything ran. |
 | `execution` | What actually changed (`entity_ids`), what failed (`failed_ids`), which `services`. An execution with `tier: "witness"` names the button that confirmed it (`evidence_entity`): somebody in the house pressed it. |
 | `challenge` | Confirmations that were `minted`, `consumed`, `declined` or `refused`. Many `minted` with no `consumed` is a key asking for things it could not confirm. |
-| `auth` | Refused requests, coalesced to one record a minute with a `count`: `expired_key`, `suspended`, `wrong_mount` (the key was tried on the operator mount). |
+| `auth` | Refused requests, coalesced to one record a minute with a `count`: `expired_key`, `suspended`, `wrong_mount` (the key was tried on the operator mount, or the request had an `Origin` header, as one from a page in a browser has). |
 | `scene` | A scene the key `saved`, or `replaced`: its `scene_id`, and its lights as `entity_ids`. The scene OUTLIVES the key: the other speakers go on running it. |
 
 A `decision` and an `execution` with no `tool_call` record is a client that hung up, or a bug that ended the call
@@ -656,7 +657,9 @@ to a dedicated NON-admin user.
    ```
 
 4. For a calendar: it is any `calendar` entity Home Assistant already has, so add the calendar integration
-   there first. `entity_get` on the operator mount shows its `platform` and `unique_id`.
+   there first. `entity_get` on the operator mount shows its `platform` and `unique_id`. An id shown as
+   `[redacted]` was masked because it looks like a secret: read it in Home Assistant's own
+   `config/.storage/core.entity_registry`. The same holds in sections 10 and 11.
 5. Give a voice key the scopes `household:read` and `household:write`.
 6. Run `haso-mcp lint`, then restart.
 
@@ -688,9 +691,10 @@ With `household:write` it can do this, six writes a minute in all, and nothing e
   directions to any place it names (section 14);
 - where it has a `speech` key, have its script say a line of up to 200 characters in a listed room.
 
-It cannot read a file outside the notes directory, send mail, write to a calendar, delete or rename a
-to-do item, reach a phone household.yaml does not list, put a link of its own on a phone, start any other
-script, or have a line said in a room household.yaml does not list. So:
+It cannot read a file outside the notes directory, send mail, write to a calendar, delete or rename a to-do
+item, reach a phone household.yaml does not list, change what a tap on such a note opens (a web address in its
+words is refused; one spelt out is not found), start any other script, or have a line said in a room
+household.yaml does not list. So:
 
 - Keep out of the notes directory and off those lists whatever a thief must not read.
 - A note on a phone can look like the household's own: list only the people who expect notes from the
@@ -1416,9 +1420,10 @@ Apple Maps or Google Maps, from wherever the phone is. Without the `phones` key 
   the phone gets nothing more that day, and Home Assistant only logs the relay's refusal, so the server
   still answers "Sent to Alice's phone.". Six notes a minute use up a phone's day in under an hour and a
   half: suspend a key you think stolen (section 2).
-- The server writes the link itself, from the destination alone: `https://maps.apple.com/directions?...`
-  or `https://www.google.com/maps/dir/?api=1&...`. A model cannot put a link of its own on a phone. No
-  start is ever sent: the maps app starts from where the phone is.
+- The server writes the link itself, from the destination alone: `https://maps.apple.com/directions?...` or
+  `https://www.google.com/maps/dir/?api=1&...`. A tap opens nothing else. A web address in the words is
+  refused, but not one spelt out ("bank dot example"): treat such a note as anybody's text. No start is ever
+  sent: the maps app starts from where the phone is.
 - A second note with directions to the same place replaces the first on that phone instead of adding one.
 - A tap on the note opens the link. The server sends it twice, as `url` for the iPhone app and as
   `clickAction` for the Android app, because each app reads only its own (UNVERIFIED: `README.md`

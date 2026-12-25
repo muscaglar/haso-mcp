@@ -31,8 +31,10 @@ A request may come from an authorised device of a named person, through a node o
 The server itself listens on loopback only, has no TLS, and refuses a request that carries one of the three
 headers by which it knows a proxy or a tunnel.
 
-- Every client has its **own key**. The server stores only a hash of it. Revoking a client is deleting
-  one entry of `clients.yaml`; the server notices within seconds.
+- Every client has its **own key**. The server stores only a hash of it. Revoking a client is deleting its
+  whole entry of `clients.yaml`, or adding `suspended: true` to it; the server notices within seconds. A file
+  with a mistake in it changes nothing: the old file, and the old key, stay in force. Look for `keys.loaded`
+  in the log, never `keys.load.failed`.
 - Only the server holds the **Home Assistant token**. No client ever sees it.
 - The server binds a **loopback address** or does not start, and answers 403 to a request with
   `CF-Connecting-IP`, `Cf-Ray` or `X-Forwarded-For`, a valid key or not. No setting changes either.
@@ -69,7 +71,7 @@ Every action lands in exactly one tier, chosen by the policy engine from the ent
 |---|---|---|
 | **KEY_ALONE** | lights in the client's own room; a scene the owner has read; volume inside a clamp | the key |
 | **WITNESS** | another room; a blind; the vacuum; more things than the key-alone cap (but see below) | a press of a physical button the server watches itself |
-| **NEVER** | locks, alarm panels, garage doors, cameras, sirens, valves, automations | nothing works: refused for every client |
+| **NEVER** | locks, alarm panels, garage doors, cameras, sirens, valves, automations | nothing works: refused for every client, except through a script the owner listed himself in `policy.yaml` or `household.yaml`, or a scene listed there that does not say what it sets (the server judges the script, not what it does) |
 
 - The engine is the only code that can mint an approval. A client's own "yes" never opens what is WITNESS for
   what it IS.
@@ -79,21 +81,29 @@ Every action lands in exactly one tier, chosen by the policy engine from the ent
 - NEVER is checked twice: once in the policy engine, and again in the lowest layer before the call to
   Home Assistant (`VoiceHa`). One part is checked once, by the engine: a label or a `never` entry on a GROUP, or
   on a member of a group of switches that is shown as one light. The lowest layer is told only what is called.
-- Changes can only use a frozen table of nineteen (domain, service) pairs. No call data can widen it.
-- What each key can do with no button is a generated list (`haso-mcp reach`). Reading that list is the
-  acceptance test of a configuration.
+- Actuation can only use a frozen table of nineteen (domain, service) pairs. No call data can widen it. Beside
+  it the household mount has four fixed writes to Home Assistant: add a to-do item, tick one off, push to a
+  listed phone, start the one speech script.
+- What each key can MOVE with no button is a generated list (`haso-mcp reach`). Beside it read the entry's
+  `scopes`: `household:read` and `household:write` (notes, lists, phones, speech), what `house:read` shows,
+  and `save_scene`. A routine's line does not say what its script does. Reading both is the acceptance test of
+  a configuration.
 
 ## Who the server defends against
 
 **A manipulated model** on an honest node.
-- The node marks a conversation **tainted** once it has read outside text. The server mirrors the taint
-  and refuses to act in that conversation.
-- A claim from the client can only raise a tier, never lower it.
+- The node marks a conversation **tainted** once it has read outside text. The server mirrors the taint and
+  refuses to act in that conversation, except on a sentence sent through `handle_utterance` that the node says
+  followed a wake word. So a client must never offer that tool to its model.
+- A claim from the client never lowers a tier. The claim of a wake word does spare the soft "yes". It is
+  believed: true from an honest node, free to a stolen key, which stays bound to its key-alone reach.
 - Whatever the model asks for, it reaches only its key's scope.
 
 **A compromised node or a stolen key.**
-- It is bounded to KEY_ALONE: its own room plus a named shared set, a small number of entities per
-  request, reversible services, values inside the owner's clamps, under a rate limit.
+- It is bounded to KEY_ALONE: the areas its `key_alone` lists (its own room if you keep it so; `areas: all` is
+  the whole house) plus a named shared set, a small number of entities per request, reversible services,
+  values inside the owner's clamps, under a rate limit. It also runs every key-alone routine its entry does
+  not leave out, with whatever the script does.
 - Anything wider needs the button, which the key cannot press. A challenge is bound to one request,
   single use, and expires.
 - A routine is bounded by no room. `routines` in the client's entry lists the only ones there are for it, or
@@ -157,7 +167,7 @@ even have to be unlocked, since a phone can offer its assistant and shortcuts on
   mistake.
 
 **Text that arrives through the household mount** (a calendar entry, a note, an email, a shared list).
-- Everything it returns is marked `untrusted: true`.
+- Every successful read is marked `untrusted: true`.
 - A successful read taints the conversation on the server's side. A read that carries no conversation
   id is refused, because there would be nothing to taint.
 - A tainted conversation cannot write either, so a poisoned entry cannot have itself sent to a phone
@@ -179,7 +189,11 @@ even have to be unlocked, since a phone can offer its assistant and shortcuts on
   seen after the challenge was issued, and confirmed against live state. A client cannot send it.
 
 **A television, a replayed clip.**
-- A turn with no wake word, or with media playing, needs a spoken or pressed "yes" even for KEY_ALONE.
+- A turn with no wake word needs a spoken or pressed "yes" even for KEY_ALONE, unless policy.yaml's
+  `soft_confirm` switches that off. It rests on the node's word: the server cannot hear the room, and a stolen
+  key simply claims a wake word.
+- A turn over playing media gets the same question only when the node SAYS that media is playing. The voice
+  node does not say so yet, so a television that says the wake word is asked nothing.
 
 **A bug in this server.**
 - The frozen service table and the second NEVER check stand behind the policy engine, and only the engine can
@@ -187,11 +201,13 @@ even have to be unlocked, since a phone can offer its assistant and shortcuts on
 
 ## What is written down
 
-Every call of a tool the key holds is audited in `audit.jsonl` when it ends, and so is every request refused for
-its key. A call of a tool the key does NOT hold reaches nothing and is a line of the log only (`tool.call.denied`,
-with the client). Of a call whose client hangs up in the middle the decision and what ran are kept, but of a
-household write nothing more than the question, if one was asked: the note may be written or sent all the same.
-The decision is written **before** anything runs; if the audit cannot be written, nothing runs. `/metrics`
+Every call of a tool the key holds is audited in `audit.jsonl` when it ends, a successful `node_hello` or
+outbox poll excepted, and so is every request refused for its key. A call of a tool the key does NOT hold
+reaches nothing and is a line of the log only (`tool.call.denied`, with the client). Of a call whose client
+hangs up in the middle the decision and what ran are kept, but of a household write nothing more than the
+question, if one was asked: the note may be written or sent all the same. The decision on every ACTUATION is
+written **before** it runs; if the audit cannot be written, it does not run. A household write (a note, a list
+item, a push, a spoken sentence) is recorded after it ran, and a failed audit does not stop it. `/metrics`
 names no client and counts no confirmation, because it answers any process on the machine. Logs carry no
 entity ids and no words anyone said.
 

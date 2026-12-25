@@ -8,6 +8,18 @@ a metric name) is marked **contract**.
 The first version, not released yet. Newest first; an entry marked **contract** adds to or changes what a
 client, an operator, a file or a log reader can rely on.
 
+- Documentation: the README, the guides under `docs/`, the examples and the comments of the unit were compared with
+  the code sentence by sentence, and say what it does. What an owner may have relied on, and should read again:
+  - NEVER judges what a request names and what an audited scene lists. It does not look inside a script, and it does
+    not know a door release that an integration shows as a `light`.
+  - Revoking a client is deleting its WHOLE entry, or `suspended: true` in it. A clients.yaml that does not load
+    revokes nothing: the old key works until `keys.loaded` is in the log.
+  - A stolen key with the household scopes reads notes, calendars and lists and writes to phones, with no button.
+    `reach` lists what a key can MOVE, so read the `scopes` of each entry beside it.
+  - Household writes are recorded after they ran, and are carried out when the audit log cannot be written.
+  - `soft_confirm.when_media_playing` goes by what the client says, and the voice node does not say it yet: a
+    television that says the wake word is asked nothing.
+  - Only five tools take an `idempotency_key`. A household write that is sent again happens again.
 - Fixed: `mail.rejected_folder` may hold a space ("Junk Email"). On some versions of Python the name went to the
   mailbox as two words, which refuses it, so the poll failed at the first rejected message, every time. A name
   written with its own quotation marks still works. UNVERIFIED against a real mailbox.
