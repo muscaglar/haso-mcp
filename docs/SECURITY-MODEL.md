@@ -160,11 +160,11 @@ even have to be unlocked, since a phone can offer its assistant and shortcuts on
 - It bounds a voice, not a thief. The node that holds the guest key holds the wider ones too.
 
 **A network attacker** without a key.
-- Loopback only. A gate in front of all protocol parsing drops oversized and proxied requests, pins the
-  `Host` header and slows down requests without a valid key.
+- Loopback only. A gate in front of all protocol parsing drops oversized and proxied requests and any method
+  but POST on a mount, pins the `Host` header and slows down requests without a valid key.
 - Keys are compared in constant time. Every 401 and 403 about a key is audited. What the gate turns away for a
-  header, a `Host` or its size is only in the log, as `http.gate.refused`: look there for a tunnel led here by
-  mistake.
+  header, a `Host`, its method or its size is only in the log, as `http.gate.refused`: look there for a tunnel
+  led here by mistake.
 
 **Text that arrives through the household mount** (a calendar entry, a note, an email, a shared list).
 - Every successful read is marked `untrusted: true`.
@@ -183,6 +183,10 @@ even have to be unlocked, since a phone can offer its assistant and shortcuts on
   the code that acts.
 - What it returns passes an attribute allow-list and redaction. What people said is served as a digest
   unless the key also holds `operator:transcripts`.
+- The states of people, trackers, zones and alarm panels are withheld. So are those of the platforms
+  `mobile_app` (a phone) and `bermuda` (which room it is in), and of anything labelled `haso_private`. Any other
+  sensor that says where people are, or what they said, is served until it wears that label
+  (`examples/home-assistant/labels.md`).
 
 **Forged confirmation.**
 - Evidence must be a local-origin press on the one `binary_sensor` pinned to that client, debounced,

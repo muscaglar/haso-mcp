@@ -262,7 +262,11 @@ does not START. So the order matters in both directions.
 **Before an update,** run `reach` of the NEW version while the old one still serves, and read it: a version can put
 more within a key's reach although your files stay as they are. This one does. A thing on one channel of a relay
 now stands in the relay's room, unless it has a room of its own. What no key should reach there, such as a door
-release, goes under `never` first.
+release, goes under `never` first. It also puts something out of reach: an audited scene that sets a thing
+labelled `haso_witness` needs the press now. `reach` no longer lists it, and a speaker with no button cannot run it.
+
+And label `haso_private`, in Home Assistant, each sensor that holds what somebody said or says where people are
+(`examples/home-assistant/labels.md`). Only that label keeps such a sensor from an operator key.
 
 **Updating.** The server first, then the files. The server is step 2 of section 1 once more, from a checkout
 of the new version, and then `sudo systemctl restart haso-mcp`. Write a new key (`confirm`, `routines`,
@@ -284,9 +288,10 @@ phone whose notify action Home Assistant does not have.
 - `household.yaml`: a file that holds only comments, as `init` drafts it, is refused too. Take
   `HASO_MCP_HOUSEHOLD_FILE` away until something in it is switched on.
 - `client_keys.json` of the data directory may stay. The older version does not read it.
-- Labels in Home Assistant: the older version protects nothing by a `critical_power` or `haso_witness` that is on a
-  group, on a relay for the things on its channels, or on a switch for the light that shows it, nor by a `never` entry
-  about such a group or switch. Label each of those things itself, the light too, before you go back.
+- Labels in Home Assistant: the older version does not know `haso_private`, and shows every operator key what such a
+  sensor says. It protects nothing by a `critical_power` or `haso_witness` that is on a group, on a relay for the
+  things on its channels, or on a switch for the light that shows it, nor by a `never` entry about such a group or
+  switch. Label each of those things itself, the light too, before you go back.
 
 ## 2. A node was stolen
 
@@ -369,7 +374,8 @@ answered 403, and each attempt is an `auth` / `suspended` record naming the clie
 - `keys.taken_out` in the log names the client. That line is the proof.
 - An older clients.yaml that is put back, or pushed over this one, does not revive the key. The log says
   `keys.kept_out` with the client's id. Then look at what else that file undid.
-- To let a `suspended` client back in, the file needs a HIGHER `serial` than the one that suspended it.
+- To let a `suspended` client back in, the file needs a HIGHER `serial` than the one that suspended it. An older
+  copy that has the client under another name does not let it in either.
 - A copy of clients.yaml that was cut short counts too. If it ends where an entry ends it is valid, and the key of
   every client below that place is out. `keys list` names them all.
 - **Taken out by mistake?** Put the entry back into the file, then give the key back on the machine:
@@ -1046,8 +1052,14 @@ diary of one person. By size alone it reaches back years.
   ```
 
   How to tell it worked: `3 records hold no words any more.` A second run exits 1. The server need not stop.
-- Who did what to the house stays, by client id. So does every copy of the files elsewhere: a backup that holds
-  `/var/lib/haso-mcp` keeps the words until it is replaced.
+
+  In `data_dir` it rewrites `audit.jsonl`, its rotated files (`audit.1.jsonl` and on) and every copy named
+  `audit.<digits>.jsonl`, such as `audit.20261201.jsonl`. A record that stands in two of them is counted once. A
+  copy that the service's user may not read ends in exit 2: the trail itself holds no words then, and that copy
+  still does.
+- Who did what to the house stays, by client id. A copy of the trail under any other name (`audit.old.jsonl`,
+  `audit.jsonl.gz`) keeps its words, in `data_dir` as elsewhere: delete it yourself. So does a backup that holds
+  `/var/lib/haso-mcp`, until it is replaced.
 - After a theft (section 2), read the trail BEFORE you take words out of it.
 
 ## 8. Home Assistant over TLS on the home network

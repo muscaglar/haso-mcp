@@ -234,6 +234,8 @@ src/haso_house/
     muting.py             MutedVolumes: what `unmute` sets back on a player that cannot mute, the volume
                           before this server muted it; 64, in memory  [tests/usecases_actuation, tests/e2e]
     reads.py              find, query and the four context documents              [tests/usecases_reads_node]
+    read_rows.py          the rows of `find` and `query`, pure: what each says of one entity, and when
+                                                                                  [tests/usecases_reads_node]
     vocabulary.py         house://vocabulary: the names a key may say, most likely first, for a node's
                           speech to text, in the order of the CALLER's own runs [tests/usecases_reads_node, tests/e2e]
     weather.py            weather: the mirror's state and one bounded forecast read [tests/usecases_reads_node]
@@ -415,6 +417,7 @@ This section follows one call through every stage, in order. A kitchen node call
      is never meant to sit behind a proxy: the way in for a person's devices ends at Home Assistant
      (section 11);
    - pins `Host`;
+   - takes only a POST on a mount;
    - checks the bearer key once, with `ClientDirectory.authenticate`.
 
    It checks the key for two purposes only:
@@ -1088,7 +1091,7 @@ shorter: a test keeps the two to the same adversaries.
 | **A compromised Home Assistant** | the house, every state and name this server reads, and the words of every device whose requests it carries | It holds no key of this server. The policy, the key hashes and the audit trail are the server's own files. Announcements are tainted unless the owner said otherwise. It can lie about a state or a button press, and ask a node as any of its people: a residual risk, below. |
 | **A stranger's voice** | the microphone of a node | The turn is worth the key the node calls with. A node may choose a NARROWER key for a voice it does not know. No claim and no voice widens one. A witness for anything that matters. |
 | **A guest key** | a valid key, used for people nobody vouches for | Its entry of clients.yaml: no household scope, few `domains`, `routines: none`, no `witness`. Out of scope looks like absent. Not bounded by its areas and domains: without that `routines`, every key-alone routine (in its `reach` list); and a scene a resident kept, which `save_scene` can replace. See below. |
-| **A network attacker** without a key | packets | Loopback binding, by design. The pre-auth gate runs before SDK parsing: it drops oversized and proxied requests, pins `Host`, and backs off requests without a valid key (never the valid ones). Keys are compared in constant time; only hashes are stored. Every 401 and 403 about a key is audited; what the gate turned away for a header, a `Host` or its size is only logged (`http.gate.refused`). `/healthz` and `/metrics` take no key, so `/metrics` names no client and counts no confirmation. |
+| **A network attacker** without a key | packets | Loopback binding, by design. The pre-auth gate runs before SDK parsing: it drops oversized and proxied requests and any method but POST on a mount, pins `Host`, and backs off requests without a valid key (never the valid ones). Keys are compared in constant time; only hashes are stored. Every 401 and 403 about a key is audited; what the gate turned away for a header, a `Host`, its method or its size is only logged (`http.gate.refused`). `/healthz` and `/metrics` take no key, so `/metrics` names no client and counts no confirmation. |
 | **Text that arrives through the household mount** (a calendar invitation, a note, an email) | words in the model's context | Every read that returns somebody else's text says `untrusted: true`. A successful read taints the session in the SERVER's mirror. Mail is accepted only from listed, vouched-for senders. The mount's few writes are narrow. See below. |
 | **A manipulated operator agent** | an operator key | A separate, read-only mount with no executor. Results are allow-listed and redacted. Sensitive histories and what people said are withheld. See below. |
 | **Forged confirmation** | the ability to fire events into Home Assistant, or a bug in this server | Evidence must be LOCAL-origin, a debounced edge from `off`, on a `binary_sensor` pinned by domain, platform and unique id (never MQTT, template or group). It must come after the mint and be confirmed against live state. Only the witness module can construct it. Only the ledger hands it on. The engine and the approval each check it again. |

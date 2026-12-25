@@ -115,7 +115,7 @@ the same in every row.
 | `status` | Meaning | Retry? |
 |---|---|---|
 | `ok` | Done, completely. | - |
-| `partial` | Some of it was done; `detail` says which part. Also a SENTENCE that ran out of time, and may have been done (section 3.1). | no |
+| `partial` | Some of it was done; `detail` says which part. Also a SENTENCE that ran out of time, and may have been done (section 3.1), and a household write whose answer never came (section 3.3). | no |
 | `refused` | The server decided not to. | not by a program: the same call is refused again. Exceptions: `rate_limited` after `detail.retry_after_s`, and `challenge_mint_limited` later. A confirmation that failed, or `policy_changed`, only when the person asks again. `tainted_session` of `handle_utterance` after the wake word |
 | `needs_confirmation` | A confirmation round is open (section 5). Never sent as a tool RESULT: it travels only in the result `_meta` of an input-required result. | the SAME call, as that section says |
 | `unavailable` | The request was fine; the house could not serve it. | later |
@@ -356,7 +356,9 @@ record (`refused / no_match`) as a real call does.
 **Arguments.** The schemas below are published as each tool's `inputSchema`, word for word.
 
 - The SERVER validates arguments itself, after authentication.
-- A call that breaks a schema or a limit gets an ordinary result, `refused / invalid_arguments`.
+- A call that breaks a schema or a limit gets an ordinary result, `refused / invalid_arguments`. So does a
+  text that holds half of a Unicode character (a lone surrogate, `\ud800`), which JSON can write and Home
+  Assistant cannot read.
 - That answer never repeats the offending value. It is charged to the tool's rate bucket and audited like
   any other call.
 - Every schema has `additionalProperties: false`, so an unknown argument is `invalid_arguments` too.
@@ -539,6 +541,9 @@ resolved entities: policy, the taint rule included, is applied to the resulting 
   sentence that names a routine or a scene too. A sentence Home Assistant refused did nothing, and is
   `unavailable / execution_failed` as before.
 - **Whole or nothing.** A plan is the whole of what the sentence meant, or there is no plan.
+- **A number that a clamp changed** is SAID, since no model reads this answer: "I've set it to 23, the most I
+  may.", "... the least I may.", or, where two targets were given two numbers, "I've set them as far as I
+  may.". `detail.clamped` is there as for `act`, whose answer has no words for it.
 
 **Plurals: one more try in the singular.** Home Assistant knows a name only as it is written.
 
@@ -709,7 +714,7 @@ or more.
 | NEVER | any target on the NEVER list | `refused / never_tier`, for every client |
 | KEY_ALONE | every target inside the client's `key_alone` reach of clients.yaml: the areas it lists (or `all`), narrowed by `domains` when given, and its `shared` entities (section 7). That need not be the client's own room. At most `limits.key_alone_max_entities` entities (6 by default; a client's own `key_alone.max_entities` can lower it), a key-alone service (lights, audited scenes, media transport and volume, climate set-point), for volume, set-point and a light's colour temperature a CONFIGURED clamp the value is brought inside (`set_color_temp` for the white of `set_light`), and a colour only where policy.yaml says `colors: {key_alone: true}` | runs at once; or a SOFT confirmation when the turn had no wake word or media is playing (each unless `soft_confirm` switches it off) |
 | KEY_ALONE, asked | every target key-alone as above, MORE of them than the key-alone cap and at most the witness cap (never more than 32), a client with NO witness set up, and `limits.many_without_witness: ask` (the default) | a SOFT confirmation that says how many ("That's 11 things at once. Shall I go ahead?"); after the yes it runs on the key alone and is audited like any soft-confirmed action. A client that HAS a witness is not asked: it needs the press, as below |
-| WITNESS | another area inside the witness scope, more entities than the key-alone cap and at most the witness cap (7 to 12 by default), covers, vacuum, climate mode, anything labelled `haso_witness`, a volume, set-point or colour temperature for which policy.yaml has NO clamp, and a colour a light would be sent where policy.yaml does not open colours to the key alone | a WITNESS challenge; `witness_unavailable` when the client has no usable pinned witness, in words that say why (section 1). A spoken yes never opens this row, whatever `many_without_witness` says |
+| WITNESS | another area inside the witness scope, more entities than the key-alone cap and at most the witness cap (7 to 12 by default), covers, vacuum, climate mode, anything labelled `haso_witness`, or a scene that sets such a thing, a volume, set-point or colour temperature for which policy.yaml has NO clamp, and a colour a light would be sent where policy.yaml does not open colours to the key alone | a WITNESS challenge; `witness_unavailable` when the client has no usable pinned witness, in words that say why (section 1). A spoken yes never opens this row, whatever `many_without_witness` says |
 | - | a tainted session | `refused / tainted_session` ("ask me again after the wake word") |
 
 `detail`:
@@ -724,7 +729,8 @@ or more.
 | `refused / rate_limited` | `{"retry_after_s": number}` |
 | others | absent |
 
-**Unavailable targets.** `failed` also holds a target whose state is `unavailable`.
+**Unavailable targets.** `failed` also holds a target whose state is `unavailable`, and one that has no state
+yet because Home Assistant is starting.
 
 - Home Assistant would accept the call and do nothing. So the server sends nothing for it, and never reports
   it as changed.
@@ -748,7 +754,9 @@ a HomePod or an Apple TV alike. For a `media_player` that sets `VOLUME_SET` (4) 
 
 - `mute` is `media_player.volume_set` with `volume_level` 0. The server remembers the volume the player
   had just before, as its mirror showed it.
-- `unmute` sets that volume back, and forgets it.
+- `unmute` sets that volume back, and forgets it. A player that says a volume above 0 by then was set by
+  somebody since: `unmute` leaves it at that volume (inside the clamps, as any), and forgets the kept one all
+  the same. An `undo` of the mute puts back the volume from before it.
 - With no volume remembered, `unmute` sends that player nothing, and the other targets go ahead:
   - The answer names it in `detail.volume_unknown`, and says so: "Done, but I don't know what volume one
     of them was at. Tell me a volume." ("2 of them were", for two). It is not in `detail.changed`.
@@ -885,15 +893,18 @@ A colour or a white is put back through policy like any look: it needs what a `s
   colour mode without its colour, or, for a `set_brightness`, no brightness; a player that cannot mute and
   reported no volume; a thermostat with no set-point;
 - a target that no longer exists;
-- a scene that was saved (`save_scene`): it is kept, and only the owner forgets one.
+- a scene that was saved (`save_scene`): it is kept, and only the owner forgets one;
+- a household write (`notes_append`, `todo_add`, `todo_done`, `send_to_phone`, `say_in_room`) that was done or
+  may have been. It is the client's last action, so "undo that" reverses no older light.
 
 **One level only.** These are answered `refused / nothing_to_undo` ("There is nothing to undo."):
 
 - after an undo;
 - after 5 minutes;
 - after a restart;
-- after an action whose targets were all as asked already (one in which every call FAILED is different: it
-  leaves the place to the action before it, which `undo` then puts back if it is under five minutes old);
+- after an action whose targets were all as asked already, unless it repeats one that was never answered
+  (below). One in which every call FAILED is different: it leaves the place to the action before it, which
+  `undo` then puts back if it is under five minutes old;
 - for a client that has done nothing.
 
 A dry run leaves nothing to undo.
@@ -904,7 +915,11 @@ A dry run leaves nothing to undo.
   before it. Once it has ended it can be undone, also when the caller hung up meanwhile.
 - Of two that overlap, the one asked LAST is the last action, whichever ends first.
 - One in which nothing can have changed gives the place back to the action before it.
-- A scene that was SAVED counts as an action too, so "undo that" is never the light that was set before it.
+- A scene that was SAVED counts as an action too, so "undo that" is never the light that was set before it. So
+  does a household write.
+- One that was never answered may have been carried out, so a person says it again. When that repeat, on the
+  same targets, finds everything as asked, "undo that" means what the unanswered one changed. After a repeat of
+  an action that was answered there is nothing to undo.
 
 **Repeats.**
 
@@ -924,8 +939,8 @@ A dry run leaves nothing to undo.
 - A clamp may bound the value that was put back: the old volume or set-point lies outside what policy.yaml
   allows today. Then the answer is `partial / some_calls_failed`, never "Undone.". Its `say` is "I put it
   back as far as I'm allowed to.", `detail.failed` is empty, and the numbers are in `detail.clamped`.
-- A target that was `unavailable` when the action ran did not change. So it is left out of what is put back,
-  and the rest stays undoable.
+- A target that was `unavailable`, or had no state yet, when the action ran did not change. So it is left out
+  of what is put back, and the rest stays undoable.
 - There is no `dry_run`.
 - Reasons: as `act` (a `no_match` here means a target has left the caller's scope), plus `nothing_to_undo`
   and `not_undoable`.
@@ -1067,11 +1082,18 @@ Lounge as it is now?".
                 "limit": {"type": "integer", "minimum": 1, "maximum": 8, "default": 8}}}
 ```
 
-A key may READ what is inside its key-alone or witness scope and not NEVER, with one exception. A SETTING of a
+A key may READ what is inside its key-alone or witness scope and not NEVER, with three exceptions. A SETTING of a
 device (Home Assistant's entity category `config`) that is there only because its area is, is not read by
 `find`, `query` or the context documents: a device put in a room brings all its settings along. Name it under
 `key_alone.shared`, or label it, to have it read. A diagnostic (a battery) is a reading and is read. Acting is
 not changed by this.
+
+Two more things are not read, by `find`, `query`, the context documents or the vocabulary:
+
+- **What tells of a person:** labelled `haso_private`, or of the platform `mobile_app` or `bermuda`. A voice key
+  reads one only where its entry names it under `key_alone.shared`. To stand in the key's room is not enough.
+- **A light that no request can move:** one that shows a GROUP of switches with a NEVER switch in it, or a group
+  whose members cannot be read.
 
 `find` searches the house for entities by name. It returns only entities the key may READ: inside its
 key-alone or witness scope, and not on the NEVER list.
@@ -1141,16 +1163,16 @@ Reasons: `scope_missing`, `client_suspended`, `rate_limited`, `invalid_arguments
 ```
 
 `query` answers a question about the state or history of readable entities. `detail` is `{"kind": str, "rows":
-[row]}`, one row per readable entity (one per domain for `summary`). One written-out id that does not exist,
-or that the key may not read, makes the whole call `miss / no_match`: ask about the others without it. A
-description simply leaves out what the key may not read.
+[row], "total"?: integer}`, one row per readable entity (one per domain for `summary`). One written-out id that
+does not exist, or that the key may not read, makes the whole call `miss / no_match`: ask about the others
+without it. A description simply leaves out what the key may not read.
 
 | `kind` | Row | Answered from |
 |---|---|---|
 | `state` | `{"entity_id", "name", "state": string \| null, "unit"?, "spoken"?: {"state"}}` | the mirror |
-| `last_changed` | `{"entity_id", "name", "state": string \| null, "last_changed": timestamp \| null, "spoken"?: {"last_changed"}}` | the mirror |
-| `when_was` | `{"entity_id", "name", "state", "at": timestamp \| null, "spoken"?: {"at"}}` | history |
-| `how_long_on` | `{"entity_id", "name", "state", "seconds", "spoken"?: {"seconds"}}` | history |
+| `last_changed` | `{"entity_id", "name", "state": string \| null, "last_changed": timestamp \| null, "before_period"?: true, "spoken"?: {"last_changed"}}` | the mirror, and history for what was written within the period |
+| `when_was` | `{"entity_id", "name", "state", "at": timestamp \| null, "before_period"?: true, "spoken"?: {"at"}}`, or `states`, below | history |
+| `how_long_on` | `{"entity_id", "name", "state", "seconds", "spoken"?: {"seconds"}}`, or `states`, below | history |
 | `min_max_avg` | `{"entity_id", "name", "min", "max", "mean": number \| null, "unit"?, "spoken"?: {"min", "max", "mean"}}`; all three are `null` when the recorder holds no numbers for the entity | statistics |
 | `summary` | `{"domain", "counts": {state: integer}}` | the mirror |
 
@@ -1159,9 +1181,16 @@ unit, a moment, a day or a time of day; a moment; a duration; a figure in its un
 
 **Caps.**
 
-- One answer lists at most 8 entities. For every kind but `summary`, the first 8 by entity id are kept,
-  however many a description matches.
-- `summary` counts everything the key may read, and is never cut.
+- One answer lists at most 8 entities. `total` says how many there are that the key may read; every kind but
+  `summary` has it.
+- For `state` and `last_changed`, a `state` narrows a description to the entities that are in it now, so
+  `domain: light, state: on` answers which lights are on. None of them is an answer: `ok`, with no rows and
+  `total: 0`. An entity named by its id is answered whatever state it is in.
+- An answer of these two kinds that has to be cut lists what is `on` first, then the rest by entity id. The
+  kinds that ask the recorder keep the first 8 by entity id.
+- `summary` counts everything the key may read, and is never cut. A group is left out where a member of its own
+  domain is counted, so three lamps in one group are three. Every reading counts under `"a number"`, every date
+  or time under `"a time"`, and any other state under its own text.
 - A recorder read returns at most 500 rows (the newest).
 - `detail.truncated: true` says when either cut something. A client then narrows by domain or names ids.
 
@@ -1176,8 +1205,22 @@ in `find`. The other kinds answer figures and the state that was asked for.
 - `area: "*"` asks about everything the key may read.
 - Written-out `entity_ids` win over `area` and `domain`.
 
-`when_was` answers when the entity most recently ENTERED the state. Coming back from `unavailable` in the
-state it left (a radio dropout) is not an entry.
+**When something began.** `when_was` answers when the entity most recently ENTERED the state, `last_changed` when
+it entered the one it is in.
+
+- Coming back from `unavailable` or `unknown` in the state it left (a radio dropout, a reload) is not an entry.
+- An entity that was in the state when the period began, and entered it at no moment the history has, is
+  answered `null` with `"before_period": true`: ask again with a longer `period_hours`.
+- A change that the recorder has not written yet is taken from the mirror, and so is `last_changed` where the
+  recorder cannot be read.
+
+**A thing with no state `on`.** `when_was` and `how_long_on` ask about `on` when no `state` is given.
+
+- An entity that was never `on` in the period, and was something else than `off` (a thermostat in `heat`, a
+  player `playing`), is answered with no figure and no words. Its row is `{"entity_id", "name", "state": "on",
+  "states": [string]}`: at most 8 states it was in, by name. Ask again with one of them as `state`.
+- A reading and a state of several words are not listed.
+- An entity that was only ever `off` is answered 0 seconds, and no moment.
 
 Reasons: as `find`, plus `history_unavailable`.
 
@@ -1402,8 +1445,13 @@ answered 403.
 - The HISTORY and LOGBOOK of `person`, `device_tracker`, `zone` and `alarm_control_panel` entities are not
   served (`invalid_arguments`). A zone's state counts the people in it, and an alarm panel's `armed_away` says
   nobody was.
-- Neither are those of every entity of the `mobile_app` platform.
+- Neither are those of every entity of the `mobile_app` and `bermuda` platforms, which follow phones, nor of
+  anything labelled `haso_private`.
 - `entity_get` leaves the state of all of these out.
+- A `logbook` message that says a person, a zone, a tracker, a labelled sensor or a thing the mirror does not
+  know triggered an automation says "triggered" alone.
+- Any other sensor that says where people are, or what they said, is served until it wears the label
+  `haso_private` (`examples/home-assistant/labels.md`).
 
 **Shared answers.**
 
@@ -1550,12 +1598,13 @@ No other client is asked anything on this mount.
 | `notes_append` | "Shall I note down feed the cat?", "Shall I note that down?" |
 | `todo_add` | "Shall I add oat milk to the shopping list?" Of several things it names every one, or says how many they are: "Shall I add 12 things to the shopping list?" |
 | `todo_done` | "Shall I tick off bread and eggs on the shopping list?", in the same way. One of several that is not on the list is named as well: it may be there when the yes comes |
-| `send_to_phone` | "Shall I send the note back by six to Ana's phone?", with a destination ", with directions to Old Mill?" A title is not said, nor how to travel |
+| `send_to_phone` | "Shall I send the note back by six to Ana's phone?", with a destination ", with directions to Old Mill?" A title is said too: "Shall I send the note back by six, titled Ana is hurt, to Ben's phone?", or ", with a title of its own," when it cannot be said. How to travel is not said |
 | `say_in_room` | "Shall I say dinner is ready in the Snug?" |
 
 - Nobody is asked about a write that could not be done: a list, a person, a room or an open item there is
   not, a note too long for a phone or with a web address in it, or a line that `speech.never_say` rules out,
-  is answered at once, as below. So is a tainted session.
+  is answered at once, as below. So is a tainted session, and so is anything but `notes_append` while Home
+  Assistant is away, or when it no longer has that list or script.
 - The yes is bound to the client, the tool and the digest of ALL the arguments. A session tainted before the
   yes comes is refused, and nothing is written.
 - The same yes sent again is `refused / challenge_unknown` and writes nothing, as every used-up confirmation.
@@ -1581,10 +1630,10 @@ then neither refuses what the server would do, nor promises what it would refuse
 | `notes_read` | `household:read`, `read_per_minute` | `{"note_id": 1..200 characters}`, an opaque id a search answered | `{"untrusted": true, "note_id", "source": "voice" \| "email" \| "file", "body", "truncated"}`; the body is cut to 2,000 characters: the note's beginning, but of `voice-inbox.md`, which only ever grows, the newest whole lines that fit. ANY id that does not resolve to a regular `.md` file inside the notes directory (`..`, an absolute path, a symlink out, a hidden file, another suffix) is `miss / no_match`, exactly like a note that does not exist. The file is then opened from the directory down with no symlink followed at any step. So a file or folder swapped for a symlink AFTER that check is `unavailable / history_unavailable`, never another file's text |
 | `notes_append` | `household:write`, the `household_write_per_minute` bucket | `{"text": 1..500 characters, not blank}` | none; `say` is "Noted.". An append that ran out of time (5 s) may still land. Appends `- <date> <time> <text>` to the ONE file `voice-inbox.md`, in the household's zone: `calendar.timezone` where household.yaml writes one, else the zone policy.yaml says times in ("Spoken forms", section 3). With neither, the time is in UTC and is followed by ` UTC`. Control characters and line breaks are removed. The client never names a file |
 | `todo_list` | `household:read`, `read_per_minute` | `{"list"?: 1..32 characters}`: the OWNER's name for one of the lists household.yaml names (section 12), ignoring case and outer spaces; absent means `todo.default`. Never an entity id: there is no field for one | `{"untrusted": true, "list": name, "items": [summary]}`: the OPEN items in the list's own order, summaries only (description, due date and uid are dropped where the reply is decoded), each one printable line cut to 200 characters, at most 50. `"truncated": true` when the list holds more (the key is absent otherwise). An empty list is `ok` with `items: []` |
-| `todo_add` | `household:write`, `household_write_per_minute` | `{"item": 1..200 characters, "also"?: at most 19 strings of 1..200 characters, "list"?}`. `item` and each entry of `also` is reduced to ONE printable line (white space runs become a space, control and invisible characters go); nothing left is `invalid_arguments` | none; `say` is "Added.", or "Added 6 things.". `also` holds what else was named in the same breath: one call and one write of the bucket, sent to Home Assistant one item after the other. The first that fails ends the call: `unavailable` when nothing was added, else `partial / some_calls_failed` ("Several items in one call", below) |
+| `todo_add` | `household:write`, `household_write_per_minute` | `{"item": 1..200 characters, "also"?: at most 19 strings of 1..200 characters, "list"?}`. `item` and each entry of `also` is reduced to ONE printable line (white space runs become a space, control and invisible characters go); nothing left is `invalid_arguments` | none; `say` is "Added.", or "Added 6 things.". `also` holds what else was named in the same breath: one call and one write of the bucket, sent to Home Assistant one item after the other. A thing named twice is added once. The first that fails ends the call: `unavailable` when nothing was added for certain, else `partial / some_calls_failed` ("Several items in one call", below) |
 | `todo_done` | `household:write`, `household_write_per_minute` | as `todo_add` | none; `say` is "Ticked off.", or "Ticked off 5 things.". Marks completed, for `item` and for each entry of `also`, the ONE open item whose summary equals it, ignoring case, white space at either end, how an accent is stored (NFKC) and a curly apostrophe for a straight one. The list is read once. When one thing was asked for, no such item is `miss / no_match`, "I can't find that on the list.", `{"matches": 0}`; several are `miss / no_match`, "More than one item matches that, so I've left them.", `{"matches": n}`; both change nothing. Of several, those with one match are ticked off and the others are named ("Several items in one call", below). Nothing that was read is answered, so it does not taint. No delete, no rename, no due dates |
-| `send_to_phone` | `household:write`, `household_write_per_minute` | `{"person": 1..40 characters, "text": 1..400 characters, "title"?: 1..60 characters, "destination"?: 1..200 characters, "mode"?: "driving" \| "walking" \| "transit" \| "cycling"}`. Each text is reduced to ONE printable line, as `todo_add`'s item is; nothing left is `invalid_arguments`. `person` must then be one of the names household.yaml's `phones` lists (section 12), whole, ignoring case; the tool's description names them. A `text` whose first word holds an underscore, or is `TTS` in any case, is `invalid_arguments`: the Companion app would take it as a command. A `text`, `title` or `destination` that holds `{{`, `{%` or `{#` is `invalid_arguments` too: a Home Assistant before 2024.10 renders a notify action's message and title as a template, which can read any entity's state. One that holds a web address is `invalid_arguments` as well, below. `mode` goes with a `destination` only; alone it is `invalid_arguments` | none; `say` is "Sent to Alice's phone.", in household.yaml's spelling of the name. Sent means Home Assistant took the push, never that the phone showed it; a send that timed out may still arrive. ONE note per call, to ONE person, and nothing is read, so it does not taint |
-| `say_in_room` | `household:write`, `household_write_per_minute` | `{"room": 1..40 characters, "text": 1..200 characters}`, both required. `room` is one of the rooms household.yaml's `speech` names (section 12), matched whole, ignoring case and white space at either end. `text` is ONE line: a control character, a line break or an invisible character (zero-width, a direction override) is `invalid_arguments`, never cleaned away; a run of spaces becomes one space, and spaces at either end go | none; `say` is "Said it in the Kitchen.", the room as household.yaml spells it. Starts the owner's ONE speech script and does not wait for it, so `ok` means the house was ASKED, never that anybody heard. An unknown room is `refused / invalid_arguments`, "I can only speak in the Kitchen or the Snug." (every configured name, as spelled there), `{"rooms": [the configured names]}`. A call that timed out may still have been said. Nothing is read, so it does not taint |
+| `send_to_phone` | `household:write`, `household_write_per_minute` | `{"person": 1..40 characters, "text": 1..400 characters, "title"?: 1..60 characters, "destination"?: 1..200 characters, "mode"?: "driving" \| "walking" \| "transit" \| "cycling"}`. Each text is reduced to ONE printable line, as `todo_add`'s item is; nothing left is `invalid_arguments`. `person` must then be one of the names household.yaml's `phones` lists (section 12), whole, ignoring case; the tool's description names them. A `text` whose first word holds an underscore, or is `TTS` in any case, is `invalid_arguments`: the Companion app would take it as a command. A `text`, `title` or `destination` that holds `{{`, `{%` or `{#` is `invalid_arguments` too: a Home Assistant before 2024.10 renders a notify action's message and title as a template, which can read any entity's state. One that holds a web address is `invalid_arguments` as well, below. `mode` goes with a `destination` only; alone it is `invalid_arguments` | none; `say` is "Sent to Alice's phone.", in household.yaml's spelling of the name. Sent means Home Assistant took the push, never that the phone showed it; a send that was never answered may still arrive, and is `partial / some_calls_failed`, "I'm not sure that it was sent to Alice's phone." ONE note per call, to ONE person, and nothing is read, so it does not taint |
+| `say_in_room` | `household:write`, `household_write_per_minute` | `{"room": 1..40 characters, "text": 1..200 characters}`, both required. `room` is one of the rooms household.yaml's `speech` names (section 12), matched whole, ignoring case and white space at either end. `text` is ONE line: a control character, a line break or an invisible character (zero-width, a direction override) is `invalid_arguments`, never cleaned away; a run of spaces becomes one space, and spaces at either end go | none; `say` is "Said it in the Kitchen.", the room as household.yaml spells it. Starts the owner's ONE speech script and does not wait for it, so `ok` means the house was ASKED, never that anybody heard. An unknown room is `refused / invalid_arguments`, "I can only speak in the Kitchen or the Snug." (every configured name, as spelled there), `{"rooms": [the configured names]}`. A call that was never answered may still have been said, and is `partial / some_calls_failed`, "I'm not sure that it was said in the Kitchen." Nothing is read, so it does not taint |
 
 **Several items in one call.** `todo_add` and `todo_done` take up to twenty things, `item` and `also`. When not
 all of them were done, `detail` and `say` tell them apart, in the caller's own words. A key is absent when it
@@ -1592,14 +1641,14 @@ would be empty:
 
 | `detail` | `say` | What became of them |
 |---|---|---|
-| `added` or `ticked_off`: integer | "I added 2 of 4 things." | done; a thing named twice in one `todo_done` counts once |
+| `added` or `ticked_off`: integer | "I added 2 of 4 things." | done; a thing named twice in one call counts once |
 | `unknown`: [the one item] | "I'm not sure that tea was added." | it was sent and never answered, so it may stand on the list: do not send it again unasked |
 | `not_added` or `not_ticked_off` | "I couldn't add eggs." | Home Assistant refused it, or it was never sent |
 | `not_found` (`todo_done`) | "I can't find jam on the list." | no open item has that name |
 | `several_match` (`todo_done`) | "More than one item matches milk." | which one is meant is not clear, so none was ticked off |
 
-- The status is `partial / some_calls_failed` when anything was done, and `miss / no_match` when `todo_done`
-  found not one to tick off.
+- The status is `partial / some_calls_failed` when anything was done or may have been, also for the only item
+  of a call (`added: 0`, `unknown: [item]`), and `miss / no_match` when `todo_done` found not one to tick off.
 - `say` names the items while their names take at most 200 characters together, and otherwise says how many
   they are ("I couldn't add 9 of them."). `detail` always has them all.
 - **Time.** A call about several items goes on for six seconds at most: no item is begun that would not end in
@@ -1623,11 +1672,12 @@ in the order of household.yaml. Nothing is asked of Home Assistant.
 **A web address in a note.** `refused / invalid_arguments`, "I can't put a web address on a phone.", when
 `text`, `title` or `destination` (it stands in for a title that is not given) holds one. The only link of a note
 is the server's own. What counts, after full-width characters are read as plain ones and characters that are
-not drawn at all are left out:
+not drawn at all, and the marks on letters, are left out:
 
 - a scheme and `://`, and `www.`;
 - a full stop with a character that is no space right before it and two letters, or `xn--`, right behind it:
   `x.example/p`, and the end of an e-mail address;
+- the same behind an ideographic full stop, unless the letters behind it are Chinese or Japanese;
 - four numbers parted by full stops, `192.0.2.7`.
 
 "20:15", "3.50", "8.30pm", "e.g. milk" and "St. Mary" are none. "Buy milk.Thanks", without the space, is taken
@@ -1718,26 +1768,27 @@ another shape is `unavailable / house_unavailable`; a row of another shape is sk
 **Reasons:**
 
 - `scope_missing`, `client_suspended`, `rate_limited`, `invalid_arguments`, `no_match`;
-- `some_calls_failed` (`todo_add` and `todo_done` of several items);
+- `some_calls_failed` (`todo_add`, `todo_done`, `send_to_phone`, `say_in_room`: something was done, or may have
+  been because no answer came). A household write takes no idempotency key, so a client does not send it again
+  unless the person asks;
 - `tainted_session` (the five writes; while reads taint, also a read without a usable claim);
 - `house_unavailable` and `house_not_synced`:
   - for `agenda`: Home Assistant is down, or NOT ONE listed calendar resolves any more. That is never
     answered as an empty day. So too when ONE listed calendar resolves and cannot be read: half a day is not
     answered as the day. A synced calendar whose last fetch failed is such a one, until it is fetched again,
     which for some integrations is a day later;
-  - for the to-do tools: Home Assistant is down, late or refuses, or the asked list's reference resolves to no
-    one `todo` entity, or to one whose state is `unavailable` (a synced list that lost its login). Home
-    Assistant skips such a list in silence and reports success, so nothing is sent. That is never answered as
-    an empty list, nor as added;
-  - for `send_to_phone` (`house_unavailable` only): Home Assistant is down, late or refuses the push, which
-    is what it does with an action it does not know (`ha.request.failed` with `error_code=not_found`: the
+  - for the to-do tools: Home Assistant is down or refuses, or is late with a list that is read, or the asked
+    list's reference resolves to no one `todo` entity, or to one whose state is `unavailable` (a synced list
+    that lost its login), or that has no state yet because Home Assistant is starting. Home Assistant skips such
+    a list in silence and reports success, so nothing is sent. That is never answered as an empty list, nor as
+    added;
+  - for `send_to_phone` (`house_unavailable` only): Home Assistant is down or refuses the push, which is what
+    it does with an action it does not know (`ha.request.failed` with `error_code=not_found`: the
     phone was set up again under another name). That is never answered as sent;
   - for `say_in_room`: Home Assistant is down or refuses, or the speech script's reference resolves to no one
-    `script` entity, or to one that is `unavailable`, as a script is whose last edit does not validate. Then
-    nothing was started. When Home Assistant is LATE, or the connection drops after the
-    request left, the script may have started all the same, and the sentence been said. A household write
-    takes no idempotency key, so a client does not send it again unless the person asks. No other script is
-    ever started;
+    `script` entity, or to one that is `unavailable`, as a script is whose last edit does not validate, or that
+    has no state yet because Home Assistant is starting. Then nothing was started. No other script is ever
+    started;
   - the notes tools keep working meanwhile;
 - `history_unavailable`: the notes directory cannot be read or written, or did not answer within 5 seconds. An
   append may then have been written all the same.
@@ -2400,8 +2451,11 @@ What a node uses is UNCHANGED: `node_hello`, the outbox resource and its item, t
 - Each is logged as `auth.failed` and written to the audit trail. Records are coalesced to one per mount,
   reason and recognised client a minute. The first is written at once; repeats are carried in the `count` of
   the next.
-- What the gate itself refuses (the 403 for a proxy's header, a 421, a 413, a 429) is logged as
+- What the gate itself refuses (the 403 for a proxy's header, a 421, a 405, a 413, a 429) is logged as
   `http.gate.refused` and counted, and leaves NO audit record.
+- A mount takes a POST and nothing else. Any other method is answered 405 with `Allow: POST`, with a valid key
+  or without one, and no key is looked at. A client of an older protocol, which asks for an event stream with
+  a GET after its handshake, works on without it.
 
 **Also served:**
 
@@ -2440,11 +2494,12 @@ phone, and its serial does not tell. So the server remembers, over restarts, in 
 - **A key hash that was in force and is not in the next file is TAKEN OUT.** From then on it opens nothing,
   whatever file names it and with whatever `serial`. The rest of that file is in force. The log says
   `keys.taken_out` once, and `keys.kept_out` at every load of a file that still names it.
-- **A client that was `suspended` stays so** until a file with a HIGHER `serial` no longer suspends it
-  (`keys.kept_suspended` until then).
+- **A client that was `suspended` stays so**, whatever name the file gives it, until a file with a HIGHER
+  `serial` no longer suspends it (`keys.kept_suspended` until then). A client is held when its id, or an id
+  that one of its keys had in force, was suspended.
 - **No file is refused for its serial.** One that only takes away is taken, with the same serial or a lower
   one.
-- A hash that moves to another entry was not taken out: the client was renamed.
+- A hash that moves to another entry was not taken out: the client was renamed. Its suspension goes with it.
 - A client that comes back, a phone that was found, gets a NEW key (`haso-mcp keygen`).
 - A key taken out by mistake is given back on the machine, with `haso-mcp keys give-back ID`, as the
   service's user. No file and no tool can do it. `haso-mcp keys list` prints a line per key that was taken
@@ -2959,6 +3014,10 @@ lowest layer.
 - One member of another domain, or one member on the NEVER list, and the scene is not run. So too for a light that
   shows a GROUP of switches with one in it that the NEVER list names by its label or its platform: such a light is
   refused by itself as well. A NEVER domain (`NEVER_SERVICE_DOMAINS`) under `holds` is refused when the file loads.
+- So too for a member that was left out of the house because its registry row cannot be read: nobody knows
+  whether it is labelled `critical_power`. `haso-mcp lint` names each thing that is left out.
+- One member that wears `haso_witness`, or stands behind a group or a shown switch in the scene, and the scene
+  needs the press, as that member does by itself. A client with no button gets `witness_unavailable`.
 - Another LIGHT in the scene is not a change: the review was of a scene of lights.
 - The answer is `miss / no_match`, with words of its own: "That scene has changed since the owner looked it
   over...". It is given only for a scene within the client's reach. On the fast path it is the silent miss.
@@ -3139,7 +3198,8 @@ fall through to its model like a miss (section 4). Any other tool keeps the `tex
   is kept again.
 - Both leave everything else of the record: who did what, when, and how it ended. This is the only way a
   line changes once it is written, and no tool can ask for it.
-- A copy of the files that somebody made elsewhere (a backup) keeps its words.
+- Both rewrite the trail, its rotated files and every copy beside them named `audit.<digits>.jsonl` (a date). A
+  copy under any other name, or elsewhere (a backup), keeps its words.
 
 **Who reads it.**
 
@@ -3250,6 +3310,7 @@ says which is which, so a client author knows where to look.
 | no key, an unknown key, an expired key, a client whose entry was deleted | **HTTP 401**, `WWW-Authenticate: Bearer`, no envelope |
 | a key of another kind than the mount serves, a SUSPENDED client, a request carrying `CF-Connecting-IP`, `Cf-Ray` or `X-Forwarded-For`, or one with an `Origin` header (no page in a browser can be a client; with a valid key the audit trail shows it as `wrong_mount`) | **HTTP 403** |
 | too many requests WITHOUT a valid key from this address (the gate's back-off; a valid key is never delayed). After 5 answers of 401 the address waits 1 second, and each further one doubles the wait, up to 300 seconds; 300 quiet seconds forget it. Not a setting | **HTTP 429** with `Retry-After` |
+| any method but POST on a mount | **HTTP 405** with `Allow: POST` |
 | a `Host` outside `allowed_hosts` / a body over `max_body_bytes` | **HTTP 421** / **413** |
 | a tool the key's scopes do not open, or that does not exist | JSON-RPC `-32602` "Unknown tool" (HTTP 400) |
 | an invalid or expired `requestState` (section 5) | JSON-RPC `-32602` "Invalid or expired requestState" |

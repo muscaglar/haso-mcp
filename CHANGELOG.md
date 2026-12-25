@@ -8,6 +8,118 @@ a metric name) is marked **contract**.
 The first version, not released yet. Newest first; an entry marked **contract** adds to or changes what a
 client, an operator, a file or a log reader can rely on.
 
+- Fixed, **contract**: an audited scene that sets a thing the server had to leave out, because its registry row
+  cannot be read, does not run (`scene_changed`), as nobody knows whether that thing is labelled
+  `critical_power`. `lint` names every thing that was left out, and warns that `haso_private` on an area does
+  nothing.
+- Fixed: `undo` puts back the lights that changed beside one that has no state yet. While Home Assistant
+  started, one such light made "undo that" say that it can't be undone.
+- Fixed: `save_scene` keeps no light that every run would refuse. A light that shows a GROUP of switches with
+  one in it that is NEVER (`critical_power`, a pin) was kept with "Saved.", and the scene was then refused as
+  `never_tier` each time, with nothing sent. Such a light, and one whose group cannot be read, is left out of
+  `find`, `query`, the house map and the vocabulary too, as one that shows the labelled plug directly already
+  was.
+- Fixed, **contract**: an audited scene that sets anything labelled `haso_witness` needs the press, as that
+  light does by itself: a light, a member of a group in the scene, or a switch behind a light that shows it. The
+  scene ran on the key alone, also for a speaker with no confirm button, which is now answered
+  `witness_unavailable`. `policy-explain` names the labelled thing, and `reach` no longer lists such a scene
+  under `key_alone_area`: read `haso-mcp reach` again after the update. It only narrows. The script of a routine
+  is not looked into, as before.
+- Added, **contract**: a label `haso_private` beside `haso_witness` and `critical_power`, for whatever a
+  person's own words or whereabouts stand in: the last sentence a speaker heard, "Everybody home". No operator
+  key is served its state, `history` or `logbook`, and no voice key finds or reads it, unless that client's
+  entry names it under `key_alone.shared`. Who may ACT on it stays as it is. **Label such sensors before the
+  update is relied on**: nothing else tells them from a thermometer (`examples/home-assistant/labels.md`).
+- Fixed, **contract**: the sensors of Bermuda, which say in which room a phone is, are withheld from an operator
+  key like those of the Companion app, and a phone's sensors no longer reach a voice key because the phone was
+  put in its room: `find` answered a kitchen with a street address and a login code. Name one under
+  `key_alone.shared` to have it read. A `logbook` line of an automation says "triggered" alone where a person, a
+  zone, a tracker or a labelled sensor set it off.
+- Fixed: `/metrics` no longer tells which things exist beyond a key's reach. A light, a lock or a scene of
+  another room was answered `no_match` like one that does not exist, and was counted in
+  `haso_policy_decisions_total`, `haso_policy_evaluate_duration_seconds` and, for a lock,
+  `haso_never_blocks_total`, which the made-up one was not. A decision refused `out_of_scope` or
+  `unknown_routine` is in the log (`policy.decision`, `policy.never.blocked`) and no longer on the page.
+- Fixed: nor does a spoken sentence. `haso_fast_path_total` counted "turn on the study lamp" as `planned` or
+  `no_match` where the house has that lamp, and as `not_recognised` where it has not, although a key that cannot
+  reach it is answered the same. Every miss, and every plan with a target beyond the caller's reach, is now
+  counted as `not_recognised`; the log line `fast_path.planned` keeps the true outcome. A dashboard that reads
+  `no_match` or `not_actionable` from the page gets 0: read the log, or `haso-mcp insights`.
+- Fixed: `/metrics` counts no confirmation, as four documents promised. A question was counted as
+  `needs_confirmation`, a "no" as `confirmation_declined`, a press as an `approved` decision of the tier
+  `witness`, and each on the trail as `challenge`, on a page that takes no key: when that happens is when
+  somebody is at home. A question now counts like any answered call; `haso_policy_decisions_total` gives the
+  `tier` of a refusal only; `haso_tool_refusals_total` gives `none` as the reason of every refusal that has to
+  do with a confirmation; `challenge` records are not counted. The log and the trail keep it all. A dashboard or
+  an alert on those label values has to read the log.
+- Fixed, **contract**: "How long has the light been on?" is answered from when it was switched on, not from when
+  its radio came back. `query` skips `unknown` like `unavailable`, for `last_changed` as well as for `when_was`:
+  `last_changed` looks up in the history what was written within `period_hours`, and answers from the mirror
+  where the recorder cannot be read. A light that was on before the period and only dropped out in it has no
+  moment (`null`) and `"before_period": true` beside it. A change of the last seconds, which the recorder has
+  not written yet, is taken from the mirror.
+- Fixed, **contract**: "How long was the heating on today?" is no longer "no time at all". A thermostat, a
+  player or a blind has no state `on`: where a `how_long_on` or a `when_was` names no `state` and the entity was
+  never `on`, its row carries `states`, the ones there were (`["auto", "heat"]`), in place of a figure, so that
+  the model asks again with one of them. A light that was off all day is still 0 seconds.
+- Fixed, **contract**: "Which lights are on?" is no longer answered from the first eight by entity id. For
+  `query` of kind `state` or `last_changed`, a `state` lists only the entities that are in it now (none of them:
+  `ok` with no rows), and an answer that has to be cut lists what is `on` first. Every answer but a `summary`
+  has `total`, how many entities there are that the key may read. The tool's description tells the model of the
+  eight and of `total`.
+- Fixed, **contract**: a `summary` counts a group of three lamps as three lights, not four: a group is left out
+  where a member of its own domain is counted. Numbers are counted together as `"a number"`, dates and times as
+  `"a time"`: 400 sensors were 400 keys of one each.
+- Fixed, **contract**: a sentence of the fast path whose number a clamp changed says so. "Heating to 27" set 23
+  and was answered with a chime; it is now "I've set it to 23, the most I may." (or "the least I may."), and
+  "I've set them as far as I may." where two things were given two numbers. `act` is unchanged: its model words
+  `detail.clamped`.
+- Fixed, **contract**: `unmute` of a speaker that cannot mute leaves the volume that somebody set by hand after
+  the mute. It set back what the speaker was at before the mute, however long ago that was: muted at 25 %,
+  turned to 10 % at the speaker, "unmute" made it 25 %. The clamps hold for it as for every volume, and what was
+  kept is forgotten. `undo` of the mute still puts back the volume from before it, and `policy_explain` says the
+  same as the run does.
+- Fixed, **contract**: `undo` takes back an action whose answer never came, also after it was asked for once
+  more. The person heard "it didn't respond", said it again, and that run found everything as asked: "undo that"
+  then said "There is nothing to undo.", with the light on. A repeat on the same targets now leaves what the
+  unanswered action found. An earlier action that WAS answered is still given up by a run that changed nothing.
+- Fixed: on Python 3.14 a write of the audit trail that failed after its caller had left was reported a second
+  time, by asyncio itself ("exception in shielded future"), beside the server's own record of it.
+- Fixed, **security**: `haso-mcp forget-words` and `audit_text_days` take the words out of a copy of the trail
+  that was put aside beside it under a date (`audit.20261201.jsonl`) too. It said "3 records hold no words any
+  more." while such a copy kept every one of them. Such a copy is still never rotated away, read by `audit_tail`
+  or counted by `insights`; one that cannot be read makes the command exit 2, after the trail itself has lost
+  the words. A copy under any other name, or elsewhere, keeps its words.
+- Fixed: a client that was suspended stays suspended when an older clients.yaml has it under another name. Its
+  suspension follows its key hashes, and `keys.kept_suspended` names it.
+- Fixed, **contract**: `todo_add`, `todo_done`, `send_to_phone` and `say_in_room` answer `partial /
+  some_calls_failed` when the request left and no answer came ("I'm not sure that milk was added.", "I'm not
+  sure that it was sent to Ben's phone.", "I'm not sure that it was said in the Snug."). They said that the
+  house isn't answering, and a person who asked again had it done twice.
+- Fixed: `todo_add` adds a thing that one call names twice once, as `todo_done` ticks it off once.
+- Fixed: a client with `confirm: always` is no longer asked about a list item, a note to a phone or a sentence
+  for a room while Home Assistant is away, or when it no longer has that list or script. The answer comes at
+  once.
+- Fixed, **contract**: the question before `send_to_phone` says the note's title, or that there is one when it
+  cannot be said aloud. A person said yes to a note whose title he had not heard.
+- Fixed, **contract**: after a household write, `undo` answers `not_undoable`. "Undo that" after a note switched
+  off the light of the action before it.
+- Fixed, **security**, **contract**: a text with half of a Unicode character in it is `invalid_arguments`, and
+  `language` holds 35 characters at most, as its schema now says. Home Assistant closes the connection on such a
+  frame, so one voice key could keep the house away from every client, and the audit trail held nothing about it.
+- Fixed, **contract**: one entity whose `unique_id` cannot be read, or whose device is not in Home Assistant's
+  list, no longer keeps the whole house away. It is left out, and `house.sync.finished` counts it in
+  `unreadable`.
+- Fixed: a light that has no state yet, while Home Assistant starts, is answered as one that does not respond.
+  The call was sent, nothing happened, and nobody was told.
+- Fixed, **security**: a web address in a note is also found when its country is written in Hindi, Bengali,
+  Tamil or another script with vowel marks, and when letters other than Chinese or Japanese stand behind an
+  ideographic full stop.
+- Fixed, **security**, **contract**: the three mounts answer every method but POST with 405 and `Allow: POST`. A
+  GET opened an event stream that no limit counted and that stayed open after its key was taken away. The log
+  says `http.gate.refused` with `rule` `method`.
+- Fixed: the longest wait before Home Assistant is tried again is 10 seconds, not 60, so the house is back soon
+  after a restart. A refused credential is still tried once a minute at first and once an hour in the end.
 - Changed, **contract**: `keys:` is the last line of an entry in the `clients.yaml` that `init` drafts, in the
   example and in the documents, and a `not_after` stands on one line with its `sha256`. A file that a full disk or
   a power cut ends between two lines can load, and a key that stood above the cut then worked without its `confirm`,
@@ -1293,7 +1405,7 @@ first.
   before it reads the service table.
 - The fast path still misses a sentence for which the recogniser lists a light AND its same-named `switch`
   twin ("the whole sentence or a miss"); it falls through to the model, whose `act {name}` now works.
-- A service call answered later than 10 s is `execution_failed` and is not remembered for `undo`, although
-  it may still happen.
+- A service call answered later than 10 s is `execution_failed`, although it may still happen. `undo` counts it
+  as done, and puts back what stood before.
 
 What v0.1 has not been verified against is listed in `README.md` under Status.
