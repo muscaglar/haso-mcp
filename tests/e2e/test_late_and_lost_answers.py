@@ -85,6 +85,21 @@ async def test_a_sentence_the_house_may_have_carried_out_is_final_and_says_so(
     assert len(called(cottage)) == 1
 
 
+async def test_a_connection_lost_under_a_sentence_leaves_it_open_whether_it_was_done(
+    cottage: Cottage,
+) -> None:
+    # The command had left when the link went. Home Assistant may well have carried it out.
+    cottage.link.hold(CallService)
+    asked = cottage.begin(cottage.call(KITCHEN_NODE_KEY, "handle_utterance", said(LIGHT_ON)))
+    await cottage.clock.settle()
+
+    cottage.link.disconnect()
+    lost = await cottage.finish(asked)
+
+    assert lost.outcome == ("partial", "some_calls_failed"), "final: no model gets the words"
+    assert lost.envelope["say"] == DID_NOT_RESPOND
+
+
 async def test_a_sentence_that_did_nothing_for_certain_still_goes_on_to_the_model(
     cottage: Cottage,
 ) -> None:
@@ -122,6 +137,25 @@ async def test_undo_after_an_action_that_ran_out_of_time_takes_back_that_action(
 
     assert (undone.outcome, undone.detail["changed"]) == (("ok", None), [COUNTER])
     assert (cottage.state_of(CEILING), cottage.state_of(COUNTER)) == ("on", "off")
+
+
+async def test_undo_after_a_lost_connection_takes_back_that_action_too(cottage: Cottage) -> None:
+    await ask(cottage, "act", on(CEILING, "t-1"))
+    await cottage.clock.advance(120.0)
+    cottage.link.hold(CallService)
+    asked = cottage.begin(cottage.call(KITCHEN_NODE_KEY, "act", on(COUNTER, "t-2")))
+    await cottage.clock.settle()
+    cottage.link.disconnect()
+    await cottage.finish(asked)
+    cottage.house.set_state(COUNTER, "on")  # the command had arrived
+    cottage.link.release(CallService)
+    cottage.link.reconnect()
+    await cottage.clock.advance(1.0)  # the mirror has loaded the house again
+
+    undone = await ask(cottage, "undo", undo())
+
+    assert (undone.outcome, undone.detail["changed"]) == (("ok", None), [COUNTER])
+    assert cottage.state_of(CEILING) == "on"
 
 
 async def test_a_mute_that_ran_out_of_time_can_be_lifted(cottage: Cottage) -> None:
