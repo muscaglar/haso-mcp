@@ -21,6 +21,7 @@ from haso_house.domain import (
     LIGHT_DOMAIN,
     MAX_SCENE_NAME_LENGTH,
     SAVED,
+    ActuationRef,
     AgentScene,
     Area,
     AuditEvent,
@@ -35,7 +36,9 @@ from haso_house.domain import (
     Entity,
     EntityId,
     EntryPoint,
+    EnvelopeStatus,
     HouseSnapshot,
+    IdempotencyKey,
     NumericClamp,
     PendingConfirmation,
     PolicyHash,
@@ -179,6 +182,9 @@ class SceneService(SceneRuns):
     ) -> ToolOutcome:
         """A later round: a yes keeps the lights as they are NOW; no answer asks once more."""
         deps, client = self._deps, ctx.client
+        # A save takes no idempotency key. Its question, asked once, stands for one, so that the
+        # same yes sent again can be told what became of the first.
+        question = ActuationRef(ctx.request_id, IdempotencyKey(challenge_id), request.digest)
         try:
             challenge = deps.challenges.retry(
                 challenge_id, client.client_id, ctx.tool, request.digest
@@ -194,12 +200,19 @@ class SceneService(SceneRuns):
             deps.challenges.consume(challenge_id)
         except ChallengeError as error:
             charged = deps.guard.charge(ctx)  # no retry after all: it pays like any call
-            if charged is None:
-                await self._record(ctx, AuditEvent.REFUSED, error.reason, challenge_id)
-            return charged or ToolEnvelope.because(error.reason)
-        deps.limiter.refund_mint(client)  # the cap counts questions nobody said yes to
-        await self._record(ctx, AuditEvent.CONSUMED, challenge_id=challenge_id)
-        return await self._keep(ctx, request, challenge.binding)
+            if charged is not None:
+                return charged
+            await self._record(ctx, AuditEvent.REFUSED, error.reason, challenge_id)
+            used_up = error.reason is ReasonCode.CHALLENGE_UNKNOWN
+            say = deps.answers.told(client.client_id, question) if used_up else None
+            return ToolEnvelope.because(error.reason, say=say)
+        with deps.answers.underway(client.client_id, question):
+            deps.limiter.refund_mint(client)  # the cap counts questions nobody said yes to
+            await self._record(ctx, AuditEvent.CONSUMED, challenge_id=challenge_id)
+            answer = await self._keep(ctx, request, challenge.binding)
+            if answer.status is EnvelopeStatus.OK:
+                deps.answers.keep_words(client.client_id, question, answer)
+            return answer
 
     async def _changed_while_asked(
         self, ctx: CallContext, challenge_id: ChallengeId

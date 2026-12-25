@@ -93,8 +93,8 @@ owner's line in policy.yaml (`ask`, section 8), said as written.
 | `witness_unavailable` | no witness is set up, and anything ELSE asks for one: the label `haso_witness`, a witness-tier service or routine, the witness scope, a number no clamp bounds | "That one always needs a confirm button, and none is set up for this speaker." |
 | `invalid_arguments` | `send_to_phone`, for a note whose link or push would be too long to send (section 3.3) | "That's too long to send to a phone." |
 | `invalid_arguments` | `say_in_room`, for a room household.yaml's `speech` does not list (section 3.3) | "I can only speak in the Kitchen or the Snug.", naming every room it lists, as it spells them |
-| `challenge_unknown` | the confirmation is used up, and by THIS call (same client, key and arguments): it was carried out less than 60 seconds ago, and the answer was lost | what the lost answer said; "I've already done that." when it was silent |
-| `challenge_unknown` | the same, while its run is still going | "I'm still working on that." |
+| `challenge_unknown` | the confirmation is used up, and by THIS call (same client, key and arguments; for a `save_scene`, the same question): it was carried out, that ended less than 60 seconds ago, and the answer was lost | what the lost answer said ("Saved.", for a scene); "I've already done that." when it was silent |
+| `challenge_unknown` | the same, from the moment the yes is used up until its run has ended | "I'm still working on that." |
 
 Within one reason, only the words differ from row to row. The reason CODE, the tier and the audit record are
 the same in every row.
@@ -991,6 +991,8 @@ Lounge as it is now?".
 - There is no `idempotency_key` and no `dry_run`.
 
 **The answer.**
+- The same yes sent again is `refused / challenge_unknown`, as every used-up confirmation is. For 60 seconds
+  its `say` is "Saved." when the scene was kept (section 1).
 
 - On `ok`: `say` "Saved.", `detail` `{"scene": name, "lights": n, "replaced": bool}`.
 - A scenes file that cannot be written within 5 seconds is `unavailable / store_unavailable`, and nothing was

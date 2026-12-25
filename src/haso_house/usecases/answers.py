@@ -372,6 +372,10 @@ class AnswerMemory:
                 self._store(client_id, ref, answer, dispatched + REPLAY_WINDOW_S)
         return answer
 
+    def keep_words(self, client_id: ClientId, ref: ActuationRef, answer: ToolEnvelope) -> None:
+        """Keep the answer of something confirmed that is no run, for `told` alone."""
+        self._store(client_id, ref, answer, self._clock.monotonic())
+
     def _store(
         self, client_id: ClientId, ref: ActuationRef, answer: ToolEnvelope, forget_at: float
     ) -> None:

@@ -53,7 +53,9 @@ client, an operator, a file or a log reader can rely on.
   confirmation is used once, but its `say` is what the lost answer said, "I've already done that." or "I'm
   still working on that.". A client that starts the call over (same key, no `requestState`) now gets the
   first answer also when it had hung up in the middle of the run, or when the run is still going, instead
-  of being asked to confirm it again.
+  of being asked to confirm it again. That holds for a run longer than the 60 seconds an answer is kept, and
+  from the moment the yes is used up. The yes to a `save_scene`, sent again, hears "Saved.". UNVERIFIED
+  against a real voice node.
 - **contract** A sentence in another room: `say_in_room(room, text)` on the household mount, and the
   household.yaml section that switches it on, `speech: {script: {domain: script, platform, unique_id},
   rooms: [{name}]}` (the owner's ONE Home Assistant script, with the fields `room` and `message`; 1 to 12

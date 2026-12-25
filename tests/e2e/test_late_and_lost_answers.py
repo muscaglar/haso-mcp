@@ -364,6 +364,25 @@ async def test_a_yes_to_a_call_that_never_ran_is_told_so(cottage: Cottage) -> No
     assert late.envelope["say"] == "That wasn't confirmed, so I've left things as they are."
     assert called(cottage) == []
 
+async def test_a_yes_to_a_save_sent_again_is_told_that_it_was_saved(cottage: Cottage) -> None:
+    async def yes() -> Answer:
+        how: dict[str, Any] = {"state": asked.state, "confirm": True}
+        return await cottage.call(KITCHEN_NODE_KEY, "save_scene", saving, **how)
+
+    saving = {"name": "date night"}
+    asked = await ask(cottage, "save_scene", saving)
+    first = await yes()  # and this answer never reaches the node
+
+    again = await yes()
+    await cottage.clock.advance(61.0)
+    much_later = await yes()
+
+    assert (first.outcome, first.envelope["say"]) == (("ok", None), "Saved.")
+    assert (again.outcome, again.envelope["say"]) == (USED_UP, "Saved.")
+    assert much_later.envelope["say"] != "Saved."
+    assert len(cottage.scene_store.scenes) == 1
+
+
 
 async def test_two_polls_for_one_press_end_in_the_truth(cottage: Cottage) -> None:
     # The node's first poll lost its connection, so it asked again while the server held it.
