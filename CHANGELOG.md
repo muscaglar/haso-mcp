@@ -22,13 +22,15 @@ client, an operator, a file or a log reader can rely on.
   records out, and nothing said that such a scene goes on running once the key is revoked.
 - Documentation: the commands that look into the audit trail with `jq` pass over a line a power cut left torn, and
   read the rotated files too. The one for a stolen key printed nothing but a parse error at the first such line.
-- Fixed: `insights` counts a dry run as a dry run only. A replay of a few hundred old turns filled the week's missed
-  sentences, refusals and durations with calls nobody had made.
+- Fixed, **contract**: `insights` counts a dry run as a dry run only. A replay of a few hundred old turns filled the
+  week's missed sentences, refusals and durations with calls nobody had made. With `--json`, `calls`, `refusals`,
+  `missed` and `durations_ms` leave dry runs out.
 - Fixed: `insights` no longer lists `no_match` under "Refusals by reason". Asking for a thing the house does not
   have is a miss, and no scope or policy can be changed to mend it.
-- Fixed: `insights` counts an action as carried out only when it changed something, and the others as `failed`.
-  A week of a dead bulb read as a week of lights switched on.
-- Fixed: after a rollback, one word an older version does not know (a new tool, a new reason) no longer makes the
+- Fixed, **contract**: `insights` counts an action as carried out only when it changed something, and the others as
+  `failed`. A week of a dead bulb read as a week of lights switched on. With `--json`, `actions` and `undos` hold
+  only those that changed something, and `failed` is new.
+- Fixed, **contract**: after a rollback, one word an older version does not know (a new tool, a new reason) no longer makes the
   whole audit record vanish from `audit_tail` and `insights`: only that field is left out. `insights` says how
   many lines it could not read (`unreadable` with `--json`).
 - Fixed: a copy of the audit log put aside under a date (`audit.20260302.jsonl`) is no longer taken for a rotated
