@@ -11,7 +11,7 @@ from collections.abc import Callable
 from dataclasses import replace
 from datetime import timedelta
 from pathlib import Path
-from typing import IO, Any
+from typing import IO, Any, cast
 
 import pytest
 
@@ -188,7 +188,7 @@ def test_a_copy_that_cannot_be_read_is_said_and_keeps_no_words_in_the_trail(
     aside = log_path.with_name("audit.20261201.jsonl")
     disk.write(aside, as_line(said(1)))
     disk.write(log_path, as_line(said(1)))
-    opens: Callable[..., IO[Any]] = Path.open
+    opens = cast("Callable[..., IO[Any]]", Path.open)
 
     def not_ours(path: Path, *how: Any, **more: Any) -> IO[Any]:
         if path == aside:
