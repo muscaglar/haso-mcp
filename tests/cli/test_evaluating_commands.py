@@ -301,8 +301,9 @@ async def test_a_clean_house_still_gets_an_answer_and_a_warning_for_a_cover_of_n
 
     ended = await haso("lint")
 
-    *warned, summary = ended.out.splitlines()
+    *warned, label, summary = ended.out.splitlines()
     assert ended.code == cli.EXIT_OK
+    assert label.startswith("warning: the label haso_witness, ")  # the cottage has not used it yet
     assert [line.split(": ")[:2] for line in warned] == [["warning", name] for name in warnings]
     assert all("treated as NEVER until you give it one" in line for line in warned)
     assert summary == (

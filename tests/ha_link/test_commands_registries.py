@@ -351,6 +351,16 @@ def test_areas_carry_their_names_and_aliases() -> None:
     assert (area.area_id, area.name, area.aliases) == ("lounge", "Lounge", ("living room",))
 
 
+def test_a_label_of_an_area_is_kept_for_lint_and_gives_the_things_in_it_nothing() -> None:
+    lounge = area_row("lounge", "Lounge") | {"labels": ["critical_power"]}
+    lamp = entity_row("light.lounge_lamp", area_id="lounge")
+
+    registries = merged([lamp], areas=[lounge, area_row("kitchen", "Kitchen")])
+
+    assert [area.labels for area in registries.areas] == [{"critical_power"}, frozenset()]
+    assert registries.entities[0].labels == frozenset()
+
+
 def test_an_entity_this_project_cannot_name_is_left_out_and_the_rest_still_load() -> None:
     rows = [entity_row("Light.Odd-One"), entity_row("light.kitchen_ceiling")]
     states = [state_json("Light.Odd-One"), state_json("light.kitchen_ceiling")]

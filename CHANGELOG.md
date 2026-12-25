@@ -8,6 +8,13 @@ a metric name) is marked **contract**.
 The first version, not released yet. Newest first; an entry marked **contract** adds to or changes what a
 client, an operator, a file or a log reader can rely on.
 
+- **contract** `haso-mcp lint` speaks of names that match nothing and read as if they did. A label under
+  `witness_scope.labels` that is on nothing in the house is a PROBLEM now (exit 1), so a script that runs
+  `lint && restart` can stop where it did not. The rest are warnings: `haso_witness` listed and on nothing; a
+  `never` entry about a kind or a label that fits nothing; `critical_power`, `haso_witness` or another label
+  the files name, put on an AREA, where it protects nothing; a thing without a room, for a client with
+  `areas: all`, because one of them puts "turn off all the lights" out of scope as a whole; and a
+  `witness_max_entities` above 32, which a client with no witness never reaches on a yes.
 - **contract** A light that shows a GROUP of switches is now judged by each of them as well. Home Assistant
   passes the call on to every member, so one plug labelled `critical_power`, or pinned under `never`, lost its
   power to "turn off the kitchen lights" when its group was shown as a light; one labelled `haso_witness` was

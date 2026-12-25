@@ -111,7 +111,8 @@ haso() {
     /bin/sh -c 'export HASO_MCP_MODE=standalone HASO_MCP_DATA_DIR=/tmp \
                 HASO_MCP_HA_TOKEN_FILE="$CREDENTIALS_DIRECTORY/ha_token"; exec env "$@"' sh "$@"
 }
-# lint: exit 1 when a reference does not resolve, 2 when the files or Home Assistant cannot be read.
+# lint: exit 1 when a name matches nothing in the house, or a clamp is pinned to a group; 2 when the files
+# or Home Assistant cannot be read.
 # A warning (a cover with no device class) never changes the exit code.
 haso /opt/haso-mcp/bin/haso-mcp lint
 # reach: everything each key can do with NO witness.

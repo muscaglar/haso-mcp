@@ -2258,6 +2258,11 @@ return all ask it.
 `key_alone: {areas: all}` with no `domains` is the widest reach a key alone can have. `haso-mcp lint` warns of
 it, naming the client, and `keys.loaded` counts such clients (`all_area_clients`).
 
+One thing without an area puts a WHOLE-HOUSE request ("turn off all the lights") out of scope for such a
+client, since a request with any target beyond the scopes is refused as a whole. `haso-mcp lint` names those
+things, client by client. It also reports a label of `witness_scope` that nothing in the house has, which is a
+problem (exit 1), or a warning when that label is `haso_witness`, which many list before they use it.
+
 ```yaml
   - id: wall-panel                # every light of the house on the key alone (and, like every voice
                                   # key, the key-alone routines, which no scope narrows)
@@ -2501,7 +2506,8 @@ nothing.
 - locks, alarm panels, cameras, device trackers, persons, sirens, valves, buttons, automations, updates;
 - covers with device class `garage`, `door` or `gate`, AND covers with no device class at all;
 - anything labelled `critical_power`. A label counts when it is on the entity, on its device, or on the
-  parent of that device (a relay whose channels Home Assistant lists as child devices).
+  parent of that device (a relay whose channels Home Assistant lists as child devices). On an AREA it does
+  nothing, and `haso-mcp lint` warns of it there; so it does of a `never` entry that fits nothing.
 
 What is said of a SWITCH holds for the light, cover or fan that Home Assistant SHOWS it AS (its platform
 `switch_as_x`) as well, because that is a second entity and the only one of the two a client can move. So a

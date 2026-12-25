@@ -82,7 +82,12 @@ def merge(results: Sequence[JsonValue]) -> HouseRegistries:
     )
     entities = (_entity(row, sources) for row in entity_rows)
     areas = (
-        Area(AreaId(text(row, "area_id")), text(row, "name"), texts(row, "aliases"))
+        Area(
+            AreaId(text(row, "area_id")),
+            text(row, "name"),
+            texts(row, "aliases"),
+            frozenset(LabelId(label) for label in texts(row, "labels")),
+        )
         for row in _objects(area_rows, "the area list")
     )
     return HouseRegistries(tuple(e for e in entities if e is not None), tuple(areas))

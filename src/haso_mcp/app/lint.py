@@ -19,7 +19,7 @@ from haso_house.domain import (
 from haso_house.household import resolve_calendars
 from haso_house.ports import HouseView
 from haso_mcp.app.household import Household
-from haso_mcp.app.lint_reach import group_warnings
+from haso_mcp.app.lint_reach import label_problems, reach_warnings
 from haso_mcp.config import Settings
 
 SHARED_NOTES = (
@@ -171,6 +171,7 @@ class LintReport:
             *_located(settings.clients_file, lint.client_problems(clients)),
             *_located(settings.policy_file, lint.policy_problems(policy)),
             *_located(settings.household_file, lint.household_problems(household, house)),
+            *_located(settings.clients_file, label_problems(clients, snapshot)),
         ]
         errors = tuple(problem for problem in checks if problem)
         covers = lint.unclassified_covers()
@@ -180,7 +181,7 @@ class LintReport:
             for client in clients
             if client.key_alone.all_areas and client.key_alone.domains is None
         )
-        wide += group_warnings(clients, policy, snapshot)
+        wide += reach_warnings(clients, policy, snapshot)
         notes = [SHARED_NOTES] if household is not None and household.notes_shared else []
         summary = (
             f"{counted(len(errors), 'problem') if errors else 'no problems'} found: "

@@ -111,11 +111,16 @@ def mutes_by_volume(entity: Entity) -> bool:
 
 @dataclass(frozen=True, slots=True)
 class Area:
-    """One room or zone of the house."""
+    """One room or zone of the house.
+
+    Its `labels` protect NOTHING in it: a label counts on a thing or on its device. They are kept
+    so that `lint` can tell the owner who put one here.
+    """
 
     area_id: AreaId
     name: str
     aliases: tuple[str, ...] = ()
+    labels: frozenset[LabelId] = frozenset()
 
 
 @dataclass(frozen=True, slots=True)

@@ -10,7 +10,7 @@ the entity, the cog, **Labels**). The server matches a label's ID, which Home As
 when the label is made, so name them exactly `critical_power` and `haso_witness`.
 
 A label on a DEVICE counts for every entity of it, and for every entity of its child devices: one label on a
-relay with four channels covers all four. A label on an AREA does nothing here.
+relay with four channels covers all four. A label on an AREA does nothing here, and `haso-mcp lint` warns of one.
 
 A plug SHOWN AS a light is two entities, a `switch` and a `light`. A label on the `switch`, or on the plug's
 device, counts for both, and so does an entry under `never` in policy.yaml that pins the `switch`. A label on the
