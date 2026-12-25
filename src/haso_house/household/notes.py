@@ -68,10 +68,16 @@ class AcceptedMail:
 
 @dataclass(frozen=True, slots=True)
 class NoteSearch:
-    """What a search found, and whether a scan cap cut it short: a miss may then be no miss."""
+    """What a search found, and whether something was not looked at: a miss may then be no miss.
+
+    `more`: other notes hold the words too, beyond the `limit` that was asked for. `unreadable`:
+    how many files this process may not open.
+    """
 
     hits: tuple[NoteHit, ...]
     truncated: bool = False
+    more: bool = False
+    unreadable: int = 0
 
 
 class NotesStore(Protocol):
@@ -80,8 +86,8 @@ class NotesStore(Protocol):
     def search(self, query: str, limit: int) -> NoteSearch:
         """Find up to `limit` notes holding `query` as a substring, both as `folded` reads them.
 
-        A store that stops before it has looked at everything says so with `truncated`; stopping
-        at `limit` is not that.
+        A store that did not look at everything says so with `truncated`. Stopping at `limit` is not
+        that: it says `more`, when there is at least one more.
         """
         ...
 
@@ -133,14 +139,12 @@ class MarkdownNotes:
         self._require_folder()
         wanted = folded(query)
         hits: list[NoteHit] = []
-        scanned, cut = 0, False
+        scanned, cut, more, unreadable = 0, False, False, 0
         try:
             ids = sorted(path.relative_to(self._root).as_posix() for path in self._files())
             mail = [note_id for note_id in ids if note_id.startswith(f"{MAIL_FOLDER}/")]
             own = [note_id for note_id in ids if not note_id.startswith(f"{MAIL_FOLDER}/")]
             for number, note_id in enumerate(own + mail[::-1]):
-                if len(hits) == limit:
-                    break
                 path = self._path_of(note_id)
                 scanned += path.stat().st_size if path is not None else 0
                 cut = number >= MAX_SCANNED_FILES or scanned > MAX_SCANNED_BYTES
@@ -148,15 +152,22 @@ class MarkdownNotes:
                     break
                 if path is None:
                     continue
-                with os.fdopen(self._open(path), encoding="utf-8", errors="replace") as file:
-                    text = file.read()
+                try:
+                    with os.fdopen(self._open(path), encoding="utf-8", errors="replace") as file:
+                        text = file.read()
+                except PermissionError:  # one file of another user's must not hide all the others
+                    unreadable += 1
+                    continue
                 if wanted in folded(text):
+                    more = len(hits) == limit
+                    if more:
+                        break
                     source = _source(text, path)
                     line = _matching_line(text, wanted, newest=source is NoteSource.VOICE)
                     hits.append(NoteHit(note_id, _title(text, path), source, line))
         except OSError as error:
             raise NotesError(f"the notes could not be searched ({type(error).__name__})") from None
-        return NoteSearch(tuple(hits), cut)
+        return NoteSearch(tuple(hits), cut or unreadable > 0, more, unreadable)
 
     def read(self, note_id: str) -> Note | None:
         """Serve a note only when its id resolves to a regular `.md` file INSIDE the folder.

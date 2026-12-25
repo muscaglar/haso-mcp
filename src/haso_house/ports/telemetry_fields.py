@@ -389,7 +389,7 @@ _WHOLE_FIELDS = (
     "consecutive", "contract", "contract_max", "contract_min", "entities", "entity_count",
     "executed", "failed", "generation", "http_status", "items", "kept", "length", "lines",
     "matched", "never_rules", "policy_serial", "redacted", "rounds", "routines", "rows", "serial",
-    "unresolved",
+    "unreadable", "unresolved",
 )  # fmt: skip
 _NUMBER_FIELDS = (
     "age_s", "days_left", "duration_ms", "retry_in_s", "seconds", "timeout_s", "ttl_s",

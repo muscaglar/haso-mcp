@@ -166,6 +166,8 @@ def test_a_search_stops_at_its_limit_its_file_cap_and_its_byte_cap(
 
     at_its_limit = store.search("same word", 2)
     assert (len(at_its_limit.hits), at_its_limit.truncated) == (2, False), "a limit is no cut"
+    assert at_its_limit.more, "it says that there are more"
+    assert not store.search("same word", 4).more, "and only when there are"
     # In name order: .secret.md, alias.md, escape.md, house/boiler.md, n0.md, n1.md: a refused
     # file counts too.
     monkeypatch.setattr(notes_module, "MAX_SCANNED_FILES", 6)
@@ -174,6 +176,26 @@ def test_a_search_stops_at_its_limit_its_file_cap_and_its_byte_cap(
     monkeypatch.setattr(notes_module, "MAX_SCANNED_BYTES", 50)  # boiler.md and n0.md fit
     by_bytes = store.search("same word", 5)
     assert (len(by_bytes.hits), by_bytes.truncated) == (1, True)
+
+
+def test_a_note_the_server_may_not_read_hides_no_other_and_the_search_says_so(
+    folder: Path, store: MarkdownNotes, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Copied in with `sudo`: root's own, mode 0600. (No mode stops root, who may run these tests.)
+    (folder / "a-root-only.md").write_text("the boiler, by root\n")
+    really_open = os.open
+
+    def refuse_that_one(path: str | Path, *how: int, **more: int) -> int:
+        if path == "a-root-only.md":
+            raise PermissionError(errno.EACCES, "Permission denied")
+        return really_open(path, *how, **more)
+
+    monkeypatch.setattr(os, "open", refuse_that_one)
+
+    found = store.search("boiler", 5)
+
+    assert [hit.note_id for hit in found.hits] == ["house/boiler.md"]
+    assert (found.truncated, found.unreadable) == (True, 1), "a miss could be no miss"
 
 
 def test_a_cap_only_ever_drops_the_oldest_mail(

@@ -148,7 +148,7 @@ has exactly one level; if two are needed, there are two events. "Emitted by" nam
 | `reads.answered` | debug | `entities`, `kind`, `source` | `usecases/reads.py` | A voice read was answered: `find`, `query`, or a read of `house://map/self` or `house://vocabulary`, whose `entities` is how many the key may read. Never a name or a line of either. |
 | `operator.read` | info | `redacted`, `rows`, `transcripts` | `usecases/operator.py` | An operator read was SERVED (status `ok`, `policy_explain` included). `rows` is the number of rows sent; `redacted` the number of values dropped, masked, cut or withheld, never the values. `transcripts` true: what somebody SAID (the `text` of an audit record) left the server in this result, which only `audit_tail` for a key with the scope `operator:transcripts` can do; the bound `client_id` says whose key. |
 | `household.agenda.read` | info | `items`, `unresolved` | `household/service.py` | `agenda` was served; `items` is the number of events, never a title. `unresolved` above 0: that many listed calendars name no entity any more (run `haso-mcp lint`); when NONE resolves the call is `unavailable / house_unavailable` instead. |
-| `household.notes.searched` | info | `items`, `truncated` | `household/service.py` | `notes_search` ran; `items` is the number of hits, never the query. `truncated` true: a scan cap (2,000 files, 20 MB) cut the search short, so the oldest stored mail was not looked at and a miss may be no miss. |
+| `household.notes.searched` | info | `items`, `truncated`, `unreadable` | `household/service.py` | `notes_search` ran; `items` is the number of hits, never the query. `truncated` true: a scan cap (2,000 files, 20 MB) cut the search short, so the oldest stored mail was not looked at, or some file could not be opened; a miss may then be no miss. `unreadable` above 0: that many notes belong to somebody the server's user may not read (a file copied in with `sudo`): `chown` them. Never which. |
 | `household.notes.read` | info | `source` | `household/service.py` | One note was served; `source` is its provenance (`voice`, `email`, `file`), never its id or body. |
 | `household.notes.appended` | info | - | `household/service.py` | One line was added to the voice inbox. The words are in the audit trail only. |
 | `household.todo.read` | info | `items`, `truncated` | `household/todo.py` | `todo_list` was served; `items` is the number of open items answered, never a summary or the list's name. `truncated` true: the list holds more than fifty open items and the rest was left out. |
@@ -258,6 +258,7 @@ The recording double refuses anything else.
 | `transcripts` | boolean |
 | `truncated` | boolean |
 | `ttl_s` | number |
+| `unreadable` | integer |
 | `unresolved` | integer |
 | `verdict` | `EvidenceVerdict` |
 | `version` | token |

@@ -184,10 +184,15 @@ class NotesService:
         async def search() -> ToolEnvelope:
             found = await self._ask(self._notes.search, request.query, request.limit)
             self._desk.telemetry.event(
-                LogEvent.HOUSEHOLD_NOTES_SEARCHED, items=len(found.hits), truncated=found.truncated
+                LogEvent.HOUSEHOLD_NOTES_SEARCHED,
+                items=len(found.hits),
+                truncated=found.truncated,
+                unreadable=found.unreadable,
             )
-            # Said only when a scan cap cut the search short: a miss may then be no miss.
+            # Said only when not everything was looked at: a miss may then be no miss.
             cut: dict[str, JsonValue] = {"truncated": True} if found.truncated else {}
+            if found.more:  # what is listed is then not all there is
+                cut["more"] = True
             if not found.hits:
                 return ToolEnvelope.because(ReasonCode.NO_MATCH, detail=cut or None)
             listed: list[JsonValue] = [

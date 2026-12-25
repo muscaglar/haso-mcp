@@ -9,7 +9,7 @@ from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -357,7 +357,19 @@ async def test_a_notes_folder_that_hangs_is_unavailable_in_seconds_and_a_cut_sea
     assert (cut.reason, cut.detail) == (ReasonCode.NO_MATCH, {"truncated": True})
     assert len(rig.guard.concluded) == 2, "both were concluded, so both are audited"
     (searched,) = rig.telemetry.events_named(LogEvent.HOUSEHOLD_NOTES_SEARCHED)
-    assert searched.fields == {"items": 0, "truncated": True}
+    assert searched.fields == {"items": 0, "truncated": True, "unreadable": 0}
+
+
+async def test_a_search_that_matched_more_notes_than_it_answers_says_so(rig: Rig) -> None:
+    rig.notes.bodies = {f"n{number}.md": "the password" for number in range(6)}
+
+    six = await rig.tools.notes_search(rig.ctx(), NotesSearchRequest("password"))
+    del rig.notes.bodies["n5.md"]
+    five = await rig.tools.notes_search(rig.ctx(), NotesSearchRequest("password"))
+
+    assert six.detail is not None and five.detail is not None
+    assert (len(cast("list[object]", six.detail["notes"])), six.detail["more"]) == (5, True)
+    assert "more" not in five.detail and "truncated" not in six.detail
 
 
 # ------------------------------------------------------------- the calendar source, over the house
