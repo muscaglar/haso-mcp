@@ -116,8 +116,9 @@ client, an operator, a file or a log reader can rely on.
   knows a proxy or a tunnel, and a LAN listener, a relay and an app of its own are still not planned.
   - The threat model covers a lost phone, a stolen login, a compromised Home Assistant, a stranger's voice and a
     guest key. It says what each can STILL do: a lost phone is signed in to Home Assistant itself, says its own
-    yes to more things than the key-alone cap (`many_without_witness: ask`), is never asked about a household
-    write and goes on receiving notes; a guest key runs every key-alone routine and can replace a saved scene.
+    yes to more things than the key-alone cap (`many_without_witness: ask`), is asked about a household write
+    only where its entry says `confirm: always`, and goes on receiving notes; a guest key without `routines: none`
+    runs every key-alone routine, and can replace a saved scene.
   - `docs/RUNBOOK.md` section 2 has the steps for a lost phone and a stolen login, Home Assistant first: the
     password, the sessions, then EVERY entry of its Mobile App that nobody can vouch for, since such an entry
     needs no sign-in and outlives the other two. UNVERIFIED on a running Home Assistant: played against its code

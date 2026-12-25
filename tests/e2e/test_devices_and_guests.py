@@ -29,6 +29,7 @@ from haso_house.domain import (
     ManyWithoutWitness,
     Mount,
     PolicyDocument,
+    RoutineId,
     SoftConfirmPolicy,
 )
 from haso_house.testing import (
@@ -90,8 +91,12 @@ def _phone(person: str, *, suspended: bool = False) -> Client:
     return replace(named, key_alone=WHOLE_HOUSE)
 
 
-def _clients(*phones: ClientEntry, serial: int) -> ClientsDocument:
-    guest = replace(voice_client("guest", area="lounge"), key_alone=LIGHTS_AND_MUSIC)
+def _clients(
+    *phones: ClientEntry, serial: int, guest_routines: frozenset[RoutineId] | None = None
+) -> ClientsDocument:
+    guest = replace(
+        voice_client("guest", area="lounge"), key_alone=LIGHTS_AND_MUSIC, routines=guest_routines
+    )
     return clients_document(
         *elm_clients().entries, *phones, client_entry(guest, GUEST), serial=serial
     )
@@ -253,9 +258,10 @@ async def test_with_the_wake_word_question_off_a_phones_routine_is_asked_only_by
         assert len(cottage.house.service_calls) == (1 if ask is None else 0)
 
 
-async def test_what_a_phone_writes_through_the_household_mount_is_never_asked_about(
+async def test_what_a_phone_writes_through_the_household_mount_is_not_asked_about_by_itself(
     cottage: Cottage,
 ) -> None:
+    """With `confirm: always` in its entry it is: `test_household_questions.py` plays that."""
     writes = {
         "send_to_phone": {"person": "Ben", "text": "Ring me."},
         "say_in_room": {"room": "Snug", "text": "Ring me."},
@@ -328,7 +334,10 @@ async def test_to_a_guest_key_a_device_outside_its_domains_is_as_absent_as_a_mad
 async def test_a_guest_key_runs_a_key_alone_routine_and_replaces_a_scene_a_resident_kept(
     cottage: Cottage,
 ) -> None:
-    """Neither is bounded by its `domains`, and the documents say so before the key is issued."""
+    """Neither is bounded by its `domains`, and the documents say so before the key is issued.
+
+    `routines: none` in its entry takes the first away, as they say too.
+    """
 
     async def save(key: str) -> tuple[Answer, Answer]:
         scene, claims = {"name": "date night", "area": "kitchen"}, turn(f"scene-{key}")
@@ -346,3 +355,8 @@ async def test_a_guest_key_runs_a_key_alone_routine_and_replaces_a_scene_a_resid
     ran = await cottage.call(GUEST, "run_routine", GOODNIGHT, claims=turn("guest-s1"))
     assert ran.outcome == OK
     assert [call.entity_ids for call in cottage.house.service_calls] == [(Elm.goodnight,)]
+
+    await cottage.edit_clients(_clients(serial=5, guest_routines=frozenset()))
+    again = await cottage.call(GUEST, "run_routine", GOODNIGHT, claims=turn("guest-s2"))
+    assert again.message["error"]["message"] == "Unknown tool"
+    assert len(cottage.house.service_calls) == 1

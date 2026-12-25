@@ -51,10 +51,12 @@ whoever writes such a node:
   trail, one entry to suspend.
 - **A turn from a phone is a turn with no wake word**, and a node says so (`wake_word: false`). With
   `soft_confirm.when_no_wake_word` in `policy.yaml`, the default, the server then asks before a key-alone
-  action of the house, a routine included. With that switched off, a routine asks only when it has an `ask`:
-  a routine without an `ask` of its own runs at once.
-- **What goes through the household mount is never asked about**, whatever that setting says: a note, a list
-  item, a line sent to a phone or said aloud in a room. A node that wants a question there asks it itself.
+  action of the house, a routine included. With that switched off, a routine without an `ask` of its own runs
+  at once, unless the phone's own entry says `confirm: routines`: then every routine asks first, whatever
+  `policy.yaml` says.
+- **What goes through the household mount is asked about only for a client with `confirm: always`**: a note, a
+  list item, a line sent to a phone or said aloud in a room. No setting of `policy.yaml` asks there. A node that
+  wants a question without that key asks it itself.
 
 An operator tool on a laptop reaches the read-only mount through SSH, which ends on this machine's loopback
 too: it takes a login on the machine AND the key.
@@ -137,9 +139,9 @@ have to be unlocked, since a phone can offer its assistant and shortcuts on the 
 **A guest key**, which a node uses for people nobody vouches for.
 - It reaches what its entry lists. Without the household scopes it sees no tool of the calendar, the notes, the
   lists or the phones. With `domains: [light, media_player]` a thermostat is as absent to it as a made-up name.
-- Its areas and domains do NOT bound a routine marked `key_alone` (`haso-mcp reach` prints each one it can run:
-  read that list first), nor what any key with `house:read` may read (the weather, the location, the owner's
-  `quirks_file`).
+- Its areas and domains do NOT bound a routine marked `key_alone`: write `routines: none` in its entry, and there
+  is none for it. Otherwise `haso-mcp reach` prints each one it can run: read that list first. Nor do they bound
+  what any key with `house:read` may read (the weather, the location, the owner's `quirks_file`).
 - With `agent_scenes` in policy.yaml it can replace, for good, a scene a resident kept, where it reaches the
   lights. So a node should not offer `save_scene` in a guest's turn.
 - It bounds a voice, not a thief. The node that holds the guest key holds the wider ones too.

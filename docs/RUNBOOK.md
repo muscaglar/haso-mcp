@@ -428,6 +428,7 @@ sudoedit /etc/haso-mcp/clients.yaml
 sudo systemctl reload haso-mcp
 ```
 
+Do not delete the entry instead: that takes its key out for good, and this one is to work again.
 `keys.loaded` with the new `serial` tells you it worked, as for a stolen node. The key is then answered 403. The
 speakers and everybody else's phone go on working, because each has an entry of its own. If two people share an
 entry, both are off: give each their own.
@@ -445,9 +446,10 @@ haso HASO_MCP_CLIENTS_FILE=/etc/haso-mcp/clients.before.yaml /opt/haso-mcp/bin/h
 - Whoever holds the phone answers its questions. So with `many_without_witness: ask` it could also switch more
   things at once than the key-alone cap ("Choosing how many entities one request may touch", section 1).
 
-**5. Take `suspended` out** again once step 1 is done and the new device is authorised, and reload. The key is
-the same one. Put the person back under `phones.people` with the new phone's action, run `lint` and restart. Delete
-`clients.before.yaml`.
+**5. Take `suspended` out** again once step 1 is done and the new device is authorised, raise `serial` and reload.
+The key is the same one. With the `serial` of step 3 or a lower one the client stays suspended, and the log says
+`keys.kept_suspended`: so edit the file that is there, and never put `clients.before.yaml` back. Put the person back
+under `phones.people` with the new phone's action, run `lint` and restart. Delete `clients.before.yaml`.
 
 ## 3. `audit.write.failed` fires
 

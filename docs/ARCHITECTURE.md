@@ -1040,7 +1040,7 @@ shorter: a test keeps the two to the same adversaries.
 | **A stolen login** of Home Assistant, on a device nobody authorised | a name and a password, and with them a phone registered as their own | From outside, a door that authorises devices, if the owner has one: this server neither asks for it nor checks it, and sees no login. Behind another door, and on the home network, it is worth a lost phone, Home Assistant itself included. It is over only when its sessions and every Mobile App entry it left are deleted too. See below. |
 | **A compromised Home Assistant** | the house, every state and name this server reads, and the words of every device whose requests it carries | It holds no key of this server. The policy, the key hashes and the audit trail are the server's own files. Announcements are tainted unless the owner said otherwise. It can lie about a state or a button press, and ask a node as any of its people: a residual risk, below. |
 | **A stranger's voice** | the microphone of a node | The turn is worth the key the node calls with. A node may choose a NARROWER key for a voice it does not know. No claim and no voice widens one. A witness for anything that matters. |
-| **A guest key** | a valid key, used for people nobody vouches for | Its entry of clients.yaml: no household scope, few `domains`, no `witness`. Out of scope looks like absent. Not bounded by it: a key-alone routine (in its `reach` list), and a scene a resident kept, which `save_scene` can replace. See below. |
+| **A guest key** | a valid key, used for people nobody vouches for | Its entry of clients.yaml: no household scope, few `domains`, `routines: none`, no `witness`. Out of scope looks like absent. Not bounded by its areas and domains: without that `routines`, every key-alone routine (in its `reach` list); and a scene a resident kept, which `save_scene` can replace. See below. |
 | **A network attacker** without a key | packets | Loopback binding, by design. The pre-auth gate runs before SDK parsing: it drops oversized and proxied requests, pins `Host`, and backs off requests without a valid key (never the valid ones). Keys are compared in constant time; only hashes are stored. Every 401 and 403 about a key is audited; what the gate turned away for a header, a `Host` or its size is only logged (`http.gate.refused`). `/healthz` and `/metrics` take no key, so `/metrics` names no client and counts no confirmation. |
 | **Text that arrives through the household mount** (a calendar invitation, a note, an email) | words in the model's context | Everything the mount returns says `untrusted: true`. A successful read taints the session in the SERVER's mirror. Mail is accepted only from listed, vouched-for senders. The mount's few writes are narrow. See below. |
 | **A manipulated operator agent** | an operator key | A separate, read-only mount with no executor. Results are allow-listed and redacted. Sensitive histories and what people said are withheld. See below. |
@@ -1085,15 +1085,17 @@ shorter: a test keeps the two to the same adversaries.
 - It may not have to be unlocked for that: a phone can offer its assistant and shortcuts on the lock screen
   (read in what the makers publish, not tried on a phone).
 - It is no stolen key. The node holds the key and the phone never did, so suspending the entry is enough here,
-  and the same key works again once the device was turned away.
+  and the same key works again once the device was turned away, by a file with a higher `serial`.
 - What it could do here is what `reach` prints for that client (a SUSPENDED client prints no line, so ask with
   the file as it was), plus the household scopes of its entry: the notes, the calendars, the lists, a note on a
   listed phone, a sentence in a listed room (section 14 of `docs/RUNBOOK.md`, and section 6).
 - A question ("Shall I go ahead?") is answered by whoever holds the phone. It guards against a mishearing, not
   against a thief.
   - A turn from a phone began with no wake word, and a node says so. With `soft_confirm.when_no_wake_word`, the
-    default, every key-alone action from it is asked about first. Without it, only a routine with its own `ask`.
-  - The household's writes (a note, a list item, a note on a phone, a sentence in a room) are never asked about.
+    default, every key-alone action from it is asked about first. Without it, only a routine with its own `ask`, and
+    what the `confirm` of the phone's own entry covers: `routines`, or `always`.
+  - The household's writes (a note, a list item, a note on a phone, a sentence in a room) are asked about with
+    `confirm: always`, and never without it.
   - What needs a button for what it IS stays shut. More things than the key-alone cap do not:
     `limits.many_without_witness: ask`, the default, takes that phone's own yes for up to `witness_max_entities`,
     and `refuse` does not.
@@ -1119,8 +1121,8 @@ shorter: a test keeps the two to the same adversaries.
 - The household mount lists no tool for it without the household scopes, and answers a call as an unknown tool.
 - `domains` narrows acting and reading alike: a thermostat outside them is `no_match`, as a made-up one is.
 - Three things are not bounded by its areas or domains: an entity pinned under `shared`, a routine it may run
-  (house-wide by nature), and what every `house:read` key reads (the weather, the location when policy.yaml
-  has one, the four context documents).
+  (house-wide by nature, and none with `routines: none`), and what every `house:read` key reads (the weather, the
+  location when policy.yaml has one, the four context documents).
 - With `agent_scenes` in policy.yaml it hears the names of the scenes whose lights it may read, and it answers
   its own question. So it can keep a scene under a new name, which a resident's sentence later runs, and
   `save_scene` can replace a scene a resident kept: for good, since `undo` does not cover it. No key of

@@ -48,7 +48,7 @@ SAID_IN = ("README.md", MODEL, ARCHITECTURE, MAINTAINING, WALKTHROUGH)
 STILL_OPEN = {
     "A lost phone": ("Home Assistant itself", "many_without_witness", "`send_to_phone`"),
     "A stolen login": ("door that authorises devices", "Mobile App", "new password"),
-    "A guest key": ("routine", "`save_scene`"),
+    "A guest key": ("`routines: none`", "`save_scene`"),
 }
 """What each adversary can do all the same, as BOTH threat models have to say beside its name: a
 reader who learns only what is refused issues a wider key, or acts too late."""
@@ -157,11 +157,14 @@ def test_both_threat_models_say_whose_token_the_server_holds_as_a_home_assistant
     assert "In `supervisor` mode" in said and "own token is an administrator's" in said
 
 
-def test_the_security_model_says_which_requests_from_a_phone_are_never_asked_about() -> None:
+def test_the_security_model_says_which_requests_from_a_phone_are_asked_about_and_by_which_key() -> (
+    None
+):
     said = _one_line(_section(MODEL, "A request from somewhere else"))
 
-    assert "a routine without an `ask` of its own runs at once" in said
-    assert "goes through the household mount is never asked about" in said
+    routine = "a routine without an `ask` of its own runs at once"
+    assert f"{routine}, unless the phone's own entry says `confirm: routines`" in said
+    assert "the household mount is asked about only for a client with `confirm: always`" in said
 
 
 def test_the_steps_for_a_lost_phone_close_home_assistant_in_the_order_that_leaves_no_gap() -> None:
@@ -184,6 +187,14 @@ def test_the_steps_for_a_lost_phone_keep_what_the_client_could_do() -> None:
 
     assert steps.index("cp -p /etc/haso-mcp/clients.yaml") < steps.index("suspended: true")
     assert "HASO_MCP_CLIENTS_FILE=/etc/haso-mcp/clients.before.yaml" in steps
+
+
+def test_the_steps_for_a_lost_phone_raise_the_serial_to_let_the_client_back_in() -> None:
+    # A client stays suspended until a HIGHER serial (`keys/memory.py`): the key alone is not enough.
+    steps = _one_line(_section(RUNBOOK, "A phone was lost", "###"))
+
+    assert "Take `suspended` out" in (last := steps[steps.index("5. Take") :])
+    assert "raise `serial` and reload" in last and "`keys.kept_suspended`" in last
 
 
 def test_the_steps_for_a_lost_phone_never_leave_a_file_the_server_does_not_start_on() -> None:
