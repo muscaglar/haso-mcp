@@ -50,10 +50,11 @@ class Entity:
         device_id: Opaque; only gives sentence recognition the area of a client's anchor device.
         hidden: `hidden_by` is `user`: the owner hid it. One that Home Assistant hid (a light
             group's member, the switch behind a "show as" light) is not: people still say its
-            name. Only the vocabulary reads it, to leave the name out: hiding an entity changes no
-            permission.
+            name. It leaves the name out of the vocabulary, the thing out of what a question
+            counts, and changes no permission.
         entity_category: "config" or "diagnostic": a setting or a health reading, not a thing a
-            person names; None for everything else. Only the vocabulary reads it.
+            person names; None for everything else. Left out as a hidden one is. And its room
+            alone does not have a "config" one read (`policy/checks.py`, `may_read`).
 
     Raises:
         InvalidValueError: `ref` names another domain than `entity_id` does.

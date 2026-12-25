@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
 
 from haso_house.domain import Area, AreaId, EntityId, JsonValue
 from haso_house.testing import FakeClock, FakeHouse, elm_cottage, make_entity
-from haso_mcp.app.house_survey import Candidate, Survey, SurveyError
+from haso_mcp.app.house_survey import Candidate, Survey, SurveyError, not_meant
 from tests.cli.drafts import snapshot_of
 
 ON_OFF: list[JsonValue] = ["onoff"]
@@ -33,6 +35,24 @@ def _kept_out(survey: Survey) -> dict[str, str]:
 def _candidate(house: FakeHouse, entity_id: str) -> Candidate:
     (found,) = [one for one in _kitchen(house).candidates if one.entity.entity_id == entity_id]
     return found
+
+
+# --------------------------------------------------------------- the room nobody asked for by name
+
+
+@pytest.mark.parametrize("odd", [{"hidden": True}, {"entity_category": "config"}], ids=str)
+def test_lights_nobody_means_do_not_make_a_room_the_one_with_the_most(
+    house: FakeHouse, odd: dict[str, Any]
+) -> None:
+    for number in range(4):  # the study's status lights, beside its two lamps
+        house.add_entity(make_entity(f"light.panel_{number}", area="study", **odd), "on")
+
+    survey = Survey.of(snapshot_of(house))
+
+    assert survey.room.area.area_id == "bedroom", "three lamps, the first by id of equals"
+    (study,) = [room for room in survey.rooms if room.area.area_id == "study"]
+    assert len(study.lights) == 6, "the key would reach them all the same, and the draft says so"
+    assert sum(not_meant(light) is not None for light in study.lights) == 4
 
 
 # ------------------------------------------------------------------------- a light, or a door

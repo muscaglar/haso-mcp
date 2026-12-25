@@ -22,12 +22,20 @@ from haso_house.domain import (
     MAX_ROUTINES,
     MAX_TODO_LIST_NAME_LENGTH,
     MAX_TODO_LISTS,
+    Entity,
     EntityRef,
     routine_key,
 )
 from haso_house.household import MAX_CALENDARS
 from haso_house.ports import MAX_TOKEN_LENGTH
-from haso_mcp.app.house_survey import Candidate, CandidateKind, Survey, called, shown
+from haso_mcp.app.house_survey import (
+    Candidate,
+    CandidateKind,
+    Survey,
+    called,
+    not_meant,
+    shown,
+)
 
 POLICY_FILE = "policy.yaml"
 CLIENTS_FILE = "clients.yaml"
@@ -81,9 +89,9 @@ def in_the_way_told(survey: Survey) -> str | None:
         return None
     lights = ", ".join(light.entity_id for light in survey.in_the_way)
     told = (
-        f"give another area in Home Assistant to {lights}: while a light that this key does not "
-        'reach stands in the room, every request for the whole room ("turn off the lights") is '
-        "refused, and only a light named by itself is switched"
+        f"give an area of its own in Home Assistant to {lights}: while a light that this key does "
+        'not reach stands in the room, every request for the whole room ("turn off the lights") '
+        "is refused, and only a light named by itself is switched"
     )
     if survey.room.kept_out:
         told += (
@@ -125,7 +133,7 @@ def _policy(survey: Survey) -> Iterator[str]:
         yield from _notes(
             "KEPT OUT. Home Assistant shows these as lights, and each may be something else. No "
             "client reaches them, with a key or with a button. While one stands in a room, a "
-            "request for that whole room is refused with it: give it another area in Home "
+            "request for that whole room is refused with it: give it an area of its own in Home "
             "Assistant, where it stays refused. Delete a line only when you have seen that it is a "
             "lamp. Each line ends with a comma, and the `]` stays."
         )
@@ -145,14 +153,16 @@ def _policy(survey: Survey) -> Iterator[str]:
         "ROUTINES. Every script of the house. None can run until its lines are switched on, and "
         "none is safe to switch on unread. Switched on as it stands here, a routine still needs a "
         "press of the client's confirm button (`witness` in clients.yaml). Only `key_alone: true` "
-        "lets a key alone run it, and then EVERY voice client can."
+        "lets a key alone run it, and then EVERY voice client can, unless `routines` in its entry "
+        "of clients.yaml leaves it out."
     )
     yield from _section(survey, CandidateKind.ROUTINE, ["routines:"], _routine(), most=MAX_ROUTINES)
     yield ""
     yield from _notes(
         "SCENES. A scene can set anything, so a client reaches only one that is listed here. A key "
         "alone needs it under `shared` in clients.yaml as well. Read a scene in Home Assistant "
-        "before you list it, and again when somebody has changed it."
+        "before you list it. A listed one runs while it sets nothing but lights: to let it set "
+        "more, say what in its line, `holds: [light, cover]`."
     )
     yield from _section(survey, CandidateKind.SCENE, ["audited_scenes:"], _scene)
 
@@ -176,12 +186,17 @@ def _clients(survey: Survey) -> Iterator[str]:
         indent="  ",
     )
     for light in room.lights:
-        only = ". It is not known to dim: make sure that it is a lamp."
-        yield f"  # {called(light)}{only if light.entity_id in room.only_switch else ''}"
+        yield f"  # {called(light)}{_doubts(light, survey)}"
+    if any(map(not_meant, room.lights)):
+        yield from _notes(
+            "If nobody should switch such a light by voice, give it an area of its own in Home "
+            "Assistant: hiding it there does not keep this key from it.",
+            indent="  ",
+        )
     yield from _notes(
         "Look for a bridge's own room or zone light among them. It counts as ONE light and moves "
         "every lamp it stands for, in other rooms too, and Home Assistant does not always say so. "
-        "Give it another area there, and this key does not reach it.",
+        "Give it an area of its own there, and this key does not reach it.",
         indent="  ",
     )
     if hurdle := in_the_way_told(survey):
@@ -219,6 +234,14 @@ def _clients(survey: Survey) -> Iterator[str]:
             yield f"      # {called(scene.entity)}"
             yield from _switched_off([f"        - {{{_reference(scene.entity.ref)}}}"])
         yield from _not_listed(len(safe) - MAX_LISTED, indent="      ")
+
+
+def _doubts(light: Entity, survey: Survey) -> str:
+    """What to look at before the key reaches `light`, a sentence for each doubt; or nothing."""
+    dims = light.entity_id not in survey.room.only_switch
+    only = None if dims else "it is not known to dim: make sure that it is a lamp"
+    told = [_sentence(doubt) for doubt in (only, not_meant(light)) if doubt is not None]
+    return f". {' '.join(told)}" if told else ""
 
 
 def _household(survey: Survey) -> Iterator[str]:

@@ -505,6 +505,41 @@ async def test_a_light_that_may_be_a_relay_is_told_apart_in_every_report(
     assert json.loads(as_json.out)["only_switch"] == found
 
 
+@pytest.mark.parametrize(
+    ("odd", "why"),
+    [
+        ({"hidden": True}, "you have hidden it in Home Assistant"),
+        ({"entity_category": "config"}, "its device calls it a setting or a diagnostic"),
+        ({"entity_category": "diagnostic"}, "its device calls it a setting or a diagnostic"),
+    ],
+    ids=["hidden", "setting", "diagnostic"],
+)
+async def test_a_light_that_nobody_may_mean_is_reached_and_every_report_says_so(
+    haso: CommandLine, odd: dict[str, Any], why: str
+) -> None:
+    panel = make_entity("light.kitchen_panel", area="kitchen", **odd)
+    haso.house.add_entity(panel, "on", supported_color_modes=["brightness"])
+    out = await drafted(haso, "--room", "kitchen")
+    told = (await haso("init", "--out", str(haso.root / "text"), "--room", "kitchen")).out
+    as_json = await haso("init", "--out", str(haso.root / "json"), "--room", "kitchen", "--json")
+
+    assert "light.kitchen_panel" in await reached(haso, out)
+    clients = (out / "clients.yaml").read_text()
+    assert f'  # light.kitchen_panel, called "Kitchen Panel". {why[0].upper()}{why[1:]}' in clients
+    notes = " ".join(clients.replace("#", " ").split())
+    assert "hiding it there does not keep this key from it." in notes
+    assert f'  light.kitchen_panel, called "Kitchen Panel": {why}' in told
+    (facts,) = json.loads(as_json.out)["not_meant"]
+    assert (facts["entity_id"], facts["why"].startswith(why)) == ("light.kitchen_panel", True)
+
+
+async def test_nothing_is_said_of_lights_that_people_may_mean(haso: CommandLine) -> None:
+    ended = await haso("init", "--out", str(haso.root / "house"), "--room", "kitchen", "--json")
+
+    assert json.loads(ended.out)["not_meant"] == []
+    assert "hiding it there" not in (haso.root / "house" / "clients.yaml").read_text()
+
+
 async def test_a_calendar_kept_at_home_is_called_personal_and_not_safe(haso: CommandLine) -> None:
     haso.house.add_entity(make_entity("calendar.therapy", platform="local_calendar"), "off")
 

@@ -24,7 +24,7 @@ from typing import TextIO
 
 from haso_house import ha
 from haso_house.audit import NoAuditLog
-from haso_house.domain import HasoError, HouseSnapshot, JsonValue, printable_line
+from haso_house.domain import Entity, HasoError, HouseSnapshot, JsonValue, printable_line
 from haso_house.house_model import HouseModel
 from haso_house.keys import KeyMemory
 from haso_house.policy import KeyAloneReach, PolicyDocumentError, parse_policy, render_reach
@@ -39,7 +39,15 @@ from haso_mcp.app.draft_files import (
     in_the_way_told,
     too_many_told,
 )
-from haso_mcp.app.house_survey import CandidateKind, Room, Survey, called, rooms_told, shown
+from haso_mcp.app.house_survey import (
+    CandidateKind,
+    Room,
+    Survey,
+    called,
+    not_meant,
+    rooms_told,
+    shown,
+)
 from haso_mcp.app.lint import LintReport
 from haso_mcp.app.mirroring import Service, mirrored
 from haso_mcp.app.scene_commands import Invocation
@@ -265,6 +273,9 @@ def _as_text(out: Path, survey: Survey, proof: _Proof) -> str:
         lines += [
             f"  {called(light)}" for light in room.lights if light.entity_id in room.only_switch
         ]
+    if odd := [(light, why) for light in room.lights if (why := not_meant(light))]:
+        lines += ["", "Reached, and perhaps not meant by anybody who asks for the lights:"]
+        lines += [f"  {called(light)}: {why}" for light, why in odd]
     if survey.kept_out:
         lines += ["", "Shown as lights, and kept from every client until you have seen them:"]
         lines += [f"  {called(kept.entity)}: {kept.why}" for kept in survey.kept_out]
@@ -282,6 +293,7 @@ def _as_text(out: Path, survey: Survey, proof: _Proof) -> str:
 
 def _as_json(out: Path, survey: Survey, proof: _Proof) -> str:
     room = survey.room
+    odd = [_light_facts(light, why) for light in room.lights if (why := not_meant(light))]
     report: dict[str, JsonValue] = {
         "directory": str(out.absolute()),
         "files": [POLICY_FILE, CLIENTS_FILE, HOUSEHOLD_FILE],
@@ -290,10 +302,8 @@ def _as_json(out: Path, survey: Survey, proof: _Proof) -> str:
         "rooms": [_room_facts(other) for other in survey.rooms],
         "reach": list(proof.reach),
         "only_switch": sorted(room.only_switch),
-        "kept_out": [
-            {"entity_id": kept.entity.entity_id, "name": shown(kept.entity.name), "why": kept.why}
-            for kept in survey.kept_out
-        ],
+        "not_meant": odd,
+        "kept_out": [_light_facts(kept.entity, kept.why) for kept in survey.kept_out],
         "in_the_way": [light.entity_id for light in survey.in_the_way],
         "candidates": [
             {
@@ -309,6 +319,10 @@ def _as_json(out: Path, survey: Survey, proof: _Proof) -> str:
         "next": list(_next_steps(out, survey)),
     }
     return json.dumps(report, indent=2) + "\n"
+
+
+def _light_facts(light: Entity, why: str) -> dict[str, JsonValue]:
+    return {"entity_id": light.entity_id, "name": shown(light.name), "why": why}
 
 
 def _room_facts(room: Room) -> dict[str, JsonValue]:

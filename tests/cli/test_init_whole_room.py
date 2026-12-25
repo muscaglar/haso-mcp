@@ -135,7 +135,7 @@ async def test_a_light_out_of_reach_refuses_the_whole_room_and_every_report_name
         assert await _asked_for_the_room(cottage, key, room) == (("ok", None), lamps)
     assert json.loads(as_json.out)["in_the_way"] == [in_the_way]
     for text in (told, _in_one_line((out / "clients.yaml").read_text())):
-        assert f"ive another area in Home Assistant to {in_the_way}: " in text
+        assert f"ive an area of its own in Home Assistant to {in_the_way}: " in text
         assert '("turn off the lights") is refused' in text
         may_be_a_lamp = "once its line under `never` in policy.yaml is deleted" in text
         assert may_be_a_lamp == (in_the_way == Elm.door_release), "the others have no such line"

@@ -17,8 +17,10 @@ client, an operator, a file or a log reader can rely on.
   "light" of any room or of none that is not known to dim and that a name or a device links to a door, an
   alarm or an appliance is refused to every client under `never`. "Turn off the lights" is one request for
   all that stand in the room, so the drafts and the report say when it would be refused, or asked about first,
-  and what to do: a light in the room that the key does not reach (`in_the_way` in the JSON) needs another area,
-  and more than 6 lights a `limits` line, which stands there switched off. Names and ids from Home Assistant are
+  and what to do: a light in the room that the key does not reach (`in_the_way` in the JSON) needs an area of
+  its own, and more than 6 lights a `limits` line, which stands there switched off. A light that you hid in Home
+  Assistant, or that its device calls a setting, is reached all the same: the drafts say so (`not_meant`), and it
+  does not count when `init` chooses the room. Names and ids from Home Assistant are
   untrusted: a name stands in quotation marks behind an id, in plain letters and at most 40 characters, and
   can only ever speak against a thing: the name of a room lets nothing in either. It needs just the settings
   that say where Home Assistant is, sends it no service call and leaves no audit record. `docs/CONTRACTS.md`

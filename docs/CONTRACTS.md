@@ -3258,7 +3258,8 @@ writes nothing to `data_dir`, leaves no audit record and sends Home Assistant no
 **The room.** `--room` takes an area's name, alias or id. An id wins over a name, also over the name another area
 has by now: Home Assistant keeps the id of an area that is renamed. A name that two areas share is refused, with
 their ids, also when only one of them has lights. Without `--room` it is the area with the most lights, the first by
-id of equals.
+id of equals. A light that its owner hid, or that its device calls a setting or a diagnostic (`entity_category`), does
+not count there: it may be a status light.
 
 **What the drafts say.**
 
@@ -3301,8 +3302,8 @@ Home Assistant has in the room (section 8), and can be refused while each lamp b
 two causes, and the drafts and `next` say each with its way out:
 
 - Another light stands in the room: one that is kept out, one labelled `critical_power` or `haso_witness`, or a group
-  that lists no members, or one that the key does not reach. Another area in Home Assistant takes it out of the way,
-  and it stays out of reach. The line under `never` is to be deleted only for a lamp.
+  that lists no members, or one that the key does not reach. An area of its own in Home Assistant takes it out of
+  the way, and it stays out of reach. The line under `never` is to be deleted only for a lamp.
 - The room has more lights than one request may touch on the key alone (section 8, `limits`): more than 6 are asked
   about first, more than 12 are refused. `policy.yaml` then holds the `limits` line for that number, switched off. For
   more than 32 there is no such line, because no policy lets a key alone switch more at once.
@@ -3336,10 +3337,11 @@ What a terminal's encoding cannot write is a `?` in the report.
 | `directory`, `files` | the absolute path of DIR; the names of the three files |
 | `client` | the id of the drafted client |
 | `room` | `{"id", "name", "lights"}`, `lights` being how many the key reaches |
-| `rooms` | the same for every room `--room` would take, the most lights first |
+| `rooms` | the same for every room `--room` would take, the one that would be chosen first |
 | `reach` | the lines `haso-mcp reach` prints for the drafts |
 | `only_switch` | the entity ids of the lights the key reaches that are not known to dim: a person should see that each is a lamp |
-| `kept_out` | `[{"entity_id", "name", "why"}]`, what stands under `never` |
+| `not_meant` | `[{"entity_id", "name", "why"}]`, the lights the key reaches that its owner hid, or that a device calls a setting or a diagnostic. Neither keeps the key from it |
+| `kept_out` | the same of what stands under `never` |
 | `in_the_way` | the entity ids of the lights that stand in the room and that the key does not reach. While there is one, every request for the whole room is refused |
 | `candidates` | `[{"kind", "entity_id", "name", "safe", "why"}]`, `kind` being `routine`, `scene`, `calendar` or `todo_list`. All of them, also those a file had no room for. Of a calendar or a list `safe` says only that nobody outside writes in it |
 | `lint` | the lines `haso-mcp lint` prints for the drafts |

@@ -152,13 +152,14 @@ class Survey:
     def of(cls, snapshot: HouseSnapshot, asked: str | None = None) -> Survey:
         """Survey the house for the room `asked` for: an area's name, alias or id.
 
-        With none asked for it is the room with the most lights, the first by id of equals.
+        With none asked for it is the room with the most lights that people mean (`not_meant`),
+        the first by id of equals.
 
         Raises:
             SurveyError: No such room, more than one, or no light to reach in it.
         """
         rooms = [_room(area, snapshot) for area in snapshot.areas.values()]
-        rooms.sort(key=lambda room: (-len(room.lights), room.area.area_id))
+        rooms.sort(key=lambda room: (-_meant(room), room.area.area_id))
         room = _chosen(snapshot, rooms, asked)
         entities = [snapshot.entities[entity_id] for entity_id in sorted(snapshot.entities)]
         candidates = tuple(
@@ -196,6 +197,23 @@ def called(entity: Entity) -> str:
     return f'{entity.entity_id}, called "{shown(entity.name)}"'
 
 
+def not_meant(light: Entity) -> str | None:
+    """Why nobody may mean `light` by "the lights", as Home Assistant has it; None when they may.
+
+    The key reaches it all the same: hiding an entity changes no permission, and nor does what
+    kind of entity its device says it is.
+    """
+    if light.hidden:
+        return "you have hidden it in Home Assistant"
+    if light.entity_category is not None:
+        return "its device calls it a setting or a diagnostic, so it may be a status light"
+    return None
+
+
+def _meant(room: Room) -> int:
+    return sum(not_meant(light) is None for light in room.lights)
+
+
 def _is_a_plain_letter(char: str) -> bool:
     scripts = {"Lu": _TWO_CASES, "Ll": _TWO_CASES, "Lo": _ONE_CASE}.get(unicodedata.category(char))
     return (
@@ -207,7 +225,7 @@ def _is_a_plain_letter(char: str) -> bool:
 
 
 def _chosen(snapshot: HouseSnapshot, rooms: Sequence[Room], asked: str | None) -> Room:
-    """The room asked for, or the first of `rooms`, which has the most lights."""
+    """The room asked for, or the first of `rooms` that has a light."""
     lit = [room for room in rooms if room.lights]
     if not lit:
         raise SurveyError(
