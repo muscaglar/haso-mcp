@@ -218,6 +218,7 @@ class Undoable:
     `volumes` are those a `mute` of players that cannot mute found, in percent: what its inverse,
     an `unmute`, sets back, as the undo of a `set_volume` sets back the volume it found.
     `running`: it was sent to the house and has not ended, so nobody knows yet what it changed.
+    `unanswered`: every target of a run of which a call was never answered, else none.
     """
 
     decision_id: DecisionId
@@ -227,6 +228,7 @@ class Undoable:
     undone_by: IdempotencyKey | None = None
     volumes: Mapping[EntityId, float] = _NO_VOLUMES
     running: bool = False
+    unanswered: frozenset[EntityId] = frozenset()
 
 
 class UndoMemory:
@@ -273,6 +275,8 @@ class UndoMemory:
         A run in which nothing can have changed leaves what was remembered before it. One whose
         call was never answered MAY have changed its target, so it counts: putting back a light
         that never changed does no harm, and putting back the light before it does.
+        A person who heard "it didn't respond" says it once more, and that run finds everything as
+        asked: "undo that" then means what the unanswered one changed (`_said_again`).
         `dispatched` is the monotonic time just before the executor was asked, which is never
         later than its replay window began. `volumes` are those the run's `mute` found, as
         `MutedVolumes.after_run` kept them.
@@ -308,9 +312,28 @@ class UndoMemory:
         # Every target was as asked: nothing to put back, and not the action before it either.
         forget_at = now if outcome is UndoOutcome.UNCHANGED else now + UNDO_WINDOW_S
         found = MappingProxyType({e: v for e, v in volumes.items() if e in ids})
-        ended = Undoable(report.decision_id, ids, restore, forget_at, volumes=found)
+        targets, none = frozenset(touched), frozenset[EntityId]()
+        lost = none if targets.isdisjoint(report.failed_ids) else targets
+        ended = Undoable(
+            report.decision_id, ids, restore, forget_at, volumes=found, unanswered=lost
+        )
+        if outcome is UndoOutcome.UNCHANGED:
+            ended = self._said_again(client_id, targets, ended)
         if self._put(client_id, report.decision_id, ended):
             self._say(outcome, len(kept))
+
+    def _said_again(
+        self, client_id: ClientId, targets: frozenset[EntityId], repeat: Undoable
+    ) -> Undoable:
+        """What a run that found all its `targets` as asked leaves to undo: `repeat`, so nothing.
+
+        Unless the action before it was never answered and had the same targets: then that one,
+        until a repeat of it is answered. After an answered one there is nothing, as ever.
+        """
+        earlier = self._actions.get(client_id, (repeat,))[0]
+        if earlier.undone_by is None and earlier.unanswered == targets:
+            return replace(earlier, unanswered=repeat.unanswered)
+        return repeat
 
     def not_undoable(self, client_id: ClientId) -> None:
         """Make something that was no run, and has no inverse, the client's last action."""
