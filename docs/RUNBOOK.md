@@ -358,7 +358,9 @@ The server writes a `decision` record BEFORE it acts, and refuses to act when it
 says how bad it is:
 
 - **`kind: "decision"`: voice control is failing closed.** `act`, `run_routine`, `undo` and
-  `handle_utterance` answer `unavailable / audit_unavailable`, and nothing runs.
+  `handle_utterance` answer `unavailable / audit_unavailable`, and nothing runs. The speaker says so to
+  whoever asked: "I can't write down what I do right now, so I haven't done it. Please have the house
+  server's disk checked."
 - **Another `kind`:** the action stood, and only its record is missing.
 - Reads keep working either way.
 

@@ -112,7 +112,10 @@ DEFAULT_SAY: Mapping[ReasonCode, str] = MappingProxyType(
         ReasonCode.HOUSE_NOT_SYNCED: "The house isn't answering right now.",
         ReasonCode.EXECUTION_FAILED: "I tried, but it didn't respond.",
         ReasonCode.HISTORY_UNAVAILABLE: "I can't look that up right now.",
-        ReasonCode.AUDIT_UNAVAILABLE: "I can't do that safely right now. Please try again shortly.",
+        ReasonCode.AUDIT_UNAVAILABLE: (  # what a person can mend: a full disk is full tomorrow too
+            "I can't write down what I do right now, so I haven't done it. "
+            "Please have the house server's disk checked."
+        ),
         ReasonCode.STORE_UNAVAILABLE: "I can't keep that right now. Please try again shortly.",
         ReasonCode.SOME_CALLS_FAILED: "I did some of that, but not everything responded.",
         ReasonCode.NO_MATCH: "I couldn't find anything like that.",

@@ -8,6 +8,9 @@ a metric name) is marked **contract**.
 The first version, not released yet. Newest first; an entry marked **contract** adds to or changes what a
 client, an operator, a file or a log reader can rely on.
 
+- A request refused because its audit line cannot be written (`audit_unavailable`) says what is wrong: "I
+  can't write down what I do right now, so I haven't done it. Please have the house server's disk checked."
+  It used to say "Please try again shortly", every day for as long as a full disk stayed full.
 - **contract** `node_hello` says whose key it was: `client_id` in its `detail`, the id that clients.yaml
   gives the client. Two keys pasted the wrong way round were noticed by nobody, and each node acted in the
   other's name. A node that knows its own id can now see it before its first request. A node ignores a field
