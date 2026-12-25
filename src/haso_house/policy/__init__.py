@@ -15,6 +15,7 @@ from haso_house.policy.reach import (
     render_reach,
     request_caps,
 )
+from haso_house.policy.rules import group_leaves, group_verdict, switched_behind, verdict_behind
 
 __all__ = [
     "ANY_COLOR",
@@ -23,8 +24,12 @@ __all__ = [
     "PolicyDocumentParser",
     "PolicyEngine",
     "ReachError",
+    "group_leaves",
+    "group_verdict",
     "own_rules",
     "parse_policy",
     "render_reach",
     "request_caps",
+    "switched_behind",
+    "verdict_behind",
 ]

@@ -179,6 +179,7 @@ from haso_house.domain.ha_messages import (
     FetchHistory,
     FetchLocation,
     FetchLogbook,
+    FetchNotifyActions,
     FetchRegistries,
     FetchState,
     FetchStates,
@@ -458,10 +459,10 @@ __all__ = [
     "TailRequest",
     # requests and events of the Home Assistant link
     "AddTodoItem", "CallService", "CompleteTodoItem", "FetchHistory", "FetchLocation",
-    "FetchLogbook", "FetchRegistries", "FetchState", "FetchStates", "FetchStatistics",
-    "FetchSystemLog", "GetCalendarEvents", "GetTodoItems", "GetWeatherForecast", "HaRequest",
-    "HaRequestKind", "HouseEvent", "HouseRegistries", "LinkDown", "LinkDownReason", "LinkUp",
-    "NotifyPhone", "RecogniseSentence", "RegistryChanged", "RegistryKind", "StateChanged",
+    "FetchLogbook", "FetchNotifyActions", "FetchRegistries", "FetchState", "FetchStates",
+    "FetchStatistics", "FetchSystemLog", "GetCalendarEvents", "GetTodoItems", "GetWeatherForecast",
+    "HaRequest", "HaRequestKind", "HouseEvent", "HouseRegistries", "LinkDown", "LinkDownReason",
+    "LinkUp", "NotifyPhone", "RecogniseSentence", "RegistryChanged", "RegistryKind", "StateChanged",
     # the household mount: agenda, notes and to-do lists
     "MAX_AGENDA_EVENTS", "MAX_EVENT_SUMMARY_LENGTH", "MAX_NOTE_APPEND_LENGTH",
     "MAX_NOTE_BODY_LENGTH", "MAX_NOTE_HITS", "MAX_NOTE_ID_LENGTH", "MAX_NOTE_QUERY_LENGTH",

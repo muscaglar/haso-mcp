@@ -97,8 +97,22 @@ class NeverRule:
         if self.unclassified and not self.device_classes:
             raise InvalidValueError(f"never rule {self.rule_id!r}: unclassified needs classes")
 
+    @property
+    def singles_out(self) -> bool:
+        """Whether the rule is about particular things (a label, a platform), not a whole kind."""
+        return self.label is not None or self.platform is not None
+
     def matches(self, entity: Entity) -> bool:
-        """Whether `entity` falls under this rule."""
+        """Whether `entity` falls under this rule, or the switch it shows does.
+
+        For that switch only a rule that `singles_out`: "never a switch" does not mean the lamp on
+        a plug that the owner made a light, and a pin of that plug does.
+        """
+        return self._fits(entity) or (
+            entity.shows is not None and self.singles_out and self._fits(entity.shows)
+        )
+
+    def _fits(self, entity: Entity) -> bool:
         return (
             (self.domain is None or entity.domain == self.domain)
             and self._matches_device_class(entity.device_class)

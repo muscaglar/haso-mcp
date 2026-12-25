@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -92,6 +93,42 @@ def test_a_light_that_only_switches_and_speaks_of_something_else_is_kept_out(
 
     assert entity_id not in _lit(survey)
     assert why in _kept_out(survey)[entity_id]
+
+
+def _shows(house: FakeHouse, switch: str, *labels: str, **group: JsonValue) -> None:
+    """`light.panel_3` of the kitchen, which shows `switch`: "Show as light" in Home Assistant."""
+    shown = make_entity(switch, labels=labels, platform="group" if group else "demo")
+    house.add_entity(shown, "off", **group)
+    light = make_entity("light.panel_3", area="kitchen", platform="switch_as_x", labels=labels)
+    house.add_entity(replace(light, shows=shown), "off", supported_color_modes=ON_OFF)
+
+
+def test_a_light_that_shows_a_switch_is_judged_by_the_name_of_that_switch_too(
+    house: FakeHouse,
+) -> None:
+    _shows(house, "switch.front_door_release")
+
+    assert "a door, a lock or an alarm" in _kept_out(_kitchen(house))["light.panel_3"]
+
+
+def test_a_light_that_shows_a_group_of_switches_is_judged_by_the_name_of_each(
+    house: FakeHouse,
+) -> None:
+    house.add_entity(make_entity("switch.freezer"), "off")
+    _shows(house, "switch.all_plugs", entity_id=["switch.freezer"])
+
+    assert "an appliance" in _kept_out(_kitchen(house))["light.panel_3"]
+
+
+def test_the_relay_output_of_a_gate_controller_is_kept_out(house: FakeHouse) -> None:
+    gate = make_entity("cover.back", device_id="channel-1", device_class="gate")
+    house.add_entity(replace(gate, parent_device_id="controller"), "closed")
+    output = make_entity("light.output_2", area="kitchen", device_id="channel-2")
+    house.add_entity(
+        replace(output, parent_device_id="controller"), "off", supported_color_modes=ON_OFF
+    )
+
+    assert "its device is also a lock" in _kept_out(_kitchen(house))["light.output_2"]
 
 
 def test_a_light_that_does_not_say_whether_it_dims_is_judged_as_one_that_does_not(

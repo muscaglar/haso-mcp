@@ -109,7 +109,8 @@ Everything is wired in ONE place, `src/haso_mcp/app/`:
   through. They are built together because they share one approval seal, one NEVER list and one house model.
 - `src/haso_mcp/app/startup.py` loads everything the server needs before it can start, and reports each failure.
 - `src/haso_mcp/app/household.py` builds the household mount's sources.
-- `src/haso_mcp/app/lint.py` holds the checks of `haso-mcp lint`.
+- `src/haso_mcp/app/lint.py` holds the checks of `haso-mcp lint`; `src/haso_mcp/app/lint_reach.py` those of names
+  that resolve and still open or protect less than they seem to.
 - `src/haso_mcp/app/cli.py` is the `haso-mcp` command.
 - `src/haso_mcp/app/init_command.py` is `haso-mcp init`. It wires a container on the drafts it wrote, so what it
   promises is what the server does.

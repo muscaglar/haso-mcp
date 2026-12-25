@@ -10,6 +10,7 @@ from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import astuple, dataclass
 
 from haso_house.domain import (
+    GROUP_PLATFORM,
     WITNESS_LABEL,
     AuditedTargets,
     Client,
@@ -25,6 +26,7 @@ from haso_house.household import resolve_calendars
 from haso_house.policy import own_rules
 from haso_house.ports import HouseView
 from haso_mcp.app.household import Household
+from haso_mcp.app.lint_reach import label_problems, phone_problems, reach_warnings
 from haso_mcp.config import Settings
 
 SHARED_NOTES = (
@@ -90,6 +92,12 @@ class HouseLint:
             if ref is not None:
                 yield self._resolved(field, ref)
         yield from self._changed_scenes(policy)
+        for clamp in policy.clamps:  # only its members are ever set to a number
+            if clamp.entity is not None and clamp.entity.platform == GROUP_PLATFORM:
+                yield (
+                    f"clamp {clamp.clamp_id}: entity {_written(clamp.entity)} is a group, so it "
+                    "bounds nothing: pin it to each member"
+                )
         entities = self._snapshot.entities.values()
         for rule in policy.never:
             if rule.unique_id is not None:
@@ -218,13 +226,20 @@ class LintReport:
         household: Household | None,
         house: HouseView,
         snapshot: HouseSnapshot,
+        phones: frozenset[str] | None = None,
     ) -> LintReport:
-        """Check every file the server reads against `snapshot`."""
+        """Check every file the server reads against `snapshot`.
+
+        `phones` are the actions Home Assistant has under `notify`; None when nobody asked it, and
+        then the phones of household.yaml are not checked.
+        """
         lint = HouseLint(snapshot)
         checks = [
             *_located(settings.clients_file, lint.client_problems(clients, policy)),
             *_located(settings.policy_file, lint.policy_problems(policy)),
             *_located(settings.household_file, lint.household_problems(household, house)),
+            *_located(settings.clients_file, label_problems(clients, snapshot)),
+            *_located(settings.household_file, phone_problems(household, phones)),
         ]
         errors = tuple(problem for problem in checks if problem)
         covers = lint.unclassified_covers()
@@ -234,6 +249,7 @@ class LintReport:
             for client in clients
             if client.key_alone.all_areas and client.key_alone.domains is None
         )
+        wide += reach_warnings(clients, policy, snapshot)
         notes = [SHARED_NOTES] if household is not None and household.notes_shared else []
         summary = (
             f"{counted(len(errors), 'problem') if errors else 'no problems'} found: "
@@ -260,5 +276,8 @@ def _located(where: object, checks: Iterable[str | None]) -> Iterator[str | None
 
 
 def _unresolved(field: str, ref: EntityRef) -> str:
-    named = f"{ref.domain}/{ref.platform}/{ref.unique_id}"
-    return f"{field} {named} does not resolve to exactly one entity"
+    return f"{field} {_written(ref)} does not resolve to exactly one entity"
+
+
+def _written(ref: EntityRef) -> str:
+    return f"{ref.domain}/{ref.platform}/{ref.unique_id}"

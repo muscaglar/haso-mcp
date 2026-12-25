@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -56,3 +57,28 @@ def test_a_rule_that_would_not_mean_what_its_author_thinks_is_refused(
 ) -> None:
     with pytest.raises(InvalidValueError):
         NeverRule("test.rule", **criteria)
+
+
+PLUG = make_entity("switch.gate_release", platform="zwave", unique_id="elm-gate", device_class="x")
+SHOWN = replace(make_entity("light.gate_release", platform="switch_as_x"), shows=PLUG)
+
+
+@pytest.mark.parametrize(
+    ("rule", "holds"),
+    [
+        (NeverRule("a pin", domain="switch", platform="zwave", unique_id="elm-gate"), True),
+        (NeverRule("another pin", platform="zwave", unique_id="elm-porch"), False),
+        (NeverRule("an integration", platform="zwave"), True),
+        (NeverRule("a class of it", platform="zwave", device_classes=frozenset({"x"})), True),
+        (NeverRule("another class", platform="zwave", device_classes=frozenset({"y"})), False),
+        # About every switch there is: the owner made THIS one a light so that it can be asked for.
+        (NeverRule("a kind of thing", domain="switch"), False),
+        (NeverRule("a class of things", device_classes=frozenset({"x"})), False),
+        (NeverRule("the light itself", platform="switch_as_x"), True),
+    ],
+    ids=lambda case: case.rule_id if isinstance(case, NeverRule) else str(case),
+)
+def test_what_never_says_of_one_switch_holds_for_the_light_it_is_shown_as(
+    rule: NeverRule, holds: bool
+) -> None:
+    assert rule.matches(SHOWN) is holds

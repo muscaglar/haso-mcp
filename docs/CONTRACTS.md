@@ -628,7 +628,9 @@ Every part is still held to its range, after the clamps, whether it is sent or n
 
 **How a `name` and an `area` are matched.**
 
-- A `name` is an entity's name or one of its aliases, in any case and with any spacing.
+- A `name` is an entity's name or one of its aliases, in any case and with any spacing. The name is the whole
+  one that Home Assistant shows. Where the owner typed a shorter one ("Floor Lamp", shown as "Bulb 3 Floor
+  Lamp"), that counts as an alias, unless it only says what the thing is ("Light").
 - EXACT FIRST. A plural or singular is tried only when no entity of the selector's room and `domain` is called
   exactly so. Then a name said in the English plural or singular of a name or alias matches it too: "lounge
   lamps" finds "Lounge Lamp", and "lounge blind" finds "Lounge Blinds".
@@ -2441,6 +2443,8 @@ optional `domains` narrows the areas to those Home Assistant domains: "all light
 `src/haso_house/domain/clients.py`). The policy engine, `haso-mcp reach`, and what `find` and `query` may
 return all ask it.
 
+- An entity's area is its own, else its device's, else that of its device's parent (one channel of a relay
+  is a child device), as Home Assistant has it.
 - `areas: all` means every area the mirrored registry HAS when the decision is taken.
   - An entity with no area, or with one the registry does not know, is NOT covered. So an orphaned, or newly
     added and unassigned, device never becomes reachable by accident. Pin it under `shared` if it should be.
@@ -2455,13 +2459,18 @@ return all ask it.
     acts on (`lock`, `switch`, `sensor`, ...), and `script` (scripts run only as routines).
   - It narrows READS too. A client of `domains: [light]` finds and queries lights only. Pin the one sensor it
     should read under `shared`.
-- Nothing else moves. These apply on top, unchanged: the NEVER list (twice), `critical_power`,
+- Nothing else moves. These apply on top, unchanged: the NEVER list, `critical_power`,
   `haso_witness`, the service table, the clamps, the two entity caps (6 and 12 unless policy.yaml says
   otherwise), the rate limits and the taint rule.
 - What is hidden by `domains` is answered exactly like a name that does not exist.
 
 `key_alone: {areas: all}` with no `domains` is the widest reach a key alone can have. `haso-mcp lint` warns of
 it, naming the client, and `keys.loaded` counts such clients (`all_area_clients`).
+
+One thing without an area puts a WHOLE-HOUSE request ("turn off all the lights") out of scope for such a
+client, since a request with any target beyond the scopes is refused as a whole. `haso-mcp lint` names those
+things, client by client. It also reports a label of `witness_scope` that nothing in the house has, which is a
+problem (exit 1), or a warning when that label is `haso_witness`, which many list before they use it.
 
 ```yaml
   - id: wall-panel                # every light of the house on the key alone (and, like every voice
@@ -2708,7 +2717,17 @@ nothing.
 
 - locks, alarm panels, cameras, device trackers, persons, sirens, valves, buttons, automations, updates;
 - covers with device class `garage`, `door` or `gate`, AND covers with no device class at all;
-- anything labelled `critical_power`.
+- anything labelled `critical_power`. A label counts when it is on the entity, on its device, or on the
+  parent of that device (a relay whose channels Home Assistant lists as child devices). On an AREA it does
+  nothing, and `haso-mcp lint` warns of it there; so it does of a `never` entry that fits nothing.
+
+What is said of a SWITCH holds for the light, cover or fan that Home Assistant SHOWS it AS (its platform
+`switch_as_x`) as well, because that is a second entity and the only one of the two a client can move. So a
+label on the switch counts for the light, and so does a `never` entry that names the switch's `platform`, with
+or without its unique id. An entry for a whole kind (`domain: switch`) says nothing about such a light.
+Where that switch is a GROUP of switches, the same holds for each member and for a group among them. The light
+is still ONE thing: it is counted once and called as itself. If the member list cannot be read, the light is
+answered like a target that is not there.
 
 A device class comes from a state attribute or an owner override, and can be missing. So an unclassified
 cover fails closed. Give every blind a device class in Home Assistant ("Show as": blind, shade, curtain).
@@ -2727,6 +2746,15 @@ when one of them is NEVER, needs a witness that the client has not got, or is ou
   lamps is thirteen entities, and ELEVEN counted lights.
 - Every member is held to scope, labels (`critical_power`, `haso_witness`) and NEVER. Each is called one by
   one and written to the EXECUTION record. The DECISION record keeps the id the caller named.
+- What the owner says of the GROUP itself holds for every request that reaches its members through it, by its
+  name, its id, its area or a group around it. `critical_power` on it, or a `never` entry that fits it, is
+  `refused / never_tier`; `haso_witness` on it asks for the press. Its members, reached in any other way (named
+  one by one, by a room the group is not in, by `undo`), are judged by their own labels alone. So label the
+  members, or their devices: `haso-mcp lint` names the ones that what is said of the group leaves open.
+- A cover group with no device class is not taken for a door: its covers are judged by theirs.
+- A CLAMP pinned to a group bounds nothing: pin it to each member. `haso-mcp lint` reports it as a problem.
+- A `shared` pin of a group lets the client FIND the group and read it, and opens none of its members: each is
+  held to the client's scopes by itself. `haso-mcp lint` names the members its key alone does not reach.
 - `haso-mcp reach` gives a group no line, because each member has its own.
 - A group whose member list cannot be read in full is answered like a target that is not there, and nothing
   is sent. That is a group that is unavailable, or that lists an entity the mirror does not hold.
@@ -3065,7 +3093,8 @@ at start-up.
 A calendar reference that does not resolve to exactly one `calendar` entity, or a to-do reference that does
 not resolve to exactly one `todo` entity, is NOT served. It is an error of `haso-mcp lint`. A speech script
 reference that does not resolve to exactly one `script` entity is one too: `say_in_room` is still listed, and
-answers `unavailable / house_unavailable` until the reference resolves.
+answers `unavailable / house_unavailable` until the reference resolves. So is a `phones.people[].notify` that
+Home Assistant has no action for: `send_to_phone` answers that person's notes in the same way.
 
 **Before enabling this mount on a real house:** in `standalone` mode the server's Home Assistant token must
 belong to a dedicated NON-admin user. This mount hands third-party text to a language model. The token behind
@@ -3288,10 +3317,12 @@ not count there: it may be a status light.
 whose `supported_color_modes` does not say that it dims is kept out when its id, name or alias has an English word
 for a way in, an alarm or an appliance, or when its device is also a lock, a camera, an alarm panel, a siren, a
 valve, a door or a gate. The word may be in the plural, have a number behind it or be joined to another (`Gate2`,
-`DoorRelease`, `frontdoor`). That the ROOM is called a garage or a gate excuses nothing. A light that stands for
-others (`entity_id`) is kept out too, unless each is a lamp of its room. A light in no room is judged alike, so that
-giving it a room later does not bring it into reach. A light that is not known to dim and that nothing speaks against
-is reached; its line in `clients.yaml` and the report say to look at it.
+`DoorRelease`, `frontdoor`). Of a light that SHOWS a switch ("Show as light"), the names of that switch count as its
+own, and of a group of switches those of each member. The channels of one relay are one device. That the ROOM is
+called a garage or a gate excuses nothing. A light that stands for others (`entity_id`) is kept out too, unless each
+is a lamp of its room. A light in no room is judged alike, so that giving it a room later does not bring it into
+reach. A light that is not known to dim and that nothing speaks against is reached; its line in `clients.yaml` and the
+report say to look at it.
 
 One thing `init` cannot see: a bridge's own room or zone light whose members Home Assistant does not list. It is ONE
 light to this server and moves all it stands for, in other rooms too (section 8, "Group lights"). `clients.yaml` says

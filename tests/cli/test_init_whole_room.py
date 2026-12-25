@@ -55,6 +55,15 @@ async def _asked_for_the_room(
     return answer.outcome, set(answer.detail.get("changed", ()))
 
 
+def _plug_behind_a_panel(house: FakeHouse) -> None:
+    """A light of the kitchen that shows a group of switches, and one of them is protected."""
+    house.add_entity(make_entity("switch.plug_7", labels=("critical_power",)), "on")
+    group = make_entity("switch.all_plugs", platform="group")
+    house.add_entity(group, "on", entity_id=["switch.plug_7"])
+    light = make_entity("light.panel_3", area="kitchen", platform="switch_as_x")
+    house.add_entity(replace(light, shows=group), "on", supported_color_modes=["onoff"])
+
+
 def _in_one_line(text: str) -> str:
     """The notes of a draft without the ends of their lines."""
     return " ".join(text.replace("#", " ").split())
@@ -106,8 +115,23 @@ def _light(entity_id: str, *labels: str, platform: str = "demo", members: object
             "light.downstairs",
             ("miss", "no_match"),
         ),
+        (
+            "kitchen",
+            _light("light.kit", "haso_witness", platform="group", members=[*KITCHEN]),
+            "light.kit",
+            ("refused", "witness_unavailable"),
+        ),
+        ("kitchen", _plug_behind_a_panel, "light.panel_3", ("refused", "never_tier")),
     ],
-    ids=["kept out", "critical", "witness", "group of another room too", "group that says nothing"],
+    ids=[
+        "kept out",
+        "critical",
+        "witness",
+        "group of another room too",
+        "group that says nothing",
+        "group with a label of its own",
+        "shows a group with a protected plug in it",
+    ],
 )
 async def test_a_light_out_of_reach_refuses_the_whole_room_and_every_report_names_it(
     haso: CommandLine,

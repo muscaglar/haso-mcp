@@ -103,7 +103,7 @@ The tier is decided by the server on the entities a request resolves to, never o
   people and trackers, sirens, valves, automations, updates, anything labelled `critical_power`, and
   every administrative service.
 - Refused for every client, operators included. Enforced in the policy engine and again in the lowest
-  layer.
+  layer. What stands on a GROUP is known to the engine alone: the lowest layer sees each member.
 
 A few rules apply to all three:
 
@@ -266,6 +266,12 @@ in-memory doubles, never against the real thing.
   - `mute` and `unmute` of a player that cannot mute, such as a HomePod or an Apple TV on Home
     Assistant's Apple TV integration, are UNVERIFIED. They are sent as a volume (`docs/CONTRACTS.md`,
     `act`). Only the in-memory house has gone silent at a volume of 0 and come back at the volume set back.
+- **Labels, names and rooms as Home Assistant 2026.12 keeps them.** UNVERIFIED against a real one: that a
+  channel of a relay names its parent as `parent_device_id`, that a plug shown as a light names its `switch`
+  under `options.switch_as_x`, that a name the owner typed is stored without the device's name, and which
+  fields a registry update names. `haso-mcp reach` on the real house shows the rooms, and `find` the names.
+  Before you rely on `critical_power`, ask `haso-mcp policy-explain` about turning off a thing labelled so:
+  it must answer `never_tier`, and it moves nothing either way.
 - **The witness button (hardware).** The witness tier needs a physical button that Home Assistant shows
   as a `binary_sensor` of LOCAL origin. Nobody has pressed a real one: every press in the tests is
   scripted. So the 2-second debounce is UNVERIFIED against a real button's bounce, chatter and
@@ -480,7 +486,7 @@ Both are untried (see Status).
 | `haso-mcp serve` | Runs the server: one process, one worker, loopback only. SIGHUP re-reads `clients.yaml`. |
 | `haso-mcp init --out DIR [--room AREA] [--json]` | Reads the house and writes drafts of `policy.yaml`, `clients.yaml` (without a key) and `household.yaml` (all comments) to a NEW directory. The reach is the lights of one room, proven before the directory gets its name. Scripts, scenes, calendars and to-do lists are comments, each with why it is or is not safe. It needs only the settings that say where Home Assistant is, changes nothing in the house and leaves no audit record. Exit 2, and no directory: DIR exists, no such room, the house cannot be read, or a draft that does not hold. `docs/CONTRACTS.md` section 14. |
 | `haso-mcp keygen` | Prints a new key once, with the hash to store. Nothing is written anywhere. |
-| `haso-mcp lint` | Reports references that do not resolve. Warns of covers that lack a device class, of a client whose `key_alone` says `areas: all` with no `domains`, of a client whose anchor the fast path ignores (another room, no area, no device), of a client whose `confirm` or `routines` says something it cannot do, and of a notes directory its group or others can write. Its last line always sums up: `no problems found: 4 clients, 20 references checked, 1 cover without a device class`. Exit 1 when a reference does not resolve (a warning never changes the exit code); 2 when the files or Home Assistant cannot be read. |
+| `haso-mcp lint` | Reports references that do not resolve. Warns of covers that lack a device class, of a client whose `key_alone` says `areas: all` with no `domains`, of a client whose anchor the fast path ignores (another room, no area, no device), of a client whose `confirm` or `routines` says something it cannot do, of members that a label, a `never` entry or a `shared` pin of their group does not cover, of things without a room that `areas: all` leaves out, of a label or a `never` entry that fits nothing or sits on an area, of a `witness_max_entities` above what a yes can open, and of a notes directory its group or others can write. Its last line always sums up: `no problems found: 4 clients, 20 references checked, 1 cover without a device class`. Exit 1 when a reference or a label of `witness_scope` matches nothing in the house, when a clamp is pinned to a group, which it cannot bound, or when an audited scene sets more than its entry covers (a warning never changes the exit code); 2 when the files or Home Assistant cannot be read. |
 | `haso-mcp reach` | Prints everything each key can do with no witness, one line each, on standard output. Then, on standard error, one line per client that counts the entities and services it reaches alone, and says its own `confirm` and `routines` when it has them. |
 | `haso-mcp insights [--since 7d] [--json]` | Sums up the audit log, offline and read-only: requests per client and tool (one column per way a call ended, and a row adds up); refusals by reason (`out_of_scope` included, although the client heard a plain miss); how often each sentence the house did not recognise came up (by digest: the log does not keep the words of a miss); how the witness button is used; how often a client with a `confirm` was asked and said yes, and which routines outside its list one called for; dry runs and undos; p50 and p95 of each tool's duration. `docs/RUNBOOK.md` section 7 says how to read it once a week. It takes no key: it reads the audit files directly, so only the service's user and root can run it. |
 | `haso-mcp keys list`, `haso-mcp keys give-back ID ...` | The keys that were taken out of `clients.yaml`, offline: whose and when. No later file revives one; `give-back` undoes a mistake, as the service's user (`docs/RUNBOOK.md` section 2). Exit 1: no key was taken out of that client; 2: the file cannot be read or written, or root ran it. |

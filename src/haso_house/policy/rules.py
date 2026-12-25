@@ -12,24 +12,29 @@ import json
 import math
 import re
 from collections.abc import Iterable, Iterator, Mapping, Sequence
+from dataclasses import dataclass
 from types import MappingProxyType
 
 from haso_house.domain import (
     GROUP_PLATFORM,
+    WITNESS_LABEL,
     Client,
     Entity,
     EntityId,
     EntityLimits,
     EntityRef,
+    EntityVerdict,
     HouseSnapshot,
     JsonValue,
     KeyAloneScope,
     ManyWithoutWitness,
+    NeverRules,
     NumericClamp,
     PolicyHash,
     ServiceCall,
     Tier,
     ValueAdjustment,
+    VerdictRule,
     WeatherConfig,
     WitnessScope,
 )
@@ -72,8 +77,20 @@ def asked_not_refused(client: Client, caps: EntityLimits, count: int) -> bool:
 _MAX_GROUP_WALK = 64
 
 
-def group_leaves(snapshot: HouseSnapshot, targets: Iterable[Entity]) -> tuple[Entity, ...] | None:
-    """`targets` by entity id, with every group replaced by its members, all the way down.
+@dataclass(frozen=True, slots=True)
+class Leaves:
+    """What a request acts on once every group in it is taken apart.
+
+    `members` by entity id, each once. `groups` are the groups met on the way, nested ones
+    included: nothing is called on them, and what the owner said of one still holds.
+    """
+
+    members: tuple[Entity, ...] = ()
+    groups: tuple[Entity, ...] = ()
+
+
+def group_leaves(snapshot: HouseSnapshot, targets: Iterable[Entity]) -> Leaves | None:
+    """`targets` with every group replaced by its members, all the way down.
 
     The members are what Home Assistant acts on, so they are what is counted, scoped, held to
     NEVER, called and audited. None when a member list cannot be read in full: fail closed.
@@ -81,11 +98,13 @@ def group_leaves(snapshot: HouseSnapshot, targets: Iterable[Entity]) -> tuple[En
     queue = list(targets)
     seen = {entity.entity_id for entity in queue}
     leaves: dict[EntityId, Entity] = {}
+    groups: dict[EntityId, Entity] = {}
     while queue:
         entity = queue.pop()
         if entity.ref.platform != GROUP_PLATFORM:
             leaves[entity.entity_id] = entity
             continue
+        groups[entity.entity_id] = entity
         state = snapshot.state(entity.entity_id)
         listed = None if state is None else state.attributes.get("entity_id")
         if not isinstance(listed, Sequence) or isinstance(listed, str) or not listed:
@@ -99,7 +118,49 @@ def group_leaves(snapshot: HouseSnapshot, targets: Iterable[Entity]) -> tuple[En
             if member.entity_id not in seen:
                 seen.add(member.entity_id)
                 queue.append(member)
-    return tuple(leaves[entity_id] for entity_id in sorted(leaves))
+    return Leaves(
+        tuple(leaves[entity_id] for entity_id in sorted(leaves)),
+        tuple(groups[entity_id] for entity_id in sorted(groups)),
+    )
+
+
+def switched_behind(snapshot: HouseSnapshot, members: Iterable[Entity]) -> Leaves | None:
+    """What is switched through a switch GROUP that one of `members` SHOWS as a light.
+
+    The light is one entity and is called as one; the group behind it switches every one of its
+    members. None when their list cannot be read: that is never taken for "nothing is labelled".
+    """
+    shown = [e.shows for e in members if e.shows is not None]
+    return group_leaves(snapshot, [s for s in shown if s.ref.platform == GROUP_PLATFORM])
+
+
+def verdict_behind(never: NeverRules, switched: Entity) -> EntityVerdict | None:
+    """What the owner said of a thing switched THROUGH a light, by a label or a pin of its own.
+
+    None when nothing. A rule for its whole kind ("never a switch") is not about it: it says that
+    nobody asks for a switch, and the owner made the light so that it can be asked for.
+    """
+    for rule in never.rules:
+        if rule.singles_out and rule.matches(switched):
+            never_rule = VerdictRule.NEVER_RULE
+            return EntityVerdict(switched.entity_id, Tier.NEVER, never_rule, rule.rule_id)
+    if WITNESS_LABEL in switched.labels:
+        return EntityVerdict(switched.entity_id, Tier.WITNESS, VerdictRule.WITNESS_LABEL)
+    return None
+
+
+def group_verdict(never: NeverRules, group: Entity) -> EntityVerdict | None:
+    """What the owner said of a GROUP itself: NEVER, by a rule it falls under, or `haso_witness`.
+
+    None when nothing: its members are judged one by one all the same. Home Assistant gives a group
+    of covers no device class, so that says nothing here: a cover without one is judged as itself.
+    """
+    for rule in never.rules:
+        if rule.matches(group) and not (rule.unclassified and group.device_class is None):
+            return EntityVerdict(group.entity_id, Tier.NEVER, VerdictRule.NEVER_RULE, rule.rule_id)
+    if WITNESS_LABEL in group.labels:
+        return EntityVerdict(group.entity_id, Tier.WITNESS, VerdictRule.WITNESS_LABEL)
+    return None
 
 
 def stated_by_user(value: float, transcript: str) -> bool:

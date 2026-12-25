@@ -77,7 +77,8 @@ Every action lands in exactly one tier, chosen by the policy engine from the ent
   asks, and that client's own yes is enough, up to `witness_max_entities` (12).
   `limits.many_without_witness: refuse` in `policy.yaml` closes this.
 - NEVER is checked twice: once in the policy engine, and again in the lowest layer before the call to
-  Home Assistant (`VoiceHa`).
+  Home Assistant (`VoiceHa`). One part is checked once, by the engine: a label or a `never` entry on a GROUP, or
+  on a member of a group of switches that is shown as one light. The lowest layer is told only what is called.
 - Changes can only use a frozen table of nineteen (domain, service) pairs. No call data can widen it.
 - What each key can do with no button is a generated list (`haso-mcp reach`). Reading that list is the
   acceptance test of a configuration.

@@ -44,8 +44,9 @@ class Entity:
     """One entity of the house, with Home Assistant's inheritance already applied.
 
     Attributes:
-        area_id: Effective area: the entity's own, else its device's.
-        labels: Effective labels: the entity's own plus its device's.
+        area_id: Effective area: the entity's own, else its device's, else that device's parent's.
+        labels: Effective labels: the entity's own, its device's and that device's parent's, and
+            for a switch shown as a light all of the switch's.
         device_class: None when unknown; rules that key on it treat None as the dangerous case.
         device_id: Opaque; only gives sentence recognition the area of a client's anchor device.
         hidden: `hidden_by` is `user`: the owner hid it. One that Home Assistant hid (a light
@@ -55,6 +56,9 @@ class Entity:
         entity_category: "config" or "diagnostic": a setting or a health reading, not a thing a
             person names; None for everything else. Left out as a hidden one is. And its room
             alone does not have a "config" one read (`policy/checks.py`, `may_read`).
+        parent_device_id: Opaque too: the device that the entity's own is a channel (a CHILD) of.
+        shows: The switch that this light (cover, fan) SHOWS, whose power it is; None for any other
+            entity. The NEVER list reads it: what the owner said of that switch holds here.
 
     Raises:
         InvalidValueError: `ref` names another domain than `entity_id` does.
@@ -71,6 +75,8 @@ class Entity:
     device_id: str | None = None
     hidden: bool = False
     entity_category: str | None = None
+    parent_device_id: str | None = None
+    shows: Entity | None = None
 
     def __post_init__(self) -> None:
         if self.ref.domain != entity_domain(self.entity_id):
@@ -80,6 +86,15 @@ class Entity:
     def domain(self) -> str:
         """The entity's domain (`light`, `cover`, ...)."""
         return entity_domain(self.entity_id)
+
+    def shares_device_with(self, other: Entity) -> bool:
+        """Whether both belong to one device, the channels of a relay counted as that relay.
+
+        Never compare `device_id` for it: the gate and the lamp of one gate controller can each
+        have a device of their own, and the parent alone says that they are one box.
+        """
+        mine = self.parent_device_id or self.device_id
+        return mine is not None and mine == (other.parent_device_id or other.device_id)
 
     def supports(self, feature_bit: int) -> bool:
         """Whether every bit of `feature_bit` is set in `supported_features`."""
@@ -108,11 +123,16 @@ def mutes_by_volume(entity: Entity) -> bool:
 
 @dataclass(frozen=True, slots=True)
 class Area:
-    """One room or zone of the house."""
+    """One room or zone of the house.
+
+    Its `labels` protect NOTHING in it: a label counts on a thing or on its device. They are kept
+    so that `lint` can tell the owner who put one here.
+    """
 
     area_id: AreaId
     name: str
     aliases: tuple[str, ...] = ()
+    labels: frozenset[LabelId] = frozenset()
 
 
 @dataclass(frozen=True, slots=True)

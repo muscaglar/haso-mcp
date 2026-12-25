@@ -178,6 +178,7 @@ src/haso_house/
                           lists                                                 [tests/ha_facades]
     speech.py             SpeechHa: start the ONE speech script household.yaml names, for a room it lists
                                                                                   [tests/ha_facades]
+    notify_actions.py     NotifyActionsHa: the names under `notify`, read for `lint` alone [tests/ha_facades]
   executor.py             ApprovedAction -> per-entity calls, 11 s backstop, shielded, audited [tests/executor]
   house_model.py          registry mirror, resync, no snapshot before first sync  [tests/house_model_resolver]
   resolver.py             TargetResolver: never truncates; a description means what the action acts on; a name
@@ -294,6 +295,8 @@ src/haso_mcp/
                           said when Home Assistant refuses the token or does not answer [tests/cli]
   app/lint.py             what `lint` checks: HouseLint over one snapshot, LintReport; a finding never
                           quotes a key, a hash or a token                         [tests/cli]
+  app/lint_reach.py       what it warns of although every name resolves: what opens or protects less
+                          than it seems to                                        [tests/cli]
   app/scene_commands.py   `scenes list` and `scenes delete`, offline, as the server's user [tests/cli]
   app/words.py            `audit_text_days`: old words leave the audit log once a day        [tests/app]
   app/word_commands.py    `forget-words`: one client's words leave it at once                [tests/cli]
@@ -501,7 +504,10 @@ This section follows one call through every stage, in order. A kitchen node call
 
    **What is counted** is what Home Assistant would act on. A group light is its members, each once. So a
    group named beside its own bulbs adds nothing. Scope, NEVER, labels and clamps are still judged on
-   every member.
+   every member. A label or a NEVER pin on the group ITSELF is judged too (`group_verdict` in
+   `policy/rules.py`), for every request that goes through the group: it can only raise the tier. So is
+   what stands on the members of a switch GROUP that a light shows (`verdict_behind`). The lowest layer is
+   told only what is called, so it can check neither a second time.
 
    **Lights.** A `set_light` is planned light by light (`policy/planning.py`). Each light is sent only
    what its `supported_color_modes` can take. The missing-clamp and colour rules (9 and 10) judge what it
@@ -672,7 +678,7 @@ the ledger refuses the id, `CallGuard.charge` takes the token after all. After t
 
 So a label added or an entity moved in the meantime cancels the action.
 
-## 7. One HaLink, nine facades, and why enforcement sits at the bottom
+## 7. One HaLink, ten facades, and why enforcement sits at the bottom
 
 This section explains why the last line of defence is structural, and what each facade may do. A facade is
 a narrow view of the one Home Assistant connection, built for one kind of caller.
@@ -691,7 +697,9 @@ line of defence is structural, and it sits in the lowest layer:
                                                         FetchLocation, NotifyPhone,
                                                         StartSpeechScript; TodoHa three:
                                                         GetTodoItems, AddTodoItem,
-                                                        CompleteTodoItem
+                                                        CompleteTodoItem;
+                                                        NotifyActionsHa, for `lint`:
+                                                        FetchNotifyActions
   SentenceRecogniser
   RecorderReader
 ```
@@ -744,6 +752,9 @@ witness watcher sees events but cannot call a service. Operator code has no actu
     condition of a fixed vocabulary, numbers inside their ranges, a time the server wrote.
   - There is no text field, so a forecast cannot carry a sentence to a client's language model. The read
     does not taint.
+- **`NotifyActionsHa`** (`ha/notify_actions.py`) can build ONE request, `FetchNotifyActions`: the list of Home
+  Assistant's actions, read with `get_services`, of which the decoder keeps the names under `notify`. It calls
+  none of them. Only `haso-mcp lint` builds it, when household.yaml lists phones; `serve` never asks.
 - **`LocationHa`** can build ONE request, `FetchLocation`: Home Assistant's own core configuration, read
   with the WebSocket command `get_config`.
   - It takes nothing from anybody, not even a kind. It is not a service call.
@@ -897,6 +908,10 @@ The start order:
    0.5 s (5 s at most).
    - A state change that brings a new name, feature mask or device class asks for the same load, while the
      mirror KEEPS serving. The first real states after a restart of Home Assistant do that.
+   - So does a registry update that names only fields no permission is read from (`describes_only`): a
+     player's feature mask, which Home Assistant writes to the registry each time an Apple TV connects, or a
+     device's firmware version. A label, an area, a device class, or an update that does not say what
+     changed, stops the serving at once.
    - A failed load is retried with a back-off of 2 s, doubling to 60 s.
 4. `WitnessWatcher.run`.
 5. `AnnouncementPull.run`: queues what a listed text helper says. It only ever reads.

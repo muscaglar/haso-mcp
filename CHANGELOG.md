@@ -8,6 +8,69 @@ a metric name) is marked **contract**.
 The first version, not released yet. Newest first; an entry marked **contract** adds to or changes what a
 client, an operator, a file or a log reader can rely on.
 
+- **contract** `haso-mcp lint` reports a phone of household.yaml whose `notify` action Home Assistant does not
+  have (exit 1). Until now a misspelt one was found out by the note that never came. It reads the list of
+  actions with one NEW request (kind `notify_actions`, `FetchNotifyActions`, the WebSocket command
+  `get_services`), keeps the names under `notify`, and calls none. It asks only when `phones` is there, and
+  `serve` never asks. UNVERIFIED against a real Home Assistant.
+- **contract** `haso-mcp lint` speaks of names that match nothing and read as if they did. A label under
+  `witness_scope.labels` that is on nothing in the house is a PROBLEM now (exit 1), so a script that runs
+  `lint && restart` can stop where it did not. The rest are warnings: `haso_witness` listed and on nothing; a
+  `never` entry about a kind or a label that fits nothing; `critical_power`, `haso_witness` or another label
+  the files name, put on an AREA, where it protects nothing; a thing without a room, for a client with
+  `areas: all`, because one of them puts "turn off all the lights" out of scope as a whole; and a
+  `witness_max_entities` above 32, which a client with no witness never reaches on a yes.
+- **contract** A light that shows a GROUP of switches is now judged by each of them as well. Home Assistant
+  passes the call on to every member, so one plug labelled `critical_power`, or pinned under `never`, lost its
+  power to "turn off the kitchen lights" when its group was shown as a light; one labelled `haso_witness` was
+  switched without the press. Such a light is refused, or asks. A group whose members cannot be read is not
+  acted on through its light. UNVERIFIED against a real Home Assistant.
+- **contract** A label on a switch, or a `never` entry that names its platform, now holds for the light (cover,
+  fan) that Home Assistant SHOWS it AS. That light is a second entity, which gets no label of the first, and it
+  is the one voice can move: with `critical_power` on a freezer's plug, as the guide says, or with a door
+  release pinned under `never` as its `switch`, "turn off the kitchen lights" moved it all the same. Such a
+  light is now on the NEVER list, and one whose switch is labelled `haso_witness` asks for the press. A
+  `witness_scope` that lists the label reaches that light too, with the press. UNVERIFIED against a real Home
+  Assistant.
+- **contract** `critical_power`, `haso_witness` and a `never` entry now hold on a Home Assistant GROUP. A
+  group is judged as its members, and what the owner had said of the group itself was dropped on the way:
+  a labelled or pinned group was switched on the key alone, and nothing said so. Now a request that reaches
+  members through such a group is `refused / never_tier`, or asks for the press; so is "turn off the
+  kitchen" where such a group stands in the kitchen, as for any labelled light. It only ever gets stricter.
+  Members named one by one are still judged by their own labels. If you labelled or pinned a group and did
+  not mean this, take the label or the entry away. `haso-mcp lint` now fails on a clamp pinned to a group,
+  which bounds nothing. It warns of a group that is labelled or pinned under `never`, naming the members that
+  leaves open, and of a `shared` pin of a group, naming the members the key alone does not reach: such a pin
+  lets the client find the group and opens none of them.
+- One media player no longer takes the house away. Home Assistant writes a changed feature mask to its
+  registry, each time an Apple TV connects or leaves for one, and the mirror took that for a changed label:
+  it stopped serving until a full load, so every request of every client was answered `unavailable` and the
+  later lights of a running action failed. A registry update that names only descriptions (feature mask,
+  capabilities, icon, the integration's own name, unit; of a device its versions, maker and model)
+  now asks for the load while the mirror keeps serving. Everything else still fails closed. UNVERIFIED against a
+  real Home Assistant.
+- A thing answers to its WHOLE name again. Since Home Assistant 2026.12 the registry keeps a name the owner
+  gave without the device's name in front ("Light" of the device "Reading Corner"), and this server put
+  that ahead of the name people see: "Reading Corner Light" matched nothing, "Light" matched two lamps at
+  once, and `house://vocabulary` taught the recogniser "Light". The state's `friendly_name` now comes first,
+  and the registry's name only until an entity has a state. The name the owner typed stays an ALIAS where the
+  two differ: "Floor Lamp" on the device "Bulb 3" is found by it and by "Bulb 3 Floor Lamp". Not so one that
+  only says what the thing is ("Light"), which in a room means every light there. Two lamps of one room that
+  share a typed name ("Lamp") are both meant by it, as any two things of one name are. UNVERIFIED against a
+  real Home Assistant.
+- **contract** The things on a CHILD device (one channel of a relay, one endpoint of a Matter device) now
+  stand in the room of its parent when neither they nor the child have one of their own, as Home Assistant
+  shows them. They had no room: "turn off the kitchen" left such a light on and said nothing about it, and
+  a key could not reach it. This puts them within the scopes that name the room, so a key can reach MORE
+  than before the update. Run `haso-mcp reach` of the NEW version before it takes the place of the running
+  server, and first pin what no key should reach (a door release on a relay's channel) under `never`. Never
+  take this change without the next one, which gives those things the labels that protect them. UNVERIFIED
+  against a real Home Assistant.
+- **contract** A label on a device now holds for its CHILD devices too. Home Assistant lists each channel of a
+  multi-channel relay as a child device, and one label on the relay (`critical_power`, `haso_witness`)
+  left the things on its channels unprotected. A `witness_scope` that lists the label now also reaches
+  them, each behind the press, as it always reached the device's own entities. UNVERIFIED against a real Home
+  Assistant.
 - **contract** A new command, `haso-mcp init --out DIR [--room AREA] [--json]`, reads your house and writes
   a first `policy.yaml`, `clients.yaml` (without a key) and `household.yaml` (all comments) to a NEW
   directory, so that a set-up no longer starts by rewriting the examples. What the one drafted client

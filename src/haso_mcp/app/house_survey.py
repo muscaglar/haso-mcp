@@ -29,6 +29,7 @@ from haso_house.domain import (
     parts_taken,
     singular_key,
 )
+from haso_house.policy import group_verdict, switched_behind, verdict_behind
 
 MAX_ROOMS_TOLD = 40
 """The most rooms a message names."""
@@ -269,7 +270,8 @@ def _kept_out_told(kept_out: Iterable[KeptOut]) -> str:
 
 def _room(area: Area, snapshot: HouseSnapshot) -> Room:
     """The lights of `area` that a key alone would reach, by the rules the engine will apply."""
-    found = [entity for entity in snapshot.entities_in(area.area_id) if _is_one_light(entity)]
+    here = snapshot.entities_in(area.area_id)
+    found = [entity for entity in here if _is_one_light(entity, snapshot)]
     doubts = _doubts_about(found, snapshot)
     lights = tuple(light for light in found if light.entity_id not in doubts)
     switches = (light.entity_id for light in lights if _may_only_switch(light, snapshot))
@@ -279,13 +281,14 @@ def _room(area: Area, snapshot: HouseSnapshot) -> Room:
 def _in_the_way(room: Room, snapshot: HouseSnapshot) -> tuple[Entity, ...]:
     """The lights that stand in `room` and that the key does not reach, for whatever reason.
 
-    A group of nothing but lights it does reach is none of them: policy takes a group apart.
+    A group of nothing but lights it does reach is none of them: policy takes a group apart, and
+    holds it to a label of its own.
     """
     reached = {light.entity_id for light in room.lights}
     groups = {
         entity.entity_id: _members(entity, snapshot)
         for entity in snapshot.entities.values()
-        if entity.ref.platform == GROUP_PLATFORM
+        if entity.ref.platform == GROUP_PLATFORM and group_verdict(_NEVER, entity) is None
     }
     for _ in groups:  # a group of groups is reached a round after those in it
         reached |= {group for group, held in groups.items() if held and reached.issuperset(held)}
@@ -299,7 +302,7 @@ def _in_the_way(room: Room, snapshot: HouseSnapshot) -> tuple[Entity, ...]:
 def _kept_out_of_no_room(snapshot: HouseSnapshot) -> Iterable[KeptOut]:
     """The same of the lights that stand in no room as yet, each judged alone."""
     for light in snapshot.entities.values():
-        if light.area_id not in snapshot.areas and _is_one_light(light):
+        if light.area_id not in snapshot.areas and _is_one_light(light, snapshot):
             yield from _kept_out([light], _doubts_about([light], snapshot))
 
 
@@ -307,16 +310,20 @@ def _kept_out(found: Iterable[Entity], doubts: Mapping[EntityId, str]) -> tuple[
     return tuple(KeptOut(one, doubts[one.entity_id]) for one in found if one.entity_id in doubts)
 
 
-def _is_one_light(entity: Entity) -> bool:
+def _is_one_light(entity: Entity, snapshot: HouseSnapshot) -> bool:
     """Whether policy would judge `entity` as one light, and let a key alone act on it.
 
-    A group light is no light of its own: policy judges its members, each in its own room.
+    A group light is no light of its own: policy judges its members, each in its own room. One that
+    SHOWS a group of switches is judged by each of those as well.
     """
+    if entity.domain != "light" or entity.ref.platform == GROUP_PLATFORM:
+        return False
+    behind = switched_behind(snapshot, [entity])
     return (
-        entity.domain == "light"
-        and entity.ref.platform != GROUP_PLATFORM
-        and WITNESS_LABEL not in entity.labels
+        WITNESS_LABEL not in entity.labels
         and _NEVER.match(entity) is None
+        and behind is not None
+        and not any(verdict_behind(_NEVER, one) for one in (*behind.groups, *behind.members))
     )
 
 
@@ -341,17 +348,24 @@ def _doubt_about(light: Entity, snapshot: HouseSnapshot) -> str | None:
     """
     if not _may_only_switch(light, snapshot):  # no door release and no boiler can be dimmed
         return None
-    words = _words_of(light)
+    words = frozenset(word for one in _switched_by(light, snapshot) for word in _words_of(one))
     if _speaks_of(words, _WAY_IN):
         return "it is not known to dim, and its name speaks of a door, a lock or an alarm"
     if _speaks_of(words, _APPLIANCE):
         return "it is not known to dim, and its name speaks of an appliance"
-    if light.device_id is not None and any(
-        other.device_id == light.device_id and _guards(other)
-        for other in snapshot.entities.values()
-    ):
+    if any(light.shares_device_with(one) and _guards(one) for one in snapshot.entities.values()):
         return "it is not known to dim, and its device is also a lock, a camera, an alarm or a gate"
     return None
+
+
+def _switched_by(light: Entity, snapshot: HouseSnapshot) -> Iterable[Entity]:
+    """A light, the switch it shows and, when that is a group, all in it: each name can warn."""
+    yield light
+    if light.shows is not None:
+        yield light.shows
+    behind = switched_behind(snapshot, [light])
+    if behind is not None:
+        yield from (*behind.groups, *behind.members)
 
 
 def _members(entity: Entity, snapshot: HouseSnapshot) -> tuple[str, ...]:

@@ -48,6 +48,7 @@ from haso_house.domain import (
     ToolEnvelope,
     TurnClaims,
 )
+from haso_house.ha import NotifyActionsHa
 from haso_house.insights import render_json, render_text, summarise
 from haso_house.keys import KeyMemory, generate_key
 from haso_house.policy import KeyAloneReach, own_rules, render_reach, request_caps
@@ -277,13 +278,17 @@ async def _lint(call: _Call) -> int:
     settings = call.settings()
     container = call.evaluating(settings)
     async with _mirrored(container, call.clock) as snapshot:
+        household = container.household
+        listed = household is not None and household.config.phones is not None
+        phones = await NotifyActionsHa(container.link).names() if listed else None
         report = LintReport.of(
             settings,
             container.clients.everyone(),
             container.policy,
-            container.household,
+            household,
             container.house,
             snapshot,
+            phones,
         )
         call.out.writelines(f"{line}\n" for line in report.lines())
         return EXIT_FINDINGS if report.errors else EXIT_OK
