@@ -10,12 +10,17 @@ from haso_house.domain import (
     Entity,
     EntityRef,
     FetchRegistries,
+    HaConnectionId,
     HouseRegistries,
+    HouseSnapshot,
     NeverRule,
     NeverRules,
+    TargetSelector,
 )
 from haso_house.ha.commands import HaDecodeError, decode, follow_up
 from haso_house.ha.commands.requests import ENTRIES_PER_FRAME
+from haso_house.resolver import TargetResolver
+from haso_house.testing import ELM_EPOCH, FakeClock, RecordingTelemetry, kitchen_node
 from tests.ha_link.harness import (
     area_row,
     child_device_row,
@@ -206,6 +211,57 @@ def test_the_name_is_the_whole_one_the_state_carries_and_the_registrys_until_the
     assert only_entity([named_by_integration], states=state).name == "Lounge Big Blind"
     assert only_entity([named_by_owner]).name == "Big Blind"
     assert only_entity([named_by_owner], states=[state_json(BLIND, "open")]).name == "Big Blind"
+
+
+@pytest.mark.parametrize(
+    ("typed", "shown", "aliases", "expected"),
+    [
+        # He sees "Bulb 3 Floor Lamp" and says what he typed: "floor lamp".
+        ("Floor Lamp", "Bulb 3 Floor Lamp", [], ("Floor Lamp",)),
+        ("Floor Lamp", "Bulb 3 Floor Lamp", ["tall one"], ("tall one", "Floor Lamp")),
+        ("Floor Lamp", "Bulb 3 Floor Lamp", ["floor  lamp"], ("floor  lamp",)),  # he said so
+        ("Floor Lamp", "Floor Lamp", [], ()),  # an older version, or a name kept as it was
+        ("Floor Lamp", None, [], ()),  # no state yet: it IS the name
+        (None, "Bulb 3", [], ()),
+        # "Turn off the light" means the room's, not the one lamp whose own part is "Light".
+        ("Light", "Reading Corner Light", [], ()),
+        ("lights", "Reading Corner Lights", [], ()),
+    ],
+)
+def test_the_name_the_owner_typed_still_finds_a_thing_that_is_shown_with_its_devices_in_front(
+    typed: str | None, shown: str | None, aliases: list[str], expected: tuple[str, ...]
+) -> None:
+    lamp = "light.bulb_3"
+    state = state_json(lamp) if shown is None else state_json(lamp, friendly_name=shown)
+
+    entity = only_entity(
+        [entity_row(lamp, name=typed)],
+        states=[state],
+        extended=[extended_entry(lamp, aliases=aliases)],
+    )
+
+    assert (entity.name, entity.aliases) == (shown or typed, expected)
+
+
+def test_a_lamp_is_found_by_its_whole_name_and_by_the_one_its_owner_typed() -> None:
+    lamp = "light.bulb_3"
+    house = merged(
+        [entity_row(lamp, name="Floor Lamp", area_id="kitchen")],
+        areas=[area_row("kitchen", "Kitchen")],
+        states=[state_json(lamp, friendly_name="Bulb 3 Floor Lamp")],
+    )
+    snapshot = HouseSnapshot.build(
+        entities=house.entities,
+        areas=house.areas,
+        states=[],
+        synced_at=ELM_EPOCH,
+        connection_id=HaConnectionId("connection-1"),
+    )
+    resolver = TargetResolver(FakeClock(), RecordingTelemetry())
+
+    for said in ("floor lamp", "Bulb 3 Floor Lamp"):
+        found = resolver.resolve(TargetSelector(name=said), kitchen_node(), snapshot)
+        assert [entity.entity_id for entity in found.entities] == [lamp], said
 
 
 def test_supported_features_come_from_the_state() -> None:

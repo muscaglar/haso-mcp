@@ -22,6 +22,8 @@ from haso_house.domain import (
     JsonValue,
     LabelId,
     entity_domain,
+    folded,
+    singular_key,
 )
 from haso_house.ha.commands.json_fields import (
     HaDecodeError,
@@ -117,14 +119,15 @@ def _entity(row: JsonObject, sources: _Sources) -> Entity | None:
     area = optional_text(entry, "area_id") or device_area
     labels = required_texts(entry, "labels") + device_labels
     shows = _shown(entry, sources)
+    name = _name(entry, attributes, entity_id)
     return Entity(
         entity_id=entity_id,
         ref=EntityRef(entity_domain(entity_id), text(entry, "platform"), _unique_id(entry)),
-        name=_name(entry, attributes, entity_id),
+        name=name,
         area_id=None if area is None else AreaId(area),
         labels=frozenset(LabelId(label) for label in labels)
         | (frozenset() if shows is None else shows.labels),
-        aliases=texts(entry, "aliases"),
+        aliases=_aliases(entry, name, entity_domain(entity_id)),
         device_class=(
             optional_text(entry, "device_class")  # the owner's override ("Show as")
             or optional_text(entry, "original_device_class")  # what the integration says
@@ -199,6 +202,18 @@ def _name(entry: JsonObject, attributes: JsonObject, entity_id: EntityId) -> str
         or optional_text(entry, "original_name")
         or entity_id
     )
+
+
+def _aliases(entry: JsonObject, name: str, domain: str) -> tuple[str, ...]:
+    """The owner's aliases, and the name he typed where people are shown a longer one.
+
+    "Floor Lamp" on the device "Bulb 3" is shown as "Bulb 3 Floor Lamp", and he says "floor lamp".
+    A name that only tells WHAT the thing is ("Light") is left out: said in a room it means every
+    light there, and would pick out this one.
+    """
+    aliases, typed = texts(entry, "aliases"), folded(optional_text(entry, "name") or "")
+    known = {"", domain.replace("_", " "), *(folded(each) for each in (name, *aliases))}
+    return aliases if {typed, singular_key(typed)} & known else (*aliases, text(entry, "name"))
 
 
 def _supported_features(attributes: JsonObject) -> int:

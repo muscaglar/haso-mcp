@@ -614,7 +614,9 @@ Every part is still held to its range, after the clamps, whether it is sent or n
 
 **How a `name` and an `area` are matched.**
 
-- A `name` is an entity's name or one of its aliases, in any case and with any spacing.
+- A `name` is an entity's name or one of its aliases, in any case and with any spacing. The name is the whole
+  one that Home Assistant shows. Where the owner typed a shorter one ("Floor Lamp", shown as "Bulb 3 Floor
+  Lamp"), that counts as an alias, unless it only says what the thing is ("Light").
 - EXACT FIRST. A plural or singular is tried only when no entity of the selector's room and `domain` is called
   exactly so. Then a name said in the English plural or singular of a name or alias matches it too: "lounge
   lamps" finds "Lounge Lamp", and "lounge blind" finds "Lounge Blinds".
