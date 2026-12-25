@@ -741,6 +741,8 @@ Teach the house the ones that are commands:
 **Actions, dry runs.** What really changed something, how many of those were an `undo`, how many actions
 `failed` (the house was told and nothing changed), and how many calls only asked "what would happen".
 
+- A dry run is counted here and in no other paragraph. So replaying old turns to compare two models adds no
+  missed sentence, no refusal and no duration to the week.
 - Many failed: a dead bulb, or a hub that is away. The `execution` records of the audit trail name the things
   under `failed_ids`.
 

@@ -173,6 +173,19 @@ def test_real_actions_undos_and_dry_runs_are_told_apart() -> None:
     assert "Actions: 3 carried out (1 an undo); failed: 1; dry runs: 1\n" in render_text(report)
 
 
+def test_a_replay_of_old_sentences_is_counted_as_dry_runs_and_as_nothing_else() -> None:
+    missed = call(TOOL.HANDLE_UTTERANCE, STATUS.MISS, text_digest=DIGEST_TELLY, duration_ms=900)
+    refused = call(TOOL.ACT, STATUS.REFUSED, reason=ReasonCode.TAINTED_SESSION, duration_ms=900)
+    report = summarise(
+        [replace(missed, dry_run=True), replace(refused, dry_run=True), call(TOOL.ACT, STATUS.OK)],
+        **WEEK,
+    )
+
+    assert (report.dry_runs, report.records) == (2, 3)
+    assert (report.missed, report.refusals, report.durations_ms) == ((), {}, {})
+    assert [(row.tool, row.calls) for row in report.calls] == [("act", 1)]
+
+
 def test_durations_are_nearest_rank_percentiles_per_tool_of_the_calls_that_carry_one() -> None:
     timed = [call(TOOL.ACT, STATUS.OK, duration_ms=ms) for ms in range(20, 0, -1)]
     report = summarise(

@@ -117,12 +117,18 @@ class Insights:
 def summarise(
     records: Iterable[AuditRecord], *, since: datetime, until: datetime, unreadable: int = 0
 ) -> Insights:
-    """Sum up `records`, which the caller has already cut to the stretch from `since` to `until`."""
+    """Sum up `records`, which the caller has already cut to the stretch from `since` to `until`.
+
+    A dry run is counted as one and nowhere else: nobody met it, so it is no use, no refusal, no
+    sentence to teach and no wait.
+    """
     every = tuple(records)
     of_kind: defaultdict[AuditKind, list[AuditRecord]] = defaultdict(list)
     for record in every:
         of_kind[record.kind].append(record)
-    calls, executions = of_kind[AuditKind.TOOL_CALL], of_kind[AuditKind.EXECUTION]
+    executions = of_kind[AuditKind.EXECUTION]
+    calls = [call for call in of_kind[AuditKind.TOOL_CALL] if not call.dry_run]
+    rehearsed = [call for call in of_kind[AuditKind.TOOL_CALL] if call.dry_run]
     ran = [execution for execution in executions if execution.entity_ids]  # that changed something
     hidden = _hidden_refusals(calls, of_kind[AuditKind.DECISION])
     return Insights(
@@ -142,7 +148,7 @@ def summarise(
         actions=len(ran),
         undos=sum(1 for execution in ran if execution.undo_of is not None),
         failed=len(executions) - len(ran),
-        dry_runs=sum(_weight(call) for call in calls if call.dry_run),
+        dry_runs=sum(map(_weight, rehearsed)),
         durations_ms=_durations(calls),
     )
 
