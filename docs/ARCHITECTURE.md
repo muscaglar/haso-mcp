@@ -909,6 +909,9 @@ This section compares the two ways to run the server. One code base serves both.
 - Only `haso_house.ha.link` and `haso_mcp.config` know the difference.
 - The server runs on Linux and macOS (the audit log takes a `flock`).
 - In both modes the server binds to the loopback address only.
+- `supervisor` mode rests on something that is to go. The Supervisor's source (2026.12) announces the end of its
+  API over TCP, and with it of the token in the environment. It gives no date. Without that token this mode does
+  not start.
 - When the server and a voice node share one machine, they run as separate Unix users. The node
   authenticates with its own scoped key: sharing a machine is worth nothing to it.
 - No Home Assistant credential ever reaches a client.
