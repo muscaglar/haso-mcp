@@ -31,8 +31,10 @@ client, an operator, a file or a log reader can rely on.
   takes that for the end of its connection: it dropped the call in flight and was away for a second because
   somebody edited another client. Only the clients the reload added, removed or changed are let go.
   And a file copied again as it was is no reload: every deployment wrote a `clients_loaded` audit record.
-- A clients.yaml that changes while it is read is not put in force; it is read again. Cut off at a line it can
-  be a valid document in which a suspended client is not suspended, or the last clients are missing.
+- A clients.yaml that changes WHILE it is read is not put in force; it is read again. Cut off at a line it can
+  be a valid document in which a suspended client is not suspended, or the last clients are missing. A file
+  whose writer paused, or was stopped by a full disk or a power cut, is still taken as it stands: the
+  runbook's "After every edit" says how a program writes it in one step, and what to look at.
 - A suspended client's old key no longer holds `haso_key_days_until_expiry` down, nor is it warned about every
   day: with one such key long expired, the gauge said nothing of the keys in use.
 - **contract** `limits` in clients.yaml takes whole numbers only, as documented. `act_per_minute: yes` was read

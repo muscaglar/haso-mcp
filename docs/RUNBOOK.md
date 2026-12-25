@@ -131,6 +131,20 @@ haso /opt/haso-mcp/bin/haso-mcp reach
    - A restart reads BOTH files, so it needs no reload after it.
    - A reload that arrives while the server is still starting ends that start. The unit starts it again 5
      seconds later.
+5. For `clients.yaml`, compare `clients` in the `keys.loaded` line with the number of clients you wrote.
+
+**A program that writes `clients.yaml` must never leave half of it there.** Let it write another file in the
+same directory and rename that over the old one, which happens in one step:
+
+```sh
+sudo install -m 0640 -o root -g haso-mcp clients.yaml /etc/haso-mcp/clients.yaml.new
+sudo mv /etc/haso-mcp/clients.yaml.new /etc/haso-mcp/clients.yaml
+```
+
+The server reads the file again when it changes WHILE it is read. It cannot tell a file whose writer paused,
+or was stopped by a full disk or a power cut. Cut off between two lines, that can be a valid file without its
+last clients, or one in which a client is no longer `suspended`. So write `suspended: true` directly under
+the client's `id`, and look at the number of clients after a power cut or a full disk too.
 
 ### Choosing how many entities one request may touch
 
