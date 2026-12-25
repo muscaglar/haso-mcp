@@ -341,6 +341,20 @@ def test_a_bare_location_key_is_refused_with_how_to_take_the_defaults() -> None:
     )
 
 
+@pytest.mark.parametrize(
+    "key",
+    [("clamps", 0, "entity"), ("routines", 0, "ask"), ("weather",), ("agent_scenes",)],
+    ids=["a clamp for every entity", "a routine that no longer asks", "no weather", "no scenes"],
+)
+def test_a_key_with_nothing_after_it_is_never_read_as_left_out(key: tuple[str | int, ...]) -> None:
+    # What is left of `entity:` once the lines under it are commented out. Read as absent, a clamp
+    # for one heater set the limit of every heater, and a routine ran without its question.
+    error = refusal_of(broken(key, None))
+
+    assert error.path.endswith(str(key[-1]))
+    assert error.problem == "has nothing after it: write its value, or leave the key out"
+
+
 def test_spoken_forms_are_british_english_unless_said_and_their_zone_only_where_written() -> None:
     assert parse_policy({"serial": 2}).spoken == SpokenConfig(SpokenLanguage.EN_GB, None)
     assert parse_policy({"serial": 2, "spoken": {}}).spoken == SpokenConfig()

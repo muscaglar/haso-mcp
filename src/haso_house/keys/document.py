@@ -110,6 +110,14 @@ def _cap(written: object) -> int:
     return written
 
 
+def _pin(written: object) -> object:
+    """Refuse a `witness` with nothing after it: only an ABSENT key means there is no button."""
+    if written is None:
+        told = "has nothing after it: write its value, or leave the key out"
+        raise PydanticCustomError("bare_key", told)
+    return written
+
+
 def _kind(written: object) -> object:
     """Say what replaced the one kind that is gone, where the validator would only list the rest."""
     if written == "automation":
@@ -194,7 +202,7 @@ class _ClientShape(_Shape):
     keys: Annotated[tuple[_KeyShape, ...], Field(max_length=MAX_KEYS_PER_CLIENT)] = ()
     key_alone: _KeyAloneShape = _KeyAloneShape()
     witness_scope: _WitnessShape = _WitnessShape()
-    witness: EntityRef | None = None
+    witness: Annotated[EntityRef | None, BeforeValidator(_pin)] = None
     anchor: EntityRef | None = None
     announce_from: tuple[_AnnounceShape, ...] = ()
     limits: Annotated[ClientLimits, BeforeValidator(_limits)] = ClientLimits()

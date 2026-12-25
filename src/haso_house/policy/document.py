@@ -12,7 +12,15 @@ from collections.abc import Callable, Mapping, Sequence
 from types import MappingProxyType
 from typing import Annotated, LiteralString, cast
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    ValidationError,
+    field_validator,
+)
 from pydantic_core import PydanticCustomError
 
 from haso_house.domain import (
@@ -147,6 +155,16 @@ _Place = Annotated[_Text, _held_to(is_place, "not_a_place")]
 """The owner's words for where the house is: the `location` tool answers them as written."""
 
 
+def _refuse_bare(value: object) -> object:
+    if value is None:
+        raise PydanticCustomError("bare_key", "refused")  # only the code is ever read
+    return value
+
+
+_WRITTEN = BeforeValidator(_refuse_bare)
+"""For a key where only its ABSENCE means none: nothing after it (YAML's null) is a slip, refused."""
+
+
 class _Section(BaseModel):
     """What every part of the file shares: no unknown key, no coercion, no NaN and no infinity."""
 
@@ -203,7 +221,7 @@ class _ClampSection(_Section):
     minimum: float = Field(alias="min")
     maximum: float = Field(alias="max")
     stated_maximum: float | None = Field(default=None, alias="stated_max")
-    entity: _RefSection | None = None
+    entity: Annotated[_RefSection | None, _WRITTEN] = None
 
     def to_clamp(self, path: str) -> NumericClamp:
         if self.action not in ClampKind:
@@ -240,7 +258,7 @@ class _RoutineSection(_Section):
     key_alone: bool = False
     about: _Line | None = None
     phrases: list[_Phrase] = Field(default_factory=list[str])
-    ask: _Question | None = None
+    ask: Annotated[_Question | None, _WRITTEN] = None
 
     def to_routine(self, path: str) -> Routine:
         if len(self.phrases) > MAX_ROUTINE_PHRASES:
@@ -368,10 +386,10 @@ class _PolicyFile(_Section):
     soft_confirm: _SoftConfirmSection = Field(default_factory=_SoftConfirmSection)
     challenge_ttl_s: float = DEFAULT_CHALLENGE_TTL_S
     limits: _LimitsSection = Field(default_factory=_LimitsSection)
-    weather: _WeatherSection | None = None
+    weather: Annotated[_WeatherSection | None, _WRITTEN] = None
     location: _LocationSection | None = None
     colors: _ColorsSection = Field(default_factory=_ColorsSection)
-    agent_scenes: _AgentScenesSection | None = None
+    agent_scenes: Annotated[_AgentScenesSection | None, _WRITTEN] = None
     spoken: _SpokenSection = Field(default_factory=_SpokenSection)
 
     @field_validator("location", "spoken", mode="before")

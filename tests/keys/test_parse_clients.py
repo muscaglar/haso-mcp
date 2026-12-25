@@ -414,6 +414,11 @@ REFUSED: dict[str, tuple[object, tuple[str, ...]]] = {
         clients(voice("kitchen-node", keys=[{"not_after": "2027-01-01T00:00:00Z"}])),
         ("clients[0].keys[0].sha256 (client 'kitchen-node')",),
     ),
+    # Read as "no button", many things at once would be asked of the speaker itself.
+    "a witness with nothing after it": (
+        clients(voice("kitchen-node", FIRST_HASH, witness=None)),
+        ("clients[0].witness (client 'kitchen-node'): has nothing after it",),
+    ),
     "a witness without domain": (
         clients(
             voice("kitchen-node", FIRST_HASH, witness={"platform": "esphome", "unique_id": "b"})

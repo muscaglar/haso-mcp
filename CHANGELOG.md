@@ -33,6 +33,10 @@ client, an operator, a file or a log reader can rely on.
   day: with one such key long expired, the gauge said nothing of the keys in use.
 - **contract** `limits` in clients.yaml takes whole numbers only, as documented. `act_per_minute: yes` was read
   as ONE action a minute, and `"9"` and `7.0` were taken too; each is refused now, and the file with it.
+- **contract** A key with nothing after it is refused, and the file with it, where only a key left OUT means
+  "none": a clamp's `entity`, a routine's `ask`, `weather` and `agent_scenes` in policy.yaml, `witness` in
+  clients.yaml. With the lines under `entity:` commented out, a clamp for one heater set the limit of every
+  heater, and a routine with a bare `ask:` ran without its question.
 - A scene that could not be kept in time is not kept later. When the disk stalled for more than 5 seconds the
   answer was `store_unavailable`, "nothing was kept", and the write went on in its thread and replaced the
   old scene when the disk came back, with no audit record. It stops before it takes the old file's place.

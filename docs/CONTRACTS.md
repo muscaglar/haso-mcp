@@ -2223,6 +2223,8 @@ key alone.
   - `command_line`, `rest`, `ping`: polled by software.
 - This is a guard-rail against likely mistakes, not a proof. The owner must still pin a physical button.
 - A refused pin is a load error of the whole file. So on a reload, the previous file stays in force.
+- So is a `witness:` with nothing after it. Read as "no button", the server would ask the speaker itself for a
+  yes to many things at once.
 
 **`announce_from`** (voice only, at most 4 entries):
 
@@ -2499,6 +2501,9 @@ with NO witness set up is answered when ONLY the count of a call asks for one:
 **What the parser refuses.** The parser refuses a file that would load and then silently protect or bound
 nothing.
 
+- A clamp's `entity`, a routine's `ask`, `weather` or `agent_scenes` with nothing after it (YAML's null). Read
+  as left out, the clamp would count for every entity, the routine would run without its question, and the
+  tools would be gone without a word. Leave the whole key out instead.
 - Never, clamp and routine ids are 1 to 64 characters of `A-Z a-z 0-9 . _ + -`. A never id may not start
   with `builtin.`.
 - A routine's `about`, and its `ask`, are each ONE line of 1 to 100 characters. Each character is a letter,
