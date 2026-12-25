@@ -205,11 +205,17 @@ class MarkdownNotes:
     def append(self, text: str, at: datetime) -> None:
         """Append `- <time> <text>` to the inbox, which is never followed as a symlink.
 
+        It is on the disk when this returns: "Noted." is a promise a power cut must not break.
+
         A time in UTC, for want of the household's zone, says that it is.
         """
         zone = " UTC" if at.tzinfo is UTC else ""
         line = f"- {at:%Y-%m-%d %H:%M}{zone} {single_line(text, MAX_NOTE_APPEND_LENGTH)}\n"
-        self._write(self._root / INBOX_NAME, line, os.O_APPEND | os.O_CREAT)
+        inbox = self._root / INBOX_NAME
+        new = not inbox.exists()
+        self._write(inbox, line, os.O_APPEND | os.O_CREAT)
+        if new:
+            _sync_folder(self._root)
 
     def add_mail(self, mail: AcceptedMail) -> None:
         """Write the message under `mail/`, named by date and hash: never by its subject.
@@ -233,14 +239,25 @@ class MarkdownNotes:
         path = folder / f"{mail.received.date().isoformat()}-{digest[:16]}.md"
         try:  # a `mail` that is a symlink is refused: O_NOFOLLOW guards a file's name only
             folder.mkdir(mode=0o700, exist_ok=not folder.is_symlink())
-            # A message an earlier poll stored still counts as stored when the folder is full.
-            full = not path.exists() and sum(1 for _ in os.scandir(folder)) >= MAX_STORED_MAIL
+            # A message an earlier poll stored still counts as stored when the folder is full. An
+            # EMPTY note is what a power cut left of one: it is written again.
+            stored = path.exists() and path.stat().st_size > 0
+            full = not stored and sum(1 for _ in os.scandir(folder)) >= MAX_STORED_MAIL
         except OSError as error:
             raise NotesError(f"mail could not be stored ({type(error).__name__})") from None
         if full:
             raise NotesError("the mail folder is full")
-        with contextlib.suppress(FileExistsError):  # this very message, from an earlier poll
-            self._write(path, note, os.O_EXCL)
+        if stored:  # this very message, from an earlier poll
+            return
+        # Whole or not there at all, whenever the power goes: a half-written note under its own
+        # name would pass for "stored before". The name is hidden, so no search ever meets it.
+        begun = folder / f".{path.stem}.part"
+        self._write(begun, note, os.O_TRUNC)
+        try:
+            begun.replace(path)
+        except OSError as error:
+            raise NotesError(f"mail could not be stored ({type(error).__name__})") from None
+        _sync_folder(folder)
 
     def _require_folder(self) -> None:
         """A folder that is gone (unmounted, renamed) is a failure, never "no such note"."""
@@ -292,18 +309,31 @@ class MarkdownNotes:
         data = text.encode()  # first: text that cannot be encoded leaves no file behind
         try:
             handle = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW | how, 0o600)
-        except FileExistsError:
-            raise
         except OSError as error:
             raise NotesError(f"a note could not be written ({type(error).__name__})") from None
         try:
             with os.fdopen(handle, "ab") as file:
                 file.write(data)
+                file.flush()
+                os.fsync(file.fileno())
         except OSError as error:
-            if how & os.O_EXCL:  # a half-written NEW note would pass for "stored before"
+            if how & os.O_TRUNC:  # half of a new note is worth nothing
                 with contextlib.suppress(OSError):
                     path.unlink()
             raise NotesError(f"a note could not be written ({type(error).__name__})") from None
+
+
+def _sync_folder(folder: Path) -> None:
+    """Put a new name in `folder` on the disk, which syncing the file itself does not promise.
+
+    Best effort: the note is written, and a network share may not know how to sync a folder.
+    """
+    with contextlib.suppress(OSError):
+        handle = os.open(folder, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(handle)
+        finally:
+            os.close(handle)
 
 
 def _hidden(path: PurePosixPath) -> bool:

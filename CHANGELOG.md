@@ -8,6 +8,10 @@ a metric name) is marked **contract**.
 The first version, not released yet. Newest first; an entry marked **contract** adds to or changes what a
 client, an operator, a file or a log reader can rely on.
 
+- Fixed: a dictated note and a stored mail are on the disk before they count as kept. Notes were the one store
+  that was never flushed, so a power cut could lose a line already answered "Noted.", or leave an empty mail
+  note that passed for the message, which was marked seen and never offered again. A mail note now gets its
+  name only when it is whole, and an empty one is written again when its message is offered again.
 - Fixed, **contract**: a dictated note is stamped in the household's own time: `calendar.timezone` where it is
   written, else the zone policy.yaml says times in. It was stamped in UTC and did not say so, an hour out all
   summer and on the day before just after midnight. With no zone known the line says `UTC`. Lines already in

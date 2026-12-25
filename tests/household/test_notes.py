@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import errno
 import os
+import stat
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import NoReturn
@@ -396,6 +397,56 @@ def test_a_write_that_fails_is_a_notes_error_and_leaves_no_empty_mail_note_behin
 
     store.add_mail(MAIL)  # the next poll stores it after all
     assert "Bins go out on Tuesday." in next((folder / "mail").iterdir()).read_text()
+
+
+def test_a_note_is_on_the_disk_before_anybody_is_told_it_is_noted(
+    folder: Path, store: MarkdownNotes, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    really_sync, synced = os.fsync, list[tuple[bool, bool]]()
+
+    def sync(handle: int) -> None:
+        if stat.S_ISREG(os.fstat(handle).st_mode):  # a file, and not the folder it is in
+            names = [folder / INBOX_NAME, *(folder / "mail").glob(".*")]
+            held = "".join(path.read_text() for path in names)
+            synced.append(("48213" in held, "Bins go out" in held))
+        really_sync(handle)
+
+    monkeypatch.setattr(os, "fsync", sync)
+
+    store.append("the gas reading is 48213", AT)
+    store.add_mail(MAIL)
+
+    assert synced == [(True, False), (True, True)], "each was written, and then synced"
+
+
+def test_a_mail_note_a_power_cut_emptied_is_stored_again_and_not_taken_for_stored(
+    folder: Path, store: MarkdownNotes
+) -> None:
+    store.add_mail(MAIL)
+    (path,) = (folder / "mail").iterdir()
+    path.write_text("")
+
+    store.add_mail(MAIL)
+
+    assert "Bins go out on Tuesday." in path.read_text()
+    assert list((folder / "mail").iterdir()) == [path], "and nothing unfinished lies beside it"
+
+
+def test_a_mail_note_is_never_seen_half_written_under_its_own_name(
+    folder: Path, store: MarkdownNotes, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def cut_the_power(_: int) -> NoReturn:
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as patched:
+        patched.setattr(os, "fsync", cut_the_power)
+        with pytest.raises(KeyboardInterrupt):
+            store.add_mail(MAIL)
+
+    assert not list((folder / "mail").glob("*.md"))
+    assert store.search("bins", 5).hits == ()
+    store.add_mail(MAIL)
+    assert len(list((folder / "mail").iterdir())) == 1
 
 
 def test_a_folder_that_is_not_there_cannot_be_written_to_and_says_so(tmp_path: Path) -> None:
