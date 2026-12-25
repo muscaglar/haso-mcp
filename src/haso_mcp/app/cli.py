@@ -163,11 +163,15 @@ def parse(argv: Sequence[str] | None) -> argparse.Namespace:
         ("serve", _serve, "run the server: one worker, loopback only; SIGHUP re-reads clients"),
         ("init", init_command, "read the house and write three drafts to a NEW directory"),
         ("keygen", _keygen, "print a new key ONCE, with the hash to store; nothing is written"),
-        ("reach", _reach, "print everything each key can do with NO witness"),
+        ("reach", _reach, "print every entity and routine each key can move with NO witness"),
         ("lint", _lint, "report references that do not resolve (exit 1); warn of wide reach"),
         ("policy-explain", _policy_explain, "say what policy would answer, and why"),
         ("insights", _insights, "sum up the audit log: asked, refused, missed, witnessed"),
-        ("keys", keys_command, "list the keys that were taken out, or give one back, offline"),
+        (
+            "keys",
+            keys_command,
+            "which clients.yaml is in force; the keys taken out, to give one back",
+        ),
         ("forget-words", forget_words_command, "take what some clients said out of the audit log"),
         ("scenes", scenes_command, "list or delete the agent scenes, offline: `scenes list`"),
     )

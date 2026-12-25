@@ -1,4 +1,4 @@
-"""key_alone_reach: everything each key can do with NO witness, generated and rendered for review.
+"""key_alone_reach: every entity and routine each key can MOVE with NO witness, for review.
 
 The list is produced by ASKING a `PolicyExplainer`, never by re-implementing its rules, so a key
 the engine lets reach too far shows up as a line. What cannot be listed raises `ReachError`.

@@ -47,7 +47,7 @@ from haso_house.ports import (
 
 _PLAIN_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,31}")
 _LIMITS = frozenset(limit.name for limit in dataclasses.fields(ClientLimits))
-_CLIENT_ID = re.compile(r"\S{1,64}")  # also a log token and a metric label, hence short, no spaces
+_CLIENT_ID = re.compile(r"\S{1,64}")  # also a log token, hence short, no spaces
 _KEY_MATERIAL = re.compile(r"[A-Za-z0-9_-]{43}")  # a generated key is 43 such characters, a hash 64
 _DOMAIN = re.compile(r"[a-z0-9_]+")  # as Home Assistant writes a domain
 _ALL = "all"  # the one word `areas` takes in place of a list

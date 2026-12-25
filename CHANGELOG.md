@@ -8,6 +8,36 @@ a metric name) is marked **contract**.
 The first version, not released yet. Newest first; an entry marked **contract** adds to or changes what a
 client, an operator, a file or a log reader can rely on.
 
+- Changed, **contract**: `keys:` is the last line of an entry in the `clients.yaml` that `init` drafts, in the
+  example and in the documents, and a `not_after` stands on one line with its `sha256`. A file that a full disk or
+  a power cut ends between two lines can load, and a key that stood above the cut then worked without its `confirm`,
+  `routines`, `max_entities` or `suspended`. Now what is left of the entry has no key. Files in another order load
+  as before: move `keys:` down in yours. A key that a cut file lost is out for good: `haso-mcp keys give-back`.
+- Added, **contract**: `haso-mcp keys in-force` says which `clients.yaml` is in force: the serial a server loaded
+  last, beside the serial of the file on disk. A file with a slip in it, or one that a full card cut short, leaves
+  the file before it in force. That is on purpose, but whoever had just taken a lost phone's key out saw only a file
+  without the key. Exit 1 when the two serials differ, 2 when the file does not load or no load is on record.
+- Changed: `lint` warns while `soft_confirm.when_media_playing` is on, which it is by default. It counts only for a
+  client that says that media is playing, and the voice node does not say so yet, so an owner who relied on it had
+  no question over a television, and nothing told him. The exit code does not change. `false` ends the warning.
+- Documentation, for whoever sets the server up for the first time. The README shows a first call with `curl`, turn
+  claim included: without that claim every action is refused with "Ask me again after the wake word and I'll do it.",
+  and nothing said why. The runbook starts `household.yaml` from the draft of `init`, because the example names a
+  mailbox, and the server does not start without that mailbox's log-in file. It says what the machine needs before
+  the first step, that the token is made while signed in AS the non-admin user, which command updates the server,
+  and that an `act` leaves no words in the audit trail. Home Assistant's pages have the names they have in 2026.12.
+- Documentation: the README, the guides under `docs/`, the examples and the comments of the unit were compared with
+  the code sentence by sentence, and say what it does. What an owner may have relied on, and should read again:
+  - NEVER judges what a request names and what an audited scene lists. It does not look inside a script, and it does
+    not know a door release that an integration shows as a `light`.
+  - Revoking a client is deleting its WHOLE entry, or `suspended: true` in it. A clients.yaml that does not load
+    revokes nothing: the old key works until `keys.loaded` is in the log.
+  - A stolen key with the household scopes reads notes, calendars and lists and writes to phones, with no button.
+    `reach` lists what a key can MOVE, so read the `scopes` of each entry beside it.
+  - Household writes are recorded after they ran, and are carried out when the audit log cannot be written.
+  - `soft_confirm.when_media_playing` goes by what the client says, and the voice node does not say it yet: a
+    television that says the wake word is asked nothing.
+  - Only five tools take an `idempotency_key`. A household write that is sent again happens again.
 - Fixed: `mail.rejected_folder` may hold a space ("Junk Email"). On some versions of Python the name went to the
   mailbox as two words, which refuses it, so the poll failed at the first rejected message, every time. A name
   written with its own quotation marks still works. UNVERIFIED against a real mailbox.

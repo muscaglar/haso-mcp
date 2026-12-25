@@ -44,6 +44,7 @@ from haso_house.testing import (
 from haso_mcp.app import cli
 from haso_mcp.app.container import Overrides
 from haso_mcp.config import Settings, load_settings
+from tests.cli.drafts import keys_that_open_more_when_cut
 
 REPO = next(p for p in Path(__file__).resolve().parents if (p / "pyproject.toml").is_file())
 EXAMPLES = REPO / "examples"
@@ -63,6 +64,8 @@ is not listed here (`hassio_api`, `host_network`, `privileged`, `ports`, ...) wo
 _REPO_PATH = re.compile(
     r"`((?:src|tests|docs|deploy|examples)/[\w./-]*|(?:README|CHANGELOG)\.md|LICENSE|pyproject\.toml)`"
 )
+
+_YAML_BLOCK = re.compile(r"^```yaml\n(.*?)^```", re.MULTILINE | re.DOTALL)
 
 
 def _yaml(path: Path) -> dict[str, Any]:
@@ -113,14 +116,37 @@ def test_every_example_key_hash_is_a_placeholder_nobody_holds_the_key_of() -> No
     assert all(len(set(sha256)) == 1 for sha256 in hashes), "one repeated digit: plainly no key's"
 
 
-def test_the_commented_wall_panel_loads_as_written_once_it_is_uncommented() -> None:
-    # The one example of `areas: all`, `domains` and `max_entities` that a stranger will copy.
+def _wall_panel() -> str:
+    """The one entry the example keeps switched off, as a list of clients with that one in it."""
     lines = (EXAMPLES / "clients.yaml").read_text(encoding="utf-8").splitlines()
     first = lines.index("  # - id: wall-panel")
     last = next(at for at in range(first, len(lines)) if not lines[at].startswith("  #"))
-    written = "\n".join(line.replace("  # ", "  ", 1) for line in lines[first:last])
+    return "\n".join(line.replace("  # ", "  ", 1) for line in lines[first:last])
 
-    (entry,) = parse_clients({"serial": 1, "clients": yaml.safe_load(written)}).entries
+
+def test_an_example_that_is_cut_short_gives_no_key_more_than_the_whole_file_does() -> None:
+    # Whoever copies an entry copies the place of `keys:` with it. Written last, a file that a full
+    # disk cut short holds an entry without its key, and not a key without its limits.
+    whole = (EXAMPLES / "clients.yaml").read_text(encoding="utf-8")
+
+    for text in (whole, f"serial: 1\nclients:\n{_wall_panel()}\n"):
+        assert keys_that_open_more_when_cut(text) == []
+
+
+def test_every_client_the_contract_shows_ends_with_its_keys() -> None:
+    contract = (REPO / "docs/CONTRACTS.md").read_text(encoding="utf-8")
+    blocks = [block for block in _YAML_BLOCK.findall(contract) if "\n    keys:" in block]
+    clients: list[dict[str, Any]] = []
+    for block in blocks:
+        clients += yaml.safe_load(block[block.index("  - id:") :])
+
+    assert len(clients) > len(blocks), "some blocks show a whole file, with more than one client"
+    assert [each["id"] for each in clients if [*each][-1] != "keys"] == []
+
+
+def test_the_commented_wall_panel_loads_as_written_once_it_is_uncommented() -> None:
+    # The one example of `areas: all`, `domains` and `max_entities` that a stranger will copy.
+    (entry,) = parse_clients({"serial": 1, "clients": yaml.safe_load(_wall_panel())}).entries
 
     assert entry.client.key_alone == KeyAloneScope(
         all_areas=True, domains=frozenset({"light"}), max_entities=4

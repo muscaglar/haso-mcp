@@ -50,20 +50,26 @@ requests a voice node would. It takes a few seconds and prints what happened:
 ```
 
 To point your own MCP client at the cottage, run `uv run haso-mcp-demo serve`. It prints the address
-and the three demo keys. These keys are published test fixtures and open nothing anywhere else.
+and the three demo keys. These keys are published test fixtures and open nothing anywhere else. An ordinary
+MCP client can look things up there and move nothing: an action needs the turn claim, which the first call
+under "Set it up on your house" shows.
 
 ## How it works
 
 Each client, such as a voice node in a room or a diagnostic tool on a laptop, gets its **own revocable
 key with scopes**. The server alone holds the Home Assistant credential.
 
-For every request the server:
+For every request that changes the house the server:
 
 1. Checks the key, the client's scopes and its rate limit.
 2. Resolves the request to real entities in the house.
 3. Puts the action in one of three tiers, below, and refuses or asks for proof as the tier says.
 4. Writes the decision to the audit trail **before** anything runs.
 5. Carries it out, one call per entity, through a frozen table of nineteen services.
+
+The household writes (a note, a list item, a note on a phone, a spoken sentence) have no tier. They are
+recorded AFTER they ran: if the audit log cannot be written they still happen. Watch for `audit.write.failed`
+in the log (`docs/RUNBOOK.md` section 3).
 
 ### The three tiers
 
@@ -77,17 +83,17 @@ The tier is decided by the server on the entities a request resolves to, never o
 - Routines the owner marked `key_alone: true` are house-wide: every voice key with `house:act` reaches
   them, whatever its room. A client's own list (`routines` in `clients.yaml`, or `routines: none`) narrows
   that, and a routine outside it is answered as one that does not exist.
-- When the turn had no wake word, or media is playing, the server also asks for a spoken or pressed
-  "yes". That defeats a television, not a stolen node.
+- When the turn had no wake word, or the node says that media is playing (the voice node does not say so yet),
+  the server also asks for a spoken or pressed "yes". That defeats a television, not a stolen node.
 - A routine with its own question (`ask` in `policy.yaml`) asks it before every run, after a wake word
   too: "Restart Home Assistant? The house will be offline for a minute or two." A routine that needs the
   button says it before asking for the press.
 - One client can be asked first more often than the rest: `confirm: routines` in `clients.yaml` before
   every routine, `confirm: always` before everything it has the house do, a household write included.
   Its questions name the action, the thing and the room: "Shall I turn off the lights in the Lounge?"
-- A speaker with no confirm button is asked the same "yes" for more entities than that, up to the
-  witness cap ("That's 11 things at once. Shall I go ahead?"; `limits.many_without_witness: ask`, the
-  default).
+- A speaker with no confirm button is asked the same "yes" for more entities than that, up to the witness cap
+  and never more than 32 ("That's 11 things at once. Shall I go ahead?"; `limits.many_without_witness: ask`,
+  the default).
 
 **WITNESS: a person must press a button.**
 - What: everything wider. Another area inside the client's witness scope; more entities, up to
@@ -104,16 +110,28 @@ The tier is decided by the server on the entities a request resolves to, never o
   every administrative service.
 - Refused for every client, operators included. Enforced in the policy engine and again in the lowest
   layer. What stands on a GROUP is known to the engine alone: the lowest layer sees each member.
+- It judges the thing a request names, and what an audited scene sets, which is read again before every run.
+  It does not look inside a script: a routine whose script unlocks a door unlocks the door. Read every script
+  you name in `policy.yaml` or `household.yaml`, and read it again whenever somebody edits it in Home
+  Assistant, because no file here changes then. The same goes for a scene that does not list what it sets, as
+  one kept by a lighting bridge may not.
+- It goes by what Home Assistant calls a thing. A door release or a relay that an integration shows as a
+  `light`, or a garage door marked as a blind, is NOT recognised. Pin it under `never` in `policy.yaml` by
+  domain, platform and unique id, or label it `critical_power`.
 
 A few rules apply to all three:
 
-- More entities than the witness cap is refused, never trimmed. A group light counts as its members,
-  each once.
-- A tool that can do nothing is not listed. `run_routine` appears only when `policy.yaml` declares a
-  routine, and its description then names every routine there is for that client (with its `about` line),
-  so no client's prompt has to.
-- What each key can do with NO witness is a generated list (`haso-mcp reach`). Reading that list is the
-  acceptance test of your configuration.
+- More entities than the witness cap is refused, never trimmed. A Home Assistant GROUP light counts as its
+  members, each once. A room or zone light that an integration makes (a lighting bridge's own) is ONE thing to
+  the server: Home Assistant moves every member, whatever its area, its labels or a `never` pin. Label a wide
+  one `haso_witness`, or pin it under `never`.
+- `run_routine`, `weather`, `location` and the two scene tools are listed only when `policy.yaml` sets them
+  up. `run_routine` appears only when it declares a routine, and its description then names every routine
+  there is for that client (with its `about` line), so no client's prompt has to.
+- Every entity and routine each key can MOVE with no witness is a generated list (`haso-mcp reach`). It does
+  not list what the household scopes allow (notes, lists, phones, speech), saving scenes, or what a key may
+  read. Reading that list, with the `scopes` of each entry of `clients.yaml` beside it, is the acceptance test
+  of your configuration.
 
 "The client's own area" is the usual setting, not a limit. Either scope in `clients.yaml` may list
 several areas or say `areas: all`, and `domains: [light]` narrows it to those entity types ("all
@@ -124,11 +142,14 @@ result.
 
 ### What else it does
 
-- **Dry run.** Any actuating call with `dry_run: true` is decided in full and then stops. Replay
-  yesterday's conversations against a new model or prompt and compare what each WOULD have done, with
-  nothing moving.
-- **Undo.** "No, undo that" puts back what that client's last action changed, within five minutes. It is
-  an ordinary request under the same policy.
+- **Dry run.** `act`, `run_routine`, `run_scene` and `handle_utterance` take `dry_run: true`: the call is
+  decided in full and then stops. Replay yesterday's conversations against a new model or prompt and compare
+  what each WOULD have done. `undo`, `save_scene` and the household writes (notes, lists, phone notes, speech)
+  have NO dry run: leave them out of a replay, and give the replay a key without the household scopes.
+- **Undo.** "No, undo that" puts back that client's last action, within five minutes, when it was a simple
+  one: on or off, brightness, colour, volume, mute, play or pause, a set-point or a cover's position. Scenes,
+  routines, the vacuum, the climate mode, and several things that stood differently before are not undone, and
+  the answer says so. It is an ordinary request under the same policy.
 - **Weather.** It comes from Home Assistant's own weather entity, the one `policy.yaml` names; the
   server calls no weather service of its own. A provider's text is untrusted, so the `weather` tool
   answers typed fields only: a condition from a fixed vocabulary, numbers inside their ranges.
@@ -151,15 +172,18 @@ result.
   names, each under the household's word for it ("shopping"): `todo_list`, `todo_add` and `todo_done`
   on the household mount. A shared list is somebody else's text:
   - its items are served as untrusted data;
-  - reading them ends house control and list writing for that conversation, unless `household.yaml`
-    says `reads_taint: false` (the tools then tell the model);
+  - reading them ends what a MODEL may do to the house, and list writing, for that conversation, unless
+    `household.yaml` says `reads_taint: false` (the tools then tell the model). A sentence spoken after the
+    wake word still works;
   - the three services behind the tools stay outside the frozen table and the executor, on a narrow
     path of their own.
-- **A note on a phone**, when `household.yaml` lists `phones`. `send_to_phone` puts a short note on
-  the phone of one listed person, through Home Assistant's Companion app, with directions to a place
-  when asked. The server writes the link itself, to Apple Maps or Google Maps; a model never writes
-  one. It is a household write: refused once a conversation has read untrusted content, six a minute,
-  audited without its words. The note leaves the house through Apple's or Google's push service.
+- **A note on a phone**, when `household.yaml` lists `phones`. `send_to_phone` puts a short note on the phone
+  of one listed person, through Home Assistant's Companion app, with directions to a place when asked. The
+  link a tap opens is written by the server, to Apple Maps or Google Maps. A note whose words hold a web
+  address is refused (`docs/SECURITY-MODEL.md` names the two kinds the check does not find). It is a household
+  write: refused once a conversation has read untrusted content (unless `household.yaml` says `reads_taint:
+  false`), six a minute by default, audited without its words. The note leaves the house through Apple's or
+  Google's push service.
 - **Announcements.** The house SPEAKS by pull: an automation writes a sentence into a text helper, the
   server sees the change and queues it for the voice nodes that list the helper (`announce_from` in
   `clients.yaml`). Home Assistant holds no key of this server and calls nothing.
@@ -198,9 +222,10 @@ of the three headers by which it knows a proxy or a tunnel.
   calls this server with the key it keeps for that person. Never point a tunnel or a proxy at this server.
 - **The server sees a key, not a phone.** So each person's devices get a client entry of their own, bounded
   like any other. Lose the phone, and suspending that entry stops it HERE within seconds.
-- **The one thing that reaches out** is the server's own connection to Home Assistant. A note that
-  `send_to_phone` sends goes on from Home Assistant, through Apple's or Google's push service, to a
-  phone household.yaml lists; nothing comes back that way.
+- **By default the server opens one connection**, to Home Assistant. Two settings add one each: a `mail`
+  section in `household.yaml` (it reads that mailbox over IMAP with TLS) and `otlp_endpoint` (it sends traces
+  there). A note that `send_to_phone` sends goes on from Home Assistant, through Apple's or Google's push
+  service, to a phone household.yaml lists; nothing comes back that way.
 
 What a lost phone, a stolen login, a stranger's voice or a guest key can do:
 [`docs/SECURITY-MODEL.md`](docs/SECURITY-MODEL.md).
@@ -210,11 +235,20 @@ What a lost phone, a stolen login, a stranger's voice or a guest key can do:
 [`docs/SECURITY-MODEL.md`](docs/SECURITY-MODEL.md) explains whom the server defends against and what it
 does not protect. In short:
 
-- A **manipulated model** on an honest node is stopped by session taint and by scopes.
-- A **stolen node or key** is bounded to the KEY_ALONE tier under a rate limit (per client: `limits` in
-  `clients.yaml`, `docs/CONTRACTS.md` section 7). Everything wider needs a button the key cannot press.
-  Revoking the key is deleting one entry of `clients.yaml`, effective within seconds, and an older copy of
-  that file does not bring it back.
+- A **manipulated model** on an honest node is stopped by session taint and by scopes, provided the client
+  never offers `handle_utterance` to its model.
+- A **stolen node or key** is bounded, for the HOUSE, to the KEY_ALONE tier under a rate limit (per client:
+  `limits` in `clients.yaml`, `docs/CONTRACTS.md` section 7).
+  - If its entry has no `witness`, the thief says the "yes" for many things at once himself, up to
+    `witness_max_entities` and never more than 32 (`many_without_witness: refuse` closes that). Everything
+    else wider needs a button the key cannot press.
+  - With the household scopes it also reads your notes, calendar and lists, and writes notes and list items,
+    sends notes to the listed phones and speaks in the listed rooms: six writes a minute by default, with no
+    button. Give a key those scopes only if you accept that.
+  - Revoking the key is deleting one whole entry of `clients.yaml`, or adding `suspended: true` to it. It
+    takes effect within seconds IF the file still loads, and an older copy of that file does not bring the
+    key back. A mistake in the file keeps the old one, and the old key, in force: look for `keys.loaded` with
+    your new serial in the log, never `keys.load.failed` (`docs/RUNBOOK.md` section 2).
 - A **lost phone** is worth its owner's client entry here, with the notes if that entry opens them. It is
   also signed in to Home Assistant itself, locks included, which this server cannot prevent: close that
   first, then suspend the one entry, and nobody else goes silent (`docs/RUNBOOK.md` section 2). A new
@@ -261,8 +295,11 @@ in-memory doubles, never against the real thing.
     their members under `entity_id`, and that the platforms `local_calendar`, `local_todo` and
     `shopping_list` are the ones kept in Home Assistant. If it takes something for a lamp that is none,
     `reach` shows it: please report it.
-  - How `lint`, `reach` and `policy-explain` report a refused token and an unreachable Home Assistant has
-    met only the scripted transport. The Home Assistant side of every test is an in-memory double.
+  - The Home Assistant side of every test is an in-memory double. By hand, against Home Assistant Core
+    2026.12.3 with its `demo` integration on loopback (no real device, the token of a non-admin user), these
+    did what the documents say: `init`, `lint`, `reach`, `policy-explain`, `serve`, `act` with and without
+    `dry_run`, `undo`, `handle_utterance`, one routine, and `todo_add`, `todo_list` and `todo_done` on a
+    shopping list; and how a refused token and an unreachable Home Assistant are reported.
   - `mute` and `unmute` of a player that cannot mute, such as a HomePod or an Apple TV on Home
     Assistant's Apple TV integration, are UNVERIFIED. They are sent as a volume (`docs/CONTRACTS.md`,
     `act`). Only the in-memory house has gone silent at a volume of 0 and come back at the volume set back.
@@ -287,8 +324,8 @@ in-memory doubles, never against the real thing.
   real node. What the documents say of a lost phone and a guest key is shown with keys of the test suite
   (`tests/e2e/test_devices_and_guests.py`); the door in front of Home Assistant is no part of this
   repository and is not tested here.
-- **Real sockets.** The listener of `haso-mcp serve` and the WebSocket transport are covered only by the
-  tests marked `live`. They are skipped by default (`pytest --run-live`) and have not been run.
+- **Real sockets.** The listener of `haso-mcp serve` and the WebSocket transport are covered by the tests
+  marked `live`. They are skipped by default (`pytest --run-live`) and pass on Linux, over loopback.
 - **Deployment.**
   - `deploy/systemd/haso-mcp.service` has run on a machine once: on 18 October 2026, as shipped, on a
     Raspberry Pi 5 with Raspberry Pi OS Lite (Debian 13), in `standalone` mode on the token of a
@@ -306,12 +343,13 @@ in-memory doubles, never against the real thing.
   automation of `examples/home-assistant/`, which a test parses and no Home Assistant has loaded. The
   systemd command that runs `insights` as the service's user (`docs/RUNBOOK.md` section 7) has not been
   run on an installed unit, and `insights` has only read audit logs the tests wrote.
-- **The entity caps of policy.yaml** (`limits`, and a client's `key_alone.max_entities`). UNVERIFIED
-  against a real Home Assistant: a group counts as its members, each once, only if a room's group lights
-  list their members under `entity_id` exactly as the in-memory house does. `haso-mcp reach` on the real
-  house shows it: a group with a line of its own is NOT being read so. The question a speaker with no
-  confirm button asks about many things at once ("That's 11 things at once. Shall I go ahead?") has been
-  answered by the test harness only, never by a real voice node.
+- **The entity caps of policy.yaml** (`limits`, and a client's `key_alone.max_entities`). UNVERIFIED against a
+  real Home Assistant: a group counts as its members, each once, only if a room's group lights list their
+  members under `entity_id` exactly as the in-memory house does. `haso-mcp reach` on the real house shows it:
+  a light of the platform `group` with a line of its own is NOT being read so; an integration's own room or
+  zone light always has one. The question a speaker with no confirm button asks about many things at once
+  ("That's 11 things at once. Shall I go ahead?") has been answered by the test harness only, never by a real
+  voice node.
 - **A routine's own question** (`ask` in `policy.yaml`). UNVERIFIED: asked and answered by the test
   harness only. No real voice node has spoken a routine's own question in place of "Shall I go ahead?",
   or before a press, and no real routine has run after it.
@@ -380,11 +418,12 @@ in-memory doubles, never against the real thing.
   rules, not how a real house answers. `serve` cannot be confirmed by a button: nobody presses one.
 - **The `otlp` extra.** It is not installed where the tests run, so the one test of the exporter skips
   itself and exporting traces to a collector is untested. Logs and `/metrics` need no extra.
-- **CI, Linux, other versions.** What this file vouches for is a local run of the five checks: macOS,
-  Python 3.13, the versions in `uv.lock`. `.github/workflows/ci.yml` runs them on Linux, on Python 3.12
-  for a push to `main` and a pull request, and on 3.12 and 3.13 once a week. No result of it is recorded
-  here, so read the repository's Actions page before relying on Linux or on Python 3.12. `uv.lock` pins
-  the exact versions CI installs and that were tested; the lower bounds of `pyproject.toml` are untried.
+- **CI, other versions.** What this file vouches for is a local run of the five checks on Linux, on Python
+  3.12 and 3.13, with the versions in `uv.lock`. `.github/workflows/ci.yml` runs them on Linux, on Python 3.12
+  for a push to `main` and a pull request, and on 3.12 and 3.13 once a week. No result of it is recorded here.
+  Python 3.14 is not among them, and `uv sync` takes it where it is installed: `uv sync --python 3.13`.
+  `uv.lock` pins the exact versions CI installs and that were tested; the lower bounds of `pyproject.toml` are
+  untried.
 - **Review.** `tests/integration_core/golden/key_alone_reach.txt` is held still by a test, but only a
   person reading it line by line can say it is RIGHT. That reading is the acceptance test of the tier
   model. Nobody outside the project has reviewed the code for security.
@@ -392,9 +431,13 @@ in-memory doubles, never against the real thing.
 ## Set it up on your house (`standalone` mode)
 
 You need Python 3.12 or newer, a Home Assistant you can reach, and a long-lived access token for a
-**dedicated, non-admin** Home Assistant user. The server asks Home Assistant whose token it holds. It
-warns once at start-up (`ha.credential.admin`) when the token is an administrator's: such a token makes
-this server the only thing between a client and the whole house.
+**dedicated, non-admin** Home Assistant user. Such a user keeps this token away from Home Assistant's users,
+settings and restart. It does NOT limit which devices the token can move: with either token this server is
+what stands between a client and your devices, so guard the token file. Make that user in Home Assistant under
+Settings -> People -> Users -> Add user, with Administrator switched off. Then sign in AS that user, in a
+private window, and create the token there: the user's profile -> Security -> Long-lived access tokens. A
+token belongs to whoever is signed in when it is made: one made from your own profile is yours. The server
+warns once at start-up (`ha.credential.admin`) when the token is an administrator's.
 
 Every comment below stands on a line of its own. zsh, the default shell of macOS, reads a pasted `#`
 line as a command unless you run `setopt interactive_comments` first.
@@ -444,6 +487,29 @@ In a second terminal, `curl -s http://127.0.0.1:8765/healthz` answers `{"status"
 liveness only, and it says so with Home Assistant down. Whether the house is reachable is
 `haso_ha_link_up` on `/metrics`.
 
+Then make the first call, as a voice node does after a wake word. The key goes in a file, as a header line:
+
+```sh
+# Its one line is: Authorization: Bearer, a space, and the key that keygen printed.
+install -m 600 /dev/null secrets/node.header && ${EDITOR:-vi} secrets/node.header
+# "dry_run": true answers what would happen, and moves nothing.
+curl -s http://127.0.0.1:8765/voice/mcp -H @secrets/node.header \
+  -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
+  -H 'MCP-Protocol-Version: 2026-07-28' -H 'Mcp-Method: tools/call' -H 'Mcp-Name: act' \
+  -d '{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "act",
+       "arguments": {"action": "turn_off", "targets": {"domain": "light"},
+                     "idempotency_key": "try-1", "dry_run": true},
+       "_meta": {"io.modelcontextprotocol/protocolVersion": "2026-07-28",
+                 "io.modelcontextprotocol/clientCapabilities": {},
+                 "io.github.voice-node/turn": {"session_id": "try", "wake_word": true,
+                                               "tainted": false, "sources": [], "transcript": ""}}}}'
+```
+
+It answers `"status":"ok"`, with the lights of the room under `would_change`. The last part of `_meta`, the
+turn claim, is what an ordinary MCP client does not send. Without it every action, and every call of the
+household mount, is `refused / tainted_session`: such a client can look things up and move nothing
+(`docs/CONTRACTS.md` section 2).
+
 What `init` gives you, and what it leaves to you:
 
 - **It only reads the house**, and writes to a directory that is not there yet. It never writes over
@@ -477,14 +543,17 @@ Then make it yours:
 5. To look things up, give an MCP client a key of its own (`laptop` in `examples/clients.yaml`) and point it
    at `http://127.0.0.1:8765/operator/mcp` with the header `Authorization: Bearer <the laptop key>`.
    `registry_list` and `entity_get` show the area ids and the `platform` and `unique_id` of your entities,
-   which is how `clients.yaml` and `policy.yaml` name things.
+   which is how `clients.yaml` and `policy.yaml` name things. An id shown as `[redacted]` was masked because
+   it looks like a secret: read it in Home Assistant's own `config/.storage/core.entity_registry`.
+   `system_log` is always listed and needs an administrator's token: with the recommended non-admin user it
+   answers `history_unavailable`.
 6. Before you switch on anything in `household.yaml`, read `docs/RUNBOOK.md` section 6. Then set
    `HASO_MCP_HOUSEHOLD_FILE` to its path.
 
 To run it as its own Unix user with the token as a systemd credential, use
 `deploy/systemd/haso-mcp.service` and follow `docs/RUNBOOK.md` section 1. `deploy/addon/config.yaml` is
 the manifest for running as a Home Assistant app (`supervisor` mode); read the note at its top first.
-Both are untried (see Status).
+The unit has run on one machine, once; the manifest has never been installed (see Status).
 
 ## Commands
 
@@ -493,13 +562,14 @@ Both are untried (see Status).
 | `haso-mcp serve` | Runs the server: one process, one worker, loopback only. SIGHUP re-reads `clients.yaml`. |
 | `haso-mcp init --out DIR [--room AREA] [--json]` | Reads the house and writes drafts of `policy.yaml`, `clients.yaml` (without a key) and `household.yaml` (all comments) to a NEW directory. The reach is the lights of one room, proven before the directory gets its name. Scripts, scenes, calendars and to-do lists are comments, each with why it is or is not safe. It needs only the settings that say where Home Assistant is, changes nothing in the house and leaves no audit record. Exit 2, and no directory: DIR exists, no such room, the house cannot be read, or a draft that does not hold. `docs/CONTRACTS.md` section 14. |
 | `haso-mcp keygen` | Prints a new key once, with the hash to store. Nothing is written anywhere. |
-| `haso-mcp lint` | Reports references that do not resolve. Warns of covers that lack a device class, of a client whose `key_alone` says `areas: all` with no `domains`, of a client whose anchor the fast path ignores (another room, no area, no device), of a client whose `confirm` or `routines` says something it cannot do, of members that a label, a `never` entry or a `shared` pin of their group does not cover, of things without a room that `areas: all` leaves out, of a label or a `never` entry that fits nothing or sits on an area, of a `witness_max_entities` above what a yes can open, and of a notes directory its group or others can write. Its last line always sums up: `no problems found: 4 clients, 20 references checked, 1 cover without a device class`. Exit 1 when a reference or a label of `witness_scope` matches nothing in the house, when a clamp is pinned to a group, which it cannot bound, or when an audited scene sets more than its entry covers (a warning never changes the exit code); 2 when the files or Home Assistant cannot be read. |
-| `haso-mcp reach` | Prints everything each key can do with no witness, one line each, on standard output. Then, on standard error, one line per client that counts the entities and services it reaches alone, and says its own `confirm` and `routines` when it has them. |
+| `haso-mcp lint` | Reports references that do not resolve. Warns of covers that lack a device class, of a client whose `key_alone` says `areas: all` with no `domains`, of a client whose anchor the fast path ignores (another room, no area, no device), of a client whose `confirm` or `routines` says something it cannot do, of members that a label, a `never` entry or a `shared` pin of their group does not cover, of things without a room that `areas: all` leaves out, of a label or a `never` entry that fits nothing or sits on an area, of a `witness_max_entities` above what a yes can open, of a notes directory its group or others can write, and of `when_media_playing` while it is on, because the voice node does not say that media is playing. Its last line always sums up: `no problems found: 4 clients, 20 references checked, 1 cover without a device class`. Exit 1 when a reference or a label of `witness_scope` matches nothing in the house, when a clamp is pinned to a group, which it cannot bound, or when an audited scene sets more than its entry covers (a warning never changes the exit code); 2 when the files or Home Assistant cannot be read. |
+| `haso-mcp reach` | Prints every entity and routine each key can MOVE with no witness, one line each, on standard output. It does not list the household scopes, saving scenes or what a key may read: check `scopes` in `clients.yaml` for those. Then, on standard error, one line per client that counts the entities and services it reaches alone, and says its own `confirm` and `routines` when it has them. |
 | `haso-mcp insights [--since 7d] [--json]` | Sums up the audit log, offline and read-only: requests per client and tool (one column per way a call ended, and a row adds up); refusals by reason (`out_of_scope` included, although the client heard a plain miss); how often each sentence the house did not recognise came up (by digest: the log does not keep the words of a miss); how the witness button is used; how often a client with a `confirm` was asked and said yes, and which routines outside its list one called for; dry runs and undos; p50 and p95 of each tool's duration. `docs/RUNBOOK.md` section 7 says how to read it once a week. It takes no key: it reads the audit files directly, so only the service's user and root can run it. |
+| `haso-mcp keys in-force` | Says which `clients.yaml` is in force, offline: the `serial` of the one a server loaded last, as the audit log has it, beside the `serial` of the file on disk. A file that does not load leaves the one before it in force, every key included. Run it after you took a key away, as the service's user (`docs/RUNBOOK.md` section 2). Exit 1: the file on disk has another serial; 2: it does not load, or no load is on record. |
 | `haso-mcp keys list`, `haso-mcp keys give-back ID ...` | The keys that were taken out of `clients.yaml`, offline: whose and when. No later file revives one; `give-back` undoes a mistake, as the service's user (`docs/RUNBOOK.md` section 2). Exit 1: no key was taken out of that client; 2: the file cannot be read or written, or root ran it. |
 | `haso-mcp forget-words ID ...` | Takes what the people of those clients said out of the audit log, offline, digests included. Who did what stays. The setting `audit_text_days` does it for everybody after a number of days (`docs/RUNBOOK.md` section 7). |
 | `haso-mcp scenes list [--json]`, `haso-mcp scenes delete ID` | The agent scenes, offline: every scene with its id, room, number of lights, when and by which speaker it was saved, as text or as JSON for a dashboard; and deleting one, which the server notices within 5 seconds and the audit trail records. Like `insights` it takes no key, reads `data_dir` and runs as the service's user (`docs/RUNBOOK.md` section 13). Exit 1: no scene has that id; 2: the file cannot be read or written. |
-| `haso-mcp policy-explain --client ID (--utterance TEXT \| --action JSON)` | Says what policy would answer, and why. Evaluates only; it cannot act. Exit 1 when the answer is a refusal, also for a client that is suspended or lacks the scope. |
+| `haso-mcp policy-explain --client ID (--utterance TEXT \| --action JSON)` | Says what policy would answer to a clean turn that began with a wake word, and why. It cannot show a refusal for taint or rate, nor the "yes" asked when there was no wake word: for those read the audit trail. Evaluates only; it cannot act. Exit 1 when the answer is a refusal, also for a client that is suspended or lacks the scope. |
 | `haso-mcp --config FILE COMMAND` | Names the optional YAML settings file; `HASO_MCP_*` variables override it. |
 | `haso-mcp-demo tour`, `haso-mcp-demo serve [--port N]` | The demo: Elm Cottage, in memory, behind the real server. `tour` walks through the rules; `serve` serves it on 127.0.0.1 and prints the keys. Needs no Home Assistant and no files. |
 

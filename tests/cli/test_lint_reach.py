@@ -24,6 +24,7 @@ from haso_house.domain import (
     LabelId,
     ManyWithoutWitness,
     NeverRule,
+    SoftConfirmPolicy,
     WitnessScope,
 )
 from haso_house.testing import make_entity
@@ -193,3 +194,29 @@ async def test_a_cap_above_what_a_yes_opens_is_warned_of_with_the_clients_that_o
         "lounge-node"
     )
     assert await _lint(haso, "witness_max_entities") == (cli.EXIT_OK, [warning] if warned else [])
+
+
+# --------------------------------------------------------------- the question over playing media
+
+
+@pytest.mark.parametrize("asked", [SoftConfirmPolicy(), SoftConfirmPolicy(when_no_wake_word=False)])
+async def test_a_question_that_waits_for_a_claim_no_voice_node_sends_is_warned_of_once(
+    haso: CommandLine, asked: SoftConfirmPolicy
+) -> None:
+    haso.policy = replace(haso.policy, soft_confirm=asked)  # on, though no file has to say so
+
+    code, about = await _lint(haso, "when_media_playing")
+
+    assert code == cli.EXIT_OK
+    assert len(about) == 1, "once for policy.yaml, not once for each client"
+    assert about[0].startswith("warning: soft_confirm.when_media_playing ")
+    assert "`media_playing`" in about[0], "it names the claim a client would have to send"
+    assert "the voice node does not send it" in about[0]
+
+
+async def test_the_warning_goes_once_the_owner_switches_that_question_off(
+    haso: CommandLine,
+) -> None:
+    haso.policy = replace(haso.policy, soft_confirm=SoftConfirmPolicy(when_media_playing=False))
+
+    assert await _lint(haso, "media") == (cli.EXIT_OK, [])
