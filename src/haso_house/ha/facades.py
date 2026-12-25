@@ -97,14 +97,20 @@ _DEAD: Final = "unavailable"
 """Exactly this state. `unknown` is NOT dead: it is the normal state of a scene that never ran."""
 
 
-def reachable(entity_id: EntityId, snapshot: HouseSnapshot) -> EntityId:
-    """`entity_id`, or `HouseUnavailableError` while its state is `unavailable`.
+def _is_dead(entity_id: EntityId, snapshot: HouseSnapshot) -> bool:
+    """Whether a call on the entity would do nothing.
 
-    Home Assistant would accept the call, skip the dead target and answer success, and a person
-    would be told it was done.
+    Home Assistant would accept it, skip the dead target and answer success, and a person would
+    be told it was done. It is `unavailable`, or has no state at all: while Home Assistant starts,
+    the registry holds an entity long before its integration has loaded.
     """
     state = snapshot.state(entity_id)
-    if state is not None and state.state == _DEAD:
+    return state is None or state.state == _DEAD
+
+
+def reachable(entity_id: EntityId, snapshot: HouseSnapshot) -> EntityId:
+    """`entity_id`, or `HouseUnavailableError` while a call on it would do nothing."""
+    if _is_dead(entity_id, snapshot):
         raise HouseUnavailableError("the entity is unavailable, so a call would do nothing")
     return entity_id
 
@@ -202,12 +208,8 @@ class VoiceHa:
             if refusal is not None:
                 self._report(refusal.rule_id, service)
                 raise refusal
-        for entity_id in entity_ids:
-            state = snapshot.state(entity_id)
-            if state is not None and state.state == _DEAD:
-                # Home Assistant would accept the call, skip the dead target and answer success,
-                # and a person would be told it was done. Not a block: nothing is reported.
-                raise HaRequestFailedError(ENTITY_UNAVAILABLE)
+        if any(_is_dead(entity_id, snapshot) for entity_id in entity_ids):
+            raise HaRequestFailedError(ENTITY_UNAVAILABLE)  # not a block: nothing is reported
         try:
             return ServiceCall(service, entity_ids, data)
         except InvalidValueError:
