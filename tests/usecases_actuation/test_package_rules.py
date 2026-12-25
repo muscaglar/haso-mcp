@@ -21,9 +21,9 @@ _MODULES = sorted(path.stem for path in _PACKAGE.glob("*.py") if path.stem != "_
 _ACTUATION = ("actuation", "agent_scenes", "control", "scene_saving", "undo")
 _ALLOWED = ("haso_house.domain", "haso_house.ports")
 # The only use cases another use case builds on: the path its tools ride, what the trail keeps of
-# a call on it, the agent scenes a sentence may name, what may leave (an operator's rows, the names
-# of a node's vocabulary), how a sentence that names a routine or a scene whole is reported, and
-# the volumes an `unmute` of a player that cannot mute sets back.
+# a call on it, the agent scenes a sentence may name, what may leave (an operator's rows, those of a
+# read, the names of a node's vocabulary), how a sentence that names a routine or a scene whole is
+# reported, and the volumes an `unmute` of a player that cannot mute sets back.
 _BUILT_ON = {
     "actuation": {
         "haso_house.usecases.answers",
@@ -48,7 +48,7 @@ _BUILT_ON = {
         "haso_house.usecases.muting",
         "haso_house.usecases.redaction",
     },
-    "reads": {"haso_house.usecases.vocabulary"},
+    "reads": {"haso_house.usecases.read_rows", "haso_house.usecases.vocabulary"},
     "scene_saving": {
         "haso_house.usecases.actuation",
         "haso_house.usecases.agent_scenes",

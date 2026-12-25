@@ -139,6 +139,7 @@ from haso_house.domain.decisions import (
 )
 from haso_house.domain.entities import (
     GROUP_PLATFORM,
+    PRIVATE_LABEL,
     UNAVAILABLE_STATES,
     Area,
     Entity,
@@ -402,8 +403,8 @@ __all__ = [
     "OutboxItemId", "PolicyHash", "RequestId", "RoutineId", "SceneId", "SessionId",
     "entity_domain", "frozen_object", "parse_entity_id",
     # entities and the snapshot
-    "GROUP_PLATFORM", "UNAVAILABLE_STATES", "Area", "Entity", "EntityRef", "EntityState",
-    "HouseSnapshot", "house_known_to", "withheld_scripts",
+    "GROUP_PLATFORM", "PRIVATE_LABEL", "UNAVAILABLE_STATES", "Area", "Entity", "EntityRef",
+    "EntityState", "HouseSnapshot", "house_known_to", "withheld_scripts",
     "folded", "may_mean_more", "mutes_by_volume", "singular_key", "singular_sentence",
     # clients, scopes and keys
     "ANNOUNCE_DOMAIN", "KIND_SCOPES", "MAX_KEYS_PER_CLIENT",
@@ -413,7 +414,7 @@ __all__ = [
     # entry points, turn claims and the call context
     "ENTRY_POINTS", "MOUNT_CLIENT_KINDS", "TURN_META_KEY", "CallContext",
     "EntryPoint", "EntryPointSpec", "Mount", "RateBucket", "TaintCause", "TurnClaims",
-    "door_refusal", "serves", "tools_of",
+    "door_refusal", "outcome_of", "serves", "tools_of",
     # the envelope, reason codes and wording
     "CONTRACT_MIN", "CONTRACT_VERSION", "DEFAULT_SAY", "ENVELOPE_META_KEY", "NO_WITNESS_SET_UP",
     "REASON_STATUS", "EnvelopeStatus", "ReasonCode", "ToolEnvelope", "say_for",
@@ -426,7 +427,7 @@ __all__ = [
     "TargetSelector", "Tier", "UndoRequest", "UtteranceRequest", "args_digest", "strictest",
     # how a light should look: brightness, colour temperature, colour
     "COLOR_MODES", "COLOR_NAMES", "WARMTH", "LightLook", "LookPart",
-    "color_named", "kelvin_named", "lit_percent", "parts_taken", "rgb_of",
+    "color_named", "kelvin_named", "left_out_detail", "lit_percent", "parts_taken", "rgb_of",
     # the frozen service table and execution reports
     "ACTUATABLE_DOMAINS", "HVAC_MODES", "SCOPE_DOMAINS", "SERVICE_DATA", "TARGET_KEYS",
     "CallStatus", "DataField", "EntityOutcome", "ExecutionReport", "HouseService", "ServiceCall",
@@ -446,9 +447,8 @@ __all__ = [
     # approvals and decisions
     "NOTHING_LEFT_OUT", "REPLAY_WINDOW_S", "ActuationRef", "ApprovalMinter", "ApprovalSeal",
     "Approved", "ApprovedAction", "Decision", "DecisionOutcome", "EntityAction", "EntityVerdict",
-    "LeftOut", "NeedsConfirmation", "left_out_detail",
-    "PolicyExplanation", "ProposedAction", "ProposedWork", "ReachEntry", "Refused",
-    "RoutineRun", "SceneRun", "ValueAdjustment", "VerdictRule", "outcome_of",
+    "LeftOut", "NeedsConfirmation", "PolicyExplanation", "ProposedAction", "ProposedWork",
+    "ReachEntry", "Refused", "RoutineRun", "SceneRun", "ValueAdjustment", "VerdictRule",
     # find, query and operator diagnostics
     "ATTRIBUTE_ALLOW_LIST", "DEFAULT_PERIOD_HOURS", "DEFAULT_RECORDER_ROWS", "DEFAULT_ROWS",
     "MAX_FIND_LIMIT", "MAX_HISTORY_ENTITIES", "MAX_HISTORY_HOURS", "MAX_LISTING_LIMIT",

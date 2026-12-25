@@ -140,6 +140,28 @@ def test_a_switch_group_whose_members_cannot_be_read_is_never_taken_for_harmless
     assert decision.reason is ReasonCode.OUT_OF_SCOPE
 
 
+@pytest.mark.parametrize(
+    ("bench", "offered"),
+    [
+        (outlets(PLUG), True),
+        (outlets(WITNESSED), True),
+        (outlets(CRITICAL), False),
+        (outlets(PLUG, PIN), False),
+        (outlets(CRITICAL, groups=NESTED), False),
+        (outlets(PLUG, groups=(listing(OUTLETS),)), False),
+        (outlets(PLUG, groups=(listing(OUTLETS, "switch.removed_last_year"),)), False),
+    ],
+    ids=["harmless", "a press", "a label", "a pin", "nested", "unavailable", "a gone member"],
+)
+def test_a_light_that_no_request_can_move_is_not_offered_as_a_thing_of_the_room(
+    bench: Bench, offered: bool
+) -> None:
+    # Offered, it was kept in a scene ("Saved.") that was then refused at every run.
+    readable = bench.engine.readable(kitchen_node(), [ALL_OUTLETS], bench.snapshot)
+
+    assert readable == ((ALL_OUTLETS,) if offered else ())
+
+
 # ------------------------------------------------------------------------------------------------
 # An audited scene that sets such a light: Home Assistant moves the plugs behind it all the same.
 # ------------------------------------------------------------------------------------------------
@@ -191,3 +213,13 @@ def test_an_audited_scene_that_sets_a_light_over_harmless_plugs_runs_as_reviewed
     _, decision = cooking(ALL_OUTLETS.entity_id, PLUG, NeverRule("elm.plugs", domain="switch"))
 
     assert approved(decision).action.entity_ids == (COOKING.entity_id,)
+
+
+@pytest.mark.parametrize("member", [ALL_OUTLETS.entity_id, "light.all"])
+def test_an_audited_scene_that_sets_a_light_over_a_plug_kept_for_the_button_asks_for_the_press(
+    member: str,
+) -> None:
+    _, decision = cooking(member, WITNESSED)
+
+    assert asked(decision).kind is ConfirmationKind.WITNESS
+    assert asked(decision).entity_ids == (COOKING.entity_id,)

@@ -7,16 +7,20 @@ key-alone.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import replace
 
 import pytest
 
 from haso_house.domain import (
+    WITNESS_LABEL,
     ActionKind,
     Approved,
     AuditedTargets,
     ConfirmationKind,
+    Entity,
     EntityId,
+    EntityState,
     EntryPoint,
     HouseService,
     JsonValue,
@@ -38,6 +42,7 @@ from haso_house.testing import (
     lounge_node,
     make_entity,
     make_state,
+    voice_client,
 )
 from tests.policy_engine.bench import (
     Bench,
@@ -74,7 +79,12 @@ LIGHTS = frozenset({"light"})
 
 
 def _with_the_scene_as(
-    sets: list[JsonValue] | None, holds: frozenset[str] = LIGHTS, platform: str = "homeassistant"
+    sets: list[JsonValue] | None,
+    holds: frozenset[str] = LIGHTS,
+    platform: str = "homeassistant",
+    *,
+    extra: Iterable[Entity] = (),
+    groups: Iterable[tuple[Entity, EntityState]] = (),
 ) -> Bench:
     """Elm Cottage whose audited kitchen scene sets `sets` now; None: its state does not say."""
     ref = replace(KITCHEN_COOKING_SCENE, platform=platform)
@@ -82,8 +92,8 @@ def _with_the_scene_as(
     attributes: dict[str, JsonValue] = {} if sets is None else {"entity_id": sets}
     state = replace(make_state(COOKING, "unknown"), attributes=attributes)
     policy = replace(elm_policy(), audited_scenes=frozenset({ref}), scenes_hold={ref: holds})
-    hall = light_group("hall", Elm.hallway_ceiling, Elm.door_release)
-    return Bench.build(policy, without=[COOKING], groups=[(scene, state), hall])
+    more = list(groups) or [light_group("hall", Elm.hallway_ceiling, Elm.door_release)]
+    return Bench.build(policy, without=[COOKING], extra=extra, groups=[(scene, state), *more])
 
 
 @pytest.mark.parametrize(
@@ -130,6 +140,54 @@ def test_an_audited_scene_that_sets_what_was_reviewed_runs_on_the_key_alone(
     decision = approved(bench.evaluate(propose(kitchen_node(), bench.act(K.TURN_ON, COOKING))))
 
     assert decision.action.tier is Tier.KEY_ALONE
+
+
+NIGHTLIGHT = make_entity("light.nightlight", labels=(WITNESS_LABEL,))
+"""A light that every action on it asks the button for, wherever it is."""
+
+
+@pytest.mark.parametrize(
+    "sets",
+    [
+        [Elm.kitchen_ceiling, "light.nightlight"],
+        ["light.hall", "light.not_in_the_registry"],
+        ["light.house"],
+    ],
+    ids=["a light", "a member of a group", "a group of a group, and round again"],
+)
+def test_an_audited_scene_asks_for_the_press_that_a_light_it_sets_needs(
+    sets: list[JsonValue],
+) -> None:
+    # The review was of a scene of lights. The owner said "never on the key alone" of the light.
+    house = light_group("house", "light.hall", "light.house")
+    hall = light_group("hall", Elm.hallway_ceiling, NIGHTLIGHT.entity_id)
+    bench = _with_the_scene_as(sets, extra=[NIGHTLIGHT], groups=[house, hall])
+    proposal = propose(kitchen_node(), bench.act(K.TURN_ON, COOKING))
+
+    explained = bench.engine.explain(proposal, bench.snapshot)
+    question = asked(bench.evaluate(proposal))
+    pressed = approved(bench.evaluate(proposal, button_press()))
+    lounge = voice_client("lounge-node", area="kitchen")  # the same reach, and no button
+
+    assert (question.kind, question.entity_ids) == (ConfirmationKind.WITNESS, (COOKING,))
+    assert (pressed.action.tier, pressed.action.entity_ids) == (Tier.WITNESS, (COOKING,))
+    assert refused(bench.evaluate(propose(lounge, proposal.work))).reason is (
+        ReasonCode.WITNESS_UNAVAILABLE
+    )
+    assert [(v.entity_id, v.rule) for v in explained.verdicts] == [
+        (COOKING, VerdictRule.KEY_ALONE_AREA),
+        (NIGHTLIGHT.entity_id, VerdictRule.WITNESS_LABEL),
+    ]
+
+
+def test_a_label_on_a_group_that_a_scene_sets_asks_for_the_press_too() -> None:
+    group, state = light_group("hall", Elm.hallway_ceiling)
+    labelled = replace(group, labels=frozenset({WITNESS_LABEL}))
+    bench = _with_the_scene_as(["light.hall"], groups=[(labelled, state)])
+
+    decision = asked(bench.evaluate(propose(kitchen_node(), bench.act(K.TURN_ON, COOKING))))
+
+    assert decision.kind is ConfirmationKind.WITNESS
 
 
 def test_lights_and_an_audited_scene_run_on_the_key_alone_as_one_call_per_service() -> None:

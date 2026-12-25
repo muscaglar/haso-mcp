@@ -120,8 +120,10 @@ TOOL_DESCRIPTIONS: Mapping[EntryPoint, str] = MappingProxyType(
             "Ask one question about entities this key may read. `kind` picks it: `state`, "
             "`last_changed`, `when_was` and `how_long_on` (with `state`), `min_max_avg` of a "
             "numeric sensor, or a `summary` of an area. With neither `entity_ids` nor `area` it "
-            'asks about the caller\'s own room, with `area` "*" about the whole house. History '
-            f"looks back `period_hours`. {_SAY_SPOKEN}"
+            'asks about the caller\'s own room, with `area` "*" about the whole house. It lists at '
+            "most eight entities, and `total` says how many there are: with `state` it lists only "
+            "those that are in that state now (`state` and `last_changed`), so ask `on` for what "
+            f"is on. History looks back `period_hours`. {_SAY_SPOKEN}"
         ),
         _E.WEATHER: (
             "The weather at the house, from Home Assistant's own weather entity: the current "
@@ -153,11 +155,13 @@ TOOL_DESCRIPTIONS: Mapping[EntryPoint, str] = MappingProxyType(
         ),
         _E.ENTITY_GET: (
             "Describe one entity: its registry entry, its state and the allow-listed "
-            "attributes. Read-only."
+            "attributes. Read-only. What tells where somebody is, or is labelled "
+            "`haso_private`, is described without its state."
         ),
         _E.HISTORY: (
             "State changes of up to eight entities over the last `period_hours`. Read-only. The "
-            "history of people and device trackers is not served."
+            "history of people, of what follows their phones and of anything labelled "
+            "`haso_private` is not served."
         ),
         _E.LOGBOOK: (
             "Logbook lines of up to eight entities over the last `period_hours`. Read-only. The "

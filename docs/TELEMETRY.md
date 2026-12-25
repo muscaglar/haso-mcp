@@ -97,7 +97,7 @@ has exactly one level; if two are needed, there are two events. "Emitted by" nam
 | `ha.link.closed` | info | - | `ha/link.py` | The link was stopped by the server (shutdown, or a command such as `lint` has its answer); nothing is retried. It is the link's last line wherever the stop landed: connected, still connecting, or waiting to retry after an `ha.link.down`. |
 | `ha.link.auth_rejected` | error | `mode` | `ha/link.py` | Home Assistant refused the credential. |
 | `ha.link.cleartext` | warning | - | `app/container.py` | Once at start-up, only where `ha_allow_cleartext` let it start: `ha_url` is `ws://` to a host other than this machine, so the long-lived token crosses the network unencrypted on every connect. |
-| `ha.credential.admin` | warning | `is_admin`, `is_owner` | `ha/link.py` | Once per process, `standalone` mode: Home Assistant says the token belongs to an administrator (or the owner), so this server is the only thing between a client and the whole house. Use a dedicated NON-admin user (`README.md`); only the operator tool `system_log` needs more. The two booleans are all that is read of the answer, each by itself (a missing one reads as false): never the user's name or id. A Home Assistant that refuses or does not know the question, or an ordinary user, logs nothing. |
+| `ha.credential.admin` | warning | `is_admin`, `is_owner` | `ha/link.py` | Once per process, `standalone` mode: Home Assistant says the token belongs to an administrator (or the owner), so the token also reaches Home Assistant's users, settings and restart. Use a dedicated NON-admin user (`README.md`), which keeps the token away from those and limits no device; only the operator tool `system_log` needs more. The two booleans are all that is read of the answer, each by itself (a missing one reads as false): never the user's name or id. A Home Assistant that refuses or does not know the question, or an ordinary user, logs nothing. |
 | `ha.credential.supervisor` | info | - | `ha/link.py` | Once per process, `supervisor` mode: the Supervisor token is admin-equivalent by nature. Nothing is asked. |
 | `ha.request.failed` | warning | `error_code`, `request` | `ha/link.py` | Home Assistant answered a request with an error, or the codec refused it (`codec_refused_request`: nothing was sent) or could not read the reply (`undecodable_reply`). |
 | `ha.request.timed_out` | warning | `request`, `timeout_s` | `ha/link.py` | A request got no reply in the time its caller allowed. |
@@ -116,8 +116,8 @@ has exactly one level; if two are needed, there are two events. "Emitted by" nam
 | `executor.call.failed` | warning | `error_code`, `service`, `status` | `executor.py` | One entity's service call did not succeed. `error_code` `entity_unavailable`: the target's device is `unavailable`, so nothing was sent for it. |
 | `executor.idempotency.conflict` | warning | - | `executor.py`, `usecases/answers.py` | A key was reused with other arguments: found by the answer memory ahead of policy, or by the executor. |
 | `executor.forged_approval` | error | - | `executor.py` | An action not covered by the executor's seal was refused. |
-| `fast_path.planned` | info | `candidates`, `intent`, `kept`, `outcome`, `retry`, `source` | `fast_path/planner.py`, `usecases/control.py` | The fast path planned or missed a sentence. `retry` says whether Home Assistant was asked a second time, with the words of an English sentence it did not recognise made singular ("the lounge lamps" as "the lounge lamp"), and whether that second answer was the one planned from (`used`) or the first miss stood (`missed`: not recognised either, or its plan was not one the plural may mean, `docs/CONTRACTS.md` `handle_utterance`); `source`, `intent` and `candidates` are of the answer planned from. Outcome `routine`: the WHOLE sentence named a routine of policy.yaml, so the call is that routine's `run_routine` from here on (its metrics, its decision and its audit records say `run_routine`; the log context keeps the tool the node called), and Home Assistant was not asked: `source` `none`, no `intent`, `candidates` and `kept` 0, `retry` `not_asked`, and no `fast_path.plan` span. Which routine is not logged. Outcome `scene`: the WHOLE sentence named an agent scene the caller may see, and is planned as that scene's run, still as `handle_utterance`; Home Assistant was not asked, as for a routine. Which scene is not logged. Neither sentence is ever logged. |
-| `undo.remembered` | info | `entity_count`, `outcome` | `usecases/undo.py` | What the undo memory made of a run that just ended, which is what a later `undo` of that client answers from. `entity_count` is how many entities the run found in another state than the one asked for (0 where that is not known); never an id. `remembered`: an `undo` would put those back. `unchanged`: every target was as asked already, so there is `nothing_to_undo`. `not_undoable`: the action kind has no row in the undo table, or a target's state did not tell; or a scene was saved, which is no run but has no inverse either. `mixed_states`: the targets were in different states before, so no single inverse exists (`not_undoable` too). `undone`: the run was an `undo`, and the action it reversed cannot be undone again. `forgotten`: the caller hung up while its run went on, so there is `nothing_to_undo` until that run ends, which logs a line of its own. A replay, a run in which nothing can have changed, and one that ended after a NEWER action of that client did, log nothing. |
+| `fast_path.planned` | info | `candidates`, `intent`, `kept`, `outcome`, `retry`, `source` | `fast_path/planner.py`, `usecases/named_plans.py` | The fast path planned or missed a sentence. `retry` says whether Home Assistant was asked a second time, with the words of an English sentence it did not recognise made singular ("the lounge lamps" as "the lounge lamp"), and whether that second answer was the one planned from (`used`) or the first miss stood (`missed`: not recognised either, or its plan was not one the plural may mean, `docs/CONTRACTS.md` `handle_utterance`); `source`, `intent` and `candidates` are of the answer planned from. Outcome `routine`: the WHOLE sentence named a routine of policy.yaml, so the call is that routine's `run_routine` from here on (its metrics, its decision and its audit records say `run_routine`; the log context keeps the tool the node called), and Home Assistant was not asked: `source` `none`, no `intent`, `candidates` and `kept` 0, `retry` `not_asked`, and no `fast_path.plan` span. Which routine is not logged. Outcome `scene`: the WHOLE sentence named an agent scene the caller may see, and is planned as that scene's run, still as `handle_utterance`; Home Assistant was not asked, as for a routine. Which scene is not logged. Neither sentence is ever logged. |
+| `undo.remembered` | info | `entity_count`, `outcome` | `usecases/undo.py` | What the undo memory made of a run that just ended, which is what a later `undo` of that client answers from. `entity_count` is how many entities the run found in another state than the one asked for (0 where that is not known); never an id. `remembered`: an `undo` would put those back. `unchanged`: every target was as asked already, so there is `nothing_to_undo`, or, when it repeats an action that was never answered, what that one changed. `not_undoable`: the action kind has no row in the undo table, or a target's state did not tell; or a scene was saved, which is no run but has no inverse either. `mixed_states`: the targets were in different states before, so no single inverse exists (`not_undoable` too). `undone`: the run was an `undo`, and the action it reversed cannot be undone again. `forgotten`: the caller hung up while its run went on, so there is `nothing_to_undo` until that run ends, which logs a line of its own. A replay, a run in which nothing can have changed, and one that ended after a NEWER action of that client did, log nothing. |
 | `muting.remembered` | info | `entity_count`, `outcome` | `usecases/muting.py` | What the memory of volumes made of a run that sent a volume to players that cannot mute (`docs/CONTRACTS.md` section 3.1, `act`): what a later `unmute` of them sets back. One line per outcome the run had; `entity_count` is how many players had it, never an id. `kept`: a `mute` kept the volume each had just before. `already_muted`: a `mute` found them at 0 already, so the volume kept before stays. `no_volume`: a `mute` found no volume in the mirror (a player in standby says none), so none is kept and what was kept is forgotten. `forgotten`: another volume this server sent them (an `unmute`, a `set_volume`, an `undo`) forgot what was kept. `dropped`: 64 players were kept already, so the one muted longest ago was dropped. A replay, a dry run and a player that can mute log nothing; a restart forgets every volume and logs nothing. |
 | `challenge.minted` | info | `entity_count`, `kind`, `ttl_s` | `challenges.py` | A confirmation challenge was opened. |
 | `challenge.superseded` | info | `kind` | `challenges.py` | A newer request cancelled a pending challenge. |
@@ -361,7 +361,7 @@ Counters end in `_total`. `/metrics` serves them in the Prometheus text format.
 | `haso_taint_raised_total` | counter | 1 | `cause` (TaintCause) | `taint.py` |
 | `haso_taint_contradictions_total` | counter | 1 | - | `taint.py` |
 | `haso_rate_limited_total` | counter | 1 | `bucket` (RateBucket), `client_kind` (ClientKind) | `ratelimit.py` |
-| `haso_fast_path_total` | counter | 1 | `outcome` (FastPathOutcome) | `fast_path/planner.py`, `usecases/control.py` |
+| `haso_fast_path_total` | counter | 1 | `outcome` (FastPathOutcome) | `fast_path/planner.py`, `usecases/named_plans.py` |
 | `haso_ha_link_up` | gauge | 1 | - | `ha/link.py` |
 | `haso_ha_reconnects_total` | counter | 1 | `cause` (LinkDownReason) | `ha/link.py` |
 | `haso_ha_requests_total` | counter | 1 | `request` (HaRequestKind), `result` (RequestResult) | `ha/link.py` |
@@ -397,9 +397,9 @@ reason, a product nobody sees in full.
 
 How two kinds of value are exported:
 
-- A `None` label value is exported as `none`. Examples: the tier of a request refused before it was placed in one;
-  `haso_http_requests_total{status_class="none"}`, which counts requests that ended without any answer, a caller that
-  hung up among them.
+- A `None` label value is exported as `none`. Examples: the tier of a request refused before it was placed in one,
+  and of one that was not refused; `haso_http_requests_total{status_class="none"}`, which counts requests that ended
+  without any answer, a caller that hung up among them.
 - A `HouseService` is exported as its dotted name (`light.turn_on`), the spelling of `services` and of the audit
   record.
 
@@ -408,6 +408,12 @@ How two kinds of value are exported:
 - `haso_tool_calls_total` counts dry runs like any other call: they are admitted, charged and answered.
   `haso_policy_decisions_total{dry_run="true"}` says how many of the decisions ran nothing.
   `haso_executor_calls_total` counts only what really reached the house.
+- A decision that its caller hears as "there is no such thing" (`out_of_scope`, `unknown_routine`) is logged and is
+  not on the page: `haso_policy_decisions_total`, `haso_policy_evaluate_duration_seconds` and
+  `haso_never_blocks_total` leave it out. What does not exist is never decided about, so a count here would tell a
+  key which things exist beyond its reach, and which of them are locks.
+- `haso_fast_path_total` counts every miss, and every plan with a target beyond the caller's reach, under
+  `not_recognised`, for the same reason: all of them are answered alike. `fast_path.planned` has the true `outcome`.
 - `haso_house_syncs_total{result="superseded"}` counts loads that the house or the connection overtook. They are
   dropped, and the load that follows reports `ok` or `failed`.
 - `haso_house_snapshot_age_seconds` is the age of the last COMPLETE load, served or not. It is written when a
@@ -426,7 +432,21 @@ How two kinds of value are exported:
 
 **Not on `/metrics`, on purpose.** Confirmations and button presses are not counted. When they happen says when
 people are at home, and `/metrics` answers anyone on the machine. Their log events (`challenge.*`,
-`witness.evidence.*`) and the span `challenge.wait` say all of it, to whoever reads the log.
+`witness.evidence.*`) and the span `challenge.wait` say all of it, to whoever reads the log. So a call that ends in a
+question, a "no" or a press is counted like the calls beside it:
+
+- a question (`needs_confirmation`) is `ok` in `haso_tool_calls_total` and `approved` in `haso_policy_decisions_total`;
+- `haso_policy_decisions_total` gives the `tier` of a refusal only, and `none` with every `approved`: `witness` beside
+  one would be a press;
+- `haso_tool_refusals_total` gives the `reason` `none` to every refusal that has to do with a confirmation: a "no", one
+  that came late or not at all, one that did not fit, and the call that could not be asked about (no way to ask, no
+  button, too many questions open). The other reasons are given as they are;
+- a `challenge` record is written to the trail, and is in neither `haso_audit_records_total` nor
+  `haso_audit_write_duration_seconds`. One that could not be written is a failure like any other.
+
+What the page cannot hide is that a call took long: a retry waits up to ten seconds for the press, and
+`haso_tool_call_duration_seconds` has it. And `haso_confirmation_state_rejections_total` counts states that were refused
+unread, forged or too old: a fault or an attack, not an answer.
 
 ### Conditions no error event reports
 

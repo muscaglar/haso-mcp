@@ -11,6 +11,7 @@ from collections.abc import Callable
 from dataclasses import replace
 from datetime import timedelta
 from pathlib import Path
+from typing import IO, Any, cast
 
 import pytest
 
@@ -159,3 +160,55 @@ def test_what_a_pass_that_was_killed_left_behind_goes_with_the_next(log_path: Pa
     forget_words(log_path, clients={"kitchen-node"})
 
     assert not disk.exists(copy)
+
+
+@pytest.mark.parametrize("number", ["20261201", "20261201103000", "1000", "007"])
+def test_a_copy_that_was_put_aside_under_a_date_keeps_no_words_either(
+    log_path: Path, number: str
+) -> None:
+    aside = log_path.with_name(f"audit.{number}.jsonl")
+    disk.write(aside, as_line(said(1)), as_line(numbered(2)), as_line(said(3)))
+    disk.write(log_path, as_line(said(3)), as_line(numbered(4)))
+    os.utime(aside, (1_000_000, 1_000_000))
+
+    records = forget_words(log_path, clients={"kitchen-node"})
+
+    assert SAID.encode() not in everything_in(log_path.parent)
+    assert DIGEST.encode() not in everything_in(log_path.parent)
+    assert records == 2, "the third one stands in both, and is one record"
+    assert (disk.numbers_in(aside), disk.numbers_in(log_path)) == ([1, 2, 3], [3, 4])
+    assert aside.stat().st_mtime == 1_000_000
+    assert forget_words(log_path, clients={"kitchen-node"}) == 0
+
+
+def test_a_copy_that_cannot_be_read_is_said_and_keeps_no_words_in_the_trail(
+    log_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The owner copied it as root. Were it read first, the trail would keep its words for it.
+    aside = log_path.with_name("audit.20261201.jsonl")
+    disk.write(aside, as_line(said(1)))
+    disk.write(log_path, as_line(said(1)))
+    opens = cast("Callable[..., IO[Any]]", Path.open)
+
+    def not_ours(path: Path, *how: Any, **more: Any) -> IO[Any]:
+        if path == aside:
+            raise PermissionError(errno.EACCES, "a message of the disk")
+        return opens(path, *how, **more)
+
+    with monkeypatch.context() as patched, pytest.raises(AuditWriteError):
+        patched.setattr(Path, "open", not_ours)
+        forget_words(log_path, clients={"kitchen-node"})
+
+    assert SAID.encode() not in log_path.read_bytes()
+
+
+def test_a_file_of_another_name_is_left_as_it_is(log_path: Path) -> None:
+    # Whoever copies the trail under a name of their own keeps the words: docs/RUNBOOK.md says so.
+    others = [log_path.with_name(n) for n in ("audit.old.jsonl", "audit.jsonl.20261201", "o.jsonl")]
+    for path in others:
+        disk.write(path, as_line(said(1)))
+    disk.write(log_path, as_line(said(1)))
+
+    assert forget_words(log_path, clients={"kitchen-node"}) == 1
+
+    assert all(SAID.encode() in path.read_bytes() for path in others)

@@ -19,7 +19,9 @@ from haso_house.domain import (
     AuditRecord,
     Client,
     Entity,
+    EntityId,
     EntityState,
+    HouseSnapshot,
     JsonObject,
     JsonValue,
     LogbookEntry,
@@ -179,10 +181,33 @@ def _whole_words(head: str) -> str:
 
 
 def is_served(entity: Entity | None) -> bool:
-    """Whether an entity's states may be shown at all: never a person's trail. None is served."""
-    return entity is None or (
-        entity.domain not in OCCUPANCY_DOMAINS and entity.ref.platform not in OCCUPANCY_PLATFORMS
+    """Whether an entity's states may be shown at all: never a person's trail. None is served.
+
+    Nor what the owner labelled `haso_private`: the last sentence a speaker heard is a sensor like
+    any other to this server, until somebody who knows says so.
+    """
+    return entity is None or not (
+        entity.is_private
+        or entity.domain in OCCUPANCY_DOMAINS
+        or entity.ref.platform in OCCUPANCY_PLATFORMS
     )
+
+
+_TRIGGERED = "triggered"
+_ENTITY_ID = re.compile(r"[a-z0-9_]+\.[a-z0-9_]+")
+
+
+def _says_who(message: str, house: HouseSnapshot) -> bool:
+    """Whether a logbook message says that an automation ran because of something not served.
+
+    Home Assistant writes the trigger out: "triggered by numeric state of zone.home", or by
+    "person.ana entering Home". FAIL CLOSED: an id the mirror does not know counts as well.
+    """
+    if not message.startswith(f"{_TRIGGERED} by "):
+        return False
+    words = (word.strip(",.:;()'\"") for word in message.split())
+    named = [house.entity(EntityId(word)) for word in words if _ENTITY_ID.fullmatch(word)]
+    return any(entity is None or not is_served(entity) for entity in named)
 
 
 def client_row(client: Client) -> Row:
@@ -306,12 +331,20 @@ class Redactor:
             "at": sample.at.isoformat(),
         }
 
-    def logbook_row(self, line: LogbookEntry) -> Row:
-        """One logbook line; its message is third-party text."""
+    def logbook_row(self, line: LogbookEntry, house: HouseSnapshot) -> Row:
+        """One logbook line; its message is third-party text.
+
+        What triggered an automation is left out where it is itself not served: when the house
+        emptied is no operator's business, whichever entity it is asked through.
+        """
+        message = line.message
+        if _says_who(message, house):
+            message = _TRIGGERED
+            self.changed += 1
         row: Row = {
             "at": line.at.isoformat(),
             "name": self.text(line.name),
-            "message": self.text(line.message),
+            "message": self.text(message),
         }
         if line.entity_id is not None:
             row["entity_id"] = line.entity_id

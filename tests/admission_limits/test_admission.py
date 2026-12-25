@@ -399,6 +399,30 @@ async def test_a_dry_run_is_marked_on_its_record_and_its_log_line_whatever_the_a
     assert [event.fields["dry_run"] for event in logged] == [True, False]
 
 
+@pytest.mark.parametrize(
+    "reason",
+    [
+        ReasonCode.CONFIRMATION_DECLINED,
+        ReasonCode.CHALLENGE_EXPIRED,
+        ReasonCode.CHALLENGE_ROUNDS_EXCEEDED,
+        ReasonCode.WITNESS_UNAVAILABLE,
+    ],
+)
+async def test_a_question_is_counted_as_an_answer_and_a_no_without_its_reason(
+    guard: Admission, telemetry: RecordingTelemetry, reason: ReasonCode
+) -> None:
+    question = ReasonCode.SOFT_CONFIRMATION_REQUIRED
+    for asked in (question, reason):
+        await guard.conclude(ACT, ToolEnvelope.because(asked), 0.0)
+
+    lines = telemetry.events_named(LogEvent.TOOL_CALL_FINISHED)
+    assert [line.fields["reason"] for line in lines] == [question, reason], "the log has it all"
+    statuses = (EnvelopeStatus.OK, EnvelopeStatus.REFUSED)
+    assert [telemetry.total(MetricName.TOOL_CALLS, status=status) for status in statuses] == [1, 1]
+    assert telemetry.total(MetricName.TOOL_REFUSALS, tool=EntryPoint.ACT, reason=None) == 1
+    assert telemetry.total(MetricName.TOOL_REFUSALS) == 1
+
+
 async def test_every_call_is_counted_and_timed_and_only_refusals_count_as_refusals(
     guard: Admission, telemetry: RecordingTelemetry, clock: FakeClock
 ) -> None:

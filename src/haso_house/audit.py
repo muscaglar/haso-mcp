@@ -91,8 +91,9 @@ class JsonlAuditLog:
             self._telemetry.event(LogEvent.AUDIT_WRITE_FAILED, kind=record.kind, error_type=reason)
             self._telemetry.count(MetricName.AUDIT_WRITE_FAILURES)
             raise AuditWriteError(f"{self._name} could not be written: {reason}") from error
-        self._telemetry.observe(MetricName.AUDIT_WRITE_DURATION, self._waited_since(started))
-        self._telemetry.count(MetricName.AUDIT_RECORDS, kind=record.kind)
+        if record.kind is not AuditKind.CHALLENGE:  # `/metrics` answers anyone: see its catalogue
+            self._telemetry.observe(MetricName.AUDIT_WRITE_DURATION, self._waited_since(started))
+            self._telemetry.count(MetricName.AUDIT_RECORDS, kind=record.kind)
         if lost is not None:
             # Days, where months are expected, means that something is writing the history out.
             age_s = round(max(0.0, self._clock.now().timestamp() - lost))
@@ -167,6 +168,8 @@ def forget_words(
 ) -> int:
     """Take what people said out of the log, rotated files included; from how many records.
 
+    A copy of it put aside beside it under a date (`audit.20261201.jsonl`) loses the words too.
+
     `text` and `text_digest` go, for whoever guesses a short sentence can check it against the
     digest, from every record written before `before` and every record of `clients`, whenever it
     was written. Who did what, and when, stays. It BLOCKS on the disk, though never an append for
@@ -202,7 +205,8 @@ class _WorkerThread:
             self._turn.release()  # no thread took the work, so nothing will ever pass the turn on
             raise
         job.add_done_callback(self._pass_the_turn_on)
-        return await asyncio.shield(job)
+        await asyncio.wait([job])  # no `shield`: from 3.14 it reports a failure whose caller left
+        return job.result()
 
     def _pass_the_turn_on[ResultT](self, job: asyncio.Future[ResultT]) -> None:
         self._turn.release()
@@ -232,6 +236,7 @@ class _AuditFiles:
         self._rotated_name = re.compile(
             rf"{re.escape(path.stem)}\.([1-9][0-9]{{0,2}}){re.escape(path.suffix)}"
         )
+        self._any_number = re.compile(rf"{re.escape(path.stem)}\.[0-9]+{re.escape(path.suffix)}")
 
     def append(self, line: bytes) -> float | None:
         """Write one whole line to the end of the current file, rotating first when it is full.
@@ -337,8 +342,17 @@ class _AuditFiles:
         matches = ((self._rotated_name.fullmatch(sibling.name), sibling) for sibling in siblings)
         return {int(match.group(1)): sibling for match, sibling in matches if match}
 
+    def _put_aside(self) -> list[Path]:
+        """Copies whose number is a date: never read as the log, but they hold what it held."""
+        rotated = self._rotated().values()
+        siblings = (path for path in self._path.parent.iterdir() if path not in rotated)
+        return sorted(p for p in siblings if self._any_number.fullmatch(p.name) and p.is_file())
+
     def forget(self, said: SaidBy) -> int:
-        """Take the words out of every record that `said` names; from how many."""
+        """Take the words out of every record that `said` names; from how many.
+
+        A record that stands in the log and in a copy put aside is counted once.
+        """
         copy = self._path.with_name(f".{self._path.name}.words.tmp")
         directory = os.open(self._path.parent, os.O_RDONLY)
         try:
@@ -347,6 +361,10 @@ class _AuditFiles:
             with ExitStack() as opened:
                 files = self._opened_newest_first(opened)
                 changed = sum(self._rewrite(file, copy, said) for file in files)
+                # After the log: one that is not the server's to read must not keep the words there.
+                for path in self._put_aside():
+                    aside = opened.enter_context(path.open("rb"))
+                    changed = max(changed, self._rewrite(aside, copy, said))
             os.fsync(directory)
             return changed
         finally:
@@ -367,7 +385,7 @@ class _AuditFiles:
             changed = _copy_on(file, new, said, torn=False)
             with self._locked():
                 was = os.fstat(file.fileno())
-                candidates = (self._path, *self._rotated().values())
+                candidates = (self._path, *self._rotated().values(), *self._put_aside())
                 there = [p for p in candidates if p.exists() and os.path.samestat(p.stat(), was)]
                 if there:  # else a rotation has deleted it, words and all
                     changed += _copy_on(file, new, said, torn=True)

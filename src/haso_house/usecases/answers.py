@@ -206,7 +206,8 @@ def run_answer(report: ExecutionReport, proposed: Proposed, decision: Approved) 
 
     A complete run in which a light could not take all of a look is `ok` and SAYS so: the person
     would otherwise not know why that one light stayed white. So is one that left out a player
-    whose volume nobody remembers: it may still be silent.
+    whose volume nobody remembers: it may still be silent. And a SENTENCE whose number a clamp
+    changed says the number that was set, where a model would word `detail.clamped` itself.
 
     Nothing answered, yet the house may have done it (`touched_ids`): of a sentence that is
     `partial`, which is final. `unavailable` would send the words on to a language model, which
@@ -223,9 +224,28 @@ def run_answer(report: ExecutionReport, proposed: Proposed, decision: Approved) 
     detail |= _clamped(decision) | _left_out(decision) | _volume_unknown(decision)
     bounded = proposed.say_if_clamped if decision.adjustment is not None else None
     if report.is_complete and bounded is None:
-        return ToolEnvelope.ok(say=proposed.say or _words(decision), detail=detail)
+        words = proposed.say or _words(decision)
+        if words is None and proposed.sentence and isinstance(proposed.work, EntityAction):
+            words = _say_clamped(decision)
+        return ToolEnvelope.ok(say=words, detail=detail)
     say = bounded if report.is_complete else failed_words  # None: those of `some_calls_failed`
     return ToolEnvelope.because(ReasonCode.SOME_CALLS_FAILED, say=say, detail=detail)
+
+
+def _say_clamped(decision: Approved) -> str | None:
+    """The words of a sentence whose number a clamp changed; None: it was set as it was said.
+
+    No model reads that answer, and in silence "heating to 27" would be 23 without a word. The
+    number is the FIRST clamped target's: with another one for another target, none is said.
+    """
+    clamp, calls = decision.adjustment, decision.action.calls
+    if clamp is None:
+        return None
+    them = "it" if len(decision.action.entity_ids) == 1 else "them"
+    if any(call.data != calls[0].data for call in calls):
+        return f"I've set {them} as far as I may."
+    bound = "most" if clamp.applied < clamp.requested else "least"
+    return f"I've set {them} to {clamp.applied:g}, the {bound} I may."
 
 
 def _words(decision: Approved) -> str | None:
