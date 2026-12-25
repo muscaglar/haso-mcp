@@ -8,6 +8,9 @@ a metric name) is marked **contract**.
 The first version, not released yet. Newest first; an entry marked **contract** adds to or changes what a
 client, an operator, a file or a log reader can rely on.
 
+- Fixed: a mail whose `text/plain` part is blank beside a full HTML one is kept as its HTML text, and no
+  longer moved to Rejected as `unreadable`. The contract and the runbook now say that a quotation mark in the
+  provider's `Authentication-Results` header is a rejection, which it always was.
 - Fixed: a dictated note and a stored mail are on the disk before they count as kept. Notes were the one store
   that was never flushed, so a power cut could lose a line already answered "Noted.", or leave an empty mail
   note that passed for the message, which was marked seen and never offered again. A mail note now gets its

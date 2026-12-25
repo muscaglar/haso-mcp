@@ -535,7 +535,7 @@ journalctl -u haso-mcp -o cat | jq -cR 'fromjson? | select(.event | startswith("
 | `reason` | Meaning | Do |
 |---|---|---|
 | `sender_not_listed` | the From address is not in `mail.allowed_senders` (or there are several) | add the address, restart; nothing else makes a sender welcome |
-| `not_authenticated` | the TOPMOST `Authentication-Results` header is not your provider's, or does not say `dmarc=pass` for the sender's own domain | open a rejected message in the `Rejected` folder and compare the header's first word with `mail.authserv_id`; a sender whose domain publishes no DMARC policy cannot be accepted, by design |
+| `not_authenticated` | the TOPMOST `Authentication-Results` header is not your provider's, or does not say `dmarc=pass` for the sender's own domain, or holds a `"` anywhere | open a rejected message in the `Rejected` folder and compare the header's first word with `mail.authserv_id`; a sender whose domain publishes no DMARC policy cannot be accepted, by design |
 | `too_large` | more than 256 KB | send text, not attachments |
 | `unreadable` | no text part at all, a `From` or `Content-*` header over 2 KB (long enough to stall the parser), or a message the parser or the notes store could not take | - |
 

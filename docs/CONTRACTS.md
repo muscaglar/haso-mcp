@@ -2866,6 +2866,9 @@ How that header is read:
 - AS WRITTEN, never decoded. An RFC 2047 encoded-word the provider copied from the envelope address stays the
   inert text it is.
 - A header further down is ignored: a sender can forge those.
+- One that holds a quoted string ANYWHERE is a rejection, unread: a sender can put `; dmarc=pass ...` inside a
+  quoted envelope address, which a provider would copy there. A provider that quotes a harmless value (a
+  signature's `header.b="ab/cdEF"`) is refused for it too, on the days it does.
 - A pass for another domain is a rejection.
 - A bare From match is never enough.
 
@@ -2888,7 +2891,8 @@ How that header is read:
 
 **What is kept of an accepted message.**
 
-- Only the `text/plain` body. An HTML-only body has its tags stripped. Nothing is rendered or fetched.
+- Only the `text/plain` body. An HTML-only body, or one whose `text/plain` part is blank, has its tags
+  stripped. Nothing is rendered or fetched.
   Attachments are ignored.
 - The body is cut to 8,000 characters.
 - It is written as a NEW note `mail/<date>-<hash>.md`. The subject is never part of a path.

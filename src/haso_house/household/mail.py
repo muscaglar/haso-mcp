@@ -203,10 +203,13 @@ class _TextOnly(HTMLParser):
 
 
 def _plain_text(message: EmailMessage) -> str:
-    """The text/plain body; tags stripped from an HTML-only one; attachments never looked at."""
+    """The text/plain body; tags stripped from an HTML-only one; attachments never looked at.
+
+    A blank text/plain beside a full HTML one, as some mail programs send, counts as HTML only.
+    """
     plain = message.get_body(preferencelist=("plain",))
-    if plain is not None:
-        return str(plain.get_content())
+    if plain is not None and (written := str(plain.get_content())).strip():
+        return written
     html = message.get_body(preferencelist=("html",))
     if html is None:
         return ""

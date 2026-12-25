@@ -225,6 +225,15 @@ def test_html_only_mail_keeps_its_text_and_an_attachment_is_never_looked_at() ->
     assert accepted.body == "Bins on Tuesday"
 
 
+def test_a_blank_plain_part_beside_a_full_html_one_loses_no_mail() -> None:
+    both = message(VOUCHED, body=" \n")
+    both.add_alternative("<p>Bins on <b>Tuesday</b></p>", subtype="html")
+
+    accepted = judge(both.as_bytes(), CONFIG, NOW)
+
+    assert isinstance(accepted, AcceptedMail) and accepted.body == "Bins on Tuesday"
+
+
 def test_a_message_without_text_or_without_sense_is_unreadable() -> None:
     attachment_only = message(VOUCHED, body=None)
     attachment_only.add_attachment(b"words", maintype="application", subtype="pdf")
