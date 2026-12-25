@@ -13,6 +13,7 @@ from haso_house.domain import (
     GROUP_PLATFORM,
     KEY_ALONE_SERVICES,
     MAX_CHALLENGE_TTL_S,
+    OCCUPANCY_PLATFORMS,
     SCRIPT_DOMAIN,
     WITNESS_LABEL,
     AreaId,
@@ -150,16 +151,21 @@ def may_read(
 
     Withheld from every client is what is NEVER, and a light that no request can move, because of
     what it switches (`_is_shut`): offered as a thing of the room it would be one that never works.
-    And a device put in a room brings its SETTINGS along (`entity_category: config`): what a
-    phone's or a panel's device remembers for somebody is no reading of the room. A client reads
-    one that its entry names, under `shared` or by a label. To ACT on one is `reach_of`'s, as ever.
+
+    What its entry does not name under `shared` is withheld from a client where it tells of a
+    PERSON, not of the room it stands in: labelled `haso_private`, or of a platform that follows
+    phones. And a device put in a room brings its SETTINGS along (`entity_category: config`): what
+    a phone's or a panel's device remembers for somebody is no reading of the room. One of those a
+    label under `witness_scope` names too. To ACT on any of them is `reach_of`'s, as ever.
     """
     reach = reach_of(client, entity, snapshot.areas, routines)
     if reach is None or never.match(entity) is not None or _is_shut(entity, snapshot, never):
         return False
-    if entity.entity_category != _SETTING:
+    if reach is _V.KEY_ALONE_SHARED:
         return True
-    return reach is _V.KEY_ALONE_SHARED or bool(entity.labels & client.witness_scope.labels)
+    if entity.is_private or entity.ref.platform in OCCUPANCY_PLATFORMS:
+        return False
+    return entity.entity_category != _SETTING or bool(entity.labels & client.witness_scope.labels)
 
 
 def _is_shut(light: Entity, snapshot: HouseSnapshot, never: NeverRules) -> bool:

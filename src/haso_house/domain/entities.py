@@ -25,6 +25,13 @@ UNAVAILABLE_STATES = frozenset({"unavailable", "unknown"})
 GROUP_PLATFORM = "group"
 """Home Assistant's own group platform: its entity forwards every call to its members."""
 
+PRIVATE_LABEL = LabelId("haso_private")
+"""What an entity with this label SAYS is a person's own: what was said, or where somebody is.
+
+No client is told it but one whose entry names the entity under `shared`, and no operator at all.
+It changes nothing of who may ACT on it.
+"""
+
 
 @dataclass(frozen=True, slots=True)
 class EntityRef:
@@ -86,6 +93,11 @@ class Entity:
     def domain(self) -> str:
         """The entity's domain (`light`, `cover`, ...)."""
         return entity_domain(self.entity_id)
+
+    @property
+    def is_private(self) -> bool:
+        """Whether the owner labelled what it says a person's own (`PRIVATE_LABEL`)."""
+        return PRIVATE_LABEL in self.labels
 
     def shares_device_with(self, other: Entity) -> bool:
         """Whether both belong to one device, the channels of a relay counted as that relay.

@@ -153,11 +153,13 @@ TOOL_DESCRIPTIONS: Mapping[EntryPoint, str] = MappingProxyType(
         ),
         _E.ENTITY_GET: (
             "Describe one entity: its registry entry, its state and the allow-listed "
-            "attributes. Read-only."
+            "attributes. Read-only. What tells where somebody is, or is labelled "
+            "`haso_private`, is described without its state."
         ),
         _E.HISTORY: (
             "State changes of up to eight entities over the last `period_hours`. Read-only. The "
-            "history of people and device trackers is not served."
+            "history of people, of what follows their phones and of anything labelled "
+            "`haso_private` is not served."
         ),
         _E.LOGBOOK: (
             "Logbook lines of up to eight entities over the last `period_hours`. Read-only. The "

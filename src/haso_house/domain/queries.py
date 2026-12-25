@@ -248,9 +248,11 @@ alarm panel's `armed_away` says nobody was).
 Their history, logbook and current state are not served, even to operators.
 """
 
-OCCUPANCY_PLATFORMS = frozenset({"mobile_app"})
+OCCUPANCY_PLATFORMS = frozenset({"mobile_app", "bermuda"})
 """Platforms whose entities are a person's trail under ANY domain: the Companion app's sensors
-hold a phone's street address, its Wi-Fi network and its last notification."""
+hold a phone's street address, its Wi-Fi network and its last notification, and Bermuda's the room
+a phone is in, by its Bluetooth. A sensor of any other platform that says as much wears the label
+`PRIVATE_LABEL`: nobody can tell it from a thermometer."""
 
 
 class ListingKind(StrEnum):
