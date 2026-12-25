@@ -44,6 +44,9 @@ def _candidate(house: FakeHouse, entity_id: str) -> Candidate:
         ("light.relay_1", "Gate opener", (), "a door, a lock or an alarm"),
         ("light.garage_relay", "Relay", (), "a door, a lock or an alarm"),
         ("light.relay_1", "Relay", ("the front door",), "a door, a lock or an alarm"),
+        ("light.relay_1", "Frontdoor", (), "a door, a lock or an alarm"),
+        ("light.garagedoor", "Relay", (), "a door, a lock or an alarm"),
+        ("light.relay_1", "Roller shutter", (), "a door, a lock or an alarm"),
         ("light.relay_1", "FREEZER plug", (), "an appliance"),
         ("light.boiler", "Kitchen warmth", (), "an appliance"),
     ],
@@ -70,6 +73,16 @@ def test_a_light_that_does_not_say_whether_it_dims_is_judged_as_one_that_does_no
 
     assert "light.back_door" in _kept_out(survey)
     assert "light.larder" in survey.room.only_switch, "reached, and the draft says to look at it"
+
+
+@pytest.mark.parametrize("name", ["Outdoor", "Clock light", "Wall blocks"])
+def test_a_word_that_only_holds_the_word_for_a_door_or_a_lock_keeps_nothing_out(
+    house: FakeHouse, name: str
+) -> None:
+    lamp = make_entity("light.output_2", area="kitchen", name=name)
+    house.add_entity(lamp, "off", supported_color_modes=ON_OFF)
+
+    assert "light.output_2" in _lit(_kitchen(house))
 
 
 def test_a_lamp_that_dims_is_a_lamp_whatever_it_is_called(house: FakeHouse) -> None:

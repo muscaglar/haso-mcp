@@ -46,8 +46,10 @@ _IDENTIFIER = re.compile(r"[a-z0-9_]{1,40}")
 _WORD = re.compile(r"[a-z0-9]+")
 
 _WAY_IN = frozenset(
-    {"alarm", "buzzer", "door", "doorbell", "doors", "garage", "gate", "gates", "intercom"}
-    | {"latch", "lock", "locks", "opener", "release", "siren", "strike", "unlock"}
+    {"alarm", "barrier", "bell", "buzzer", "door", "doorbell", "doors", "garage", "gate", "gates"}
+    | {"intercom", "latch", "lock", "locks", "opener", "release", "roller", "shutter", "shutters"}
+    | {"siren", "strike", "unlock"}
+    | {"backdoor", "doorlock", "frontdoor", "garagedoor", "maglock"}  # as an id often has it
 )
 _APPLIANCE = frozenset(
     {"boiler", "charger", "cooker", "freezer", "fridge", "heater", "heating", "hob", "kettle"}
