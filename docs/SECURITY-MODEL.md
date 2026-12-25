@@ -93,6 +93,10 @@ Every action lands in exactly one tier, chosen by the policy engine from the ent
   request, reversible services, values inside the owner's clamps, under a rate limit.
 - Anything wider needs the button, which the key cannot press. A challenge is bound to one request,
   single use, and expires.
+- A routine is bounded by no room. `routines` in the client's entry lists the only ones there are for it, or
+  says `none`; any other is answered as one that does not exist. `confirm` there has the client asked before
+  its routines, or before everything. That stops a request nobody meant. It does not stop a thief, or the
+  finder of a phone that holds the key, who answers the question too.
 - A live button challenge can only be replaced by the same conversation, so a copied key cannot take a
   press a person was asked for.
 - It cannot probe what exists: an entity out of its scope gets the same answer, byte for byte, as one
@@ -195,7 +199,8 @@ These are stated, not hidden:
   app's own options with the secrets in them.
 - A Home Assistant administrator, or whoever took Home Assistant over, can change what this server sees: a
   state, a name, a press of the button that nobody made. Where a node serves devices through Home Assistant,
-  they can also ask as any of its people, and so read what those people's keys read, notes included.
+  they can also ask as any of its people, and so read what those people's keys read, notes included, and say
+  yes to the question a `confirm` asks.
 - The server believes the node about WHO asks, because the node picks the key. A phone in the wrong hands, or
   a node that mixes two people up, looks exactly like the person whose key it is.
 - The gate sees a proxy or a tunnel by three headers. A forwarder on this machine that adds none of them (only

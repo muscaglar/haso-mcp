@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from typing import Any
 
 import pytest
 from hypothesis import given, settings
@@ -16,6 +17,7 @@ from haso_house.domain import (
     AuditedTargets,
     ClampKind,
     Client,
+    ClientConfirm,
     ClientId,
     ClientKind,
     Entity,
@@ -288,6 +290,48 @@ def test_announce_from_takes_up_to_four_different_text_helpers(
 def test_only_a_voice_client_speaks_so_only_a_voice_client_lists_a_helper() -> None:
     with pytest.raises(InvalidValueError, match="only a voice client"):
         replace(operator_client(), announce_from=(_NOTICE,))
+
+
+def test_a_client_without_the_two_narrowing_keys_runs_every_routine_and_is_asked_nothing_more() -> (
+    None
+):
+    node = voice_client()
+
+    assert (node.confirm, node.routines) == (None, None)
+    assert node.may_run(RoutineId("goodnight"))
+    assert not node.asks_first(routine=True)
+    assert not node.asks_first(routine=False)
+
+
+def test_routines_are_the_only_ones_there_are_for_the_client() -> None:
+    one = voice_client(routines=[RoutineId("goodnight")])
+    none = voice_client(routines=[])
+
+    assert one.may_run(RoutineId("goodnight"))
+    assert not one.may_run(RoutineId("welcome_home"))
+    assert not none.may_run(RoutineId("goodnight")), "an empty set is none, never every one"
+
+
+def test_confirm_has_every_routine_asked_about_or_every_request() -> None:
+    before_routines = voice_client(confirm=ClientConfirm.ROUTINES)
+    always = voice_client(confirm=ClientConfirm.ALWAYS)
+
+    assert before_routines.asks_first(routine=True)
+    assert not before_routines.asks_first(routine=False)
+    assert always.asks_first(routine=True)
+    assert always.asks_first(routine=False)
+
+
+@pytest.mark.parametrize(
+    "narrowed",
+    [{"confirm": ClientConfirm.ALWAYS}, {"routines": frozenset[RoutineId]()}],
+    ids=["confirm", "routines"],
+)
+def test_only_a_voice_client_acts_so_only_a_voice_client_takes_the_narrowing_keys(
+    narrowed: dict[str, Any],
+) -> None:
+    with pytest.raises(InvalidValueError, match="only a voice client"):
+        replace(operator_client(), **narrowed)
 
 
 def test_the_transcripts_scope_only_adds_to_operator_read() -> None:

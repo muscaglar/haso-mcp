@@ -36,7 +36,6 @@ from haso_house.household import (
     HouseholdConfigError,
     HouseholdDesk,
     SpeechConfig,
-    SpeechService,
     parse_household,
 )
 from haso_house.household.speech import MAX_SPEECH_ROOMS
@@ -54,6 +53,7 @@ from haso_house.testing import (
     kitchen_node,
     make_entity,
 )
+from tests.household.unasked import UnaskedSpeech
 
 SESSION = (ClientId("kitchen-node"), SessionId("session-1"))
 WAIT_S = 5.0  # a real-time bound on a wait that needs none: a stuck one fails instead of hanging
@@ -82,7 +82,7 @@ class Rig:
             self.guard, self.taint, self.clock, self.telemetry, reads_taint=reads_taint
         )
         facade = SpeechHa(self.link, self.view, self.config.script, self.config.names)
-        self.speech = SpeechService(desk, facade, self.config)
+        self.speech = UnaskedSpeech(desk, facade, self.config)
 
     def ctx(self, claims: TurnClaims | None = None) -> CallContext:
         # The adapter's tool is deliberately wrong: the use case fixes its own.

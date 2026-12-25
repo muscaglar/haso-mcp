@@ -28,6 +28,7 @@ from haso_house.domain import (
     MAX_ROUTINE_ABOUT_LENGTH,
     MAX_ROUTINE_PHRASES,
     MAX_ROUTINES,
+    NEVER_SERVICE_DOMAINS,
     NO_SPOKEN_LANGUAGE,
     WEATHER_DOMAIN,
     ActionKind,
@@ -164,6 +165,17 @@ class _RefSection(_Section):
         if self.domain != domain:
             raise PolicyDocumentError(f"{path}.domain", f"must be `{domain}`")
         return EntityRef(self.domain, self.platform, self.unique_id)
+
+
+class _SceneSection(_RefSection):
+    """An audited scene, and the domains it was reviewed to set: lights when it names none."""
+
+    holds: list[_Name] = Field(default_factory=list[str])
+
+    def to_ref(self, path: str, domain: str) -> EntityRef:
+        if NEVER_SERVICE_DOMAINS.intersection(self.holds):
+            raise PolicyDocumentError(f"{path}.holds", "names a domain no action may touch")
+        return super().to_ref(path, domain)
 
 
 class _NeverSection(_Section):
@@ -364,7 +376,7 @@ class _PolicyFile(_Section):
     never: list[_NeverSection] = Field(default_factory=list[_NeverSection])
     clamps: list[_ClampSection] = Field(default_factory=list[_ClampSection])
     routines: list[_RoutineSection] = Field(default_factory=list[_RoutineSection])
-    audited_scenes: list[_RefSection] = Field(default_factory=list[_RefSection])
+    audited_scenes: list[_SceneSection] = Field(default_factory=list[_SceneSection])
     soft_confirm: _SoftConfirmSection = Field(default_factory=_SoftConfirmSection)
     challenge_ttl_s: float = DEFAULT_CHALLENGE_TTL_S
     limits: _LimitsSection = Field(default_factory=_LimitsSection)
@@ -401,16 +413,17 @@ class _PolicyFile(_Section):
         _refuse_repeats("clamps", "", targets, "the target of ")
         routines = tuple(r.to_routine(f"routines[{i}]") for i, r in enumerate(self.routines))
         _refuse_shared_names(routines)
-        scene = _S.SCENE_TURN_ON.domain
+        scenes = {
+            scene.to_ref(f"audited_scenes[{i}]", _S.SCENE_TURN_ON.domain): scene.holds
+            for i, scene in enumerate(self.audited_scenes)
+        }
         return PolicyDocument(
             serial=self.serial,
             never=tuple(rule.to_rule(f"never[{i}]") for i, rule in enumerate(self.never)),
             clamps=clamps,
             routines=routines,
-            audited_scenes=frozenset(
-                ref.to_ref(f"audited_scenes[{i}]", scene)
-                for i, ref in enumerate(self.audited_scenes)
-            ),
+            audited_scenes=frozenset(scenes),
+            scenes_hold={ref: frozenset(holds) for ref, holds in scenes.items() if holds},
             soft_confirm=SoftConfirmPolicy(
                 self.soft_confirm.when_no_wake_word, self.soft_confirm.when_media_playing
             ),
@@ -434,7 +447,7 @@ _SECTIONS: Mapping[tuple[str, ...], type[_Section]] = MappingProxyType(
         ("clamps", "entity"): _RefSection,
         ("routines",): _RoutineSection,
         ("routines", "script"): _RefSection,
-        ("audited_scenes",): _RefSection,
+        ("audited_scenes",): _SceneSection,
         ("soft_confirm",): _SoftConfirmSection,
         ("limits",): _LimitsSection,
         ("weather",): _WeatherSection,

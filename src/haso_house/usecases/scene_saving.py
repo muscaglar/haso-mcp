@@ -272,7 +272,12 @@ class SceneService(SceneRuns):
         return _Draft(scene, replacing, question, ids)
 
     def _name(self, request: SaveSceneRequest) -> str | ToolEnvelope:
-        """The name as a phrase a person says, unless it is no such phrase or a routine's."""
+        """The name as a phrase a person says, unless it is no such phrase or a routine's.
+
+        ANY routine's, one the client's own list leaves out included: saved under its name, a
+        scene would be put to everybody else who runs that routine, in the owner's own words.
+        "Taken" is the answer for another room's scene too, so it does not say what has the name.
+        """
         name = spoken_phrase(request.name)
         if name is None or len(name) > MAX_SCENE_NAME_LENGTH or not is_scene_name(name):
             return ToolEnvelope.because(ReasonCode.INVALID_ARGUMENTS)

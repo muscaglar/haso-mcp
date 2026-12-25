@@ -41,6 +41,7 @@ from haso_house.testing import (
     RecordingTelemetry,
     StaticHouseView,
     make_entity,
+    make_state,
 )
 from tests.ha_facades.voice_rig import FIRST_CONNECTION, Impostor, forged_call
 
@@ -101,6 +102,7 @@ class _World:
     known: frozenset[EntityId]
     pinned: frozenset[EntityRef]
     audited: frozenset[EntityRef]
+    sets: Mapping[EntityId, tuple[EntityId, ...]]
     call: ServiceCall
     honest: bool
 
@@ -115,9 +117,24 @@ class _World:
             return False
         if entity.ref in self.pinned:
             return False
-        if service in (_S.SCRIPT_TURN_ON, _S.SCENE_TURN_ON):
-            return entity.ref in self.audited
-        return True
+        if service is _S.SCENE_TURN_ON:
+            return entity.ref in self.audited and self._sets_only_lights(entity)
+        return service is not _S.SCRIPT_TURN_ON or entity.ref in self.audited
+
+    def _sets_only_lights(self, scene: Entity) -> bool:
+        if scene.entity_id not in self.sets:  # Home Assistant's own scenes say what they set
+            return scene.ref.platform != "homeassistant"
+        return all(
+            entity_domain(member) == "light"
+            and not (
+                member in self.known
+                and (
+                    self.entities[member].ref in self.pinned
+                    or "critical_power" in self.entities[member].labels
+                )
+            )
+            for member in self.sets[scene.entity_id]
+        )
 
 
 @st.composite
@@ -135,9 +152,12 @@ def _worlds(draw: st.DrawFn) -> _World:
     known = frozenset(i for i in ids if draw(st.integers(0, 4)) > 0)
     pinned = frozenset(entities[i].ref for i in ids if draw(st.integers(0, 4)) == 0)
     audited = frozenset(entities[i].ref for i in ids if draw(st.booleans()))
+    members = st.lists(st.sampled_from(ids), max_size=3).map(tuple)
+    scenes = (i for i in ids if entity_domain(i) == "scene")
+    sets = {i: draw(members) for i in scenes if draw(st.integers(0, 3)) > 0}
     honest = draw(st.booleans())
     call = draw(_honest_calls(ids) if honest else _forged_calls(ids))
-    return _World(entities, known, pinned, audited, call, honest)
+    return _World(entities, known, pinned, audited, sets, call, honest)
 
 
 @st.composite
@@ -195,7 +215,7 @@ def _facade_over(world: _World) -> tuple[VoiceHa, FakeHaLink, RecordingTelemetry
     snapshot = HouseSnapshot.build(
         entities=[world.entities[entity_id] for entity_id in sorted(world.known)],
         areas=(),
-        states=(),
+        states=[make_state(scene, "unknown", entity_id=[*m]) for scene, m in world.sets.items()],
         synced_at=clock.now(),
         connection_id=FIRST_CONNECTION,
     )

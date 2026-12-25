@@ -375,7 +375,8 @@ class Refused:
 
     `blocked` lists only NEVER targets the caller had named itself (`EntityAction.named_ids`).
     `counted` is how many entities were held against the caps, for the audit trail alone.
-    `say` replaces the reason's default sentence where the CAUSE words it (`witness_unavailable`).
+    `say` replaces the reason's default sentence where the CAUSE words it (`witness_unavailable`,
+    a scene that changed since its review).
     """
 
     decision_id: DecisionId
@@ -414,6 +415,7 @@ class VerdictRule(StrEnum):
     NOT_IN_SERVICE_TABLE = "not_in_service_table"
     VOLUME_UNKNOWN = "volume_unknown"
     UNAUDITED_SCENE = "unaudited_scene"
+    SCENE_CHANGED = "scene_changed"
     UNDECLARED_SCRIPT = "undeclared_script"
     OUT_OF_SCOPE = "out_of_scope"
     WITNESS_LABEL = "witness_label"

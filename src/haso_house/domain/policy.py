@@ -347,13 +347,15 @@ class RoutineNames:
         return cls(MappingProxyType(by_key))
 
     def named(self, sentence: str, client: Client) -> Routine | None:
-        """The routine `sentence` names, when `client` may call `run_routine`; None otherwise.
+        """The routine `sentence` names, when there is one for `client`; None otherwise.
 
-        For a client the door of `run_routine` turns away, no sentence names a routine: it goes
-        on as any other sentence does.
+        For a client the door of `run_routine` turns away, no sentence names a routine, and none
+        names one outside its own list (`Client.may_run`): it goes on as any other sentence does.
         """
         routine = self.by_key.get(routine_key(sentence))
-        if routine is None or door_refusal(client, EntryPoint.RUN_ROUTINE) is not None:
+        if routine is None or not client.may_run(routine.routine_id):
+            return None
+        if door_refusal(client, EntryPoint.RUN_ROUTINE) is not None:
             return None
         return routine
 
@@ -419,6 +421,7 @@ class PolicyDocument:
     """The parsed content of policy.yaml; `serial` increases with every edit.
 
     `never` only adds to the built-in list; a scene outside `audited_scenes` is out of scope.
+    `scenes_hold` has the domains an audited scene was reviewed to set, where they are not lights.
     `weather` and `location` each switch one read of the voice mount on, or leave it unlisted.
     `colors_key_alone` (`colors: {key_alone: true}`) lets a key alone give a light a colour.
     `max_agent_scenes` (`agent_scenes: {max_scenes: N}`) lets voice nodes keep up to N agent
@@ -436,6 +439,7 @@ class PolicyDocument:
     clamps: tuple[NumericClamp, ...] = ()
     routines: tuple[Routine, ...] = ()
     audited_scenes: frozenset[EntityRef] = frozenset()
+    scenes_hold: Mapping[EntityRef, frozenset[str]] = field(default=MappingProxyType({}))
     soft_confirm: SoftConfirmPolicy = field(default_factory=SoftConfirmPolicy)
     challenge_ttl_s: float = DEFAULT_CHALLENGE_TTL_S
     limits: EntityLimits = field(default_factory=EntityLimits)
@@ -458,28 +462,3 @@ class PolicyDocument:
     def routine(self, routine_id: RoutineId) -> Routine | None:
         """Return the routine with this id, or None when the document declares none."""
         return next((r for r in self.routines if r.routine_id == routine_id), None)
-
-
-@dataclass(frozen=True, slots=True)
-class AuditedTargets:
-    """The scripts and scenes the owner has reviewed: the only ones that can ever be turned on.
-
-    The composition root builds ONE object and hands it to both enforcement layers.
-    """
-
-    scripts: frozenset[EntityRef]
-    scenes: frozenset[EntityRef]
-
-    @classmethod
-    def of(cls, document: PolicyDocument) -> AuditedTargets:
-        """Collect the reviewed scripts and scenes of a policy document."""
-        scripts = frozenset(routine.script for routine in document.routines)
-        return cls(scripts=scripts, scenes=document.audited_scenes)
-
-    def permits(self, service: HouseService, entity: Entity) -> bool:
-        """Whether `service` may run on `entity`. Only scripts and scenes are restricted here."""
-        if service is HouseService.SCRIPT_TURN_ON:
-            return entity.ref in self.scripts
-        if service is HouseService.SCENE_TURN_ON:
-            return entity.ref in self.scenes
-        return True

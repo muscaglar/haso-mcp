@@ -188,15 +188,21 @@ def is_served(entity: Entity | None) -> bool:
 def client_row(client: Client) -> Row:
     """Who holds a key, and nothing about the key: id, kind, scopes, area, suspended.
 
-    Built field by field, so that whatever a client entry gains later stays inside the server.
+    With what narrows it (`confirm`, `routines`) where its entry says so. Built field by field, so
+    that whatever a client entry gains later stays inside the server.
     """
-    return {
+    row: Row = {
         "id": client.client_id,
         "kind": client.kind.value,
         "scopes": sorted(scope.value for scope in client.scopes),
         "area": client.area,
         "suspended": client.suspended,
     }
+    if client.confirm is not None:
+        row["confirm"] = client.confirm.value
+    if client.routines is not None:
+        row["routines"] = sorted(client.routines)
+    return row
 
 
 def _word(member: StrEnum | None) -> str | None:

@@ -98,9 +98,16 @@ src/haso_house/
     services.py           HouseService: THE frozen table of (domain, service); ACTUATABLE_DOMAINS, SCOPE_DOMAINS;
                           SERVICE_DATA (a colour is three whole numbers, frozen once checked); ServiceCall;
                           CallStatus, EntityOutcome, ExecutionReport
+    phrases.py            `spoken_phrase`, THE rule for a name a person hears (the vocabulary, a scene's name),
+                          and `spoken_name`, for a name inside a question the server asks
+                                                                  [tests/usecases_reads_node, tests/policy_engine]
     policy.py             NeverRule, the built-in NEVER list, NEVER_SERVICE_DOMAINS; PolicyDocument, clamps,
                           routines, RoutineNames (the ONE rule for which routine a sentence names), the colour
-                          opt-in, KEY_ALONE_SERVICES, AuditedTargets
+                          opt-in, KEY_ALONE_SERVICES
+    audited.py            AuditedTargets: the scripts and scenes the owner reviewed, and whether a scene still
+                          sets only what was reviewed                      [tests/policy_engine, tests/ha_facades]
+    withheld.py           what a client's own `routines` takes out of the house for it: `withheld_scripts`, and
+                          `house_known_to`, which every lookup for a client looks in    [tests/policy_engine, tests/e2e]
     challenges.py         server-observed evidence and proofs; Challenge, ConfirmedChallenge; confirmation rounds
     decisions.py          ApprovedAction, ActuationRef, ApprovalSeal, ApprovalMinter: only a policy engine can mint;
                           ProposedAction (EntityAction | RoutineRun | SceneRun: an `act` per light of a scene),
@@ -183,6 +190,8 @@ src/haso_house/
                           clamp bounds, a colour the owner did not open; a mute of a player that cannot
                           mute, as a volume (pure) [tests/policy_engine]
     wording.py            the confirmation prompt; a refusal worded by its cause  [tests/policy_engine]
+    questions.py          the question of a client with a `confirm`: the action, the thing and the room, in
+                          names it may read (pure)                                [tests/policy_engine]
     engine.py             tiers, decisions, the only minter; scope first, then size [tests/policy_engine]
     checks.py             the engine's pure checks of one target and one proof: `reach_of` (which scope
                           reaches it), `witness_rule`, `proof_is_enough`          [tests/policy_engine]
@@ -194,13 +203,16 @@ src/haso_house/
     planner.py            FastPathPlanner: recognise WITHOUT executing, narrow, settle where [tests/fast_path]
   challenges.py witness.py  ChallengeBook; WitnessWatcher, EntityEdgeWitness      [tests/challenges_witness]
   taint.py ratelimit.py   SessionTaint mirror; token buckets                      [tests/admission_limits]
-  audit.py                JSONL audit log with rotation; the offline read of it; NoAuditLog [tests/audit_log]
+  audit.py                JSONL audit log with rotation; the offline read of it; NoAuditLog; `forget_words`,
+                          the one thing that changes a written line                        [tests/audit_log]
+  audit_words.py          a line of the log without what a person said in it              [tests/audit_log]
   insights.py             audit records -> the owner's weekly report, as text and JSON (pure) [tests/audit_log]
   outbox.py               Outbox + JSONL store                                    [tests/outbox]
   scene_store.py          the agent scenes file, written whole under a lock; the commands' offline read and
                           delete                                                  [tests/agent_scenes]
   keys/                   who may call; `from haso_house.keys import X`           [tests/keys]
     document.py registry.py   the clients.yaml parser; YamlKeySource, KeyRegistry, the expiry report, keygen
+    memory.py             KeyMemory: what an earlier clients.yaml took away stays away, over restarts
   usecases/               application services; `from haso_house.usecases import X`
     admission.py          the CallGuard: admit, charge and conclude               [tests/admission_limits]
     actuation.py control.py   the one actuation path (a dry run stops on it); act, run_routine, undo,
@@ -236,6 +248,8 @@ src/haso_house/
     phones.py             PhoneService: `send_to_phone` over `PhoneHa`, which has no port of its own either
     speech.py             SpeechConfig (household.yaml's `speech`); SpeechService: `say_in_room` over
                           `SpeechHa`, a household write that keeps neither the room nor the words
+    asking.py             AskFirst: the question before a write, for a client with `confirm: always`; and
+                          what each question says
     config.py testing.py  the household.yaml model and the credentials file; a fake of each port
 src/haso_mcp/
   envelope.py             ToolEnvelope <-> MCP structured content                 [tests/mcp_plumbing]
@@ -252,7 +266,7 @@ src/haso_mcp/
   voice_server.py         the server for /voice/mcp                               [tests/mcp_servers]
   operator_server.py      the server for /operator/mcp, a SEPARATE object         [tests/mcp_servers]
   household_server.py     the server for /household/mcp, a THIRD object; serves only the tools whose source
-                          household.yaml configures                               [tests/e2e]
+                          household.yaml configures; a write may answer a confirmation round [tests/e2e]
   gate.py                 PreAuthGate: pure ASGI, ahead of all SDK parsing        [tests/http_gate]
   auth_journal.py         every 401 and 403 about a key: logged, audited, once    [tests/http_gate]
   routes.py               /healthz, /metrics; neither takes a key, so /metrics names no client and
@@ -274,10 +288,14 @@ src/haso_mcp/
   app/location.py         its location corner: built only when policy.yaml has a `location` key [tests/e2e]
   app/vocabulary.py       its vocabulary corner: the policy's routines and scenes, the audit trail [tests/app]
   app/scenes.py           its agent scenes corner: built only when policy.yaml says `agent_scenes` [tests/e2e]
-  app/cli.py              serve, keygen, policy-explain, reach, lint, insights, scenes [tests/cli]
+  app/cli.py              serve, keygen, policy-explain, reach, lint, insights, keys, scenes,
+                          forget-words                                                    [tests/cli]
   app/lint.py             what `lint` checks: HouseLint over one snapshot, LintReport; a finding never
                           quotes a key, a hash or a token                         [tests/cli]
   app/scene_commands.py   `scenes list` and `scenes delete`, offline, as the server's user [tests/cli]
+  app/words.py            `audit_text_days`: old words leave the audit log once a day        [tests/app]
+  app/word_commands.py    `forget-words`: one client's words leave it at once                [tests/cli]
+  app/key_commands.py     `keys list` and `keys give-back`: a key taken out by mistake     [tests/cli]
 src/haso_demo/            `haso-mcp-demo`: Elm Cottage behind the real server; nothing in the server
                           imports it, and it may use the test doubles             [tests/demo]
   cli.py                  the command: `tour` (the rules in a few seconds), `serve` (on 127.0.0.1)
@@ -455,19 +473,20 @@ This section follows one call through every stage, in order. A kitchen node call
      decision reads.
 
    On resolved ids, the engine applies these rules in order:
-   1. the client's scopes;
+   1. the client's scopes, and its own list of routines (`Client.may_run`): a routine outside it is out of
+      scope, as an entity is, and is answered as a routine nobody declared;
    2. the size limit: more than `limits.witness_max_entities` of policy.yaml (12 by default) is refused;
    3. the NEVER list;
    4. the clamps: a number is brought inside the owner's bounds BEFORE a service is planned with it;
    5. the frozen service table;
-   6. the audited scenes and scripts;
+   6. the audited scenes and scripts, and whether a scene still sets only what was reviewed;
    7. the blast-radius tier: more than `limits.key_alone_max_entities` (6 by default) is WITNESS. A
       client's own `key_alone.max_entities` can lower that number for it, never raise it;
    8. labels and services that always need a witness;
    9. a missing clamp (WITNESS);
    10. a colour policy.yaml did not open to the key alone (WITNESS);
    11. the taint rule;
-   12. the soft-confirmation triggers.
+   12. the soft-confirmation triggers: policy.yaml's, a routine's own question, and the client's `confirm`.
 
    **Why scope comes first, then size.** A refusal must never depend on something the caller could not
    already see. Counted first, a group of twelve lights beside one more id would tell whether that id
@@ -584,8 +603,9 @@ SDK makes after unsealing.
 
 The two kinds of confirmation:
 
-- **Soft** (KEY_ALONE tier, asked when the turn had no wake word or media is playing, and before every run
-  of a routine with its own question, `ask` in policy.yaml, in the owner's words).
+- **Soft** (KEY_ALONE tier, asked when the turn had no wake word or media is playing, before every run
+  of a routine with its own question, `ask` in policy.yaml, in the owner's words, and before whatever the
+  `confirm` of a client's entry covers, in words that name what a yes would do).
   - The round carries a yes/no form. The client asks the person (a spoken code word, a knob press) and
     retries with the answer.
   - This defeats a television talking to the node. It does not defeat a compromised node.
@@ -737,9 +757,11 @@ below change anything: `TodoHa` writes to-do lists, `PhoneHa` a note to a phone.
   item) an item the facade itself read. Any other list reference is refused before the mirror is asked.
 - The entity is found by reference on the mirror. Domain, service and the one writable status,
   `completed`, are literals of the codec.
-- None of it is `CallService`, is in the frozen table (nineteen pairs, as before) or passes the executor,
-  the policy engine or a confirmation. A shopping list is not the house. The household mount keeps its own
-  narrow path, as the calendar read does.
+- None of it is `CallService`, is in the frozen table (nineteen pairs, as before) or passes the executor or
+  the policy engine. A shopping list is not the house. The household mount keeps its own narrow path, as the
+  calendar read does.
+- No tier asks about it. A client whose own `confirm` is `always` is asked before each household write, by
+  `HouseholdDesk.write` and `AskFirst`, through the one book of challenges.
 - An item's summary is somebody else's text. The decoder keeps one printable line and the uid, which never
   leaves the server. The read taints (unless household.yaml says `reads_taint: false`), and the two writes
   are refused once tainted.
@@ -1032,12 +1054,14 @@ shorter: a test keeps the two to the same adversaries.
   - a rate limit that stale confirmation states and malformed calls cannot get around.
 - The generated `key_alone_reach` list is exactly what such a key can do. Reviewing it is the acceptance
   test.
+- A client's own `routines` takes routines off that list. Its `confirm` takes nothing off: the thief says yes.
 - **WITNESS** needs evidence the server observes itself, on a button the key cannot press. The evidence is
   bound to one request, single use, with a deadline.
 - **NEVER** is refused twice and is mostly unrepresentable.
 - It cannot probe what exists: out of scope looks like absent.
 - It cannot fill the audit log to switch the house off (rotation, coalescing).
-- Revocation is deleting one line of clients.yaml. It takes seconds, pending confirmations included.
+- Revocation is deleting one line of clients.yaml. It takes seconds, pending confirmations included. It
+  lasts: an older clients.yaml put back later does not revive the key (`keys/memory.py`).
 - **Agent scenes** (section 14):
   - A scene adds no reach. Its run is `act` on each of its lights, so a key runs no scene it could not run
     light by light.

@@ -103,7 +103,7 @@ class ActuationBlockedError(HouseError):
     """The actuation facade's own re-check refused a call the policy engine had approved.
 
     Never retried. `rule_id` is a NEVER rule id, or `unknown_target`, `unaudited_script`,
-    `unaudited_scene`.
+    `unaudited_scene`, `scene_changed`.
     """
 
     def __init__(self, entity_id: EntityId, rule_id: str) -> None:

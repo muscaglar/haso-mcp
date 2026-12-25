@@ -51,6 +51,7 @@ from haso_house.domain.agent_scenes import (
     without,
 )
 from haso_house.domain.audit import AuditEvent, AuditKind, AuditRecord, audit_text
+from haso_house.domain.audited import AuditedTargets
 from haso_house.domain.calls import (
     ENTRY_POINTS,
     MOUNT_CLIENT_KINDS,
@@ -96,6 +97,7 @@ from haso_house.domain.clients import (
     REFUSED_WITNESS_PLATFORMS,
     AnnounceSource,
     Client,
+    ClientConfirm,
     ClientEntry,
     ClientKind,
     ClientLimits,
@@ -292,6 +294,7 @@ from haso_house.domain.phones import (
     TravelMode,
     phone_push,
 )
+from haso_house.domain.phrases import spoken_name, spoken_phrase
 from haso_house.domain.policy import (
     BUILT_IN_NEVER,
     CLAMPED_KEY_ALONE_SERVICES,
@@ -304,7 +307,6 @@ from haso_house.domain.policy import (
     MAX_ROUTINES,
     NEVER_SERVICE_DOMAINS,
     WITNESS_LABEL,
-    AuditedTargets,
     EntityLimits,
     ManyWithoutWitness,
     NeverRule,
@@ -386,6 +388,7 @@ from haso_house.domain.weather import (
     WeatherWhen,
     typed_forecast,
 )
+from haso_house.domain.withheld import house_known_to, withheld_scripts
 
 __all__ = [
     # errors
@@ -398,11 +401,11 @@ __all__ = [
     "entity_domain", "frozen_object", "parse_entity_id",
     # entities and the snapshot
     "GROUP_PLATFORM", "UNAVAILABLE_STATES", "Area", "Entity", "EntityRef", "EntityState",
-    "HouseSnapshot",
+    "HouseSnapshot", "house_known_to", "withheld_scripts",
     "folded", "may_mean_more", "mutes_by_volume", "singular_key", "singular_sentence",
     # clients, scopes and keys
     "ANNOUNCE_DOMAIN", "KIND_SCOPES", "MAX_KEYS_PER_CLIENT",
-    "REFUSED_WITNESS_PLATFORMS", "AnnounceSource", "Client", "ClientEntry",
+    "REFUSED_WITNESS_PLATFORMS", "AnnounceSource", "Client", "ClientConfirm", "ClientEntry",
     "ClientKind", "ClientLimits", "ClientsDocument", "KeyAloneScope",
     "KeyCheck", "KeyCredential", "KeyStatus", "Scope", "WitnessScope", "covers", "key_hash",
     # entry points, turn claims and the call context
@@ -418,8 +421,7 @@ __all__ = [
     "DEFAULT_WITNESS_MAX_ENTITIES", "HARD_KEY_ALONE_MAX_ENTITIES", "HARD_WITNESS_MAX_ENTITIES",
     "MAX_IDEMPOTENCY_KEY_LENGTH", "MAX_UTTERANCE_LENGTH", "ActRequest", "ActionKind",
     "FastPathMiss", "FastPathPlan", "Recognition", "RecognitionSource", "RoutineRequest",
-    "TargetSelector", "Tier", "UndoRequest", "UtteranceRequest", "args_digest",
-    "strictest",
+    "TargetSelector", "Tier", "UndoRequest", "UtteranceRequest", "args_digest", "strictest",
     # how a light should look: brightness, colour temperature, colour
     "COLOR_MODES", "COLOR_NAMES", "WARMTH", "LightLook", "LookPart",
     "color_named", "kelvin_named", "parts_taken", "rgb_of",
@@ -432,8 +434,7 @@ __all__ = [
     "NEVER_SERVICE_DOMAINS", "WITNESS_LABEL", "AuditedTargets", "EntityLimits",
     "ManyWithoutWitness", "NeverRule", "NeverRules", "NumericClamp", "PolicyDocument", "Routine",
     "RoutineNames", "SoftConfirmPolicy", "is_one_line", "is_routine_phrase",
-    "is_routine_question", "routine_key",
-    "CLAMPED_BY", "ClampKind", "clamp_for",
+    "is_routine_question", "routine_key", "CLAMPED_BY", "ClampKind", "clamp_for",
     # evidence, challenges and confirmation rounds
     "DEFAULT_CHALLENGE_TTL_S", "EVIDENCE_CLOCK_TOLERANCE_S", "LONG_POLL_S",
     "MAX_CHALLENGE_ROUNDS", "MAX_CHALLENGE_TTL_S", "PRESS_ONCE_MORE", "STATE_SEAL_TTL_S",
@@ -479,9 +480,9 @@ __all__ = [
     # the weather read: the only shape a provider's data can take
     "WEATHER_DOMAIN", "ForecastEntry", "ForecastKind", "WeatherConfig", "WeatherNow",
     "WeatherRequest", "WeatherUnits", "WeatherWhen", "typed_forecast",
-    # spoken forms: the words a model reads out beside a reading, a duration or a time
+    # spoken forms: the words a model reads out beside a reading, a duration or a time; a name
     "NO_SPOKEN_LANGUAGE", "SPOKEN_OFF", "WORDINGS", "SpokenConfig", "SpokenForms",
-    "SpokenLanguage", "Wording", "with_spoken",
+    "SpokenLanguage", "Wording", "spoken_name", "spoken_phrase", "with_spoken",
     # where the house is: the owner's rounding and words, and typed fields only
     "DEFAULT_LOCATION_DECIMALS", "MAX_LOCATION_DECIMALS",
     "MAX_PLACE_LENGTH", "HouseLocation", "LocationConfig", "is_place",

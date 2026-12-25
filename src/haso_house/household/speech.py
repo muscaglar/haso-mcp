@@ -12,6 +12,7 @@ This source has no port of its own: its double is the in-memory house behind a `
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import asdict
 from typing import Annotated
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
@@ -20,6 +21,7 @@ from haso_house.domain import (
     MAX_ROOM_NAME_LENGTH,
     SCRIPT_DOMAIN,
     CallContext,
+    ConfirmationRound,
     EntityRef,
     EntryPoint,
     InvalidValueError,
@@ -27,9 +29,11 @@ from haso_house.domain import (
     ReasonCode,
     SayInRoomRequest,
     ToolEnvelope,
+    ToolOutcome,
     spoken_line,
 )
 from haso_house.ha import SpeechHa
+from haso_house.household.asking import FIRST_ROUND, Write, speech_question
 from haso_house.household.service import HouseholdDesk
 from haso_house.ports import HouseError, HouseNotSyncedError, LogEvent
 
@@ -111,19 +115,28 @@ class SpeechService:
         """The rooms household.yaml names, as it spells them."""
         return self._config.names
 
-    async def say_in_room(self, ctx: CallContext, request: SayInRoomRequest) -> ToolEnvelope:
+    async def say_in_room(
+        self,
+        ctx: CallContext,
+        request: SayInRoomRequest,
+        confirmation: ConfirmationRound = FIRST_ROUND,
+    ) -> ToolOutcome:
         """Start the script for one configured room, in an untainted session only.
 
         The audit record holds neither the room nor the words: no `text` is handed to it.
         """
+        room = self._config.room_named(request.room)
+        rooms: list[JsonValue] = list(self._config.names)
+        unknown = ToolEnvelope.because(
+            ReasonCode.INVALID_ARGUMENTS, say=self._unknown_room, detail={"rooms": rooms}
+        )
+
+        async def question() -> str | ToolEnvelope:
+            return unknown if room is None else speech_question(request.text, room)
 
         async def speak() -> ToolEnvelope:
-            room = self._config.room_named(request.room)
             if room is None:
-                rooms: list[JsonValue] = list(self._config.names)
-                return ToolEnvelope.because(
-                    ReasonCode.INVALID_ARGUMENTS, say=self._unknown_room, detail={"rooms": rooms}
-                )
+                return unknown
             try:
                 await self._ha.speak(room, request.text)
             except HouseNotSyncedError:
@@ -133,4 +146,5 @@ class SpeechService:
             self._desk.telemetry.event(LogEvent.HOUSEHOLD_SPEECH_STARTED)
             return ToolEnvelope.ok(say=f"Said it in the {room}.")
 
-        return await self._desk.serve(ctx, EntryPoint.SAY_IN_ROOM, speak, writes=True)
+        write = Write(EntryPoint.SAY_IN_ROOM, asdict(request), question)
+        return await self._desk.write(ctx, write, speak, confirmation)

@@ -157,15 +157,18 @@ class NodeManifest:
 
 @dataclass(frozen=True, slots=True)
 class HelloReply:
-    """The `detail` of a successful `node_hello`; all four fields are always present.
+    """The `detail` of a successful `node_hello`; all five fields are always present.
 
     `outbox_uri` lives as long as the server process, so a node adopts it from EVERY hello.
+    `client_id` is whose key the caller showed. A node that knows its own id can tell by it that it
+    was given another's key, BEFORE it does something in the other's name.
     """
 
     contract_min: int
     contract_max: int
     outbox_uri: str
     policy_serial: int
+    client_id: ClientId
 
     def to_wire(self) -> dict[str, JsonValue]:
         """The reply as the envelope's `detail` object."""
@@ -174,6 +177,7 @@ class HelloReply:
             "contract_max": self.contract_max,
             "outbox_uri": self.outbox_uri,
             "policy_serial": self.policy_serial,
+            "client_id": self.client_id,
         }
 
 

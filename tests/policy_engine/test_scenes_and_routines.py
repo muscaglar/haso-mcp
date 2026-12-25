@@ -1,7 +1,8 @@
 """Scenes and scripts can do anything, so only the ones the owner reviewed can ever be turned on.
 
-A scene must be audited; a script is reachable ONLY as the script of a declared routine, through
-`run_routine`, and is WITNESS unless the owner marked the routine key-alone.
+A scene must be audited, and still set what was reviewed; a script is reachable ONLY as the script
+of a declared routine, through `run_routine`, and is WITNESS unless the owner marked the routine
+key-alone.
 """
 
 from __future__ import annotations
@@ -15,8 +16,10 @@ from haso_house.domain import (
     Approved,
     AuditedTargets,
     ConfirmationKind,
+    EntityId,
     EntryPoint,
     HouseService,
+    JsonValue,
     NeverRule,
     PolicyDocument,
     ReasonCode,
@@ -28,17 +31,20 @@ from haso_house.domain import (
 from haso_house.testing import (
     GOODNIGHT_SCRIPT,
     HALLWAY_CEILING,
+    KITCHEN_COOKING_SCENE,
     Elm,
     elm_policy,
     kitchen_node,
     lounge_node,
     make_entity,
+    make_state,
 )
 from tests.policy_engine.bench import (
     Bench,
     approved,
     asked,
     button_press,
+    light_group,
     propose,
     refused,
     routine,
@@ -61,6 +67,69 @@ def test_a_scene_the_owner_has_not_audited_is_out_of_scope() -> None:
 
     assert (decision.reason, decision.blocked) == (ReasonCode.OUT_OF_SCOPE, ())
     assert (verdict.tier, verdict.rule) == (None, VerdictRule.UNAUDITED_SCENE)
+
+
+COOKING = EntityId("scene.kitchen_cooking")
+LIGHTS = frozenset({"light"})
+
+
+def _with_the_scene_as(
+    sets: list[JsonValue] | None, holds: frozenset[str] = LIGHTS, platform: str = "homeassistant"
+) -> Bench:
+    """Elm Cottage whose audited kitchen scene sets `sets` now; None: its state does not say."""
+    ref = replace(KITCHEN_COOKING_SCENE, platform=platform)
+    scene = make_entity(COOKING, area="kitchen", platform=platform, unique_id=ref.unique_id)
+    attributes: dict[str, JsonValue] = {} if sets is None else {"entity_id": sets}
+    state = replace(make_state(COOKING, "unknown"), attributes=attributes)
+    policy = replace(elm_policy(), audited_scenes=frozenset({ref}), scenes_hold={ref: holds})
+    hall = light_group("hall", Elm.hallway_ceiling, Elm.door_release)
+    return Bench.build(policy, without=[COOKING], groups=[(scene, state), hall])
+
+
+@pytest.mark.parametrize(
+    ("sets", "holds"),
+    [
+        ([Elm.kitchen_ceiling, "switch.voice_phones"], LIGHTS),
+        ([Elm.front_door], LIGHTS),
+        ([Elm.front_door], frozenset({"light", "lock"})),  # no file can say so; NEVER stands first
+        ([Elm.door_release], LIGHTS),  # a light, and the owner's NEVER pin
+        (["light.hall"], LIGHTS),  # the same pin, inside a group
+        ([Elm.garage_door], frozenset({"light", "cover"})),
+        ([7], LIGHTS),
+        (None, LIGHTS),
+    ],
+)
+def test_an_audited_scene_that_sets_more_than_was_reviewed_is_refused_and_says_so(
+    sets: list[JsonValue] | None, holds: frozenset[str]
+) -> None:
+    bench = _with_the_scene_as(sets, holds)
+    proposal = propose(kitchen_node(), bench.act(K.TURN_ON, COOKING, named=True))
+
+    decision = refused(bench.evaluate(proposal))
+    (verdict,) = bench.engine.explain(proposal, bench.snapshot).verdicts
+
+    assert (decision.reason, decision.blocked) == (ReasonCode.OUT_OF_SCOPE, ())
+    assert decision.say is not None and "has changed since" in decision.say
+    assert (verdict.tier, verdict.rule) == (None, VerdictRule.SCENE_CHANGED)
+
+
+@pytest.mark.parametrize(
+    ("sets", "holds", "platform"),
+    [
+        ([Elm.kitchen_ceiling, Elm.lounge_lamp], LIGHTS, "homeassistant"),
+        (["light.not_in_the_registry"], LIGHTS, "homeassistant"),
+        ([Elm.kitchen_ceiling, Elm.lounge_blind], frozenset({"light", "cover"}), "homeassistant"),
+        (None, LIGHTS, "hue"),  # a bridge keeps its scenes to itself, and its own lights
+    ],
+)
+def test_an_audited_scene_that_sets_what_was_reviewed_runs_on_the_key_alone(
+    sets: list[JsonValue] | None, holds: frozenset[str], platform: str
+) -> None:
+    bench = _with_the_scene_as(sets, holds, platform)
+
+    decision = approved(bench.evaluate(propose(kitchen_node(), bench.act(K.TURN_ON, COOKING))))
+
+    assert decision.action.tier is Tier.KEY_ALONE
 
 
 def test_lights_and_an_audited_scene_run_on_the_key_alone_as_one_call_per_service() -> None:

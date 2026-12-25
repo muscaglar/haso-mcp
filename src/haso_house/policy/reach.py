@@ -16,6 +16,7 @@ from haso_house.domain import (
     GROUP_PLATFORM,
     ActionKind,
     Client,
+    ClientConfirm,
     ConfirmationKind,
     DecisionId,
     DecisionOutcome,
@@ -162,6 +163,21 @@ def request_caps(client: Client, limits: EntityLimits) -> str:
     else:
         more = "more is refused"
     return f"{alone}; {more} (no witness is set up)"
+
+
+def own_rules(client: Client) -> str:
+    """What the client's own `confirm` and `routines` say, for its owner; empty without either.
+
+    A question takes nothing off the reach list: whoever holds the key can say yes to it.
+    """
+    said: list[str] = []
+    if client.confirm is not None:
+        what = "every routine" if client.confirm is ClientConfirm.ROUTINES else "everything"
+        said.append(f"it is asked first before {what}")
+    if client.routines is not None:
+        listed = ", ".join(sorted(client.routines))
+        said.append(f"its only routines: {listed}" if listed else "it has no routine")
+    return "; ".join(said)
 
 
 def _probes(kind: ActionKind, entity: Entity) -> tuple[EntityAction, ...]:

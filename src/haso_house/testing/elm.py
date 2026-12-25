@@ -31,6 +31,7 @@ from haso_house.domain import (
     EntityRef,
     HaConnectionId,
     HouseSnapshot,
+    JsonValue,
     NeverRule,
     NumericClamp,
     PolicyDocument,
@@ -148,8 +149,12 @@ def elm_cottage(clock: Clock) -> FakeHouse:
 
 def _add_comfort(house: FakeHouse) -> None:
     add = house.add_entity
-    add(make_entity("scene.kitchen_cooking", area="kitchen", platform="homeassistant"), "unknown")
-    add(make_entity("scene.lounge_movie", area="lounge", platform="homeassistant"), "unknown")
+    for scene, room, sets in (
+        ("scene.kitchen_cooking", "kitchen", (Elm.kitchen_ceiling, Elm.kitchen_counter)),
+        ("scene.lounge_movie", "lounge", (Elm.lounge_lamp,)),
+    ):
+        entity = make_entity(scene, area=room, platform="homeassistant")
+        add(entity, "unknown", entity_id=list[JsonValue](sets))
     add(make_entity("script.goodnight", platform="script", unique_id=GOODNIGHT_SCRIPT.unique_id))
     add(make_entity("script.welcome_home", platform="script", unique_id=WELCOME_SCRIPT.unique_id))
     restart = make_entity(

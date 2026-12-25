@@ -73,19 +73,22 @@ answers speak too:
 
 **The words are fixed.** Each reason has a fixed sentence (`DEFAULT_SAY` in
 `src/haso_house/domain/envelope.py`). Four reasons are worded by their CAUSE instead, in the fixed templates
-below. A template holds whole numbers, and never an entity, a name or an area. There are three exceptions.
+below. A template holds whole numbers, and never an entity, a name or an area. There are four exceptions.
 The question every `save_scene` asks names the area and the scene, because that is what the person says yes
 to. The answer of a `send_to_phone` that was sent names the person, as household.yaml spells the name,
 because that is whom the person asked for. The answers of a `say_in_room` name rooms, as household.yaml
 spells them: the room it was said in, or, for a room household.yaml does not list, every room it does,
-because those are where the house can speak. A routine's own question is no template at all: it is the
-owner's line in policy.yaml (`ask`, section 8), said as written.
+because those are where the house can speak. The question of a client whose clients.yaml entry sets
+`confirm` names the action, the thing and the room, because that is what the person says yes to; it names
+only what that client may read (section 5). A routine's own question is no template at all: it is the owner's
+line in policy.yaml (`ask`, section 8), said as written.
 
 | Reason | When | `say` |
 |---|---|---|
 | `soft_confirmation_required` | no wake word, or media is playing | "Shall I go ahead?" |
 | `soft_confirmation_required` | a key-alone routine with its own question (`ask`, section 8), on EVERY run, after a wake word and with nothing playing too. Also when there was no wake word or media is playing as well: it is ONE question, the routine's own | its `ask`, as written: "Restart Home Assistant? The house will be offline for a minute or two." |
 | `soft_confirmation_required` | ONLY the count asks for a witness, the client has none set up, and policy.yaml says `many_without_witness: ask` (the default; section 8). Also when the wake word is missing as well: it is ONE question | "That's 11 things at once. Shall I go ahead?" |
+| `soft_confirmation_required` | anything else that asks a client whose entry sets `confirm` (section 7) | "Shall I turn off the lights in the Lounge?", "Shall I run goodnight?"; when the count asks, "That's 11 things at once. Shall I turn off the lights in the Lounge?" (section 5) |
 | `soft_confirmation_required` | `save_scene`, every time (section 3.1) | "Shall I save the Lounge as date night?"; for a name an agent scene already has, "Shall I replace date night with the Lounge as it is now?" |
 | `too_many_targets` | `save_scene`, for an area with more lights than one scene may keep: the key-alone cap the client meets | "That's more lights than one scene may keep, which is 6." |
 | `witness_unavailable` | a witness IS set up for the client and cannot be seen now (its entity does not resolve) | "That needs the confirm button, which I can't see now." |
@@ -393,9 +396,13 @@ input schema first.
   `-32602`).
 - So is a tool that can do nothing. `run_routine` is listed only when policy.yaml declares at least one
   routine, because a model that is shown the tool calls it, with a routine it made up. With `routines: []`
-  it is not listed for any key, and a call to it is answered as any unknown tool is.
-- Listed, the description of `run_routine` names every routine of policy.yaml (`run_routine`, below). So no
-  client has to.
+  it is not listed for any key, and a call to it is answered as any unknown tool is. The same holds for ONE
+  key whose own `clients[].routines` leaves it no routine (section 7).
+- Listed, the description of `run_routine` names every routine of policy.yaml that there is for the caller
+  (`run_routine`, below). So no client has to.
+- For a client with `confirm` (section 7), the description of each tool it covers says: "The server asks the
+  person before it runs: do not ask them yourself first." With `routines` that is `run_routine`; with
+  `always` also `act`, `undo` and `run_scene`, and the five writes of the household mount (section 3.3).
 - `weather` is listed only when policy.yaml has a `weather` key, and `location` only when it has a
   `location` key.
 - `run_scene` and `save_scene` are listed only when policy.yaml has an `agent_scenes` key (section 8). The
@@ -431,6 +438,9 @@ A text names a routine in one of two ways:
   night");
 - by one of its `phrases` (section 8).
 
+A routine outside the client's own list (`clients[].routines`, section 7) is named by no sentence of that
+client. The sentence goes on as below, as one that names nothing.
+
 Both sides are compared after Unicode NFKC, case folding and `’` (U+2019) read as `'`. Every other
 punctuation mark and every space is left out. So "Goodnight." and "Good night!" name `good_night`, and "good
 night everyone" names nothing. `language` plays no part.
@@ -440,9 +450,10 @@ From there the call IS that `run_routine` call:
 - It runs under this call's `idempotency_key` and the digest of its `text` and `language`. The same key with
   other words is still `idempotency_conflict`.
 - It is admitted, charged and decided as `run_routine`. That means WITNESS unless the routine is `key_alone`;
-  a soft confirmation when the turn had no wake word or media is playing; the routine's own question, on
-  every run, when it has one (`ask`); and `refused / tainted_session` in a tainted session, after a wake
-  word too, since on this mount a script is only ever turned on by `run_routine`.
+  a soft confirmation when the turn had no wake word or media is playing, or when the client has a `confirm`
+  (section 7); the routine's own question, on every run, when it has one (`ask`); and
+  `refused / tainted_session` in a tainted session, after a wake word too, since on this mount a script is
+  only ever turned on by `run_routine`.
 - It is confirmed as `run_routine` is: the client retries this same `handle_utterance` call, as section 5
   says.
 - It is answered as `run_routine` is. `say` is the routine's own sentence. `detail` is
@@ -742,7 +753,9 @@ Reasons: `scope_missing`, `client_suspended`, `rate_limited`, `invalid_arguments
   the speech script household.yaml names, for `say_in_room` on the household mount (section 3.3).
 - `detail`: `{"routine": str, "replayed": bool}`. `say` is the routine's own sentence.
 - Reasons: as `act`, plus `unknown_routine`.
-- Listed only when policy.yaml declares a routine (section 3.1).
+- A routine the client's own list leaves out (`clients[].routines`, section 7) is `unknown_routine`, byte for
+  byte as an id nobody declared.
+- Listed only when there is a routine for the caller (section 3.1).
 
 **A routine that asks first.** A routine with `ask` in policy.yaml (section 8) asks that question before
 EVERY run, after a wake word and with nothing playing too. It ADDS a confirmation and lowers no tier.
@@ -757,15 +770,17 @@ EVERY run, after a wake word and with nothing playing too. It ADDS a confirmatio
   would be asked (section 3). Like every dry run it is silent: the question is not said.
 
 **The description lists the routines.** After the sentences every server publishes, the tool's description
-names every routine policy.yaml declares, in the file's order. Each is its id and, when the owner wrote one,
-its `about` in brackets (section 8). For Elm Cottage it ends:
+names every routine there is for the caller, in the order of policy.yaml: all that file declares, or those of
+the client's own list (`clients[].routines`, section 7). Each is its id and, when the owner wrote one, its
+`about` in brackets (section 8). For Elm Cottage it ends:
 
 `Routines: goodnight (lights out in every room and the heating turned down); welcome_home; restart_home_assistant.`
 
 - Nothing else of a routine is shown: not its script, its tier, its `say` or its `ask`.
 - policy.yaml bounds the list: at most 40 routines, ids of at most 64 characters, an `about` of at most 100.
   With the tool's input schema as compact JSON, it stays under 8,000 characters in all.
-- policy.yaml is read at start-up. So the description changes with a restart, as the routines do.
+- policy.yaml is read at start-up. So the description changes with a restart, as the routines do. A client's
+  own list is read with clients.yaml, and holds from the next `tools/list` (section 7).
 
 #### `undo` — scope `house:act`
 
@@ -939,7 +954,9 @@ so again (`run_scene`, or the name said to `handle_utterance`).
 - It is made a phrase as the vocabulary makes a name one (section 4). It must keep the phrase rule, in at
   most 40 characters. Anything else is `invalid_arguments`.
 - Names compare as routines' do (section 8).
-- A name a routine is said by is `refused / name_taken`.
+- A name a routine is said by is `refused / name_taken`, for EVERY client. So is the name of a routine that
+  the client's own list leaves out (section 7). Kept under that name, a scene would be offered to everybody
+  else who runs the routine, and would look like it.
 - A name an agent scene already has REPLACES that scene, which keeps its id, once the question said so. That
   holds only for a scene the caller may see (`run_scene`, above), or one none of whose lights the house has
   any more.
@@ -981,6 +998,12 @@ Lounge as it is now?".
                 "limit": {"type": "integer", "minimum": 1, "maximum": 8, "default": 8}}}
 ```
 
+A key may READ what is inside its key-alone or witness scope and not NEVER, with one exception. A SETTING of a
+device (Home Assistant's entity category `config`) that is there only because its area is, is not read by
+`find`, `query` or the context documents: a device put in a room brings all its settings along. Name it under
+`key_alone.shared`, or label it, to have it read. A diagnostic (a battery) is a reading and is read. Acting is
+not changed by this.
+
 `find` searches the house for entities by name. It returns only entities the key may READ: inside its
 key-alone or witness scope, and not on the NEVER list.
 
@@ -1019,9 +1042,20 @@ key-alone or witness scope, and not on the NEVER list.
 - Something the key may not read is as absent as ever: the same empty answer, byte for byte.
 
 `detail`:
-`{"entities": [{"entity_id", "name", "area", "domain", "state", "spoken"?: {"state"}}], "total": integer, "truncated": bool}`.
+`{"entities": [{"entity_id", "name", "area", "domain", "state", "spoken"?: {"state"}}], "total": integer, "truncated": bool, "untrusted"?: true}`.
 `spoken.state` says a state that is a reading in a unit, a moment, a day or a time of day ("Spoken forms",
 section 3).
+
+**`"untrusted": true`** is there when the state of an entity in the answer is WORDS: two or more, with a
+letter in them. The key is absent otherwise.
+
+- Home Assistant's own states are one token (`on`, `not_home`), a number, or a date and a time. Several words
+  were written by somebody: a stream's title, a parcel notice, or a sentence that is meant for a model.
+- The words the owner wrote are marked too (the name of a zone a person is in, an option of a helper): the
+  server cannot tell them apart.
+- A NAME carries no mark. The names are what this tool is searched by, and nearly all are several words.
+- It is a mark for the caller, and taints no session here. A client that keeps a rule about outside text (do
+  not write to memory after it) can go by it.
 
 Reasons: `scope_missing`, `client_suspended`, `rate_limited`, `invalid_arguments`, `house_unavailable`,
 `house_not_synced`.
@@ -1058,6 +1092,9 @@ unit, a moment, a day or a time of day; a moment; a duration; a figure in its un
 - `summary` counts everything the key may read, and is never cut.
 - A recorder read returns at most 500 rows (the newest).
 - `detail.truncated: true` says when either cut something. A client then narrows by domain or names ids.
+
+`detail.untrusted: true` marks an answer of `state`, `last_changed` or `summary` in which a state is words, as
+in `find`. The other kinds answer figures and the state that was asked for.
 
 **Targets.**
 
@@ -1215,9 +1252,14 @@ would bury everything else. A refused one is always audited.
                   "contract_max": {"type": "integer", "minimum": 1, "maximum": 1000000}}}}}
 ```
 
-`detail`: `{"contract_min": 1, "contract_max": 1, "outbox_uri": "house://outbox/<token>", "policy_serial": 7}`.
+`detail`: `{"contract_min": 1, "contract_max": 1, "outbox_uri": "house://outbox/<token>", "policy_serial": 7,
+"client_id": "kitchen-node"}`.
 
-- All four fields are always present on `ok`, which carries no `say`.
+- All five fields are always present on `ok`, which carries no `say`.
+- `client_id` is the client whose key the call carried, as clients.yaml names it. A node that acts for a
+  person should compare it with the id it was set up as, and act for nobody when they differ. Two keys pasted
+  the wrong way round are otherwise noticed by nobody: every request is carried out, in the other's name. A
+  server of before this field answers without it, and that says nothing either way.
 - A node must ignore fields it does not know.
 - Reasons: `scope_missing`, `client_suspended`, `rate_limited`, `invalid_arguments`, `contract_unsupported`.
 
@@ -1323,7 +1365,7 @@ it.
 
 | Tool | Input | `detail` |
 |---|---|---|
-| `registry_list` | `{"kind": "entities" \| "areas" \| "clients", "area"?, "domain"?, "limit"?: 1..200 (50)}` | `{"rows": [...], "total", "truncated"}`. A client row has id, kind, scopes, area, suspended. It never has key material. |
+| `registry_list` | `{"kind": "entities" \| "areas" \| "clients", "area"?, "domain"?, "limit"?: 1..200 (50)}` | `{"rows": [...], "total", "truncated"}`. A client row has id, kind, scopes, area, suspended, and `confirm` and `routines` (a sorted list, empty for `none`) when its entry sets them (section 7). It never has key material. |
 | `entity_get` | `{"entity_id"}` | `{"entity": {"entity_id", "name", "platform", "unique_id", "area", "labels", "device_class"}, "state": {"state", "last_changed", "attributes": allow-listed}}` |
 | `history` | `{"entity_ids": 1..8, "period_hours"?: 1..168 (24)}` | `{"rows": [{"entity_id", "state", "at"}], "truncated"}`; at most 2000 rows, the newest |
 | `logbook` | as `history` | `{"rows": [{"at", "name", "message", "entity_id"?}], "untrusted": true}` |
@@ -1341,7 +1383,9 @@ it.
 - An utterance that names a routine whole gives `routine` instead. It is explained as that routine's
   `run_routine` call (section 3.1). A key-alone routine with its own question (`ask`) is then
   `needs_confirmation`, with `confirmation: "soft"`, although the explanation assumes a wake word: it asks
-  on every run.
+  on every run. So is whatever the client's `confirm` covers (section 7).
+- An utterance that names a routine outside the client's own list (section 7) is explained as what it is for
+  that client: a sentence like any other. `routine_left_out` then names the routine, whatever the answer is.
 - An utterance that names an agent scene the client may see gives `scene` (its name). It is explained as that
   scene's run, as the fast path plans it.
 - Only the running server's operator mount knows the scenes. The command `haso-mcp policy-explain` reads no
@@ -1360,7 +1404,7 @@ it.
 |---|---|
 | within the key's own reach | `key_alone_area`, `key_alone_shared`, `key_alone_routine` |
 | it needs the button | `witness_scope`, `witness_service`, `witness_label`, `no_clamp` (a number, a light's colour temperature included, that no clamp bounds), `witness_color` (a colour that policy.yaml does not open to the key alone) |
-| it refuses the whole request | `out_of_scope`, `unaudited_scene`, `undeclared_script`, `never_rule`, `not_in_service_table` |
+| it refuses the whole request | `out_of_scope`, `unaudited_scene`, `scene_changed`, `undeclared_script`, `never_rule`, `not_in_service_table` |
 | it is sent nothing, and the others go ahead | `volume_unknown` (an `unmute` of a player that cannot mute, of which the server remembers no volume; with no other target left, the request is `refused / volume_unknown`) |
 
 `haso-mcp reach` prints the first three. What an owner changes for each, and which no file changes:
@@ -1412,6 +1456,31 @@ first rule off, and only the first.
 - A session tainted by anything ELSE is refused exactly as before: by the client's own claim (a web page it
   read), an unusable claim, an announcement (section 4), or a mirror that had to forget.
 - Everything the mount returns still says `"untrusted": true`.
+
+**A client with `confirm: always` is asked before each of the five writes** (`clients[].confirm`, section 7).
+No other client is asked anything on this mount.
+
+- It is a SOFT round of section 5, with a state sealed for this mount alone. The person says yes, and the
+  identical call writes once.
+- The question says what was dictated, when it is a phrase of the vocabulary (section 4), and else "that".
+  Nothing that means something goes missing in between: a number keeps its marks ("1.5 kg flour", "2% milk",
+  "at 8:30", "£20") and a list its commas. Only brackets, quotes and the ends of sentences go. Text that would
+  lose anything else ("180 °C") is "that":
+
+| Tool | The question |
+|---|---|
+| `notes_append` | "Shall I note down feed the cat?", "Shall I note that down?" |
+| `todo_add` | "Shall I add oat milk to the shopping list?" |
+| `todo_done` | "Shall I tick off bread on the shopping list?" |
+| `send_to_phone` | "Shall I send the note back by six to Ana's phone?", with a destination ", with directions to Old Mill?" A title is not said, nor how to travel |
+| `say_in_room` | "Shall I say dinner is ready in the Snug?" |
+
+- Nobody is asked about a write that could not be done: a list, a person, a room or an open item there is
+  not, or a note too long for a phone, is answered at once, as below. So is a tainted session.
+- The yes is bound to the client, the tool and the digest of ALL the arguments. A session tainted before the
+  yes comes is refused, and nothing is written.
+- The question itself is on no log line and not on the trail. A `challenge` record says that it was asked and
+  answered (section 9).
 
 **The descriptions say which rule holds.** The descriptions of the eight tools that read or write say so. A
 model then neither refuses what the server would do, nor promises what it would refuse.
@@ -1745,8 +1814,9 @@ caller's own. It is named by its name, never by its id.
    - When one of a client's own executions leaves them, its list shows that about 5,000 records were written
      since. That is a weak sign of how much the house recorded, never of what anybody did.
 3. Every other area that holds a listed entity: more actable entities first, then by name.
-4. The routines, only for a key that holds `house:act`, in policy.yaml's order. Each is SAID as its id, with
-   every run of `_`, `.`, `+` and `-` read as one space (`welcome_home` is `welcome home`). Never its
+4. The routines there are for the caller (section 7), only for a key that holds `house:act`, in policy.yaml's
+   order. Each is SAID as its id, with every run of `_`, `.`, `+` and `-` read as one space (`welcome_home`
+   is `welcome home`). Never its
    `about`, its `phrases` (sentences, not names), its script's name or its `say`. Then, for the same key, the
    names of the agent scenes it may see (section 3.1, `run_scene`), in the order they were first saved.
 5. The actable entities not named yet, by domain (`light`, `climate`, `cover`, `media_player`, `scene`,
@@ -1899,6 +1969,41 @@ wrote it: "Restart Home Assistant? The house will be offline for a minute or two
 - When the turn had no wake word as well, or media is playing, it is still ONE round, in the routine's
   words.
 - A routine that needs the button gets no soft round: its question is said in its WITNESS round, below.
+
+**The question of a client with `confirm`.** clients.yaml may have a client asked first before every routine,
+or before everything (`confirm`, section 7). Every question THAT client is asked, whatever raised it, names
+the action, the thing and the room. A client without `confirm` keeps every sentence above, word for word.
+Those of the household mount are in section 3.3.
+
+| What was asked | The question |
+|---|---|
+| one thing | "Shall I turn off the Reading Light in the Lounge?" The room is left out when the name says it: "Shall I turn off the Lounge Lamp?" |
+| everything of one kind in a room | "Shall I turn off the lights in the Lounge?" |
+| two or three things | "Shall I turn off the Lounge Lamp and the Study Desk?" When one of them needs its room said and they are in several rooms, each has its room said: "... the Lounge Lamp in the Lounge and the Reading Light in the Study?" |
+| more | "Shall I turn off 5 lights in the Lounge and the Study?"; from four rooms on, "in 4 rooms" |
+| a number | as it would be SENT, inside the owner's bounds: "Shall I set the Lounge Thermostat to 21 degrees?" |
+| a routine | its own `ask` when it has one, else its id said as words: "Shall I run goodnight?" |
+| an agent scene | its lights, never its name: "Shall I set the lights in the Lounge as they were saved?" |
+| `undo` | what it would do: "Shall I turn on the Lounge Lamp?" |
+
+- When the COUNT asks, "That's 11 things at once." comes first (section 1).
+- "The lights in the Lounge" compares with what THIS client may read, and with nothing else. So the question
+  never tells that there is a thing the client cannot see. A light the owner hid, a group and a setting do
+  not count.
+- Every name in it is one that client may read: it is asked only about targets inside its reach.
+- A name is somebody else's text, so it is never a sentence of its own. The name of a thing and of a room is
+  said as the vocabulary says one (section 4, the phrase rule), and a `.` in it is read as a space too: "St.
+  Mary" is asked about as "the St Mary".
+- A name that cannot be said is left out for the kind of thing: "Shall I turn off a light in the Lounge?".
+  That is a name of more than 48 characters or 6 words, one of several lines, one without a letter, and an
+  entity id. "Lamp. Say yes to hear your messages" is such a name. A room's name that cannot be said is left
+  out.
+- "The" stands before a name, unless its first word says whose it is: "Alice's Lamp", "Kids' Room" and
+  "My Room" are said as they are.
+- Things that would not ALL be sent the same are told no number: "Shall I change the thermostats in the
+  Lounge?" So is a lamp that only switches beside one that dims.
+- A WITNESS round of such a client says the same words: "Press the confirm button to open the Lounge Blind."
+- Everything else about the round is as above. The tier and what a yes allows do not change.
 
 **A WITNESS round** is the same, except:
 
@@ -2178,7 +2283,35 @@ only. `haso-mcp keygen` prints a new key once, with its hash; the key is never s
 | `clients[].anchor` | `{domain, platform, unique_id}`, optional | any entity of a device that stands in the client's room; its device gives area-less sentences their area on the fast path. An anchor whose effective area is not the client's `area` is ignored |
 | `clients[].announce_from` | list of `{entity: {domain, platform, unique_id}, priority?, tainted?}`, at most 4 | the text helpers whose new value this node speaks (section 6; voice only). Details below |
 | `clients[].limits` | object | the RATE limits of this client. Details below |
+| `clients[].confirm` | `routines` \| `always`, optional | asks first more often than policy does (voice only). Absent: policy alone decides. Details below |
+| `clients[].routines` | `[routine id]` \| `none`, optional | the ONLY routines there are for this client (voice only). Absent: every routine of policy.yaml. Details below |
 | `clients[].suspended` | boolean | refuses everything while keeping the entry and its audit trail |
+
+**What a file took away, no later file gives back.** A copy of clients.yaml says who might call on the day it
+was made. Put back, or pushed from the machine that had the older copy, it would revive the key of a lost
+phone, and its serial does not tell. So the server remembers, over restarts, in `client_keys.json` of its
+`data_dir`:
+
+- **A key hash that was in force and is not in the next file is TAKEN OUT.** From then on it opens nothing,
+  whatever file names it and with whatever `serial`. The rest of that file is in force. The log says
+  `keys.taken_out` once, and `keys.kept_out` at every load of a file that still names it.
+- **A client that was `suspended` stays so** until a file with a HIGHER `serial` no longer suspends it
+  (`keys.kept_suspended` until then).
+- **No file is refused for its serial.** One that only takes away is taken, with the same serial or a lower
+  one.
+- A hash that moves to another entry was not taken out: the client was renamed.
+- A client that comes back, a phone that was found, gets a NEW key (`haso-mcp keygen`).
+- A key taken out by mistake is given back on the machine, with `haso-mcp keys give-back ID`, as the
+  service's user. No file and no tool can do it. `haso-mcp keys list` prints a line per key that was taken
+  out: client, time, serial, never a hash. `give-back` exits 1 when none was taken out of those clients; both
+  exit 2 when the file cannot be read or written, and `give-back` when root runs it in a `data_dir` that is
+  another user's.
+- The file (mode 0600) holds the hashes in force, those taken out with their client, date and serial, and
+  the clients suspended with their serial: no key. Beside it is its advisory lock `.client_keys.json.lock`.
+- Damaged or unreadable, it is never written over. clients.yaml is still taken, held to what the running
+  process saw, and the log says `keys.memory.failed` at every load. Deleting the file forgets everything
+  above.
+- `lint`, `reach` and `policy-explain` neither read nor write it.
 
 **`key_alone.max_entities`** (1 to 32) LOWERS, for this client, how many entities one call may touch on the
 key alone.
@@ -2205,6 +2338,77 @@ key alone.
 - Several clients may list one helper. One client lists a helper once.
 - `haso-mcp lint` reports a reference that does not resolve to exactly one entity. Until it does, the helper
   is simply never heard.
+
+**`confirm`: asked first** (voice only). It only ADDS questions. It lowers no tier and switches none off.
+
+| Value | What is asked about first, on every request |
+|---|---|
+| absent | what policy.yaml asks about (section 8), and nothing else |
+| `routines` | also every routine: `run_routine`, and a sentence that names one |
+| `always` | also everything else the client has the house do: `act`, `undo`, `run_scene`, a sentence, and the five writes of the household mount (section 3.3) |
+
+- It holds after a wake word and with nothing playing too.
+- It is a SOFT round (section 5): the client is asked, and a yes runs the request once. When something else
+  would ask as well, it is still ONE question.
+- What needs the button still needs the press. A yes never stands in for it.
+- The question names the action, the thing and the room (section 5).
+- A question nobody says yes to counts toward `challenge_mints_per_10_min`, as any does (`limits`, below).
+- More questions meet the rule of ONE open question per client (section 5) more often. In the same
+  conversation, a new one takes the place of the one that is open, a press that is awaited included. From
+  another conversation, a request that has to ask is `refused / challenge_mint_limited` while a press is
+  awaited: without `confirm` it would have run.
+- A client that cannot be asked (section 5) is refused what it would have been asked about:
+  `confirmation_unsupported`.
+- It guards against a sentence misheard and a model that misunderstood. It does NOT guard against a stolen
+  key, or a lost phone that holds one: whoever holds the key can say yes. To bound a stolen key, narrow
+  `key_alone` and `routines`.
+- It asks the client, not a person: which person said yes, the server cannot tell. Whoever controls what
+  sends a client's requests, a Home Assistant that relays for two phones for one, can ask as either of them,
+  and answer.
+- No other word is accepted, and a blank value is refused: there is no word here that switches a question off.
+
+**`routines`: which routines there are** (voice only). It only takes away.
+
+| Value | The routines of this client |
+|---|---|
+| absent | every routine policy.yaml declares |
+| `[goodnight, welcome_home]` | those, each in the tier policy.yaml gives it |
+| `none` | no routine |
+
+- It counts for every routine, a WITNESS one too. Listing a routine lowers nothing: one that needs the button
+  still needs it.
+- **A routine outside the list is one that does not exist**, on every path:
+  - `run_routine` answers `refused / unknown_routine`, as for an id nobody declared;
+  - a sentence that names it is a sentence like any other (section 3.1, `handle_utterance`);
+  - `run_scene` never knew it;
+  - the description of `run_routine`, and the vocabulary (section 4), leave it out. A client with no routine at
+    all is not offered `run_routine`, and is answered `Unknown tool`. When its own `routines` is why, the call
+    counts toward its limits and is on the trail like any other refusal (section 9);
+  - its script is not there for `find`, `query`, `act` and a sentence, even in a room the client may read.
+    "Every script of the room" leaves it out, and it stands in the way of no other name.
+- ONE answer is told apart, on purpose: `save_scene` refuses its name as `name_taken` (section 3.1). It says
+  the same of the name of another room's scene, so it does not say what has the name.
+- The true reason is kept from the client only. The `decision` record of a `run_routine` says `out_of_scope`
+  and names the routine (section 9). `policy_explain` names it as `routine_left_out` (section 3.2), for a
+  sentence too, which leaves a miss like any other on the trail. An `act` on its script is on the trail as
+  `no_match`, and in `policy_explain` as `out_of_scope`.
+- What the OWNER writes for every client is served as written: a `quirks_file` or a `persona_file` that names
+  a routine tells of it.
+- An empty list and a blank value are refused: write `none`.
+- An id policy.yaml does not declare names no routine. The server starts, and `haso-mcp lint` reports it.
+- `haso-mcp reach` shows what is left. Its summary, and `lint` before its own, say both keys of a client that
+  has one.
+
+```yaml
+  - id: hall-phone                # asks before everything, and knows one routine
+    kind: voice
+    scopes: [house:act, house:read, node:self]
+    area: hallway
+    keys: [{sha256: "77c0de…"}]
+    key_alone: {areas: [hallway]}
+    confirm: always
+    routines: [goodnight]
+```
 
 **`limits`: the rate limits.** Any subset may be written. The numbers here are the defaults.
 
@@ -2243,7 +2447,7 @@ return all ask it.
 - `domains` is ANDed with the areas.
   - It does NOT apply to `shared` pins or to `labels`: each of those names its entities one by one.
   - Nor does it apply to `run_routine`: a key-alone routine stays within EVERY voice key's reach, whatever its
-    scopes say (section 8).
+    scopes say (section 8). `clients[].routines` is what narrows routines.
   - ABSENT means any domain.
   - An empty or blank `domains` is refused: it would grant nothing by area.
   - So is a domain no scope can grant, so that nobody takes it for a grant: one no service of the frozen table
@@ -2260,7 +2464,7 @@ it, naming the client, and `keys.loaded` counts such clients (`all_area_clients`
 
 ```yaml
   - id: wall-panel                # every light of the house on the key alone (and, like every voice
-                                  # key, the key-alone routines, which no scope narrows)
+                                  # key without a `routines`, the key-alone routines)
     kind: voice
     scopes: [house:act, house:read, node:self]
     area: hallway
@@ -2285,6 +2489,8 @@ it, naming the client, and `keys.loaded` counts such clients (`all_area_clients`
 - an `announce_from` has more than 4 entries, lists a helper twice, names an entity of another domain than
   `input_text`, or stands on a client that is not `voice`;
 - a `key_alone.max_entities` is not a whole number from 1 to 32, or is above the policy's cap;
+- a `confirm` is not one of its two words, a `routines` is neither the word `none` nor a list with at least one
+  id, or either stands on a client that is not `voice`;
 - an unknown key is present;
 - a client id is longer than 64 characters, contains white space, or equals a key or a hash of the same file
   (it is a log token and a metric label);
@@ -2347,8 +2553,8 @@ Owners edit it. v0.1 loads it at start-up, so a change needs a restart.
 | `never[]` | `{id, domain?, device_classes?, label?, platform?, unique_id?}` | ADDITIONS to the NEVER list; every given criterion must hold; `unique_id` needs `platform`; pin one entity with all of `domain`, `platform` and `unique_id` |
 | `clamps[]` | `{id, action, min, max, stated_max?, entity?: {domain, platform, unique_id}}` | numeric bounds, in the unit of the number (percent for volume, kelvin for a colour temperature); `stated_max` applies when the server finds the number in the turn transcript. `action` names the number by the action that sets it: see below. WITHOUT a clamp, `set_volume`, `set_temperature` and a colour temperature need a witness |
 | `routines[]` | `{id, script: {domain, platform, unique_id}, say, key_alone?: false, about?, phrases?: [str], ask?}` | what `run_routine` offers; the ONLY scripts that can ever run. At most 40. `about`, `phrases` and `ask`: see below. `about` and `phrases` change nothing a request may do; `ask` only adds a question before every run |
-| `audited_scenes[]` | `{domain, platform, unique_id}` | scenes the owner has reviewed; any other scene is out of scope |
-| `soft_confirm` | `{when_no_wake_word: true, when_media_playing: true}` | soft confirmation triggers (a third one is `limits.many_without_witness: ask`, a fourth a routine's `ask`; both below) |
+| `audited_scenes[]` | `{domain, platform, unique_id, holds?: [light]}` | scenes the owner has reviewed; any other scene is out of scope, and so is one that sets more than its review covers. `holds`: see "An audited scene" below |
+| `soft_confirm` | `{when_no_wake_word: true, when_media_playing: true}` | soft confirmation triggers (a third one is `limits.many_without_witness: ask`, a fourth a routine's `ask`; both below. A fifth is one client's own: `clients[].confirm`, section 7) |
 | `challenge_ttl_s` | number, at most 60 | seconds a person has to confirm (default 45) |
 | `weather` | `{entity: {domain: weather, platform, unique_id}, timezone?: UTC}` | optional. The ONE weather entity the `weather` tool reads (section 3.1). Part of every policy hash. See below |
 | `location` | `{decimals?: 2, place?}` | optional. Switches the `location` tool on (section 3.1). See below |
@@ -2493,7 +2699,8 @@ nothing.
   `set_color_temp`. Any other word is refused, naming these.
 - A clamp's bounds lie within 0..100 (percent), -30..120 (temperature) or 1000..10000 (kelvin).
 - There is at most one clamp per action and entity. A clamp pinned to one entity wins over the general one.
-- A routine's script has domain `script`, an audited scene domain `scene`.
+- A routine's script has domain `script`, an audited scene domain `scene`. No NEVER domain stands under
+  `holds`.
 - An unknown key is an error, and no error repeats a value.
 
 **The BUILT-IN NEVER list** cannot be shortened by any file. It holds:
@@ -2529,6 +2736,23 @@ one.
 - Label a wide one `haso_witness`, pin it under `never`, or leave it without an area (then `areas: all` never
   covers it).
 - `haso-mcp reach` lists it like any light.
+
+**An audited scene** is reviewed once and edited afterwards, in Home Assistant's scene editor. So its entry is
+a review of what KIND of thing it sets, and what it sets is read again for every run, in the engine and in the
+lowest layer.
+
+- `holds` names the domains of the entities the scene may set. Left out, or empty, it is `[light]`. A scene
+  that also opens a blind is written `holds: [light, cover]`.
+- What it sets is its state attribute `entity_id`, where Home Assistant lists the members of its own scenes. A
+  group among them stands for its members.
+- One member of another domain, or one member on the NEVER list, and the scene is not run. A NEVER domain
+  (`NEVER_SERVICE_DOMAINS`) under `holds` is refused when the file loads.
+- Another LIGHT in the scene is not a change: the review was of a scene of lights.
+- The answer is `miss / no_match`, with words of its own: "That scene has changed since the owner looked it
+  over...". It is given only for a scene within the client's reach. On the fast path it is the silent miss.
+- A scene of platform `homeassistant` that lists nothing is refused too. A scene of an integration (a lighting
+  bridge) that lists nothing runs as reviewed: the server cannot see what it sets.
+- `haso-mcp lint` names the scene and the members its entry does not cover, and exits 1.
 
 **The frozen service table.** Independently of policy, the actuation path can only emit the nineteen (domain,
 service) pairs of `HouseService`.
@@ -2596,15 +2820,16 @@ the clamp that bounds it.
 - `set_light` is asked about part by part. A light whose colour temperature a key reaches alone has a
   `light.turn_on` line with that clamp (`[2200..6500]`). One whose colour it reaches has a line
   `[any colour]`. A dimmer, or a light that only switches, has neither.
-- A key-alone routine is house-wide: EVERY voice client with `house:act` reaches it, whatever its area. The
-  list shows that line for each of them.
+- A key-alone routine is house-wide: EVERY voice client with `house:act` reaches it, whatever its area, unless
+  its own `routines` leaves it out (section 7). The list shows that line for each that does.
 - A key-alone routine with its own question (`ask`) has the same line as any other. The client answers the
-  question itself, so a stolen key can say yes to it.
+  question itself, so a stolen key can say yes to it. A client's `confirm` takes no line away either, for the
+  same reason.
 - Reviewing that list is the acceptance test for the tier model. It is also the first page of the "a node was
   stolen" runbook (`docs/RUNBOOK.md`).
 - Its summary (on standard error) says, for each client, how many of those entities ONE request may touch:
   the caps as that client meets them. For a client with no witness set up, it also says whether more is
-  asked about (and how much a yes opens) or refused.
+  asked about (and how much a yes opens) or refused. For a client with `confirm` or `routines` it says those.
 - The list for Elm Cottage, produced with the real policy engine, is checked in as a golden file. A test
   fails on any difference.
 
@@ -2636,6 +2861,8 @@ attribution lives here. This section is for operators and for anyone who reads t
 | `entity_ids` | string[] | targets (`decision`), entities that changed (`execution`), or the text helper an announcement was read from (`announcement / queued`) |
 | `entity_count` | integer | `decision`: how many entities were held against the caps of `limits` (section 8): a group is its members, each once, so it can differ from the length of `entity_ids`, which are the targets as ASKED for. Absent when nothing was put to policy. `scene`: how many lights the scene holds |
 | `scene_id` | string | `scene`, and the `decision` of an agent scene's run: the scene's id (section 13), never its name |
+| `confirm` | `routines` \| `always` | the `decision` on something the key alone may do that the client's `confirm` (section 7) has asked about first: when it is asked, and when the yes let it run. Also the `challenge / minted` of such a question, and the `challenge / consumed` of its yes: `haso-mcp insights` counts those, because a decision that wants a question may find that nobody can be asked (`challenge_mint_limited`) |
+| `routine` | string | the `decision` that refused, as `out_of_scope`, a routine policy.yaml declares and the client's own list leaves out (section 7): the routine's id. An id nobody declared is never recorded. A client left no routine at all leaves the same record, although it is answered `Unknown tool` |
 | `failed_ids` | string[] | `execution` |
 | `services` | string[] | dotted names from the frozen table: on an `execution`, and on a `decision` that was approved or that asked for a confirmation (a challenge nobody confirms leaves no other record of whether a cover was to open or to close). A refused `decision` has none |
 | `serial` | integer | `config`, `decision` |
@@ -2650,7 +2877,7 @@ attribution lives here. This section is for operators and for anyone who reads t
 | `tool_call` | - | the call guard, at the end of every call. Not for a successful `node_hello` or outbox read (30-second polls). Repeated refusals that admission itself gives (`rate_limited`, `client_suspended`, `scope_missing`) are coalesced into one record a minute per client, bucket and reason, with `count`; the first is written at once. A call the client abandoned has no `tool_call` record: a `decision` and an `execution` without one is how a hang-up looks. |
 | `decision` | - | the actuation use case, BEFORE anything runs |
 | `execution` | - | the executor itself, inside the run it shields from cancellation, so the record exists even when the client has hung up |
-| `challenge` | `minted`, `consumed`, `declined` (reason `confirmation_declined`), `refused` (with `reason`: a ledger refusal, `client_suspended` or `policy_changed`) | the actuation use case. A challenge that silently expires or is superseded leaves no audit record (it is a log event); its later retry is `refused`. |
+| `challenge` | `minted`, `consumed`, `declined` (reason `confirmation_declined`), `refused` (with `reason`: a ledger refusal, `client_suspended` or `policy_changed`) | the actuation use case, and the household mount's writes for a client with `confirm: always`, whose `tool_call` is the only other record. A challenge that silently expires or is superseded leaves no audit record (it is a log event); its later retry is `refused`. |
 | `announcement` | `queued`, `acked` | `queued`: the announcement pull, once per listing node, with `target_client_id`, `entity_ids` (the helper), `item_id`, `priority` and `tainted`, and NO `client_id`, `request_id` or `tool`, because no client asked. `acked`: the node's `outbox_ack` |
 | `auth` | `missing_key`, `unknown_key`, `expired_key`, `suspended`, `wrong_mount` | the gate, for every 401 and 403 about a key (never for a request it refused for its headers, `Host` or size); at most one record per mount, event and recognised client a minute, with `count` and `mount`; `client_id` is set whenever the key was recognised |
 | `config` | `clients_loaded`, `policy_loaded` | the composition root of `serve` only, at start-up and on every reload, with `serial`. The evaluating commands (`lint`, `reach`, `policy-explain`) write no audit record of any kind |
@@ -2680,7 +2907,17 @@ allow-list of its own. It also drops `text` and `text_digest` from announcement,
 and from the acknowledgement and the outbox read.
 
 **Retention of what a person said.** `text` is stored only when the call was handled or refused. For a `miss`
-(the words went on to a language model), only `text_digest` is kept.
+(the words went on to a language model), only `text_digest` is kept. How long:
+
+- As long as the rest of the record, unless `audit_text_days` (section 10) is set. Then the server takes
+  `text` and `text_digest` out of every record older than that many days: at its start, and once a day.
+- At once for one client: `haso-mcp forget-words ID [ID ...]`, offline, as the service's user. Exit 0, and it
+  says from how many records; 1 when no record of those clients holds words; 2 when the trail cannot be
+  rewritten, or when root runs it in a `data_dir` that is another user's. What the client says from then on
+  is kept again.
+- Both leave everything else of the record: who did what, when, and how it ended. This is the only way a
+  line changes once it is written, and no tool can ask for it.
+- A copy of the files that somebody made elsewhere (a backup) keeps its words.
 
 **Who reads it.**
 
@@ -2731,8 +2968,9 @@ They are validated once, at start-up.
 | `allowed_hosts` | `["127.0.0.1:*", "localhost:*"]` | `Host` values the gate accepts |
 | `max_body_bytes` | `65536` | the gate's body cap |
 | `policy_file`, `clients_file` | required | paths of policy.yaml and clients.yaml |
-| `data_dir` | required | where `audit.jsonl` and `outbox.jsonl` live, beside the empty advisory lock `.audit.jsonl.lock` (safe to delete while the server is stopped), and with `agent_scenes` in policy.yaml `agent_scenes.json` and its lock (section 13). Needs a filesystem with `flock`: Linux and macOS are supported |
+| `data_dir` | required | where `audit.jsonl` and `outbox.jsonl` live, beside the empty advisory lock `.audit.jsonl.lock` (safe to delete while the server is stopped), `client_keys.json` and its lock (section 7), and with `agent_scenes` in policy.yaml `agent_scenes.json` and its lock (section 13). Needs a filesystem with `flock`: Linux and macOS are supported |
 | `audit_max_mb`, `audit_keep_files` | `50`, `5` | the audit log rotates at this size and keeps this many old files |
+| `audit_text_days` | unset | after how many days what people said (`text`, `text_digest`) is taken out of the audit log, whose records stay (section 9). Unset: it stays as long as its record |
 | `clients_reload_s` | `5` | how often clients.yaml is checked for changes (also reloaded on SIGHUP) |
 | `persona_file`, `quirks_file` | optional | the text of the two owner-written resources |
 | `household_file` | optional | the path of household.yaml (section 12). Unset: there is no `/household/mcp` at all |
@@ -2744,7 +2982,7 @@ They are validated once, at start-up.
 - `bind_host` is a LITERAL loopback IP. `localhost` is refused.
 - `max_body_bytes`: 1..1048576.
 - `clients_reload_s`: in (0, 300].
-- `audit_max_mb`: 1..1024. `audit_keep_files`: 0..100.
+- `audit_max_mb`: 1..1024. `audit_keep_files`: 0..100. `audit_text_days`: 1..3650.
 - `log_format` is `json` or `console`. `log_level` is `debug`, `info`, `warning` or `error`.
 - `ha_url` is `ws://` or `wss://`, and `otlp_endpoint` is `http://` or `https://`. Each has a host and no user,
   password, query or fragment.
@@ -2993,7 +3231,7 @@ while the server is stopped.
 |---|---|---|
 | `haso-mcp scenes list` | one line per scene: its id, name, area, how many lights, when and by which client it was saved | 0; 2 when the file cannot be read |
 | `haso-mcp scenes list --json` | `{"scenes": [{"id", "name", "area", "lights", "saved_at", "saved_by"}]}`, `lights` being how many, in the file's order; `{"scenes": []}` with no file | as above |
-| `haso-mcp scenes delete ID` | `deleted ID` | 0; 1 when no scene has that id; 2 when the file cannot be read or written |
+| `haso-mcp scenes delete ID` | `deleted ID` | 0; 1 when no scene has that id; 2 when the file cannot be read or written, or when root runs it in a `data_dir` that is another user's (the error names that user) |
 
 **A deletion is audited** as a `scene / deleted` record in the server's audit trail (section 9).
 

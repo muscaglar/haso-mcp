@@ -112,7 +112,10 @@ DEFAULT_SAY: Mapping[ReasonCode, str] = MappingProxyType(
         ReasonCode.HOUSE_NOT_SYNCED: "The house isn't answering right now.",
         ReasonCode.EXECUTION_FAILED: "I tried, but it didn't respond.",
         ReasonCode.HISTORY_UNAVAILABLE: "I can't look that up right now.",
-        ReasonCode.AUDIT_UNAVAILABLE: "I can't do that safely right now. Please try again shortly.",
+        ReasonCode.AUDIT_UNAVAILABLE: (  # what a person can mend: a full disk is full tomorrow too
+            "I can't write down what I do right now, so I haven't done it. "
+            "Please have the house server's disk checked."
+        ),
         ReasonCode.STORE_UNAVAILABLE: "I can't keep that right now. Please try again shortly.",
         ReasonCode.SOME_CALLS_FAILED: "I did some of that, but not everything responded.",
         ReasonCode.NO_MATCH: "I couldn't find anything like that.",
@@ -135,9 +138,11 @@ NO_WITNESS_SET_UP = "That one always needs a confirm button, and none is set up 
 (The default sentence stays for a button that IS set up and cannot be seen.)"""
 
 
-def say_many_at_once(count: int) -> str:
+def say_many_at_once(
+    count: int, question: str = DEFAULT_SAY[ReasonCode.SOFT_CONFIRMATION_REQUIRED]
+) -> str:
     """The soft question of a call that ONLY its count raised, from a client with no witness."""
-    return f"That's {count} things at once. {DEFAULT_SAY[ReasonCode.SOFT_CONFIRMATION_REQUIRED]}"
+    return f"That's {count} things at once. {question}"
 
 
 def say_too_many_from_here(count: int, most: int) -> str:

@@ -31,7 +31,7 @@ from haso_house.domain import (
     printable_line,
 )
 from haso_house.ha import TodoHa
-from haso_house.household import HouseholdConfigError, HouseholdDesk, TodoService, parse_household
+from haso_house.household import HouseholdConfigError, HouseholdDesk, parse_household
 from haso_house.ports import HaRequestFailedError, LogEvent
 from haso_house.testing import (
     FakeClock,
@@ -46,6 +46,7 @@ from haso_house.testing import (
     kitchen_node,
     make_entity,
 )
+from tests.household.unasked import UnaskedTodo
 
 SESSION = (ClientId("kitchen-node"), SessionId("session-1"))
 WAIT_S = 5.0  # a real-time bound on a wait that needs none: a stuck one fails instead of hanging
@@ -93,7 +94,7 @@ class Rig:
         desk = HouseholdDesk(
             self.guard, self.taint, self.clock, self.telemetry, reads_taint=reads_taint
         )
-        self.todo = TodoService(desk, TodoHa(self.link, self.view, config.refs), config)
+        self.todo = UnaskedTodo(desk, TodoHa(self.link, self.view, config.refs), config)
 
     def ctx(self, claims: TurnClaims | None = None) -> CallContext:
         # The adapter's tool is deliberately wrong: the use case fixes its own.

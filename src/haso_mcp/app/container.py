@@ -21,6 +21,7 @@ from typing import Any
 from starlette.types import ASGIApp
 
 from haso_house import ha, usecases
+from haso_house.audit import AUDIT_FILE
 from haso_house.clock import RandomIdSource, SystemClock
 from haso_house.domain import (
     CONTRACT_VERSION,
@@ -32,7 +33,7 @@ from haso_house.domain import (
 )
 from haso_house.fast_path import FastPathPlanner
 from haso_house.household import Mailbox
-from haso_house.keys import KeyRegistry, YamlKeySource
+from haso_house.keys import KEY_MEMORY_FILE, KeyMemory, KeyRegistry, YamlKeySource
 from haso_house.outbox import JsonlOutboxStore, Outbox
 from haso_house.ports import (
     AgentSceneStore,
@@ -71,6 +72,7 @@ from haso_mcp.app.startup import (
 )
 from haso_mcp.app.vocabulary import wire_vocabulary
 from haso_mcp.app.weather import wire_weather
+from haso_mcp.app.words import OldWords
 from haso_mcp.asgi import BackgroundServices, build_asgi_app, refuse_public_listener, serve
 from haso_mcp.auth import StaticKeyVerifier
 from haso_mcp.auth_journal import AuthJournal
@@ -106,6 +108,8 @@ class Overrides:
     audit: AuditSink | None = None
     outbox_store: OutboxStore | None = None
     key_source: KeySource | None = None
+    key_memory: KeyMemory | None = None
+    """What keeps a key out that was taken out: with a `key_source`, for this process alone."""
     policy: PolicyDocument | None = None
     serve: Serve | None = None
     mailbox: Mailbox | None = None
@@ -147,7 +151,12 @@ class Container:
         )
         key_source = overrides.key_source or YamlKeySource(settings.clients_file)
         ceiling = self._policy.limits.key_alone_max_entities  # a client's own cap only lowers it
-        self._registry = KeyRegistry(key_source, clock, telemetry, key_alone_ceiling=ceiling)
+        memory = overrides.key_memory
+        if memory is None and overrides.key_source is None:
+            memory = KeyMemory(clock, data_file(settings, KEY_MEMORY_FILE))
+        self._registry = KeyRegistry(
+            key_source, clock, telemetry, key_alone_ceiling=ceiling, memory=memory
+        )
         self._cue = BusOutboxCue()
         self._journal = AuthJournal(audit, clock, telemetry)
         self._serve = overrides.serve or functools.partial(
@@ -169,6 +178,9 @@ class Container:
             )
             services.append(("link", real_link.run))
         self._app = self._wire(link, services, metrics_page)
+        if settings.audit_text_days is not None and overrides.audit is None:
+            path, days = settings.data_dir / AUDIT_FILE, settings.audit_text_days
+            self._to_run.append(("audit-words", OldWords(path, days, clock, telemetry).run))
 
     def _wire(
         self, link: HaLink, services: list[_Service], metrics_page: Callable[[], bytes]
@@ -189,7 +201,7 @@ class Container:
         limiter = TokenBucketLimiter(clock, telemetry)
         taint = SessionTaint(clock, telemetry)
         self._guard = guard = usecases.Admission(limiter, audit, clock, telemetry)
-        planner = FastPathPlanner(voice_ha, telemetry)
+        planner = FastPathPlanner(voice_ha, telemetry, routines=routines)
         muted = usecases.MutedVolumes(telemetry)  # what `unmute` sets back; `policy_explain` too
         deps = usecases.ActuationDeps(
             guard, taint, registry, model, engine, core.executor, core.book, limiter, audit,
@@ -245,7 +257,18 @@ class Container:
         self.household: Household | None = None
         if settings.household_file is not None:
             shared = HouseholdDeps(
-                link, model, guard, taint, registry, clock, ids, telemetry, spoken
+                link,
+                model,
+                guard,
+                core.book,
+                limiter,
+                audit,
+                taint,
+                registry,
+                clock,
+                ids,
+                telemetry,
+                spoken,
             )
             self.household = wire_household(settings.household_file, shared, self._mailbox)
             self._to_run.extend(self.household.services)

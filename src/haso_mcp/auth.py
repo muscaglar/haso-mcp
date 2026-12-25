@@ -124,10 +124,13 @@ class MountDoor:
     served: frozenset[EntryPoint] | None = None
     """The tools this server object has a route for; None means all of the mount's catalogue."""
     descriptions: Mapping[EntryPoint, str] = TOOL_DESCRIPTIONS
-    """What `tools/list` says each tool is for; the voice server's names its policy's routines."""
+    """What `tools/list` says each tool is for, to everyone."""
     describe: Callable[[Client], Mapping[EntryPoint, str]] | None = None
-    """What `tools/list` says to ONE caller, where that differs by caller (the scenes it may see);
-    None: `descriptions`, for everyone."""
+    """What `tools/list` says to ONE caller, where that differs by caller (the routines there are
+    for it, the scenes it may see); None: `descriptions`, for everyone."""
+    offers: Callable[[Client, EntryPoint], bool] | None = None
+    """Whether a served tool does anything for ONE caller; one that cannot is neither listed nor
+    known to it (`run_routine`, where the caller's own list leaves it no routine). None: it does."""
 
     def server(self, name: str, call_tool: Any, **handlers: Any) -> Server[Any]:
         """Build the SDK server object of this mount, with this door's middleware outermost.
@@ -193,9 +196,30 @@ class MountDoor:
             raise MCPError(types.INVALID_PARAMS, "Unknown tool")
         return self.context(ctx, client, tool)
 
+    def not_offered(self, ctx: _Ctx, name: str) -> CallContext | None:
+        """The call to a tool this caller's key opens and which can do nothing for it (`offers`).
+
+        None for any other name. To the caller it is an unknown tool, as `open_call` answers it.
+        """
+        client, offers = self.caller(), self.offers
+        opened = () if client is None else self._opened(client)
+        tool = next((spec.name for spec in opened if spec.name.value == name), None)
+        if client is None or tool is None or offers is None or offers(client, tool):
+            return None
+        return self.context(ctx, client, tool)
+
+    def _opened(self, client: Client) -> tuple[EntryPointSpec, ...]:
+        """The tools of this server object that the client's key opens."""
+        served = self.served
+        opened = visible_tools(client, self.mount)
+        return tuple(spec for spec in opened if served is None or spec.name in served)
+
     def _visible(self, client: Client | None) -> tuple[EntryPointSpec, ...]:
-        specs = visible_tools(client, self.mount) if client is not None else ()
-        return tuple(s for s in specs if self.served is None or s.name in self.served)
+        """Those of them that do anything for it: what it is listed, and what it may call."""
+        if client is None:
+            return ()
+        offers, opened = self.offers, self._opened(client)
+        return tuple(spec for spec in opened if offers is None or offers(client, spec.name))
 
     def context(self, ctx: _Ctx, client: Client, tool: EntryPoint) -> CallContext:
         """The call as the use cases see it: the client from the key, the claims from `_meta`."""

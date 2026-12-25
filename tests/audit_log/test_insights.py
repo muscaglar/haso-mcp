@@ -236,6 +236,7 @@ def test_the_json_report_is_the_same_report_with_times_in_iso_format() -> None:
         "refusals": {},
         "missed": [{"times": 1, "text": None, "digest": DIGEST_TELLY}],
         "witness": {"asked": {"act cover": 1}, "given": 0, "press_s": None},
+        "narrowing": [],
         "actions": 0,
         "undos": 0,
         "dry_runs": 0,

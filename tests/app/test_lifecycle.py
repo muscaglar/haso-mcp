@@ -17,6 +17,7 @@ from haso_house.domain import (
     AuditRecord,
     CallService,
     ClientsDocument,
+    key_hash,
 )
 from haso_house.executor import Executor
 from haso_house.house_model import HouseModel
@@ -43,6 +44,7 @@ from tests.app.harness import (
     send_hangup,
 )
 
+ELM_CLIENTS_FILE = Path(__file__).parents[1] / "fixtures" / "elm_clients.yaml"
 RELOAD_S = 5.0
 """The default `clients_reload_s`: how long a revocation may take."""
 
@@ -83,6 +85,29 @@ async def test_a_start_up_puts_the_configuration_on_record_and_says_it_is_servin
         (AuditEvent.CLIENTS_LOADED, 3),
         (AuditEvent.POLICY_LOADED, 7),
     ]
+
+
+async def test_a_key_an_earlier_run_saw_taken_out_is_refused_by_the_next_one(
+    tmp_path: Path,
+) -> None:
+    # The real files: clients.yaml, and what the server remembers of it in its `data_dir`.
+    clients_file = tmp_path / "clients.yaml"
+    whole = ELM_CLIENTS_FILE.read_text()
+    without = whole.replace("serial: 3", "serial: 4").replace(
+        str(key_hash(LOUNGE_NODE_KEY)), str(key_hash("the-lounge-has-a-new-key"))
+    )
+    answered: list[int] = []
+    for written in (whole, without, whole.replace("serial: 3", "serial: 5")):
+        clients_file.write_text(written)
+        elm = Elm()
+        overrides = dataclasses.replace(elm.overrides(), key_source=None)
+        running = await Running.start(elm, elm.container(tmp_path, overrides))
+        answered.append(await key_status(running, LOUNGE_NODE_KEY))
+        await running.stop()
+
+    assert answered == [200, 401, 401]
+    (kept_out,) = elm.telemetry.events_named(LogEvent.KEYS_KEPT_OUT)
+    assert kept_out.fields == {"key_owner": "lounge-node", "serial": 5}
 
 
 async def test_every_poll_revokes_what_was_deleted_and_a_quiet_one_does_nothing(

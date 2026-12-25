@@ -11,7 +11,14 @@ from typing import Any, cast
 import jsonschema
 import pytest
 
-from haso_house.domain import MAX_ROUTINE_ABOUT_LENGTH, MAX_ROUTINES, EntryPoint, Mount, tools_of
+from haso_house.domain import (
+    MAX_ROUTINE_ABOUT_LENGTH,
+    MAX_ROUTINES,
+    ClientConfirm,
+    EntryPoint,
+    Mount,
+    tools_of,
+)
 from haso_house.policy import parse_policy
 from haso_house.ports import MAX_TOKEN_LENGTH
 from haso_mcp.descriptions import TOOL_DESCRIPTIONS, household_descriptions, tool_descriptions
@@ -138,7 +145,8 @@ def test_the_longest_routine_list_a_policy_can_declare_still_fits_one_declaratio
         ],
     }
 
-    described = tool_descriptions(parse_policy(longest).routines)[EntryPoint.RUN_ROUTINE]
+    declared = parse_policy(longest).routines
+    described = tool_descriptions(declared, confirm=ClientConfirm.ALWAYS)[EntryPoint.RUN_ROUTINE]
     schema = json.dumps(published(EntryPoint.RUN_ROUTINE), separators=(",", ":"))
 
     assert described.count("y" * MAX_ROUTINE_ABOUT_LENGTH) == MAX_ROUTINES

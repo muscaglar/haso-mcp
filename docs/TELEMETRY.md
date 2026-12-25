@@ -58,7 +58,7 @@ and into tasks started from there. They are never passed again as a field or an 
 | `client_kind` | `auth.py` | Same place: `voice` or `operator`. |
 | `tool` | `auth.py` | By `MountDoor`'s outermost middleware for a `tools/call` that names a catalogued tool, so a refusal before any handler (`confirmation.state.rejected`) names it too; never a name a client invented. With `request_id` for a resource read. |
 | `decision_id` | `usecases/actuation.py`, `usecases/operator.py` | Around everything one policy evaluation causes, including execution. |
-| `challenge_id` | `challenges.py`, `usecases/actuation.py` | By the challenge book around its own `challenge.minted` and `challenge.expired` (the id exists only then); by the use case around the minted audit record and every retry round of that challenge; by the book again around its verdict on a press it judged against a pending WITNESS challenge (`witness.evidence.accepted`, and `witness.evidence.rejected` with `outside_window`), because the watcher knows whose press it was and never which challenge it answers. |
+| `challenge_id` | `challenges.py`, `usecases/actuation.py`, `household/asking.py` | By the challenge book around its own `challenge.minted` and `challenge.expired` (the id exists only then); by the use case around the minted audit record and every retry round of that challenge; by the book again around its verdict on a press it judged against a pending WITNESS challenge (`witness.evidence.accepted`, and `witness.evidence.rejected` with `outside_window`), because the watcher knows whose press it was and never which challenge it answers. |
 | `ha_connection_id` | `ha/link.py` | Around each connection's receive loop AND inside every `ask()`: a request runs in its caller's task, which never saw the connection being made. |
 
 `challenge.expired` and `outbox.expired` are housekeeping lines. They are written outside any request's context, so
@@ -89,7 +89,7 @@ has exactly one level; if two are needed, there are two events. "Emitted by" nam
 | `tool.call.crashed` | error | `error_type`, `where` | `auth.py` | An exception escaped a use case: a bug. `where` is the code location it rose from. |
 | `tool.call.abandoned` | info | - | `auth.py` | The call was cancelled before it was answered: the caller hung up, or the server is stopping. No `tool.call.finished` and no `tool_call` audit record follow (`docs/CONTRACTS.md` section 9). |
 | `tool.call.denied` | warning | `mount` | `auth.py` | A key called a tool its scopes do not open; answered "unknown tool". |
-| `confirmation.requested` | info | `kind` | `voice_server.py` | A confirmation round was sent to the client. |
+| `confirmation.requested` | info | `kind` | `voice_server.py`, `household_server.py` | A confirmation round was sent to the client. |
 | `confirmation.state.rejected` | warning | `cause` | `confirmation.py` | An echoed confirmation state was rejected before any use case ran. |
 | `ha.link.connecting` | debug | `attempt`, `mode` | `ha/link.py` | A connection attempt started. |
 | `ha.link.up` | info | `attempt`, `ha_version` | `ha/link.py` | Authenticated and resubscribed. |
@@ -102,7 +102,7 @@ has exactly one level; if two are needed, there are two events. "Emitted by" nam
 | `ha.request.failed` | warning | `error_code`, `request` | `ha/link.py` | Home Assistant answered a request with an error, or the codec refused it (`codec_refused_request`: nothing was sent) or could not read the reply (`undecodable_reply`). |
 | `ha.request.timed_out` | warning | `request`, `timeout_s` | `ha/link.py` | A request got no reply in the time its caller allowed. |
 | `ha.event.dropped` | warning | `error_type` | `ha/link.py` | An event frame could not be decoded, or a listener raised on it (`error_type` is then the exception's class). |
-| `ha.voice.blocked` | error | `rule_id`, `service` | `ha/facades.py` | The facade's own re-check fired: the engine let something through. `rule_id` is a NEVER rule id, or `unknown_target`, `unaudited_script`, `unaudited_scene`, `unaudited_target`, or `malformed_call` (a call that breaks its own invariants). |
+| `ha.voice.blocked` | error | `rule_id`, `service` | `ha/facades.py` | The facade's own re-check fired: the engine let something through. `rule_id` is a NEVER rule id, or `unknown_target`, `unaudited_script`, `unaudited_scene`, `scene_changed`, `unaudited_target`, or `malformed_call` (a call that breaks its own invariants). |
 | `house.sync.finished` | info | `areas`, `duration_ms`, `entities`, `generation` | `house_model.py` | Registries and states were reloaded. |
 | `house.sync.failed` | error | `error_type` | `house_model.py` | A reload failed; the mirror stays unsynced. |
 | `house.sync.starved` | warning | `consecutive` | `house_model.py` | Three loads in a row were superseded: the registries change faster than a load completes. Said once per starvation; the count starts again after a load that was served or that failed by itself. |
@@ -141,9 +141,15 @@ has exactly one level; if two are needed, there are two events. "Emitted by" nam
 | `outbox.store.repaired` | warning | `lines`, `tidied` | `app/container.py` | At start-up the outbox file had `lines` unreadable lines, or could not be tidied (`tidied` false); the damaged original is kept beside it as `<name>.damaged`. Emitted once after the outbox has loaded, from what the store reports. |
 | `audit.write.failed` | error | `error_type`, `kind` | `audit.py` and every caller of `record_within` | An audit record could not be written. The sink reports a write that FAILED. A caller reports, once, a write it gave up on after its bounded wait (`error_type` `TimeoutError`; the record may still land, a worker thread cannot be cancelled) or an error the port does not declare (its class name); it never repeats the sink's own report. |
 | `audit.history.dropped` | warning | `age_s` | `audit.py` | Rotation deleted the oldest audit file. `age_s` is how long ago its newest record was written: how far back the trail still reaches. |
+| `audit.words.forgotten` | info | `lines` | `app/words.py` | `audit_text_days`: what was said was taken out of this many records that had become older than that. At the start and once a day, when there were any. |
+| `audit.words.failed` | error | `error_type` | `app/words.py` | The pass of `audit_text_days` could not read or rewrite the audit log: older words are still in it. It is tried again a day later, and at a restart. |
 | `keys.loaded` | info | `all_area_clients`, `clients`, `serial` | `keys/registry.py` | clients.yaml was (re)loaded. `all_area_clients` counts the clients whose `key_alone` or `witness_scope` says `areas: all`: above zero, read `haso-mcp reach`. |
 | `keys.load.failed` | error | `error_type` | `keys/registry.py` | A reload failed; the previous document stays in force, so revocations in the file on disk are NOT. On the 5-second poll an identical failure is logged at once and then once an hour; a different failure, a forced reload and a failure after a success always log. |
 | `keys.expiring` | warning | `days_left`, `key_owner` | `keys/registry.py` | A client's longest-lived key expires within 14 days, or already has. After every load, and at most once a day between loads. |
+| `keys.taken_out` | info | `key_owner`, `serial` | `keys/registry.py` | A key of this client was in the last clients.yaml and is not in this one (`serial`). From now on no file gives it back. One line per client: it is how an owner sees that a revocation took effect. |
+| `keys.kept_out` | error | `key_owner`, `serial` | `keys/registry.py` | clients.yaml names, for this client, a key that an earlier file took out. The file is in force without it. It is an older copy put back, or a found phone given its old key. At every load while it lasts. |
+| `keys.kept_suspended` | error | `key_owner`, `serial` | `keys/registry.py` | clients.yaml no longer suspends this client, but its `serial` is not higher than that of the file that did. The client stays suspended. At every load while it lasts. |
+| `keys.memory.failed` | error | `error_type`, `operation` | `keys/registry.py` | `client_keys.json` in `data_dir` could not be read (`load`) or written (`put`). clients.yaml is in force all the same, by what this process saw; what it took out may be forgotten at the next restart. |
 | `node.hello` | info | `compatible`, `contract_max`, `contract_min`, `node_name`, `node_version` | `usecases/announcements.py` | A node said hello (also its 30 s heartbeat). |
 | `reads.answered` | debug | `entities`, `kind`, `source` | `usecases/reads.py` | A voice read was answered: `find`, `query`, or a read of `house://map/self` or `house://vocabulary`, whose `entities` is how many the key may read. Never a name or a line of either. |
 | `operator.read` | info | `redacted`, `rows`, `transcripts` | `usecases/operator.py` | An operator read was SERVED (status `ok`, `policy_explain` included). `rows` is the number of rows sent; `redacted` the number of values dropped, masked, cut or withheld, never the values. `transcripts` true: what somebody SAID (the `text` of an audit record) left the server in this result, which only `audit_tail` for a key with the scope `operator:transcripts` can do; the bound `client_id` says whose key. |
@@ -297,7 +303,10 @@ These events deserve a page or a look when they appear.
 | `server.service.crashed` | A bug: a background service ended on its own and the server stopped to be restarted. |
 | `house.sync.starved` | Every tool answers `unavailable` while Home Assistant is up: something changes the registries faster than a load completes. |
 | `tool.call.crashed` | A bug. The client is answered `isError` over HTTP 200 and the call never reaches `haso_tool_calls_total`, so this is the only signal. |
+| `audit.words.failed` | What people said is kept longer than `audit_text_days` says. The cause is a disk that is full, or a file that is not the server's (`docs/RUNBOOK.md` section 3). |
 | `keys.load.failed` | A revocation written to clients.yaml is NOT in force. |
+| `keys.kept_out`, `keys.kept_suspended` | An older clients.yaml was put back or pushed over the newer one. What it would have revived stays out; look for what else it undid (`docs/RUNBOOK.md` section 2). |
+| `keys.memory.failed` | A key that is taken out now may come back with an older file after a restart. |
 | `outbox.store.failed` | Announcements are not durable, or are being lost. |
 | `scenes.store.failed` | Agent scenes cannot be saved, or a deletion on the command line is not taken in: look at the scenes file in `data_dir` (`docs/RUNBOOK.md` section 13). |
 

@@ -78,6 +78,13 @@ CASES = [
         "must be `scene`",
         id="an audited scene that is not a scene",
     ),
+    pytest.param(
+        ("audited_scenes", 0, "holds"),
+        ["light", "lock"],
+        "audited_scenes[0].holds",
+        "names a domain no action may touch",
+        id="an audited scene that may set a lock",
+    ),
     # the deadline
     pytest.param(
         ("challenge_ttl_s",), 61, "challenge_ttl_s", "must be above 0 and at most 60", id="ttl>60"
@@ -455,7 +462,9 @@ SECTIONS = [
         id="a routine",
     ),
     pytest.param(("routines", 0, "script"), "routines[0].script", REF_KEYS, id="a script"),
-    pytest.param(("audited_scenes", 0), "audited_scenes[0]", REF_KEYS, id="an audited scene"),
+    pytest.param(
+        ("audited_scenes", 0), "audited_scenes[0]", f"{REF_KEYS}, holds", id="an audited scene"
+    ),
     pytest.param(
         ("soft_confirm",), "soft_confirm", "when_no_wake_word, when_media_playing", id="soft"
     ),

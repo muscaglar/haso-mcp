@@ -44,7 +44,6 @@ from haso_house.household import (
     HouseholdConfigError,
     HouseholdDesk,
     MarkdownNotes,
-    NotesService,
     parse_household,
     read_mail_credentials,
     resolve_calendars,
@@ -66,6 +65,7 @@ from haso_house.testing import (
     kitchen_node,
     make_entity,
 )
+from tests.household.unasked import UnaskedNotes
 
 SESSION = (ClientId("kitchen-node"), SessionId("session-1"))
 WAIT_S = 5.0  # a real-time bound on a wait that needs none: a stuck one fails instead of hanging
@@ -83,7 +83,7 @@ class Rig:
             self.guard, self.taint, self.clock, self.telemetry, reads_taint=reads_taint
         )
         self.agenda = AgendaService(self.desk, self.calendar, "Europe/London", spoken=SPOKEN_OFF)
-        self.tools = NotesService(self.desk, self.notes)
+        self.tools = UnaskedNotes(self.desk, self.notes)
 
     def ctx(self, claims: TurnClaims | None = None) -> CallContext:
         # The adapter's tool is deliberately wrong: the use case fixes its own.
@@ -322,7 +322,7 @@ async def test_a_notes_folder_that_vanished_is_unavailable_and_never_a_confident
     folder = tmp_path / "notes"
     folder.mkdir()
     (folder / "boiler.md").write_text("# Boiler\nService is due in May.\n")
-    tools = NotesService(rig.desk, MarkdownNotes(folder))
+    tools = UnaskedNotes(rig.desk, MarkdownNotes(folder))
     shutil.rmtree(folder)  # the stick was pulled, the share unmounted, the folder renamed
 
     searched = await tools.notes_search(rig.ctx(), NotesSearchRequest("boiler"))
@@ -343,7 +343,7 @@ async def test_a_notes_folder_that_hangs_is_unavailable_in_seconds_and_a_cut_sea
             release.wait(WAIT_S)
             return NoteSearch((), truncated=True)
 
-    tools = NotesService(rig.desk, SlowNotes())
+    tools = UnaskedNotes(rig.desk, SlowNotes())
     asking = asyncio.ensure_future(tools.notes_search(rig.ctx(), NotesSearchRequest("boiler")))
     await rig.clock.settle()
     await rig.clock.advance(NOTES_TIMEOUT_S)

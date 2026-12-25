@@ -101,9 +101,15 @@ class LogEvent(StrEnum):
     OUTBOX_STORE_REPAIRED = "outbox.store.repaired"
     AUDIT_WRITE_FAILED = "audit.write.failed"
     AUDIT_HISTORY_DROPPED = "audit.history.dropped"
+    AUDIT_WORDS_FORGOTTEN = "audit.words.forgotten"
+    AUDIT_WORDS_FAILED = "audit.words.failed"
     KEYS_LOADED = "keys.loaded"
     KEYS_LOAD_FAILED = "keys.load.failed"
     KEYS_EXPIRING = "keys.expiring"
+    KEYS_TAKEN_OUT = "keys.taken_out"
+    KEYS_KEPT_OUT = "keys.kept_out"
+    KEYS_KEPT_SUSPENDED = "keys.kept_suspended"
+    KEYS_MEMORY_FAILED = "keys.memory.failed"
     NODE_HELLO = "node.hello"
     READS_ANSWERED = "reads.answered"
     OPERATOR_READ = "operator.read"
@@ -220,9 +226,15 @@ LOG_EVENTS: Mapping[LogEvent, LogEventSpec] = MappingProxyType(
         _E.OUTBOX_STORE_REPAIRED: _warning("lines", "tidied"),
         _E.AUDIT_WRITE_FAILED: _error("kind", "error_type"),
         _E.AUDIT_HISTORY_DROPPED: _warning("age_s"),
+        _E.AUDIT_WORDS_FORGOTTEN: _info("lines"),
+        _E.AUDIT_WORDS_FAILED: _error("error_type"),
         _E.KEYS_LOADED: _info("serial", "clients", "all_area_clients"),
         _E.KEYS_LOAD_FAILED: _error("error_type"),
         _E.KEYS_EXPIRING: _warning("key_owner", "days_left"),
+        _E.KEYS_TAKEN_OUT: _info("key_owner", "serial"),
+        _E.KEYS_KEPT_OUT: _error("key_owner", "serial"),
+        _E.KEYS_KEPT_SUSPENDED: _error("key_owner", "serial"),
+        _E.KEYS_MEMORY_FAILED: _error("operation", "error_type"),
         _E.NODE_HELLO: _info(
             "node_name", "node_version", "contract_min", "contract_max", "compatible"
         ),

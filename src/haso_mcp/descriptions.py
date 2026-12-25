@@ -11,7 +11,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from types import MappingProxyType
 
-from haso_house.domain import EntryPoint, Routine
+from haso_house.domain import ENTRY_POINTS, ClientConfirm, EntryPoint, Routine, Scope
 
 _E = EntryPoint
 
@@ -34,6 +34,17 @@ _SAY_ELSEWHERE = (
     "send it again only if the person asks."
 )
 """What `say_in_room` is for, whatever a read costs; household.yaml's rooms are named after it."""
+
+_ASKED_FIRST = "The server asks the person before it runs: do not ask them yourself first."
+"""What a tool says to a client whose `confirm` covers it: a model that asks as well asks twice."""
+
+_ASKS_BEFORE: Mapping[ClientConfirm, frozenset[EntryPoint]] = MappingProxyType(
+    {
+        ClientConfirm.ROUTINES: frozenset({_E.RUN_ROUTINE}),
+        ClientConfirm.ALWAYS: frozenset({_E.RUN_ROUTINE, _E.ACT, _E.UNDO, _E.RUN_SCENE})
+        | {tool for tool, spec in ENTRY_POINTS.items() if spec.scope is Scope.HOUSEHOLD_WRITE},
+    }
+)
 
 TOOL_DESCRIPTIONS: Mapping[EntryPoint, str] = MappingProxyType(
     {
@@ -106,8 +117,8 @@ TOOL_DESCRIPTIONS: Mapping[EntryPoint, str] = MappingProxyType(
         ),
         _E.NODE_HELLO: (
             "Harness-only: a node introduces itself and learns the contract range the server "
-            "speaks, its outbox URI and the policy serial. Repeated every 30 seconds as the "
-            "node's heartbeat."
+            "speaks, its outbox URI, the policy serial and whose key it holds. Repeated every 30 "
+            "seconds as the node's heartbeat."
         ),
         _E.OUTBOX_ACK: (
             "Harness-only: report what the node did with one announcement from its outbox, so "
@@ -235,7 +246,9 @@ telling a model the truth about what a read costs and what still refuses a write
 
 
 def tool_descriptions(
-    routines: Sequence[Routine] = (), scenes: Sequence[str] = ()
+    routines: Sequence[Routine] = (),
+    scenes: Sequence[str] = (),
+    confirm: ClientConfirm | None = None,
 ) -> Mapping[EntryPoint, str]:
     """`TOOL_DESCRIPTIONS`, with `run_routine` naming `routines` and `run_scene` naming `scenes`.
 
@@ -244,17 +257,20 @@ def tool_descriptions(
     listed. The policy parser bounds the result: at most `MAX_ROUTINES` routines, ids of at most
     64 characters, each `about` ONE line of at most `MAX_ROUTINE_ABOUT_LENGTH`. `scenes` are the
     names of the agent scenes the caller may see, in quotes, since a person said them: at most
-    `HARD_MAX_AGENT_SCENES` of at most `MAX_SCENE_NAME_LENGTH` characters.
+    `HARD_MAX_AGENT_SCENES` of at most `MAX_SCENE_NAME_LENGTH` characters. `confirm` is the
+    caller's own: each tool it covers says that the server asks first.
     """
-    if not routines and not scenes:
+    if not routines and not scenes and confirm is None:
         return TOOL_DESCRIPTIONS
     described = dict(TOOL_DESCRIPTIONS)
+    for tool in _ASKS_BEFORE[confirm] if confirm is not None else ():
+        described[tool] = f"{described[tool]} {_ASKED_FIRST}"
     if routines:
         named = "; ".join(_named(routine) for routine in routines)
-        described[_E.RUN_ROUTINE] = f"{TOOL_DESCRIPTIONS[_E.RUN_ROUTINE]} Routines: {named}."
+        described[_E.RUN_ROUTINE] = f"{described[_E.RUN_ROUTINE]} Routines: {named}."
     if scenes:
         quoted = "; ".join(f'"{name}"' for name in scenes)
-        described[_E.RUN_SCENE] = f"{TOOL_DESCRIPTIONS[_E.RUN_SCENE]} Scenes: {quoted}."
+        described[_E.RUN_SCENE] = f"{described[_E.RUN_SCENE]} Scenes: {quoted}."
     return MappingProxyType(described)
 
 
@@ -264,27 +280,37 @@ def _named(routine: Routine) -> str:
 
 
 def household_descriptions(
-    reads_taint: bool = True, people: Sequence[str] = (), rooms: Sequence[str] = ()
+    reads_taint: bool = True,
+    people: Sequence[str] = (),
+    rooms: Sequence[str] = (),
+    *,
+    confirm: ClientConfirm | None = None,
 ) -> Mapping[EntryPoint, str]:
     """`TOOL_DESCRIPTIONS`, with the household tools saying what a read costs the conversation.
 
-    With `reads_taint` (household.yaml's, true unless the owner writes false), no `people` and no
-    `rooms` it is `TOOL_DESCRIPTIONS` itself: a read ends house control, and the writes, for the
-    conversation. Without it a read ends nothing, and a write is still refused for untrusted
-    content from elsewhere or a session the house cannot vouch for; a model told otherwise would
-    refuse, itself, what the server would do, or promise what it would refuse. `send_to_phone`
-    names `people`, household.yaml's names in its order, in quotes: at most eight, each one
-    printable line of at most 40 characters, which the household.yaml parser makes sure of.
+    With `reads_taint` (household.yaml's, true unless the owner writes false), no `people`, no
+    `rooms` and no `confirm` it is `TOOL_DESCRIPTIONS` itself: a read ends house control, and the
+    writes, for the conversation. Without it a read ends nothing, and a write is still refused
+    for untrusted content from elsewhere or a session the house cannot vouch for; a model told
+    otherwise would refuse, itself, what the server would do, or promise what it would refuse.
+    `send_to_phone` names `people`, household.yaml's names in its order, in quotes: at most
+    eight, each one printable line of at most 40 characters, which the household.yaml parser
+    makes sure of.
 
     `rooms` are household.yaml's `speech.rooms`, as the owner spells them: `say_in_room` names
     them, as `run_routine` names its routines. The parser bounds them: at most twelve, each ONE
     line of at most `MAX_ROOM_NAME_LENGTH` characters.
+
+    `confirm` is the caller's own: each write it covers says that the server asks first.
     """
     described = (
         TOOL_DESCRIPTIONS
         if reads_taint
         else MappingProxyType({**TOOL_DESCRIPTIONS, **_WHEN_READS_DO_NOT_TAINT})
     )
+    if confirm is not None:
+        asked = {tool: f"{described[tool]} {_ASKED_FIRST}" for tool in _ASKS_BEFORE[confirm]}
+        described = MappingProxyType({**described, **asked})
     if people:
         quoted = "; ".join(f'"{name}"' for name in people)
         named = f"{described[_E.SEND_TO_PHONE]} People: {quoted}."

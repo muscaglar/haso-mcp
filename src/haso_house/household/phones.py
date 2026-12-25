@@ -12,17 +12,23 @@ register it in `_wired` of src/haso_mcp/app/household.py.
 
 from __future__ import annotations
 
+from dataclasses import asdict
+
 from haso_house.domain import (
     CallContext,
+    ConfirmationRound,
     EntryPoint,
     JsonValue,
     PhoneMessageRequest,
+    PhonePush,
     ReasonCode,
     ToolEnvelope,
+    ToolOutcome,
     phone_push,
 )
 from haso_house.ha import PhoneHa
-from haso_house.household.config import PhonesConfig
+from haso_house.household.asking import FIRST_ROUND, Write, phone_question
+from haso_house.household.config import PhonePersonConfig, PhonesConfig
 from haso_house.household.service import HouseholdDesk
 from haso_house.ports import HouseError, LogEvent
 
@@ -38,19 +44,25 @@ class PhoneService:
         self._ha = ha
         self._config = config
 
-    async def send_to_phone(self, ctx: CallContext, request: PhoneMessageRequest) -> ToolEnvelope:
+    async def send_to_phone(
+        self,
+        ctx: CallContext,
+        request: PhoneMessageRequest,
+        confirmation: ConfirmationRound = FIRST_ROUND,
+    ) -> ToolOutcome:
         """Put one note on one listed person's phone, in an untainted session only."""
 
+        async def question() -> str | ToolEnvelope:
+            ready = self._ready(request)
+            if isinstance(ready, ToolEnvelope):
+                return ready
+            return phone_question(request.text, ready[0].name, request.destination)
+
         async def send() -> ToolEnvelope:
-            person = self._config.person(request.person)
-            if person is None:
-                people: list[JsonValue] = list(self._config.names)
-                return ToolEnvelope.because(
-                    ReasonCode.NO_MATCH, say=_UNKNOWN_PERSON, detail={"people": people}
-                )
-            push = phone_push(person.maps, request)
-            if push is None:  # cut, it would say what nobody said: refused whole
-                return ToolEnvelope.because(ReasonCode.INVALID_ARGUMENTS, say=_TOO_LONG)
+            ready = self._ready(request)
+            if isinstance(ready, ToolEnvelope):
+                return ready
+            person, push = ready
             try:
                 await self._ha.send(person.notify, push)
             except HouseError:  # down, late or refused; an action it does not know is refused
@@ -59,4 +71,20 @@ class PhoneService:
             return ToolEnvelope.ok(say=f"Sent to {person.name}'s phone.")
 
         # No `text`: the audit record keeps nothing of the note, the person or the phone.
-        return await self._desk.serve(ctx, EntryPoint.SEND_TO_PHONE, send, writes=True)
+        write = Write(EntryPoint.SEND_TO_PHONE, asdict(request), question)
+        return await self._desk.write(ctx, write, send, confirmation)
+
+    def _ready(
+        self, request: PhoneMessageRequest
+    ) -> tuple[PhonePersonConfig, PhonePush] | ToolEnvelope:
+        """Whose phone it is and what is sent to it, or why nothing can be."""
+        person = self._config.person(request.person)
+        if person is None:
+            people: list[JsonValue] = list(self._config.names)
+            return ToolEnvelope.because(
+                ReasonCode.NO_MATCH, say=_UNKNOWN_PERSON, detail={"people": people}
+            )
+        push = phone_push(person.maps, request)
+        if push is None:  # cut, it would say what nobody said: refused whole
+            return ToolEnvelope.because(ReasonCode.INVALID_ARGUMENTS, say=_TOO_LONG)
+        return person, push

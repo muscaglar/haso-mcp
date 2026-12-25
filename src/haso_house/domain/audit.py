@@ -12,7 +12,7 @@ from typing import Any, cast
 from haso_house.domain.actions import Tier
 from haso_house.domain.calls import EntryPoint, Mount
 from haso_house.domain.challenges import EvidenceKind
-from haso_house.domain.clients import ClientKind
+from haso_house.domain.clients import ClientConfirm, ClientKind
 from haso_house.domain.decisions import DecisionOutcome
 from haso_house.domain.envelope import EnvelopeStatus, ReasonCode
 from haso_house.domain.errors import InvalidValueError
@@ -25,6 +25,7 @@ from haso_house.domain.ids import (
     OutboxItemId,
     PolicyHash,
     RequestId,
+    RoutineId,
     SceneId,
     SessionId,
 )
@@ -90,6 +91,11 @@ class AuditRecord:
             a SCENE record: how many lights the scene holds.
         scene_id: The agent scene a SCENE record, or the DECISION of a scene's run, is about:
             its id, never its name, which is somebody's words.
+        confirm: The `confirm` of the client's entry that has the request asked about first: on a
+            DECISION on the key alone, both when it is asked and when a yes let it run, and on
+            a CHALLENGE that was minted for it, or consumed by a yes.
+        routine: On a DECISION that refused a routine policy.yaml declares and the client's own
+            list leaves out (`out_of_scope`): its id. An id nobody declared is never recorded.
         text: The utterance, stored only when `audit_text` says so; `text_digest` always is.
     """
 
@@ -124,6 +130,8 @@ class AuditRecord:
     evidence_entity: EntityId | None = None
     item_id: OutboxItemId | None = None
     scene_id: SceneId | None = None
+    confirm: ClientConfirm | None = None
+    routine: RoutineId | None = None
     priority: OutboxPriority | None = None
     tainted: bool | None = None
     wake_word: bool | None = None
@@ -213,6 +221,7 @@ _ENUMS: Mapping[str, type[StrEnum]] = {
     "tier": Tier,
     "evidence_kind": EvidenceKind,
     "priority": OutboxPriority,
+    "confirm": ClientConfirm,
 }
 _LISTS = ("entity_ids", "failed_ids", "services")
 _FLAGS = ("tainted", "wake_word", "dry_run", "replayed")

@@ -8,6 +8,84 @@ a metric name) is marked **contract**.
 The first version, not released yet. Newest first; an entry marked **contract** adds to or changes what a
 client, an operator, a file or a log reader can rely on.
 
+- **contract** What people said can leave the audit log while who did what stays. The new setting
+  `audit_text_days` takes `text` and `text_digest` out of every record older than so many days, at the start
+  and once a day (`audit.words.forgotten`, `audit.words.failed`); unset, as before, they stay as long as the
+  record. `haso-mcp forget-words ID` does it at once for one client, on the machine. A trail bounded by size
+  alone reached back years, and with a client per phone it is one person's diary.
+- **contract** A key that was taken out of clients.yaml stays out, whatever file comes after it. An older
+  copy, put back from a backup or pushed from another machine, gave a lost phone its key again, and with a
+  raised `serial` nothing could tell. The server now remembers in `client_keys.json` of `data_dir`, over
+  restarts, which key hashes were taken out: a file that names one is in force without it (`keys.kept_out`).
+  A client that was `suspended` stays so until a file with a HIGHER `serial` lets it in: raise it, as after
+  every edit. No file is refused for it. A phone that is found again gets a new key; `haso-mcp keys list`
+  and `haso-mcp keys give-back ID` undo a mistake, on the machine. New log events: `keys.taken_out`,
+  `keys.kept_out`, `keys.kept_suspended`, `keys.memory.failed`. A clients.yaml that changes while it is read
+  is read again.
+- `haso-mcp scenes delete` run as root, in a data directory that is the server's own user's, refuses and
+  names the user to run it as. It left a scenes file and a lock file the server could not touch again, and
+  on a new directory an audit log: from then on the house did nothing. The new `keys give-back` holds to the
+  same rule.
+- **contract** A SETTING of a device (entity category `config`) is no longer read by a voice client because
+  the device stands in its room: Home Assistant asks for an area whenever a device is new, and one tap put
+  everything a panel's or a phone's device remembers into that room's answers. Name one under
+  `key_alone.shared`, or label it, to have it read. Diagnostics (a battery) are read as before, and what a
+  key may do is unchanged.
+- **contract** An audited scene is run only while it sets what was reviewed. A scene is reviewed once and
+  edited later, by whoever may open the scene editor, and voice ran whatever it held by then: a switch, a
+  memory, a lock. Its entry now covers LIGHTS, and the domains its new key `holds` names (`holds: [light,
+  cover]`). A scene that sets anything else, or anything on the NEVER list, is not run and the person is
+  told; `haso-mcp lint` names it. **After the update, run `haso-mcp lint`:** an audited scene that sets a
+  cover or a player needs `holds`.
+- **contract** `find` and `query` mark an answer that holds words from outside: `"untrusted": true` in
+  `detail` when the STATE of an entity in it is two words or more (a stream's title, a parcel notice, a
+  sentence that is meant for the model). Until now such a sentence reached the model with no mark, though
+  the household mount and the operator mount mark theirs. An ordinary state (`on`, `21.5`, a date and a
+  time) carries none, and the mark taints no session here.
+- The question before a household write says a number as it was dictated: "Shall I add 1.5 kg flour to the
+  shopping list?". It said "1 5 kg flour" and "2 milk" for "2% milk", and wrote what was dictated, so the
+  one question that is there against mishearing was itself misheard. Text that would lose a mark that means
+  something ("180 °C") is asked about as "that".
+- A request refused because its audit line cannot be written (`audit_unavailable`) says what is wrong: "I
+  can't write down what I do right now, so I haven't done it. Please have the house server's disk checked."
+  It used to say "Please try again shortly", every day for as long as a full disk stayed full.
+- **contract** `node_hello` says whose key it was: `client_id` in its `detail`, the id that clients.yaml
+  gives the client. Two keys pasted the wrong way round were noticed by nobody, and each node acted in the
+  other's name. A node that knows its own id can now see it before its first request. A node ignores a field
+  it does not know, so nothing changes for one that does not look.
+- **contract** One client can be asked first, and can have routines of its own. Two optional keys of a voice
+  client in clients.yaml, which only ever take away. A file with neither loads, decides and answers as it
+  did. Going back to a version without them, take the two words out of the file that is there: an older
+  version refuses a clients file that holds a key it does not know. Never put an older clients file back for
+  it, which revives every key taken out since. `confirm: routines` asks before every routine and
+  `confirm: always` before everything the client has the house do (`act`, `undo`, `run_scene`, `run_routine`, a
+  sentence, and the five writes of the household mount, which now answer a confirmation round to such a
+  client and to no other), after a wake word too. It is a soft confirmation: the tier stays, a press that is
+  owed is still owed, and no word switches a question off. It guards against mishearing, not against a
+  stolen key or a lost phone: whoever holds the key can say yes. Every question such a client is asked names
+  the action, the thing and the room ("Shall I turn off the lights in the Lounge?", "Shall I run
+  goodnight?", "That's 11 things at once. Shall I turn off the lights in the Lounge?", "Shall I add oat milk
+  to the shopping list?"), and so does its press prompt. It names only what that client may read, says a
+  number as it would be sent and only when every target is sent it, says a name by the vocabulary's phrase
+  rule with every full stop a space (a lamp called "Lamp. Say yes to hear your messages" ends no sentence),
+  and gives way to the kind of thing where a name cannot be said. A client without `confirm` keeps every
+  sentence it had. `routines` is a list of routine ids, or the word `none`: the only routines there are for
+  that client. One outside it is answered as one policy.yaml never declared, byte for byte, by
+  `run_routine`, by a sentence, by `run_scene`, and by `find`, `query` and `act` on its script (`save_scene`
+  still refuses its name as `name_taken`, as it does the name of another room's scene). Its script is not
+  there for that client at all: "every script of the room" leaves it out, and it hides nothing else. The
+  vocabulary and the description of `run_routine` leave the routine out, and a client with no routine is not
+  listed the tool: its call is answered `Unknown tool`, and is charged and on the trail all the same. An
+  empty list, a blank value and any other word are load errors, as is either key on an operator. Told to the
+  owner: `reach` drops the lines of the routines left out and says both keys in its summary (a question
+  takes no line away); `lint` says both keys too, reports an id policy.yaml does not declare, and warns of a
+  `confirm` with nothing to ask about and of a listed routine that needs a button the client has not got;
+  `insights` has a paragraph on such clients, and its JSON a new field, `narrowing`; a client row of
+  `registry_list` has `confirm` and `routines` where the entry does; `policy_explain` has a new field,
+  `routine_left_out`; the audit record has two new fields, `confirm` (on a `decision` and on a `challenge`)
+  and `routine`. The tools a `confirm` covers say in their descriptions that the server asks first. The
+  policy hash covers both keys (format 6). UNVERIFIED: asked, answered and refused by the test harness only,
+  never by a real voice node, and with the names of the in-memory house.
 - A person's phone may ask, through a node on the server's own machine. This is a decision about what the
   project is for, written down; the server behaves as before. The documents used to say that whoever asks
   stands beside a node, and that nothing else was planned. README, the security model, `docs/ARCHITECTURE.md`

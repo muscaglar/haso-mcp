@@ -133,7 +133,7 @@ class UnsyncCause(StrEnum):
 
 
 class StoreOperation(StrEnum):
-    """Which operation of a durable store failed: the outbox's, or the agent scenes file's."""
+    """Which operation of a durable store failed: the outbox's, the scenes file's or the keys'."""
 
     LOAD = "load"
     PUT = "put"
@@ -327,7 +327,11 @@ class ErrorEvent(StrEnum):
     WITNESS_SOURCE_FAILED = "witness.source.failed"
     OUTBOX_STORE_FAILED = "outbox.store.failed"
     AUDIT_WRITE_FAILED = "audit.write.failed"
+    AUDIT_WORDS_FAILED = "audit.words.failed"
     KEYS_LOAD_FAILED = "keys.load.failed"
+    KEYS_KEPT_OUT = "keys.kept_out"
+    KEYS_KEPT_SUSPENDED = "keys.kept_suspended"
+    KEYS_MEMORY_FAILED = "keys.memory.failed"
     SCENES_STORE_FAILED = "scenes.store.failed"
 
 

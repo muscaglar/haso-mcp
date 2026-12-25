@@ -131,6 +131,9 @@ haso /opt/haso-mcp/bin/haso-mcp reach
    - A restart reads BOTH files, so it needs no reload after it.
    - A reload that arrives while the server is still starting ends that start. The unit starts it again 5
      seconds later.
+   - **An entry you leave out is out for good**, even if you put it back a minute later: its key never works
+     again. To shut a client out for a while, write `suspended: true`. To undo a slip: `keys give-back`
+     (section 2).
 
 ### Choosing how many entities one request may touch
 
@@ -194,6 +197,31 @@ To raise the number, when the question itself is one too many:
 A request that may run for longer also holds its answer for longer when devices are dead: 10 seconds for
 every four entities (`docs/CONTRACTS.md` section 5, "Request timeout").
 
+### Having one client asked first, or giving it few routines
+
+When: one client is easier to misunderstand than the others, or serves people who should not run the house's
+routines. Both keys stand on that client's entry in `clients.yaml`, and both only take away.
+
+1. **Asked first:** `confirm: routines` asks before every routine, `confirm: always` before everything the
+   client has the house do, a line for a list and a note to a phone included. The question says what a yes
+   would do: "Shall I turn off the lights in the Lounge?" There is no word that switches a question off.
+2. **Its own routines:** `routines: [goodnight]` leaves it that one, `routines: none` leaves it none. The
+   others do not exist for it. It is not shown them, and asking for one gets the answer of a made-up name.
+3. Raise `serial`, run `lint` and `reach`. The routine lines that went are the ones you meant. The summary
+   of either command says `it is asked first before every routine; its only routines: goodnight`.
+4. A client that is asked about everything asks often. Every question that nobody says yes to counts toward
+   `challenge_mints_per_10_min` of its `limits` (6); beyond it the answer is `challenge_mint_limited`. Raise
+   it for such a client. The same answer comes from a client two people share, while one of them walks to the
+   button: give each person a client of their own.
+5. **Before you go back** to a version without these two keys, take the words `confirm` and `routines` out of
+   the clients.yaml that is THERE. An older version refuses a file that holds a key it does not know: at
+   start-up it does not start. **Never put an older clients.yaml back for this:** it names every key that was
+   taken out since, a lost phone's among them, and the older version lets them all in again.
+
+**Which of the two holds against a stolen key, or a lost phone that has one:** `routines` does. `confirm` does
+not, because whoever holds the key can say yes. It guards against a sentence misheard. Nor does it say WHO said
+yes: whoever controls the Home Assistant that passes on two people's requests can ask as either of them.
+
 ## 2. A node was stolen
 
 When: a voice node, or its key, is in the wrong hands. **Revoke first, investigate afterwards.**
@@ -205,7 +233,8 @@ When: a voice node, or its key, is in the wrong hands. **Revoke first, investiga
 - reversible services;
 - numbers inside your clamps (a light's white among them);
 - a light's colour, if your policy.yaml says `colors: {key_alone: true}`;
-- the routines you marked `key_alone: true` (any voice key runs those, whatever its room).
+- the routines you marked `key_alone: true` (any voice key runs those, whatever its room, unless its entry has
+  a `routines` list that leaves them out).
 
 Anything wider needed a press of the confirm button. The server observes the press through Home Assistant,
 and a key cannot fake it.
@@ -249,6 +278,29 @@ From the moment of the reload:
 
 To see those attempts attributed, set `suspended: true` on the entry instead of deleting it. The key is then
 answered 403, and each attempt is an `auth` / `suspended` record naming the client. Delete the entry later.
+
+**The key stays out.** The server remembers it, over restarts too (`docs/CONTRACTS.md` section 7):
+
+- `keys.taken_out` in the log names the client. That line is the proof.
+- An older clients.yaml that is put back, or pushed over this one, does not revive the key. The log says
+  `keys.kept_out` with the client's id. Then look at what else that file undid.
+- To let a `suspended` client back in, the file needs a HIGHER `serial` than the one that suspended it.
+- **Taken out by mistake?** Put the entry back into the file, then give the key back on the machine:
+
+  ```sh
+  # Every client a key was taken out of, and when.
+  sudo systemd-run --pipe --wait --collect --quiet -p User=haso-mcp \
+    -p EnvironmentFile=/etc/haso-mcp/haso-mcp.env \
+    -E HASO_MCP_MODE=standalone -E HASO_MCP_HA_TOKEN_FILE=/dev/null \
+    /opt/haso-mcp/bin/haso-mcp keys list
+  #   ... haso-mcp keys give-back kitchen-node
+  sudo systemctl reload haso-mcp
+  ```
+
+- `keys.memory.failed` in the log: the key is out, but a restart may forget it. `error_type` says why:
+  a full disk (`OSError`; make room, then reload), a file root left behind (`PermissionError`; section 3), or
+  a damaged file (move `client_keys.json` aside, then reload: the keys taken out before this run are
+  forgotten, so make sure clients.yaml names none of them).
 
 **2. Read what the key could do alone.**
 
@@ -321,7 +373,7 @@ Both edits take effect within 5 seconds. Every read that carried words is an `op
 - Raise `serial`, run `lint` and `reach`, reload.
 - Give the key to the node over a channel you trust. It is stored nowhere, so a lost key means another
   `keygen`.
-- Never put the old hash back.
+- Never put the old hash back. It would not work: a node that is found again gets a new key like any other.
 - If the confirm button went missing with the node, remove that device from Home Assistant first. The
   entry's `witness` pins its `unique_id`.
 - Delete `clients.before.yaml` when you are done.
@@ -403,7 +455,9 @@ The server writes a `decision` record BEFORE it acts, and refuses to act when it
 says how bad it is:
 
 - **`kind: "decision"`: voice control is failing closed.** `act`, `run_routine`, `undo` and
-  `handle_utterance` answer `unavailable / audit_unavailable`, and nothing runs.
+  `handle_utterance` answer `unavailable / audit_unavailable`, and nothing runs. The speaker says so to
+  whoever asked: "I can't write down what I do right now, so I haven't done it. Please have the house
+  server's disk checked."
 - **Another `kind`:** the action stood, and only its record is missing.
 - Reads keep working either way.
 
@@ -450,7 +504,8 @@ Rotate without downtime. A client may hold two keys at once for exactly this.
 2. Raise `serial`, reload, and check for `keys.loaded`.
 3. Move the node to the new key.
 4. Watch it say hello: `node.hello` in the log, with the node's `client_id`.
-5. Remove the old entry (or give it a `not_after` a few days ahead). Raise `serial`, reload.
+5. Remove the old entry (or give it a `not_after` a few days ahead). Raise `serial`, reload. A removed key
+   never works again (section 2).
 
 **The form of `not_after`:** an ISO 8601 timestamp WITH a UTC offset, such as
 `"2027-01-01T00:00:00+00:00"`. Only an absent `not_after` means "never expires", and anything else refuses
@@ -767,11 +822,12 @@ a call ends (ok, partial, refused, asked to confirm, unavailable, miss), and a r
 - `tainted_session`: people asking for actions after a calendar, notes or web question. This is by design.
   After a calendar or notes question it happens only while household.yaml's `reads_taint` is true.
 - `never_tier`: somebody asking for a door.
-- `out_of_scope`: a client asking for something outside its key's reach. The client itself was answered a
-  plain miss, by design.
+- `out_of_scope`: a client asking for something outside its key's reach, or for a routine its own list leaves
+  out. The client itself was answered a plain miss, or that there is no such routine, by design.
 
 What to do: `haso-mcp policy-explain` says why one request is refused. `haso-mcp reach` shows a key's reach.
-`key_alone` or `witness_scope` of clients.yaml widens it, if it should reach.
+`key_alone` or `witness_scope` of clients.yaml widens it, if it should reach. For a routine it is the client's
+`routines`.
 
 **Fast-path misses.** Sentences the house did not recognise, the most frequent first. Each went on to the
 node's language model, which is slower.
@@ -796,6 +852,15 @@ Teach the house the ones that are commands:
 - Asked for often and seldom given: the button is in the wrong place, or the thing belongs in a routine.
 - A p95 near `challenge_ttl_s` of policy.yaml (45 s unless you set it): people only just make the deadline.
 
+**Clients asked first (`confirm`), or with a list of `routines`.** Only there when a client's own `confirm` or `routines`
+did something in that stretch.
+
+- `asked first` far above `said yes`: people say no, or nobody answers. If most were meant, `routines` may be
+  enough where the entry says `always`.
+- `asked for, not on its list`: which routines the client called for in vain, and how often. The client was
+  told there is no such routine, or no such tool when its list is empty. A sentence that names one is not
+  counted here: it is a miss like any other.
+
 **Actions, dry runs.** What really ran, how many of those were an `undo`, and how many calls only asked
 "what would happen".
 
@@ -817,6 +882,28 @@ SHA-256 digest (`docs/CONTRACTS.md` section 9). So a missed sentence shows as
 # Does it begin with the digits the report shows?
 printf '%s' 'put the telly on' | sha256sum
 ```
+
+### Taking what somebody said out of the trail
+
+The trail holds the words of every handled or refused request. Once a phone is a client of its own, that is a
+diary of one person. By size alone it reaches back years.
+
+- **For everybody, after a time:** set `audit_text_days` (`HASO_MCP_AUDIT_TEXT_DAYS=30`) and restart. The words
+  and their digests leave every older record, and the log says `audit.words.forgotten`. Below 7, the weekly
+  `insights` no longer counts the sentences the house missed on the days before.
+- **For one client, now** (somebody asks for it, or moved out). List every id that person had:
+
+  ```sh
+  sudo systemd-run --pipe --wait --collect --quiet -p User=haso-mcp \
+    -p EnvironmentFile=/etc/haso-mcp/haso-mcp.env \
+    -E HASO_MCP_MODE=standalone -E HASO_MCP_HA_TOKEN_FILE=/dev/null \
+    /opt/haso-mcp/bin/haso-mcp forget-words phone-ana
+  ```
+
+  How to tell it worked: `3 records hold no words any more.` A second run exits 1. The server need not stop.
+- Who did what to the house stays, by client id. So does every copy of the files elsewhere: a backup that holds
+  `/var/lib/haso-mcp` keeps the words until it is replaced.
+- After a theft (section 2), read the trail BEFORE you take words out of it.
 
 ## 8. Home Assistant over TLS on the home network
 
@@ -1149,8 +1236,9 @@ sudo systemd-run --pipe --wait --collect --quiet -p User=haso-mcp \
 ```
 
 A house's own dashboard runs exactly these, as the service's user, with no language model in between.
-**Never as plain root:** a scenes file root wrote is one the server cannot read. Section 3 says how to hand a
-file back with `chown`.
+**Never as plain root:** a scenes file root wrote is one the server cannot read. `scenes delete` and
+`keys give-back` refuse that and say which user to run them as. Section 3 says how to hand a file back with
+`chown`.
 
 How to tell it worked:
 

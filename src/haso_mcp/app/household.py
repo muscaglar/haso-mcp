@@ -19,13 +19,16 @@ from mcp.server import Server
 from haso_house import ha, household
 from haso_house.domain import SpokenForms
 from haso_house.ports import (
+    AuditSink,
     CallGuard,
+    ChallengeLedger,
     ClientDirectory,
     Clock,
     ConfigSource,
     HaLink,
     HouseView,
     IdSource,
+    RateLimiter,
     TaintLedger,
     Telemetry,
 )
@@ -40,6 +43,9 @@ class HouseholdDeps:
     link: HaLink
     house: HouseView
     guard: CallGuard
+    challenges: ChallengeLedger
+    limiter: RateLimiter
+    audit: AuditSink
     taint: TaintLedger
     clients: ClientDirectory
     clock: Clock
@@ -91,8 +97,12 @@ def _wired(
 ) -> Household:
     clock, telemetry = deps.clock, deps.telemetry
     reads_taint = config.reads_taint  # the desk does it, and the descriptions say so
+    # The house's ONE book of questions: a client has one open question, whichever mount asked it.
+    asking = household.AskFirst(
+        deps.guard, deps.challenges, deps.limiter, deps.audit, clock, telemetry
+    )
     desk = household.HouseholdDesk(
-        deps.guard, deps.taint, clock, telemetry, reads_taint=reads_taint
+        deps.guard, deps.taint, clock, telemetry, reads_taint=reads_taint, asking=asking
     )
     agenda = notes = store = todo = phones = None
     notes_shared = False

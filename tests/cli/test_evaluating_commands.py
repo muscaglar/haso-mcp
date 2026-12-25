@@ -32,7 +32,7 @@ from haso_house.domain import (
     WitnessScope,
 )
 from haso_house.ports import HouseEventListener, HouseUnavailableError, Unsubscribe
-from haso_house.testing import KITCHEN_SPEAKER, FakeHaLink, make_entity
+from haso_house.testing import KITCHEN_SPEAKER, Elm, FakeHaLink, make_entity
 from haso_mcp.app import cli
 from tests.cli.conftest import CommandLine
 
@@ -361,6 +361,26 @@ async def test_lint_names_the_file_and_the_entry_of_everything_the_house_does_no
     ]
     hashes = [key.sha256 for entry in haso.clients.entries for key in entry.keys]
     assert not [sha256 for sha256 in hashes if sha256 in ended.out]
+
+
+async def test_lint_names_an_audited_scene_that_sets_more_than_it_was_reviewed_for(
+    haso: CommandLine,
+) -> None:
+    sets = [Elm.kitchen_ceiling, Elm.lounge_blind, Elm.front_door]
+    haso.house.set_state(EntityId("scene.kitchen_cooking"), "unknown", entity_id=[*sets])
+    haso.house.set_state(EntityId("scene.lounge_movie"), "unknown", entity_id=None)
+
+    ended = await haso("lint")
+
+    errors, _ = _findings(ended.out)
+    policy = haso.root / "policy.yaml"
+    assert ended.code == cli.EXIT_FINDINGS
+    assert errors == [
+        f"{policy}: audited_scenes: scene.kitchen_cooking sets cover.lounge_blind, "
+        "lock.front_door, which its entry does not cover: take that out of the scene, or name "
+        "the domain under `holds` (nothing on the NEVER list can be named)",
+        f"{policy}: audited_scenes: scene.lounge_movie does not list what it sets",
+    ]
 
 
 @pytest.mark.parametrize(
