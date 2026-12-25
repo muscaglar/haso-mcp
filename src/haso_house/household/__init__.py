@@ -6,9 +6,11 @@ Assistant's lists, `phones.py` the tool that puts a note on a listed person's ph
 the household.yaml model, `testing.py` the fakes. Everything this package returns is untrusted
 text, and reading it taints the caller's session unless household.yaml says `reads_taint: false`.
 `speech.py` holds `say_in_room` and its section of household.yaml: it returns no text at all, and
-has the owner's script say one line in another room.
+has the owner's script say one line in another room. `asking.py` asks before a write, for a client
+whose own `confirm` is `always`.
 """
 
+from haso_house.household.asking import AskFirst
 from haso_house.household.calendar import CalendarSource, HaCalendarSource, resolve_calendars
 from haso_house.household.config import (
     HouseholdConfig,
@@ -29,6 +31,7 @@ from haso_house.household.todo import TodoService
 
 __all__ = [
     "AgendaService",
+    "AskFirst",
     "CalendarSource",
     "HaCalendarSource",
     "HouseholdConfig",

@@ -3,7 +3,8 @@
 Every call goes through one `HouseholdDesk`: admitted, the turn's claims folded into the taint
 mirror, and concluded (audited). A successful READ taints the caller's session there and then,
 because calendar titles and notes are third-party text, unless household.yaml says
-`reads_taint: false`; a WRITE is refused once the session is tainted, by whatever tainted it.
+`reads_taint: false`; a WRITE is refused once the session is tainted, by whatever tainted it, and
+is asked about first for a client whose own `confirm` is `always` (`asking.py`).
 """
 
 from __future__ import annotations
@@ -19,6 +20,7 @@ from haso_house.domain import (
     AgendaRange,
     AgendaWindow,
     CallContext,
+    ConfirmationRound,
     EntryPoint,
     EnvelopeStatus,
     JsonValue,
@@ -27,8 +29,10 @@ from haso_house.domain import (
     SpokenForms,
     TaintCause,
     ToolEnvelope,
+    ToolOutcome,
     with_spoken,
 )
+from haso_house.household.asking import FIRST_ROUND, AskFirst, Write, note_question
 from haso_house.household.calendar import CalendarSource
 from haso_house.household.notes import NotesError, NotesStore
 from haso_house.ports import (
@@ -60,11 +64,16 @@ class HouseholdDesk:
         telemetry: Telemetry,
         *,
         reads_taint: bool = True,
+        asking: AskFirst | None = None,
     ) -> None:
-        """`reads_taint` is household.yaml's: False leaves a session as a read found it."""
+        """`reads_taint` is household.yaml's: False leaves a session as a read found it.
+
+        Without `asking` nobody can be asked: a client that is asked first is then refused.
+        """
         self._guard = guard
         self._taint = taint
         self._reads_taint = reads_taint
+        self._asking = asking
         self.clock = clock
         self.telemetry = telemetry
 
@@ -74,14 +83,12 @@ class HouseholdDesk:
         tool: EntryPoint,
         work: Callable[[], Awaitable[ToolEnvelope]],
         *,
-        writes: bool = False,
         text: str | None = None,
     ) -> ToolEnvelope:
-        """Run `work` once admitted. A read that succeeds taints; a tainted write is refused.
+        """Run the read `work` once admitted. One that succeeds taints, unless `reads_taint` is off.
 
-        A read taints only with `reads_taint`, the default. A write is refused in a session that
-        is tainted by anything at all: a read, the client's claim, an announcement. A read that
-        could not taint, for want of a usable turn claim to name its session, is refused too.
+        A read that could not taint, for want of a usable turn claim to name its session, is
+        refused: third-party text with no session to mark, no later `act` could know it was read.
         """
         # The tool is fixed HERE: admission and audit must not trust what an adapter wrote.
         ctx = replace(ctx, tool=tool)
@@ -91,16 +98,51 @@ class HouseholdDesk:
         if envelope is None:
             client_id, session_id = ctx.client.client_id, ctx.claims.session_id
             tainted = self._taint.observe(client_id, ctx.claims)
-            # Third-party text with no session to mark: no later `act` could know it was read.
-            unmarkable = not writes and self._reads_taint and session_id is None
-            if (writes and tainted) or unmarkable:
+            if self._reads_taint and session_id is None:
                 envelope = ToolEnvelope.because(ReasonCode.TAINTED_SESSION)
             else:
                 envelope = await work()
-            reads_ok = not writes and envelope.status is EnvelopeStatus.OK
-            if reads_ok and session_id is not None and self._reads_taint:
+            read = envelope.status is EnvelopeStatus.OK
+            if read and session_id is not None and self._reads_taint:
                 self._taint.taint_session(client_id, session_id, TaintCause.HOUSEHOLD_READ)
         return await self._guard.conclude(ctx, envelope, started, tainted=tainted, text=text)
+
+    async def write(
+        self,
+        ctx: CallContext,
+        write: Write,
+        work: Callable[[], Awaitable[ToolEnvelope]],
+        confirmation: ConfirmationRound,
+        *,
+        text: str | None = None,
+    ) -> ToolOutcome:
+        """Run the write `work` once admitted, and once a client that is asked first said yes.
+
+        It is refused in a session that is tainted by anything at all: a read, the client's
+        claim, an announcement. That comes first: nobody is asked about a write that would not run.
+        """
+        ctx = replace(ctx, tool=write.tool)
+        started = self.clock.monotonic()
+        outcome: ToolOutcome | None = self._guard.admit(ctx, charge=not confirmation.is_retry)
+        tainted: bool | None = None
+        if outcome is None:
+            tainted = self._taint.observe(ctx.client.client_id, ctx.claims)
+            if tainted:
+                outcome = ToolEnvelope.because(ReasonCode.TAINTED_SESSION)
+            else:
+                settled = await self._settled(ctx, write, confirmation)
+                outcome = await work() if settled is None else settled
+        envelope = outcome if isinstance(outcome, ToolEnvelope) else outcome.envelope
+        await self._guard.conclude(ctx, envelope, started, tainted=tainted, text=text)
+        return outcome
+
+    async def _settled(
+        self, ctx: CallContext, write: Write, confirmation: ConfirmationRound
+    ) -> ToolOutcome | None:
+        if self._asking is not None:
+            return await self._asking.settle(ctx, write, confirmation)
+        asks = confirmation.is_retry or ctx.client.asks_first(routine=False)
+        return ToolEnvelope.because(ReasonCode.CONFIRMATION_UNSUPPORTED) if asks else None
 
 
 def agenda_window(span: AgendaRange, now: datetime, zone: ZoneInfo) -> AgendaWindow:
@@ -219,7 +261,9 @@ class NotesService:
 
         return await self._desk.serve(ctx, EntryPoint.NOTES_READ, _guarded(read), text=note_id)
 
-    async def notes_append(self, ctx: CallContext, text: str) -> ToolEnvelope:
+    async def notes_append(
+        self, ctx: CallContext, text: str, confirmation: ConfirmationRound = FIRST_ROUND
+    ) -> ToolOutcome:
         """Add one line to the voice inbox, in an untainted session only."""
 
         async def append() -> ToolEnvelope:
@@ -227,9 +271,12 @@ class NotesService:
             self._desk.telemetry.event(LogEvent.HOUSEHOLD_NOTES_APPENDED)
             return ToolEnvelope.ok(say="Noted.")
 
-        return await self._desk.serve(
-            ctx, EntryPoint.NOTES_APPEND, _guarded(append, say=_NOT_SAVED), writes=True, text=text
-        )
+        async def question() -> str:
+            return note_question(text)
+
+        write = Write(EntryPoint.NOTES_APPEND, {"text": text}, question)
+        work = _guarded(append, say=_NOT_SAVED)
+        return await self._desk.write(ctx, write, work, confirmation, text=text)
 
 
 def _guarded(

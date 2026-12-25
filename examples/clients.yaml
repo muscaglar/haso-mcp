@@ -75,7 +75,8 @@ clients:
     # Two optional keys that only ever take away. Leave them out and policy.yaml decides alone.
     # `confirm` has this client asked first, in words that name the action, the thing and the room
     # ("Shall I turn off the lights in the Lounge?"): `routines` before every routine, `always`
-    # before everything it has the house do. It stops a request nobody meant, not a stolen key.
+    # before everything it has the house do, a line for a list or a note to a phone included. It
+    # stops a request nobody meant, not a stolen key: whoever holds the key can say yes.
     # `routines` is the ONLY routines there are for this client, by their id in policy.yaml, or
     # the word `none`; any other is answered as one nobody declared. docs/CONTRACTS.md section 7.
     # confirm: routines

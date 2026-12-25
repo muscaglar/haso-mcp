@@ -11,7 +11,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from types import MappingProxyType
 
-from haso_house.domain import ClientConfirm, EntryPoint, Routine
+from haso_house.domain import ENTRY_POINTS, ClientConfirm, EntryPoint, Routine, Scope
 
 _E = EntryPoint
 
@@ -41,7 +41,8 @@ _ASKED_FIRST = "The server asks the person before it runs: do not ask them yours
 _ASKS_BEFORE: Mapping[ClientConfirm, frozenset[EntryPoint]] = MappingProxyType(
     {
         ClientConfirm.ROUTINES: frozenset({_E.RUN_ROUTINE}),
-        ClientConfirm.ALWAYS: frozenset({_E.RUN_ROUTINE, _E.ACT, _E.UNDO, _E.RUN_SCENE}),
+        ClientConfirm.ALWAYS: frozenset({_E.RUN_ROUTINE, _E.ACT, _E.UNDO, _E.RUN_SCENE})
+        | {tool for tool, spec in ENTRY_POINTS.items() if spec.scope is Scope.HOUSEHOLD_WRITE},
     }
 )
 
@@ -279,27 +280,37 @@ def _named(routine: Routine) -> str:
 
 
 def household_descriptions(
-    reads_taint: bool = True, people: Sequence[str] = (), rooms: Sequence[str] = ()
+    reads_taint: bool = True,
+    people: Sequence[str] = (),
+    rooms: Sequence[str] = (),
+    *,
+    confirm: ClientConfirm | None = None,
 ) -> Mapping[EntryPoint, str]:
     """`TOOL_DESCRIPTIONS`, with the household tools saying what a read costs the conversation.
 
-    With `reads_taint` (household.yaml's, true unless the owner writes false), no `people` and no
-    `rooms` it is `TOOL_DESCRIPTIONS` itself: a read ends house control, and the writes, for the
-    conversation. Without it a read ends nothing, and a write is still refused for untrusted
-    content from elsewhere or a session the house cannot vouch for; a model told otherwise would
-    refuse, itself, what the server would do, or promise what it would refuse. `send_to_phone`
-    names `people`, household.yaml's names in its order, in quotes: at most eight, each one
-    printable line of at most 40 characters, which the household.yaml parser makes sure of.
+    With `reads_taint` (household.yaml's, true unless the owner writes false), no `people`, no
+    `rooms` and no `confirm` it is `TOOL_DESCRIPTIONS` itself: a read ends house control, and the
+    writes, for the conversation. Without it a read ends nothing, and a write is still refused
+    for untrusted content from elsewhere or a session the house cannot vouch for; a model told
+    otherwise would refuse, itself, what the server would do, or promise what it would refuse.
+    `send_to_phone` names `people`, household.yaml's names in its order, in quotes: at most
+    eight, each one printable line of at most 40 characters, which the household.yaml parser
+    makes sure of.
 
     `rooms` are household.yaml's `speech.rooms`, as the owner spells them: `say_in_room` names
     them, as `run_routine` names its routines. The parser bounds them: at most twelve, each ONE
     line of at most `MAX_ROOM_NAME_LENGTH` characters.
+
+    `confirm` is the caller's own: each write it covers says that the server asks first.
     """
     described = (
         TOOL_DESCRIPTIONS
         if reads_taint
         else MappingProxyType({**TOOL_DESCRIPTIONS, **_WHEN_READS_DO_NOT_TAINT})
     )
+    if confirm is not None:
+        asked = {tool: f"{described[tool]} {_ASKED_FIRST}" for tool in _ASKS_BEFORE[confirm]}
+        described = MappingProxyType({**described, **asked})
     if people:
         quoted = "; ".join(f'"{name}"' for name in people)
         named = f"{described[_E.SEND_TO_PHONE]} People: {quoted}."

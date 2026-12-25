@@ -200,8 +200,8 @@ When: one client is easier to misunderstand than the others, or serves people wh
 routines. Both keys stand on that client's entry in `clients.yaml`, and both only take away.
 
 1. **Asked first:** `confirm: routines` asks before every routine, `confirm: always` before everything the
-   client has the house do. The question says what a yes would do: "Shall I turn off the lights in the
-   Lounge?" There is no word that switches a question off.
+   client has the house do, a line for a list and a note to a phone included. The question says what a yes
+   would do: "Shall I turn off the lights in the Lounge?" There is no word that switches a question off.
 2. **Its own routines:** `routines: [goodnight]` leaves it that one, `routines: none` leaves it none. The
    others do not exist for it. It is not shown them, and asking for one gets the answer of a made-up name.
 3. Raise `serial`, run `lint` and `reach`. The routine lines that went are the ones you meant. The summary

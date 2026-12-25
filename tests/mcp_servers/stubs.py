@@ -249,8 +249,10 @@ class StubNotes:
     async def notes_read(self, ctx: CallContext, note_id: str) -> ToolEnvelope:
         return self.script.envelope(Asked("notes_read", ctx, note_id))
 
-    async def notes_append(self, ctx: CallContext, text: str) -> ToolEnvelope:
-        return self.script.envelope(Asked("notes_append", ctx, text))
+    async def notes_append(
+        self, ctx: CallContext, text: str, confirmation: ConfirmationRound
+    ) -> ToolOutcome:
+        return self.script.outcome(Asked("notes_append", ctx, text, confirmation))
 
 
 @dataclass(frozen=True, slots=True)
@@ -260,19 +262,25 @@ class StubTodo:
     async def todo_list(self, ctx: CallContext, list_name: str | None) -> ToolEnvelope:
         return self.script.envelope(Asked("todo_list", ctx, list_name))
 
-    async def todo_add(self, ctx: CallContext, request: TodoItemRequest) -> ToolEnvelope:
-        return self.script.envelope(Asked("todo_add", ctx, request))
+    async def todo_add(
+        self, ctx: CallContext, request: TodoItemRequest, confirmation: ConfirmationRound
+    ) -> ToolOutcome:
+        return self.script.outcome(Asked("todo_add", ctx, request, confirmation))
 
-    async def todo_done(self, ctx: CallContext, request: TodoItemRequest) -> ToolEnvelope:
-        return self.script.envelope(Asked("todo_done", ctx, request))
+    async def todo_done(
+        self, ctx: CallContext, request: TodoItemRequest, confirmation: ConfirmationRound
+    ) -> ToolOutcome:
+        return self.script.outcome(Asked("todo_done", ctx, request, confirmation))
 
 
 @dataclass(frozen=True, slots=True)
 class StubPhones:
     script: Script
 
-    async def send_to_phone(self, ctx: CallContext, request: PhoneMessageRequest) -> ToolEnvelope:
-        return self.script.envelope(Asked("send_to_phone", ctx, request))
+    async def send_to_phone(
+        self, ctx: CallContext, request: PhoneMessageRequest, confirmation: ConfirmationRound
+    ) -> ToolOutcome:
+        return self.script.outcome(Asked("send_to_phone", ctx, request, confirmation))
 
 
 @dataclass(frozen=True, slots=True)
@@ -280,8 +288,10 @@ class StubSpeech:
     script: Script
     rooms: tuple[str, ...] = ()
 
-    async def say_in_room(self, ctx: CallContext, request: SayInRoomRequest) -> ToolEnvelope:
-        return self.script.envelope(Asked("say_in_room", ctx, request))
+    async def say_in_room(
+        self, ctx: CallContext, request: SayInRoomRequest, confirmation: ConfirmationRound
+    ) -> ToolOutcome:
+        return self.script.outcome(Asked("say_in_room", ctx, request, confirmation))
 
 
 PROMPT = "Shall I open the lounge blind?"

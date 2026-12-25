@@ -95,10 +95,11 @@ BUTTON = (
     "warning: client lounge-node: routines welcome_home needs the confirm button, and the client "
     "has no witness: it can never run it"
 )
-NOTHING_TO_ASK = "warning: client lounge-node: confirm: routines asks nothing: it has no routine"
-HOUSEHOLD = "warning: client lounge-node: confirm: always does not cover the household mount"
+ROUTINES_ASK_NOTHING = "warning: client lounge-node: confirm: routines asks nothing"
+NOTHING_TO_ASK = f"{ROUTINES_ASK_NOTHING}: it has no routine to run"
+NO_SCOPE = "warning: client lounge-node: confirm asks nothing: the client holds neither house:act"
 READS = frozenset({Scope.HOUSE_READ, Scope.NODE_SELF})
-WRITES = READS | {Scope.HOUSE_ACT, Scope.HOUSEHOLD_WRITE}
+WRITES = READS | {Scope.HOUSEHOLD_WRITE}
 
 
 @pytest.mark.parametrize(
@@ -112,10 +113,14 @@ WRITES = READS | {Scope.HOUSE_ACT, Scope.HOUSEHOLD_WRITE}
         ({"confirm": ClientConfirm.ROUTINES, "routines": NO_ROUTINE}, [NOTHING_TO_ASK]),
         (
             {"confirm": ClientConfirm.ROUTINES, "scopes": READS},
-            ["warning: client lounge-node: confirm asks nothing: the client holds no house:act"],
+            [f"{ROUTINES_ASK_NOTHING}: the client holds no house:act"],
         ),
-        ({"confirm": ClientConfirm.ALWAYS, "scopes": WRITES}, [HOUSEHOLD]),
-        ({"confirm": ClientConfirm.ROUTINES, "scopes": WRITES}, []),
+        ({"confirm": ClientConfirm.ALWAYS, "scopes": READS}, [NO_SCOPE]),
+        ({"confirm": ClientConfirm.ALWAYS, "scopes": WRITES}, []),
+        (
+            {"confirm": ClientConfirm.ROUTINES, "scopes": WRITES},
+            [f"{ROUTINES_ASK_NOTHING}: the client holds no house:act"],
+        ),
     ],
     ids=[
         "neither key",
@@ -124,9 +129,10 @@ WRITES = READS | {Scope.HOUSE_ACT, Scope.HOUSEHOLD_WRITE}
         "all asked about, no routine",
         "a routine that needs a button it has not got",
         "nothing to ask about",
-        "a key that only reads",
-        "household writes ask nothing",
-        "household writes, routines asked about",
+        "routines asked about, by a key that only reads",
+        "all asked about, by a key that only reads",
+        "all asked about, and only household writes to ask about",
+        "routines asked about, and only household writes",
     ],
 )
 async def test_lint_warns_of_what_an_entry_says_and_cannot_do_and_never_fails(

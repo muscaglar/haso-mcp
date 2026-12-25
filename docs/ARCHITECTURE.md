@@ -243,6 +243,8 @@ src/haso_house/
     phones.py             PhoneService: `send_to_phone` over `PhoneHa`, which has no port of its own either
     speech.py             SpeechConfig (household.yaml's `speech`); SpeechService: `say_in_room` over
                           `SpeechHa`, a household write that keeps neither the room nor the words
+    asking.py             AskFirst: the question before a write, for a client with `confirm: always`; and
+                          what each question says
     config.py testing.py  the household.yaml model and the credentials file; a fake of each port
 src/haso_mcp/
   envelope.py             ToolEnvelope <-> MCP structured content                 [tests/mcp_plumbing]
@@ -259,7 +261,7 @@ src/haso_mcp/
   voice_server.py         the server for /voice/mcp                               [tests/mcp_servers]
   operator_server.py      the server for /operator/mcp, a SEPARATE object         [tests/mcp_servers]
   household_server.py     the server for /household/mcp, a THIRD object; serves only the tools whose source
-                          household.yaml configures                               [tests/e2e]
+                          household.yaml configures; a write may answer a confirmation round [tests/e2e]
   gate.py                 PreAuthGate: pure ASGI, ahead of all SDK parsing        [tests/http_gate]
   auth_journal.py         every 401 and 403: classified, logged, audited, once    [tests/http_gate]
   routes.py               /healthz, /metrics; neither takes a key, so /metrics names no client and
@@ -744,9 +746,11 @@ below change anything: `TodoHa` writes to-do lists, `PhoneHa` a note to a phone.
   item) an item the facade itself read. Any other list reference is refused before the mirror is asked.
 - The entity is found by reference on the mirror. Domain, service and the one writable status,
   `completed`, are literals of the codec.
-- None of it is `CallService`, is in the frozen table (nineteen pairs, as before) or passes the executor,
-  the policy engine or a confirmation. A shopping list is not the house. The household mount keeps its own
-  narrow path, as the calendar read does.
+- None of it is `CallService`, is in the frozen table (nineteen pairs, as before) or passes the executor or
+  the policy engine. A shopping list is not the house. The household mount keeps its own narrow path, as the
+  calendar read does.
+- No tier asks about it. A client whose own `confirm` is `always` is asked before each household write, by
+  `HouseholdDesk.write` and `AskFirst`, through the one book of challenges.
 - An item's summary is somebody else's text. The decoder keeps one printable line and the uid, which never
   leaves the server. The read taints (unless household.yaml says `reads_taint: false`), and the two writes
   are refused once tainted.

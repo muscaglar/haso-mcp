@@ -245,7 +245,18 @@ class Container:
         self.household: Household | None = None
         if settings.household_file is not None:
             shared = HouseholdDeps(
-                link, model, guard, taint, registry, clock, ids, telemetry, spoken
+                link,
+                model,
+                guard,
+                core.book,
+                limiter,
+                audit,
+                taint,
+                registry,
+                clock,
+                ids,
+                telemetry,
+                spoken,
             )
             self.household = wire_household(settings.household_file, shared, self._mailbox)
             self._to_run.extend(self.household.services)

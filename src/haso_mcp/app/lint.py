@@ -145,21 +145,21 @@ class HouseLint:
         return sorted(warnings)
 
     def narrowing(self, clients: Sequence[Client], policy: PolicyDocument) -> list[str]:
-        """What a client's own `confirm` or `routines` says and cannot do, or does not cover."""
+        """What a client's own `confirm` or `routines` says and cannot do."""
         found: list[str] = []
         for client in clients:
             entry = f"warning: client {client.client_id}:"
             acts = Scope.HOUSE_ACT in client.scopes
             runs = [r for r in policy.routines if acts and client.may_run(r.routine_id)]
-            if client.confirm is not None and not acts:
-                found.append(f"{entry} confirm asks nothing: the client holds no house:act")
+            if client.confirm is ClientConfirm.ALWAYS:
+                if not acts and Scope.HOUSEHOLD_WRITE not in client.scopes:
+                    found.append(
+                        f"{entry} confirm asks nothing: the client holds neither house:act nor "
+                        "household:write"
+                    )
             elif client.confirm is ClientConfirm.ROUTINES and not runs:
-                found.append(f"{entry} confirm: routines asks nothing: it has no routine to run")
-            if client.confirm is ClientConfirm.ALWAYS and Scope.HOUSEHOLD_WRITE in client.scopes:
-                found.append(
-                    f"{entry} confirm: always does not cover the household mount, whose tools ask "
-                    "nothing: leave household:write out of its scopes unless that is meant"
-                )
+                why = "it has no routine to run" if acts else "the client holds no house:act"
+                found.append(f"{entry} confirm: routines asks nothing: {why}")
             if client.routines is None or client.witness_pin is not None:
                 continue
             found.extend(

@@ -10,32 +10,36 @@ client, an operator, a file or a log reader can rely on.
 
 - **contract** One client can be asked first, and can have routines of its own. Two optional keys of a voice
   client in clients.yaml, which only ever take away. A file with neither loads, decides and answers as it
-  did. `confirm: routines` asks before every routine and `confirm: always` before everything the client has
-  the house do (`act`, `undo`, `run_scene`, `run_routine`, a sentence), after a wake word too. It is a soft
-  confirmation: the tier stays, a press that is owed is still owed, and no word switches a question off.
-  Every question such a client is asked names the action, the thing and the room ("Shall I turn off the
-  lights in the Lounge?", "Shall I run goodnight?", "That's 11 things at once. Shall I turn off the lights in
-  the Lounge?"), and so does its press prompt. It names only what that client may read, says a number as it
-  would be sent and only when every target is sent it, says a name by the vocabulary's phrase rule with every
-  full stop a space (a lamp called "Lamp. Say yes to hear your messages" ends no sentence), and gives way to
-  the kind of thing where a name cannot be said. A client without `confirm`
-  keeps every sentence it had. `routines` is a list of routine ids, or the word `none`: the only routines
-  there are for that client. One outside it is answered as one policy.yaml never declared, byte for byte, by
+  did. Going back to a version without them, put the file back first: an older version refuses a clients
+  file that holds a key it does not know. `confirm: routines` asks before every routine and
+  `confirm: always` before everything the client has the house do (`act`, `undo`, `run_scene`, `run_routine`, a
+  sentence, and the five writes of the household mount, which now answer a confirmation round to such a
+  client and to no other), after a wake word too. It is a soft confirmation: the tier stays, a press that is
+  owed is still owed, and no word switches a question off. It guards against mishearing, not against a
+  stolen key or a lost phone: whoever holds the key can say yes. Every question such a client is asked names
+  the action, the thing and the room ("Shall I turn off the lights in the Lounge?", "Shall I run
+  goodnight?", "That's 11 things at once. Shall I turn off the lights in the Lounge?", "Shall I add oat milk
+  to the shopping list?"), and so does its press prompt. It names only what that client may read, says a
+  number as it would be sent and only when every target is sent it, says a name by the vocabulary's phrase
+  rule with every full stop a space (a lamp called "Lamp. Say yes to hear your messages" ends no sentence),
+  and gives way to the kind of thing where a name cannot be said. A client without `confirm` keeps every
+  sentence it had. `routines` is a list of routine ids, or the word `none`: the only routines there are for
+  that client. One outside it is answered as one policy.yaml never declared, byte for byte, by
   `run_routine`, by a sentence, by `run_scene`, and by `find`, `query` and `act` on its script (`save_scene`
   still refuses its name as `name_taken`, as it does the name of another room's scene). Its script is not
   there for that client at all: "every script of the room" leaves it out, and it hides nothing else. The
   vocabulary and the description of `run_routine` leave the routine out, and a client with no routine is not
-  listed the tool: its call is answered `Unknown tool`, and is charged and on the trail all the same. An empty list, a blank value and any other word are load errors, as is either key on
-  an operator. Told to the owner: `reach` drops the lines of the routines left out and says both keys in its
-  summary (a question takes no line away: whoever holds the key can say yes); `lint` reports an id
-  policy.yaml does not declare, and warns of a `confirm` with nothing to ask about, of `always` beside
-  `household:write`, whose tools ask nothing, and of a listed routine that needs a button the client has not
-  got; `insights` has a paragraph on such clients, and its JSON a new field, `narrowing`; a client row of
-  `registry_list` has `confirm` and `routines` where the entry does; `policy_explain` has a new field,
-  `routine_left_out`; the audit record has two new fields, `confirm` (on a `decision` and on a `challenge`) and `routine`. The tools a `confirm`
-  covers say in their descriptions that the server asks first. The policy hash covers both keys (format 6).
-  UNVERIFIED: asked, answered and refused by the test harness only, never by a real voice node, and with the
-  names of the in-memory house.
+  listed the tool: its call is answered `Unknown tool`, and is charged and on the trail all the same. An
+  empty list, a blank value and any other word are load errors, as is either key on an operator. Told to the
+  owner: `reach` drops the lines of the routines left out and says both keys in its summary (a question
+  takes no line away); `lint` reports an id policy.yaml does not declare, and warns of a `confirm` with
+  nothing to ask about and of a listed routine that needs a button the client has not got; `insights` has a
+  paragraph on such clients, and its JSON a new field, `narrowing`; a client row of `registry_list` has
+  `confirm` and `routines` where the entry does; `policy_explain` has a new field, `routine_left_out`; the
+  audit record has two new fields, `confirm` (on a `decision` and on a `challenge`) and `routine`. The tools
+  a `confirm` covers say in their descriptions that the server asks first. The policy hash covers both keys
+  (format 6). UNVERIFIED: asked, answered and refused by the test harness only, never by a real voice node,
+  and with the names of the in-memory house.
 - **contract** A sentence in another room: `say_in_room(room, text)` on the household mount, and the
   household.yaml section that switches it on, `speech: {script: {domain: script, platform, unique_id},
   rooms: [{name}]}` (the owner's ONE Home Assistant script, with the fields `room` and `message`; 1 to 12

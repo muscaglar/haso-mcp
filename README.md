@@ -83,8 +83,8 @@ The tier is decided by the server on the entities a request resolves to, never o
   too: "Restart Home Assistant? The house will be offline for a minute or two." A routine that needs the
   button says it before asking for the press.
 - One client can be asked first more often than the rest: `confirm: routines` in `clients.yaml` before
-  every routine, `confirm: always` before everything it has the house do. Its questions name the action,
-  the thing and the room: "Shall I turn off the lights in the Lounge?"
+  every routine, `confirm: always` before everything it has the house do, a household write included.
+  Its questions name the action, the thing and the room: "Shall I turn off the lights in the Lounge?"
 - A speaker with no confirm button is asked the same "yes" for more entities than that, up to the
   witness cap ("That's 11 things at once. Shall I go ahead?"; `limits.many_without_witness: ask`, the
   default).

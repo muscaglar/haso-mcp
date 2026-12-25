@@ -30,7 +30,7 @@ from haso_house.domain import (
     TurnClaims,
 )
 from haso_house.ha import PhoneHa
-from haso_house.household import HouseholdConfigError, HouseholdDesk, PhoneService, parse_household
+from haso_house.household import HouseholdConfigError, HouseholdDesk, parse_household
 from haso_house.ports import HaRequestFailedError, LogEvent
 from haso_house.testing import (
     FakeClock,
@@ -43,6 +43,7 @@ from haso_house.testing import (
     elm_cottage,
     kitchen_node,
 )
+from tests.household.unasked import UnaskedPhones
 
 SESSION = (ClientId("kitchen-node"), SessionId("session-1"))
 WAIT_S = 5.0  # a real-time bound on a wait that needs none: a stuck one fails instead of hanging
@@ -70,7 +71,7 @@ class Rig:
             self.guard, self.taint, self.clock, self.telemetry, reads_taint=reads_taint
         )
         actions = [person.notify for person in config.people]
-        self.phones = PhoneService(desk, PhoneHa(self.link, actions), config)
+        self.phones = UnaskedPhones(desk, PhoneHa(self.link, actions), config)
 
     def ctx(self, claims: TurnClaims | None = None) -> CallContext:
         # The adapter's tool is deliberately wrong: the use case fixes its own.

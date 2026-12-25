@@ -400,7 +400,7 @@ input schema first.
   (`run_routine`, below). So no client has to.
 - For a client with `confirm` (section 7), the description of each tool it covers says: "The server asks the
   person before it runs: do not ask them yourself first." With `routines` that is `run_routine`; with
-  `always` also `act`, `undo` and `run_scene`.
+  `always` also `act`, `undo` and `run_scene`, and the five writes of the household mount (section 3.3).
 - `weather` is listed only when policy.yaml has a `weather` key, and `location` only when it has a
   `location` key.
 - `run_scene` and `save_scene` are listed only when policy.yaml has an `agent_scenes` key (section 8). The
@@ -1430,6 +1430,28 @@ first rule off, and only the first.
   read), an unusable claim, an announcement (section 4), or a mirror that had to forget.
 - Everything the mount returns still says `"untrusted": true`.
 
+**A client with `confirm: always` is asked before each of the five writes** (`clients[].confirm`, section 7).
+No other client is asked anything on this mount.
+
+- It is a SOFT round of section 5, with a state sealed for this mount alone. The person says yes, and the
+  identical call writes once.
+- The question says what was dictated, when it is a phrase of the vocabulary (section 4), and else "that":
+
+| Tool | The question |
+|---|---|
+| `notes_append` | "Shall I note down feed the cat?", "Shall I note that down?" |
+| `todo_add` | "Shall I add oat milk to the shopping list?" |
+| `todo_done` | "Shall I tick off bread on the shopping list?" |
+| `send_to_phone` | "Shall I send the note back by six to Ana's phone?", with a destination ", with directions to Old Mill?" A title is not said |
+| `say_in_room` | "Shall I say dinner is ready in the Snug?" |
+
+- Nobody is asked about a write that could not be done: a list, a person, a room or an open item there is
+  not, or a note too long for a phone, is answered at once, as below. So is a tainted session.
+- The yes is bound to the client, the tool and the digest of ALL the arguments. A session tainted before the
+  yes comes is refused, and nothing is written.
+- The question itself is on no log line and not on the trail. A `challenge` record says that it was asked and
+  answered (section 9).
+
 **The descriptions say which rule holds.** The descriptions of the eight tools that read or write say so. A
 model then neither refuses what the server would do, nor promises what it would refuse.
 
@@ -1921,6 +1943,7 @@ wrote it: "Restart Home Assistant? The house will be offline for a minute or two
 **The question of a client with `confirm`.** clients.yaml may have a client asked first before every routine,
 or before everything (`confirm`, section 7). Every question THAT client is asked, whatever raised it, names
 the action, the thing and the room. A client without `confirm` keeps every sentence above, word for word.
+Those of the household mount are in section 3.3.
 
 | What was asked | The question |
 |---|---|
@@ -2258,13 +2281,13 @@ key alone.
 - `haso-mcp lint` reports a reference that does not resolve to exactly one entity. Until it does, the helper
   is simply never heard.
 
-**`confirm`: asked first** (voice only). It only ADDS questions. It lowers no tier and takes no question away.
+**`confirm`: asked first** (voice only). It only ADDS questions. It lowers no tier and switches none off.
 
 | Value | What is asked about first, on every request |
 |---|---|
 | absent | what policy.yaml asks about (section 8), and nothing else |
 | `routines` | also every routine: `run_routine`, and a sentence that names one |
-| `always` | also everything else the client has the house do: `act`, `undo`, `run_scene`, a sentence |
+| `always` | also everything else the client has the house do: `act`, `undo`, `run_scene`, a sentence, and the five writes of the household mount (section 3.3) |
 
 - It holds after a wake word and with nothing playing too.
 - It is a SOFT round (section 5): the client is asked, and a yes runs the request once. When something else
@@ -2272,6 +2295,10 @@ key alone.
 - What needs the button still needs the press. A yes never stands in for it.
 - The question names the action, the thing and the room (section 5).
 - A question nobody says yes to counts toward `challenge_mints_per_10_min`, as any does (`limits`, below).
+- More questions meet the rule of ONE open question per client (section 5) more often. In the same
+  conversation, a new one takes the place of the one that is open, a press that is awaited included. From
+  another conversation, a request that has to ask is `refused / challenge_mint_limited` while a press is
+  awaited: without `confirm` it would have run.
 - A client that cannot be asked (section 5) is refused what it would have been asked about:
   `confirmation_unsupported`.
 - It guards against a sentence misheard and a model that misunderstood. It does NOT guard against a stolen
@@ -2773,7 +2800,7 @@ attribution lives here. This section is for operators and for anyone who reads t
 | `tool_call` | - | the call guard, at the end of every call. Not for a successful `node_hello` or outbox read (30-second polls). Repeated refusals that admission itself gives (`rate_limited`, `client_suspended`, `scope_missing`) are coalesced into one record a minute per client, bucket and reason, with `count`; the first is written at once. A call the client abandoned has no `tool_call` record: a `decision` and an `execution` without one is how a hang-up looks. |
 | `decision` | - | the actuation use case, BEFORE anything runs |
 | `execution` | - | the executor itself, inside the run it shields from cancellation, so the record exists even when the client has hung up |
-| `challenge` | `minted`, `consumed`, `declined` (reason `confirmation_declined`), `refused` (with `reason`: a ledger refusal, `client_suspended` or `policy_changed`) | the actuation use case. A challenge that silently expires or is superseded leaves no audit record (it is a log event); its later retry is `refused`. |
+| `challenge` | `minted`, `consumed`, `declined` (reason `confirmation_declined`), `refused` (with `reason`: a ledger refusal, `client_suspended` or `policy_changed`) | the actuation use case, and the household mount's writes for a client with `confirm: always`, whose `tool_call` is the only other record. A challenge that silently expires or is superseded leaves no audit record (it is a log event); its later retry is `refused`. |
 | `announcement` | `queued`, `acked` | `queued`: the announcement pull, once per listing node, with `target_client_id`, `entity_ids` (the helper), `item_id`, `priority` and `tainted`, and NO `client_id`, `request_id` or `tool`, because no client asked. `acked`: the node's `outbox_ack` |
 | `auth` | `missing_key`, `unknown_key`, `expired_key`, `suspended`, `wrong_mount` | the gate, for every 401 and 403; at most one record per mount, event and recognised client a minute, with `count` and `mount`; `client_id` is set whenever the key was recognised |
 | `config` | `clients_loaded`, `policy_loaded` | the composition root of `serve` only, at start-up and on every reload, with `serial`. The evaluating commands (`lint`, `reach`, `policy-explain`) write no audit record of any kind |
