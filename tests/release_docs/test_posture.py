@@ -197,11 +197,10 @@ def test_a_document_that_names_headers_names_each_of_the_three_the_gate_refuses(
     assert set(FORBIDDEN_HEADERS) <= named
 
 
-@pytest.mark.parametrize("document", [CONTRACTS, ARCHITECTURE, MODEL, MAINTAINING])
-def test_no_document_promises_an_audit_record_of_a_request_the_gate_itself_refused(
-    document: str,
-) -> None:
-    assert _AUDITS_THEM_ALL.findall(_flowed(REPO / document)) == []
+def test_no_file_promises_an_audit_record_of_a_request_the_gate_itself_refused() -> None:
+    files = [path for path in tracked_text_files() if path != Path(__file__).resolve()]
+
+    assert [str(path) for path in files if _AUDITS_THEM_ALL.search(_flowed(path))] == []
 
 
 def test_neither_the_gate_nor_the_listener_takes_a_switch_that_turns_a_refusal_off() -> None:
