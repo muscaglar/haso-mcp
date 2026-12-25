@@ -34,7 +34,7 @@ Run your module's test directory first (the last column of section 3: the direct
 module path), then `tests/meta`, and `make check` once at the end.
 
 Without a house: `uv run haso-mcp-demo tour` (or `serve`), Elm Cottage behind the real server; a client's view in
-`tests/e2e/`, start-up and shutdown in `tests/app/`. Every `haso-mcp` command but `keygen` and `insights` needs one.
+`tests/e2e/`, start-up in `tests/app/`. `haso-mcp serve`, `init`, `lint`, `reach` and `policy-explain` need a house.
 
 ## 3. The map
 

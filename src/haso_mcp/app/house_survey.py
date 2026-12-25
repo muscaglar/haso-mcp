@@ -355,15 +355,8 @@ def _doubt_about(light: Entity, snapshot: HouseSnapshot) -> str | None:
 
 
 def _members(entity: Entity, snapshot: HouseSnapshot) -> tuple[str, ...]:
-    """What Home Assistant says an entity stands for; nothing when it says nothing.
-
-    What is no text in that list is kept as an id that no entity has, never left out.
-    """
-    state = snapshot.state(entity.entity_id)
-    listed = None if state is None else state.attributes.get("entity_id")
-    if not isinstance(listed, Sequence) or isinstance(listed, str):
-        return ()
-    return tuple(member if isinstance(member, str) else "" for member in listed)
+    """What Home Assistant says an entity stands for; nothing when it says nothing."""
+    return snapshot.members_of(entity.entity_id) or ()
 
 
 def _may_only_switch(light: Entity, snapshot: HouseSnapshot) -> bool:

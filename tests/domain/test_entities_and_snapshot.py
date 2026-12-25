@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from typing import Any
 
 import pytest
 
@@ -41,6 +42,26 @@ def test_a_unique_id_shared_across_domains_never_resolves_to_the_wrong_entity() 
     assert snapshot.by_ref(EntityRef("light", "shelly", "relay-7")) is relay
     assert snapshot.by_ref(EntityRef("sensor", "shelly", "relay-7")) is power
     assert snapshot.by_ref(EntityRef("switch", "shelly", "relay-7")) is None
+
+
+@pytest.mark.parametrize(
+    ("attributes", "members"),
+    [
+        ({"entity_id": ["light.a", "light.b"]}, ("light.a", "light.b")),
+        ({"entity_id": []}, ()),
+        ({"entity_id": ["light.a", 7, None]}, ("light.a", "7", "None")),  # as long as it was
+        ({"entity_id": "light.a"}, None),  # no list, and not eight members of one letter each
+        ({}, None),
+    ],
+)
+def test_the_members_an_entity_lists_are_never_fewer_than_its_state_says(
+    attributes: dict[str, Any], members: tuple[str, ...] | None
+) -> None:
+    state = make_state("light.kitchen_ceiling", "on", **attributes)
+    snapshot = replace(_snapshot(), states={state.entity_id: state})
+
+    assert snapshot.members_of(state.entity_id) == members
+    assert snapshot.members_of(EntityId("light.never_seen")) is None
 
 
 def test_an_entity_cannot_carry_a_reference_of_another_domain() -> None:

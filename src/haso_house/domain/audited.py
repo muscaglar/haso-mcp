@@ -7,7 +7,7 @@ the domains its `holds` names. What it sets is read again for every run.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from types import MappingProxyType
 
@@ -57,7 +57,7 @@ class AuditedTargets:
         A member of another domain than the reviewed ones, or one on the NEVER list, a group's
         members included. None when a scene that must list its members lists none.
         """
-        members = _listed(snapshot, scene.entity_id)
+        members = snapshot.members_of(scene.entity_id)
         if members is None:
             return None if scene.ref.platform == _LISTS_ITS_MEMBERS else ()
         reviewed = self.scenes_hold.get(scene.ref, frozenset({HouseService.LIGHT_TURN_ON.domain}))
@@ -72,14 +72,5 @@ class AuditedTargets:
             if pinned or member.partition(".")[0] not in reviewed:
                 beyond.add(member)
             elif entity is not None and entity.ref.platform == GROUP_PLATFORM:
-                queue.extend(_listed(snapshot, member) or ())
+                queue.extend(snapshot.members_of(entity.entity_id) or ())
         return tuple(sorted(beyond))
-
-
-def _listed(snapshot: HouseSnapshot, entity_id: str) -> tuple[str, ...] | None:
-    """The members a scene's or a group's state lists; None when it lists none."""
-    state = snapshot.state(EntityId(entity_id))
-    listed = None if state is None else state.attributes.get("entity_id")
-    if not isinstance(listed, Sequence) or isinstance(listed, str):
-        return None
-    return tuple(str(member) for member in listed)

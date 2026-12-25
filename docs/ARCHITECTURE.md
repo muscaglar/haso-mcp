@@ -971,7 +971,8 @@ This section lists what v0.1 contains, what will never be built, and what is def
 - the JSONL audit log with rotation;
 - revocation within seconds: a changed clients.yaml is picked up by a poll and on SIGHUP;
 - structured logging, tracing and metrics;
-- the `init`, `keygen`, `policy-explain`, `reach`, `lint` and `insights` commands;
+- the `init`, `keygen`, `policy-explain`, `reach`, `lint` and `insights` commands, and `keys`, `scenes` and
+  `forget-words` for the files of the data directory;
 - both deployment modes.
 
 **NOT planned.** Being local is the security posture of this project, not a stage. A request may come from an

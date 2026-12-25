@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from types import MappingProxyType
@@ -181,6 +181,18 @@ class HouseSnapshot:
     def state(self, entity_id: EntityId) -> EntityState | None:
         """Return the last known state of an entity, or None when none has been seen."""
         return self.states.get(entity_id)
+
+    def members_of(self, entity_id: EntityId) -> tuple[str, ...] | None:
+        """What a group, a scene or a light that stands for others lists in its state NOW.
+
+        None when it lists nothing at all. What is no text in the list is kept, as text that no
+        entity has for an id: a list never looks shorter than it is.
+        """
+        state = self.state(entity_id)
+        listed = None if state is None else state.attributes.get("entity_id")
+        if not isinstance(listed, Sequence) or isinstance(listed, str):
+            return None
+        return tuple(str(member) for member in listed)
 
     def by_ref(self, ref: EntityRef) -> Entity | None:
         """Resolve a rename-proof reference to the entity that carries it today.
