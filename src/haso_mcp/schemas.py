@@ -50,9 +50,7 @@ from haso_house.domain import (
     WeatherWhen,
     frozen_object,
 )
-
-MAX_LANGUAGE_LENGTH = 35
-"""Characters: what RFC 5646 has software keep room for. No language tag needs more."""
+from haso_mcp.argument_fields import MAX_LANGUAGE_LENGTH
 
 _ENTITY_ID_PATTERN = r"^[a-z0-9_]+\.[a-z0-9_]+$"
 _AREA_MEANING = (

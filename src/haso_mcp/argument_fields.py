@@ -24,6 +24,9 @@ from haso_house.domain import (
     parse_entity_id,
 )
 
+MAX_LANGUAGE_LENGTH = 35
+"""Characters: what RFC 5646 has software keep room for. No language tag needs more."""
+
 _HALF_A_CHARACTER = re.compile("[\ud800-\udfff]")
 """A lone surrogate: Python's strings hold one, and no encoding of a text can write it."""
 

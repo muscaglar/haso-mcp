@@ -72,8 +72,7 @@ from haso_house.domain import (
     printable_line,
     spoken_line,
 )
-from haso_mcp.argument_fields import Fields
-from haso_mcp.schemas import MAX_LANGUAGE_LENGTH
+from haso_mcp.argument_fields import MAX_LANGUAGE_LENGTH, Fields
 
 _ROOT = "arguments"
 _ACTION_KEYS = ("action", "targets", "value", "unit", "light")
