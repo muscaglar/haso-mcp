@@ -2329,7 +2329,8 @@ Also:
 
 - So deleting a client's entry, or setting `suspended: true`, takes effect within seconds.
 - The key is then answered 401 (or 403). A confirmation the client was waiting for can no longer complete.
-- A reload that fails keeps the previous document in force, and is logged at `error`.
+- A reload that fails keeps the previous document in force, and is logged at `error`. So does one of a file
+  that changed while it was read: half of a file can be a whole document, without its last lines.
 - The open cue streams (section 5) of the clients it removed or changed are ended. Every other client keeps
   its own.
 

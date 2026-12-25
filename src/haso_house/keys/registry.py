@@ -45,6 +45,7 @@ KEY_ENTROPY_BYTES = 32
 SOURCE_TIMEOUT_S = 10.0  # the longest the registry waits for its source
 EXPIRY_WARNING_DAYS = 14.0
 WARNING_REPEAT_S = 86_400.0  # between loads, an expiry warning is repeated once a day
+READS_AT_MOST = 3  # of a source that changes under the read, before the load is given up
 FAILURE_REPEAT_S = 3_600.0  # a poll that keeps failing in the same way says so once an hour
 
 
@@ -107,6 +108,7 @@ class _ExpiryReport:
     """Says how long the clients can still authenticate: one gauge, a warning per client.
 
     A client's figure is in days, to its LONGEST-lived key, and infinite when nothing can expire.
+    A suspended client has none: its keys open nothing, and would hold the gauge down for ever.
     The gauge is the SOONEST of them, so `/metrics`, which needs no key, names no client; the
     warning in the log says which client it is.
     """
@@ -121,7 +123,8 @@ class _ExpiryReport:
         now, tick = self._clock.now(), self._clock.monotonic()
         warn = loaded or tick - self._warned_at >= WARNING_REPEAT_S
         self._warned_at = tick if warn else self._warned_at
-        days = {entry.client.client_id: _days_left(entry, now) for entry in document.entries}
+        served = (entry for entry in document.entries if not entry.client.suspended)
+        days = {entry.client.client_id: _days_left(entry, now) for entry in served}
         soonest = min(days.values(), default=math.inf)
         self._telemetry.gauge(MetricName.KEY_DAYS_UNTIL_EXPIRY, soonest)
         for client_id, left in days.items():
@@ -226,11 +229,10 @@ class KeyRegistry:
         async with self._loading:
             fingerprint = None
             try:
-                # Taken BEFORE the read, so that an edit landing during the read differs next time.
                 fingerprint = await self._ask(self._source.fingerprint())
                 if polled and fingerprint == self._fingerprint:
                     return False
-                document = await self._ask(self._source.load())
+                fingerprint, document = await self._read(fingerprint)
                 _refuse_raised_caps(document, self._ceiling)
             except Exception as error:  # whatever a source raises, the poll must outlive it
                 return self._failed(error, fingerprint, polled=polled)
@@ -242,6 +244,20 @@ class KeyRegistry:
             self._telemetry.event(LogEvent.KEYS_LOADED, serial=document.serial, **counts)
             self._expiry.publish(document, loaded=True)
             return True
+
+    async def _read(self, before: str) -> tuple[str, ClientsDocument]:
+        """The document, read whole, with the fingerprint it had BEFORE and still had after.
+
+        A file caught in the middle of a save can be valid: without its last lines a suspended
+        client is not suspended, and the clients after them are gone.
+        """
+        for _ in range(READS_AT_MOST):
+            document = await self._ask(self._source.load())
+            after = await self._ask(self._source.fingerprint())
+            if after == before:
+                return before, document
+            before = after
+        raise KeySourceError("it went on changing while it was read")
 
     def _failed(self, error: Exception, fingerprint: str | None, *, polled: bool) -> KeySourceError:
         """Log a failed load, a lasting one not at every poll, and word it as the port's error."""

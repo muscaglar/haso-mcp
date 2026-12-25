@@ -26,6 +26,10 @@ client, an operator, a file or a log reader can rely on.
 - A reload of clients.yaml no longer cuts every node off. It ended the cue streams of ALL clients, and a node
   takes that for the end of its connection: it dropped the call in flight and was away for a second because
   somebody edited another client. Only the clients the reload added, removed or changed are let go.
+- A clients.yaml that changes while it is read is not put in force; it is read again. Cut off at a line it can
+  be a valid document in which a suspended client is not suspended, or the last clients are missing.
+- A suspended client's old key no longer holds `haso_key_days_until_expiry` down, nor is it warned about every
+  day: with one such key long expired, the gauge said nothing of the keys in use.
 - **contract** `limits` in clients.yaml takes whole numbers only, as documented. `act_per_minute: yes` was read
   as ONE action a minute, and `"9"` and `7.0` were taken too; each is refused now, and the file with it.
 - A scene that could not be kept in time is not kept later. When the disk stalled for more than 5 seconds the

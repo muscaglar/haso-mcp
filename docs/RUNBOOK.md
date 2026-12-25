@@ -371,8 +371,8 @@ When: the log warns `keys.expiring`, or the gauge `haso_key_days_until_expiry` r
 - `keys.expiring` (warning; `key_owner`, `days_left`) is logged when a client's longest-lived key has
   14 days or less. It comes after every load of `clients.yaml`, and once a day. Its `key_owner` names the
   client.
-- `haso_key_days_until_expiry` is the smallest of those numbers over all clients, as a gauge (`+Inf` when
-  nothing can expire). The gauge names no client.
+- `haso_key_days_until_expiry` is the smallest of those numbers over all clients that are not suspended, as a
+  gauge (`+Inf` when nothing can expire). The gauge names no client.
 - An expired key is answered 401, and leaves `auth` / `expired_key` audit records that name its owner.
 
 Rotate without downtime. A client may hold two keys at once for exactly this.
@@ -380,8 +380,13 @@ Rotate without downtime. A client may hold two keys at once for exactly this.
 1. Run `haso-mcp keygen`. Add the new `sha256` as a SECOND entry under the client's `keys`.
 2. Raise `serial`, reload, and check for `keys.loaded`.
 3. Move the node to the new key.
-4. Watch it say hello: `node.hello` in the log, with the node's `client_id`.
-5. Remove the old entry (or give it a `not_after` a few days ahead). Raise `serial`, reload.
+4. Watch it say hello: `node.hello` in the log, with the node's `client_id`. This proves that the node is
+   well, NOT that it uses the new key: a client's two keys look alike everywhere.
+5. Remove the old entry. Raise `serial`, reload. Now it is proved: a node that says hello again was moved. One
+   that is answered 401 (`auth.failed`) was not. Put the entry back, reload, and go to step 3.
+
+A `not_after` on the old entry instead of removing it puts that proof off. Nothing warns that a node still
+uses the key about to expire, because a client's figure is that of its longest-lived key.
 
 **The form of `not_after`:** an ISO 8601 timestamp WITH a UTC offset, such as
 `"2027-01-01T00:00:00+00:00"`. Only an absent `not_after` means "never expires", and anything else refuses

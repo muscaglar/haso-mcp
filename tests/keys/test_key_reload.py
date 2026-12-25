@@ -362,6 +362,17 @@ async def test_the_gauge_is_the_soonest_of_every_clients_longest_lived_key() -> 
     assert warnings_of(telemetry) == []
 
 
+async def test_a_suspended_clients_old_key_hides_no_other_and_is_not_warned_about() -> None:
+    retired = client_entry(
+        replace(lounge_node(), suspended=True), "lounge-key", not_after=ELM_EPOCH - in_days(100)
+    )
+
+    _, _, _, telemetry = await loaded(clients_document(kitchen_expiring_in(2), retired))
+
+    assert telemetry.last(DAYS_LEFT) == 2.0
+    assert warnings_of(telemetry) == [("kitchen-node", 2.0)]
+
+
 async def test_with_no_client_at_all_nothing_can_expire() -> None:
     _, _, _, telemetry = await loaded(clients_document())
 

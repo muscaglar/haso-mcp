@@ -143,7 +143,7 @@ has exactly one level; if two are needed, there are two events. "Emitted by" nam
 | `audit.history.dropped` | warning | `age_s` | `audit.py` | Rotation deleted the oldest audit file. `age_s` is how long ago its newest record was written: how far back the trail still reaches. |
 | `keys.loaded` | info | `all_area_clients`, `clients`, `serial` | `keys/registry.py` | clients.yaml was (re)loaded. `all_area_clients` counts the clients whose `key_alone` or `witness_scope` says `areas: all`: above zero, read `haso-mcp reach`. |
 | `keys.load.failed` | error | `error_type` | `keys/registry.py` | A reload failed; the previous document stays in force, so revocations in the file on disk are NOT. On the 5-second poll an identical failure is logged at once and then once an hour; a different failure, a forced reload and a failure after a success always log. |
-| `keys.expiring` | warning | `days_left`, `key_owner` | `keys/registry.py` | A client's longest-lived key expires within 14 days, or already has. After every load, and at most once a day between loads. |
+| `keys.expiring` | warning | `days_left`, `key_owner` | `keys/registry.py` | The longest-lived key of a client that is not suspended expires within 14 days, or already has. After every load, and at most once a day between loads. |
 | `node.hello` | info | `compatible`, `contract_max`, `contract_min`, `node_name`, `node_version` | `usecases/announcements.py` | A node said hello (also its 30 s heartbeat). |
 | `reads.answered` | debug | `entities`, `kind`, `source` | `usecases/reads.py` | A voice read was answered: `find`, `query`, or a read of `house://map/self` or `house://vocabulary`, whose `entities` is how many the key may read. Never a name or a line of either. |
 | `operator.read` | info | `redacted`, `rows`, `transcripts` | `usecases/operator.py` | An operator read was SERVED (status `ok`, `policy_explain` included). `rows` is the number of rows sent; `redacted` the number of values dropped, masked, cut or withheld, never the values. `transcripts` true: what somebody SAID (the `text` of an audit record) left the server in this result, which only `audit_tail` for a key with the scope `operator:transcripts` can do; the bound `client_id` says whose key. |
@@ -406,7 +406,7 @@ How two kinds of value are exported:
 - `haso_house_entities == 0` is the unsynced signal.
 - `haso_key_days_until_expiry` is the days until the FIRST client loses access. For each client, take the days its
   longest-lived key has left; the gauge is the smallest of those. It is `+Inf` when no client has a key that can
-  expire.
+  expire. A suspended client does not count.
 - `haso_outbox_depth` counts the unexpired items waiting for every client together (at most 32 a client).
 - `haso_error_events_total` adds one for every `error`-level log line, whoever wrote it, under the event's name.
   `ErrorEvent` is exactly the `error` rows of section 3. Every series exists at zero from start-up, so
