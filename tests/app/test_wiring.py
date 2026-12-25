@@ -340,6 +340,8 @@ mail:
             r"a key is written twice \(near line 2",
         ),
         (MAIL_WITHOUT_LOGIN, "mail credentials file cannot be read"),
+        ("", "the file is empty"),  # a copy that failed, not an owner who wants nothing
+        ("\n \n", "the file is empty"),
     ],
 )
 def test_a_household_file_that_cannot_be_served_stops_the_start(

@@ -71,8 +71,10 @@ def wire_household(
         ConfigError: The file, the notes directory or the mail credentials cannot be used.
     """
     try:
-        config = household.parse_household(load_yaml(path.read_bytes()))
-        return _wired(config, deps, mailbox)
+        raw = path.read_bytes()
+        if not raw.strip():  # a copy that failed, or a full disk: no owner's way to say "nothing"
+            raise household.HouseholdConfigError("household.yaml: the file is empty")
+        return _wired(household.parse_household(load_yaml(raw)), deps, mailbox)
     except household.HouseholdConfigError as error:
         failure = ConfigError(ConfigSource.HOUSEHOLD_FILE, str(error))
     except OSError as error:  # a typo in the path, a directory, another user's: no YAML fault

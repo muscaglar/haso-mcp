@@ -23,7 +23,8 @@ client, an operator, a file or a log reader can rely on.
   house, and a small one over the real link code.
 - **contract** A household.yaml that holds nothing but comments is taken for what it says: nothing is
   switched on, and the mount is served with no tool in it. It used to stop the start ("the document: ...").
-  Any other document that is not a mapping is refused as before.
+  An empty file, which is what a failed copy leaves, and any other document that is not a mapping are refused as
+  before.
 - **contract** A sentence in another room: `say_in_room(room, text)` on the household mount, and the
   household.yaml section that switches it on, `speech: {script: {domain: script, platform, unique_id},
   rooms: [{name}]}` (the owner's ONE Home Assistant script, with the fields `room` and `message`; 1 to 12

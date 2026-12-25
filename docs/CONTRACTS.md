@@ -2805,7 +2805,8 @@ phones and speech in other rooms. Owners edit it. It is named by the `household_
 at start-up.
 
 - Each of the six sections is optional, and switches its source on. `mail` needs `notes`.
-- A file that holds nothing but comments switches nothing on: the mount is there, with no tool in it.
+- A file that holds nothing but comments switches nothing on: the mount is there, with no tool in it. One with
+  nothing in it at all is refused: that is a copy that failed.
 - `reads_taint` says what a read costs the conversation.
 
 **The server does not start when:**
