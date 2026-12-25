@@ -95,7 +95,7 @@ class AnnouncementService:
         self._telemetry = telemetry
 
     async def hello(self, ctx: CallContext, manifest: NodeManifest) -> ToolEnvelope:
-        """Check the contract range; answer the outbox URI, the policy serial and whose key it is."""
+        """Check the contract range; answer the outbox URI, the policy serial and whose key."""
         # The tool is fixed HERE: admission and audit must not trust what an adapter wrote.
         ctx = replace(ctx, tool=EntryPoint.NODE_HELLO)
         started = self._clock.monotonic()
