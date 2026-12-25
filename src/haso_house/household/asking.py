@@ -250,10 +250,17 @@ def todo_question(done: bool, items: Sequence[str], list_name: str) -> str:
     return f"Shall I {f'tick off {said} on' if done else f'add {said} to'} the {where}?"
 
 
-def phone_question(text: str, person: str, destination: str | None) -> str:
-    """`send_to_phone`: "Shall I send the note back by six to Ana's phone?", and where it leads."""
-    said, place = _dictated(text), _dictated(destination or "")
+def phone_question(
+    text: str, person: str, destination: str | None, title: str | None = None
+) -> str:
+    """`send_to_phone`: "Shall I send the note back by six to Ana's phone?", and where it leads.
+
+    A title is what a phone shows first, so the question says it, or at least that there is one.
+    """
+    said, place, titled = _dictated(text), _dictated(destination or ""), _dictated(title or "")
     note = "that note" if said is None else f"the note {said}"
+    if title is not None:
+        note += ", with a title of its own," if titled is None else f", titled {titled},"
     there = "" if destination is None else ", with directions"
     if place is not None:
         there = f"{there} to {place}"

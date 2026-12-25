@@ -61,7 +61,8 @@ class PhoneService:
                 self._ha.check()
             except HouseError:
                 return ToolEnvelope.because(ReasonCode.HOUSE_UNAVAILABLE)
-            return phone_question(request.text, ready[0].name, request.destination)
+            name = ready[0].name
+            return phone_question(request.text, name, request.destination, request.title)
 
         async def send() -> ToolEnvelope:
             ready = self._ready(request)

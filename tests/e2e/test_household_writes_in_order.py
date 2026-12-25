@@ -137,6 +137,19 @@ async def test_a_question_names_a_thing_said_twice_once_and_the_yes_adds_it_once
     assert _list(cottage) == ["Bread", "eggs", "milk"]
 
 
+@ASKS_FIRST
+async def test_a_question_about_a_note_says_the_title_that_the_phone_shows_first(
+    cottage: Cottage,
+) -> None:
+    note = WRITES["send_to_phone"] | {"title": "Ana is hurt"}
+
+    asked = await _write(cottage, "send_to_phone", note)
+
+    assert asked.envelope["say"] == (
+        "Shall I send the note back by six, titled Ana is hurt, to Ben's phone?"
+    )
+
+
 # --------------------------------------------------------------- after: the answer that was lost
 
 
