@@ -41,7 +41,7 @@ from tests.e2e.harness import act, edited_clients, open_cottage
 
 WEEK = {"since": ELM_EPOCH, "until": ELM_EPOCH + timedelta(days=7)}
 GOODNIGHT, WELCOME = RoutineId("goodnight"), RoutineId("welcome_home")
-TITLE = "Clients asked first, or with routines of their own (clients.yaml)"
+TITLE = "Clients asked first (`confirm`), or with a list of `routines` (clients.yaml)"
 ASKED, LET_RUN = DecisionOutcome.NEEDS_CONFIRMATION, DecisionOutcome.APPROVED
 MINTED, CONSUMED = AuditEvent.MINTED, AuditEvent.CONSUMED
 
@@ -86,9 +86,12 @@ def test_each_narrowed_client_has_one_row_of_questions_answers_and_routines_left
     )
 
     assert report.narrowing == (
-        Narrowing("hall-phone", asked_first=0, said_yes=0, left_out={"goodnight": 1}),
+        Narrowing("hall-phone", confirm_asked=0, confirm_yes=0, routines_left_out={"goodnight": 1}),
         Narrowing(
-            "lounge-node", asked_first=3, said_yes=1, left_out={"goodnight": 2, "welcome_home": 1}
+            "lounge-node",
+            confirm_asked=3,
+            confirm_yes=1,
+            routines_left_out={"goodnight": 2, "welcome_home": 1},
         ),
     )
     paragraph = next(p for p in render_text(report).split("\n\n") if p.startswith(TITLE))
@@ -98,9 +101,9 @@ def test_each_narrowed_client_has_one_row_of_questions_answers_and_routines_left
     ]
     assert json.loads(render_json(report))["narrowing"][0] == {
         "client": "hall-phone",
-        "asked_first": 0,
-        "said_yes": 0,
-        "left_out": {"goodnight": 1},
+        "confirm_asked": 0,
+        "confirm_yes": 0,
+        "routines_left_out": {"goodnight": 1},
     }
 
 

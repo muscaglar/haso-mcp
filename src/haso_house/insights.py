@@ -96,15 +96,15 @@ class WitnessUse:
 class Narrowing:
     """What one client's own `confirm` and `routines` did: too strict, or not strict enough?
 
-    `asked_first` counts the questions its `confirm` had somebody asked, `said_yes` those that got
-    a yes, and `left_out` how often it asked for each routine its list leaves out. A dry run asks
-    nobody and is in none of them.
+    `confirm_asked` counts the questions its `confirm` had somebody asked, `confirm_yes` those that
+    got a yes, and `routines_left_out` how often it asked for each routine its list leaves out. A
+    dry run asks nobody and is in none of them.
     """
 
     client: str
-    asked_first: int
-    said_yes: int
-    left_out: Mapping[str, int]
+    confirm_asked: int
+    confirm_yes: int
+    routines_left_out: Mapping[str, int]
 
 
 @dataclass(frozen=True, slots=True)
@@ -258,9 +258,9 @@ def _narrowing(
     return tuple(
         Narrowing(
             client,
-            asked_first=times(client, AuditEvent.MINTED),
-            said_yes=times(client, AuditEvent.CONSUMED),
-            left_out=_most_common(
+            confirm_asked=times(client, AuditEvent.MINTED),
+            confirm_yes=times(client, AuditEvent.CONSUMED),
+            routines_left_out=_most_common(
                 (str(each.routine), 1) for each in withheld if _name(each.client_id) == client
             ),
         )
@@ -337,13 +337,13 @@ def _narrowed(narrowing: Sequence[Narrowing]) -> list[list[str]]:
     rows = [
         (
             own.client,
-            own.asked_first,
-            own.said_yes,
-            ", ".join(f"{routine} {times}x" for routine, times in own.left_out.items()) or "-",
+            own.confirm_asked,
+            own.confirm_yes,
+            ", ".join(f"{name} {times}x" for name, times in own.routines_left_out.items()) or "-",
         )
         for own in narrowing
     ]
-    title = "Clients asked first, or with routines of their own (clients.yaml)"
+    title = "Clients asked first (`confirm`), or with a list of `routines` (clients.yaml)"
     return [[title, *_table(rows, heading=_NARROWING_HEADING)]] if rows else []
 
 

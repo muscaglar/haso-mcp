@@ -752,7 +752,7 @@ Teach the house the ones that are commands:
 - Asked for often and seldom given: the button is in the wrong place, or the thing belongs in a routine.
 - A p95 near `challenge_ttl_s` of policy.yaml (45 s unless you set it): people only just make the deadline.
 
-**Clients asked first, or with routines of their own.** Only there when a client's own `confirm` or `routines`
+**Clients asked first (`confirm`), or with a list of `routines`.** Only there when a client's own `confirm` or `routines`
 did something in that stretch.
 
 - `asked first` far above `said yes`: people say no, or nobody answers. If most were meant, `routines` may be
