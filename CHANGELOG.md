@@ -8,6 +8,12 @@ a metric name) is marked **contract**.
 The first version, not released yet. Newest first; an entry marked **contract** adds to or changes what a
 client, an operator, a file or a log reader can rely on.
 
+- Documentation, for whoever sets the server up for the first time. The README shows a first call with `curl`, turn
+  claim included: without that claim every action is refused with "Ask me again after the wake word and I'll do it.",
+  and nothing said why. The runbook starts `household.yaml` from the draft of `init`, because the example names a
+  mailbox, and the server does not start without that mailbox's log-in file. It says what the machine needs before
+  the first step, that the token is made while signed in AS the non-admin user, which command updates the server,
+  and that an `act` leaves no words in the audit trail. Home Assistant's pages have the names they have in 2026.12.
 - Documentation: the README, the guides under `docs/`, the examples and the comments of the unit were compared with
   the code sentence by sentence, and say what it does. What an owner may have relied on, and should read again:
   - NEVER judges what a request names and what an audited scene lists. It does not look inside a script, and it does

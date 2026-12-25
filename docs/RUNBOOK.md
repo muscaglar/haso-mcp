@@ -17,6 +17,8 @@ steps in order.
   journalctl -u haso-mcp -o cat | jq -cR 'fromjson? | select(.level == "error")'
   ```
 
+- **Home Assistant's pages** are named as in version 2026.12. Its Settings -> Tools is what older versions
+  call Developer tools, in the side bar.
 - **The audit trail** is `audit.jsonl` in `data_dir`, with the rotated `audit.1.jsonl`, `audit.2.jsonl`, ...
   Attribution lives there: Home Assistant sees every action of this server as one user.
 
@@ -29,10 +31,13 @@ on the server's own machine the service already holds 8765, so give another.
 
 When: you set up a server on a machine of its own, run by systemd.
 
-These steps were run once, by hand, on 18 October 2026. The machine was a Raspberry Pi 5 with Raspberry Pi
-OS Lite (Debian 13). The run used the unit as shipped, with this layout and these modes. One difference: it
-built the virtual environment with uv instead of `python3 -m venv`. The tests check the unit and these steps
-as text.
+These steps were run once, by hand, on 18 October 2026. The machine was a Raspberry Pi 5 with Raspberry Pi OS
+Lite (Debian 13). The run used the unit as shipped, with this layout and these modes. One difference: it built
+the virtual environment with uv instead of `python3 -m venv`. The tests check the unit and these steps as
+text.
+
+You need on that machine: Python 3.12 or newer with `venv` (on Debian the package `python3-venv`), `curl`,
+`jq` for every query of the log below, and [uv](https://docs.astral.sh/uv/) for step 2.
 
 1. Create the service user: no login, no home directory.
 
@@ -63,7 +68,10 @@ as text.
 
 4. Store the Home Assistant long-lived token: one line, readable by root only. Create the token for a
    dedicated, NON-admin Home Assistant user. That is enough for everything except the operator tool
-   `system_log`.
+   `system_log`. Make that user in Home Assistant under Settings -> People -> Users -> Add user, with
+   Administrator switched off. Then sign in AS that user, in a private window, and create the token there: the
+   user's profile -> Security -> Long-lived access tokens. A token belongs to whoever is signed in when it is
+   made: one made from your own profile is yours.
 
    ```sh
    sudo install -m 0600 -o root -g root /dev/null /etc/haso-mcp/ha_token
@@ -76,8 +84,8 @@ as text.
    sudo install -m 0644 deploy/systemd/haso-mcp.service /etc/systemd/system/
    sudo systemctl daemon-reload
    sudo systemctl enable --now haso-mcp
-   # It answers {"status":"ok"}: the process runs. That is liveness only.
-   curl -s http://127.0.0.1:8765/healthz
+   # It answers {"status":"ok"} once the process listens, some seconds after the start. That is liveness only.
+   curl -s --retry 30 --retry-connrefused --retry-delay 1 http://127.0.0.1:8765/healthz
    ```
 
 6. Edit for your house: `/etc/haso-mcp/haso-mcp.env` (the Home Assistant address), `clients.yaml` and
@@ -249,11 +257,12 @@ more within a key's reach although your files stay as they are. This one does. A
 now stands in the relay's room, unless it has a room of its own. What no key should reach there, such as a door
 release, goes under `never` first.
 
-**Updating.** The server first, then the files. Write a new key (`confirm`, `routines`, `holds`,
-`audit_text_days`) only once the version that knows it runs. Then run `lint`: it names each audited scene that
-sets more than lights and needs `holds` before anybody can run it. It also finds more than an older version did, and
-exits 1 for a clamp pinned to a group, a label under `witness_scope` that nothing has, and a phone whose notify
-action Home Assistant does not have.
+**Updating.** The server first, then the files. The server is step 2 of section 1 once more, from a checkout
+of the new version, and then `sudo systemctl restart haso-mcp`. Write a new key (`confirm`, `routines`,
+`holds`, `audit_text_days`) only once the version that knows it runs. Then run `lint`: it names each audited
+scene that sets more than lights and needs `holds` before anybody can run it. It also finds more than an older
+version did, and exits 1 for a clamp pinned to a group, a label under `witness_scope` that nothing has, and a
+phone whose notify action Home Assistant does not have.
 
 **Going back.** The files first, then the server. In the files that are THERE:
 
@@ -393,7 +402,7 @@ back that far:
 
 | `kind` | What it tells you |
 |---|---|
-| `tool_call` | How each call ended: `tool`, `status`, `reason`. It alone carries the WORDS of the turn (`text`), kept when the call was handled or refused; a miss, and a sentence said while the house was away (`unavailable`), keep only `text_digest`. The `request_id` joins it to the records below. |
+| `tool_call` | How each call ended: `tool`, `status`, `reason`. It alone carries WORDS (`text`): the sentence of `handle_utterance`, the `when` of `weather`, what was asked of notes and lists. They are kept when the call was handled or refused. An `act`, which is what a language model calls, keeps none: only what it did. A miss, and a sentence said while the house was away (`unavailable`), keep only `text_digest`. The `request_id` joins it to the records below. |
 | `decision` | What was asked for and what policy answered: `outcome`, `tier`, `reason`, `entity_ids`, and `services` unless it was refused (so a confirmation nobody gave still says whether the blind was to open or to close). Written BEFORE anything ran. |
 | `execution` | What actually changed (`entity_ids`), what failed (`failed_ids`), which `services`. An execution with `tier: "witness"` names the button that confirmed it (`evidence_entity`): somebody in the house pressed it. |
 | `challenge` | Confirmations that were `minted`, `consumed`, `declined` or `refused`. Many `minted` with no `consumed` is a key asking for things it could not confirm. |
@@ -575,7 +584,7 @@ When: the log warns `keys.expiring`, or the gauge `haso_key_days_until_expiry` r
 
 Rotate without downtime. A client may hold two keys at once for exactly this.
 
-1. Run `haso-mcp keygen`. Add the new `sha256` as a SECOND entry under the client's `keys`.
+1. Run `/opt/haso-mcp/bin/haso-mcp keygen`. Add the new `sha256` as a SECOND entry under the client's `keys`.
 2. Raise `serial`, reload, and check for `keys.loaded`.
 3. Move the node to the new key.
 4. Watch it say hello: `node.hello` in the log, with the node's `client_id`. This proves that the node is
@@ -633,8 +642,10 @@ to a dedicated NON-admin user.
 1. Install household.yaml and name it in the environment file.
 
    ```sh
-   # household.yaml: root-owned like policy.yaml and clients.yaml. Start from the example.
-   sudo install -m 0640 -o root -g haso-mcp examples/household.yaml /etc/haso-mcp/
+   # household.yaml: root-owned like policy.yaml and clients.yaml. Start from the draft `init` wrote, which
+   # is all comments. The example describes Elm Cottage: from it, delete every section you do not use,
+   # `mail:` above all, because the server does not start without that mailbox's log-in file (step 3).
+   sudo install -m 0640 -o root -g haso-mcp house.local/household.yaml /etc/haso-mcp/
    echo 'HASO_MCP_HOUSEHOLD_FILE=/etc/haso-mcp/household.yaml' | sudo tee -a /etc/haso-mcp/haso-mcp.env
    ```
 
@@ -714,9 +725,9 @@ household.yaml does not list. So:
 
 The lights work and only the agenda is refused: ONE of the listed calendars cannot be read. Half a day is
 never read out as the day, so one that fails refuses the whole answer. In Home Assistant, look for a listed
-calendar that is `unavailable` (Developer tools, States) and reload its integration. A calendar fetched from a
-link is fetched once a day, so without the reload it can stay so until tomorrow. One that is gone for good has
-to leave `household.yaml`.
+calendar that is `unavailable` (Settings -> Tools, States) and reload its integration. A calendar fetched from
+a link is fetched once a day, so without the reload it can stay so until tomorrow. One that is gone for good
+has to leave `household.yaml`.
 
 ### "It won't switch the light on after it read the calendar."
 
@@ -842,7 +853,7 @@ a speaker, a service or any other entity, and it does not wait for the script to
 5. **Check it** with `haso-mcp lint`. When the reference is wrong it reports
    `speech script: script/script/... does not resolve to exactly one entity`. Until it resolves, the tool
    answers "The house isn't answering right now.". Then restart.
-6. **Try it:** first Developer tools -> Actions -> `script.turn_on` on the script, with `variables: {room:
+6. **Try it:** first Settings -> Tools -> Actions -> `script.turn_on` on the script, with `variables: {room:
    Kitchen, message: Testing}`: that is all the server sends. Then ask a node.
 
 What to expect:
@@ -1084,7 +1095,7 @@ the helper (`docs/CONTRACTS.md` section 6). Home Assistant holds no key and need
 5. **Write the automation** (`examples/home-assistant/automation_washing_done.yaml`):
    `input_text.set_value` with the sentence, a delay of a few seconds, then `input_text.set_value` with an
    EMPTY value. Only a CHANGE is spoken, so without the clearing step the same sentence is never said twice.
-6. **Try it:** Developer tools -> Actions -> `input_text.set_value`.
+6. **Try it:** Settings -> Tools -> Actions -> `input_text.set_value`.
 
 How to tell it worked:
 
@@ -1121,11 +1132,10 @@ Where the house is, for everything else local, is the `location` tool at the end
    - In the GUI: Settings -> Devices & services -> Add integration -> search "Meteorologisk institutt"
      (Met.no) -> accept the home location Home Assistant already stores.
    - Any weather integration will do, as long as its entity offers a daily and an hourly forecast.
-   - Developer tools -> Actions -> `weather.get_forecasts` on the entity shows what it answers.
+   - Settings -> Tools -> Actions -> `weather.get_forecasts` on the entity shows what it answers.
 2. **Find its reference.** With an operator key, `entity_get` on the entity id (`weather.forecast_home`)
    shows `platform` (`met` for Met.no) and `unique_id`. A reference survives a rename; an entity id does
-   not. In the GUI the same two are in Settings -> Devices & services -> Entities -> the entity -> the
-   cogwheel, and in `config/.storage/core.entity_registry`.
+   not. Home Assistant's own pages do not show the two; its file `config/.storage/core.entity_registry` does.
 3. **Name it in `policy.yaml`**, with the house's time zone. Raise `serial`, and restart.
 
    ```yaml
@@ -1157,7 +1167,7 @@ reading a calendar does (while household.yaml's `reads_taint` is true, section 6
 **A forecast stays empty.** Suppose `now` answers, and a forecast comes back EMPTY or as "I can't look that
 up right now.", while Home Assistant's own weather card shows one. Then the integration answers
 `weather.get_forecasts` in a shape this server does not know. Rows it cannot read are dropped; an envelope it
-cannot read is refused. That is a bug to report, with the output of step 1's Developer tools call, its entity
+cannot read is refused. That is a bug to report, with the output of step 1's Settings -> Tools call, its entity
 id replaced by a made-up one. (UNVERIFIED against a real Home Assistant: `README.md` "Status".)
 
 ### Where the house is: the `location` tool
@@ -1214,8 +1224,8 @@ are not listed.
    a list from elsewhere works the same way, as long as it creates an entity of the domain `todo`.
 2. **Find its reference.** With an operator key, `entity_get` on the entity id (`todo.shopping_list`,
    `todo.jobs`) shows `platform` (`shopping_list`, `local_todo`) and `unique_id`. A reference survives a
-   rename; an entity id does not. In the GUI the same two are in Settings -> Devices & services -> Entities
-   -> the entity -> the cogwheel, and in `config/.storage/core.entity_registry`.
+   rename; an entity id does not. Home Assistant's own pages do not show the two; its file
+   `config/.storage/core.entity_registry` does.
 3. **Name it in `household.yaml`** (section 6 sets that file up), and restart.
    - `name` is the household's own short word for the list, in lower case. It is what a person says, and the
      only thing a speaker picks a list by ("the shopping list" is `shopping` too). The language model is told
@@ -1255,7 +1265,7 @@ are not listed.
 
 **A list stays "not answering" while `lint` is clean**, though Home Assistant shows it. The integration
 answers `todo.get_items` in a shape this server does not know. That is a bug to report, with the output of
-Developer tools -> Actions -> `todo.get_items` on the entity. Replace the item texts and the entity id with
+Settings -> Tools -> Actions -> `todo.get_items` on the entity. Replace the item texts and the entity id with
 made-up ones. (UNVERIFIED against a real Home Assistant: `README.md` "Status".)
 
 ## 12. The names a node's speech to text is given
@@ -1389,7 +1399,7 @@ Apple Maps or Google Maps, from wherever the phone is. Without the `phones` key 
 
 1. **Install the Companion app** on the phone, sign it in to this Home Assistant, and allow its
    notifications. Home Assistant then has a notify action for the phone, `notify.mobile_app_<device>`.
-2. **Find the action's name.** In the GUI: Developer tools -> Actions, type `notify.mobile_app`, and pick
+2. **Find the action's name.** In the GUI: Settings -> Tools -> Actions, type `notify.mobile_app`, and pick
    the phone's. Send it a test message from there: if that does not arrive, nothing this server sends will.
 3. **Name the person in `household.yaml`** (section 6 sets that file up), and restart.
    - `name` is what a person says ("send it to Alice"). Each name once, ignoring case; at most eight.

@@ -50,7 +50,9 @@ requests a voice node would. It takes a few seconds and prints what happened:
 ```
 
 To point your own MCP client at the cottage, run `uv run haso-mcp-demo serve`. It prints the address
-and the three demo keys. These keys are published test fixtures and open nothing anywhere else.
+and the three demo keys. These keys are published test fixtures and open nothing anywhere else. An ordinary
+MCP client can look things up there and move nothing: an action needs the turn claim, which the first call
+under "Set it up on your house" shows.
 
 ## How it works
 
@@ -293,8 +295,11 @@ in-memory doubles, never against the real thing.
     their members under `entity_id`, and that the platforms `local_calendar`, `local_todo` and
     `shopping_list` are the ones kept in Home Assistant. If it takes something for a lamp that is none,
     `reach` shows it: please report it.
-  - How `lint`, `reach` and `policy-explain` report a refused token and an unreachable Home Assistant has
-    met only the scripted transport. The Home Assistant side of every test is an in-memory double.
+  - The Home Assistant side of every test is an in-memory double. By hand, against Home Assistant Core
+    2026.12.3 with its `demo` integration on loopback (no real device, the token of a non-admin user), these
+    did what the documents say: `init`, `lint`, `reach`, `policy-explain`, `serve`, `act` with and without
+    `dry_run`, `undo`, `handle_utterance`, one routine, and `todo_add`, `todo_list` and `todo_done` on a
+    shopping list; and how a refused token and an unreachable Home Assistant are reported.
   - `mute` and `unmute` of a player that cannot mute, such as a HomePod or an Apple TV on Home
     Assistant's Apple TV integration, are UNVERIFIED. They are sent as a volume (`docs/CONTRACTS.md`,
     `act`). Only the in-memory house has gone silent at a volume of 0 and come back at the volume set back.
@@ -319,8 +324,8 @@ in-memory doubles, never against the real thing.
   real node. What the documents say of a lost phone and a guest key is shown with keys of the test suite
   (`tests/e2e/test_devices_and_guests.py`); the door in front of Home Assistant is no part of this
   repository and is not tested here.
-- **Real sockets.** The listener of `haso-mcp serve` and the WebSocket transport are covered only by the
-  tests marked `live`. They are skipped by default (`pytest --run-live`) and have not been run.
+- **Real sockets.** The listener of `haso-mcp serve` and the WebSocket transport are covered by the tests
+  marked `live`. They are skipped by default (`pytest --run-live`) and pass on Linux, over loopback.
 - **Deployment.**
   - `deploy/systemd/haso-mcp.service` has run on a machine once: on 18 October 2026, as shipped, on a
     Raspberry Pi 5 with Raspberry Pi OS Lite (Debian 13), in `standalone` mode on the token of a
@@ -413,11 +418,12 @@ in-memory doubles, never against the real thing.
   rules, not how a real house answers. `serve` cannot be confirmed by a button: nobody presses one.
 - **The `otlp` extra.** It is not installed where the tests run, so the one test of the exporter skips
   itself and exporting traces to a collector is untested. Logs and `/metrics` need no extra.
-- **CI, Linux, other versions.** What this file vouches for is a local run of the five checks: macOS,
-  Python 3.13, the versions in `uv.lock`. `.github/workflows/ci.yml` runs them on Linux, on Python 3.12
-  for a push to `main` and a pull request, and on 3.12 and 3.13 once a week. No result of it is recorded
-  here, so read the repository's Actions page before relying on Linux or on Python 3.12. `uv.lock` pins
-  the exact versions CI installs and that were tested; the lower bounds of `pyproject.toml` are untried.
+- **CI, other versions.** What this file vouches for is a local run of the five checks on Linux, on Python
+  3.12 and 3.13, with the versions in `uv.lock`. `.github/workflows/ci.yml` runs them on Linux, on Python 3.12
+  for a push to `main` and a pull request, and on 3.12 and 3.13 once a week. No result of it is recorded here.
+  Python 3.14 is not among them, and `uv sync` takes it where it is installed: `uv sync --python 3.13`.
+  `uv.lock` pins the exact versions CI installs and that were tested; the lower bounds of `pyproject.toml` are
+  untried.
 - **Review.** `tests/integration_core/golden/key_alone_reach.txt` is held still by a test, but only a
   person reading it line by line can say it is RIGHT. That reading is the acceptance test of the tier
   model. Nobody outside the project has reviewed the code for security.
@@ -427,8 +433,11 @@ in-memory doubles, never against the real thing.
 You need Python 3.12 or newer, a Home Assistant you can reach, and a long-lived access token for a
 **dedicated, non-admin** Home Assistant user. Such a user keeps this token away from Home Assistant's users,
 settings and restart. It does NOT limit which devices the token can move: with either token this server is
-what stands between a client and your devices, so guard the token file. The server warns once at start-up
-(`ha.credential.admin`) when the token is an administrator's.
+what stands between a client and your devices, so guard the token file. Make that user in Home Assistant under
+Settings -> People -> Users -> Add user, with Administrator switched off. Then sign in AS that user, in a
+private window, and create the token there: the user's profile -> Security -> Long-lived access tokens. A
+token belongs to whoever is signed in when it is made: one made from your own profile is yours. The server
+warns once at start-up (`ha.credential.admin`) when the token is an administrator's.
 
 Every comment below stands on a line of its own. zsh, the default shell of macOS, reads a pasted `#`
 line as a command unless you run `setopt interactive_comments` first.
@@ -477,6 +486,29 @@ export HASO_MCP_DATA_DIR=$PWD/data
 In a second terminal, `curl -s http://127.0.0.1:8765/healthz` answers `{"status":"ok"}`. That is
 liveness only, and it says so with Home Assistant down. Whether the house is reachable is
 `haso_ha_link_up` on `/metrics`.
+
+Then make the first call, as a voice node does after a wake word. The key goes in a file, as a header line:
+
+```sh
+# Its one line is: Authorization: Bearer, a space, and the key that keygen printed.
+install -m 600 /dev/null secrets/node.header && ${EDITOR:-vi} secrets/node.header
+# "dry_run": true answers what would happen, and moves nothing.
+curl -s http://127.0.0.1:8765/voice/mcp -H @secrets/node.header \
+  -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
+  -H 'MCP-Protocol-Version: 2026-07-28' -H 'Mcp-Method: tools/call' -H 'Mcp-Name: act' \
+  -d '{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "act",
+       "arguments": {"action": "turn_off", "targets": {"domain": "light"},
+                     "idempotency_key": "try-1", "dry_run": true},
+       "_meta": {"io.modelcontextprotocol/protocolVersion": "2026-07-28",
+                 "io.modelcontextprotocol/clientCapabilities": {},
+                 "io.github.voice-node/turn": {"session_id": "try", "wake_word": true,
+                                               "tainted": false, "sources": [], "transcript": ""}}}}'
+```
+
+It answers `"status":"ok"`, with the lights of the room under `would_change`. The last part of `_meta`, the
+turn claim, is what an ordinary MCP client does not send. Without it every action, and every call of the
+household mount, is `refused / tainted_session`: such a client can look things up and move nothing
+(`docs/CONTRACTS.md` section 2).
 
 What `init` gives you, and what it leaves to you:
 
