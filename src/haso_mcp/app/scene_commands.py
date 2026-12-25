@@ -12,8 +12,10 @@ from __future__ import annotations
 
 import argparse
 import json
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import UTC
+from pathlib import Path
+from types import MappingProxyType
 from typing import Protocol, TextIO
 
 from haso_house.audit import AUDIT_FILE, JsonlAuditLog
@@ -25,7 +27,7 @@ from haso_house.domain import (
     JsonValue,
     SceneId,
 )
-from haso_house.ports import AuditWriteError, Clock, Telemetry
+from haso_house.ports import AuditWriteError, Clock, IdSource, Telemetry
 from haso_house.scene_store import SCENES_FILE, delete_scene, read_scenes
 from haso_mcp.app.container import Overrides
 from haso_mcp.config import Settings
@@ -63,12 +65,17 @@ class Invocation(Protocol):
         ...
 
     @property
+    def ids(self) -> IdSource:
+        """What names a request to Home Assistant."""
+        ...
+
+    @property
     def telemetry(self) -> Telemetry:
         """What the audit log reports a write it could not make through."""
         ...
 
-    def settings(self) -> Settings:
-        """The validated settings, of which `data_dir` is read. Raises `ConfigError`."""
+    def settings(self, defaults: Mapping[str, Path] = MappingProxyType({})) -> Settings:
+        """The validated settings; `defaults` for keys that nobody gave. Raises `ConfigError`."""
         ...
 
 

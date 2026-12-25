@@ -1,4 +1,4 @@
-"""The `haso-mcp` command: `serve`, `keygen`, three that evaluate, `insights` and `scenes`.
+"""The `haso-mcp` command: `serve`, `init`, `keygen`, three that evaluate, `insights`, `scenes`.
 
 Exit codes: 0 clean (a `lint` warning does not change it), 1 `lint` or `policy-explain` found
 something refused, 2 nothing could be evaluated or served. A `HasoError` is one line on standard
@@ -26,6 +26,7 @@ from collections.abc import (
 from dataclasses import dataclass, replace
 from datetime import timedelta
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any, TextIO
 
 from haso_house.audit import AUDIT_FILE, NoAuditLog, read_audit_since
@@ -58,6 +59,7 @@ from haso_house.telemetry import (
     configure_logging,
 )
 from haso_mcp.app.container import Container, Overrides
+from haso_mcp.app.init_command import configure_init, init_command
 from haso_mcp.app.lint import LintReport, counted
 from haso_mcp.app.mirroring import mirrored
 from haso_mcp.app.scene_commands import configure_scenes, scenes_command
@@ -99,9 +101,9 @@ class _Call:
     def telemetry(self) -> Telemetry:
         return self.overrides.telemetry or _start_up_telemetry()
 
-    def settings(self) -> Settings:
-        """The validated settings. Raises `ConfigError`."""
-        return load_settings(self.args.config, self.environ)
+    def settings(self, defaults: Mapping[str, Path] = MappingProxyType({})) -> Settings:
+        """The validated settings; `defaults` for keys that nobody gave. Raises `ConfigError`."""
+        return load_settings(self.args.config, self.environ, defaults)
 
     def evaluating(self, settings: Settings) -> Container:
         """The server's own wiring for a command that only evaluates, which leaves no record.
@@ -154,6 +156,7 @@ def parse(argv: Sequence[str] | None) -> argparse.Namespace:
     commands = parser.add_subparsers(dest="name", required=True, metavar="COMMAND")
     described: tuple[tuple[str, _Command, str], ...] = (
         ("serve", _serve, "run the server: one worker, loopback only; SIGHUP re-reads clients"),
+        ("init", init_command, "read the house and write three drafts to a NEW directory"),
         ("keygen", _keygen, "print a new key ONCE, with the hash to store; nothing is written"),
         ("reach", _reach, "print everything each key can do with NO witness"),
         ("lint", _lint, "report references that do not resolve (exit 1); warn of wide reach"),
@@ -172,6 +175,7 @@ def parse(argv: Sequence[str] | None) -> argparse.Namespace:
     insights.add_argument("--since", type=_age, default="7d", help="how far back: 7d, 36h")
     insights.add_argument("--json", action="store_true", help="the same report as JSON")
     configure_scenes(commands.choices["scenes"])
+    configure_init(commands.choices["init"])
     return parser.parse_args(argv)
 
 
