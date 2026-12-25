@@ -31,6 +31,7 @@ _CALLS_HEADING = (
     "client", "tool", "calls", "ok", "partial", "refused", "asked to confirm", "unavailable", "miss"
 )  # fmt: skip
 """The fields of `CallTally`, in its order, as the owner reads them."""
+_NARROWING_HEADING = ("client", "asked first", "said yes", "asked for, not on its list")
 _HINT = (
     "To teach the house a sentence it keeps missing, add an alias to the entity in Home "
     "Assistant, or a routine to policy.yaml."
@@ -92,6 +93,20 @@ class WitnessUse:
 
 
 @dataclass(frozen=True, slots=True)
+class Narrowing:
+    """What one client's own `confirm` and `routines` did: too strict, or not strict enough?
+
+    `asked_first` counts the questions its `confirm` covers, `said_yes` those a yes let run, and
+    `left_out` how often it asked for each routine its list leaves out. No dry run is in them.
+    """
+
+    client: str
+    asked_first: int
+    said_yes: int
+    left_out: Mapping[str, int]
+
+
+@dataclass(frozen=True, slots=True)
 class Insights:
     """The report. Counts honour `count`, so a coalesced record weighs what it stands for."""
 
@@ -104,6 +119,7 @@ class Insights:
     refusals: Mapping[str, int]
     missed: tuple[MissedSentence, ...]
     witness: WitnessUse
+    narrowing: tuple[Narrowing, ...]
     actions: int
     undos: int
     dry_runs: int
@@ -131,6 +147,7 @@ def summarise(records: Iterable[AuditRecord], *, since: datetime, until: datetim
         ),
         missed=_missed([call for call in calls if id(call) not in hidden]),
         witness=_witness(of_kind[AuditKind.DECISION], of_kind[AuditKind.CHALLENGE]),
+        narrowing=_narrowing(of_kind[AuditKind.DECISION]),
         actions=len(executions),
         undos=sum(1 for execution in executions if execution.undo_of is not None),
         dry_runs=sum(_weight(call) for call in calls if call.dry_run),
@@ -157,10 +174,10 @@ def _most_common(weighted: Iterable[tuple[str, int]]) -> dict[str, int]:
 def _hidden_refusals(
     calls: Sequence[AuditRecord], decisions: Sequence[AuditRecord]
 ) -> dict[int, ReasonCode | None]:
-    """The TRUE reason of each call that was answered a miss although policy REFUSED it.
+    """The TRUE reason of each call that was answered as "not there" although policy REFUSED it.
 
-    `out_of_scope` is never told to a client (no oracle); only the DECISION record of the same
-    request says it. Keyed by `id(call)`.
+    `out_of_scope` is never told to a client (no oracle): it is answered a miss, and of a routine
+    `unknown_routine`. Only the DECISION record of the same request says it. Keyed by `id(call)`.
     """
     refused = {
         decision.request_id: decision.reason
@@ -170,7 +187,7 @@ def _hidden_refusals(
     return {
         id(call): refused[call.request_id]
         for call in calls
-        if call.status is EnvelopeStatus.MISS
+        if (call.status is EnvelopeStatus.MISS or call.reason is ReasonCode.UNKNOWN_ROUTINE)
         and call.request_id is not None
         and call.request_id in refused
     }
@@ -221,6 +238,28 @@ def _witness(decisions: Sequence[AuditRecord], challenges: Sequence[AuditRecord]
         if press.challenge_id in minted
     ]
     return WitnessUse(asked, len(pressed), Spread.of(waits))
+
+
+def _narrowing(decisions: Sequence[AuditRecord]) -> tuple[Narrowing, ...]:
+    """What the clients' own rules asked and left out, by client; only clients with any."""
+    ruled: defaultdict[str, list[AuditRecord]] = defaultdict(list)
+    for decision in decisions:
+        told = decision.confirm is not None or decision.routine is not None
+        if told and not decision.dry_run:
+            ruled[_name(decision.client_id)].append(decision)
+    return tuple(
+        Narrowing(
+            client,
+            asked_first=_ending(mine, DecisionOutcome.NEEDS_CONFIRMATION),
+            said_yes=_ending(mine, DecisionOutcome.APPROVED),
+            left_out=_most_common((each.routine, 1) for each in mine if each.routine is not None),
+        )
+        for client, mine in sorted(ruled.items())
+    )
+
+
+def _ending(decisions: Sequence[AuditRecord], outcome: DecisionOutcome) -> int:
+    return sum(1 for decision in decisions if decision.outcome is outcome)
 
 
 def _asked_for(decision: AuditRecord) -> str:
@@ -274,6 +313,7 @@ def render_text(report: Insights) -> str:
             f"Witness: {sum(witness.asked.values())} asked for, {witness.given} given{pressed}",
             *_table(list(witness.asked.items())),
         ],
+        *_narrowed(report.narrowing),
         [
             f"Actions: {report.actions} carried out ({report.undos} an undo); "
             f"dry runs: {report.dry_runs}"
@@ -284,6 +324,21 @@ def render_text(report: Insights) -> str:
         ],
     ]
     return "\n\n".join("\n".join(paragraph) for paragraph in paragraphs) + "\n"
+
+
+def _narrowed(narrowing: Sequence[Narrowing]) -> list[list[str]]:
+    """A paragraph on the clients' own rules, and none in a week in which they did nothing."""
+    rows = [
+        (
+            own.client,
+            own.asked_first,
+            own.said_yes,
+            ", ".join(f"{routine} {times}x" for routine, times in own.left_out.items()) or "-",
+        )
+        for own in narrowing
+    ]
+    title = "Clients asked first, or with routines of their own (clients.yaml)"
+    return [[title, *_table(rows, heading=_NARROWING_HEADING)]] if rows else []
 
 
 def _sentence(missed: MissedSentence) -> str:
