@@ -48,7 +48,9 @@ def phone_problems(
 ) -> Iterator[str | None]:
     """One answer per person of household.yaml, against `phones`; see `LintReport.of`."""
     config = None if household is None else household.config.phones
-    for person in config.people if config is not None and phones is not None else ():
+    if config is None or phones is None:
+        return
+    for person in config.people:
         gone = f"phones {person.name}: Home Assistant has no action notify.{person.notify}"
         yield None if person.notify in phones else gone
 

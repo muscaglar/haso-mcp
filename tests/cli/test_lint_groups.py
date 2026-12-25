@@ -11,7 +11,14 @@ from dataclasses import replace
 
 import pytest
 
-from haso_house.domain import WITNESS_LABEL, ClampKind, ClientEntry, NeverRule, NumericClamp
+from haso_house.domain import (
+    WITNESS_LABEL,
+    ClampKind,
+    ClientEntry,
+    JsonValue,
+    NeverRule,
+    NumericClamp,
+)
 from haso_house.testing import Elm, make_entity
 from haso_mcp.app import cli
 from tests.cli.conftest import CommandLine
@@ -132,7 +139,8 @@ async def test_a_shared_pin_of_a_group_is_warned_of_only_for_the_members_it_does
     haso: CommandLine, members: list[str], beyond: str | None
 ) -> None:
     group = replace(STRIP, labels=frozenset())
-    haso.house.add_entity(group, **({"entity_id": [*members]} if members else {}))
+    listed: dict[str, JsonValue] = {"entity_id": [*members]} if members else {}
+    haso.house.add_entity(group, "on", **listed)
     kitchen, *others = haso.clients.entries
     shared = replace(kitchen.client.key_alone, shared=frozenset({group.ref}))
     entry = ClientEntry(replace(kitchen.client, key_alone=shared), kitchen.keys)

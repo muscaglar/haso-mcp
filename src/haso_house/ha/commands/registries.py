@@ -131,7 +131,7 @@ def _entity(row: JsonObject, sources: _Sources) -> Entity | None:
         name=name,
         area_id=None if area is None else AreaId(area),
         labels=frozenset(LabelId(label) for label in labels)
-        | (frozenset() if shows is None else shows.labels),
+        | (frozenset[LabelId]() if shows is None else shows.labels),
         aliases=_aliases(entry, name, entity_domain(entity_id)),
         device_class=(
             optional_text(entry, "device_class")  # the owner's override ("Show as")
