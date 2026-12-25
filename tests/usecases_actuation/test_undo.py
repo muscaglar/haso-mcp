@@ -94,6 +94,13 @@ async def test_undo_proposes_the_inverse_for_exactly_what_the_action_changed() -
             id="a brightness of 128 in 255 is asked back as 50 per cent",
         ),
         pytest.param(
+            make_state(CEILING, "on", brightness=1),
+            _request(ActionKind.SET_BRIGHTNESS, CEILING, value=80),
+            HouseService.LIGHT_TURN_ON,
+            (ActionKind.SET_BRIGHTNESS, [CEILING], 1),
+            id="a night light at its lowest level is not switched off",
+        ),
+        pytest.param(
             make_state(CEILING, "off"),
             _request(ActionKind.SET_BRIGHTNESS, CEILING, value=80),
             HouseService.LIGHT_TURN_ON,

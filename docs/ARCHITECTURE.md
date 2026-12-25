@@ -458,7 +458,9 @@ This section follows one call through every stage, in order. A kitchen node call
    - **Dry run.** A dry run asks with `peek` instead, which reads that view and leaves it as it was. A
      replay of recorded sessions must not push the live ones out of the bounded mirror.
 
-   THEN, for a first round that is no dry run, `AnswerMemory.recall` (`usecases/answers.py`) runs:
+   THEN, for a first round that is no dry run, `AnswerMemory.given` (`usecases/answers.py`) runs:
+   - The very same call, while it is still under way, is waited for and answered with what it came to,
+     however long its run takes. A confirmed call is under way from the moment its yes is used up.
    - A call carried out in the last 60 seconds, with the same client, idempotency key and argument
      digest, is answered with its first answer, marked `replayed`.
    - Steps 6 to 9 then do not happen: nothing is resolved, put to policy, asked or run. The trail gets the
@@ -564,8 +566,8 @@ This section follows one call through every stage, in order. A kitchen node call
 9. **Executor.** `ActionRunner.execute`:
    - refuses an action its `ApprovalSeal` does not cover;
    - answers a repeated (client, idempotency key, digest) from its cache. This is the LAST guard against
-     a second run. It also joins a run still in flight, and covers a call whose caller hung up, which the
-     answer memory of step 5 never saw;
+     a second run. It also joins a run still in flight, and covers whatever the answer memory of step 5
+     has lost;
    - refuses a reused key with other arguments;
    - otherwise calls `ServiceCaller.call_service` once per entity, at most four at a time.
 
@@ -583,7 +585,8 @@ This section follows one call through every stage, in order. A kitchen node call
 
    **Ownership.** The run is a task the executor OWNS: its `aclose` drains it at shutdown. It is shielded
    from the client's cancellation. It writes the EXECUTION audit record itself, so the record exists even
-   when the client has hung up.
+   when the client has hung up. It then tells the use case what the run came to (`when_ended`), so that the
+   answer and what `undo` puts back are kept as if the client had waited.
 10. **VoiceHa, the frozen service table.** `VoiceHa.call_service` looks every target up in the current
     snapshot. It re-checks, on its own, the NEVER list and (for a script or a scene) the owner's audited
     list. Only then does it build the one actuating request, `CallService`:
@@ -672,8 +675,8 @@ holder of the same key cannot swap its own request in for the press.
 **The retry.** A retry is free of the rate limit only while it IS the retry of a pending challenge. When
 the ledger refuses the id, `CallGuard.charge` takes the token after all. After the long-poll, the use case:
 
-1. looks the client up again, before consuming, so a key revoked while its owner walked to the button
-   confirms nothing;
+1. looks up the client again, and the key that asked, before consuming. So a key revoked while its owner
+   walked to the button confirms nothing, also where the client has a second key that is still good;
 2. consumes the challenge (single use);
 3. takes a NEW snapshot, resolves, and evaluates again with the proof;
 4. refuses with `policy_changed` if the entity ids or the policy hash differ from what the challenge was
@@ -871,9 +874,12 @@ does it. It is harness-only: never declared to a model, never fed model output.
      `set_brightness`.
    - Sentence triggers, timers and intents with no house target are `not_actionable`.
    - Nothing recognised is `not_recognised`.
-   - These are `no_match`: nothing left after filtering; a target of a domain the table does not plan;
-     targets that are neither in the caller's room nor in one single other area. A plan is the whole of
-     what the sentence meant, or there is no plan.
+   - A sentence that names a kind of thing, and no name, area or floor ("turn off all the lights"), means the
+     whole house: every candidate is kept, in whatever room.
+   - These are `no_match`: nothing left after filtering; a target of a domain the table does not plan; for a
+     sentence that means the whole house, one thing Home Assistant names and the snapshot does not have; for
+     any other, targets that are neither in the caller's room nor in one single other area. A plan is the
+     whole of what the sentence meant, or there is no plan.
    - Those are the PLANNER's outcomes (`fast_path.planned`, `policy_explain`). On the wire every miss is
      the same silent `miss / not_recognised`, in a tainted session too. So the reason cannot tell a name
      that exists from one that does not. The client falls through to its model.

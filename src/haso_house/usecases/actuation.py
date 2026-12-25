@@ -1,15 +1,15 @@
 """The actuation path: the one fixed order every actuating tool follows, first call and retry.
 
 docs/ARCHITECTURE.md sections 5 and 6 give the order. A decision is audited BEFORE anything runs,
-and every call is concluded exactly once. A dry run takes the same path and stops where a real
-call would open a challenge or execute.
+and every call is concluded exactly once. A dry run stops where a real call would ask or execute.
 """
 
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, replace
+from functools import partial
 from types import MappingProxyType
 
 from haso_house.domain import (
@@ -20,6 +20,7 @@ from haso_house.domain import (
     AuditKind,
     AuditRecord,
     CallContext,
+    Challenge,
     ChallengeBinding,
     ChallengeId,
     ConfirmationKind,
@@ -29,9 +30,11 @@ from haso_house.domain import (
     Decision,
     DecisionId,
     DecisionOutcome,
+    EntityId,
     EntityLimits,
     EntryPoint,
     EnvelopeStatus,
+    ExecutionReport,
     HouseSnapshot,
     NeedsConfirmation,
     PendingConfirmation,
@@ -72,7 +75,7 @@ from haso_house.usecases.answers import (
 )
 from haso_house.usecases.call_records import call_record, challenge_record, decision_record
 from haso_house.usecases.muting import MutedVolumes
-from haso_house.usecases.undo import UndoMemory, prior_of
+from haso_house.usecases.undo import Restore, UndoMemory, prior_of
 
 type Propose = Callable[[HouseSnapshot], Awaitable[Proposed | ToolEnvelope]]
 """Resolves a request on the snapshot it is given, or answers why there is nothing to propose."""
@@ -163,9 +166,9 @@ class _Call:
         challenge_id, client_id = self.confirmation.challenge_id, self.ctx.client.client_id
         try:
             if challenge_id is None:
-                # Carried out before, and asked again because the answer was lost: NOTHING is
+                # Under way or carried out, and asked again because the answer was lost: NOTHING is
                 # proposed, decided, asked or run a second time, and no record but the call's.
-                done = self.deps.answers.recall(client_id, self.ref, dry_run=self.dry_run)
+                done = await self.deps.answers.given(client_id, self.ref, dry_run=self.dry_run)
                 return done if done is not None else await self._decide()
             with self.deps.telemetry.bound(challenge_id=challenge_id):
                 try:
@@ -253,30 +256,64 @@ class _Call:
         client_id = self.ctx.client.client_id
         if self.ref.undo_of is not None and not self.deps.undo.claim(client_id, self.ref):
             return ToolEnvelope.because(ReasonCode.NOTHING_TO_UNDO)  # another undo got here first
-        # BEFORE anything runs: what `undo` puts back.
-        prior = prior_of(proposed.work, snapshot, decision.action.entity_ids)
-        dispatched = self.deps.clock.monotonic()
         work, action = proposed.work, decision.action
+        prior = prior_of(work, snapshot, action.entity_ids)  # BEFORE it runs: what `undo` puts back
+        dispatched = self.deps.clock.monotonic()
+        self.deps.undo.begin(client_id, self.ref, action.decision_id)
+        self.deps.answers.begin(client_id, self.ref)
+        ended = partial(self._ended, proposed, decision, prior, dispatched, snapshot)
         try:
             report = await self.deps.runner.execute(action)
-        except IdempotencyConflictError:
-            self.deps.undo.release(client_id, self.ref)
-            return ToolEnvelope.because(ReasonCode.IDEMPOTENCY_CONFLICT)
         except asyncio.CancelledError:
-            # The run goes on without its caller, so what was remembered is no longer the LAST
-            # action: better nothing to undo than the wrong thing undone.
-            self.deps.undo.forget(client_id)
-            # A volume, though, is taken as sent: what an `unmute` sets back is not the caller's.
-            self.deps.muted.after_run(work, action, snapshot, action.entity_ids)
+            # The run goes on without its caller, and is filed when it ends: the same call, sent
+            # again, is answered from it. Until then there is nothing to undo. A MUTE is taken as
+            # done already: what an `unmute` sets back is not the caller's.
+            sent = self.deps.muted.hung_up(work, action, snapshot)
+            self.deps.undo.hung_up()
+            self.deps.runner.when_ended(action, partial(ended, sent))
             raise
-        # A replay ran nothing now, and its snapshot is no "before".
-        ran = () if report.replayed else report.executed_ids
-        kept = self.deps.muted.after_run(work, action, snapshot, ran)
-        self.deps.undo.after_run(
-            client_id, self.ref, report, prior, dispatched=dispatched, volumes=kept
-        )
-        answer = run_answer(report, proposed, decision)
-        return self.deps.answers.keep(client_id, self.ref, report, answer, dispatched)
+        except IdempotencyConflictError:
+            self._never_ran(action.decision_id)
+            return ToolEnvelope.because(ReasonCode.IDEMPOTENCY_CONFLICT)
+        except Exception:
+            self._never_ran(action.decision_id)
+            raise
+        ended(None, report)
+        return run_answer(report, proposed, decision)
+
+    def _never_ran(self, decision_id: DecisionId) -> None:
+        """Take back what was noted of a run that did not begin."""
+        client_id = self.ctx.client.client_id
+        self.deps.undo.drop(client_id, decision_id)
+        self.deps.undo.release(client_id, self.ref)
+        self.deps.answers.over(client_id, self.ref)
+
+    def _ended(
+        self,
+        proposed: Proposed,
+        decision: Approved,
+        prior: Mapping[EntityId, Restore] | None,
+        dispatched: float,
+        snapshot: HouseSnapshot,
+        volumes: Mapping[EntityId, float] | None,
+        report: ExecutionReport | None,
+    ) -> None:
+        """File a run that ended, for `undo` and for the same call sent again. None: no report."""
+        client_id, ref, action = self.ctx.client.client_id, self.ref, decision.action
+        try:
+            if report is None or report.replayed or report.decision_id != action.decision_id:
+                self.deps.undo.drop(client_id, action.decision_id)  # another run, filed by its call
+                return
+            if volumes is None:  # not kept already, for a caller that hung up on its `mute`
+                ran, sent = report.executed_ids, report.touched_ids
+                volumes = self.deps.muted.after_run(proposed.work, action, snapshot, ran, sent)
+            self.deps.undo.after_run(
+                client_id, ref, report, prior, dispatched=dispatched, volumes=volumes
+            )
+            answer = run_answer(report, proposed, decision)
+            self.deps.answers.keep(client_id, ref, report, answer, dispatched)
+        finally:  # whatever happens, nobody waits for ever for the answer of this run
+            self.deps.answers.over(client_id, ref)
 
     async def _open_challenge(self, decision: NeedsConfirmation) -> ToolOutcome:
         """Issue a challenge bound to this very request and decision. Nothing has run."""
@@ -321,13 +358,20 @@ class _Call:
             again = deps.challenges.take_press_again(challenge_id)
             return PendingConfirmation.of(challenge, deps.clock.now(), press_again=again)
         # REVOCATION MID-WAIT: a key revoked while its owner walked to the button confirms nothing.
+        # A client may have two keys, so the one that asked is looked up beside its owner.
         current = deps.clients.get(client_id)
-        if current is None or current.suspended:
+        revoked = ctx.key is not None and not deps.clients.still_opens(client_id, ctx.key)
+        if current is None or current.suspended or revoked:
             return await self._drop(challenge_id, ReasonCode.CLIENT_SUSPENDED)
         if current != ctx.client:
             # Its entry was EDITED during the wait (a reach narrowed, a pin moved). This call was
             # authenticated as a client that no longer exists in that form: it decides nothing.
             return await self._drop(challenge_id, ReasonCode.POLICY_CHANGED)
+        with deps.answers.underway(client_id, self.ref):  # the same yes, sent again, is told so
+            return await self._confirmed(challenge)
+
+    async def _confirmed(self, challenge: Challenge) -> ToolOutcome:
+        deps, ctx, challenge_id = self.deps, self.ctx, challenge.challenge_id
         closed = deps.challenges.consume(challenge_id)
         deps.limiter.refund_mint(ctx.client)  # the cap counts questions nobody said yes to
         asked = challenge.binding.kind
@@ -349,9 +393,12 @@ class _Call:
         charged = self.deps.guard.charge(self.ctx)
         if charged is not None:
             return charged
-        reason = why.reason
+        reason, say = why.reason, None
+        if reason is ReasonCode.CHALLENGE_UNKNOWN:
+            # Used up by a run whose answer was lost: "I've left things as they are" is untrue.
+            say = self.deps.answers.told(self.ctx.client.client_id, self.ref)
         await self._record_challenge(challenge_id, AuditEvent.REFUSED, reason)
-        return ToolEnvelope.because(reason)
+        return ToolEnvelope.because(reason, say=say)
 
     async def _record_challenge(
         self,

@@ -8,6 +8,60 @@ a metric name) is marked **contract**.
 The first version, not released yet. Newest first; an entry marked **contract** adds to or changes what a
 client, an operator, a file or a log reader can rely on.
 
+- **contract** A sentence that ran out of time is not done twice. When a call of `handle_utterance` was sent
+  and never answered, the answer was `unavailable / execution_failed`, which a node hands to its language
+  model, and the model asked for the same thing under a key of its own: a second song skipped, a routine
+  started again. It is `partial / some_calls_failed` now, with the same words ("I tried, but it didn't
+  respond."), and final. What Home Assistant refused is answered as before. UNVERIFIED against a real Home
+  Assistant.
+- **contract** "Turn off all the lights" means all of them. Said to a speaker, it switched off the lights of
+  that speaker's room and was answered as done. The sentence now stands for every light Home Assistant
+  offers, and policy decides: more than the key-alone cap ask first. For a client whose `areas` do not
+  cover them it is a silent miss, so its language model takes it. One light on the NEVER list, in any room,
+  makes it `refused / never_tier`, which is final. "Turn off the lights" is still the room. UNVERIFIED
+  against a real Home Assistant.
+- **contract** "Undo that" takes back the action it means. An action whose call ran out of time counted as
+  one that changed nothing, so `undo` switched off the light of the action BEFORE it and said "Undone.", and
+  a mute whose answer came late could not be lifted. It counts now. An action also counts from the moment it
+  is sent: while it runs there is `nothing_to_undo`, and of two that overlap the one asked last is undone.
+  An `unmute` whose caller hung up forgets the old volume only once it was accepted, so it can be said again.
+  UNVERIFIED against a real Home Assistant.
+- **contract** "Undo that" after a scene was saved is `refused / not_undoable`. It switched off the light that
+  was set BEFORE the save and said "Undone.", which reads as if the scene had not been kept.
+- A reload of clients.yaml no longer cuts every node off. It ended the cue streams of ALL clients, and a node
+  takes that for the end of its connection: it dropped the call in flight and was away for a second because
+  somebody edited another client. Only the clients the reload added, removed or changed are let go.
+  And a file copied again as it was is no reload: every deployment wrote a `clients_loaded` audit record.
+- A clients.yaml that changes WHILE it is read is not put in force; it is read again. Cut off at a line it can
+  be a valid document in which a suspended client is not suspended, or the last clients are missing. A file
+  whose writer paused, or was stopped by a full disk or a power cut, is still taken as it stands: the
+  runbook's "After every edit" says how a program writes it in one step, and what to look at.
+- A suspended client's old key no longer holds `haso_key_days_until_expiry` down, nor is it warned about every
+  day: with one such key long expired, the gauge said nothing of the keys in use.
+- **contract** `limits` in clients.yaml takes whole numbers only, as documented. `act_per_minute: yes` was read
+  as ONE action a minute, and `"9"` and `7.0` were taken too; each is refused now, and the file with it.
+- A key taken away confirms nothing, also when its client has two. Of a client in the middle of a rotation, one
+  key could be removed, or expire, while the server held a call open for the button (10 seconds at most): the
+  press still counted, since only the client was looked up again, and that had not changed. The key that asked
+  is looked up too, and the answer is `refused / client_suspended`, as for a client that was removed.
+- **contract** A key with nothing after it is refused, and the file with it, where only a key left OUT means
+  "none": a clamp's `entity`, a routine's `ask`, `weather` and `agent_scenes` in policy.yaml, `witness` in
+  clients.yaml. With the lines under `entity:` commented out, a clamp for one heater set the limit of every
+  heater, and a routine with a bare `ask:` ran without its question.
+- A scene that could not be kept in time is not kept later. When the disk stalled for more than 5 seconds the
+  answer was `store_unavailable`, "nothing was kept", and the write went on in its thread and replaced the
+  old scene when the disk came back, with no audit record. It stops before it takes the old file's place.
+- **contract** A light at its lowest level stays lit. Its brightness was rounded to 0 percent, which is off to
+  Home Assistant, so `undo` and a saved scene switched a night light out. It is kept as 1 percent now, and a
+  scene that was kept with 0 before is read as 1: it need not be saved again. UNVERIFIED against a real light.
+- **contract** The retry of a yes whose answer was lost is no longer told "That wasn't confirmed, so I've left
+  things as they are." about something that was done. It is still `refused / challenge_unknown`, since a
+  confirmation is used once, but its `say` is what the lost answer said, "I've already done that." or "I'm
+  still working on that.". A client that starts the call over (same key, no `requestState`) now gets the
+  first answer also when it had hung up in the middle of the run, or when the run is still going, instead
+  of being asked to confirm it again. That holds for a run longer than the 60 seconds an answer is kept, and
+  from the moment the yes is used up. The yes to a `save_scene`, sent again, hears "Saved.". UNVERIFIED
+  against a real voice node.
 - **contract** `haso-mcp lint` reports a phone of household.yaml whose `notify` action Home Assistant does not
   have (exit 1). Until now a misspelt one was found out by the note that never came. It reads the list of
   actions with one NEW request (kind `notify_actions`, `FetchNotifyActions`, the WebSocket command

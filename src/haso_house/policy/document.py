@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from types import MappingProxyType
-from typing import cast
+from typing import Annotated, cast
 
 from pydantic import Field, ValidationError, field_validator
 from pydantic_core import PydanticCustomError
@@ -27,6 +27,7 @@ from haso_house.domain import (
 )
 from haso_house.policy.problems import ROOT, PolicyDocumentError, first_problem
 from haso_house.policy.sections import (
+    WRITTEN,
     AgentScenesSection,
     ClampSection,
     ColorsSection,
@@ -95,10 +96,10 @@ class _PolicyFile(Section):
     soft_confirm: SoftConfirmSection = Field(default_factory=SoftConfirmSection)
     challenge_ttl_s: float = DEFAULT_CHALLENGE_TTL_S
     limits: LimitsSection = Field(default_factory=LimitsSection)
-    weather: WeatherSection | None = None
+    weather: Annotated[WeatherSection | None, WRITTEN] = None
     location: LocationSection | None = None
     colors: ColorsSection = Field(default_factory=ColorsSection)
-    agent_scenes: AgentScenesSection | None = None
+    agent_scenes: Annotated[AgentScenesSection | None, WRITTEN] = None
     spoken: SpokenSection = Field(default_factory=SpokenSection)
 
     @field_validator("location", "spoken", mode="before")

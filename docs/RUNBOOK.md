@@ -137,6 +137,21 @@ haso /opt/haso-mcp/bin/haso-mcp reach
    - **An entry you leave out is out for good**, even if you put it back a minute later: its key never works
      again. To shut a client out for a while, write `suspended: true`. To undo a slip: `keys give-back`
      (section 2).
+5. For `clients.yaml`, compare `clients` in the `keys.loaded` line with the number of clients you wrote.
+
+**A program that writes `clients.yaml` must never leave half of it there.** Let it write another file in the
+same directory and rename that over the old one, which happens in one step:
+
+```sh
+sudo install -m 0640 -o root -g haso-mcp clients.yaml /etc/haso-mcp/clients.yaml.new
+sudo mv /etc/haso-mcp/clients.yaml.new /etc/haso-mcp/clients.yaml
+```
+
+The server reads the file again when it changes WHILE it is read. It cannot tell a file whose writer paused,
+or was stopped by a full disk or a power cut. Cut off between two lines, that can be a valid file without its
+last clients, whose keys are then out for good (section 2 gives them back), or one in which a client is no
+longer `suspended`. So write `suspended: true` directly under the client's `id`, and look at the number of
+clients after a power cut or a full disk too.
 
 ### Choosing how many entities one request may touch
 
@@ -539,8 +554,8 @@ When: the log warns `keys.expiring`, or the gauge `haso_key_days_until_expiry` r
 - `keys.expiring` (warning; `key_owner`, `days_left`) is logged when a client's longest-lived key has
   14 days or less. It comes after every load of `clients.yaml`, and once a day. Its `key_owner` names the
   client.
-- `haso_key_days_until_expiry` is the smallest of those numbers over all clients, as a gauge (`+Inf` when
-  nothing can expire). The gauge names no client.
+- `haso_key_days_until_expiry` is the smallest of those numbers over all clients that are not suspended, as a
+  gauge (`+Inf` when nothing can expire). The gauge names no client.
 - An expired key is answered 401, and leaves `auth` / `expired_key` audit records that name its owner.
 
 Rotate without downtime. A client may hold two keys at once for exactly this.
@@ -548,9 +563,14 @@ Rotate without downtime. A client may hold two keys at once for exactly this.
 1. Run `haso-mcp keygen`. Add the new `sha256` as a SECOND entry under the client's `keys`.
 2. Raise `serial`, reload, and check for `keys.loaded`.
 3. Move the node to the new key.
-4. Watch it say hello: `node.hello` in the log, with the node's `client_id`.
-5. Remove the old entry (or give it a `not_after` a few days ahead). Raise `serial`, reload. A removed key
-   never works again (section 2).
+4. Watch it say hello: `node.hello` in the log, with the node's `client_id`. This proves that the node is
+   well, NOT that it uses the new key: a client's two keys look alike everywhere.
+5. Remove the old entry. Raise `serial`, reload. Now it is proved: a node that says hello again was moved. One
+   that is answered 401 (`auth.failed`) was not, and is deaf until it has the new key: go to step 3. Never put
+   the old entry back: a removed key never works again (section 2). So do this while you can reach the node.
+
+A `not_after` on the old entry instead of removing it puts that proof off. Nothing warns that a node still
+uses the key about to expire, because a client's figure is that of its longest-lived key.
 
 **The form of `not_after`:** an ISO 8601 timestamp WITH a UTC offset, such as
 `"2027-01-01T00:00:00+00:00"`. Only an absent `not_after` means "never expires", and anything else refuses

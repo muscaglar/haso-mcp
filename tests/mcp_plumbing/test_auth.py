@@ -10,7 +10,7 @@ from typing import cast
 
 import pytest
 
-from haso_house.domain import Mount, Scope
+from haso_house.domain import Mount, Scope, key_hash
 from haso_house.testing import (
     KITCHEN_NODE_KEY,
     LAPTOP_KEY,
@@ -19,7 +19,7 @@ from haso_house.testing import (
     StaticClientDirectory,
     elm_clients,
 )
-from haso_mcp.auth import MOUNT_SCOPE, WITHHELD_KEY, StaticKeyVerifier
+from haso_mcp.auth import MOUNT_SCOPE, WITHHELD_KEY, ClientToken, StaticKeyVerifier
 
 
 def _verifier(mount: Mount) -> StaticKeyVerifier:
@@ -42,3 +42,5 @@ async def test_the_token_never_carries_the_presented_key(key: str) -> None:
     assert token is not None
     assert token.token == WITHHELD_KEY
     assert key not in repr(token) and key not in token.model_dump_json()
+    assert isinstance(token, ClientToken) and token.key == key_hash(key), "a call may ask again"
+    assert token.key not in repr(token) and token.key not in token.model_dump_json()

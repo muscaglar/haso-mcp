@@ -242,7 +242,7 @@ def test_the_limit_names_of_the_file_are_the_documented_ones() -> None:
     assert set(documented) == {spec.name for spec in dataclasses.fields(ClientLimits)}
 
 
-@pytest.mark.parametrize("limit", [-1, "many", None])
+@pytest.mark.parametrize("limit", [-1, "many", None, True, 7.0, "9"])
 def test_a_limit_that_is_not_a_count_is_refused(limit: object) -> None:
     said = refusal_of(clients(voice(limits={"act_per_minute": limit})))
 
@@ -469,6 +469,11 @@ REFUSED: dict[str, tuple[object, tuple[str, ...]]] = {
     "a key without a hash": (
         clients(voice("kitchen-node", keys=[{"not_after": "2027-01-01T00:00:00Z"}])),
         ("clients[0].keys[0].sha256 (client 'kitchen-node')",),
+    ),
+    # Read as "no button", many things at once would be asked of the speaker itself.
+    "a witness with nothing after it": (
+        clients(voice("kitchen-node", FIRST_HASH, witness=None)),
+        ("clients[0].witness (client 'kitchen-node'): has nothing after it",),
     ),
     "a witness without domain": (
         clients(

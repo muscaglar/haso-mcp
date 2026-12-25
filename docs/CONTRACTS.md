@@ -73,7 +73,7 @@ answers speak too:
 - `say_in_room`: "Said it in the Kitchen." (section 3.3).
 
 **The words are fixed.** Each reason has a fixed sentence (`DEFAULT_SAY` in
-`src/haso_house/domain/envelope.py`). Four reasons are worded by their CAUSE instead, in the fixed templates
+`src/haso_house/domain/envelope.py`). Five reasons are worded by their CAUSE instead, in the fixed templates
 below. A template holds whole numbers, and never an entity, a name or an area. There are four exceptions.
 The question every `save_scene` asks names the area and the scene, because that is what the person says yes
 to. The answer of a `send_to_phone` that was sent names the person, as household.yaml spells the name,
@@ -97,6 +97,8 @@ line in policy.yaml (`ask`, section 8), said as written.
 | `witness_unavailable` | no witness is set up, and anything ELSE asks for one: the label `haso_witness`, a witness-tier service or routine, the witness scope, a number no clamp bounds | "That one always needs a confirm button, and none is set up for this speaker." |
 | `invalid_arguments` | `send_to_phone`, for a note whose link or push would be too long to send (section 3.3) | "That's too long to send to a phone." |
 | `invalid_arguments` | `say_in_room`, for a room household.yaml's `speech` does not list (section 3.3) | "I can only speak in the Kitchen or the Snug.", naming every room it lists, as it spells them |
+| `challenge_unknown` | the confirmation is used up, and by THIS call (same client, key and arguments; for a `save_scene`, the same question): it was carried out, that ended less than 60 seconds ago, and the answer was lost | what the lost answer said ("Saved.", for a scene); "I've already done that." when it was silent |
+| `challenge_unknown` | the same, from the moment the yes is used up until its run has ended | "I'm still working on that." |
 
 Within one reason, only the words differ from row to row. The reason CODE, the tier and the audit record are
 the same in every row.
@@ -104,7 +106,7 @@ the same in every row.
 | `status` | Meaning | Retry? |
 |---|---|---|
 | `ok` | Done, completely. | - |
-| `partial` | Some of it was done; `detail` says which part. | no |
+| `partial` | Some of it was done; `detail` says which part. Also a SENTENCE that ran out of time, and may have been done (section 3.1). | no |
 | `refused` | The server decided not to. | no, the same call will be refused again |
 | `needs_confirmation` | A confirmation round is open (section 5). Never sent as a tool RESULT: it travels only in the result `_meta` of an input-required result. | the SAME call, as that section says |
 | `unavailable` | The request was fine; the house could not serve it. | later |
@@ -245,7 +247,7 @@ spoken forms. Sections 3.1 to 3.3 then describe each tool, mount by mount.
 - The same key with other arguments is `idempotency_conflict`.
 - The key is IDENTICAL in every round and retry of one call. It differs between any two calls, across a
   restart of the node too. The server checks only its length.
-- Only EXECUTED actions are stored. A refusal or a miss is evaluated again.
+- Only actions that EXECUTED, or may have, are stored. A refusal or a miss is evaluated again.
 - Five tools take no key: `save_scene` (it changes nothing of the house), `find`, `query`, `node_hello` and
   `outbox_ack`.
 
@@ -263,22 +265,26 @@ spoken forms. Sections 3.1 to 3.3 then describe each tool, mount by mount.
 
 What the memory stores:
 
-- the final answer of a call in which at least one entity EXECUTED (`ok` or `partial`);
+- the final answer of a call in which at least one entity EXECUTED (`ok` or `partial`), or may have: its
+  call was sent and ran out of time, or the connection to Home Assistant was lost under it;
 - for 60 seconds from the moment the run was dispatched;
 - in memory only (a restart forgets it);
 - at most 256 answers (the one not asked for the longest goes first).
 
-What it never stores, so is evaluated again: a refusal, a miss, a run in which nothing executed, and a dry
-run. A dry run is never ANSWERED from it either.
+What it never stores, so is evaluated again: a refusal, a miss, a run in which nothing can have changed, and
+a dry run. A dry run is never ANSWERED from it either.
 
 Three more cases:
 
 - The same key with other arguments, or on another tool, is `idempotency_conflict` at once. That comes
   before policy and before any question.
 - Another client's identical key is its own.
-- A call whose CALLER HUNG UP while its run went on has no final answer to store. Its repeat is decided
-  afresh, and may be asked to confirm. The executor's own replay of that run still guarantees that nothing
-  runs twice in the 60 seconds.
+- A call whose CALLER HUNG UP goes on, and its answer is stored when the run ends. Its repeat waits for
+  that run and gets that answer. So a client whose own time limit was too short starts the call over, and
+  the person is not asked to confirm what is being done already. The executor's own replay of that run
+  still guarantees that nothing runs twice in the 60 seconds.
+- A run may take longer than the 60 seconds: many lights, on a hub that answers slowly. Whoever sent the call
+  again BEFORE it ended still gets its answer, whatever that was. Sent again after both, it is a new call.
 
 **Dry run.** `act`, `run_routine`, `run_scene` and `handle_utterance` take an optional boolean `dry_run`
 (default `false`). It lets a client replay recorded conversations against another language model or prompt,
@@ -490,9 +496,23 @@ resolved entities: policy, the taint rule included, is applied to the resulting 
 - **No area named.** A sentence that names no area ("turn on the lights") is only matched for a client whose
   `anchor` is configured (section 7). For other clients it is a silent miss. The client's language model then
   calls `act` instead, where an absent area means the caller's own room.
+- **The whole house.** "Turn off all the lights" and "turn the lights off everywhere" mean every light Home
+  Assistant offers, not those of the caller's room. Policy places each of them, as for `act` with
+  `area: "*"`: more than the key-alone cap ask first, more than the upper cap are refused in words. One light
+  outside the key's `areas` (with `areas: all`, one that stands in no room) makes the sentence a silent miss,
+  and so does one this server does not know. One light on the NEVER list, in any room, makes it
+  `refused / never_tier`: "That's something I never control by voice." That is final, so no language model
+  gets the words. It is never fewer lights than said, answered as done.
 - **Home Assistant down.** While Home Assistant is down the answer is `unavailable` for ANY sentence,
   whatever was said. So a node should let that fall through to its language model like a miss, instead of
   speaking it on every turn.
+- **Out of time.** The sentence was sent to the house, no call was accepted, and at least one was never
+  answered: it ran out of time, or the connection was lost under it. The house may have done it. So the
+  answer is `partial / some_calls_failed`, which is final, with `changed` empty and the words of
+  `execution_failed`: "I tried, but it didn't respond." It is never `unavailable`, which a node hands to its
+  language model: the model would ask again under a key of its own, and skip a second song. This holds for a
+  sentence that names a routine or a scene too. A sentence Home Assistant refused did nothing, and is
+  `unavailable / execution_failed` as before.
 - **Whole or nothing.** A plan is the whole of what the sentence meant, or there is no plan.
 
 **Plurals: one more try in the singular.** Home Assistant knows a name only as it is written.
@@ -721,10 +741,12 @@ a HomePod or an Apple TV alike. For a `media_player` that sets `VOLUME_SET` (4) 
 What is remembered:
 
 - The volume of at most 64 players, the oldest dropped first. It is in memory only: a restart forgets it.
+- A `mute` whose call was sent and never answered counts: the player may be silent all the same.
 - A `mute` of a player whose volume the mirror could not read remembers nothing, and forgets what was
   remembered. A `mute` of a player at 0 already keeps it.
 - Any other volume this server sets on the player forgets it: `set_volume`, `unmute`, or an `undo` that
-  puts a volume back.
+  puts a volume back. It does so once Home Assistant has accepted it. An `unmute` that was never answered may
+  not have arrived, so it can be asked again.
 - What the memory made of each run is logged as `muting.remembered` (`docs/TELEMETRY.md` section 3).
 
 `policy_explain` on the operator mount reads the same memory. The command `haso-mcp policy-explain` is a
@@ -802,7 +824,8 @@ client since.
 - So one client can never undo another's action.
 
 **How it works.** Before an approved action runs, the server reads the state of each target from its mirror.
-`undo` turns that into an ORDINARY action on the entities that were really changed: `turn_on`/`turn_off`,
+`undo` turns that into an ORDINARY action on the entities that were changed, or may have been (their call ran
+out of time, and a slow hub often did it all the same): `turn_on`/`turn_off`,
 `set_brightness`, `set_volume`, `mute`/`unmute`, `media_play`/`media_pause`, `set_temperature` or
 `set_position`.
 
@@ -835,7 +858,8 @@ A colour or a white is put back through policy like any look: it needs what a `s
   inverse. Lights that were simply all on, or all off, do;
 - a target whose state the mirror could not tell: a light that was lit and reported no colour mode, or a
   colour mode without its colour, or a player that cannot mute and reported no volume;
-- a target that no longer exists.
+- a target that no longer exists;
+- a scene that was saved (`save_scene`): it is kept, and only the owner forgets one.
 
 **One level only.** These are answered `refused / nothing_to_undo` ("There is nothing to undo."):
 
@@ -845,7 +869,15 @@ A colour or a white is put back through policy like any look: it needs what a `s
 - after an action that changed nothing;
 - for a client that has done nothing.
 
-A dry run leaves nothing to undo. Neither does a call whose connection dropped while it ran.
+A dry run leaves nothing to undo.
+
+**An action counts from the moment it is sent.**
+
+- While it runs, the answer is `refused / nothing_to_undo`: "undo that" means it, and never the action
+  before it. Once it has ended it can be undone, also when the caller hung up meanwhile.
+- Of two that overlap, the one asked LAST is the last action, whichever ends first.
+- One in which nothing can have changed gives the place back to the action before it.
+- A scene that was SAVED counts as an action too, so "undo that" is never the light that was set before it.
 
 **Repeats.**
 
@@ -944,8 +976,9 @@ so again (`run_scene`, or the name said to `handle_utterance`).
   - More of them than the key-alone cap the client meets (section 8, `limits`; 6 by default) is
     `refused / too_many_targets` with `detail.limit`. A scene keeps at most what a key moves alone, and is
     never trimmed.
-- **Each light as Home Assistant reports it:** off; or on, with its brightness (in percent of 255) and, in the
-  colour mode it is in, a white (`color_temp_kelvin`) or a colour (`rgb_color`), as far as those are reported.
+- **Each light as Home Assistant reports it:** off; or on, with its brightness (in whole percent of 255,
+  and never less than 1: 0 is off) and, in the colour mode it is in, a white (`color_temp_kelvin`) or a
+  colour (`rgb_color`), as far as those are reported.
   - Every number is brought inside the owner's clamp of it (`set_brightness`, `set_color_temp`; a pinned clamp
     wins). It is brought to the clamp's `max`, never its `stated_max`: nobody said the number.
   - Every number is also brought inside what a light is ever sent.
@@ -980,12 +1013,14 @@ Lounge as it is now?".
 - A tainted session is `refused / tainted_session` in either round. An injected "keep this" must not become
   a name a sentence later runs.
 - There is no `idempotency_key` and no `dry_run`.
+- The same yes sent again is `refused / challenge_unknown`, as every used-up confirmation is. For 60 seconds
+  its `say` is "Saved." when the scene was kept (section 1).
 
 **The answer.**
 
 - On `ok`: `say` "Saved.", `detail` `{"scene": name, "lights": n, "replaced": bool}`.
 - A scenes file that cannot be written within 5 seconds is `unavailable / store_unavailable`, and nothing was
-  kept.
+  kept. The write that was left behind does not land later: it stops before it takes the old file's place.
 - A voice key cannot delete a scene. The owner does, from the command line (section 13).
 - Reasons: `scope_missing`, `client_suspended`, `rate_limited` (the `act_per_minute` bucket),
   `invalid_arguments`, `tainted_session`, `too_many_targets`, `too_many_scenes`, `name_taken`, `no_match`,
@@ -2080,9 +2115,12 @@ For WITNESS:
 - A JSON-RPC error is final too.
 - Only a transport failure (the request timed out, the connection was lost) means "not yet".
 - If the final answer of a confirmed action is lost in transit, the next retry is answered
-  `challenge_unknown`, although the action ran. The run is shielded and audited either way.
+  `challenge_unknown`, although the action ran: a confirmation is used once. Its `say` then tells what became
+  of the action ("I've already done that.", section 1), never that things were left as they are. The run is
+  shielded and audited either way.
 - A client that then STARTS THE CALL OVER (same key and arguments, no `requestState`) gets the first answer
-  back, marked `detail.replayed: true`. It is not asked to confirm again (section 3).
+  back, marked `detail.replayed: true`, once the run has ended. It is not asked to confirm again (section 3).
+  That is what a client should do after a yes, or a wait for a press, that was never answered.
 
 **Request timeout.** The figures are for the default cap of twelve entities. An owner who raises
 `limits.witness_max_entities` lengthens the worst run by 10 seconds for every four entities, and a client's
@@ -2332,6 +2370,8 @@ key alone.
   - `command_line`, `rest`, `ping`: polled by software.
 - This is a guard-rail against likely mistakes, not a proof. The owner must still pin a physical button.
 - A refused pin is a load error of the whole file. So on a reload, the previous file stays in force.
+- So is a `witness:` with nothing after it. Read as "no button", the server would ask the speaker itself for a
+  yes to many things at once.
 
 **`announce_from`** (voice only, at most 4 entries):
 
@@ -2519,7 +2559,12 @@ Also:
 
 - So deleting a client's entry, or setting `suspended: true`, takes effect within seconds.
 - The key is then answered 401 (or 403). A confirmation the client was waiting for can no longer complete.
-- A reload that fails keeps the previous document in force, and is logged at `error`.
+- A reload that fails keeps the previous document in force, and is logged at `error`. So does one of a file
+  that changed while it was read: half of a file can be a whole document, without its last lines.
+- A file that was written again as it was is no reload to the 5-second check: no `keys.loaded`, no audit
+  record. A SIGHUP always loads, and says so.
+- The open cue streams (section 5) of the clients it removed or changed are ended. Every other client keeps
+  its own.
 
 **A complete file.** The file below is `tests/fixtures/elm_clients.yaml`, with the hashes of published TEST
 keys. A meta-test keeps it equal to the Elm Cottage test double.
@@ -2683,6 +2728,9 @@ with NO witness set up is answered when ONLY the count of a call asks for one:
 **What the parser refuses.** The parser refuses a file that would load and then silently protect or bound
 nothing.
 
+- A clamp's `entity`, a routine's `ask`, `weather` or `agent_scenes` with nothing after it (YAML's null). Read
+  as left out, the clamp would count for every entity, the routine would run without its question, and the
+  tools would be gone without a word. Leave the whole key out instead.
 - Never, clamp and routine ids are 1 to 64 characters of `A-Z a-z 0-9 . _ + -`. A never id may not start
   with `builtin.`.
 - A routine's `about`, and its `ask`, are each ONE line of 1 to 100 characters. Each character is a letter,

@@ -109,6 +109,7 @@ class _ExpiryReport:
     """Says how long the clients can still authenticate: one gauge, a warning per client.
 
     A client's figure is in days, to its LONGEST-lived key, and infinite when nothing can expire.
+    A suspended client has none: its keys open nothing, and would hold the gauge down for ever.
     The gauge is the SOONEST of them, so `/metrics`, which needs no key, names no client; the
     warning in the log says which client it is.
     """
@@ -123,7 +124,8 @@ class _ExpiryReport:
         now, tick = self._clock.now(), self._clock.monotonic()
         warn = loaded or tick - self._warned_at >= WARNING_REPEAT_S
         self._warned_at = tick if warn else self._warned_at
-        days = {entry.client.client_id: _days_left(entry, now) for entry in document.entries}
+        served = (entry for entry in document.entries if not entry.client.suspended)
+        days = {entry.client.client_id: _days_left(entry, now) for entry in served}
         soonest = min(days.values(), default=math.inf)
         self._telemetry.gauge(MetricName.KEY_DAYS_UNTIL_EXPIRY, soonest)
         for client_id, left in days.items():
@@ -167,7 +169,10 @@ class KeyRegistry:
         self._fingerprint: str | None = None
         self._last_failure: tuple[str, str | None] | None = None
         self._failure_said = -math.inf
-        self._install(ClientsDocument(0, ()))
+        self._document = ClientsDocument(0, ())
+        self.changed: frozenset[ClientId] = frozenset()
+        """The clients the last load added, removed or changed, a key of theirs included."""
+        self._install(self._document)
 
     def __repr__(self) -> str:
         return f"KeyRegistry(serial={self.serial}, clients={len(self._clients)})"
@@ -199,6 +204,14 @@ class KeyRegistry:
         """Return the client with this id as the CURRENT document has it, or None."""
         return self._clients.get(client_id)
 
+    def still_opens(self, client_id: ClientId, key: KeyHash) -> bool:
+        """Whether the key with this stored hash is this client's now: listed, and not expired."""
+        now = self._clock.now()
+        return any(
+            stored.sha256 == key and client.client_id == client_id and stored.is_valid_at(now)
+            for stored, client in self._credentials
+        )
+
     def everyone(self) -> tuple[Client, ...]:
         """Return every client, in document order."""
         return tuple(self._clients.values())
@@ -215,6 +228,8 @@ class KeyRegistry:
 
     async def reload_if_changed(self) -> bool:
         """Reload when the source's fingerprint changed; return whether a new document is in force.
+
+        A file that was written again as it was (every deployment copies it) is no new document.
 
         Never raises: a failure is logged (a lasting one every `FAILURE_REPEAT_S`) and retried
         at the next poll.
@@ -237,8 +252,11 @@ class KeyRegistry:
                 return self._failed(error, fingerprint, polled=polled)
             admitted = await self._memory.admit(document)
             document = admitted.document
-            self._install(document)
+            calm = self._fingerprint is not None and self._last_failure is None
             self._fingerprint, self._last_failure = fingerprint, None
+            if polled and calm and document == self._document:
+                return False  # the file was written again as it was: nothing to put on record
+            self._install(document)
             clients = [entry.client for entry in document.entries]
             wide = sum(c.key_alone.all_areas or c.witness_scope.all_areas for c in clients)
             counts = {"clients": len(clients), "all_area_clients": wide}
@@ -290,6 +308,11 @@ class KeyRegistry:
         return wait_at_most(self._clock, work, SOURCE_TIMEOUT_S)
 
     def _install(self, document: ClientsDocument) -> None:
+        before, now = (
+            {entry.client.client_id: entry for entry in held.entries}
+            for held in (self._document, document)
+        )
+        self.changed = frozenset(i for i in before | now if before.get(i) != now.get(i))
         self._document = document
         self._clients = {entry.client.client_id: entry.client for entry in document.entries}
         self._credentials = [(key, e.client) for e in document.entries for key in e.keys]

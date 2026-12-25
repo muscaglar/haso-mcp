@@ -6,7 +6,7 @@ challenge ledger, the inbox evidence arrives through, and the witness sources th
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import ClassVar, Protocol
 
 from haso_house.domain import (
@@ -165,6 +165,15 @@ class ActionRunner(Protocol):
             ForgedApprovalError: The action was not minted under the seal this runner trusts.
             IdempotencyConflictError: The key was already used with other arguments.
             HouseUnavailableError: The runner's `aclose` has begun; nothing was called.
+        """
+        ...
+
+    def when_ended(
+        self, action: ApprovedAction, tell: Callable[[ExecutionReport | None], None]
+    ) -> None:
+        """Have `tell` called, once, when the run that `execute(action)` began has ended.
+
+        For a caller that is cancelled while the run goes on. None: that run left no report.
         """
         ...
 

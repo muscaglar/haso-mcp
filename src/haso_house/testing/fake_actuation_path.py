@@ -7,7 +7,7 @@ planner, a small honest challenge ledger and a scripted witness source.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import timedelta
 
@@ -215,16 +215,20 @@ class RecordingRunner:
     Attributes:
         executed: Every action it was given, in order.
         failing: Entity ids to report as FAILED instead.
+        late: Entity ids to report as TIMED_OUT instead: they may have changed all the same.
         error: When set, `execute` raises it (an `IdempotencyConflictError`, say).
         gate: When set, a run waits for it before it reports: a run its caller can abandon.
+        abandoned: What to tell of each run whose caller hung up, with its action, in order.
     """
 
     def __init__(self, clock: Clock, failing: Iterable[EntityId] = ()) -> None:
         self._clock = clock
         self.executed: list[ApprovedAction] = []
         self.failing: set[EntityId] = set(failing)
+        self.late: set[EntityId] = set()
         self.error: Exception | None = None
         self.gate: asyncio.Event | None = None
+        self.abandoned: list[tuple[ApprovedAction, Callable[[ExecutionReport | None], None]]] = []
 
     async def execute(self, action: ApprovedAction) -> ExecutionReport:
         """Remember the action and build the report a real run would have produced."""
@@ -233,13 +237,25 @@ class RecordingRunner:
         self.executed.append(action)
         if self.gate is not None:
             await self.gate.wait()
+        return self.report_of(action)
+
+    def when_ended(
+        self, action: ApprovedAction, tell: Callable[[ExecutionReport | None], None]
+    ) -> None:
+        """Keep `tell`: a test ends the abandoned run itself, with `tell(report_of(action))`."""
+        self.abandoned.append((action, tell))
+
+    def report_of(self, action: ApprovedAction) -> ExecutionReport:
+        """The report a run of `action` that ends now would leave."""
         now = self._clock.now()
+
+        def status(entity_id: EntityId) -> CallStatus:
+            if entity_id in self.late:
+                return CallStatus.TIMED_OUT
+            return CallStatus.FAILED if entity_id in self.failing else CallStatus.EXECUTED
+
         outcomes = tuple(
-            EntityOutcome(
-                entity_id,
-                call.service,
-                CallStatus.FAILED if entity_id in self.failing else CallStatus.EXECUTED,
-            )
+            EntityOutcome(entity_id, call.service, status(entity_id))
             for call in action.calls
             for entity_id in call.entity_ids
         )

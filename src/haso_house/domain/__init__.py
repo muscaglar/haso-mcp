@@ -259,6 +259,7 @@ from haso_house.domain.lights import (
     LookPart,
     color_named,
     kelvin_named,
+    lit_percent,
     parts_taken,
     rgb_of,
 )
@@ -425,7 +426,7 @@ __all__ = [
     "TargetSelector", "Tier", "UndoRequest", "UtteranceRequest", "args_digest", "strictest",
     # how a light should look: brightness, colour temperature, colour
     "COLOR_MODES", "COLOR_NAMES", "WARMTH", "LightLook", "LookPart",
-    "color_named", "kelvin_named", "parts_taken", "rgb_of",
+    "color_named", "kelvin_named", "lit_percent", "parts_taken", "rgb_of",
     # the frozen service table and execution reports
     "ACTUATABLE_DOMAINS", "HVAC_MODES", "SCOPE_DOMAINS", "SERVICE_DATA", "TARGET_KEYS",
     "CallStatus", "DataField", "EntityOutcome", "ExecutionReport", "HouseService", "ServiceCall",
@@ -467,9 +468,8 @@ __all__ = [
     "MAX_AGENDA_EVENTS", "MAX_EVENT_SUMMARY_LENGTH", "MAX_NOTE_APPEND_LENGTH",
     "MAX_NOTE_BODY_LENGTH", "MAX_NOTE_HITS", "MAX_NOTE_ID_LENGTH", "MAX_NOTE_QUERY_LENGTH",
     "MAX_TODO_ITEMS", "MAX_TODO_ITEM_LENGTH", "MAX_TODO_LISTS", "MAX_TODO_LIST_NAME_LENGTH",
-    "TODO_DOMAIN", "AgendaRange", "AgendaWindow", "CalendarEvent", "Note", "NoteHit",
-    "NoteSource", "NotesSearchRequest", "TodoItem", "TodoItemRequest", "open_todo_items",
-    "printable_line",
+    "TODO_DOMAIN", "AgendaRange", "AgendaWindow", "CalendarEvent", "Note", "NoteHit", "NoteSource",
+    "NotesSearchRequest", "TodoItem", "TodoItemRequest", "open_todo_items", "printable_line",
     # a note to a phone: its texts, the maps app and the travel mode of its link, the push
     "NOTIFY_ACTION_PATTERN", "PHONE_TEXT_LENGTHS", "MapsApp", "PhoneMessageRequest", "PhonePush",
     "TravelMode", "phone_push",

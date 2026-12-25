@@ -12,7 +12,7 @@ from collections.abc import Callable, Mapping
 from types import MappingProxyType
 from typing import Annotated, LiteralString
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, Field
 from pydantic_core import PydanticCustomError
 
 from haso_house.domain import (
@@ -101,6 +101,16 @@ _Place = Annotated[_Text, _held_to(is_place, "not_a_place")]
 """The owner's words for where the house is: the `location` tool answers them as written."""
 
 
+def _refuse_bare(value: object) -> object:
+    if value is None:
+        raise PydanticCustomError("bare_key", "refused")  # only the code is ever read
+    return value
+
+
+WRITTEN = BeforeValidator(_refuse_bare)
+"""For a key where only its ABSENCE means none: nothing after it (YAML's null) is refused."""
+
+
 class Section(BaseModel):
     """What every part of the file shares: no unknown key, no coercion, no NaN and no infinity."""
 
@@ -171,7 +181,7 @@ class ClampSection(Section):
     minimum: float = Field(alias="min")
     maximum: float = Field(alias="max")
     stated_maximum: float | None = Field(default=None, alias="stated_max")
-    entity: RefSection | None = None
+    entity: Annotated[RefSection | None, WRITTEN] = None
 
     def to_clamp(self, path: str) -> NumericClamp:
         """The clamp, within the widest range that is ever sent for its action."""
@@ -209,7 +219,7 @@ class RoutineSection(Section):
     key_alone: bool = False
     about: _Line | None = None
     phrases: list[_Phrase] = Field(default_factory=list[str])
-    ask: _Question | None = None
+    ask: Annotated[_Question | None, WRITTEN] = None
 
     def to_routine(self, path: str) -> Routine:
         """The routine, with a script for its script."""

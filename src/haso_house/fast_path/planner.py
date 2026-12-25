@@ -52,6 +52,9 @@ MAX_FAST_PATH_WORDS = 12
 _PLACE_SLOTS = frozenset({"area", "floor"})
 """The slots with which a sentence says WHERE. Without one, the caller's own room is preferred."""
 
+_WHOLE_HOUSE_UNLESS = _PLACE_SLOTS | {"name"}
+"""The slots without which a sentence that says a KIND of thing means every one in the house."""
+
 _STOCK_INTENT = re.compile(r"Hass[A-Za-z0-9_]*")
 """How Home Assistant names its own intents. Only such a name is ever written to the log."""
 
@@ -294,9 +297,22 @@ def _targets(
         if (entity := snapshot.entity(entity_id)) is not None
     ]
     kept = narrow(row, known, snapshot)
+    if _is_whole_house(recognition.slots):
+        # Policy places every one of them, as for `act` with "*". One this server does not know
+        # would stay on while "all the lights" is answered as done: then it is not planned.
+        return kept if len(known) == len(recognition.candidates) else ()
     if _PLACE_SLOTS.isdisjoint(recognition.slots):
         return _where_meant(client.area, kept)
     return kept
+
+
+def _is_whole_house(slots: Mapping[str, str]) -> bool:
+    """Whether a sentence said EVERY one of a kind: "turn off all the lights", "... everywhere".
+
+    Home Assistant then fills `domain` alone. "Turn off the lights" is another sentence to it: that
+    one is recognised only in a room, whose `area` it fills.
+    """
+    return "domain" in slots and _WHOLE_HOUSE_UNLESS.isdisjoint(slots)
 
 
 def _where_meant(area: AreaId | None, entities: tuple[Entity, ...]) -> tuple[Entity, ...]:
