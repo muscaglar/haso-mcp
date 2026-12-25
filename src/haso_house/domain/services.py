@@ -220,6 +220,12 @@ class CallStatus(StrEnum):
     """The connection to Home Assistant was down."""
 
 
+LOST_AFTER_SENDING = "house_unavailable"
+"""The error code of an UNAVAILABLE call whose connection was lost: its outcome is not known.
+
+The other one, `house_not_synced`, is raised before anything is sent."""
+
+
 @dataclass(frozen=True, slots=True)
 class EntityOutcome:
     """The result for one entity.
@@ -231,6 +237,13 @@ class EntityOutcome:
     service: HouseService
     status: CallStatus
     error_code: str | None = None
+
+    @property
+    def may_have_changed(self) -> bool:
+        """Whether the call was accepted, or was sent and never answered: the device may act yet."""
+        if self.status is CallStatus.UNAVAILABLE:
+            return self.error_code == LOST_AFTER_SENDING
+        return self.status in (CallStatus.EXECUTED, CallStatus.TIMED_OUT)
 
 
 @dataclass(frozen=True, slots=True)
@@ -259,6 +272,12 @@ class ExecutionReport:
         """Entities with at least one call that was not accepted, in order, without duplicates."""
         failed = (o.entity_id for o in self.outcomes if o.status is not CallStatus.EXECUTED)
         return tuple(dict.fromkeys(failed))
+
+    @property
+    def touched_ids(self) -> tuple[EntityId, ...]:
+        """Entities that changed, or MAY have: a call that ran out of time is often carried out."""
+        touched = (o.entity_id for o in self.outcomes if o.may_have_changed)
+        return tuple(dict.fromkeys(touched))
 
     @property
     def is_complete(self) -> bool:

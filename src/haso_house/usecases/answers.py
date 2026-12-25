@@ -10,6 +10,7 @@ anything is proposed, decided, asked or run (docs/CONTRACTS.md section 3).
 
 from __future__ import annotations
 
+import asyncio
 from collections import OrderedDict
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
@@ -41,11 +42,16 @@ from haso_house.domain import (
     SceneRun,
     ToolEnvelope,
     left_out_detail,
+    say_for,
 )
 from haso_house.ports import Clock, LogEvent, MetricName, Telemetry
 
 MAX_REMEMBERED_ANSWERS = 256
 """Most answers the memory holds; the one not asked for the longest goes first."""
+
+ALREADY_DONE = "I've already done that."
+STILL_AT_IT = "I'm still working on that."
+"""What the retry of a confirmation that is used up hears of the run it confirmed (`told`)."""
 
 _PART_WORDS = {
     LookPart.BRIGHTNESS: "the brightness",
@@ -63,6 +69,8 @@ class Proposed:
     promises the OLD value, so a bounded one is not "Undone.". `volumes_before_mute` is what an
     `undo` of a mute read itself of the players that cannot mute: the volumes, in percent, its
     `unmute` sets back, whatever another client did to the server's memory of them since.
+    `sentence`: a person's words asked for it, which a client hands to its language model when
+    they are answered `unavailable`.
     """
 
     work: ProposedWork
@@ -70,6 +78,7 @@ class Proposed:
     say: str | None = None
     say_if_clamped: str | None = None
     volumes_before_mute: Mapping[EntityId, float] = field(default=MappingProxyType({}))
+    sentence: bool = False
 
 
 def nothing_there(tool: EntryPoint) -> ToolEnvelope:
@@ -187,9 +196,16 @@ def run_answer(report: ExecutionReport, proposed: Proposed, decision: Approved) 
     A complete run in which a light could not take all of a look is `ok` and SAYS so: the person
     would otherwise not know why that one light stayed white. So is one that left out a player
     whose volume nobody remembers: it may still be silent.
+
+    Nothing answered, yet the house may have done it (`touched_ids`): of a sentence that is
+    `partial`, which is final. `unavailable` would send the words on to a language model, which
+    asks again under a key of its own, and the next track is skipped twice.
     """
+    failed_words = None
     if report.is_total_failure:
-        return ToolEnvelope.because(ReasonCode.EXECUTION_FAILED)
+        if not (proposed.sentence and report.touched_ids):
+            return ToolEnvelope.because(ReasonCode.EXECUTION_FAILED)
+        failed_words = say_for(ReasonCode.EXECUTION_FAILED)
     detail: dict[str, JsonValue] = {"replayed": report.replayed, **proposed.detail}
     if isinstance(proposed.work, EntityAction | SceneRun):  # a routine's script is not theirs
         detail |= {"changed": list(report.executed_ids), "failed": list(report.failed_ids)}
@@ -197,7 +213,7 @@ def run_answer(report: ExecutionReport, proposed: Proposed, decision: Approved) 
     bounded = proposed.say_if_clamped if decision.adjustment is not None else None
     if report.is_complete and bounded is None:
         return ToolEnvelope.ok(say=proposed.say or _words(decision), detail=detail)
-    say = bounded if report.is_complete else None  # None: the words of `some_calls_failed`
+    say = bounded if report.is_complete else failed_words  # None: those of `some_calls_failed`
     return ToolEnvelope.because(ReasonCode.SOME_CALLS_FAILED, say=say, detail=detail)
 
 
@@ -219,12 +235,21 @@ class _Answered:
     forget_at: float
 
 
+@dataclass(frozen=True, slots=True)
+class _Underway:
+    """One call whose run has begun and not ended; `over` wakes who asked for the same."""
+
+    args_digest: ArgsDigest
+    over: asyncio.Event = field(default_factory=asyncio.Event)
+
+
 class AnswerMemory:
-    """The final answer of each call in which something EXECUTED, for one replay window.
+    """The final answer of each call that changed something, or may have, for one replay window.
 
     Keyed by (client, idempotency key), in memory only, bounded. A refusal, a miss, a run in
-    which nothing executed and a dry run are never kept, so each of them is evaluated again. The
-    executor's own replay book stays behind it: whatever this memory has lost, nothing runs twice.
+    which nothing can have changed and a dry run are never kept, so each of them is evaluated
+    again. The executor's own replay book stays behind it: whatever this memory has lost, nothing
+    runs twice. It also knows which calls are RUNNING: their answer is waited for, not asked anew.
     """
 
     def __init__(
@@ -234,6 +259,39 @@ class AnswerMemory:
         self._telemetry = telemetry
         self._capacity = capacity
         self._answers: OrderedDict[tuple[ClientId, IdempotencyKey], _Answered] = OrderedDict()
+        self._underway: dict[tuple[ClientId, IdempotencyKey], _Underway] = {}
+
+    def begin(self, client_id: ClientId, ref: ActuationRef) -> None:
+        """Note that the run of this call is about to begin; `over` must follow."""
+        self._underway.setdefault((client_id, ref.idempotency_key), _Underway(ref.args_digest))
+
+    def over(self, client_id: ClientId, ref: ActuationRef) -> None:
+        """Note that the run of this call has ended, or never began, once its answer is kept."""
+        run = self._underway.pop((client_id, ref.idempotency_key), None)
+        if run is not None:
+            run.over.set()
+
+    async def settled(self, client_id: ClientId, ref: ActuationRef) -> None:
+        """Wait while the very same call is still running: its answer is about to be kept."""
+        run = self._underway.get((client_id, ref.idempotency_key))
+        if run is not None and run.args_digest == ref.args_digest:
+            await run.over.wait()
+
+    def told(self, client_id: ClientId, ref: ActuationRef) -> str | None:
+        """What became of a call the person has confirmed already, in words; None: nothing ran.
+
+        For the retry of a confirmation that is used up. "I've left things as they are" would be
+        untrue of a call that was carried out and whose answer was lost.
+        """
+        key = (client_id, ref.idempotency_key)
+        run, done = self._underway.get(key), self._answers.get(key)
+        if run is not None and run.args_digest == ref.args_digest:
+            return STILL_AT_IT
+        if done is None or done.args_digest != ref.args_digest:
+            return None
+        if self._clock.monotonic() >= done.forget_at:
+            return None
+        return done.envelope.say or ALREADY_DONE
 
     def recall(
         self, client_id: ClientId, ref: ActuationRef, *, dry_run: bool
@@ -272,7 +330,7 @@ class AnswerMemory:
         now = self._clock.monotonic()
         for key in [key for key, kept in self._answers.items() if now >= kept.forget_at]:
             del self._answers[key]
-        if report.executed_ids and not report.replayed:
+        if report.touched_ids and not report.replayed:
             key = (client_id, ref.idempotency_key)
             forget_at = dispatched + REPLAY_WINDOW_S
             self._answers[key] = _Answered(ref.args_digest, answer, forget_at)

@@ -356,6 +356,7 @@ from haso_house.domain.queries import (
 from haso_house.domain.services import (
     ACTUATABLE_DOMAINS,
     HVAC_MODES,
+    LOST_AFTER_SENDING,
     SCOPE_DOMAINS,
     SERVICE_DATA,
     TARGET_KEYS,
@@ -424,8 +425,9 @@ __all__ = [
     "COLOR_MODES", "COLOR_NAMES", "WARMTH", "LightLook", "LookPart",
     "color_named", "kelvin_named", "parts_taken", "rgb_of",
     # the frozen service table and execution reports
-    "ACTUATABLE_DOMAINS", "HVAC_MODES", "SCOPE_DOMAINS", "SERVICE_DATA", "TARGET_KEYS",
-    "CallStatus", "DataField", "EntityOutcome", "ExecutionReport", "HouseService", "ServiceCall",
+    "ACTUATABLE_DOMAINS", "HVAC_MODES", "LOST_AFTER_SENDING", "SCOPE_DOMAINS", "SERVICE_DATA",
+    "TARGET_KEYS", "CallStatus", "DataField", "EntityOutcome", "ExecutionReport", "HouseService",
+    "ServiceCall",
     # the NEVER list and the policy document
     "BUILT_IN_NEVER", "CLAMPED_KEY_ALONE_SERVICES", "CRITICAL_LABEL", "KEY_ALONE_SERVICES",
     "MAX_ROUTINES", "MAX_ROUTINE_ABOUT_LENGTH", "MAX_ROUTINE_PHRASES", "MAX_ROUTINE_PHRASE_LENGTH",

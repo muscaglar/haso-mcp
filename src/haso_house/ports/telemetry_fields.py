@@ -246,7 +246,7 @@ class UndoOutcome(StrEnum):
     """The run was an `undo`: the action it reversed cannot be undone again."""
 
     FORGOTTEN = "forgotten"
-    """The caller hung up while its run went on, so what was remembered is no longer the last."""
+    """The caller hung up while its run goes on: there is nothing to undo until that run ends."""
 
 
 class MutingOutcome(StrEnum):
