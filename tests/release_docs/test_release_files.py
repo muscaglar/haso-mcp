@@ -22,6 +22,7 @@ from haso_house.domain import (
     ENTRY_POINTS,
     WITNESS_LABEL,
     AnnouncementDraft,
+    AuditKind,
     KeyAloneScope,
     Mount,
 )
@@ -341,3 +342,15 @@ def test_a_documented_look_into_the_trail_survives_a_torn_line_and_reads_every_f
     assert len(commands) >= 4
     for command in commands:
         assert "audit*.jsonl" in command and "jq -cR 'fromjson? | " in command, command
+
+
+def test_the_look_after_a_stolen_key_shows_every_kind_of_record_the_key_can_leave() -> None:
+    section = (REPO / "docs" / "RUNBOOK.md").read_text(encoding="utf-8").split("\n## 2. ", 1)[1]
+    kinds = re.search(r"\.kind \| IN\(([^)]*)\)", section)
+    table = section.split("| `kind` | What it tells you |", 1)[1].split("\n\n", 1)[0]
+
+    assert kinds is not None
+    shown = set(re.findall(r'"(\w+)"', kinds.group(1)))
+    # An announcement is somebody else's, and `config` is the server's own.
+    assert shown == {kind.value for kind in AuditKind} - {"announcement", "config"}
+    assert set(re.findall(r"^\| `(\w+)` \|", table, re.MULTILINE)) == shown

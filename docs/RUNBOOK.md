@@ -272,7 +272,8 @@ room. An entity that has no area is not among them.
 
 ```sh
 sudo sh -c 'cat /var/lib/haso-mcp/audit*.jsonl' | jq -cR 'fromjson? | select(.client_id == "kitchen-node"
-  and (.kind | IN("tool_call", "decision", "execution", "challenge", "auth")))' | jq -cs 'sort_by(.at) | .[]'
+  and (.kind | IN("tool_call", "decision", "execution", "challenge", "auth",
+    "scene")))' | jq -cs 'sort_by(.at) | .[]'
 ```
 
 (`fromjson?` passes over a line that a power cut left torn. Such a line stays in the file, and without this jq
@@ -292,8 +293,13 @@ back that far:
 | `execution` | What actually changed (`entity_ids`), what failed (`failed_ids`), which `services`. An execution with `tier: "witness"` names the button that confirmed it (`evidence_entity`): somebody in the house pressed it. |
 | `challenge` | Confirmations that were `minted`, `consumed`, `declined` or `refused`. Many `minted` with no `consumed` is a key asking for things it could not confirm. |
 | `auth` | Refused requests, coalesced to one record a minute with a `count`: `expired_key`, `suspended`, `wrong_mount` (the key was tried on the operator mount). |
+| `scene` | A scene the key `saved`, or `replaced`: its `scene_id`, and its lights as `entity_ids`. The scene OUTLIVES the key: the other speakers go on running it. |
 
 A `decision` and an `execution` with no `tool_call` record is a client that hung up. The action ran anyway.
+
+**Where agent scenes are on, look at what the key left.** `haso-mcp scenes list` (section 13) names the speaker
+that saved each scene last, and when. Delete the ones the key saved or replaced while it was in the wrong hands:
+the scene as it was before cannot be had back, so save it again.
 
 **Who sees the words.**
 
