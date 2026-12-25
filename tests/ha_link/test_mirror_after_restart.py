@@ -158,6 +158,19 @@ async def test_an_ordinary_state_change_costs_no_reload() -> None:
     assert state.state == "on"
 
 
+async def test_one_odd_row_costs_its_own_entity_and_not_the_house() -> None:
+    async with restarted({CEILING: state_json(CEILING, "off")}) as house:
+        odd = entity_row("switch.boiler") | {"unique_id": None}
+        rows = [odd, entity_row(CEILING, area_id="kitchen")]
+        house.harness.transport.answer("config/entity_registry/list", rows)
+        assert house.harness.transport.push_event("entity_registry_updated", {"action": "create"})
+        snapshot = await house.some_time_passes()
+
+    assert set(snapshot.entities) == {CEILING}
+    told = house.harness.telemetry.events_named(LogEvent.HOUSE_SYNC_FINISHED)
+    assert [event.fields["unreadable"] for event in told] == [0, 1]
+
+
 def feature_mask_changes(house: RestartedHouse, features: int) -> None:
     """What Home Assistant sends when a player connects: the registry first, then the state."""
     old = {"supported_features": features - 1}

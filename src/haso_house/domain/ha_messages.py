@@ -75,10 +75,12 @@ class HouseRegistries:
     """The registries, merged: the reply to `FetchRegistries`.
 
     Home Assistant's inheritance is already applied and disabled entities are left out.
+    `unreadable` counts the entities that were left out because their row could not be read.
     """
 
     entities: tuple[Entity, ...]
     areas: tuple[Area, ...]
+    unreadable: int = 0
 
 
 class HaRequest[ReplyT]:
