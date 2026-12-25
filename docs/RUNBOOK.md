@@ -397,7 +397,8 @@ Rotate without downtime. A client may hold two keys at once for exactly this.
 4. Watch it say hello: `node.hello` in the log, with the node's `client_id`. This proves that the node is
    well, NOT that it uses the new key: a client's two keys look alike everywhere.
 5. Remove the old entry. Raise `serial`, reload. Now it is proved: a node that says hello again was moved. One
-   that is answered 401 (`auth.failed`) was not. Put the entry back, reload, and go to step 3.
+   that is answered 401 (`auth.failed`) was not, and is deaf until it has the new key: go to step 3. Never put
+   the old entry back. So do this while you can reach the node.
 
 A `not_after` on the old entry instead of removing it puts that proof off. Nothing warns that a node still
 uses the key about to expire, because a client's figure is that of its longest-lived key.
