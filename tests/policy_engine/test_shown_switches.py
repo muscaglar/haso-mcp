@@ -140,6 +140,28 @@ def test_a_switch_group_whose_members_cannot_be_read_is_never_taken_for_harmless
     assert decision.reason is ReasonCode.OUT_OF_SCOPE
 
 
+@pytest.mark.parametrize(
+    ("bench", "offered"),
+    [
+        (outlets(PLUG), True),
+        (outlets(WITNESSED), True),
+        (outlets(CRITICAL), False),
+        (outlets(PLUG, PIN), False),
+        (outlets(CRITICAL, groups=NESTED), False),
+        (outlets(PLUG, groups=(listing(OUTLETS),)), False),
+        (outlets(PLUG, groups=(listing(OUTLETS, "switch.removed_last_year"),)), False),
+    ],
+    ids=["harmless", "a press", "a label", "a pin", "nested", "unavailable", "a gone member"],
+)
+def test_a_light_that_no_request_can_move_is_not_offered_as_a_thing_of_the_room(
+    bench: Bench, offered: bool
+) -> None:
+    # Offered, it was kept in a scene ("Saved.") that was then refused at every run.
+    readable = bench.engine.readable(kitchen_node(), [ALL_OUTLETS], bench.snapshot)
+
+    assert readable == ((ALL_OUTLETS,) if offered else ())
+
+
 # ------------------------------------------------------------------------------------------------
 # An audited scene that sets such a light: Home Assistant moves the plugs behind it all the same.
 # ------------------------------------------------------------------------------------------------

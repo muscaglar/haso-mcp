@@ -241,11 +241,9 @@ class PolicyEngine:
     def readable(
         self, client: Client, entities: Sequence[Entity], snapshot: HouseSnapshot
     ) -> tuple[Entity, ...]:
-        """Return, in order, the entities `client` may READ (`may_read`), never a NEVER one."""
-        readable = [
-            e for e in entities if may_read(client, e, snapshot.areas, self._document.routines)
-        ]
-        return tuple(e for e in readable if self._never.match(e) is None)
+        """Return, in order, the entities `client` may READ (`may_read`)."""
+        routines, never = self._document.routines, self._never
+        return tuple(e for e in entities if may_read(client, e, snapshot, routines, never))
 
     def explain(self, proposal: ProposedAction, snapshot: HouseSnapshot) -> PolicyExplanation:
         """Describe the decision `evaluate` would take, with the TRUE reason. Mints nothing."""

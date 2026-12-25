@@ -10,6 +10,7 @@ from datetime import datetime, timedelta
 
 from haso_house.domain import (
     EVIDENCE_CLOCK_TOLERANCE_S,
+    GROUP_PLATFORM,
     KEY_ALONE_SERVICES,
     MAX_CHALLENGE_TTL_S,
     SCRIPT_DOMAIN,
@@ -30,6 +31,7 @@ from haso_house.domain import (
     covers,
     withheld_scripts,
 )
+from haso_house.policy.rules import switched_behind, verdict_behind
 
 _V = VerdictRule
 
@@ -94,18 +96,41 @@ def audit_rule(
 
 
 def may_read(
-    client: Client, entity: Entity, areas: Container[AreaId], routines: Iterable[Routine]
+    client: Client,
+    entity: Entity,
+    snapshot: HouseSnapshot,
+    routines: Iterable[Routine],
+    never: NeverRules,
 ) -> bool:
-    """Whether `entity` is within the client's reach, and not a SETTING that a room brought in.
+    """Whether `client` may READ `entity`: it is within its reach, and nothing withholds it.
 
-    A device put in a room brings its settings along (`entity_category: config`): what a phone's
-    or a panel's device remembers for somebody is no reading of the room. A client reads one that
-    its entry names, under `shared` or by a label. To ACT on one is `reach_of`'s, as ever.
+    Withheld from every client is what is NEVER, and a light that no request can move, because of
+    what it switches (`_is_shut`): offered as a thing of the room it would be one that never works.
+    And a device put in a room brings its SETTINGS along (`entity_category: config`): what a
+    phone's or a panel's device remembers for somebody is no reading of the room. A client reads
+    one that its entry names, under `shared` or by a label. To ACT on one is `reach_of`'s, as ever.
     """
-    reach = reach_of(client, entity, areas, routines)
-    if reach is None or entity.entity_category != _SETTING:
-        return reach is not None
+    reach = reach_of(client, entity, snapshot.areas, routines)
+    if reach is None or never.match(entity) is not None or _is_shut(entity, snapshot, never):
+        return False
+    if entity.entity_category != _SETTING:
+        return True
     return reach is _V.KEY_ALONE_SHARED or bool(entity.labels & client.witness_scope.labels)
+
+
+def _is_shut(light: Entity, snapshot: HouseSnapshot, never: NeverRules) -> bool:
+    """Whether `light` shows a switch group with a NEVER switch in it, or one that lists nothing.
+
+    The engine refuses it whenever it is asked for. It costs nothing for all other entities, and
+    every one of the house is asked about.
+    """
+    if light.shows is None or light.shows.ref.platform != GROUP_PLATFORM:
+        return False
+    behind = switched_behind(snapshot, (light,))
+    if behind is None:
+        return True
+    said = (verdict_behind(never, each) for each in (*behind.groups, *behind.members))
+    return any(verdict is not None and verdict.tier is Tier.NEVER for verdict in said)
 
 
 def proof_is_enough(proof: ConfirmationProof, client: Client, tier: Tier, now: datetime) -> bool:
