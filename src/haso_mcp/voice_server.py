@@ -6,6 +6,7 @@ input schema and echoes arguments before a handler runs.
 
 from __future__ import annotations
 
+import contextlib
 import json
 from collections import Counter
 from collections.abc import Awaitable, Callable, Mapping, Sequence
@@ -270,6 +271,9 @@ class _VoiceMount:
     async def call_tool(self, ctx: _Ctx, params: types.CallToolRequestParams) -> _ToolAnswer:
         """Answer one tool call: an envelope, a confirmation round, or "unknown tool"."""
         started = self.door.clock.monotonic()
+        not_offered = self.door.not_offered(ctx, params.name)
+        if not_offered is not None and not_offered.client.routines is not None:
+            await self._leave_a_trail(not_offered, params.arguments or {}, started)
         call = self.door.open_call(ctx, params.name)
         # A state this server did not write rises from here to the state boundary, which reports
         # it and answers like a forged one. No use case runs.
@@ -291,6 +295,22 @@ class _VoiceMount:
             return await self.door.run_observed(call, work)
         except CrashedError:
             return crash_result()
+
+    async def _leave_a_trail(
+        self, call: CallContext, raw: Mapping[str, object], started: float
+    ) -> None:
+        """Take a call to `run_routine` that the caller's OWN list leaves nothing the usual way.
+
+        It is refused there, charged and written down as every routine outside a list is, so that
+        the owner reads of it. The caller is not told: its answer is "Unknown tool" all the same.
+        """
+
+        async def work() -> tuple[ToolEnvelope, None]:
+            outcome = await self._outcome(call, raw, ConfirmationRound(), started)
+            return outcome if isinstance(outcome, ToolEnvelope) else outcome.envelope, None
+
+        with contextlib.suppress(CrashedError):  # reported already
+            await self.door.run_observed(call, work)
 
     async def list_resources(self, ctx: _Ctx, params: object) -> types.ListResourcesResult:
         """List the context documents, for a key that may read them. No outbox is ever listed."""

@@ -346,6 +346,45 @@ async def test_a_client_with_no_routine_is_not_offered_the_tool_at_all() -> None
         assert scripts_run(cottage) == []
 
 
+@pytest.mark.parametrize("policy", [elm_policy(), replace(elm_policy(), routines=())])
+async def test_what_a_client_with_no_routine_calls_for_is_on_the_trail_all_the_same(
+    policy: PolicyDocument,
+) -> None:
+    """The owner reads it, and a house that never had the routine does as much work for it."""
+    run = {"routine": GOODNIGHT, "idempotency_key": "a"}
+    async with open_cottage(clients=lounge_with(routines=NO_ROUTINE), policy=policy) as cottage:
+        called = await cottage.call(LOUNGE_NODE_KEY, "run_routine", run)
+        yes = await cottage.call(LOUNGE_NODE_KEY, "run_routine", run, state="v1.x", confirm=True)
+        malformed = await cottage.call(LOUNGE_NODE_KEY, "run_routine", {"routine": 7})
+
+        assert called.body == malformed.body
+        assert {a.message["error"]["message"] for a in (called, yes, malformed)} <= {
+            "Unknown tool",
+            "Invalid or expired requestState",  # the seal's answer, whatever the tool
+        }
+        (decided,) = cottage.records(AuditKind.DECISION)
+        declared = bool(policy.routines)
+        true_reason = ReasonCode.OUT_OF_SCOPE if declared else ReasonCode.UNKNOWN_ROUTINE
+        assert decided.reason is true_reason
+        assert decided.routine == (GOODNIGHT if declared else None)
+        refused = [(r.tool, r.reason) for r in cottage.records(AuditKind.TOOL_CALL)]
+        assert refused == [
+            (EntryPoint.RUN_ROUTINE, ReasonCode.UNKNOWN_ROUTINE),
+            (EntryPoint.RUN_ROUTINE, ReasonCode.INVALID_ARGUMENTS),
+        ]
+        assert scripts_run(cottage) == []
+
+
+async def test_a_tool_no_client_is_offered_leaves_the_trail_it_did() -> None:
+    """A file with neither key: `run_routine` of a house with no routine is any unknown tool."""
+    run = {"routine": GOODNIGHT, "idempotency_key": "a"}
+    async with open_cottage(policy=replace(elm_policy(), routines=())) as cottage:
+        called = await cottage.call(LOUNGE_NODE_KEY, "run_routine", run)
+
+        assert called.message["error"] == {"code": -32602, "message": "Unknown tool"}
+        assert {r.kind for r in cottage.audit.records} == {AuditKind.CONFIG}
+
+
 async def test_a_list_edited_while_the_server_runs_holds_from_the_next_call() -> None:
     async with open_cottage() as cottage:
         run = {"routine": GOODNIGHT, "idempotency_key": "a"}

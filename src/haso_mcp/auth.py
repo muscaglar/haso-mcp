@@ -196,16 +196,30 @@ class MountDoor:
             raise MCPError(types.INVALID_PARAMS, "Unknown tool")
         return self.context(ctx, client, tool)
 
+    def not_offered(self, ctx: _Ctx, name: str) -> CallContext | None:
+        """The call to a tool this caller's key opens and which can do nothing for it (`offers`).
+
+        None for any other name. To the caller it is an unknown tool, as `open_call` answers it.
+        """
+        client, offers = self.caller(), self.offers
+        opened = () if client is None else self._opened(client)
+        tool = next((spec.name for spec in opened if spec.name.value == name), None)
+        if client is None or tool is None or offers is None or offers(client, tool):
+            return None
+        return self.context(ctx, client, tool)
+
+    def _opened(self, client: Client) -> tuple[EntryPointSpec, ...]:
+        """The tools of this server object that the client's key opens."""
+        served = self.served
+        opened = visible_tools(client, self.mount)
+        return tuple(spec for spec in opened if served is None or spec.name in served)
+
     def _visible(self, client: Client | None) -> tuple[EntryPointSpec, ...]:
+        """Those of them that do anything for it: what it is listed, and what it may call."""
         if client is None:
             return ()
-        served, offers = self.served, self.offers
-        return tuple(
-            spec
-            for spec in visible_tools(client, self.mount)
-            if (served is None or spec.name in served)
-            and (offers is None or offers(client, spec.name))
-        )
+        offers, opened = self.offers, self._opened(client)
+        return tuple(spec for spec in opened if offers is None or offers(client, spec.name))
 
     def context(self, ctx: _Ctx, client: Client, tool: EntryPoint) -> CallContext:
         """The call as the use cases see it: the client from the key, the claims from `_meta`."""

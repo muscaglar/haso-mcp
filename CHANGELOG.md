@@ -22,8 +22,10 @@ client, an operator, a file or a log reader can rely on.
   keeps every sentence it had. `routines` is a list of routine ids, or the word `none`: the only routines
   there are for that client. One outside it is answered as one policy.yaml never declared, byte for byte, by
   `run_routine`, by a sentence, by `run_scene`, and by `find`, `query` and `act` on its script (`save_scene`
-  still refuses its name as `name_taken`, as it does the name of another room's scene); the vocabulary and the description of `run_routine` leave it out, and a client with no routine is
-  not listed the tool. An empty list, a blank value and any other word are load errors, as is either key on
+  still refuses its name as `name_taken`, as it does the name of another room's scene). Its script is not
+  there for that client at all: "every script of the room" leaves it out, and it hides nothing else. The
+  vocabulary and the description of `run_routine` leave the routine out, and a client with no routine is not
+  listed the tool: its call is answered `Unknown tool`, and is charged and on the trail all the same. An empty list, a blank value and any other word are load errors, as is either key on
   an operator. Told to the owner: `reach` drops the lines of the routines left out and says both keys in its
   summary (a question takes no line away: whoever holds the key can say yes); `lint` reports an id
   policy.yaml does not declare, and warns of a `confirm` with nothing to ask about, of `always` beside

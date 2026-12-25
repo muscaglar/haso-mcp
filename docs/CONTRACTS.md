@@ -2295,7 +2295,8 @@ key alone.
   - a sentence that names it is a sentence like any other (section 3.1, `handle_utterance`);
   - `run_scene` never knew it;
   - the description of `run_routine`, and the vocabulary (section 4), leave it out. A client with no routine at
-    all is not offered `run_routine`, and is answered `Unknown tool`;
+    all is not offered `run_routine`, and is answered `Unknown tool`. When its own `routines` is why, the call
+    counts toward its limits and is on the trail like any other refusal (section 9);
   - its script is not there for `find`, `query`, `act` and a sentence, even in a room the client may read.
     "Every script of the room" leaves it out, and it stands in the way of no other name.
 - ONE answer is told apart, on purpose: `save_scene` refuses its name as `name_taken` (section 3.1). It says
@@ -2754,8 +2755,8 @@ attribution lives here. This section is for operators and for anyone who reads t
 | `entity_ids` | string[] | targets (`decision`), entities that changed (`execution`), or the text helper an announcement was read from (`announcement / queued`) |
 | `entity_count` | integer | `decision`: how many entities were held against the caps of `limits` (section 8): a group is its members, each once, so it can differ from the length of `entity_ids`, which are the targets as ASKED for. Absent when nothing was put to policy. `scene`: how many lights the scene holds |
 | `scene_id` | string | `scene`, and the `decision` of an agent scene's run: the scene's id (section 13), never its name |
-| `confirm` | `routines` \| `always` | the `decision` on something the key alone may do that the client's `confirm` (section 7) has asked about first: when it is asked, and when the yes let it run |
-| `routine` | string | the `decision` that refused, as `out_of_scope`, a routine policy.yaml declares and the client's own list leaves out (section 7): the routine's id. An id nobody declared is never recorded |
+| `confirm` | `routines` \| `always` | the `decision` on something the key alone may do that the client's `confirm` (section 7) has asked about first: when it is asked, and when the yes let it run. Also the `challenge / minted` of such a question, and the `challenge / consumed` of its yes: `haso-mcp insights` counts those, because a decision that wants a question may find that nobody can be asked (`challenge_mint_limited`) |
+| `routine` | string | the `decision` that refused, as `out_of_scope`, a routine policy.yaml declares and the client's own list leaves out (section 7): the routine's id. An id nobody declared is never recorded. A client left no routine at all leaves the same record, although it is answered `Unknown tool` |
 | `failed_ids` | string[] | `execution` |
 | `services` | string[] | dotted names from the frozen table: on an `execution`, and on a `decision` that was approved or that asked for a confirmation (a challenge nobody confirms leaves no other record of whether a cover was to open or to close). A refused `decision` has none |
 | `serial` | integer | `config`, `decision` |
