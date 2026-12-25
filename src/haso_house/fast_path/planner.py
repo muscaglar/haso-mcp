@@ -25,6 +25,7 @@ from haso_house.domain import (
     RecognitionSource,
     Routine,
     color_named,
+    covers,
     entity_domain,
     folded,
     house_known_to,
@@ -118,6 +119,15 @@ class FastPathPlanner:
             outcome = _outcome_of(result)
             span.set(outcome=outcome, source=recognition.source)
             self._report(recognition, result, outcome, retry)
+        # `/metrics` takes no key. Every miss is answered alike, a thing out of reach among them, so
+        # it is counted alike: which sentence is about a thing that exists is the log's to say.
+        reached = isinstance(result, FastPathPlan) and all(
+            covers(client.key_alone, entity, snapshot.areas)
+            or covers(client.witness_scope, entity, snapshot.areas)
+            for entity in result.entities
+        )
+        told = FastPathOutcome.PLANNED if reached else FastPathOutcome.NOT_RECOGNISED
+        self._telemetry.count(MetricName.FAST_PATH, outcome=told)
         return result
 
     def _report(
@@ -136,7 +146,6 @@ class FastPathPlanner:
             kept=len(result.entities) if isinstance(result, FastPathPlan) else 0,
             retry=retry,
         )
-        self._telemetry.count(MetricName.FAST_PATH, outcome=outcome)
 
 
 def _without(gone: Set[EntityId], recognition: Recognition) -> Recognition:

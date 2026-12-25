@@ -11,6 +11,7 @@ from collections import Counter
 
 import pytest
 
+from haso_house.domain import EntityId, Recognition, RecognitionSource
 from haso_house.ports import METRICS, MetricKind
 from haso_house.testing import LOUNGE_NODE_KEY, FakeHouse, make_entity
 from tests.e2e.harness import Answer, Cottage, act, open_cottage, turn
@@ -62,6 +63,35 @@ async def test_the_page_counts_a_thing_out_of_reach_like_a_thing_that_is_not_the
         assert there.outcome == nowhere.outcome == ("miss", "no_match")
         assert written[0] == written[1]
         assert written[0], "the call itself is counted"
+
+
+SPOKEN = {
+    "turn on the kitchen ceiling": ("HassTurnOn", "light.kitchen_ceiling"),
+    "is the front door locked": ("HassGetState", "lock.front_door"),
+    "lock the front door": ("HassTurnOn", "lock.front_door"),
+}
+"""What Home Assistant makes of a sentence about a thing it has. It knows no key's reach."""
+
+
+@pytest.mark.parametrize("sentence", SPOKEN)
+async def test_the_page_counts_a_sentence_about_a_thing_out_of_reach_like_any_other_miss(
+    sentence: str,
+) -> None:
+    def teach(house: FakeHouse) -> None:
+        intent, entity_id = SPOKEN[sentence]
+        heard = Recognition(RecognitionSource.BUILTIN, intent, {}, (EntityId(entity_id),))
+        house.script_sentence(sentence, heard)
+
+    async with open_cottage(teach) as cottage:
+        written: list[Counter[str]] = []
+        for n, text in enumerate((sentence, "turn on the kitchen nothing")):
+            before = counted(cottage)
+            asked = {"text": text, "idempotency_key": f"turn-{n}"}
+            answer = await cottage.call(LOUNGE_NODE_KEY, "handle_utterance", asked)
+            assert answer.outcome == ("miss", "not_recognised")
+            written.append(counted(cottage) - before)
+
+        assert written[0] == written[1]
 
 
 async def test_the_page_counts_a_script_nobody_declared_like_one_that_is_not_there() -> None:

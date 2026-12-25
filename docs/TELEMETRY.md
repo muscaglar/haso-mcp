@@ -412,6 +412,8 @@ How two kinds of value are exported:
   not on the page: `haso_policy_decisions_total`, `haso_policy_evaluate_duration_seconds` and
   `haso_never_blocks_total` leave it out. What does not exist is never decided about, so a count here would tell a
   key which things exist beyond its reach, and which of them are locks.
+- `haso_fast_path_total` counts every miss, and every plan with a target beyond the caller's reach, under
+  `not_recognised`, for the same reason: all of them are answered alike. `fast_path.planned` has the true `outcome`.
 - `haso_house_syncs_total{result="superseded"}` counts loads that the house or the connection overtook. They are
   dropped, and the load that follows reports `ok` or `failed`.
 - `haso_house_snapshot_age_seconds` is the age of the last COMPLETE load, served or not. It is written when a
