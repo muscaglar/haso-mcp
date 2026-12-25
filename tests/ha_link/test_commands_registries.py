@@ -6,10 +6,17 @@ from typing import Any
 
 import pytest
 
-from haso_house.domain import Entity, EntityRef, FetchRegistries, HouseRegistries
+from haso_house.domain import Entity, EntityRef, FetchRegistries, HouseRegistries, NeverRules
 from haso_house.ha.commands import HaDecodeError, decode, follow_up
 from haso_house.ha.commands.requests import ENTRIES_PER_FRAME
-from tests.ha_link.harness import area_row, device_row, entity_row, extended_entry, state_json
+from tests.ha_link.harness import (
+    area_row,
+    child_device_row,
+    device_row,
+    entity_row,
+    extended_entry,
+    state_json,
+)
 
 BLIND = "cover.lounge_blind"
 
@@ -81,6 +88,18 @@ def test_labels_are_the_entitys_plus_the_devices() -> None:
     entity = only_entity([row], devices=devices)
 
     assert entity.labels == {"critical_power", "haso_witness"}
+
+
+def test_a_label_on_a_relay_reaches_the_things_on_its_channels() -> None:
+    # A channel of a multi-channel relay is a CHILD device, with no labels of its own. The owner
+    # labels the relay, and Home Assistant takes a label on a device to mean its children too.
+    channel = entity_row("light.server_rack", device_id="channel-1", labels=["haso_witness"])
+    relay = device_row("relay", labels=["critical_power"])
+
+    entity = only_entity([channel], devices=[child_device_row("channel-1", "relay"), relay])
+
+    assert entity.labels == {"critical_power", "haso_witness"}
+    assert NeverRules.with_additions().match(entity) is not None
 
 
 def test_device_class_is_the_owners_override_then_the_integrations_then_the_states() -> None:
@@ -231,6 +250,12 @@ def test_a_reply_of_the_wrong_shape_is_loud_rather_than_an_empty_house(results: 
         ),
         pytest.param([RACK], [without(device_row("device-rack"), "labels")], id="device-labels"),
         pytest.param([RACK], [device_row("device-hallway")], id="device-not-found"),
+        pytest.param([RACK], [child_device_row("device-rack", "relay")], id="parent-not-found"),
+        pytest.param(
+            [RACK],
+            [child_device_row("device-rack", "relay"), without(device_row("relay"), "labels")],
+            id="parent-labels",
+        ),
     ],
 )
 def test_labels_that_cannot_be_read_are_never_read_as_no_labels(

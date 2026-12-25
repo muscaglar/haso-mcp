@@ -8,6 +8,10 @@ a metric name) is marked **contract**.
 The first version, not released yet. Newest first; an entry marked **contract** adds to or changes what a
 client, an operator, a file or a log reader can rely on.
 
+- A label on a device now holds for its CHILD devices too. Home Assistant lists each channel of a
+  multi-channel relay as a child device, and one label on the relay (`critical_power`, `haso_witness`)
+  left the things on its channels unprotected. A `witness_scope` that lists the label now also reaches
+  them, each behind the press, as it always reached the device's own entities.
 - **contract** A sentence in another room: `say_in_room(room, text)` on the household mount, and the
   household.yaml section that switches it on, `speech: {script: {domain: script, platform, unique_id},
   rooms: [{name}]}` (the owner's ONE Home Assistant script, with the fields `room` and `message`; 1 to 12

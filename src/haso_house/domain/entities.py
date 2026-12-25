@@ -45,7 +45,7 @@ class Entity:
 
     Attributes:
         area_id: Effective area: the entity's own, else its device's.
-        labels: Effective labels: the entity's own plus its device's.
+        labels: Effective labels: the entity's own, its device's and that device's parent's.
         device_class: None when unknown; rules that key on it treat None as the dangerous case.
         device_id: Opaque; only gives sentence recognition the area of a client's anchor device.
         hidden: `hidden_by` is `user`: the owner hid it. One that Home Assistant hid (a light

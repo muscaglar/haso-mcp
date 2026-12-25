@@ -2496,7 +2496,8 @@ nothing.
 
 - locks, alarm panels, cameras, device trackers, persons, sirens, valves, buttons, automations, updates;
 - covers with device class `garage`, `door` or `gate`, AND covers with no device class at all;
-- anything labelled `critical_power`.
+- anything labelled `critical_power`. A label counts when it is on the entity, on its device, or on the
+  parent of that device (a relay whose channels Home Assistant lists as child devices).
 
 A device class comes from a state attribute or an owner override, and can be missing. So an unclassified
 cover fails closed. Give every blind a device class in Home Assistant ("Show as": blind, shade, curtain).

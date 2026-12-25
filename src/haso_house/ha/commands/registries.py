@@ -135,13 +135,26 @@ def _entity(row: JsonObject, sources: _Sources) -> Entity | None:
 def _inherited(
     device_id: str | None, devices: Mapping[str, JsonObject]
 ) -> tuple[str | None, tuple[str, ...]]:
-    """Return the area and the labels an entity inherits from its device."""
+    """Return the area and the labels an entity inherits from its device.
+
+    A CHILD device (one channel of a relay) has its parent's labels as well: Home Assistant takes a
+    label on a device to mean its children too. A child is never the parent of another.
+    """
     if device_id is None:
         return None, ()
+    device = _device(device_id, devices)
+    area, labels = optional_text(device, "area_id"), required_texts(device, "labels")
+    parent_id = optional_text(device, "parent_device_id")
+    if parent_id is None:
+        return area, labels
+    return area, labels + required_texts(_device(parent_id, devices), "labels")
+
+
+def _device(device_id: str, devices: Mapping[str, JsonObject]) -> JsonObject:
     device = devices.get(device_id)
     if device is None:
         raise HaDecodeError("an entity names a device that the device list does not hold")
-    return optional_text(device, "area_id"), required_texts(device, "labels")
+    return device
 
 
 def _unique_id(entry: JsonObject) -> str:

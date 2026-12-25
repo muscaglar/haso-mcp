@@ -9,6 +9,9 @@ entity under **Settings -> Devices & services -> Entities**, select the entity, 
 the entity, the cog, **Labels**). The server matches a label's ID, which Home Assistant derives from the name
 when the label is made, so name them exactly `critical_power` and `haso_witness`.
 
+A label on a DEVICE counts for every entity of it, and for every entity of its child devices: one label on a
+relay with four channels covers all four. A label on an AREA does nothing here.
+
 | What you set | On what | What it does |
 |---|---|---|
 | the label `critical_power` | anything whose loss of power hurts: `switch.server_rack`, the freezer's plug, the router's plug | **NEVER.** Refused for every client, operators included, in the policy engine and again in the lowest layer. No scope, routine or witness gets around it. |
