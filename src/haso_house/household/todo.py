@@ -11,7 +11,7 @@ and register it in `_wired` of src/haso_mcp/app/household.py.
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 
 from haso_house.domain import (
     MAX_TODO_ITEMS,
@@ -28,11 +28,27 @@ from haso_house.ha import TodoHa
 from haso_house.household.config import TodoConfig
 from haso_house.household.notes import folded
 from haso_house.household.service import HouseholdDesk
-from haso_house.ports import HouseError, HouseNotSyncedError, LogEvent
+from haso_house.ports import (
+    HaRequestTimeoutError,
+    HouseError,
+    HouseNotSyncedError,
+    HouseUnavailableError,
+    LogEvent,
+    wait_at_most,
+)
+
+SEVERAL_WITHIN_S = 6.0
+"""How long a call about several items goes on: less than a node waits for an answer (a common
+limit is eight seconds). A node that gave up would hear neither what is done nor what is left."""
 
 _UNKNOWN_LIST = "I don't know a list called that."
 _NOT_ON_THE_LIST = "I can't find that on the list."
 _SEVERAL_MATCH = "More than one item matches that, so I've left them."
+_MOST_SAID_BACK = 200
+"""Characters: of more items than this holds, the answer says only how many they are."""
+
+_NEVER_ANSWERED = (HaRequestTimeoutError, HouseUnavailableError, TimeoutError)
+"""Late, or the connection dropped on the way: what was asked for may have been done."""
 
 type _Work = Callable[[EntityRef], Awaitable[ToolEnvelope]]
 
@@ -66,45 +82,98 @@ class TodoService:
         """Add every item of the call, in an untainted session only.
 
         One after the other, so that they stand on the list as they were said. The first that
-        fails ends the call: what was added is said, and what was not is named in `detail`, in
-        the caller's own words. One that failed may still land, if its answer was only late.
+        fails ends the call, and so does its time: the answer names what was not added, in the
+        caller's own words, apart from the one whose answer was only late, which may have been.
         """
+        started = self._desk.clock.monotonic()
 
         async def add(todo_list: EntityRef) -> ToolEnvelope:
-            for done, item in enumerate(request.items):
-                try:
-                    await self._ha.add(todo_list, item)
-                except HouseError:
-                    if done == 0:
-                        raise
-                    return _added_some(request.items, done)
+            async def one(item: str) -> None:
+                await self._ha.add(todo_list, item)
                 self._desk.telemetry.event(LogEvent.HOUSEHOLD_TODO_ADDED)
-            total = len(request.items)
-            return ToolEnvelope.ok(say="Added." if total == 1 else f"Added {total} things.")
+
+            items = request.items
+            done, unsure = await self._one_by_one(items, one, started)
+            if done == len(items):
+                return ToolEnvelope.ok(say="Added." if done == 1 else f"Added {done} things.")
+            lost = {
+                "unknown": ("I'm not sure that {} was added.", items[done : done + unsure]),
+                "not_added": ("I couldn't add {}.", items[done + unsure :]),
+            }
+            return _some_of_it("added", done, len(items), lost)
 
         return await self._write(ctx, EntryPoint.TODO_ADD, request, add)
 
     async def todo_done(self, ctx: CallContext, request: TodoItemRequest) -> ToolEnvelope:
-        """Complete the ONE open item that matches; none and several change nothing.
+        """Complete, for each item of the call, the ONE open item that matches.
 
-        The list is read to find it, and nothing of what was read is answered: no taint.
+        One that none or several match changes nothing, and the answer says which. The list is
+        read once to find them, and nothing of what was read is answered: no taint.
         """
+        started = self._desk.clock.monotonic()
 
         async def complete(todo_list: EntityRef) -> ToolEnvelope:
-            wanted = _folded(request.item)
-            matches = [
-                item for item in await self._ha.open_items(todo_list) if _folded(item) == wanted
-            ]
-            if len(matches) != 1:
+            still_open = await self._ha.open_items(todo_list)
+            asked = {_folded(item): item for item in request.items}  # said twice is meant once
+            found = {
+                item: [each for each in still_open if _folded(each) == wanted]
+                for wanted, item in asked.items()
+            }
+            if len(found) == 1 and len(matches := found[request.items[-1]]) != 1:
                 say = _SEVERAL_MATCH if matches else _NOT_ON_THE_LIST
                 return ToolEnvelope.because(
                     ReasonCode.NO_MATCH, say=say, detail={"matches": len(matches)}
                 )
-            await self._ha.complete(todo_list, matches[0])
-            self._desk.telemetry.event(LogEvent.HOUSEHOLD_TODO_COMPLETED)
-            return ToolEnvelope.ok(say="Ticked off.")
+
+            async def one(item: str) -> None:
+                await self._ha.complete(todo_list, found[item][0])
+                self._desk.telemetry.event(LogEvent.HOUSEHOLD_TODO_COMPLETED)
+
+            sure = [item for item, matches in found.items() if len(matches) == 1]
+            done, unsure = await self._one_by_one(sure, one, started)
+            if done == len(found):
+                return ToolEnvelope.ok(
+                    say="Ticked off." if done == 1 else f"Ticked off {done} things."
+                )
+            lost = {
+                "unknown": ("I'm not sure that {} was ticked off.", sure[done : done + unsure]),
+                "not_ticked_off": ("I couldn't tick off {}.", sure[done + unsure :]),
+                "not_found": (
+                    "I can't find {} on the list.",
+                    [item for item, matches in found.items() if not matches],
+                ),
+                "several_match": (
+                    "More than one item matches {}.",
+                    [item for item, matches in found.items() if len(matches) > 1],
+                ),
+            }
+            return _some_of_it("ticked off", done, len(found), lost)
 
         return await self._write(ctx, EntryPoint.TODO_DONE, request, complete)
+
+    async def _one_by_one(
+        self, items: Sequence[str], do: Callable[[str], Awaitable[None]], started: float
+    ) -> tuple[int, bool]:
+        """`do` each item until one fails or time is up: how many are done, and is the next unsure.
+
+        The first has the facade's own time, as the only one of a call has, and its failure rises.
+        The others share what is left of `SEVERAL_WITHIN_S`: none is begun that would not end in
+        it at the pace of the slowest so far. Unsure is one that was sent and never answered.
+        """
+        clock, slowest = self._desk.clock, 0.0
+        for done, item in enumerate(items):
+            began = clock.monotonic()
+            left = SEVERAL_WITHIN_S - (began - started)
+            if done and slowest >= left:
+                return done, False
+            try:
+                await (wait_at_most(clock, do(item), left) if done else do(item))
+            except (HouseError, TimeoutError) as error:
+                if not done:
+                    raise
+                return done, isinstance(error, _NEVER_ANSWERED)
+            slowest = max(slowest, clock.monotonic() - began)
+        return len(items), False
 
     async def _write(
         self, ctx: CallContext, tool: EntryPoint, request: TodoItemRequest, work: _Work
@@ -150,12 +219,30 @@ class TodoService:
         return guarded
 
 
-def _added_some(items: tuple[str, ...], done: int) -> ToolEnvelope:
-    left: list[JsonValue] = list(items[done:])
-    say = f"I added {done} of {len(items)} things, and couldn't add the rest."
-    return ToolEnvelope.because(
-        ReasonCode.SOME_CALLS_FAILED, say=say, detail={"added": done, "not_added": left}
-    )
+def _some_of_it(
+    past: str, done: int, total: int, lost: Mapping[str, tuple[str, Sequence[str]]]
+) -> ToolEnvelope:
+    """The answer to a call about several items of which not all were done: which, and why.
+
+    `lost` holds, under its key in `detail`, what is said of the items with that fate. They are
+    the caller's own words, said back because a person who only hears a number cannot act on it.
+    """
+    detail: dict[str, JsonValue] = {past.replace(" ", "_"): done}
+    said = [f"I {past} {done} of {total} things."] if done else []
+    for key, (sentence, items) in lost.items():
+        if items:
+            detail[key] = list(items)
+            said.append(sentence.format(_aloud(items)))
+    # Nothing done, and nothing failed: not one of them is on the list, or it could be several.
+    reason = ReasonCode.SOME_CALLS_FAILED if done else ReasonCode.NO_MATCH
+    return ToolEnvelope.because(reason, say=" ".join(said), detail=detail)
+
+
+def _aloud(items: Sequence[str]) -> str:
+    """Say "tea", "tea and milk" or "tea, milk and eggs"; only how many, when that is too long."""
+    *first, last = items
+    named = f"{', '.join(first)} and {last}" if first else last
+    return named if len(named) <= _MOST_SAID_BACK else f"{len(items)} of them"
 
 
 def _core(name: str) -> str:

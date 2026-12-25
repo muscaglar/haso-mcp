@@ -12,7 +12,6 @@ from haso_house.domain import MAX_NOTE_HITS, EntryPoint, InvalidValueError, Note
 from haso_mcp.arguments import (
     parse_notes_append,
     parse_notes_search,
-    parse_todo_add,
     parse_todo_item,
 )
 from haso_mcp.schemas import TOOL_SCHEMAS
@@ -43,10 +42,10 @@ def test_an_item_of_which_nothing_printable_is_left_is_blank(item: str) -> None:
 
 
 def test_what_was_named_in_the_same_breath_is_an_item_of_its_own_each_one_clean_line() -> None:
-    parsed = parse_todo_add({"item": "oat  milk", "also": ["eggs\n", "tea"], "list": "shopping"})
+    parsed = parse_todo_item({"item": "oat  milk", "also": ["eggs\n", "tea"], "list": "shopping"})
 
     assert parsed.items == ("oat milk", "eggs", "tea") and parsed.list_name == "shopping"
-    assert parse_todo_add({"item": "eggs"}) == parse_todo_item({"item": "eggs"})
+    assert parse_todo_item({"item": "eggs"}).items == ("eggs",)
 
 
 @pytest.mark.parametrize(
@@ -56,9 +55,4 @@ def test_what_was_named_in_the_same_breath_is_an_item_of_its_own_each_one_clean_
 )
 def test_also_that_is_no_short_array_of_items_is_refused(also: object) -> None:
     with pytest.raises(InvalidValueError, match=r"also (must|must not)"):
-        parse_todo_add({"item": "milk", "also": also})
-
-
-def test_ticking_off_takes_one_item() -> None:
-    with pytest.raises(InvalidValueError):
-        parse_todo_item({"item": "milk", "also": ["eggs"]})
+        parse_todo_item({"item": "milk", "also": also})

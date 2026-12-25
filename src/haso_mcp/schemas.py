@@ -164,7 +164,9 @@ _TODO_ALSO: JsonObject = {
     "maxItems": TodoItemRequest.MOST_AT_ONCE - 1,
     "description": "everything else the person named in the same breath, one entry each",
 }
-_TODO_ITEM = _closed({"item": _words(MAX_TODO_ITEM_LENGTH), "list": _TODO_LIST}, "item")
+_TODO_ITEM = _closed(
+    {"item": _words(MAX_TODO_ITEM_LENGTH), "also": _TODO_ALSO, "list": _TODO_LIST}, "item"
+)
 _E = EntryPoint
 
 _SCHEMAS: Mapping[EntryPoint, JsonObject] = {
@@ -301,9 +303,7 @@ _SCHEMAS: Mapping[EntryPoint, JsonObject] = {
     _E.NOTES_READ: _closed({"note_id": _words(MAX_NOTE_ID_LENGTH)}, "note_id"),
     _E.NOTES_APPEND: _closed({"text": _words(MAX_NOTE_APPEND_LENGTH)}, "text"),
     _E.TODO_LIST: _closed({"list": _TODO_LIST}),
-    _E.TODO_ADD: _closed(
-        {"item": _words(MAX_TODO_ITEM_LENGTH), "also": _TODO_ALSO, "list": _TODO_LIST}, "item"
-    ),
+    _E.TODO_ADD: _TODO_ITEM,
     _E.TODO_DONE: _TODO_ITEM,
     _E.SEND_TO_PHONE: _closed(
         {

@@ -310,18 +310,9 @@ def parse_todo_list(arguments: Mapping[str, object]) -> str | None:
 
 
 def parse_todo_item(arguments: Mapping[str, object]) -> TodoItemRequest:
-    """Parse the arguments of `todo_done`: the item as one clean line, and a list."""
-    return _todo_items(Fields(arguments, _ROOT, "item", "list"), ())
-
-
-def parse_todo_add(arguments: Mapping[str, object]) -> TodoItemRequest:
-    """Parse the arguments of `todo_add`: the item, what else is to be added, and a list."""
+    """Parse the arguments of `todo_add` and `todo_done`: the item, what else, and a list."""
     fields = Fields(arguments, _ROOT, "item", "also", "list")
-    most = TodoItemRequest.MOST_AT_ONCE - 1
-    return _todo_items(fields, fields.texts("also", most, each=MAX_TODO_ITEM_LENGTH))
-
-
-def _todo_items(fields: Fields, also: tuple[str, ...]) -> TodoItemRequest:
+    also = fields.texts("also", TodoItemRequest.MOST_AT_ONCE - 1, each=MAX_TODO_ITEM_LENGTH)
     item = printable_line(fields.text("item", least=1, most=MAX_TODO_ITEM_LENGTH))
     more = tuple(printable_line(each) for each in also)
     if not all((item, *more)):  # line breaks and control characters went, and nothing was left

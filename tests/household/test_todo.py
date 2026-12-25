@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import replace
 
 import pytest
@@ -15,6 +15,7 @@ from haso_house.domain import (
     CallContext,
     CallService,
     ClientId,
+    CompleteTodoItem,
     EntityId,
     EntityRef,
     EntryPoint,
@@ -27,6 +28,7 @@ from haso_house.domain import (
     ReasonCode,
     SessionId,
     TodoItemRequest,
+    ToolEnvelope,
     TurnClaims,
     printable_line,
 )
@@ -216,9 +218,144 @@ async def test_when_the_house_stops_half_way_the_answer_says_what_is_not_on_the_
     added = await rig.todo.todo_add(rig.ctx(), TodoItemRequest("milk", also=("eggs", "tea")))
 
     assert (added.status, added.reason) == ("partial", ReasonCode.SOME_CALLS_FAILED)
-    assert added.say == "I added 2 of 3 things, and couldn't add the rest."
+    assert added.say == "I added 2 of 3 things. I couldn't add tea."
     assert added.detail == {"added": 2, "not_added": ["tea"]}
     assert rig.open_on("todo.shopping") == ["Bread", "milk", "eggs"]
+
+
+async def _over(rig: Rig, answering: Awaitable[ToolEnvelope]) -> tuple[ToolEnvelope, float]:
+    """The answer, and how many seconds of the house's clock it took."""
+    job, began = asyncio.ensure_future(answering), rig.clock.monotonic()
+    while not job.done() and rig.clock.monotonic() - began < 60:
+        await rig.clock.advance(0.1)
+    return job.result(), rig.clock.monotonic() - began
+
+
+@pytest.mark.parametrize(("each_takes_s", "done"), [(0.7, 8), (1.1, 5), (2.5, 2)])
+async def test_a_slow_list_is_answered_before_a_node_gives_up_with_what_is_left(
+    rig: Rig, each_takes_s: float, done: int
+) -> None:
+    things = [f"thing {number}" for number in range(1, 13)]
+    rig.link.answer_late(AddTodoItem, each_takes_s)
+    said = TodoItemRequest(things[0], also=tuple(things[1:]))
+
+    added, took_s = await _over(rig, rig.todo.todo_add(rig.ctx(), said))
+
+    assert took_s <= 6.2, "a node waits eight seconds, and tells nobody what it did not hear"
+    assert added.status == "partial"
+    assert added.detail == {"added": done, "not_added": things[done:]}, "no doubt about any"
+    assert added.say is not None and f"I added {done} of 12 things. I couldn't add " in added.say
+    assert things[-1] in added.say, "a person hears which"
+    assert rig.open_on("todo.shopping") == ["Bread", *things[:done]]
+    assert len(rig.guard.concluded) == 1
+
+
+async def test_an_item_whose_answer_never_came_is_not_called_missing(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    really_add = rig.house.add_todo_item
+
+    def the_third_is_late(entity_id: EntityId, summary: str) -> None:
+        really_add(entity_id, summary)
+        if summary == "c":
+            rig.link.answer_late(AddTodoItem, 30.0)
+
+    monkeypatch.setattr(rig.house, "add_todo_item", the_third_is_late)
+
+    said = TodoItemRequest("a", also=("b", "c", "d"))
+    added, took_s = await _over(rig, rig.todo.todo_add(rig.ctx(), said))
+
+    assert added.detail == {"added": 2, "unknown": ["c"], "not_added": ["d"]}
+    assert added.say == ("I added 2 of 4 things. I'm not sure that c was added. I couldn't add d.")
+    assert rig.open_on("todo.shopping") == ["Bread", "a", "b", "c"], "it was, only late"
+    assert took_s <= 6.2
+
+
+async def test_the_only_item_of_a_call_has_the_time_it_always_had(rig: Rig) -> None:
+    rig.link.answer_late(AddTodoItem, 9.0)
+
+    added, _ = await _over(rig, rig.todo.todo_add(rig.ctx(), TodoItemRequest("oat milk")))
+
+    assert added.say == "Added."
+
+
+async def test_a_long_shopping_list_that_was_lost_is_not_read_out_item_by_item(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    really_add = rig.house.add_todo_item
+
+    def only_the_first(entity_id: EntityId, summary: str) -> None:
+        if summary != "milk":
+            raise KeyError(entity_id)
+        really_add(entity_id, summary)
+
+    monkeypatch.setattr(rig.house, "add_todo_item", only_the_first)
+    more = tuple(f"{number} jars of the red jam from the market" for number in range(9))
+
+    added = await rig.todo.todo_add(rig.ctx(), TodoItemRequest("milk", also=more))
+
+    assert added.say == "I added 1 of 10 things. I couldn't add 9 of them."
+    assert added.detail == {"added": 1, "not_added": list(more)}, "a model still has them all"
+
+
+def _shop(rig: Rig, *summaries: str) -> None:
+    rig.house.todo_lists[EntityId("todo.shopping")] = [
+        _row(summary, f"uid-{number}") for number, summary in enumerate(summaries)
+    ]
+
+
+async def test_everything_named_in_one_breath_is_ticked_off_by_one_call(rig: Rig) -> None:
+    _shop(rig, "Milk", "Eggs", "Bread", "Butter", "Cheese", "Tea")
+    said = TodoItemRequest("milk", also=("eggs", "bread", "butter", "cheese", "Milk"))
+
+    ticked = await rig.todo.todo_done(rig.ctx(), said)
+
+    assert (ticked.status, ticked.say) == ("ok", "Ticked off 5 things."), "milk is one thing"
+    assert ticked.detail is None and rig.open_on("todo.shopping") == ["Tea"]
+    assert sum(isinstance(request, GetTodoItems) for request in rig.link.asked) == 1, "read once"
+    assert len(rig.telemetry.events_named(LogEvent.HOUSEHOLD_TODO_COMPLETED)) == 5
+    assert SESSION not in rig.taint.tainted, "nothing of what was read is answered"
+
+
+async def test_ticking_off_says_which_were_not_on_the_list_and_which_could_be_several(
+    rig: Rig,
+) -> None:
+    _shop(rig, "Milk", "Eggs", "eggs", "Tea")
+
+    some = await rig.todo.todo_done(rig.ctx(), TodoItemRequest("milk", also=("eggs", "jam")))
+    none = await rig.todo.todo_done(rig.ctx(), TodoItemRequest("jam", also=("salt", "eggs")))
+    twice = await rig.todo.todo_done(rig.ctx(), TodoItemRequest("jam", also=("Jam",)))
+
+    assert (some.status, some.reason) == ("partial", ReasonCode.SOME_CALLS_FAILED)
+    assert some.say == (
+        "I ticked off 1 of 3 things. I can't find jam on the list. More than one item matches eggs."
+    )
+    assert some.detail == {"ticked_off": 1, "not_found": ["jam"], "several_match": ["eggs"]}
+    assert (none.status, none.reason) == ("miss", ReasonCode.NO_MATCH)
+    assert none.say == ("I can't find jam and salt on the list. More than one item matches eggs.")
+    assert none.detail == {
+        "ticked_off": 0, "not_found": ["jam", "salt"], "several_match": ["eggs"]
+    }  # fmt: skip
+    assert (twice.say, twice.detail) == ("I can't find that on the list.", {"matches": 0})
+    assert rig.open_on("todo.shopping") == ["Eggs", "eggs", "Tea"]
+
+
+async def test_a_slow_list_ticks_off_what_it_can_in_time_and_says_what_is_left(rig: Rig) -> None:
+    _shop(rig, "Milk", "Eggs", "Bread", "Butter")
+    rig.link.answer_late(GetTodoItems, 1.0)
+    rig.link.answer_late(CompleteTodoItem, 2.0)
+    said = TodoItemRequest("milk", also=("eggs", "bread", "butter", "jam"))
+
+    ticked, took_s = await _over(rig, rig.todo.todo_done(rig.ctx(), said))
+
+    assert ticked.detail == {
+        "ticked_off": 2, "not_ticked_off": ["bread", "butter"], "not_found": ["jam"]
+    }  # fmt: skip
+    assert ticked.say == (
+        "I ticked off 2 of 5 things. I couldn't tick off bread and butter. "
+        "I can't find jam on the list."
+    )
+    assert took_s <= 6.2 and rig.open_on("todo.shopping") == ["Bread", "Butter"]
 
 
 async def test_an_item_typed_on_a_phone_is_ticked_off_by_the_same_words(rig: Rig) -> None:

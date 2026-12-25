@@ -155,10 +155,10 @@ def open_todo_items(rows: Sequence[object]) -> tuple[TodoItem, ...]:
 
 @dataclass(frozen=True, slots=True)
 class TodoItemRequest:
-    """The arguments of `todo_add` and `todo_done`: ONE clean line, and which list by its name.
+    """The arguments of `todo_add` and `todo_done`: clean lines, and which list by its name.
 
     Clean what a client sent with `printable_line` first. `list_name` None: the default list.
-    `also` is `todo_add`'s alone: what else was named in the same breath, each a line of its own.
+    `also` is what else was named in the same breath, each a line of its own.
 
     Raises:
         InvalidValueError: An item that is not one printable line of 1 to `MAX_TODO_ITEM_LENGTH`,

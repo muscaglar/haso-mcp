@@ -1012,7 +1012,9 @@ are not listed.
   node in the same step (section 6).
 - Adding and ticking off end nothing, either way.
 - `todo_done` ticks an item only when exactly ONE open item has that name (case does not count, nor a
-  curly apostrophe for a straight one). Otherwise it says so and changes nothing.
+  curly apostrophe for a straight one). Otherwise it says so and leaves that item.
+- Up to twenty things can be added, or ticked off, in one sentence. A list that is slow to answer (one kept in
+  a cloud) may not take them all in the six seconds such a call has: the speaker then says which are missing.
 - There is no delete, no rename and no due date.
 - The audit trail holds the list's name and the dictated words of a call (`text`, withheld from an operator key
   without `operator:transcripts`), also when the house was away and nothing was added. Of a call that found no

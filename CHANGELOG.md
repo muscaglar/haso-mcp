@@ -44,12 +44,14 @@ client, an operator, a file or a log reader can rely on.
 - Fixed, **contract**: "add milk to the shopping list" reaches the list called `shopping` when the model
   passes the words "the shopping list", and one called `shopping list` in the same way. Only the exact name was
   taken, no tool said what the names are, and the refusal ended the turn. The descriptions of the three to-do tools now name the lists, the default one first.
-- Fixed, **contract**: `todo_add` takes everything a person named in one call: `also`, at most 19 more items
-  beside `item`. It took one item a call and told the model to repeat the call, and a node that allows a turn
-  four calls stopped after the fourth item with nobody saying what was missing. One call is one write of the
-  `household_write_per_minute` bucket. "Added 6 things.", or, when the house stops half way,
-  `partial / some_calls_failed` with how many were added and which were not. UNVERIFIED against a real Home
-  Assistant.
+- Fixed, **contract**: `todo_add` and `todo_done` take everything a person named in one call: `also`, at most 19
+  more items beside `item`. They took one item a call, and a node that allows a turn four calls stopped after the
+  fourth item with nobody saying what was missing. One call is one write of the `household_write_per_minute`
+  bucket. "Added 6 things.", or `partial / some_calls_failed` with a `say` that names what was not added, not on
+  the list, or could be several items. An item whose answer never came is told apart (`unknown`), since it may
+  have been added. A call about several items goes on for six seconds at most, because a node that waits eight
+  and gives up hears neither what is on the list nor what is missing. UNVERIFIED against a real Home Assistant,
+  and against a list that is kept in a cloud and slow to answer.
 - Fixed: a mail whose `text/plain` part is blank beside a full HTML one is kept as its HTML text, and no
   longer moved to Rejected as `unreadable`. The contract and the runbook now say that a quotation mark in the
   provider's `Authentication-Results` header is a rejection, which it always was.

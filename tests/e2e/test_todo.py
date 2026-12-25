@@ -210,6 +210,39 @@ async def test_six_things_in_one_call_cost_one_write_and_all_stand_on_the_list(
     assert _open(cottage) == ["Bread", *["milk", *also] * 2]
 
 
+async def test_a_slow_cloud_list_is_answered_and_audited_before_a_node_gives_up(
+    cottage: Cottage,
+) -> None:
+    things = [f"thing {number}" for number in range(1, 13)]
+    cottage.link.answer_late(AddTodoItem, 1.1)
+    asking = cottage.begin(
+        _todo(cottage, "todo_add", {"item": things[0], "also": things[1:]}, "s1")
+    )
+    await cottage.clock.settle()
+
+    answer = await cottage.finish(asking, after_s=7.9)  # a node waits for eight seconds
+
+    assert answer.outcome == ("partial", "some_calls_failed")
+    assert _open(cottage) == ["Bread", *things[:5]]
+    assert answer.detail == {"added": 5, "not_added": things[5:]}
+    assert all(missing in answer.envelope["say"] for missing in things[5:])
+    (record,) = cottage.records(AuditKind.TOOL_CALL)
+    assert (record.status, record.text) == ("partial", f"shopping: {'; '.join(things)}")
+
+
+async def test_five_things_are_ticked_off_by_one_call_that_costs_one_write(
+    cottage: Cottage,
+) -> None:
+    also = ["eggs", "butter", "cheese", "tea"]
+    await _todo(cottage, "todo_add", {"item": "milk", "also": also}, "s1")
+
+    ticked = await _todo(cottage, "todo_done", {"item": "milk", "also": [*also, "jam"]}, "s1")
+
+    assert ticked.outcome == ("partial", "some_calls_failed")
+    assert ticked.envelope["say"] == "I ticked off 5 of 6 things. I can't find jam on the list."
+    assert _open(cottage) == ["Bread"]
+
+
 async def test_a_burst_of_writes_runs_into_the_small_household_write_bucket(
     cottage: Cottage,
 ) -> None:
