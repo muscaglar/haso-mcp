@@ -161,6 +161,8 @@ async def test_where_household_yaml_says_reads_do_not_taint_house_control_follow
 
         assert agenda.detail["untrusted"] is True, "the titles are still somebody else's text"
         assert (acted.outcome, noted.outcome) == (("ok", None), ("ok", None))
+        inbox = (tmp_path / "notes" / "voice-inbox.md").read_text()
+        assert "UTC" not in inbox, "stamped in the zone household.yaml writes for the calendar"
         assert cottage.state_of(CEILING) == "on", "the read ended nothing"
         assert refused.outcome == not_noted.outcome == ("refused", "tainted_session")
         raised = cottage.telemetry.events_named(LogEvent.TAINT_RAISED)

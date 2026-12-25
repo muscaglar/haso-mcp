@@ -8,6 +8,10 @@ a metric name) is marked **contract**.
 The first version, not released yet. Newest first; an entry marked **contract** adds to or changes what a
 client, an operator, a file or a log reader can rely on.
 
+- Fixed, **contract**: a dictated note is stamped in the household's own time: `calendar.timezone` where it is
+  written, else the zone policy.yaml says times in. It was stamped in UTC and did not say so, an hour out all
+  summer and on the day before just after midnight. With no zone known the line says `UTC`. Lines already in
+  `voice-inbox.md` stay as they are.
 - Fixed, **contract**: `notes_search` says `more: true` when more notes hold the words than the five it
   answers; it used to stop at the fifth in silence, so the note asked for could be one of the others.
 - Fixed, **contract**: one note file the server's user may not open (copied in with `sudo`) no longer stops

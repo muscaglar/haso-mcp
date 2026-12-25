@@ -10,8 +10,10 @@ import os
 import stat
 from collections.abc import Callable, Coroutine
 from dataclasses import dataclass
+from datetime import tzinfo
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import yaml
 from mcp.server import Server
@@ -111,7 +113,7 @@ def _wired(
         # say so.
         notes_shared = bool(directory.stat().st_mode & (stat.S_IWGRP | stat.S_IWOTH))
         store = household.MarkdownNotes(directory)
-        notes = household.NotesService(desk, store)
+        notes = household.NotesService(desk, store, _written_zone(config, deps.spoken))
     if config.todo is not None:
         lists = ha.TodoHa(deps.link, deps.house, config.todo.refs)
         todo = household.TodoService(desk, lists, config.todo)
@@ -136,6 +138,17 @@ def _wired(
         people=() if config.phones is None else config.phones.names,
     )
     return Household(config, server, tuple(services), notes_shared)
+
+
+def _written_zone(config: household.HouseholdConfig, spoken: SpokenForms) -> tzinfo | None:
+    """The zone the owner WROTE for the household, else the one policy.yaml says times in, if any.
+
+    `calendar.timezone` left out is UTC by default, which nobody chose.
+    """
+    calendar = config.calendar
+    if calendar is not None and "timezone" in calendar.model_fields_set:
+        return ZoneInfo(calendar.timezone)
+    return spoken.zone
 
 
 def _speech(

@@ -14,7 +14,7 @@ import re
 import stat
 import unicodedata
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 from typing import Protocol
 
@@ -96,7 +96,7 @@ class NotesStore(Protocol):
         ...
 
     def append(self, text: str, at: datetime) -> None:
-        """Add one timestamped line to the voice inbox."""
+        """Add one line to the voice inbox, stamped with `at` in the zone it is given in."""
         ...
 
     def add_mail(self, mail: AcceptedMail) -> None:
@@ -203,8 +203,12 @@ class MarkdownNotes:
         return whole or begun, True
 
     def append(self, text: str, at: datetime) -> None:
-        """Append `- <time> <text>` to the inbox, which is never followed as a symlink."""
-        line = f"- {at:%Y-%m-%d %H:%M} {single_line(text, MAX_NOTE_APPEND_LENGTH)}\n"
+        """Append `- <time> <text>` to the inbox, which is never followed as a symlink.
+
+        A time in UTC, for want of the household's zone, says that it is.
+        """
+        zone = " UTC" if at.tzinfo is UTC else ""
+        line = f"- {at:%Y-%m-%d %H:%M}{zone} {single_line(text, MAX_NOTE_APPEND_LENGTH)}\n"
         self._write(self._root / INBOX_NAME, line, os.O_APPEND | os.O_CREAT)
 
     def add_mail(self, mail: AcceptedMail) -> None:

@@ -360,6 +360,22 @@ async def test_a_notes_folder_that_hangs_is_unavailable_in_seconds_and_a_cut_sea
     assert searched.fields == {"items": 0, "truncated": True, "unreadable": 0}
 
 
+async def test_a_note_is_stamped_with_the_households_time_and_day(tmp_path: Path) -> None:
+    # Half past midnight on the second of July in London is still the first in UTC.
+    clock = FakeClock(datetime(2026, 7, 1, 23, 30, tzinfo=UTC))
+    desk = HouseholdDesk(RecordingCallGuard(), RecordingTaintLedger(), clock, RecordingTelemetry())
+    store = MarkdownNotes(tmp_path)
+    ctx = call_context(kitchen_node(), EntryPoint.FIND)
+
+    await NotesService(desk, store, ZoneInfo("Europe/London")).notes_append(ctx, "ring the plumber")
+    await NotesService(desk, store).notes_append(ctx, "ring the plumber")
+
+    assert (tmp_path / "voice-inbox.md").read_text().splitlines() == [
+        "- 2026-07-02 00:30 ring the plumber",
+        "- 2026-07-01 23:30 UTC ring the plumber",  # no zone is known, and the line says so
+    ]
+
+
 async def test_a_search_that_matched_more_notes_than_it_answers_says_so(rig: Rig) -> None:
     rig.notes.bodies = {f"n{number}.md": "the password" for number in range(6)}
 

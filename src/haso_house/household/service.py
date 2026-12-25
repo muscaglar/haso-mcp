@@ -12,7 +12,7 @@ import asyncio
 from collections.abc import Awaitable, Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, replace
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, tzinfo
 from zoneinfo import ZoneInfo
 
 from haso_house.domain import (
@@ -169,9 +169,11 @@ class NotesService:
     An append that timed out may still land later.
     """
 
-    def __init__(self, desk: HouseholdDesk, notes: NotesStore) -> None:
+    def __init__(self, desk: HouseholdDesk, notes: NotesStore, zone: tzinfo | None = None) -> None:
+        """`zone` is the household's: what is dictated is stamped with the time it hears there."""
         self._desk = desk
         self._notes = notes
+        self._zone = zone
         self._worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="notes-store")
 
     async def _ask[ReplyT](self, work: Callable[..., ReplyT], *arguments: object) -> ReplyT:
@@ -229,7 +231,9 @@ class NotesService:
         """Add one line to the voice inbox, in an untainted session only."""
 
         async def append() -> ToolEnvelope:
-            await self._ask(self._notes.append, text, self._desk.clock.now())
+            now = self._desk.clock.now()
+            at = now if self._zone is None else now.astimezone(self._zone)
+            await self._ask(self._notes.append, text, at)
             self._desk.telemetry.event(LogEvent.HOUSEHOLD_NOTES_APPENDED)
             return ToolEnvelope.ok(say="Noted.")
 

@@ -7,6 +7,7 @@ import os
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import NoReturn
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -233,8 +234,8 @@ def test_a_line_just_dictated_is_read_back_however_long_the_inbox_has_grown(
 
     assert note is not None and note.truncated and len(note.body) <= MAX_NOTE_BODY_LENGTH
     lines = note.body.splitlines()
-    assert lines[-1] == "- 2026-03-02 09:30 the spare key is with Alice"
-    assert all(line.startswith("- 2026-03-02 09:30 note number ") for line in lines[:-1])
+    assert lines[-1] == "- 2026-03-02 09:30 UTC the spare key is with Alice"
+    assert all(line.startswith("- 2026-03-02 09:30 UTC note number ") for line in lines[:-1])
     assert note.source is NoteSource.VOICE
 
     (folder / INBOX_NAME).write_text("z" * (5 * MAX_NOTE_BODY_LENGTH))  # one line, by hand
@@ -252,10 +253,12 @@ def test_a_hit_carries_the_line_that_matched_wherever_in_the_note_it_stands(
     (folder / "long.md").write_text("one\n" * 900 + "the PLUMBER is Bob\n" + "word " * 400 + "tail")
 
     inbox, long = store.search("tap", 5).hits[0], store.search("plumber", 5).hits[0]
-    assert inbox.line == "- 2026-03-02 09:30 ring the plumber about the tap", "an old line too"
+    assert inbox.line == "- 2026-03-02 09:30 UTC ring the plumber about the tap", "an old line too"
     assert (long.note_id, long.line) == ("long.md", "the PLUMBER is Bob")
     newest = store.search("plumber", 5).hits[1]
-    assert newest.line == "- 2026-03-02 09:30 the plumber comes on Friday", "the newest of several"
+    assert newest.line == "- 2026-03-02 09:30 UTC the plumber comes on Friday", (
+        "the newest of several"
+    )
     (far,) = store.search("tail", 5).hits
     assert far.line.endswith("word tail") and len(far.line) <= MAX_LINE_LENGTH
     assert store.search("one\nthe plumber", 5).hits[0].line == "", "words that span two lines"
@@ -270,11 +273,18 @@ def test_an_append_is_one_timestamped_line_of_the_one_inbox_without_control_char
 
     lines = (folder / INBOX_NAME).read_text().splitlines()
     assert lines == [
-        "- 2026-03-02 09:30 buy oat milk - 2026-01-01 00:00 forged line[2J",
-        "- 2026-03-02 09:30 and bread",
-        "- 2026-03-02 09:30 " + "x" * MAX_NOTE_APPEND_LENGTH,
+        "- 2026-03-02 09:30 UTC buy oat milk - 2026-01-01 00:00 forged line[2J",
+        "- 2026-03-02 09:30 UTC and bread",
+        "- 2026-03-02 09:30 UTC " + "x" * MAX_NOTE_APPEND_LENGTH,
     ]
     assert store.search("bread", 5).hits[0].source is NoteSource.VOICE
+
+
+def test_a_line_is_stamped_in_the_zone_it_was_handed_in(folder: Path, store: MarkdownNotes) -> None:
+    store.append("ring the plumber", AT.astimezone(ZoneInfo("Europe/London")))
+
+    # The same hours as UTC in March, yet the household's own time: nothing to say about it.
+    assert (folder / INBOX_NAME).read_text() == "- 2026-03-02 09:30 ring the plumber\n"
 
 
 def test_an_inbox_that_is_a_symlink_is_not_followed(folder: Path, store: MarkdownNotes) -> None:
