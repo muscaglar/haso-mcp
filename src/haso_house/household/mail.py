@@ -349,7 +349,7 @@ class ImapMailbox:
     def file(self, uid: str, *, rejected: bool) -> None:
         """Mark seen; a rejected message is copied to the rejected folder and removed."""
         if rejected:
-            self._ask("COPY", uid, self._config.rejected_folder)
+            self._ask("COPY", uid, _quoted(self._config.rejected_folder))
         self._ask("STORE", uid, "+FLAGS", "(\\Seen \\Deleted)" if rejected else "(\\Seen)")
         if rejected:
             self._guarded(lambda session: session.expunge())
@@ -383,6 +383,17 @@ class ImapMailbox:
         except (OSError, imaplib.IMAP4.error, ValueError) as error:
             failure = MailboxError(type(error).__name__)
         raise failure  # out here: the library's error may quote the server, so it is not chained
+
+
+def _quoted(folder: str) -> str:
+    """A mailbox name as ONE argument: some versions of imaplib send "Junk Email" as two words.
+
+    A name household.yaml already quotes, which was the way round that, is left as it is.
+    """
+    if len(folder) > 1 and folder.startswith('"') and folder.endswith('"'):
+        return folder
+    escaped = folder.replace("\\", "\\\\").replace('"', '\\"')
+    return f'"{escaped}"'
 
 
 def _connect_verified(config: MailConfig) -> imaplib.IMAP4:

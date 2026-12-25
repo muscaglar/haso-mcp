@@ -625,9 +625,29 @@ def test_the_imap_adapter_peeks_files_and_moves_a_rejected_message() -> None:
 
     assert ("FETCH", "7", "(BODY.PEEK[])") in session.commands
     assert session.commands[-3:] == [
-        ("COPY", "7", "Rejected"), ("STORE", "7", "+FLAGS", "(\\Seen \\Deleted)"), ("EXPUNGE",)
+        ("COPY", "7", '"Rejected"'), ("STORE", "7", "+FLAGS", "(\\Seen \\Deleted)"), ("EXPUNGE",)
     ]  # fmt: skip
     assert session.ended
+
+
+@pytest.mark.parametrize(
+    ("folder", "sent"),
+    [
+        ("Junk Email", '"Junk Email"'),
+        ('"Junk Email"', '"Junk Email"'),  # quoted by hand, as household.yaml had to before
+        ('Bob\\"s', '"Bob\\\\\\"s"'),
+    ],
+)
+def test_the_rejected_folder_is_one_argument_whatever_its_name_holds(
+    folder: str, sent: str
+) -> None:
+    # What imaplib is HANDED: some of its versions quote a name themselves, and others do not.
+    session, config = _Imap(), CONFIG.model_copy(update={"rejected_folder": folder})
+    mailbox = ImapMailbox(config, MailCredentials("elm-inbox", PASSWORD), lambda _: session)  # type: ignore[arg-type,return-value]
+
+    mailbox.file("7", rejected=True)
+
+    assert ("COPY", "7", sent) in session.commands
 
 
 def test_an_accepted_message_is_only_marked_seen() -> None:

@@ -8,6 +8,9 @@ a metric name) is marked **contract**.
 The first version, not released yet. Newest first; an entry marked **contract** adds to or changes what a
 client, an operator, a file or a log reader can rely on.
 
+- Fixed: `mail.rejected_folder` may hold a space ("Junk Email"). On some versions of Python the name went to the
+  mailbox as two words, which refuses it, so the poll failed at the first rejected message, every time. A name
+  written with its own quotation marks still works. UNVERIFIED against a real mailbox.
 - Fixed: at log level `debug` the library that answers clients of an older protocol wrote every answer into the
   log, an outbox address with its token included. It is held at `info`.
 - Documentation: a call of a tool the key does not hold is in the log (`tool.call.denied`) and not in the audit

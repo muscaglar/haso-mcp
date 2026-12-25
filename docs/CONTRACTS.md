@@ -2854,7 +2854,7 @@ it should not be able to administer the house.
 | `mail.credentials_file` | required | a mode-600 file: the username on line one, the password on line two. Never logged |
 | `mail.authserv_id` | required | the authserv-id the RECEIVING provider writes into `Authentication-Results`. Only safe when that provider stamps this header on EVERY delivered message and removes incoming ones that carry its id (RFC 8601 section 5); check a delivered message before enabling. Never the id of an upstream relay: nothing would stop a sender from forging that header |
 | `mail.allowed_senders` | required, 1..32 | the household's own addresses |
-| `mail.rejected_folder` | `Rejected` | where rejected mail is moved; it must exist |
+| `mail.rejected_folder` | `Rejected` | where rejected mail is moved; it must exist. A name with a space is written as it is |
 | `mail.poll_s` | `300` | 30..86400; a failed poll is retried with a doubling delay, one hour at most |
 | `todo.lists` | required, 1..8 | the ONLY to-do lists the to-do tools reach: `{entity: {domain: todo, platform, unique_id}, name}`. `entity` is a rename-proof reference whose domain must be `todo`. `name` is the owner's short word for the list, the only thing a caller picks a list by: 1..32 characters of `a-z`, `0-9`, space, `_` and `-`, starting with a letter or digit, and no two lists share one. Without the `todo` key the three tools are NOT LISTED and answer as any unknown tool |
 | `todo.default` | the first list | the `name` a call that gives no `list` is about; it must be one of the listed names |
