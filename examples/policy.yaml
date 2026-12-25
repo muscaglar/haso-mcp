@@ -69,7 +69,8 @@ audited_scenes:
 
 # When a KEY_ALONE action still asks the person for a spoken or pressed "yes". `when_media_playing`
 # goes by what the node says of its room. The voice node does not say it yet, so with it this key
-# has no effect: for a routine that must be asked about, write `ask` on that routine.
+# has no effect, and `haso-mcp lint` warns while it is true (as it is when it is left out). For a
+# routine that must be asked about, write `ask` on that routine.
 soft_confirm: {when_no_wake_word: true, when_media_playing: true}
 
 # Seconds a person has to confirm (at most 60).

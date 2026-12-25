@@ -8,6 +8,9 @@ a metric name) is marked **contract**.
 The first version, not released yet. Newest first; an entry marked **contract** adds to or changes what a
 client, an operator, a file or a log reader can rely on.
 
+- Changed: `lint` warns while `soft_confirm.when_media_playing` is on, which it is by default. It counts only for a
+  client that says that media is playing, and the voice node does not say so yet, so an owner who relied on it had
+  no question over a television, and nothing told him. The exit code does not change. `false` ends the warning.
 - Documentation, for whoever sets the server up for the first time. The README shows a first call with `curl`, turn
   claim included: without that claim every action is refused with "Ask me again after the wake word and I'll do it.",
   and nothing said why. The runbook starts `household.yaml` from the draft of `init`, because the example names a

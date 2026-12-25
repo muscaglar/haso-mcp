@@ -36,6 +36,13 @@ SHARED_NOTES = (
 )
 """What `lint` says where the server logs `household.notes.shared_directory`."""
 
+UNSAID_MEDIA = (
+    "warning: soft_confirm.when_media_playing is on (it is, unless policy.yaml says false) and "
+    "counts only for a client that sends `media_playing`: the voice node does not send it yet, so "
+    "there nobody is asked because something plays in the room"
+)
+"""An owner who reads the setting expects the question that a television should meet."""
+
 
 def counted(count: int, noun: str, plural: str | None = None) -> str:
     """`count` and the noun, plural when it is not one: "1 client", "3 references"."""
@@ -251,13 +258,14 @@ class LintReport:
         )
         wide += reach_warnings(clients, policy, snapshot)
         notes = [SHARED_NOTES] if household is not None and household.notes_shared else []
+        media = [UNSAID_MEDIA] if policy.soft_confirm.when_media_playing else []
         summary = (
             f"{counted(len(errors), 'problem') if errors else 'no problems'} found: "
             f"{counted(len(clients), 'client')}, {counted(len(checks), 'reference')} checked, "
             f"{counted(len(covers), 'cover')} without a device class"
         )
         narrowing = lint.narrowing(clients, policy)
-        warnings = (*covers, *wide, *lint.ignored_anchors(clients), *narrowing, *notes)
+        warnings = (*covers, *wide, *lint.ignored_anchors(clients), *narrowing, *notes, *media)
         own = sorted(
             f"client {client.client_id}: {rules}"
             for client in clients
