@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import replace
+from typing import Any
 
 import pytest
 
@@ -71,6 +72,7 @@ async def test_state_rows_have_the_documented_shape_and_a_unit_only_when_there_i
                 },
                 {"entity_id": "light.kitchen_ceiling", "name": "Kitchen Ceiling", "state": "off"},
             ],
+            "total": 2,
         },
     }
 
@@ -90,6 +92,7 @@ async def test_last_changed_rows_have_the_documented_shape() -> None:
                 "last_changed": ELM_EPOCH.isoformat(),
             }
         ],
+        "total": 1,
     }
 
 
@@ -234,7 +237,86 @@ async def test_exactly_eight_entities_are_not_a_cut_answer(sensors: int, cut: bo
     envelope = await _ask(rig, ReadQuery(QueryKind.STATE, selector))
 
     assert envelope.detail is not None
-    assert set(envelope.detail) == ({"kind", "rows", "truncated"} if cut else {"kind", "rows"})
+    keys = {"kind", "rows", "total"}
+    assert set(envelope.detail) == (keys | {"truncated"} if cut else keys)
+    assert envelope.detail["total"] == sensors, "how many there are, whether or not all are listed"
+
+
+TWELVE = [f"light.kitchen_spot_{number:02}" for number in range(12)]
+
+
+def _light_the_last_two(rig: ReadRig) -> None:
+    """Twelve more lights in the kitchen, of which the last two by entity id are on."""
+    for spot in TWELVE:
+        rig.house.add_entity(
+            make_entity(spot, area="kitchen"), "on" if spot in TWELVE[-2:] else "off"
+        )
+    rig.sync()
+
+
+@pytest.mark.parametrize("kind", [QueryKind.STATE, QueryKind.LAST_CHANGED])
+async def test_which_lights_are_on_is_answered_with_all_that_are(kind: QueryKind) -> None:
+    # The first eight by entity id are all off. "None of them is on" was the answer.
+    rig = build_read_rig()
+    _light_the_last_two(rig)
+    lights = TargetSelector(area="kitchen", domain="light")
+
+    envelope = await _ask(rig, ReadQuery(kind, lights, state="on"))
+
+    assert envelope.detail is not None
+    assert [row["entity_id"] for row in _all_rows(envelope)] == TWELVE[-2:]
+    assert (envelope.detail["total"], "truncated" in envelope.detail) == (2, False)
+
+
+async def test_a_cut_answer_lists_what_is_on_before_what_is_not() -> None:
+    rig = build_read_rig()
+    _light_the_last_two(rig)
+    lights = TargetSelector(area="kitchen", domain="light")
+
+    envelope = await _ask(rig, ReadQuery(QueryKind.STATE, lights))
+
+    assert envelope.detail is not None
+    rows = _all_rows(envelope)
+    assert [row["entity_id"] for row in rows][:2] == TWELVE[-2:]
+    assert [row["state"] for row in rows] == ["on"] * 2 + ["off"] * 6
+    assert (envelope.detail["total"], envelope.detail["truncated"]) == (15, True)
+
+
+async def test_none_of_them_is_on_is_an_answer_and_no_miss() -> None:
+    rig = build_read_rig()
+    lights = TargetSelector(area="kitchen", domain="light")
+
+    envelope = await _ask(rig, ReadQuery(QueryKind.STATE, lights, state="on"))
+
+    assert envelope.detail == {"kind": "state", "rows": [], "total": 0}
+
+
+async def test_a_named_entity_is_answered_whatever_state_was_asked_for() -> None:
+    # "Is the kitchen ceiling on?" It is off, which is the answer: not that there is no such light.
+    rig = build_read_rig()
+    asked = TargetSelector(entity_ids=(Elm.kitchen_ceiling,))
+
+    envelope = await _ask(rig, ReadQuery(QueryKind.STATE, asked, state="on"))
+
+    assert [row["state"] for row in _all_rows(envelope)] == ["off"]
+
+
+async def test_the_total_counts_nothing_the_caller_may_not_read() -> None:
+    rig = build_read_rig()
+    everywhere = TargetSelector(area="*", domain="light")
+    hidden = [i for i in rig.policy.unreadable if i.startswith("light.")]
+    all_lights = [i for i in rig.view.snapshot().entities if i.startswith("light.")]
+
+    envelope = await _ask(rig, ReadQuery(QueryKind.STATE, everywhere))
+
+    assert hidden, "the bedroom's and the study's are out of reach"
+    assert envelope.detail is not None
+    assert envelope.detail["total"] == len(all_lights) - len(hidden)
+
+
+def _all_rows(envelope: ToolEnvelope) -> Any:
+    assert envelope.detail is not None
+    return envelope.detail["rows"]
 
 
 async def test_a_summary_stays_an_aggregate_of_everything_the_caller_may_read() -> None:

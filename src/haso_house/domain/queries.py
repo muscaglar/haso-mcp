@@ -126,7 +126,8 @@ class QueryKind(StrEnum):
 class ReadQuery:
     """The arguments of the `query` tool; `targets.name` is not used.
 
-    `state` is the state of interest for WHEN_WAS and HOW_LONG_ON.
+    `state` is the state of interest for WHEN_WAS and HOW_LONG_ON. For STATE and LAST_CHANGED it
+    narrows a description to the entities that are in it now.
 
     Raises:
         InvalidValueError: More than 8 ids, or a period outside 1..168 hours.

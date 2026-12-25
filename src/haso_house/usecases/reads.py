@@ -47,6 +47,7 @@ from haso_house.ports import (
     wait_at_most,
 )
 from haso_house.usecases.read_rows import (
+    DEFAULT_STATE,
     Said,
     area_name,
     by_id,
@@ -55,6 +56,7 @@ from haso_house.usecases.read_rows import (
     last_changed_rows,
     listing,
     mirror_rows,
+    state_text,
     statistics_rows,
     untrusted_mark,
 )
@@ -64,6 +66,8 @@ RECORDER_WAIT_S = 6.0
 """Longest a voice read waits for the recorder: its own read, and one that was queued ahead."""
 
 _MIRROR_KINDS = frozenset({QueryKind.STATE, QueryKind.LAST_CHANGED, QueryKind.SUMMARY})
+_NOW = _MIRROR_KINDS - {QueryKind.SUMMARY}
+"""The questions about the state a thing is in, which `state` and what is `on` can narrow."""
 _NO_AREA = "No area"
 
 
@@ -162,8 +166,11 @@ class ReadService:
         if not entities:
             self._log(0, ReadSource.MIRROR, query.kind)
             return ToolEnvelope.because(ReasonCode.NO_MATCH)
+        if query.kind in _NOW:
+            entities = _worth_a_row(query, entities, snapshot)
         # BOUNDED FAN-OUT: a description ("*", a big room) can match hundreds of entities, and a
         # week of history for all of them could take the one Home Assistant connection down.
+        total = {} if query.kind is QueryKind.SUMMARY else {"total": len(entities)}
         cut = query.kind is not QueryKind.SUMMARY and len(entities) > MAX_QUERY_ENTITIES
         entities = entities[:MAX_QUERY_ENTITIES] if cut else entities
         said = Said(self._spoken, self._clock.now())
@@ -181,7 +188,7 @@ class ReadService:
             if reply is None:
                 return ToolEnvelope.because(ReasonCode.HISTORY_UNAVAILABLE)
             rows, cut = reply[0], cut or reply[1]
-        detail: dict[str, JsonValue] = {"kind": query.kind.value, "rows": rows} | mark
+        detail: dict[str, JsonValue] = {"kind": query.kind.value, "rows": rows} | total | mark
         return ToolEnvelope.ok(detail=detail | {"truncated": True} if cut else detail)
 
     def _asked_about(
@@ -203,6 +210,9 @@ class ReadService:
         written `on` once more. So the recorder is asked about what was written in the period.
         Where it cannot be read, the mirror's moment is the answer.
         """
+        if not entities:
+            self._log(0, ReadSource.MIRROR, query.kind)
+            return [], False
         start = said.now - timedelta(hours=query.period_hours)
         states = (snapshot.state(entity.entity_id) for entity in entities)
         written = tuple(held.entity_id for held in states if held and held.last_changed > start)
@@ -268,6 +278,26 @@ class ReadService:
     def _log(self, entities: int, source: ReadSource, kind: QueryKind | None = None) -> None:
         # Counts and closed enums only: never an entity id, a name or the words of a search.
         self._telemetry.event(LogEvent.READS_ANSWERED, kind=kind, entities=entities, source=source)
+
+
+def _worth_a_row(
+    query: ReadQuery, entities: tuple[Entity, ...], snapshot: HouseSnapshot
+) -> tuple[Entity, ...]:
+    """Which of `entities` the answer is about, in the order in which it is cut.
+
+    "Which lights are on?" is about those that are, and an answer of the first eight by entity id
+    may hold none. An entity NAMED by its id is answered whatever state it is in.
+    """
+    if query.targets.entity_ids:
+        return entities
+    if query.state is not None:
+        return tuple(e for e in entities if state_text(snapshot.state(e.entity_id)) == query.state)
+    if len(entities) <= MAX_QUERY_ENTITIES:
+        return entities
+    lit_first = sorted(
+        entities, key=lambda e: state_text(snapshot.state(e.entity_id)) != DEFAULT_STATE
+    )
+    return tuple(lit_first)
 
 
 def _house_map(client: Client, readable: Sequence[Entity], snapshot: HouseSnapshot) -> str:

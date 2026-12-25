@@ -70,7 +70,8 @@ def _named(entity: Entity) -> dict[str, JsonValue]:
     return {"entity_id": entity.entity_id, "name": entity.name}
 
 
-def _state_text(state: EntityState | None) -> str | None:
+def state_text(state: EntityState | None) -> str | None:
+    """A state as Home Assistant writes it, None where the mirror holds none."""
     return None if state is None else state.state
 
 
@@ -81,7 +82,7 @@ def untrusted_mark(entities: Iterable[Entity], snapshot: HouseSnapshot) -> dict[
     are somebody's: a stream's title, a parcel notice, or a sentence that is meant for the model.
     The mark tells the caller, and taints nothing here.
     """
-    states = (_state_text(snapshot.state(entity.entity_id)) or "" for entity in entities)
+    states = (state_text(snapshot.state(entity.entity_id)) or "" for entity in entities)
     words = any(len(state.split()) > 1 and any(map(str.isalpha, state)) for state in states)
     return {"untrusted": True} if words else {}
 
@@ -95,7 +96,7 @@ def listing(entity: Entity, snapshot: HouseSnapshot, said: Said) -> dict[str, Js
     """One hit of `find`."""
     area = area_name(entity.area_id, snapshot)
     held = snapshot.state(entity.entity_id)
-    row = _named(entity) | {"area": area, "domain": entity.domain, "state": _state_text(held)}
+    row = _named(entity) | {"area": area, "domain": entity.domain, "state": state_text(held)}
     return with_spoken(row, {"state": said.reading(held)})
 
 
@@ -108,7 +109,7 @@ def mirror_rows(
     rows: list[JsonValue] = []
     for entity in entities:
         state = snapshot.state(entity.entity_id)
-        row = _named(entity) | {"state": _state_text(state)}
+        row = _named(entity) | {"state": state_text(state)}
         if (unit := _unit_of(state)) is not None:
             row["unit"] = unit
         rows.append(with_spoken(row, {"state": said.reading(state)}))
@@ -119,7 +120,7 @@ def _summary_rows(entities: Sequence[Entity], snapshot: HouseSnapshot) -> list[J
     """States counted per domain; an entity the mirror holds no state for counts as unknown."""
     counts: dict[str, Counter[str]] = {}
     for entity in entities:
-        seen = _state_text(snapshot.state(entity.entity_id)) or "unknown"
+        seen = state_text(snapshot.state(entity.entity_id)) or "unknown"
         counts.setdefault(entity.domain, Counter())[seen] += 1
     return [
         {"domain": domain, "counts": dict(sorted(states.items()))}
@@ -161,7 +162,7 @@ def last_changed_rows(
     rows: list[JsonValue] = []
     for entity in entities:
         held = snapshot.state(entity.entity_id)
-        row = _named(entity) | {"state": _state_text(held)}
+        row = _named(entity) | {"state": state_text(held)}
         own = _rows_of(entity, samples, held)
         entered = _Entry() if held is None else _last_became(held.state, own, window, held)
         rows.append(_with_entry(row, "last_changed", entered, said))

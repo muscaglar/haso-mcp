@@ -79,6 +79,7 @@ async def test_min_max_avg_reads_statistics_and_only_statistics() -> None:
                     "unit": "°C",
                 }
             ],
+            "total": 1,
         },
     }
     assert [type(request) for request in rig.link.asked] == [FetchStatistics]
