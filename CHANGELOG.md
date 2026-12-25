@@ -8,6 +8,8 @@ a metric name) is marked **contract**.
 The first version, not released yet. Newest first; an entry marked **contract** adds to or changes what a
 client, an operator, a file or a log reader can rely on.
 
+- Documentation: how far back the audit trail reaches is asked with `insights --since 9999d`. Without it the report
+  names the first record of the last week, and older evidence looked lost.
 - Documentation: after a stolen key, look for the agent scenes it saved or replaced as well. The command left their
   records out, and nothing said that such a scene goes on running once the key is revoked.
 - Documentation: the commands that look into the audit trail with `jq` pass over a line a power cut left torn, and

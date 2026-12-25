@@ -282,7 +282,8 @@ stops at it.)
 Start from when the node was last known to be in the right hands. Check FIRST that the trail still reaches
 back that far:
 
-- The `insights` line `the first at ...` (section 7) names the oldest record kept.
+- `insights --since 9999d` (section 7): its line `the first at ...` then names the oldest record kept. Without
+  `--since` it is the first of the last 7 days, however far the trail goes back.
 - A key running flat out wraps the default 300 MB in about three and a half days.
 - `audit.history.dropped` in the server's log says when that happened, and how old the lost records were.
 

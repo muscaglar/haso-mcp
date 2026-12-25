@@ -11,6 +11,7 @@ import io
 import json
 import re
 from collections.abc import Callable
+from datetime import timedelta
 from pathlib import Path
 from typing import Any, cast
 
@@ -354,3 +355,12 @@ def test_the_look_after_a_stolen_key_shows_every_kind_of_record_the_key_can_leav
     # An announcement is somebody else's, and `config` is the server's own.
     assert shown == {kind.value for kind in AuditKind} - {"announcement", "config"}
     assert set(re.findall(r"^\| `(\w+)` \|", table, re.MULTILINE)) == shown
+
+
+def test_the_oldest_record_is_looked_for_beyond_the_reports_seven_days() -> None:
+    section = (REPO / "docs" / "RUNBOOK.md").read_text(encoding="utf-8").split("\n## 2. ", 1)[1]
+    check = section.split("still reaches\nback that far:", 1)[1].split("\n\n", 2)[1]
+
+    span = re.search(r"`insights (--since \w+)`", check)
+    assert span is not None
+    assert cli.parse(["insights", *span.group(1).split()]).since > timedelta(days=365)
