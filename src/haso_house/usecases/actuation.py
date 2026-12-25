@@ -38,11 +38,12 @@ from haso_house.domain import (
     NeedsConfirmation,
     PendingConfirmation,
     ProposedAction,
-    ProposedWork,
     ReasonCode,
     Refused,
+    RoutineRun,
     SceneRun,
     SoftAnswer,
+    Tier,
     ToolEnvelope,
     ToolOutcome,
     outcome_of,
@@ -214,7 +215,7 @@ class _Call:
             )
             proof = None if closed is None else closed.proof
             decision = deps.policy.evaluate(asked, self.ref, snapshot, proof)
-            recorded = await self._record(_decision_record(base, proposal.work, decision))
+            recorded = await self._record(_decision_record(base, asked, decision))
             if not recorded and not _hidden_on_the_fast_path(decision, ctx.tool, closed):
                 # FAIL CLOSED: attribution lives only in the trail, so without it nothing runs.
                 return ToolEnvelope.because(ReasonCode.AUDIT_UNAVAILABLE)
@@ -408,26 +409,34 @@ def _differs(decision: Approved, closed: ConfirmedChallenge | None) -> bool:
     return action.entity_ids != binding.entity_ids or action.policy_hash != binding.policy_hash
 
 
-def _decision_record(base: AuditRecord, work: ProposedWork, decision: Decision) -> AuditRecord:
+def _decision_record(base: AuditRecord, asked: ProposedAction, decision: Decision) -> AuditRecord:
     """The DECISION record. It keeps the TRUE reason, `out_of_scope` included.
 
-    Of a scene's run it names the scene, by its id: the name is somebody's words.
+    Of a scene's run it names the scene, by its id: the name is somebody's words. Of a routine
+    that the client's own list leaves out it names the routine: no other field would say which.
     """
+    work, client = asked.work, asked.client
+    runs = work.routine if isinstance(work, RoutineRun) else None
     acted = isinstance(work, EntityAction | SceneRun)
     proposed = sorted(e.entity_id for e in work.entities) if acted else []
     scene = work.scene if isinstance(work, SceneRun) else None
     record = replace(base, outcome=outcome_of(decision), entity_ids=tuple(proposed), scene_id=scene)
     if isinstance(decision, Refused):
-        counted = decision.counted
-        return replace(record, reason=decision.reason, tier=decision.tier, entity_count=counted)
+        counted, reason = decision.counted, decision.reason
+        left_out = runs if reason is ReasonCode.OUT_OF_SCOPE else None
+        record = replace(record, tier=decision.tier, routine=left_out)
+        return replace(record, reason=reason, entity_count=counted)
     # An approval and a request for confirmation both name a tier, the targets, the policy and
     # the services: a challenge nobody confirms leaves no other record of what was asked.
     if isinstance(decision, Approved):
         decided, services = decision.action, {call.service for call in decision.action.calls}
     else:
         decided, services = decision, set(decision.services)
+    alone = decided.tier is Tier.KEY_ALONE  # what needs a press is asked about by policy
+    asks_first = alone and client.asks_first(routine=runs is not None)
     return replace(
         record,
+        confirm=client.confirm if asks_first else None,
         tier=decided.tier,
         entity_ids=record.entity_ids or tuple(sorted(decided.entity_ids)),
         entity_count=len(decided.entity_ids),

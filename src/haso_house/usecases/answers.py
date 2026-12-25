@@ -75,10 +75,13 @@ class Proposed:
 def nothing_there(tool: EntryPoint) -> ToolEnvelope:
     """The ONE answer to "nothing there", so that out of scope and absent cannot be told apart.
 
-    Spoken for `act` and `run_routine`; silent on the fast path, where it answers EVERY miss.
+    Spoken for `act` and `run_routine`, whose word for it is `unknown_routine`; silent on the fast
+    path, where it answers EVERY miss.
     """
     if tool is EntryPoint.HANDLE_UTTERANCE:
         return ToolEnvelope.silent(ReasonCode.NOT_RECOGNISED)
+    if tool is EntryPoint.RUN_ROUTINE:
+        return ToolEnvelope.because(ReasonCode.UNKNOWN_ROUTINE)
     return ToolEnvelope.because(ReasonCode.NO_MATCH)
 
 
@@ -94,8 +97,10 @@ def refusal_of(
     """What policy's "no" is answered with; `confirmed`: a challenge for these targets was held."""
     if decision.reason is ReasonCode.OUT_OF_SCOPE:
         # Whoever confirmed held a challenge for these very targets: there is nothing to hide
-        # from them any more, and "it changed while you waited" is the truth.
-        return ToolEnvelope.because(ReasonCode.POLICY_CHANGED) if confirmed else nothing_there(tool)
+        # from them any more, and "it changed while you waited" is the truth. Not of a routine:
+        # its one target is policy's own, and one nobody declared is unknown after a yes too.
+        changed = confirmed and tool is not EntryPoint.RUN_ROUTINE
+        return ToolEnvelope.because(ReasonCode.POLICY_CHANGED) if changed else nothing_there(tool)
     if decision.reason is ReasonCode.NEVER_TIER and decision.blocked:
         return ToolEnvelope.because(decision.reason, detail={"blocked": list(decision.blocked)})
     if decision.reason is ReasonCode.TOO_MANY_TARGETS:

@@ -171,14 +171,21 @@ def build_voice_server(
 
     `cue` must be the cue the announcement pull was given; `state_keys` is the key ring of
     `state_security`, and a ring the SDK refuses raises `ValueError`. `routines` are those of
-    policy.yaml, in its order. With none, `run_routine` is not listed: a tool that can do nothing
-    is not, and a model that is not shown it does not call it with a routine it made up. With
-    some, its description names each one, so that no client has to. `run_scene` names the agent
-    scenes each caller may see, at every `tools/list`.
+    policy.yaml, in its order. A caller with none of them is not listed `run_routine`: a tool that
+    can do nothing is not, and a model that is not shown it does not call it with a routine it
+    made up. With some, its description names each one there is for the caller, so that no client
+    has to. `run_scene` names the agent scenes each caller may see. All of it is worked out at
+    every `tools/list`, from the caller's entry as clients.yaml has it then.
     """
-    routes = _routes(services)
-    served = frozenset(routes) - (frozenset() if routines else {EntryPoint.RUN_ROUTINE})
-    scenes = services.scenes
+    routes, scenes = _routes(services), services.scenes
+
+    def runs(client: Client) -> list[Routine]:
+        return [routine for routine in routines if client.may_run(routine.routine_id)]
+
+    def describe(client: Client) -> Mapping[EntryPoint, str]:
+        names = () if scenes is None else scenes.names_for(client)
+        return tool_descriptions(runs(client), names, client.confirm)
+
     door = MountDoor(
         MOUNT,
         services.clients,
@@ -186,11 +193,9 @@ def build_voice_server(
         clock,
         ids,
         telemetry,
-        served=served,
-        descriptions=tool_descriptions(routines),
-        describe=None
-        if scenes is None
-        else lambda client: tool_descriptions(routines, scenes.names_for(client)),
+        served=frozenset(routes),
+        describe=describe,
+        offers=lambda client, tool: tool is not EntryPoint.RUN_ROUTINE or bool(runs(client)),
     )
     mount = _VoiceMount(services, routes, door, cue)
     server = door.server(

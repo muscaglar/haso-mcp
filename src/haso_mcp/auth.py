@@ -124,10 +124,13 @@ class MountDoor:
     served: frozenset[EntryPoint] | None = None
     """The tools this server object has a route for; None means all of the mount's catalogue."""
     descriptions: Mapping[EntryPoint, str] = TOOL_DESCRIPTIONS
-    """What `tools/list` says each tool is for; the voice server's names its policy's routines."""
+    """What `tools/list` says each tool is for, to everyone."""
     describe: Callable[[Client], Mapping[EntryPoint, str]] | None = None
-    """What `tools/list` says to ONE caller, where that differs by caller (the scenes it may see);
-    None: `descriptions`, for everyone."""
+    """What `tools/list` says to ONE caller, where that differs by caller (the routines there are
+    for it, the scenes it may see); None: `descriptions`, for everyone."""
+    offers: Callable[[Client, EntryPoint], bool] | None = None
+    """Whether a served tool does anything for ONE caller; one that cannot is neither listed nor
+    known to it (`run_routine`, where the caller's own list leaves it no routine). None: it does."""
 
     def server(self, name: str, call_tool: Any, **handlers: Any) -> Server[Any]:
         """Build the SDK server object of this mount, with this door's middleware outermost.
@@ -194,8 +197,15 @@ class MountDoor:
         return self.context(ctx, client, tool)
 
     def _visible(self, client: Client | None) -> tuple[EntryPointSpec, ...]:
-        specs = visible_tools(client, self.mount) if client is not None else ()
-        return tuple(s for s in specs if self.served is None or s.name in self.served)
+        if client is None:
+            return ()
+        served, offers = self.served, self.offers
+        return tuple(
+            spec
+            for spec in visible_tools(client, self.mount)
+            if (served is None or spec.name in served)
+            and (offers is None or offers(client, spec.name))
+        )
 
     def context(self, ctx: _Ctx, client: Client, tool: EntryPoint) -> CallContext:
         """The call as the use cases see it: the client from the key, the claims from `_meta`."""

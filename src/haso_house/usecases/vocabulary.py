@@ -192,7 +192,8 @@ def vocabulary_lines(
 
     `readable` is what the client may read, ALREADY filtered, and `used` counts the client's own
     executions. Routines, the names of the agent scenes it may see (`agent_scenes`) and the
-    entities a key may act on are only named for a key that may act.
+    entities a key may act on are only named for a key that may act, and of the routines only
+    those there are for it.
     """
     acts = client.has_scope(Scope.HOUSE_ACT)
     actable: list[Entity] = []
@@ -200,7 +201,8 @@ def vocabulary_lines(
     for entity in readable:
         if _is_listed(entity, scenes):
             (actable if acts and entity.domain in _ACTABLE_DOMAINS else rest).append(entity)
-    said = [(r, words) for r in routines if acts and (words := routine_words(r)) is not None]
+    runs = [routine for routine in routines if acts and client.may_run(routine.routine_id)]
+    said = [(routine, words) for routine in runs if (words := routine_words(routine)) is not None]
     own = None if client.area is None else snapshot.areas.get(client.area)
     return _phrases(
         [

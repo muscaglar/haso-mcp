@@ -347,13 +347,15 @@ class RoutineNames:
         return cls(MappingProxyType(by_key))
 
     def named(self, sentence: str, client: Client) -> Routine | None:
-        """The routine `sentence` names, when `client` may call `run_routine`; None otherwise.
+        """The routine `sentence` names, when there is one for `client`; None otherwise.
 
-        For a client the door of `run_routine` turns away, no sentence names a routine: it goes
-        on as any other sentence does.
+        For a client the door of `run_routine` turns away, no sentence names a routine, and none
+        names one outside its own list (`Client.may_run`): it goes on as any other sentence does.
         """
         routine = self.by_key.get(routine_key(sentence))
-        if routine is None or door_refusal(client, EntryPoint.RUN_ROUTINE) is not None:
+        if routine is None or not client.may_run(routine.routine_id):
+            return None
+        if door_refusal(client, EntryPoint.RUN_ROUTINE) is not None:
             return None
         return routine
 

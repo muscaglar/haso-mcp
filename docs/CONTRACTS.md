@@ -1356,8 +1356,8 @@ it.
   `run_routine` call (section 3.1). A key-alone routine with its own question (`ask`) is then
   `needs_confirmation`, with `confirmation: "soft"`, although the explanation assumes a wake word: it asks
   on every run. So is whatever the client's `confirm` covers (section 7).
-- An utterance that names a routine outside the client's own list is explained as the sentence like any other
-  that it is for that client. The audit trail names a routine such a client asked for by its id (section 9).
+- An utterance that names a routine outside the client's own list (section 7) is explained as what it is for
+  that client: a sentence like any other. `routine_left_out` then names the routine, whatever the answer is.
 - An utterance that names an agent scene the client may see gives `scene` (its name). It is explained as that
   scene's run, as the fast path plans it.
 - Only the running server's operator mount knows the scenes. The command `haso-mcp policy-explain` reads no
@@ -2287,7 +2287,8 @@ key alone.
   - the description of `run_routine`, and the vocabulary (section 4), leave it out. A client with no routine at
     all is not offered `run_routine`, and is answered `Unknown tool`;
   - its script is out of the client's reach for `find`, `query` and `act`, even in a room the client may read.
-- The true reason, `out_of_scope`, is in the audit trail (section 9) and in `policy_explain`.
+- The true reason is kept from the client only. The audit trail says `out_of_scope` and names the routine
+  (section 9), and `policy_explain` names it as `routine_left_out` (section 3.2).
 - An empty list and a blank value are refused: write `none`.
 - An id policy.yaml does not declare names no routine. The server starts, and `haso-mcp lint` reports it.
 - `haso-mcp reach` shows what is left.
@@ -2447,7 +2448,7 @@ Owners edit it. v0.1 loads it at start-up, so a change needs a restart.
 | `clamps[]` | `{id, action, min, max, stated_max?, entity?: {domain, platform, unique_id}}` | numeric bounds, in the unit of the number (percent for volume, kelvin for a colour temperature); `stated_max` applies when the server finds the number in the turn transcript. `action` names the number by the action that sets it: see below. WITHOUT a clamp, `set_volume`, `set_temperature` and a colour temperature need a witness |
 | `routines[]` | `{id, script: {domain, platform, unique_id}, say, key_alone?: false, about?, phrases?: [str], ask?}` | what `run_routine` offers; the ONLY scripts that can ever run. At most 40. `about`, `phrases` and `ask`: see below. `about` and `phrases` change nothing a request may do; `ask` only adds a question before every run |
 | `audited_scenes[]` | `{domain, platform, unique_id}` | scenes the owner has reviewed; any other scene is out of scope |
-| `soft_confirm` | `{when_no_wake_word: true, when_media_playing: true}` | soft confirmation triggers (a third one is `limits.many_without_witness: ask`, a fourth a routine's `ask`; both below) |
+| `soft_confirm` | `{when_no_wake_word: true, when_media_playing: true}` | soft confirmation triggers (a third one is `limits.many_without_witness: ask`, a fourth a routine's `ask`; both below. A fifth is one client's own: `clients[].confirm`, section 7) |
 | `challenge_ttl_s` | number, at most 60 | seconds a person has to confirm (default 45) |
 | `weather` | `{entity: {domain: weather, platform, unique_id}, timezone?: UTC}` | optional. The ONE weather entity the `weather` tool reads (section 3.1). Part of every policy hash. See below |
 | `location` | `{decimals?: 2, place?}` | optional. Switches the `location` tool on (section 3.1). See below |

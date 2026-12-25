@@ -40,6 +40,7 @@ from haso_house.domain import (
     ToolEnvelope,
     TurnClaims,
     door_refusal,
+    routine_key,
 )
 from haso_house.ports import (
     AuditReadError,
@@ -328,6 +329,16 @@ class ExplainService:
         client = self._clients.get(request.client_id)
         if client is None:
             return ToolEnvelope.because(ReasonCode.UNKNOWN_CLIENT)
+        answer = await self._explain_for(client, request)
+        named = self._names.by_key.get(routine_key(request.utterance or ""))
+        if named is None or client.may_run(named.routine_id):
+            return answer
+        # The answer is what the client would get. WHY no routine ran, only the operator is told.
+        told: Row = {**(answer.detail or {}), "routine_left_out": named.routine_id}
+        return replace(answer, detail=told)
+
+    async def _explain_for(self, client: Client, request: ExplainRequest) -> ToolEnvelope:
+        """Describe the decision on what `client` would ask for: an action, or a sentence."""
         # As on the fast path: a sentence that names a routine, whole, is its `run_routine`.
         routine = self._names.named(request.utterance or "", client)
         tool = _explained_as(request, routine)

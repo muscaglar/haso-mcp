@@ -11,7 +11,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from types import MappingProxyType
 
-from haso_house.domain import EntryPoint, Routine
+from haso_house.domain import ClientConfirm, EntryPoint, Routine
 
 _E = EntryPoint
 
@@ -34,6 +34,16 @@ _SAY_ELSEWHERE = (
     "send it again only if the person asks."
 )
 """What `say_in_room` is for, whatever a read costs; household.yaml's rooms are named after it."""
+
+_ASKED_FIRST = "The server asks the person before it runs: do not ask them yourself first."
+"""What a tool says to a client whose `confirm` covers it: a model that asks as well asks twice."""
+
+_ASKS_BEFORE: Mapping[ClientConfirm, frozenset[EntryPoint]] = MappingProxyType(
+    {
+        ClientConfirm.ROUTINES: frozenset({_E.RUN_ROUTINE}),
+        ClientConfirm.ALWAYS: frozenset({_E.RUN_ROUTINE, _E.ACT, _E.UNDO, _E.RUN_SCENE}),
+    }
+)
 
 TOOL_DESCRIPTIONS: Mapping[EntryPoint, str] = MappingProxyType(
     {
@@ -235,7 +245,9 @@ telling a model the truth about what a read costs and what still refuses a write
 
 
 def tool_descriptions(
-    routines: Sequence[Routine] = (), scenes: Sequence[str] = ()
+    routines: Sequence[Routine] = (),
+    scenes: Sequence[str] = (),
+    confirm: ClientConfirm | None = None,
 ) -> Mapping[EntryPoint, str]:
     """`TOOL_DESCRIPTIONS`, with `run_routine` naming `routines` and `run_scene` naming `scenes`.
 
@@ -244,17 +256,20 @@ def tool_descriptions(
     listed. The policy parser bounds the result: at most `MAX_ROUTINES` routines, ids of at most
     64 characters, each `about` ONE line of at most `MAX_ROUTINE_ABOUT_LENGTH`. `scenes` are the
     names of the agent scenes the caller may see, in quotes, since a person said them: at most
-    `HARD_MAX_AGENT_SCENES` of at most `MAX_SCENE_NAME_LENGTH` characters.
+    `HARD_MAX_AGENT_SCENES` of at most `MAX_SCENE_NAME_LENGTH` characters. `confirm` is the
+    caller's own: each tool it covers says that the server asks first.
     """
-    if not routines and not scenes:
+    if not routines and not scenes and confirm is None:
         return TOOL_DESCRIPTIONS
     described = dict(TOOL_DESCRIPTIONS)
+    for tool in _ASKS_BEFORE[confirm] if confirm is not None else ():
+        described[tool] = f"{described[tool]} {_ASKED_FIRST}"
     if routines:
         named = "; ".join(_named(routine) for routine in routines)
-        described[_E.RUN_ROUTINE] = f"{TOOL_DESCRIPTIONS[_E.RUN_ROUTINE]} Routines: {named}."
+        described[_E.RUN_ROUTINE] = f"{described[_E.RUN_ROUTINE]} Routines: {named}."
     if scenes:
         quoted = "; ".join(f'"{name}"' for name in scenes)
-        described[_E.RUN_SCENE] = f"{TOOL_DESCRIPTIONS[_E.RUN_SCENE]} Scenes: {quoted}."
+        described[_E.RUN_SCENE] = f"{described[_E.RUN_SCENE]} Scenes: {quoted}."
     return MappingProxyType(described)
 
 
