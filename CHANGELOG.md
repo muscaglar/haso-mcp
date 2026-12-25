@@ -8,6 +8,8 @@ a metric name) is marked **contract**.
 The first version, not released yet. Newest first; an entry marked **contract** adds to or changes what a
 client, an operator, a file or a log reader can rely on.
 
+- Fixed: a copy of the audit log put aside under a date (`audit.20260302.jsonl`) is no longer taken for a rotated
+  file, and deleted by the next rotation. Only numbers of up to three digits are.
 - Fixed: `insights` and `audit_tail` create no lock file. Run as root in a `data_dir` without one (a backup put
   back, a lock deleted by hand), `insights` left a root-owned `.audit.jsonl.lock` that kept the server from
   writing its trail, and so from doing anything.

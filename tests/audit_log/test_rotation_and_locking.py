@@ -222,7 +222,13 @@ async def test_old_files_beyond_a_lowered_keep_files_go_at_the_next_rotation(
 async def test_files_that_only_look_like_rotated_ones_are_left_alone(
     log_path: Path, line_size: int
 ) -> None:
-    bystanders = ["audit.old.jsonl", "audit.01.jsonl", "audit.1.jsonl.bak", "outbox.1.jsonl"]
+    bystanders = [
+        "audit.old.jsonl",
+        "audit.01.jsonl",
+        "audit.1.jsonl.bak",
+        "outbox.1.jsonl",
+        "audit.20260302.jsonl",
+    ]
     for name in bystanders:
         disk.write(log_path.with_name(name), as_line(numbered(999)))
     log = _two_per_file(log_path, line_size, keep_files=1)

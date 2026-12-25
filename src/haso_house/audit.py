@@ -193,8 +193,10 @@ class _AuditFiles:
         self._lock_path = path.with_name(f".{path.name}.lock")
         self._max_bytes = max_bytes
         self._keep_files = keep_files
+        # Three digits hold every number `audit_keep_files` allows. A longer one is a date, and the
+        # file a copy the owner put aside: rotating would delete it, as older than the oldest kept.
         self._rotated_name = re.compile(
-            rf"{re.escape(path.stem)}\.([1-9][0-9]*){re.escape(path.suffix)}"
+            rf"{re.escape(path.stem)}\.([1-9][0-9]{{0,2}}){re.escape(path.suffix)}"
         )
 
     def append(self, line: bytes) -> float | None:
