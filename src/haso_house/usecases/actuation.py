@@ -1,8 +1,7 @@
 """The actuation path: the one fixed order every actuating tool follows, first call and retry.
 
 docs/ARCHITECTURE.md sections 5 and 6 give the order. A decision is audited BEFORE anything runs,
-and every call is concluded exactly once. A dry run takes the same path and stops where a real
-call would open a challenge or execute.
+and every call is concluded exactly once. A dry run stops where a real call would ask or execute.
 """
 
 from __future__ import annotations
@@ -262,20 +261,19 @@ class _Call:
         client_id = self.ctx.client.client_id
         if self.ref.undo_of is not None and not self.deps.undo.claim(client_id, self.ref):
             return ToolEnvelope.because(ReasonCode.NOTHING_TO_UNDO)  # another undo got here first
-        # BEFORE anything runs: what `undo` puts back.
-        prior = prior_of(proposed.work, snapshot, decision.action.entity_ids)
-        dispatched = self.deps.clock.monotonic()
         work, action = proposed.work, decision.action
+        prior = prior_of(work, snapshot, action.entity_ids)  # BEFORE it runs: what `undo` puts back
+        dispatched = self.deps.clock.monotonic()
         self.deps.undo.begin(client_id, self.ref, action.decision_id)
         self.deps.answers.begin(client_id, self.ref)
-        ended = partial(self._ended, proposed, decision, prior, dispatched)
+        ended = partial(self._ended, proposed, decision, prior, dispatched, snapshot)
         try:
             report = await self.deps.runner.execute(action)
         except asyncio.CancelledError:
             # The run goes on without its caller, and is filed when it ends: the same call, sent
-            # again, is answered from it. Until then there is nothing to undo. A volume is taken
-            # as sent already: what an `unmute` sets back is not the caller's.
-            sent = self.deps.muted.after_run(work, action, snapshot, action.entity_ids)
+            # again, is answered from it. Until then there is nothing to undo. A MUTE is taken as
+            # done already: what an `unmute` sets back is not the caller's.
+            sent = self.deps.muted.hung_up(work, action, snapshot)
             self.deps.undo.hung_up()
             self.deps.runner.when_ended(action, partial(ended, sent))
             raise
@@ -285,9 +283,7 @@ class _Call:
         except Exception:
             self._never_ran(action.decision_id)
             raise
-        # A replay ran nothing now, and its snapshot is no "before".
-        ran = () if report.replayed else report.touched_ids
-        ended(self.deps.muted.after_run(work, action, snapshot, ran), report)
+        ended(None, report)
         return run_answer(report, proposed, decision)
 
     def _never_ran(self, decision_id: DecisionId) -> None:
@@ -303,15 +299,19 @@ class _Call:
         decision: Approved,
         prior: Mapping[EntityId, Restore] | None,
         dispatched: float,
-        volumes: Mapping[EntityId, float],
+        snapshot: HouseSnapshot,
+        volumes: Mapping[EntityId, float] | None,
         report: ExecutionReport | None,
     ) -> None:
         """File a run that ended, for `undo` and for the same call sent again. None: no report."""
-        client_id, ref, mine = self.ctx.client.client_id, self.ref, decision.action.decision_id
+        client_id, ref, action = self.ctx.client.client_id, self.ref, decision.action
         try:
-            if report is None or report.replayed or report.decision_id != mine:
-                self.deps.undo.drop(client_id, mine)  # another call's run, filed by that call
+            if report is None or report.replayed or report.decision_id != action.decision_id:
+                self.deps.undo.drop(client_id, action.decision_id)  # another run, filed by its call
                 return
+            if volumes is None:  # not kept already, for a caller that hung up on its `mute`
+                ran, sent = report.executed_ids, report.touched_ids
+                volumes = self.deps.muted.after_run(proposed.work, action, snapshot, ran, sent)
             self.deps.undo.after_run(
                 client_id, ref, report, prior, dispatched=dispatched, volumes=volumes
             )

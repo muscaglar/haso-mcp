@@ -202,6 +202,51 @@ async def test_of_two_actions_that_overlap_the_one_asked_last_is_undone(cottage:
     await ask(cottage, "act", on(COUNTER, "t-2"))
     await cottage.finish(slow, after_s=SLOW_S)  # asked first, and the last to END
 
+async def _volume(cottage: Cottage, action: str, **how: Any) -> Answer:
+    asked = cottage.begin(
+        cottage.call(LOUNGE_NODE_KEY, "act", act(action, f"{action}-1", ids=[SPEAKER], **how))
+    )
+    return await cottage.finish(asked, after_s=CALL_LIMIT_S)
+
+
+@pytest.mark.parametrize(
+    ("action", "how"), [("unmute", {}), ("set_volume", {"value": 40})], ids=["unmute", "a volume"]
+)
+async def test_a_volume_that_never_arrived_does_not_cost_the_one_before_the_mute(
+    cottage: Cottage, action: str, how: dict[str, Any]
+) -> None:
+    # Nobody knows whether it arrived, and it did not. The player is silent still, and what an
+    # `unmute` sets back is known to this server alone.
+    assert (await _volume(cottage, "mute")).outcome == ("ok", None)
+    cottage.link.hold(CallService)
+    assert (await _volume(cottage, action, **how)).outcome == FAILED
+    cottage.link.release(CallService)
+
+    lifted = await cottage.call(LOUNGE_NODE_KEY, "act", act("unmute", "again", ids=[SPEAKER]))
+
+    assert lifted.outcome == ("ok", None)
+    state = cottage.house.state_of(SPEAKER)
+    assert state is not None and state.attributes["volume_level"] == 0.25
+
+
+async def test_an_unmute_whose_caller_hung_up_and_that_never_arrived_can_be_said_again(
+    cottage: Cottage,
+) -> None:
+    await _volume(cottage, "mute")
+    cottage.link.hold(CallService)
+    unmute = act("unmute", "unmute-1", ids=[SPEAKER])
+    waiting = cottage.begin(cottage.call(LOUNGE_NODE_KEY, "act", unmute))
+    await cottage.clock.advance(3.0)
+    waiting.cancel()
+    await asyncio.gather(waiting, return_exceptions=True)
+    await cottage.clock.advance(CALL_LIMIT_S)
+    cottage.link.release(CallService)
+
+    lifted = await cottage.call(LOUNGE_NODE_KEY, "act", act("unmute", "again", ids=[SPEAKER]))
+
+    assert lifted.outcome == ("ok", None)
+
+
     undone = await ask(cottage, "undo", undo())
 
     assert undone.detail["changed"] == [COUNTER]

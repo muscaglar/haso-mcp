@@ -24,6 +24,8 @@ client, an operator, a file or a log reader can rely on.
 - **contract** "Undo that" after a scene was saved is `refused / not_undoable`. It switched off the light that
   was set BEFORE the save and said "Undone.", which reads as if the scene had not been kept.
 - A reload of clients.yaml no longer cuts every node off. It ended the cue streams of ALL clients, and a node
+  An `unmute` whose caller hung up forgets the old volume only once it was accepted, so it can be said again.
+  UNVERIFIED against a real Home Assistant.
   takes that for the end of its connection: it dropped the call in flight and was away for a second because
   somebody edited another client. Only the clients the reload added, removed or changed are let go.
   And a file copied again as it was is no reload: every deployment wrote a `clients_loaded` audit record.

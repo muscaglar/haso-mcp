@@ -721,11 +721,12 @@ a HomePod or an Apple TV alike. For a `media_player` that sets `VOLUME_SET` (4) 
 What is remembered:
 
 - The volume of at most 64 players, the oldest dropped first. It is in memory only: a restart forgets it.
-- A volume whose call ran out of time counts as sent: the player may be silent all the same.
+- A `mute` whose call was sent and never answered counts: the player may be silent all the same.
 - A `mute` of a player whose volume the mirror could not read remembers nothing, and forgets what was
   remembered. A `mute` of a player at 0 already keeps it.
 - Any other volume this server sets on the player forgets it: `set_volume`, `unmute`, or an `undo` that
-  puts a volume back.
+  puts a volume back. It does so once Home Assistant has accepted it. An `unmute` that was never answered may
+  not have arrived, so it can be asked again.
 - What the memory made of each run is logged as `muting.remembered` (`docs/TELEMETRY.md` section 3).
 
 `policy_explain` on the operator mount reads the same memory. The command `haso-mcp policy-explain` is a
