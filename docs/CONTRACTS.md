@@ -1529,12 +1529,15 @@ another shape is `unavailable / house_unavailable`; a row of another shape is sk
   - for `agenda`: Home Assistant is down, or NOT ONE listed calendar resolves any more. That is never
     answered as an empty day;
   - for the to-do tools: Home Assistant is down, late or refuses, or the asked list's reference resolves to no
-    one `todo` entity. That is never answered as an empty list;
+    one `todo` entity, or to one whose state is `unavailable` (a synced list that lost its login). Home
+    Assistant skips such a list in silence and reports success, so nothing is sent. That is never answered as
+    an empty list, nor as added;
   - for `send_to_phone` (`house_unavailable` only): Home Assistant is down, late or refuses the push, which
     is what it does with an action it does not know (`ha.request.failed` with `error_code=not_found`: the
     phone was set up again under another name). That is never answered as sent;
   - for `say_in_room`: Home Assistant is down or refuses, or the speech script's reference resolves to no one
-    `script` entity. Then nothing was started. When Home Assistant is LATE, or the connection drops after the
+    `script` entity, or to one that is `unavailable`, as a script is whose last edit does not validate. Then
+    nothing was started. When Home Assistant is LATE, or the connection drops after the
     request left, the script may have started all the same, and the sentence been said. A household write
     takes no idempotency key, so a client does not send it again unless the person asks. No other script is
     ever started;

@@ -70,19 +70,24 @@ class Rig:
         house = elm_cottage(self.clock)
         house.add_entity(make_entity(SPEAKER, platform="script", unique_id="elm-speak-in-room"))
         self.house, self.link = house, FakeHaLink(house, self.clock)
-        registries = house.registries()
-        self.view = StaticHouseView(
-            HouseSnapshot.build(
-                entities=registries.entities, areas=registries.areas, states=house.states(),
-                synced_at=self.clock.now(), connection_id=HaConnectionId("fake-connection-1"),
-            )
-        )  # fmt: skip
+        self.view = StaticHouseView(self._snapshot())
         self.config = _speech(section)
         desk = HouseholdDesk(
             self.guard, self.taint, self.clock, self.telemetry, reads_taint=reads_taint
         )
         facade = SpeechHa(self.link, self.view, self.config.script, self.config.names)
         self.speech = SpeechService(desk, facade, self.config)
+
+    def _snapshot(self) -> HouseSnapshot:
+        registries = self.house.registries()
+        return HouseSnapshot.build(
+            entities=registries.entities, areas=registries.areas, states=self.house.states(),
+            synced_at=self.clock.now(), connection_id=HaConnectionId("fake-connection-1"),
+        )  # fmt: skip
+
+    def fall_silent(self) -> None:
+        self.house.set_state(SPEAKER, "unavailable")
+        self.view.replace(self._snapshot())
 
     def ctx(self, claims: TurnClaims | None = None) -> CallContext:
         # The adapter's tool is deliberately wrong: the use case fixes its own.
@@ -121,6 +126,17 @@ async def test_say_dinner_is_ready_in_the_snug(rig: Rig) -> None:
     assert SESSION not in rig.taint.tainted, "nothing was read: a write taints nothing"
     (done,) = rig.guard.concluded
     assert (done.ctx.tool, done.envelope, done.tainted) == (EntryPoint.SAY_IN_ROOM, said, False)
+
+
+async def test_a_script_home_assistant_could_not_load_is_never_answered_as_said(rig: Rig) -> None:
+    # Its last edit does not validate: the entity stays, `unavailable`, and a start does nothing.
+    rig.fall_silent()
+
+    said = await rig.say("Snug")
+
+    assert (said.status, said.reason) == ("unavailable", ReasonCode.HOUSE_UNAVAILABLE)
+    assert rig.house.script_runs == []
+    assert LogEvent.HOUSEHOLD_SPEECH_STARTED not in [each.event for each in rig.telemetry.events]
 
 
 @pytest.mark.parametrize("asked", ["Kitchen", "kitchen", " KITCHEN ", "kItChEn"])

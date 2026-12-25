@@ -81,19 +81,24 @@ class Rig:
             EntityId("todo.jobs"): [_row("Fix the gate", "g"), _row("fix the  GATE", "g2")],
         }
         self.house, self.link = house, FakeHaLink(house, self.clock)
-        registries = house.registries()
-        self.view = StaticHouseView(
-            HouseSnapshot.build(
-                entities=registries.entities, areas=registries.areas, states=house.states(),
-                synced_at=self.clock.now(), connection_id=HaConnectionId("fake-connection-1"),
-            )
-        )  # fmt: skip
+        self.view = StaticHouseView(self._snapshot())
         config = parse_household({"todo": SECTION}).todo
         assert config is not None
         desk = HouseholdDesk(
             self.guard, self.taint, self.clock, self.telemetry, reads_taint=reads_taint
         )
         self.todo = TodoService(desk, TodoHa(self.link, self.view, config.refs), config)
+
+    def _snapshot(self) -> HouseSnapshot:
+        registries = self.house.registries()
+        return HouseSnapshot.build(
+            entities=registries.entities, areas=registries.areas, states=self.house.states(),
+            synced_at=self.clock.now(), connection_id=HaConnectionId("fake-connection-1"),
+        )  # fmt: skip
+
+    def fall_silent(self, entity_id: str) -> None:
+        self.house.set_state(EntityId(entity_id), "unavailable")
+        self.view.replace(self._snapshot())
 
     def ctx(self, claims: TurnClaims | None = None) -> CallContext:
         # The adapter's tool is deliberately wrong: the use case fixes its own.
@@ -107,6 +112,19 @@ class Rig:
 @pytest.fixture
 def rig() -> Rig:
     return Rig()
+
+
+async def test_a_list_home_assistant_cannot_reach_is_never_answered_as_done(rig: Rig) -> None:
+    # It accepts the call, skips the dead list and answers success: "Added." would be untrue.
+    rig.fall_silent("todo.shopping")
+
+    added = await rig.todo.todo_add(rig.ctx(), TodoItemRequest("oat milk"))
+    ticked = await rig.todo.todo_done(rig.ctx(), TodoItemRequest("bread"))
+    other = await rig.todo.todo_add(rig.ctx(), TodoItemRequest("oil the hinge", "jobs"))
+
+    assert [answer.reason for answer in (added, ticked)] == [ReasonCode.HOUSE_UNAVAILABLE] * 2
+    assert other.say == "Added.", "one list that is away takes nothing from another"
+    assert rig.open_on("todo.shopping") == ["Bread"]
 
 
 async def test_add_milk_whats_on_the_list_tick_off_milk(rig: Rig) -> None:

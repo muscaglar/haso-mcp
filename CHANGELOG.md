@@ -8,6 +8,10 @@ a metric name) is marked **contract**.
 The first version, not released yet. Newest first; an entry marked **contract** adds to or changes what a
 client, an operator, a file or a log reader can rely on.
 
+- Fixed: `todo_add`, `todo_done` and `say_in_room` no longer answer "Added.", "Ticked off." or "Said it in the
+  Kitchen." about a to-do list or a speech script that Home Assistant has as `unavailable`. Home Assistant
+  skips such an entity in silence and reports success. They now answer `unavailable / house_unavailable`, as
+  `act` does for a dead device, and send nothing. UNVERIFIED against a real Home Assistant.
 - Fixed, **contract**: the audit trail no longer keeps the words of a call answered `unavailable`. While
   Home Assistant is down that is the answer to ANY sentence, and a node sends the words on to its language
   model, so private sentences stood word for word in `audit.jsonl`; now only `text_digest` is kept, as for a

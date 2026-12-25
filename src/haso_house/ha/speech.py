@@ -11,6 +11,7 @@ from haso_house.domain import (
     InvalidValueError,
     StartSpeechScript,
 )
+from haso_house.ha.facades import reachable
 from haso_house.ports import HaLink, HouseUnavailableError, HouseView
 
 
@@ -22,7 +23,9 @@ class SpeechHa:
     owner named, spelled as named; the words are one clean line (`StartSpeechScript` refuses any
     other). The script is found by reference on the mirror and must be a script. It never touches
     the frozen service table or the executor. `speak` raises the three errors of `HaLink.ask`,
-    `HouseNotSyncedError`, and `HouseUnavailableError` for a reference that resolves to no script.
+    `HouseNotSyncedError`, and `HouseUnavailableError` for a reference that resolves to no script, or
+    to one that is `unavailable`: a script whose last edit does not validate keeps its place, and
+    Home Assistant would start nothing and answer success.
     """
 
     def __init__(
@@ -52,7 +55,8 @@ class SpeechHa:
         await self._link.ask(request, timeout_s=self._write_timeout_s)
 
     def _entity_id(self) -> EntityId:
-        found = self._house.snapshot().by_ref(self._script)
+        snapshot = self._house.snapshot()
+        found = snapshot.by_ref(self._script)
         if found is None or found.domain != SCRIPT_DOMAIN:
             raise HouseUnavailableError("the speech reference names no one script")
-        return found.entity_id
+        return reachable(found.entity_id, snapshot)
