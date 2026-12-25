@@ -20,9 +20,12 @@ from haso_house.domain import (
     ClientConfirm,
     ClientLimits,
     EntityId,
+    EntityRef,
     EntryPoint,
     ReasonCode,
+    TodoItem,
 )
+from haso_house.ha import TodoHa
 from haso_house.testing import (
     KITCHEN_NODE_KEY,
     Elm,
@@ -432,3 +435,23 @@ async def test_what_may_be_ticked_off_by_the_time_of_the_yes_is_named_in_the_que
     assert ticked.envelope["say"] == "I ticked off 2 of 3 things. I can't find rum on the list."
     assert again.envelope["say"] == ticked.envelope["say"], "a yes whose answer was lost"
     assert _open(cottage, tmp_path) == []
+
+
+async def test_the_answer_that_takes_the_place_of_a_question_ticks_nothing_off(
+    cottage: Cottage, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Nobody said yes to it, whatever comes onto the list while it is worked out."""
+    open_items = TodoHa.open_items
+
+    async def then_somebody_adds_rum(facade: TodoHa, todo_list: EntityRef) -> tuple[TodoItem, ...]:
+        found = await open_items(facade, todo_list)
+        cottage.house.add_todo_item(SHOPPING, "rum")
+        return found
+
+    monkeypatch.setattr(TodoHa, "open_items", then_somebody_adds_rum)
+
+    answered = await _write(cottage, "todo_done", {"item": "caviar", "also": ["rum"]})
+
+    assert (answered.outcome, answered.state) == (("miss", "no_match"), None)
+    assert answered.envelope["say"] == "I can't find caviar and rum on the list."
+    assert _open(cottage, tmp_path) == ["Bread", "rum"]
