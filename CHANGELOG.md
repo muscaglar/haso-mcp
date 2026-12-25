@@ -142,6 +142,8 @@ client, an operator, a file or a log reader can rely on.
   the code sentence by sentence, and say what it does. What an owner may have relied on, and should read again:
   - NEVER judges what a request names and what an audited scene lists. It does not look inside a script, and it does
     not know a door release that an integration shows as a `light`.
+  - `critical_power` does not reach inside a script or a scene that lists nothing. The guide to the labels said that
+    no routine gets around it: read again each script and scene you listed.
   - Revoking a client is deleting its WHOLE entry, or `suspended: true` in it. A clients.yaml that does not load
     revokes nothing: the old key works until `keys.loaded` is in the log.
   - A stolen key with the household scopes reads notes, calendars and lists and writes to phones, with no button.
