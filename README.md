@@ -180,27 +180,41 @@ result.
   the Home Assistant project.
 - **Never a network service.** See below.
 
-### Local and in person, by design
+### Local, by design
 
-The server listens on the loopback address only. It refuses any other bind address and any request
-that arrived through a proxy. Its clients run on the same machine, as separate Unix users.
+A request may come from an authorised device of a named person, through a node on the server's own
+machine. The server itself listens on loopback only, has no TLS, and refuses a request that carries one
+of the three headers by which it knows a proxy or a tunnel.
 
-There is no remote access, no cloud relay, no companion app and no LAN listener, and none is planned.
-The way to control a house through this server is to be in the room, speaking to a node that stands
-there. Being local is the security posture of this project, not a stage on the way to something else.
-The one thing that reaches out is the server's own connection to Home Assistant. A note that
-`send_to_phone` sends goes on from Home Assistant, through Apple's or Google's push service, to a
-phone household.yaml lists; nothing comes back that way.
+- **Its clients run on the same machine**, as separate Unix users: a speaker's node, or a node that
+  answers people's phones. There is no LAN or internet listener, no relay and no app of its own, and none
+  is planned. Being local is the security posture of this project, not a stage.
+- **A phone gets here in steps the owner controls.** The way in from outside ends at Home Assistant, where
+  the owner decides which devices are authorised. Home Assistant hands the words to the node, and the node
+  calls this server with the key it keeps for that person. Never point a tunnel or a proxy at this server.
+- **The server sees a key, not a phone.** So each person's devices get a client entry of their own, bounded
+  like any other. Lose the phone, and suspending that entry stops it HERE within seconds.
+- **The one thing that reaches out** is the server's own connection to Home Assistant. A note that
+  `send_to_phone` sends goes on from Home Assistant, through Apple's or Google's push service, to a
+  phone household.yaml lists; nothing comes back that way.
+
+What a lost phone, a stolen login, a stranger's voice or a guest key can do:
+[`docs/SECURITY-MODEL.md`](docs/SECURITY-MODEL.md).
 
 ## Security
 
-[`docs/SECURITY-MODEL.md`](docs/SECURITY-MODEL.md) explains, on one page, whom the server defends
-against and what it does not protect. In short:
+[`docs/SECURITY-MODEL.md`](docs/SECURITY-MODEL.md) explains whom the server defends against and what it
+does not protect. In short:
 
 - A **manipulated model** on an honest node is stopped by session taint and by scopes.
 - A **stolen node or key** is bounded to the KEY_ALONE tier under a rate limit (per client: `limits` in
   `clients.yaml`, `docs/CONTRACTS.md` section 7). Everything wider needs a button the key cannot press.
   Revoking the key is deleting one entry of `clients.yaml`, effective within seconds.
+- A **lost phone** is worth its owner's client entry here, with the notes if that entry opens them. It is
+  also signed in to Home Assistant itself, locks included, which this server cannot prevent: close that
+  first, then suspend the one entry, and nobody else goes silent (`docs/RUNBOOK.md` section 2). A new
+  password alone closes neither that phone nor one that a **stolen login** registered for itself.
+- A **voice** never widens anything. A node may use a narrower guest key for one it does not know.
 - A **network attacker** meets a loopback listener and a gate ahead of all protocol parsing.
 - An **operator tool** gets a separate, read-only mount. It serves what people SAID as a digest only,
   unless its key also holds `operator:transcripts`; a short sentence can still be confirmed from that
@@ -252,6 +266,10 @@ in-memory doubles, never against the real thing.
   both confirmation rounds, `node_hello`, the outbox resource and `dry_run` have only been driven by the
   test-suite's own MCP client. So has a sentence that names a routine, which `handle_utterance` answers
   as `run_routine` (`docs/CONTRACTS.md`, `handle_utterance`).
+- **A person's phone.** UNVERIFIED: no request from an authorised device has reached this server through a
+  real node. What the documents say of a lost phone and a guest key is shown with keys of the test suite
+  (`tests/e2e/test_devices_and_guests.py`); the door in front of Home Assistant is no part of this
+  repository and is not tested here.
 - **Real sockets.** The listener of `haso-mcp serve` and the WebSocket transport are covered only by the
   tests marked `live`. They are skipped by default (`pytest --run-live`) and have not been run.
 - **Deployment.**
@@ -434,7 +452,7 @@ Assistant they cannot reach ends them after 30 seconds, with the link's last cau
 
 | | |
 |---|---|
-| [`docs/SECURITY-MODEL.md`](docs/SECURITY-MODEL.md) | Whom the server defends against, how, and what it does not protect, on one page |
+| [`docs/SECURITY-MODEL.md`](docs/SECURITY-MODEL.md) | Whom the server defends against, how, and what it does not protect |
 | [`docs/walkthrough.html`](docs/walkthrough.html) | The repository in one page, with diagrams (below) |
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | How it is put together and why; the request path; the threat model; the roadmap |
 | [`docs/CONTRACTS.md`](docs/CONTRACTS.md) | Everything a client, an operator or an automation can depend on: tools, envelopes, confirmation rounds, `clients.yaml`, `policy.yaml`, the audit record, settings |

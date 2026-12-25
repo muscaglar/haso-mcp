@@ -8,6 +8,28 @@ a metric name) is marked **contract**.
 The first version, not released yet. Newest first; an entry marked **contract** adds to or changes what a
 client, an operator, a file or a log reader can rely on.
 
+- A person's phone may ask, through a node on the server's own machine. This is a decision about what the
+  project is for, written down; the server behaves as before. The documents used to say that whoever asks
+  stands beside a node, and that nothing else was planned. README, the security model, `docs/ARCHITECTURE.md`
+  sections 11 and 12, `docs/MAINTAINING.md`, the walkthrough, the RUNBOOK and `AGENTS.md` now say one thing: a
+  request may come from an authorised device of a named person, by the owner's own door to Home Assistant and a
+  node. The server itself still listens on loopback only, has no TLS and refuses the three headers by which it
+  knows a proxy or a tunnel, and a LAN listener, a relay and an app of its own are still not planned.
+  - The threat model covers a lost phone, a stolen login, a compromised Home Assistant, a stranger's voice and a
+    guest key. It says what each can STILL do: a lost phone is signed in to Home Assistant itself, says its own
+    yes to more things than the key-alone cap (`many_without_witness: ask`), is never asked about a household
+    write and goes on receiving notes; a guest key runs every key-alone routine and can replace a saved scene.
+  - `docs/RUNBOOK.md` section 2 has the steps for a lost phone and a stolen login, Home Assistant first: the
+    password, the sessions, then EVERY entry of its Mobile App that nobody can vouch for, since such an entry
+    needs no sign-in and outlives the other two. UNVERIFIED on a running Home Assistant: played against its code
+    in memory (2026.12.2).
+  - New tests hold the documents to each other, to the gate and to the listener, and play a lost phone and a
+    guest key against the real server. UNVERIFIED: no real phone and no real node has asked.
+- **contract** A turn from a person's phone claims `wake_word: false`, since the node heard none
+  (`docs/CONTRACTS.md` section 2). The server cannot check it, and answers such a claim as it always did.
+- **contract** Corrected, with no change in behaviour: the audit trail records every 401 and 403 about a KEY. A
+  request the gate refuses for a proxy's header, a foreign `Host` or its size is only logged
+  (`http.gate.refused`) and counted. `docs/CONTRACTS.md` sections 6 and 9 promised a record of every 403.
 - **contract** A sentence in another room: `say_in_room(room, text)` on the household mount, and the
   household.yaml section that switches it on, `speech: {script: {domain: script, platform, unique_id},
   rooms: [{name}]}` (the owner's ONE Home Assistant script, with the fields `room` and `message`; 1 to 12
@@ -97,7 +119,7 @@ client, an operator, a file or a log reader can rely on.
   key check. Since 1.46 the SDK logs a span processor's exception itself instead of raising it.
 - The documents are rewritten in plain, shorter sentences, with lists for steps and cases; no rule, number
   or name changed. The README starts with what the server is for and a five-minute demo, and a new page,
-  `docs/SECURITY-MODEL.md`, says on one page whom the server defends against and what it does not protect.
+  `docs/SECURITY-MODEL.md`, says whom the server defends against and what it does not protect.
 - A demo with no Home Assistant: `haso-mcp-demo tour` walks through the rules (a key alone, a WITNESS action
   confirmed by a button, NEVER, taint, no existence oracle, the read-only operator mount, the audit trail)
   in a few seconds, against Elm Cottage, the fictional test house, behind the real server.
@@ -590,9 +612,10 @@ client, an operator, a file or a log reader can rely on.
   token would cross the network unencrypted on every connect. `ha_allow_cleartext: true` accepts that on a
   network you trust, and the server then still warns (`ha.link.cleartext`). `docs/RUNBOOK.md` section 8 says
   how to give a Home Assistant on the home network a certificate without touching what else talks to it.
-- Local and in person is the project's security posture, not a limit of this version: the server binds to
-  the loopback address only and refuses any other, and README and `docs/ARCHITECTURE.md` section 11 list a
-  LAN listener, TLS termination, remote access, a cloud relay and a companion app as NOT planned.
+- Loopback only is the project's security posture, not a limit of this version: the server binds to the
+  loopback address and refuses any other, and README and `docs/ARCHITECTURE.md` section 11 list a LAN
+  listener, TLS termination, a relay and an app of its own as NOT planned. (Who may ask was decided again
+  later: see "A person's phone may ask" above.)
 - Contract version 1, fixed in `docs/CONTRACTS.md`: the `ToolEnvelope`, the turn claims in request `_meta`,
   the tools and resources of `/voice/mcp` and `/operator/mcp`, the confirmation rounds, announcements,
   the schemas of `clients.yaml` and `policy.yaml`, the audit record and the settings.

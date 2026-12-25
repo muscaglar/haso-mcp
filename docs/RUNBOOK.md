@@ -148,8 +148,8 @@ A room with more lights than the first number asks for more than the key. What t
 
 - **It HAS a confirm button:** it asks for the press. "Press the confirm button to turn off 11 things in the
   Lounge."
-- **It has NO button set up:** it ASKS, because only the number stands in the way and you are at home.
-  "That's 11 things at once. Shall I go ahead?" A yes runs it. This is `limits.many_without_witness: ask`,
+- **It has NO button set up:** it ASKS, because only the number stands in the way, and a yes is enough for
+  that. "That's 11 things at once. Shall I go ahead?" A yes runs it. This is `limits.many_without_witness: ask`,
   the default.
 - **With `many_without_witness: refuse`** it answers instead: "That's 11 things at once. From here I can do
   up to 6 at a time."
@@ -325,6 +325,75 @@ Both edits take effect within 5 seconds. Every read that carried words is an `op
 - If the confirm button went missing with the node, remove that device from Home Assistant first. The
   entry's `witness` pins its `unique_id`.
 - Delete `clients.before.yaml` when you are done.
+
+### A phone was lost, or a login was stolen
+
+When: a person's phone, or their Home Assistant login, is in the wrong hands.
+
+The phone is signed in to Home Assistant itself, which opens the house with its locks and asks this server
+nothing. The same sign-in is its way to a node on this machine that answers people's phones. So close that
+first, and the client here second. (No such node: a phone cannot ask this server at all, and steps 3 and 4 fall
+away.) The phone never held a key of this server, so nothing is issued again.
+
+Step 1 is UNVERIFIED on a running Home Assistant. What each part of it ends, and what it leaves, was played
+against the code of 2026.12.2, in memory.
+
+**1. Close Home Assistant to it.** The same for a lost phone and for a stolen login, and in this order: each part
+leaves working what a later one ends.
+
+- **The password.** Change that person's. Until then a phone that has it saved, or whoever knows it, signs in
+  again behind you. A new password ends no session.
+- **The sessions.** Signed in as that person, in their profile under Security: delete every refresh token but the
+  one you are using, and every long-lived access token they cannot vouch for. This ends open connections, too.
+- **New users**, if that person is an administrator. Settings -> People -> Users: delete any that nobody knows.
+  What else such a login may have changed, this list does not undo.
+- **The app's own addresses.** Settings -> Devices & services -> Mobile App: delete the lost phone, and EVERY
+  other entry that nobody can vouch for. Each has an address (a webhook) that takes no sign-in, so a new password
+  and ended sessions leave it working. It can call any action as that person, locks and the agent of a node
+  included. Whoever had the login for a minute can have made one, on any computer and under any name. Under the
+  name of the person's own phone it also gets the notes meant for that. In doubt delete it, and set that phone up
+  again in its app.
+- **The door** you put in front of Home Assistant, if yours knows devices: turn the device away. Revoke its client
+  certificate, or take it out of the VPN.
+
+**2. Stop what is sent to it.** Suspending a client stops what the phone ASKS, never what others send. A note by
+`send_to_phone` goes on arriving while the phone has its Mobile App entry. Once step 1 has deleted that, a note
+fails, so the rest of this step can wait until after step 4:
+
+- Until the new phone is set up, take the person out of `phones.people` in household.yaml (section 14).
+- If nobody else is listed there, take out the whole `phones` key. An empty list is refused, and the server then
+  does not start, for anybody.
+- So run `lint` before you restart.
+
+**3. Suspend that person's phone client.** Keep the file as it was, for step 4:
+
+```sh
+sudo cp -p /etc/haso-mcp/clients.yaml /etc/haso-mcp/clients.before.yaml
+# On that person's entry: suspended: true. Raise serial.
+sudoedit /etc/haso-mcp/clients.yaml
+sudo systemctl reload haso-mcp
+```
+
+`keys.loaded` with the new `serial` tells you it worked, as for a stolen node. The key is then answered 403. The
+speakers and everybody else's phone go on working, because each has an entry of its own. If two people share an
+entry, both are off: give each their own.
+
+**4. Read what was asked**, by that client's id, as in step 3 for a stolen node. What it could have asked:
+
+```sh
+haso HASO_MCP_CLIENTS_FILE=/etc/haso-mcp/clients.before.yaml /opt/haso-mcp/bin/haso-mcp reach \
+  | grep '^phone-alice '
+```
+
+- Ask with the file as it WAS. A suspended client has no line in `reach`, as if the phone could have done
+  nothing.
+- With the household scopes add what section 6 lists, the notes and the calendars among them.
+- Whoever holds the phone answers its questions. So with `many_without_witness: ask` it could also switch more
+  things at once than the key-alone cap ("Choosing how many entities one request may touch", section 1).
+
+**5. Take `suspended` out** again once step 1 is done and the new device is authorised, and reload. The key is
+the same one. Put the person back under `phones.people` with the new phone's action, run `lint` and restart. Delete
+`clients.before.yaml`.
 
 ## 3. `audit.write.failed` fires
 

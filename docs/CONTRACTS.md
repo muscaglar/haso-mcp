@@ -204,6 +204,8 @@ The prefix of this key is a fixed string of contract version 1. So is the prefix
   what `stated_maximum` of a clamp looks at.
 - The caller's area ALWAYS comes from its key, never from a claim or an argument.
 - There is no speaker field. The server ignores identity for every allow, confirm and never decision.
+- There is no field for where a turn began either. A turn from a person's phone claims `wake_word: false`,
+  since the node heard none. What such a turn may do is decided by the key it comes with (section 7).
 
 **What a tainted or unusable claim causes.**
 
@@ -2143,11 +2145,13 @@ What a node uses is UNCHANGED: `node_hello`, the outbox resource and its item, t
 - So the gate counts only 401 answers, and turns away only requests that do not carry a valid key. One revoked
   node that keeps saying hello cannot lock the house's other clients out.
 - The back-off covers the three mounts only. `/healthz` and `/metrics` are never refused and never counted.
-- Every 401 and 403 on any mount is classified in ONE place, the gate: `missing`, `unknown_key`,
+- Every 401 and 403 about a key, on any mount, is classified in ONE place, the gate: `missing`, `unknown_key`,
   `expired_key`, `suspended`, `wrong_mount`.
 - Each is logged as `auth.failed` and written to the audit trail. Records are coalesced to one per mount,
   reason and recognised client a minute. The first is written at once; repeats are carried in the `count` of
   the next.
+- What the gate itself refuses (the 403 for a proxy's header, a 421, a 413, a 429) is logged as
+  `http.gate.refused` and counted, and leaves NO audit record.
 
 **Also served:**
 
@@ -2648,7 +2652,7 @@ attribution lives here. This section is for operators and for anyone who reads t
 | `execution` | - | the executor itself, inside the run it shields from cancellation, so the record exists even when the client has hung up |
 | `challenge` | `minted`, `consumed`, `declined` (reason `confirmation_declined`), `refused` (with `reason`: a ledger refusal, `client_suspended` or `policy_changed`) | the actuation use case. A challenge that silently expires or is superseded leaves no audit record (it is a log event); its later retry is `refused`. |
 | `announcement` | `queued`, `acked` | `queued`: the announcement pull, once per listing node, with `target_client_id`, `entity_ids` (the helper), `item_id`, `priority` and `tainted`, and NO `client_id`, `request_id` or `tool`, because no client asked. `acked`: the node's `outbox_ack` |
-| `auth` | `missing_key`, `unknown_key`, `expired_key`, `suspended`, `wrong_mount` | the gate, for every 401 and 403; at most one record per mount, event and recognised client a minute, with `count` and `mount`; `client_id` is set whenever the key was recognised |
+| `auth` | `missing_key`, `unknown_key`, `expired_key`, `suspended`, `wrong_mount` | the gate, for every 401 and 403 about a key (never for a request it refused for its headers, `Host` or size); at most one record per mount, event and recognised client a minute, with `count` and `mount`; `client_id` is set whenever the key was recognised |
 | `config` | `clients_loaded`, `policy_loaded` | the composition root of `serve` only, at start-up and on every reload, with `serial`. The evaluating commands (`lint`, `reach`, `policy-explain`) write no audit record of any kind |
 | `scene` | `saved`, `replaced`, `deleted` | `saved` and `replaced`: `save_scene`, once the scenes file holds it, with `client_id`, `tool`, `scene_id`, the lights' ids as `entity_ids` and their number as `entity_count`. `deleted`: `haso-mcp scenes delete`, with `scene_id` and `entity_count` and no `client_id`: whoever ran the command as the server's user. A run of a scene leaves the ordinary records of the actuation path, its `decision` naming the scene by `scene_id` |
 

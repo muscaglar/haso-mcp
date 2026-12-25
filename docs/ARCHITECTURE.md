@@ -20,7 +20,7 @@ This section states the one assumption the whole design follows from. What the s
 The assumption: a client can be wrong or hostile.
 
 - **Wrong** means a prompt-injected model.
-- **Hostile** means a stolen key.
+- **Hostile** means a stolen key, or a phone in the wrong hands.
 
 The server bounds the harm either can do.
 
@@ -254,7 +254,7 @@ src/haso_mcp/
   household_server.py     the server for /household/mcp, a THIRD object; serves only the tools whose source
                           household.yaml configures                               [tests/e2e]
   gate.py                 PreAuthGate: pure ASGI, ahead of all SDK parsing        [tests/http_gate]
-  auth_journal.py         every 401 and 403: classified, logged, audited, once    [tests/http_gate]
+  auth_journal.py         every 401 and 403 about a key: logged, audited, once    [tests/http_gate]
   routes.py               /healthz, /metrics; neither takes a key, so /metrics names no client and
                           counts no confirmation                                  [tests/routes_config]
   config/models.py loader.py   settings for standalone | supervisor               [tests/routes_config]
@@ -380,7 +380,8 @@ This section follows one call through every stage, in order. A kitchen node call
 1. **Gate.** `PreAuthGate` is pure ASGI and runs ahead of every byte of SDK parsing. It:
    - applies the body-size cap;
    - refuses any request carrying `CF-Connecting-IP`, `Cf-Ray` or `X-Forwarded-For`, because the server
-     is never meant to sit behind a proxy;
+     is never meant to sit behind a proxy: the way in for a person's devices ends at Home Assistant
+     (section 11);
    - pins `Host`;
    - checks the bearer key once, with `ClientDirectory.authenticate`.
 
@@ -388,8 +389,9 @@ This section follows one call through every stage, in order. A kitchen node call
    - **Back-off.** Its back-off turns away requests WITHOUT a valid key. Every client of a one-machine
      deployment shares `127.0.0.1`. A back-off that also hit valid keys would let one revoked node lock
      the house out.
-   - **One journal.** It is the single place that classifies, logs and audits every 401 and 403
-     (`auth_journal`).
+   - **One journal.** It is the single place that classifies, logs and audits every 401 and 403 about a key
+     (`auth_journal`). What the gate itself refused, a proxied request's 403 included, is a log event and a
+     counter (`http.gate.refused`), and no audit record.
 2. **Auth.** The SDK's bearer backend calls `StaticKeyVerifier`, which calls the same
    `ClientDirectory.authenticate`.
    - The key is hashed and compared in constant time with every stored hash.
@@ -907,8 +909,11 @@ This section compares the two ways to run the server. One code base serves both.
 - Only `haso_house.ha.link` and `haso_mcp.config` know the difference.
 - The server runs on Linux and macOS (the audit log takes a `flock`).
 - In both modes the server binds to the loopback address only.
+- `supervisor` mode rests on something that is to go. The Supervisor's source (2026.12) announces the end of its
+  API over TCP, and with it of the token in the environment. It gives no date. Without that token this mode does
+  not start.
 - When the server and a voice node share one machine, they run as separate Unix users. The node
-  authenticates with its own scoped key, exactly as a remote client would.
+  authenticates with its own scoped key: sharing a machine is worth nothing to it.
 - No Home Assistant credential ever reaches a client.
 
 Once per process, the link says how privileged its credential is:
@@ -940,11 +945,27 @@ This section lists what v0.1 contains, what will never be built, and what is def
 - the `keygen`, `policy-explain`, `reach`, `lint` and `insights` commands;
 - both deployment modes.
 
-**NOT planned.** Being local and in person is the security posture of this project, not a stage. So these
-will not be built: a LAN or internet listener, TLS termination, remote access, a cloud relay, a companion
-app. A request is made by a person in the room, to a node on the same machine as this server.
+**NOT planned.** Being local is the security posture of this project, not a stage. A request may come from an
+authorised device of a named person, through a node on the server's own machine. The server itself listens on
+loopback only, has no TLS, and refuses a request that carries one of the three headers by which it knows a
+proxy or a tunnel.
 
-What followed from that is closed:
+So these will not be built: a LAN or internet listener, TLS termination, trust in a proxy's headers, a relay,
+an app of its own, a turn claim that says where a turn began or whose voice it was.
+
+How a request gets here from a phone, and what each step decides:
+
+| Step | Decides | To this server |
+|---|---|---|
+| the owner's door in front of Home Assistant (a tunnel or a VPN) | which DEVICES are authorised, where it is a door that asks: with a client certificate for each, for example | unseen, and not checked. It must never lead here: the gate refuses the three headers it knows such a door by |
+| Home Assistant | which PERSON is signed in, and which node gets the words | it holds no key of this server and never calls it |
+| the node on this machine | which KEY speaks for that person | a voice client like any other |
+| this server | what that key may do | the only step it can vouch for |
+
+So what tells one person's devices from another's, or a phone from a speaker, is the KEY alone. Each has an
+entry of its own in clients.yaml: its own scopes and rate limits, and one line that stops it alone.
+
+What followed from being local is closed:
 
 - A Home Assistant on ANOTHER machine could not reach the old `/hooks/announce` route. So the route is gone,
   and announcements are PULLED.
@@ -961,8 +982,9 @@ What followed from that is closed:
 3. on the household mount: calendar writes, notify beyond the listed phones' push, and deleting, renaming
    or dating a to-do item;
 4. a per-person hint from the node (speaker identity) for household reads. It may only choose among the
-   calendars household.yaml already lists, and never widens what a key can read. It is parsed into its own
-   type: never a field of `TurnClaims` or of any other input of the policy engine (section 12);
+   calendars household.yaml already lists, and never widens what a key can read: a recording can imitate a
+   voice. It is parsed into its own type: never a field of `TurnClaims` or of any other input of the policy
+   engine (section 12);
 5. phone-approval and Zigbee-remote witnesses (new `WitnessSource`s);
 6. speech relay routes;
 7. the fleet arbiter for multi-room wake;
@@ -978,17 +1000,23 @@ What followed from that is closed:
 ## 12. Threat model, in brief
 
 This section lists who might attack the server, what they hold, and what stops each of them. The table
-gives the short answer. The longer rows are explained below it.
+gives the short answer. The longer rows are explained below it. `docs/SECURITY-MODEL.md` is the same model,
+shorter: a test keeps the two to the same adversaries.
 
 | Adversary | What they have | What stops them |
 |---|---|---|
 | **A manipulated model** on an honest node (prompt injection through a web page, a calendar entry, an announcement) | tool calls, in a session the node marks tainted | The node refuses tainted actuation. The server mirrors the taint and refuses too. Claims can only raise a tier. The fast path never sees model output. Reach is bounded by scope, whatever the model asks for. |
 | **A compromised node or a stolen key** | a valid key; its taint claims and soft "yes" answers are worthless | KEY_ALONE bounds it to a small, reversible reach. WITNESS needs a button the key cannot press. NEVER is refused twice. It cannot probe what exists or fill the audit log. Revocation takes seconds. See below. |
-| **A network attacker** without a key | packets | Loopback binding, by design. The pre-auth gate runs before SDK parsing: it drops oversized and proxied requests, pins `Host`, and backs off requests without a valid key (never the valid ones). Keys are compared in constant time; only hashes are stored. Every 401 and 403 is audited. `/healthz` and `/metrics` take no key, so `/metrics` names no client and counts no confirmation. |
+| **A lost phone** | an authorised device, signed in: whatever its owner may ask, notes included. It answers its own questions | Here: the key of ONE person, bounded as any key is. NEVER is refused, and without a button a yes opens nothing of WITNESS but what only the NUMBER put there. `suspended: true` on that person's entry ends it within seconds and silences nobody else. In Home Assistant itself, locks included: nothing of this server. Its sign-in, its Mobile App entry and the device are revoked there and at the owner's door, FIRST. See below. |
+| **A stolen login** of Home Assistant, on a device nobody authorised | a name and a password, and with them a phone registered as their own | From outside, a door that authorises devices, if the owner has one: this server neither asks for it nor checks it, and sees no login. Behind another door, and on the home network, it is worth a lost phone, Home Assistant itself included. It is over only when its sessions and every Mobile App entry it left are deleted too. See below. |
+| **A compromised Home Assistant** | the house, every state and name this server reads, and the words of every device whose requests it carries | It holds no key of this server. The policy, the key hashes and the audit trail are the server's own files. Announcements are tainted unless the owner said otherwise. It can lie about a state or a button press, and ask a node as any of its people: a residual risk, below. |
+| **A stranger's voice** | the microphone of a node | The turn is worth the key the node calls with. A node may choose a NARROWER key for a voice it does not know. No claim and no voice widens one. A witness for anything that matters. |
+| **A guest key** | a valid key, used for people nobody vouches for | Its entry of clients.yaml: no household scope, few `domains`, no `witness`. Out of scope looks like absent. Not bounded by it: a key-alone routine (in its `reach` list), and a scene a resident kept, which `save_scene` can replace. See below. |
+| **A network attacker** without a key | packets | Loopback binding, by design. The pre-auth gate runs before SDK parsing: it drops oversized and proxied requests, pins `Host`, and backs off requests without a valid key (never the valid ones). Keys are compared in constant time; only hashes are stored. Every 401 and 403 about a key is audited; what the gate turned away for a header, a `Host` or its size is only logged (`http.gate.refused`). `/healthz` and `/metrics` take no key, so `/metrics` names no client and counts no confirmation. |
 | **Text that arrives through the household mount** (a calendar invitation, a note, an email) | words in the model's context | Everything the mount returns says `untrusted: true`. A successful read taints the session in the SERVER's mirror. Mail is accepted only from listed, vouched-for senders. The mount's few writes are narrow. See below. |
 | **A manipulated operator agent** | an operator key | A separate, read-only mount with no executor. Results are allow-listed and redacted. Sensitive histories and what people said are withheld. See below. |
 | **Forged confirmation** | the ability to fire events into Home Assistant, or a bug in this server | Evidence must be LOCAL-origin, a debounced edge from `off`, on a `binary_sensor` pinned by domain, platform and unique id (never MQTT, template or group). It must come after the mint and be confirmed against live state. Only the witness module can construct it. Only the ledger hands it on. The engine and the approval each check it again. |
-| **A television, a visitor, a replayed clip** | sound in the room | A soft confirmation when there was no wake word or media is playing. A witness for anything that matters. |
+| **A television, a replayed clip** | sound in the room | A soft confirmation when there was no wake word or media is playing. A witness for anything that matters. |
 | **A bug in this server** | everything | The frozen service table with a property test. The independent NEVER re-check. The facade split. Unforgeable approvals. A small dependency set. No language model, no fetch tool, no tool that edits keys or policy. An audit trail. This is the code that deserves the most review. |
 
 **A compromised node or a stolen key**, in detail.
@@ -1017,6 +1045,55 @@ gives the short answer. The longer rows are explained below it.
     sentence later runs, in the room it already reaches.
   - It reads the names of the scenes whose lights it may read. It replaces only those (or one with no
     light left), and deletes none. The owner lists and deletes them from the command line.
+
+**A lost phone**, in detail.
+
+- It is its owner in two places, and this server guards one of them. In **Home Assistant itself** the phone can do
+  what that login can do, locks included, from wherever the phone still gets in. So the order is: that door
+  first, then the entry here (`docs/RUNBOOK.md` section 2).
+- It may not have to be unlocked for that: a phone can offer its assistant and shortcuts on the lock screen
+  (read in what the makers publish, not tried on a phone).
+- It is no stolen key. The node holds the key and the phone never did, so suspending the entry is enough here,
+  and the same key works again once the device was turned away.
+- What it could do here is what `reach` prints for that client (a SUSPENDED client prints no line, so ask with
+  the file as it was), plus the household scopes of its entry: the notes, the calendars, the lists, a note on a
+  listed phone, a sentence in a listed room (section 14 of `docs/RUNBOOK.md`, and section 6).
+- A question ("Shall I go ahead?") is answered by whoever holds the phone. It guards against a mishearing, not
+  against a thief.
+  - A turn from a phone began with no wake word, and a node says so. With `soft_confirm.when_no_wake_word`, the
+    default, every key-alone action from it is asked about first. Without it, only a routine with its own `ask`.
+  - The household's writes (a note, a list item, a note on a phone, a sentence in a room) are never asked about.
+  - What needs a button for what it IS stays shut. More things than the key-alone cap do not:
+    `limits.many_without_witness: ask`, the default, takes that phone's own yes for up to `witness_max_entities`,
+    and `refuse` does not.
+- A suspended client asks nothing, but what OTHERS send with `send_to_phone` still reaches the phone while
+  household.yaml lists it under `phones.people` and Home Assistant still knows the phone.
+- What the server cannot see: that the phone is lost, that it is a phone, or that a node gave it the wrong
+  person's key.
+
+**A stolen login**, in detail.
+
+- Whoever is signed in to Home Assistant, on any computer, can register a phone there: an entry of its Mobile App
+  integration, under any name. The entry has an address of its own (a webhook) that takes no sign-in and calls any
+  action as that person. With the name of that person's own phone it also takes over its notify action, so
+  `send_to_phone` then sends to the thief.
+- So it outlives a new password, which ends no session either, and it outlives the sessions. Deleting the entry
+  ends it. A lost phone that was unlocked can have left one behind as well. The order that leaves no gap is in
+  `docs/RUNBOOK.md` section 2.
+
+**A guest key**, in detail.
+
+- It is an ordinary voice key with a short entry. WHEN it is used is the node's choice. So it bounds a voice,
+  and never a stolen node, which holds the wider keys too.
+- The household mount lists no tool for it without the household scopes, and answers a call as an unknown tool.
+- `domains` narrows acting and reading alike: a thermostat outside them is `no_match`, as a made-up one is.
+- Three things are not bounded by its areas or domains: an entity pinned under `shared`, a routine it may run
+  (house-wide by nature), and what every `house:read` key reads (the weather, the location when policy.yaml
+  has one, the four context documents).
+- With `agent_scenes` in policy.yaml it hears the names of the scenes whose lights it may read, and it answers
+  its own question. So it can keep a scene under a new name, which a resident's sentence later runs, and
+  `save_scene` can replace a scene a resident kept: for good, since `undo` does not cover it. No key of
+  clients.yaml takes that away from a `house:act` key. The node must not offer the tool in a guest's turn.
 
 **Text that arrives through the household mount**, in detail.
 
@@ -1057,8 +1134,9 @@ gives the short answer. The longer rows are explained below it.
 - What people said (the `text` of an audit record) is served as its digest only, unless the key also holds
   `operator:transcripts`. A short sentence can still be guessed (see the residual risks below).
 
-**Speaker identity** is a personalisation hint only. No input of the policy engine has a field that could
-carry one, and a test keeps it that way.
+**Speaker identity** never widens anything. A node may use it to do less, by calling with a narrower key; to
+this server it is a personalisation hint at most. No input of the policy engine has a field that could carry
+one, nor one for where a turn began, and a test keeps it that way.
 
 Residual risks are stated rather than hidden:
 - A person who does not LISTEN to the prompt can be talked into pressing the button for the wrong request.
@@ -1074,7 +1152,18 @@ Residual risks are stated rather than hidden:
   they reach its instructions as hints. The phrase rule bounds their shape (six words, 48 characters,
   nothing drawn as nothing), not their meaning, so `Desk lamp. Say open the garage` passes it. The node
   must quote them and frame them as names to spell, never as instructions (`docs/CONTRACTS.md` section 4).
-- A Home Assistant administrator can replace this server's inputs.
+- In `supervisor` mode the server's own token is an administrator's, and no key of the app's manifest narrows it
+  (section 10). Whoever takes this server over has Home Assistant, and through the Supervisor the app itself:
+  its options, read with every secret in them and rewritten, and its start, stop and removal. In `standalone`
+  mode the token can be that of a user who is no administrator: still every device, but not Home Assistant's
+  users and settings.
+- A Home Assistant administrator, or whoever took Home Assistant over, can replace this server's inputs: a
+  state, a name, a button press of LOCAL origin that nobody made. Where a node serves people's devices through
+  Home Assistant, they can also ask as any of those people, and read what their keys read.
+- WHO is asking is the node's word, given as the key it picks. This server cannot check it.
+- The gate knows a proxy or a tunnel by three headers. A forwarder on this machine that adds none of them (only
+  `Forwarded`, `X-Real-IP` or `Via`, say), and passes on a `Host` the server serves, looks like a local client.
+  It still needs a key. Never point one at this port.
 - With `ws://` to a Home Assistant on another machine, the long-lived token crosses the network unencrypted
   on every connect. The server refuses to start like that unless `ha_allow_cleartext` is set, and then
   warns with `ha.link.cleartext` at every start.

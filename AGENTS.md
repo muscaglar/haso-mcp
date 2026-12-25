@@ -11,9 +11,9 @@ tool) has its own revocable key with scopes; the server alone holds the Home Ass
 RESOLVED entities (tiers KEY_ALONE, WITNESS, NEVER), verifies confirmations itself and audits every call.
 
 It is NOT a voice assistant (no language model, no audio), NOT a general Home Assistant API (actuation can emit only
-a frozen table of 19 services) and NOT a network service (loopback only, no TLS, one worker). Status: alpha; what has
-never met the real world: `README.md` "Status: alpha, and what is not verified yet". With diagrams, and with what an
-OWNER edits for each wish: `docs/walkthrough.html`.
+a frozen table of 19 services) and NOT a network service: loopback only, no TLS, one worker. A person's phone asks
+through a node on this machine (`docs/SECURITY-MODEL.md`). Status: alpha; what never met the real world: `README.md`
+"Status: alpha, and what is not verified yet". Diagrams, and what an OWNER edits for each wish: `docs/walkthrough.html`.
 
 ## 2. Set-up and commands
 
@@ -184,7 +184,7 @@ in a log is a security bug: never "fix" it by relaxing the facade.
 - The decision is audited before anything runs: `tests/usecases_actuation/test_first_round_order.py`.
 - Loopback only, and the token is never a setting: `tests/routes_config/test_settings_model.py`.
 - No log field, attribute or label holds an entity id or what somebody said: `tests/e2e/test_telemetry.py`. The
-  operator mount cannot act: `tests/e2e/test_tiers.py`.
+  operator mount cannot act: `tests/e2e/test_tiers.py`. One posture everywhere: `tests/release_docs/test_posture.py`.
 
 ## 8. Read before you touch
 

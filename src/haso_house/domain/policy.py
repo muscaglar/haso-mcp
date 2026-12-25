@@ -370,7 +370,7 @@ class ManyWithoutWitness(StrEnum):
     """What a client with NO witness is told when ONLY the count of a call asks for one."""
 
     ASK = "ask"
-    """A soft confirmation that says how many: the person is at home, and can say yes."""
+    """A soft confirmation that says how many: only the number is in the way, and a yes will do."""
 
     REFUSE = "refuse"
     """`witness_unavailable`, with a sentence that says how many, and how many would do."""
