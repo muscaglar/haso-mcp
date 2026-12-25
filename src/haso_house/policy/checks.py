@@ -12,6 +12,7 @@ from haso_house.domain import (
     EVIDENCE_CLOCK_TOLERANCE_S,
     KEY_ALONE_SERVICES,
     MAX_CHALLENGE_TTL_S,
+    SCRIPT_DOMAIN,
     WITNESS_LABEL,
     AreaId,
     Client,
@@ -24,6 +25,7 @@ from haso_house.domain import (
     Tier,
     VerdictRule,
     covers,
+    withheld_scripts,
 )
 
 _V = VerdictRule
@@ -44,10 +46,8 @@ def reach_of(
     of a routine (`routines` are policy.yaml's) that there is not for this client is in no scope:
     in a room the client may read, its name would tell of the routine.
     """
-    if client.routines is not None and entity.domain == HouseService.SCRIPT_TURN_ON.domain:
-        runs = [client.may_run(each.routine_id) for each in routines if each.script == entity.ref]
-        if runs and not any(runs):
-            return None
+    if entity.domain == SCRIPT_DOMAIN and entity.ref in withheld_scripts(client, routines):
+        return None
     if covers(client.key_alone, entity, areas):
         pinned = entity.ref in client.key_alone.shared
         return _V.KEY_ALONE_SHARED if pinned else _V.KEY_ALONE_AREA

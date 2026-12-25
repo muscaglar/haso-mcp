@@ -391,7 +391,13 @@ class ExplainService:
         action = request.action
         if action is None:
             return await self._planned(request, client, snapshot, refused)
-        resolution = self._lookup.resolve(action.targets, client, snapshot, kind=action.kind)
+        targets, kind = action.targets, action.kind
+        resolution = self._lookup.resolve(targets, client, snapshot, kind=kind)
+        if resolution.status is not ResolutionStatus.MATCHED and client.routines is not None:
+            # Not there for the client may be the script of a routine its own list leaves out:
+            # looked up as for a client with no list, policy then gives the operator the reason.
+            everything = replace(client, routines=None)
+            resolution = self._lookup.resolve(targets, everything, snapshot, kind=kind)
         if resolution.status is ResolutionStatus.EMPTY_SELECTOR:
             return ToolEnvelope.because(ReasonCode.INVALID_ARGUMENTS)
         if resolution.status is not ResolutionStatus.MATCHED:

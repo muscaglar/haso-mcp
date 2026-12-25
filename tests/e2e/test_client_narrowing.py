@@ -8,6 +8,7 @@ declared it. Every answer is the same, byte for byte, on every path that can rea
 
 from __future__ import annotations
 
+import re
 from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from typing import Any
@@ -63,6 +64,12 @@ ITS_SCRIPT = make_entity(
     "script.early_night", area="lounge", platform="script", unique_id="elm-early-night"
 )
 """A routine whose script stands in the lounge: the lounge node may read what is in that room."""
+NOBODYS_SCRIPT = make_entity("script.lounge_fan", area="lounge", platform="script")
+"""One that no routine runs. It is read like any other thing of the room, and never acted on."""
+ALMOST_ITS_NAME = replace(
+    make_entity("light.early_nights", area="lounge", platform="hue"), name="Early Nights"
+)
+"""A lamp that "early night" finds, by its singular, only where nothing has that very name."""
 
 
 def lounge_with(**changed: Any) -> ClientsDocument:
@@ -90,9 +97,24 @@ IN_THE_HOUSES_WORDS = "run the early night script"
 """A sentence Home Assistant takes for the script itself, and no phrase of the routine."""
 
 
-def _its_script_and_a_lit_lounge(house: FakeHouse) -> None:
+IN_WORDS_FOR_BOTH = "turn on early night"
+"""One that Home Assistant takes for the script and for the lounge lamp."""
+
+
+def _a_lit_lounge(house: FakeHouse) -> None:
     lounge_as_left(house)
+    house.add_entity(NOBODYS_SCRIPT)
+    house.add_entity(ALMOST_ITS_NAME, "off")
+    heard = Recognition(RecognitionSource.BUILTIN, "HassTurnOn", candidates=(Elm.lounge_lamp,))
+    house.script_sentence(IN_WORDS_FOR_BOTH, heard)
+
+
+def _its_script_and_a_lit_lounge(house: FakeHouse) -> None:
+    _a_lit_lounge(house)
     house.add_entity(ITS_SCRIPT)
+    both = (ITS_SCRIPT.entity_id, Elm.lounge_lamp)
+    heard = Recognition(RecognitionSource.BUILTIN, "HassTurnOn", candidates=both)
+    house.script_sentence(IN_WORDS_FOR_BOTH, heard)
     heard = Recognition(RecognitionSource.BUILTIN, "HassTurnOn", candidates=(ITS_SCRIPT.entity_id,))
     house.script_sentence(IN_THE_HOUSES_WORDS, heard)
 
@@ -183,8 +205,25 @@ PATHS: dict[str, Callable[[Cottage], Awaitable[list[Answer]]]] = {
     "undo": _after_a_lamp,
     "act on its script by id": _one("act", act("turn_on", ids=[ITS_SCRIPT.entity_id])),
     "act on its script by name": _one("act", act("turn_on", name="Early Night")),
+    "act on its script, as a dry run": _one(
+        "act", act("turn_on", ids=[ITS_SCRIPT.entity_id]) | {"dry_run": True}
+    ),
+    "act on its script and a lamp": _one(
+        "act", act("turn_on", ids=[ITS_SCRIPT.entity_id, Elm.lounge_lamp])
+    ),
+    "act on every script of the room": _one("act", act("turn_on", domain="script")),
+    "act on every script, as a dry run": _one(
+        "act", act("turn_on", domain="script", area="lounge") | {"dry_run": True}
+    ),
+    "act on the only script of its name": _one(
+        "act", act("turn_on", domain="script", name="Early Night")
+    ),
+    "a sentence for its script and a lamp": _one("handle_utterance", said(IN_WORDS_FOR_BOTH)),
     "find": _one("find", {"query": "early night"}),
+    "find a script": _one("find", {"domain": "script"}),
     "query its script": _one("query", {"targets": {"entity_ids": [ITS_SCRIPT.entity_id]}}),
+    "query it by name": _one("query", {"targets": {"name": "early night"}}),
+    "query every script of the room": _one("query", {"targets": {"domain": "script"}}),
     "what is listed": _lists,
 }
 
@@ -195,27 +234,16 @@ async def test_a_routine_outside_the_list_is_answered_as_one_nobody_declared(pat
     withheld = open_cottage(
         _its_script_and_a_lit_lounge, lounge_with(routines=listed), policy=with_early_night()
     )
-    never_declared = open_cottage(lounge_as_left, lounge_with(routines=listed))
+    never_declared = open_cottage(_a_lit_lounge, lounge_with(routines=listed))
 
     async with withheld as one, never_declared as other:
         there, nowhere = await PATHS[path](one), await PATHS[path](other)
 
         assert [answer.http_status for answer in there] == [a.http_status for a in nowhere]
         assert [answer.body for answer in there] == [answer.body for answer in nowhere]
-        assert EARLY_NIGHT.encode() not in b"".join(answer.body for answer in there)
+        assert not re.search(rb"early_night(?!s)", b"".join(answer.body for answer in there))
         assert scripts_run(one) == []
-
-
-@pytest.mark.parametrize("path", ["run_routine", "a dry run", "its id, said", "its phrase, said"])
-async def test_the_counters_tell_the_two_apart_no_more_than_the_answers_do(path: str) -> None:
-    """`/metrics` takes no key, so whoever has a node's shell can read it before and after."""
-    listed = lounge_with(routines=frozenset({GOODNIGHT}))
-    withheld = open_cottage(_its_script_and_a_lit_lounge, listed, policy=with_early_night())
-
-    async with withheld as one, open_cottage(lounge_as_left, listed) as other:
-        for cottage in (one, other):
-            await PATHS[path](cottage)
-
+        # `/metrics` takes no key, so whoever has a node's shell can read it before and after.
         assert counted(one) == counted(other)
 
 
@@ -230,7 +258,7 @@ async def test_the_twins_do_tell_a_routine_that_is_there(path: str) -> None:
     """The control: for a client without a list the same requests are answered differently."""
     declared = open_cottage(_its_script_and_a_lit_lounge, policy=with_early_night())
 
-    async with declared as one, open_cottage(lounge_as_left) as other:
+    async with declared as one, open_cottage(_a_lit_lounge) as other:
         there, nowhere = await PATHS[path](one), await PATHS[path](other)
 
         assert [answer.body for answer in there] != [answer.body for answer in nowhere]
@@ -362,6 +390,23 @@ async def test_the_true_reason_is_on_the_trail_and_with_the_operator() -> None:
         assert shown["lounge-node"]["routines"] == ["welcome_home"]
         assert "routines" not in shown["kitchen-node"]
         assert "confirm" not in shown["kitchen-node"]
+
+
+async def test_the_operator_is_told_what_the_client_gets_and_why_its_script_is_not_there() -> None:
+    async def explained(targets: dict[str, Any]) -> dict[str, Any]:
+        asked_for = {"client": "lounge-node", "action": {"action": "turn_on", "targets": targets}}
+        told = await cottage.call(LAPTOP_KEY, "policy_explain", asked_for, mount=OPERATOR)
+        return told.detail
+
+    policy, listed = with_early_night(), lounge_with(routines=frozenset({GOODNIGHT}))
+    async with open_cottage(_its_script_and_a_lit_lounge, listed, policy=policy) as cottage:
+        its_script = await explained({"entity_ids": [ITS_SCRIPT.entity_id]})
+        every_script = await explained({"domain": "script"})
+        nothing = await explained({"name": "no such thing"})
+
+        assert (its_script["outcome"], its_script["reason"]) == ("refused", "out_of_scope")
+        assert [v["entity_id"] for v in every_script["verdicts"]] == [NOBODYS_SCRIPT.entity_id]
+        assert nothing == {"resolution": "no_match", "admission": None}
 
 
 # ------------------------------------------------------------------------------------------------

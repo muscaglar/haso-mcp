@@ -2296,12 +2296,14 @@ key alone.
   - `run_scene` never knew it;
   - the description of `run_routine`, and the vocabulary (section 4), leave it out. A client with no routine at
     all is not offered `run_routine`, and is answered `Unknown tool`;
-  - its script is out of the client's reach for `find`, `query` and `act`, even in a room the client may read.
+  - its script is not there for `find`, `query`, `act` and a sentence, even in a room the client may read.
+    "Every script of the room" leaves it out, and it stands in the way of no other name.
 - ONE answer is told apart, on purpose: `save_scene` refuses its name as `name_taken` (section 3.1). It says
   the same of the name of another room's scene, so it does not say what has the name.
 - The true reason is kept from the client only. The `decision` record of a `run_routine` says `out_of_scope`
   and names the routine (section 9). `policy_explain` names it as `routine_left_out` (section 3.2), for a
-  sentence too, which leaves a miss like any other on the trail.
+  sentence too, which leaves a miss like any other on the trail. An `act` on its script is on the trail as
+  `no_match`, and in `policy_explain` as `out_of_scope`.
 - What the OWNER writes for every client is served as written: a `quirks_file` or a `persona_file` that names
   a routine tells of it.
 - An empty list and a blank value are refused: write `none`.

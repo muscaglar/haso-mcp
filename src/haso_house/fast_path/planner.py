@@ -7,7 +7,8 @@ from __future__ import annotations
 
 import math
 import re
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator, Mapping, Sequence, Set
+from dataclasses import replace
 
 from haso_house.domain import (
     ActionKind,
@@ -22,9 +23,11 @@ from haso_house.domain import (
     ReasonCode,
     Recognition,
     RecognitionSource,
+    Routine,
     color_named,
     entity_domain,
     folded,
+    house_known_to,
     kelvin_named,
     may_mean_more,
     singular_key,
@@ -62,9 +65,17 @@ class FastPathPlanner:
     Holds no state between calls, and has no collaborator that could call a service.
     """
 
-    def __init__(self, recogniser: SentenceRecogniser, telemetry: Telemetry) -> None:
+    def __init__(
+        self,
+        recogniser: SentenceRecogniser,
+        telemetry: Telemetry,
+        *,
+        routines: Sequence[Routine] = (),
+    ) -> None:
+        """`routines` are policy.yaml's: no sentence means the script of one the client has not."""
         self._recogniser = recogniser
         self._telemetry = telemetry
+        self._routines = tuple(routines)
 
     async def plan(
         self, text: str, language: str, client: Client, snapshot: HouseSnapshot
@@ -79,16 +90,22 @@ class FastPathPlanner:
         Blank or over-long text is an `InvalidValueError`; house errors rise unchanged (see
         `UtterancePlanner.plan`), with no `fast_path.planned` event and no count.
         """
+        full, snapshot = snapshot, house_known_to(client, snapshot, self._routines)
+        gone = full.entities.keys() - snapshot.entities.keys()  # Home Assistant knows them still
         with self._telemetry.span(SpanName.FAST_PATH_PLAN) as span:
             device_id = _anchor_device(client, snapshot)
             retry, result = FastPathRetry.NOT_ASKED, None
             if len(text.split()) > MAX_FAST_PATH_WORDS:
                 recognition = Recognition(RecognitionSource.NONE)  # answered without asking
             else:
-                recognition = await self._recogniser.recognise(text, language, device_id)
+                recognition = _without(
+                    gone, await self._recogniser.recognise(text, language, device_id)
+                )
                 again = _singular_retry(recognition, text, language, snapshot)
                 if again is not None:
-                    second = await self._recogniser.recognise(again, language, device_id)
+                    second = _without(
+                        gone, await self._recogniser.recognise(again, language, device_id)
+                    )
                     retry = FastPathRetry.MISSED
                     planned = _plan_from(second, client, snapshot) if second.matched else None
                     if planned is not None and _retry_kept(second, planned, text, client, snapshot):
@@ -117,6 +134,14 @@ class FastPathPlanner:
             retry=retry,
         )
         self._telemetry.count(MetricName.FAST_PATH, outcome=outcome)
+
+
+def _without(gone: Set[EntityId], recognition: Recognition) -> Recognition:
+    """What Home Assistant would have made of a sentence, had it not known the entities `gone`."""
+    if gone.isdisjoint(recognition.candidates):
+        return recognition
+    kept = tuple(each for each in recognition.candidates if each not in gone)
+    return replace(recognition, candidates=kept) if kept else Recognition(RecognitionSource.NONE)
 
 
 def _singular_retry(

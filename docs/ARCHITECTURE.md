@@ -104,6 +104,8 @@ src/haso_house/
     policy.py             NeverRule, the built-in NEVER list, NEVER_SERVICE_DOMAINS; PolicyDocument, clamps,
                           routines, RoutineNames (the ONE rule for which routine a sentence names), the colour
                           opt-in, KEY_ALONE_SERVICES, AuditedTargets
+    withheld.py           what a client's own `routines` takes out of the house for it: `withheld_scripts`, and
+                          `house_known_to`, which every lookup for a client looks in    [tests/policy_engine, tests/e2e]
     challenges.py         server-observed evidence and proofs; Challenge, ConfirmedChallenge; confirmation rounds
     decisions.py          ApprovedAction, ActuationRef, ApprovalSeal, ApprovalMinter: only a policy engine can mint;
                           ProposedAction (EntityAction | RoutineRun | SceneRun: an `act` per light of a scene),

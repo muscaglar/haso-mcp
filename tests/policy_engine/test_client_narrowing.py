@@ -17,6 +17,7 @@ from haso_house.domain import (
     ClientConfirm,
     ConfirmationKind,
     DecisionOutcome,
+    EntityRef,
     PolicyDocument,
     ReasonCode,
     Routine,
@@ -25,6 +26,7 @@ from haso_house.domain import (
     SceneRun,
     Tier,
     WitnessScope,
+    house_known_to,
 )
 from haso_house.testing import (
     GOODNIGHT_SCRIPT,
@@ -244,6 +246,23 @@ def test_a_script_two_routines_share_is_in_reach_while_one_of_them_is() -> None:
     client = only(RoutineId("early_night"))
 
     assert bench.engine.readable(client, (IN_THE_LOUNGE,), bench.snapshot) == (IN_THE_LOUNGE,)
+
+
+def test_only_a_client_with_a_list_is_told_of_another_house() -> None:
+    policy, house = lights_out("lights_out"), Bench.build(extra=(IN_THE_LOUNGE,)).snapshot
+    all_of_them = only(*(each.routine_id for each in policy.routines))
+
+    assert house_known_to(lounge_node(), house, policy.routines) is house
+    assert house_known_to(all_of_them, house, policy.routines) is house
+    known = house_known_to(only(GOODNIGHT), house, policy.routines)
+    assert house.entities.keys() - known.entities.keys() == {
+        IN_THE_LOUNGE.entity_id,
+        *(each.entity_id for each in house.entities.values() if each.ref in _others(policy)),
+    }
+
+
+def _others(policy: PolicyDocument) -> set[EntityRef]:
+    return {each.script for each in policy.routines if each.routine_id != GOODNIGHT}
 
 
 def test_a_script_no_routine_runs_is_an_entity_like_any_other() -> None:

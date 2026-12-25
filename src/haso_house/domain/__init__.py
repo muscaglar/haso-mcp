@@ -388,6 +388,7 @@ from haso_house.domain.weather import (
     WeatherWhen,
     typed_forecast,
 )
+from haso_house.domain.withheld import house_known_to, withheld_scripts
 
 __all__ = [
     # errors
@@ -400,7 +401,7 @@ __all__ = [
     "entity_domain", "frozen_object", "parse_entity_id",
     # entities and the snapshot
     "GROUP_PLATFORM", "UNAVAILABLE_STATES", "Area", "Entity", "EntityRef", "EntityState",
-    "HouseSnapshot",
+    "HouseSnapshot", "house_known_to", "withheld_scripts",
     "folded", "may_mean_more", "mutes_by_volume", "singular_key", "singular_sentence",
     # clients, scopes and keys
     "ANNOUNCE_DOMAIN", "KIND_SCOPES", "MAX_KEYS_PER_CLIENT",

@@ -70,7 +70,7 @@ class SecurityCore:
         )
         return cls(
             model=model,
-            resolver=TargetResolver(clock, telemetry),
+            resolver=TargetResolver(clock, telemetry, routines=policy.routines),
             engine=engine,
             voice_ha=voice_ha,
             executor=Executor(voice_ha, seal, audit, clock, telemetry),
