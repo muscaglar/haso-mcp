@@ -111,7 +111,8 @@ class AskFirst:
         except ChallengeBusyError as busy:  # another session's question waits for the button
             self.limiter.refund_mint(ctx.client)
             return ToolEnvelope.because(busy.reason)
-        await self._record(ctx, AuditEvent.MINTED, challenge.challenge_id)
+        with self.telemetry.bound(challenge_id=challenge.challenge_id):
+            await self._record(ctx, AuditEvent.MINTED, challenge.challenge_id)
         return PendingConfirmation.of(challenge, self.clock.now())
 
     async def _answered(

@@ -58,7 +58,7 @@ and into tasks started from there. They are never passed again as a field or an 
 | `client_kind` | `auth.py` | Same place: `voice` or `operator`. |
 | `tool` | `auth.py` | By `MountDoor`'s outermost middleware for a `tools/call` that names a catalogued tool, so a refusal before any handler (`confirmation.state.rejected`) names it too; never a name a client invented. With `request_id` for a resource read. |
 | `decision_id` | `usecases/actuation.py`, `usecases/operator.py` | Around everything one policy evaluation causes, including execution. |
-| `challenge_id` | `challenges.py`, `usecases/actuation.py` | By the challenge book around its own `challenge.minted` and `challenge.expired` (the id exists only then); by the use case around the minted audit record and every retry round of that challenge; by the book again around its verdict on a press it judged against a pending WITNESS challenge (`witness.evidence.accepted`, and `witness.evidence.rejected` with `outside_window`), because the watcher knows whose press it was and never which challenge it answers. |
+| `challenge_id` | `challenges.py`, `usecases/actuation.py`, `household/asking.py` | By the challenge book around its own `challenge.minted` and `challenge.expired` (the id exists only then); by the use case around the minted audit record and every retry round of that challenge; by the book again around its verdict on a press it judged against a pending WITNESS challenge (`witness.evidence.accepted`, and `witness.evidence.rejected` with `outside_window`), because the watcher knows whose press it was and never which challenge it answers. |
 | `ha_connection_id` | `ha/link.py` | Around each connection's receive loop AND inside every `ask()`: a request runs in its caller's task, which never saw the connection being made. |
 
 `challenge.expired` and `outbox.expired` are housekeeping lines. They are written outside any request's context, so
@@ -89,7 +89,7 @@ has exactly one level; if two are needed, there are two events. "Emitted by" nam
 | `tool.call.crashed` | error | `error_type`, `where` | `auth.py` | An exception escaped a use case: a bug. `where` is the code location it rose from. |
 | `tool.call.abandoned` | info | - | `auth.py` | The call was cancelled before it was answered: the caller hung up, or the server is stopping. No `tool.call.finished` and no `tool_call` audit record follow (`docs/CONTRACTS.md` section 9). |
 | `tool.call.denied` | warning | `mount` | `auth.py` | A key called a tool its scopes do not open; answered "unknown tool". |
-| `confirmation.requested` | info | `kind` | `voice_server.py` | A confirmation round was sent to the client. |
+| `confirmation.requested` | info | `kind` | `voice_server.py`, `household_server.py` | A confirmation round was sent to the client. |
 | `confirmation.state.rejected` | warning | `cause` | `confirmation.py` | An echoed confirmation state was rejected before any use case ran. |
 | `ha.link.connecting` | debug | `attempt`, `mode` | `ha/link.py` | A connection attempt started. |
 | `ha.link.up` | info | `attempt`, `ha_version` | `ha/link.py` | Authenticated and resubscribed. |
