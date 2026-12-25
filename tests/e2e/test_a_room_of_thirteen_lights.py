@@ -4,10 +4,10 @@ At home a room's lights are bulbs AND the groups made of those bulbs. Elm Cottag
 furnished that way here: nine bulbs, two groups that hold them between them, two more lamps.
 Thirteen entities resolve; eleven lights would be switched, and eleven is what is counted. That
 is over the default key-alone cap of six, and the lounge speaker has no confirm button. It ASKS
-("That's 11 things at once. Shall I go ahead?"), because only the count stands in the way and the
-person is at home; a yes runs it, on the key alone. An owner who says `refuse` gets a sentence a
-person can act on, one who raises the cap gets no question at all, and whatever ELSE asks for a
-witness (a label, a service) is never opened by a yes.
+("That's 11 things at once. Shall I go ahead?"), because only the count stands in the way; a yes
+runs it, on the key alone. An owner who says `refuse` gets a sentence a person can act on, one who
+raises the cap gets no question at all, and whatever ELSE asks for a witness (a label, a service)
+is never opened by a yes.
 """
 
 from __future__ import annotations
