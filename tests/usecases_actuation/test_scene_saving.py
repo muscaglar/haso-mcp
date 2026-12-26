@@ -19,6 +19,7 @@ from haso_house.domain import (
     ConfirmationRound,
     EntityRef,
     EntryPoint,
+    IdempotencyKey,
     PendingConfirmation,
     ReasonCode,
     SaveSceneRequest,
@@ -27,11 +28,13 @@ from haso_house.domain import (
     SoftAnswer,
     ToolEnvelope,
     ToolOutcome,
+    UndoRequest,
     WitnessScope,
 )
 from haso_house.testing import (
     ELM_EPOCH,
     KITCHEN_NODE_KEY,
+    Elm,
     InMemorySceneStore,
     RecordingOutboxCue,
     client_entry,
@@ -41,7 +44,7 @@ from haso_house.testing import (
     voice_client,
 )
 from haso_house.usecases import AgentScenes, SceneService
-from tests.usecases_actuation.rig import FIRST, Rig, ctx
+from tests.usecases_actuation.rig import FIRST, Rig, ctx, turn_on
 
 DATE_NIGHT = SaveSceneRequest("date night")
 
@@ -236,6 +239,29 @@ async def test_a_file_fuller_than_the_server_knew_is_full_at_the_yes() -> None:
 
     assert final(answer) == ("refused", "too_many_scenes")
     assert store.scenes == kept
+
+
+async def test_undo_after_a_save_never_reaches_the_lights_set_before_it() -> None:
+    # "Undone.", said of the lamp, reads as: the scene is not kept. It is.
+    rig = Rig()
+    rig.approves(Elm.kitchen_ceiling)
+    await rig.control.act(ctx(), turn_on(Elm.kitchen_ceiling), FIRST)
+    scenes, store = service(rig)
+    undo = UndoRequest(IdempotencyKey("undo-1"))
+
+    question = asked(await scenes.save_scene(ctx(), DATE_NIGHT, FIRST))
+    declined = await scenes.save_scene(ctx(), DATE_NIGHT, yes(question, SoftAnswer.DECLINED))
+    still = rig.deps.undo.last(kitchen_node().client_id, undo.idempotency_key)
+    question = asked(await scenes.save_scene(ctx(), DATE_NIGHT, FIRST))
+    saved = await scenes.save_scene(ctx(), DATE_NIGHT, yes(question))
+    refused = await rig.control.undo(ctx(), undo, FIRST)
+
+    assert final(declined) == ("refused", "confirmation_declined")
+    assert still is not None, "nothing was saved, so the lamp is still the last action"
+    assert final(saved) == ("ok", None)
+    assert final(refused) == ("refused", "not_undoable")
+    assert len(rig.runner.executed) == 1
+    assert len(await store.load()) == 1
 
 
 def _five_other_scenes() -> tuple[AgentScene, ...]:

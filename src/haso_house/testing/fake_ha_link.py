@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable
+from contextlib import suppress
 from typing import Any, cast
 
 from haso_house.domain import (
@@ -15,6 +16,7 @@ from haso_house.domain import (
     FetchHistory,
     FetchLocation,
     FetchLogbook,
+    FetchNotifyActions,
     FetchRegistries,
     FetchState,
     FetchStates,
@@ -93,6 +95,7 @@ class FakeHaLink:
             FetchLogbook: lambda request: house.recorder.logbook(request.window),
             FetchSystemLog: lambda _: house.recorder.system_log(),
             FetchLocation: self._location,
+            FetchNotifyActions: lambda _: frozenset(house.phones),
             RecogniseSentence: lambda request: house.recognise(request.text, request.device_id),
             GetCalendarEvents: lambda request: tuple(house.calendars.get(request.entity_id, ())),
             GetWeatherForecast: self._forecast,
@@ -145,7 +148,9 @@ class FakeHaLink:
             raise HaRequestFailedError("not_found") from error
         late_s = self._late.get(kind, 0.0)
         if late_s > 0:  # a slow hub: the house has ALREADY changed, only the reply is late
-            await self._clock.sleep(min(late_s, timeout_s))
+            with suppress(TimeoutError):  # a connection that drops meanwhile takes it along
+                wait_s = min(late_s, timeout_s)
+                await wait_at_most(self._clock, self._wait_for_release(kind), wait_s)
             if late_s > timeout_s:
                 raise HaRequestTimeoutError("the reply came later than the caller allowed")
         return reply
@@ -172,7 +177,8 @@ class FakeHaLink:
         """Carry requests of this type out AT ONCE and reply `seconds` later: a slow cloud hub.
 
         A caller that allowed less time gets `HaRequestTimeoutError` for something that happened,
-        which `hold` cannot show: a held request never reaches the house. 0 answers at once again.
+        which `hold` cannot show: a held request never reaches the house. So does one whose
+        connection drops meanwhile, with `HouseUnavailableError`. 0 answers at once again.
         """
         self._late[kind] = seconds
 
@@ -188,7 +194,8 @@ class FakeHaLink:
         self._connection_id = None
         for _, waiter in self._waiting:
             if not waiter.done():
-                waiter.set_exception(HouseUnavailableError("the connection dropped mid-request"))
+                dropped = "the connection dropped mid-request"
+                waiter.set_exception(HouseUnavailableError(dropped, maybe_done=True))
         self._emit(LinkDown(reason, self._clock.now()))
 
     def reconnect(self) -> HaConnectionId:

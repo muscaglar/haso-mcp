@@ -59,6 +59,7 @@ class GateRule(StrEnum):
     BODY_TOO_LARGE = "body_too_large"
     PROXY_HEADER = "proxy_header"
     HOST_MISMATCH = "host_mismatch"
+    METHOD = "method"
     BACKOFF = "backoff"
     NOT_HTTP = "not_http"
     """A connection that is not HTTP (a WebSocket) was closed before the app saw it."""
@@ -133,7 +134,7 @@ class UnsyncCause(StrEnum):
 
 
 class StoreOperation(StrEnum):
-    """Which operation of a durable store failed: the outbox's, or the agent scenes file's."""
+    """Which operation of a durable store failed: the outbox's, the scenes file's or the keys'."""
 
     LOAD = "load"
     PUT = "put"
@@ -237,7 +238,7 @@ class UndoOutcome(StrEnum):
     """Every target was as asked already, so there is nothing to put back."""
 
     NOT_UNDOABLE = "not_undoable"
-    """The action kind has no row in the undo table, or a target's state did not tell."""
+    """No row in the undo table for that kind, a state that did not tell, or a scene was saved."""
 
     MIXED_STATES = "mixed_states"
     """The targets were in different states before: no SINGLE inverse action puts them back."""
@@ -246,7 +247,7 @@ class UndoOutcome(StrEnum):
     """The run was an `undo`: the action it reversed cannot be undone again."""
 
     FORGOTTEN = "forgotten"
-    """The caller hung up while its run went on, so what was remembered is no longer the last."""
+    """The caller hung up while its run goes on: there is nothing to undo until that run ends."""
 
 
 class MutingOutcome(StrEnum):
@@ -327,7 +328,11 @@ class ErrorEvent(StrEnum):
     WITNESS_SOURCE_FAILED = "witness.source.failed"
     OUTBOX_STORE_FAILED = "outbox.store.failed"
     AUDIT_WRITE_FAILED = "audit.write.failed"
+    AUDIT_WORDS_FAILED = "audit.words.failed"
     KEYS_LOAD_FAILED = "keys.load.failed"
+    KEYS_KEPT_OUT = "keys.kept_out"
+    KEYS_KEPT_SUSPENDED = "keys.kept_suspended"
+    KEYS_MEMORY_FAILED = "keys.memory.failed"
     SCENES_STORE_FAILED = "scenes.store.failed"
 
 
@@ -389,7 +394,7 @@ _WHOLE_FIELDS = (
     "consecutive", "contract", "contract_max", "contract_min", "entities", "entity_count",
     "executed", "failed", "generation", "http_status", "items", "kept", "length", "lines",
     "matched", "never_rules", "policy_serial", "redacted", "rounds", "routines", "rows", "serial",
-    "unresolved",
+    "unreadable", "unresolved",
 )  # fmt: skip
 _NUMBER_FIELDS = (
     "age_s", "days_left", "duration_ms", "retry_in_s", "seconds", "timeout_s", "ttl_s",

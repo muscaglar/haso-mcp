@@ -8,12 +8,22 @@ The second half is the sentence a person speaks after the node has read out an a
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any
 
 import pytest
 
-from haso_house.domain import EntityId, Recognition, RecognitionSource
-from haso_house.testing import KITCHEN_NODE_KEY, Elm, FakeHouse
+from haso_house.domain import EntityId, EntityLimits, KeyAloneScope, Recognition, RecognitionSource
+from haso_house.testing import (
+    KITCHEN_NODE_KEY,
+    Elm,
+    FakeHouse,
+    client_entry,
+    clients_document,
+    elm_policy,
+    kitchen_node,
+    make_entity,
+)
 from tests.e2e.harness import Answer, Cottage, act, open_cottage, turn
 
 LIGHT_SENTENCE = "switch the big kitchen light on would you"
@@ -57,6 +67,81 @@ async def test_a_sentence_is_done_in_silence_and_the_same_call_again_is_a_replay
         )
         assert len(cottage.link.service_calls) == 1  # the node's retry switched nothing twice
         assert await _state_the_node_is_told(cottage, Elm.kitchen_ceiling) == "on"
+
+
+EVERY_ROOM = KeyAloneScope(all_areas=True)
+IN_NO_ROOM = EntityId("light.garden_string")
+NOBODY_HANDLED_IT = (("miss", "not_recognised"), None)
+
+
+@pytest.mark.parametrize(
+    ("key_alone", "most", "besides", "answered"),
+    [
+        (
+            EVERY_ROOM,
+            16,
+            None,
+            (
+                ("needs_confirmation", "soft_confirmation_required"),
+                "That's 13 things at once. Shall I go ahead?",
+            ),
+        ),
+        (
+            EVERY_ROOM,
+            12,
+            None,
+            (
+                ("refused", "too_many_targets"),
+                "That would change too many things at once. Try one room.",
+            ),
+        ),
+        (
+            EVERY_ROOM,
+            16,
+            Elm.door_release,
+            (("refused", "never_tier"), "That's something I never control by voice."),
+        ),
+        (EVERY_ROOM, 16, IN_NO_ROOM, NOBODY_HANDLED_IT),
+        (kitchen_node().key_alone, 16, None, NOBODY_HANDLED_IT),
+    ],
+    ids=[
+        "a key for every room",
+        "more than one call may ever touch",
+        "one is on the NEVER list",
+        "one light stands in no room",
+        "a key for the kitchen",
+    ],
+)
+async def test_all_the_lights_is_the_whole_house_and_never_quietly_the_callers_room(
+    key_alone: KeyAloneScope,
+    most: int,
+    besides: EntityId | None,
+    answered: tuple[tuple[str, str], str | None],
+) -> None:
+    # They are more than the first cap, so a key for every room is asked. Where the whole house is
+    # out of reach, or one light is on the NEVER list, the person hears so, or the node hands the
+    # words to its language model. None of them darkens the kitchen, or all but one light, and
+    # says "done".
+    everywhere = "turn the lights off everywhere"
+    node = replace(kitchen_node(), key_alone=key_alone, witness_pin=None)
+
+    def teach(house: FakeHouse) -> None:
+        if besides == IN_NO_ROOM:
+            house.add_entity(make_entity(IN_NO_ROOM), "on")
+        every = (state.entity_id for state in house.states())
+        # The front door's release poses as a light, and is on the NEVER list: a case of its own.
+        left_out = {Elm.door_release} - {besides}
+        lights = tuple(e for e in every if e.startswith("light.") and e not in left_out)
+        heard = Recognition(RecognitionSource.BUILTIN, "HassTurnOff", {"domain": "light"}, lights)
+        house.script_sentence(everywhere, heard)
+
+    clients = clients_document(client_entry(node, KITCHEN_NODE_KEY))
+    policy = replace(elm_policy(), limits=EntityLimits(witness_max_entities=most))
+    async with open_cottage(teach, clients, policy=policy) as cottage:
+        answer = await cottage.call(KITCHEN_NODE_KEY, "handle_utterance", said(everywhere))
+
+        assert (answer.outcome, answer.envelope.get("say")) == answered
+        assert not cottage.link.service_calls
 
 
 async def _confirm_at_the_button(cottage: Cottage, asked: Answer) -> Answer:

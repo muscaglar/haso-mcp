@@ -179,6 +179,13 @@ async def test_a_dry_run_says_nothing_and_shows_what_would_be_left_out() -> None
             id="a white: that white at that brightness",
         ),
         pytest.param(
+            make_state(TABLE, "on", brightness=1, color_mode="color_temp", color_temp_kelvin=2700),
+            ActionKind.SET_LIGHT,
+            None,
+            LightLook(1.0, color_temp=2700.0),
+            id="a night light: lit, and never at 0 per cent",
+        ),
+        pytest.param(
             make_state(TABLE, "on", brightness=255, color_mode="xy", rgb_color=[255, 140, 0]),
             ActionKind.SET_LIGHT,
             None,

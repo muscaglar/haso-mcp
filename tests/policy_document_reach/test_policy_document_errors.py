@@ -9,7 +9,7 @@ import pytest
 import yaml
 
 from haso_house.domain import BUILT_IN_NEVER, InvalidValueError
-from haso_house.policy import document, parse_policy
+from haso_house.policy import parse_policy, sections
 from tests.policy_document_reach.policy_files import (
     REMOVED,
     SECRET,
@@ -77,6 +77,13 @@ CASES = [
         "audited_scenes[1].domain",
         "must be `scene`",
         id="an audited scene that is not a scene",
+    ),
+    pytest.param(
+        ("audited_scenes", 0, "holds"),
+        ["light", "lock"],
+        "audited_scenes[0].holds",
+        "names a domain no action may touch",
+        id="an audited scene that may set a lock",
     ),
     # the deadline
     pytest.param(
@@ -351,7 +358,7 @@ def test_a_rule_the_domain_model_gains_later_is_still_refused_without_quoting_th
     def refuse(*_: object) -> None:
         raise InvalidValueError(f"clamp {SECRET!r} breaks a rule nobody has written yet")
 
-    monkeypatch.setattr(document, "NumericClamp", refuse)
+    monkeypatch.setattr(sections, "NumericClamp", refuse)
 
     error = refusal_of(copy.deepcopy(valid_file()))
 
@@ -455,7 +462,9 @@ SECTIONS = [
         id="a routine",
     ),
     pytest.param(("routines", 0, "script"), "routines[0].script", REF_KEYS, id="a script"),
-    pytest.param(("audited_scenes", 0), "audited_scenes[0]", REF_KEYS, id="an audited scene"),
+    pytest.param(
+        ("audited_scenes", 0), "audited_scenes[0]", f"{REF_KEYS}, holds", id="an audited scene"
+    ),
     pytest.param(
         ("soft_confirm",), "soft_confirm", "when_no_wake_word, when_media_playing", id="soft"
     ),

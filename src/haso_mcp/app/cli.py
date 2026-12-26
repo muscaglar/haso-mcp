@@ -1,4 +1,4 @@
-"""The `haso-mcp` command: `serve`, `keygen`, three that evaluate, `insights` and `scenes`.
+"""The `haso-mcp` command: `serve`, `init`, `keygen`, three that evaluate, and four offline.
 
 Exit codes: 0 clean (a `lint` warning does not change it), 1 `lint` or `policy-explain` found
 something refused, 2 nothing could be evaluated or served. A `HasoError` is one line on standard
@@ -26,6 +26,7 @@ from collections.abc import (
 from dataclasses import dataclass, replace
 from datetime import timedelta
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any, TextIO
 
 from haso_house.audit import AUDIT_FILE, NoAuditLog, read_audit_since
@@ -40,27 +41,18 @@ from haso_house.domain import (
     EntryPoint,
     EnvelopeStatus,
     HasoError,
-    HouseEvent,
     HouseSnapshot,
-    LinkDown,
-    LinkDownReason,
     ReachEntry,
     RequestId,
     Scope,
     ToolEnvelope,
     TurnClaims,
 )
+from haso_house.ha import NotifyActionsHa
 from haso_house.insights import render_json, render_text, summarise
-from haso_house.keys import generate_key
-from haso_house.policy import KeyAloneReach, render_reach, request_caps
-from haso_house.ports import (
-    Clock,
-    HouseUnavailableError,
-    IdSource,
-    LogLevel,
-    Telemetry,
-    wait_at_most,
-)
+from haso_house.keys import KeyMemory, generate_key
+from haso_house.policy import KeyAloneReach, own_rules, render_reach, request_caps
+from haso_house.ports import Clock, IdSource, LogLevel, Telemetry
 from haso_house.telemetry import (
     PrometheusMetrics,
     TelemetryFacade,
@@ -68,10 +60,13 @@ from haso_house.telemetry import (
     configure_logging,
 )
 from haso_mcp.app.container import Container, Overrides
+from haso_mcp.app.init_command import configure_init, init_command
+from haso_mcp.app.key_commands import configure_keys, keys_command
 from haso_mcp.app.lint import LintReport, counted
+from haso_mcp.app.mirroring import mirrored
 from haso_mcp.app.scene_commands import configure_scenes, scenes_command
+from haso_mcp.app.word_commands import configure_forget_words, forget_words_command
 from haso_mcp.arguments import parse_policy_explain
-from haso_mcp.asgi import BackgroundServices
 from haso_mcp.config import ConfigError, Settings, load_settings, report_config_error
 
 EXIT_OK = 0
@@ -79,18 +74,6 @@ EXIT_FINDINGS = 1
 """`lint` found an error, or `policy-explain` named a request or a client that is turned away."""
 EXIT_UNUSABLE = 2
 """Nothing could be evaluated or served: bad configuration, a crashed service, no house."""
-
-SYNC_LIMIT_S = 30.0
-"""Seconds an evaluating command waits for the first complete load of the house."""
-
-_SYNC_POLL_S = 0.1
-
-_REFUSED_BY_HOME_ASSISTANT = (
-    "Home Assistant refused the token: in standalone mode, write a new long-lived access token "
-    "of the server's own user into ha_token_file"
-)
-_CHECK_THE_ADDRESS = "check ha_url, the network and the certificate"
-"""Both name the setting to look at and never its value."""
 
 _CLI_OPERATOR = Client(
     ClientId("haso-mcp-cli"), ClientKind.OPERATOR, frozenset({Scope.OPERATOR_READ})
@@ -121,17 +104,19 @@ class _Call:
     def telemetry(self) -> Telemetry:
         return self.overrides.telemetry or _start_up_telemetry()
 
-    def settings(self) -> Settings:
-        """The validated settings. Raises `ConfigError`."""
-        return load_settings(self.args.config, self.environ)
+    def settings(self, defaults: Mapping[str, Path] = MappingProxyType({})) -> Settings:
+        """The validated settings; `defaults` for keys that nobody gave. Raises `ConfigError`."""
+        return load_settings(self.args.config, self.environ, defaults)
 
     def evaluating(self, settings: Settings) -> Container:
         """The server's own wiring for a command that only evaluates, which leaves no record.
 
         The server runs beside it on the same `data_dir`, and its audit trail says what the
         HOUSE did: a `clients_loaded` there is how an owner proves that a revocation took effect.
+        Nor does a file somebody only looks at take a key out.
         """
-        return Container(settings, replace(self.overrides, audit=NoAuditLog()))
+        alone = replace(self.overrides, audit=NoAuditLog(), key_memory=KeyMemory(self.clock))
+        return Container(settings, alone)
 
 
 _Command = Callable[[_Call], Coroutine[Any, Any, int]]
@@ -176,11 +161,18 @@ def parse(argv: Sequence[str] | None) -> argparse.Namespace:
     commands = parser.add_subparsers(dest="name", required=True, metavar="COMMAND")
     described: tuple[tuple[str, _Command, str], ...] = (
         ("serve", _serve, "run the server: one worker, loopback only; SIGHUP re-reads clients"),
+        ("init", init_command, "read the house and write three drafts to a NEW directory"),
         ("keygen", _keygen, "print a new key ONCE, with the hash to store; nothing is written"),
-        ("reach", _reach, "print everything each key can do with NO witness"),
+        ("reach", _reach, "print every entity and routine each key can move with NO witness"),
         ("lint", _lint, "report references that do not resolve (exit 1); warn of wide reach"),
         ("policy-explain", _policy_explain, "say what policy would answer, and why"),
         ("insights", _insights, "sum up the audit log: asked, refused, missed, witnessed"),
+        (
+            "keys",
+            keys_command,
+            "which clients.yaml is in force; the keys taken out, to give one back",
+        ),
+        ("forget-words", forget_words_command, "take what some clients said out of the audit log"),
         ("scenes", scenes_command, "list or delete the agent scenes, offline: `scenes list`"),
     )
     for name, command, summary in described:
@@ -194,6 +186,9 @@ def parse(argv: Sequence[str] | None) -> argparse.Namespace:
     insights.add_argument("--since", type=_age, default="7d", help="how far back: 7d, 36h")
     insights.add_argument("--json", action="store_true", help="the same report as JSON")
     configure_scenes(commands.choices["scenes"])
+    configure_init(commands.choices["init"])
+    configure_keys(commands.choices["keys"])
+    configure_forget_words(commands.choices["forget-words"])
     return parser.parse_args(argv)
 
 
@@ -247,7 +242,9 @@ def _reach_summary(
         entities = counted(len({entry.entity_id for entry in mine}), "entity", "entities")
         services = counted(len({entry.service for entry in mine}), "service")
         line = f"{client.client_id}: with no witness it reaches {entities} through {services}"
-        yield f"{line}, {request_caps(client, limits)}" if mine else line
+        at_once = f", {request_caps(client, limits)}" if mine else ""
+        rules = own_rules(client)
+        yield f"{line}{at_once}; {rules}" if rules else f"{line}{at_once}"
 
 
 async def _policy_explain(call: _Call) -> int:
@@ -285,13 +282,17 @@ async def _lint(call: _Call) -> int:
     settings = call.settings()
     container = call.evaluating(settings)
     async with _mirrored(container, call.clock) as snapshot:
+        household = container.household
+        listed = household is not None and household.config.phones is not None
+        phones = await NotifyActionsHa(container.link).names() if listed else None
         report = LintReport.of(
             settings,
             container.clients.everyone(),
             container.policy,
-            container.household,
+            household,
             container.house,
             snapshot,
+            phones,
         )
         call.out.writelines(f"{line}\n" for line in report.lines())
         return EXIT_FINDINGS if report.errors else EXIT_OK
@@ -302,10 +303,10 @@ async def _insights(call: _Call) -> int:
     until = call.clock.now()
     since = until - call.args.since
     path = call.settings().data_dir / AUDIT_FILE
-    records = read_audit_since(path, since)
-    if not records:  # a wrong `data_dir` must not read like a quiet week
+    read = read_audit_since(path, since)
+    if not read.records:  # a wrong `data_dir` must not read like a quiet week
         call.err.write(f"haso-mcp: no audit record since {since:%Y-%m-%d %H:%M} UTC in {path}\n")
-    report = summarise(records, since=since, until=until)
+    report = summarise(read.records, since=since, until=until, unreadable=read.unreadable)
     call.out.write(render_json(report) if call.args.json else render_text(report))
     return EXIT_OK
 
@@ -317,49 +318,11 @@ async def _insights(call: _Call) -> int:
 async def _mirrored(container: Container, clock: Clock) -> AsyncGenerator[HouseSnapshot]:
     """Load the clients and mirror the house while the block runs; lend its first full snapshot.
 
-    It owns the link and mirror tasks and stops them on exit; nothing is served.
-
     Raises:
         KeySourceError: clients.yaml cannot be loaded.
         BackgroundServiceError: The link or the mirror ended on its own.
         HouseUnavailableError: No complete load of the house within `SYNC_LIMIT_S`.
     """
     await container.clients.reload()  # the registry alone: a reload on record is the server's
-    downs: list[LinkDownReason] = []  # heard from the link itself, which starts below
-
-    def hear(event: HouseEvent) -> None:
-        if isinstance(event, LinkDown):
-            downs.append(event.reason)
-
-    stop_hearing = container.link.listen(hear)
-    mirroring = BackgroundServices()
-    for name, service in container.mirror:
-        mirroring.start(name, service)
-    try:
-        loading = _first_snapshot(container, mirroring, clock, downs)
-        try:
-            snapshot = await wait_at_most(clock, loading, SYNC_LIMIT_S)
-        except TimeoutError:
-            told = f"Home Assistant gave no complete picture of the house in {SYNC_LIMIT_S:.0f} s"
-            if downs:  # the cause, on the line the person reads, and the setting to look at
-                told += f": the link last went down with {downs[-1]} ({_CHECK_THE_ADDRESS})"
-            raise HouseUnavailableError(told) from None
+    async with mirrored(container.link, container.house, container.mirror, clock) as snapshot:
         yield snapshot
-    finally:
-        stop_hearing()
-        await mirroring.stop()
-
-
-async def _first_snapshot(
-    container: Container,
-    mirroring: BackgroundServices,
-    clock: Clock,
-    downs: Sequence[LinkDownReason],
-) -> HouseSnapshot:
-    while not container.house.is_synced:
-        if mirroring.failure is not None:  # said at once, not as a silent house 30 s later
-            raise mirroring.failure
-        if LinkDownReason.AUTH_REJECTED in downs:  # the link retries in a minute: do not wait
-            raise HouseUnavailableError(_REFUSED_BY_HOME_ASSISTANT)
-        await clock.sleep(_SYNC_POLL_S)
-    return container.house.snapshot()

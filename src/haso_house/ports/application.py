@@ -261,7 +261,9 @@ class NotesUseCase(Protocol):
         """Return one note by the id a search issued; any other id is `no_match`."""
         ...
 
-    async def notes_append(self, ctx: CallContext, text: str) -> ToolEnvelope:
+    async def notes_append(
+        self, ctx: CallContext, text: str, confirmation: ConfirmationRound
+    ) -> ToolOutcome:
         """Append one line to the voice inbox. Scope `household:write`; refused when tainted."""
         ...
 
@@ -280,14 +282,19 @@ class TodoUseCase(Protocol):
         """
         ...
 
-    async def todo_add(self, ctx: CallContext, request: TodoItemRequest) -> ToolEnvelope:
-        """Add one item to one list. Scope `household:write`."""
+    async def todo_add(
+        self, ctx: CallContext, request: TodoItemRequest, confirmation: ConfirmationRound
+    ) -> ToolOutcome:
+        """Add every item of the call to one list, or say which are not. Scope `household:write`."""
         ...
 
-    async def todo_done(self, ctx: CallContext, request: TodoItemRequest) -> ToolEnvelope:
-        """Complete the ONE open item whose summary equals the asked one, ignoring case.
+    async def todo_done(
+        self, ctx: CallContext, request: TodoItemRequest, confirmation: ConfirmationRound
+    ) -> ToolOutcome:
+        """Complete, for each item of the call, the ONE open item whose summary equals it.
 
-        No match and more than one match change nothing. Scope `household:write`.
+        Case does not count. One with no match, or with several, changes nothing, and the answer
+        says which. Scope `household:write`.
         """
         ...
 
@@ -299,7 +306,9 @@ class PhoneUseCase(Protocol):
     writes the one a note may carry. A write: refused once the session is tainted.
     """
 
-    async def send_to_phone(self, ctx: CallContext, request: PhoneMessageRequest) -> ToolEnvelope:
+    async def send_to_phone(
+        self, ctx: CallContext, request: PhoneMessageRequest, confirmation: ConfirmationRound
+    ) -> ToolOutcome:
         """Put one note on one listed person's phone. Scope `household:write`.
 
         Nothing of the note, the person or the phone is audited or logged.
@@ -319,6 +328,8 @@ class SpeechUseCase(Protocol):
         """The rooms household.yaml names, as it spells them: what the tool's description lists."""
         ...
 
-    async def say_in_room(self, ctx: CallContext, request: SayInRoomRequest) -> ToolEnvelope:
+    async def say_in_room(
+        self, ctx: CallContext, request: SayInRoomRequest, confirmation: ConfirmationRound
+    ) -> ToolOutcome:
         """Start the speech script for one room, without waiting for it. Scope `household:write`."""
         ...

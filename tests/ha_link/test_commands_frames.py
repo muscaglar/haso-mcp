@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-from haso_house.domain import EventOrigin, StateChanged
+from haso_house.domain import EventOrigin, RegistryChanged, StateChanged
 from haso_house.ha.commands import (
     UNKNOWN_ERROR,
     ErrorFrame,
@@ -162,3 +162,40 @@ def test_an_event_that_names_one_entity_and_carries_anothers_state_is_refused() 
 
     with pytest.raises(HaDecodeError, match="another entity"):
         decode_event(event_frame("state_changed", data))
+
+
+def _update(**changes: object) -> dict[str, Any]:
+    return {"action": "update", "entity_id": "media_player.lounge_tv", "changes": changes}
+
+
+@pytest.mark.parametrize(
+    ("event_type", "data", "describes_only"),
+    [
+        ("entity_registry_updated", _update(supported_features=0), True),
+        ("entity_registry_updated", _update(capabilities=None, original_name="TV"), True),
+        ("device_registry_updated", _update(sw_version="18.1"), True),
+        # One field a permission is read from is enough, whatever came with it.
+        ("entity_registry_updated", _update(supported_features=0, labels=[]), False),
+        ("entity_registry_updated", _update(area_id=None), False),
+        ("entity_registry_updated", _update(hidden_by=None), False),
+        ("entity_registry_updated", _update(options={}), False),  # names the switch behind a light
+        ("entity_registry_updated", _update(original_device_class="blind"), False),
+        ("device_registry_updated", _update(labels=[]), False),
+        ("device_registry_updated", _update(area_id="lounge"), False),
+        ("area_registry_updated", _update(icon=None), False),
+        # Anything that does not say what changed is taken for the worst.
+        ("entity_registry_updated", _update(), False),
+        ("entity_registry_updated", _update(a_field_of_next_year=1), False),
+        ("entity_registry_updated", {"action": "update", "changes": ["icon"]}, False),
+        ("entity_registry_updated", {"action": "create", "changes": {"icon": None}}, False),
+        ("entity_registry_updated", {"action": "remove"}, False),
+        ("entity_registry_updated", None, False),
+    ],
+)
+def test_only_an_update_that_names_nothing_but_descriptions_is_one_that_describes_only(
+    event_type: str, data: Any, describes_only: bool
+) -> None:
+    event = decode_event(event_frame(event_type, data))
+
+    assert isinstance(event, RegistryChanged)
+    assert event.describes_only is describes_only

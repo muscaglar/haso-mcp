@@ -11,6 +11,7 @@ import stat
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any, cast
 
 import yaml
@@ -54,16 +55,21 @@ class _Problem:
     text: str
 
 
-def load_settings(path: Path | None, environ: Mapping[str, str]) -> Settings:
+def load_settings(
+    path: Path | None,
+    environ: Mapping[str, str],
+    defaults: Mapping[str, Path] = MappingProxyType({}),
+) -> Settings:
     """Return the validated settings: the file at `path`, overridden by `HASO_MCP_*` variables.
 
-    `path` None configures from `environ` alone; an empty variable counts as unset. Raises
+    `path` None configures from `environ` alone; an empty variable counts as unset. `defaults`
+    stand in for keys that neither gives, for a command that needs no value there. Raises
     `ConfigError`, which names the source that supplied the refused key and never a value.
     """
     from_file = _read_settings_file(path)
     from_environment = _environment_overrides(environ)
     try:
-        return Settings.model_validate({**from_file, **from_environment})
+        return Settings.model_validate({**defaults, **from_file, **from_environment})
     except ValidationError as error:
         findings = error.errors(include_url=False, include_context=False, include_input=False)
         problems = [

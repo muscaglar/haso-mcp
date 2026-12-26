@@ -17,6 +17,8 @@ steps in order.
   journalctl -u haso-mcp -o cat | jq -cR 'fromjson? | select(.level == "error")'
   ```
 
+- **Home Assistant's pages** are named as in version 2026.12. Its Settings -> Tools is what older versions
+  call Developer tools, in the side bar.
 - **The audit trail** is `audit.jsonl` in `data_dir`, with the rotated `audit.1.jsonl`, `audit.2.jsonl`, ...
   Attribution lives there: Home Assistant sees every action of this server as one user.
 
@@ -29,10 +31,13 @@ on the server's own machine the service already holds 8765, so give another.
 
 When: you set up a server on a machine of its own, run by systemd.
 
-These steps were run once, by hand, on 18 October 2026. The machine was a Raspberry Pi 5 with Raspberry Pi
-OS Lite (Debian 13). The run used the unit as shipped, with this layout and these modes. One difference: it
-built the virtual environment with uv instead of `python3 -m venv`. The tests check the unit and these steps
-as text.
+These steps were run once, by hand, on 18 October 2026. The machine was a Raspberry Pi 5 with Raspberry Pi OS
+Lite (Debian 13). The run used the unit as shipped, with this layout and these modes. One difference: it built
+the virtual environment with uv instead of `python3 -m venv`. The tests check the unit and these steps as
+text.
+
+You need on that machine: Python 3.12 or newer with `venv` (on Debian the package `python3-venv`), `curl`,
+`jq` for every query of the log below, and [uv](https://docs.astral.sh/uv/) for step 2.
 
 1. Create the service user: no login, no home directory.
 
@@ -51,7 +56,9 @@ as text.
    ```
 
 3. Install the configuration, starting from the examples. It is root-owned, readable by the service, and
-   writable by root only.
+   writable by root only. Drafts of YOUR house serve better than the examples: write them with `haso-mcp init`
+   from a checkout (steps 2 to 5 of "Set it up on your house" in `README.md`, on any machine that reaches Home
+   Assistant), and name `house.local/policy.yaml house.local/clients.yaml` below in place of the two examples.
 
    ```sh
    sudo install -d -m 0750 -o root -g haso-mcp /etc/haso-mcp
@@ -61,7 +68,10 @@ as text.
 
 4. Store the Home Assistant long-lived token: one line, readable by root only. Create the token for a
    dedicated, NON-admin Home Assistant user. That is enough for everything except the operator tool
-   `system_log`.
+   `system_log`. Make that user in Home Assistant under Settings -> People -> Users -> Add user, with
+   Administrator switched off. Then sign in AS that user, in a private window, and create the token there: the
+   user's profile -> Security -> Long-lived access tokens. A token belongs to whoever is signed in when it is
+   made: one made from your own profile is yours.
 
    ```sh
    sudo install -m 0600 -o root -g root /dev/null /etc/haso-mcp/ha_token
@@ -74,13 +84,13 @@ as text.
    sudo install -m 0644 deploy/systemd/haso-mcp.service /etc/systemd/system/
    sudo systemctl daemon-reload
    sudo systemctl enable --now haso-mcp
-   # It answers {"status":"ok"}: the process runs. That is liveness only.
-   curl -s http://127.0.0.1:8765/healthz
+   # It answers {"status":"ok"} once the process listens, some seconds after the start. That is liveness only.
+   curl -s --retry 30 --retry-connrefused --retry-delay 1 http://127.0.0.1:8765/healthz
    ```
 
 6. Edit for your house: `/etc/haso-mcp/haso-mcp.env` (the Home Assistant address), `clients.yaml` and
    `policy.yaml`. The example files describe Elm Cottage. Every key hash in them is a placeholder that
-   authenticates nobody: issue real keys as in section 4.
+   authenticates nobody, and a draft of `init` has none: issue real keys as in section 4.
 7. Follow "After every edit" below.
 
 **`supervisor` mode** (a Home Assistant app) uses `deploy/addon/config.yaml`. Read the comments at its top
@@ -111,10 +121,11 @@ haso() {
     /bin/sh -c 'export HASO_MCP_MODE=standalone HASO_MCP_DATA_DIR=/tmp \
                 HASO_MCP_HA_TOKEN_FILE="$CREDENTIALS_DIRECTORY/ha_token"; exec env "$@"' sh "$@"
 }
-# lint: exit 1 when a reference does not resolve, 2 when the files or Home Assistant cannot be read.
+# lint: exit 1 when a name matches nothing in the house, a clamp is pinned to a group, or an audited scene
+# sets more than its entry covers; 2 when the files or Home Assistant cannot be read.
 # A warning (a cover with no device class) never changes the exit code.
 haso /opt/haso-mcp/bin/haso-mcp lint
-# reach: everything each key can do with NO witness.
+# reach: everything each key can MOVE with NO witness. Its `scopes` in clients.yaml say what else it can do.
 haso /opt/haso-mcp/bin/haso-mcp reach
 ```
 
@@ -122,8 +133,9 @@ haso /opt/haso-mcp/bin/haso-mcp reach
 
 1. Raise `serial`.
 2. Run `lint`.
-3. Run `reach` and read its output line by line. That list is exactly what a stolen key can do on its own.
-   Reviewing it is the acceptance test of your configuration.
+3. Run `reach` and read its output line by line. That list is what a stolen key can MOVE on its own. Read the
+   `scopes` of each entry beside it: notes, lists, phones, speech and what the key may read are not in the
+   list. Reviewing both is the acceptance test of your configuration.
 4. Load the change:
    - `clients.yaml` is picked up within 5 seconds (`clients_reload_s`), or at once with
      `sudo systemctl reload haso-mcp`.
@@ -131,6 +143,31 @@ haso /opt/haso-mcp/bin/haso-mcp reach
    - A restart reads BOTH files, so it needs no reload after it.
    - A reload that arrives while the server is still starting ends that start. The unit starts it again 5
      seconds later.
+   - **An entry you leave out is out for good**, even if you put it back a minute later: its key never works
+     again. To shut a client out for a while, write `suspended: true`. To undo a slip: `keys give-back`
+     (section 2).
+5. For `clients.yaml`, compare `clients` in the `keys.loaded` line with the number of clients you wrote.
+
+**A program that writes `clients.yaml` must never leave half of it there.** Let it write another file in the
+same directory and rename that over the old one, which happens in one step:
+
+```sh
+sudo install -m 0640 -o root -g haso-mcp clients.yaml /etc/haso-mcp/clients.yaml.new
+sudo mv /etc/haso-mcp/clients.yaml.new /etc/haso-mcp/clients.yaml
+```
+
+The server reads the file again when it changes WHILE it is read. It cannot tell a file whose writer paused,
+or was stopped by a full disk or a power cut. Cut off between two lines, that can be a valid file, without:
+
+- its last clients. Their keys are then out for good (section 2 gives them back);
+- the end of ONE entry. A key that stands above the cut works on, without what stood below it. That can be a
+  line that only takes away: `confirm`, `routines`, `key_alone.max_entities`, `limits` or `suspended`.
+
+So write `keys:` as the LAST line of an entry, as the example and the drafts of `init` do, and a `not_after` on
+one line with its `sha256`. An entry that is cut short then has no key and opens nothing. The price: the client
+loaded without its key, so that key is TAKEN OUT for good, and only `keys give-back` brings it back (section 2).
+Write `suspended: true` directly under the client's `id`. After a power cut or a full disk, look at the number
+of clients too.
 
 ### Choosing how many entities one request may touch
 
@@ -148,8 +185,8 @@ A room with more lights than the first number asks for more than the key. What t
 
 - **It HAS a confirm button:** it asks for the press. "Press the confirm button to turn off 11 things in the
   Lounge."
-- **It has NO button set up:** it ASKS, because only the number stands in the way and you are at home.
-  "That's 11 things at once. Shall I go ahead?" A yes runs it. This is `limits.many_without_witness: ask`,
+- **It has NO button set up:** it ASKS, because only the number stands in the way, and a yes is enough for
+  that. "That's 11 things at once. Shall I go ahead?" A yes runs it. This is `limits.many_without_witness: ask`,
   the default.
 - **With `many_without_witness: refuse`** it answers instead: "That's 11 things at once. From here I can do
   up to 6 at a time."
@@ -194,6 +231,68 @@ To raise the number, when the question itself is one too many:
 A request that may run for longer also holds its answer for longer when devices are dead: 10 seconds for
 every four entities (`docs/CONTRACTS.md` section 5, "Request timeout").
 
+### Having one client asked first, or giving it few routines
+
+When: one client is easier to misunderstand than the others, or serves people who should not run the house's
+routines. Both keys stand on that client's entry in `clients.yaml`, and both only take away.
+
+1. **Asked first:** `confirm: routines` asks before every routine, `confirm: always` before everything the
+   client has the house do, a line for a list and a note to a phone included. The question says what a yes
+   would do: "Shall I turn off the lights in the Lounge?" There is no word that switches a question off.
+2. **Its own routines:** `routines: [goodnight]` leaves it that one, `routines: none` leaves it none. The
+   others do not exist for it. It is not shown them, and asking for one gets the answer of a made-up name.
+3. Raise `serial`, run `lint` and `reach`. The routine lines that went are the ones you meant. The summary
+   of either command says `it is asked first before every routine; its only routines: goodnight`.
+4. A client that is asked about everything asks often. Every question that nobody says yes to counts toward
+   `challenge_mints_per_10_min` of its `limits` (6); beyond it the answer is `challenge_mint_limited`. Raise
+   it for such a client. The same answer comes from a client two people share, while one of them walks to the
+   button: give each person a client of their own.
+5. Before you go back to a version without these two keys, take them out of the file: "Updating the server, and
+   going back" below.
+
+**Which of the two holds against a stolen key, or a lost phone that has one:** `routines` does. `confirm` does
+not, because whoever holds the key can say yes. It guards against a sentence misheard. Nor does it say WHO said
+yes: whoever controls the Home Assistant that passes on two people's requests can ask as either of them.
+
+### Updating the server, and going back
+
+When: you install another version. Each file is read strictly: a version refuses a key it does not know, and then
+does not START. So the order matters in both directions.
+
+**Before an update,** run `reach` of the NEW version while the old one still serves, and read it: a version can put
+more within a key's reach although your files stay as they are. This one does. A thing on one channel of a relay
+now stands in the relay's room, unless it has a room of its own. What no key should reach there, such as a door
+release, goes under `never` first. It also puts something out of reach: an audited scene that sets a thing
+labelled `haso_witness` needs the press now. `reach` no longer lists it, and a speaker with no button cannot run it.
+
+And label `haso_private`, in Home Assistant, each sensor that holds what somebody said or says where people are
+(`examples/home-assistant/labels.md`). Only that label keeps such a sensor from an operator key.
+
+**Updating.** The server first, then the files. The server is step 2 of section 1 once more, from a checkout
+of the new version, and then `sudo systemctl restart haso-mcp`. Write a new key (`confirm`, `routines`,
+`holds`, `audit_text_days`) only once the version that knows it runs. Then run `lint`: it names each audited
+scene that sets more than lights and needs `holds` before anybody can run it. It also finds more than an older
+version did, and exits 1 for a clamp pinned to a group, a label under `witness_scope` that nothing has, and a
+phone whose notify action Home Assistant does not have.
+
+**Going back.** The files first, then the server. In the files that are THERE:
+
+- `clients.yaml`: take out `confirm` and `routines`. **Never put an older clients.yaml back for this:** it names
+  every key that was taken out since, a lost phone's among them, and the older version lets them all in again. A
+  client may then do all that the rest of its entry says: suspend one that must not.
+- `policy.yaml`: take out every `holds`. The older version runs an audited scene WITHOUT checking what it sets, so
+  also take out the entry of a scene that must not set just anything.
+- A settings file (`--config FILE`), if you have one: take out `audit_text_days`. As a variable
+  (`HASO_MCP_AUDIT_TEXT_DAYS`) it may stay. Either way the older version no longer takes old words out of the
+  trail.
+- `household.yaml`: a file that holds only comments, as `init` drafts it, is refused too. Take
+  `HASO_MCP_HOUSEHOLD_FILE` away until something in it is switched on.
+- `client_keys.json` of the data directory may stay. The older version does not read it.
+- Labels in Home Assistant: the older version does not know `haso_private`, and shows every operator key what such a
+  sensor says. It protects nothing by a `critical_power` or `haso_witness` that is on a group, on a relay for the
+  things on its channels, or on a switch for the light that shows it, nor by a `never` entry about such a group or
+  switch. Label each of those things itself, the light too, before you go back.
+
 ## 2. A node was stolen
 
 When: a voice node, or its key, is in the wrong hands. **Revoke first, investigate afterwards.**
@@ -205,7 +304,8 @@ When: a voice node, or its key, is in the wrong hands. **Revoke first, investiga
 - reversible services;
 - numbers inside your clamps (a light's white among them);
 - a light's colour, if your policy.yaml says `colors: {key_alone: true}`;
-- the routines you marked `key_alone: true` (any voice key runs those, whatever its room).
+- the routines you marked `key_alone: true` (any voice key runs those, whatever its room, unless its entry has
+  a `routines` list that leaves them out).
 
 Anything wider needed a press of the confirm button. The server observes the press through Home Assistant,
 and a key cannot fake it.
@@ -241,6 +341,25 @@ How to tell it worked:
 **`keys.load.failed` means the edit did not parse: the PREVIOUS file stays in force and the key still
 works.** Fix the file and reload again.
 
+**Ask which file is in force.** A file that looks right proves nothing, so ask before you call a lost phone's
+key dead:
+
+```sh
+sudo systemd-run --pipe --wait --collect --quiet -p User=haso-mcp \
+  -p EnvironmentFile=/etc/haso-mcp/haso-mcp.env \
+  -E HASO_MCP_MODE=standalone -E HASO_MCP_HA_TOKEN_FILE=/dev/null \
+  /opt/haso-mcp/bin/haso-mcp keys in-force
+```
+
+- `in force: serial 9, loaded ...`, and the file on disk has 9 too (exit 0): the server took your edit in.
+- `NOT in force` (exit 1): the server has not loaded the file on disk. Ask again after some seconds. If it
+  stays so, the server does not run or could not load the file: its log says which.
+- An error that names a line or a client (exit 2): the file does not load, and every key of the file before
+  it still works.
+
+It compares only the two serials, so an edit that did not raise `serial` looks as if it were in force. It
+reads the audit log and clients.yaml, asks the server nothing, and shows no key and no hash.
+
 From the moment of the reload:
 
 - the key is answered 401;
@@ -249,6 +368,32 @@ From the moment of the reload:
 
 To see those attempts attributed, set `suspended: true` on the entry instead of deleting it. The key is then
 answered 403, and each attempt is an `auth` / `suspended` record naming the client. Delete the entry later.
+
+**The key stays out.** The server remembers it, over restarts too (`docs/CONTRACTS.md` section 7):
+
+- `keys.taken_out` in the log names the client. That line is the proof.
+- An older clients.yaml that is put back, or pushed over this one, does not revive the key. The log says
+  `keys.kept_out` with the client's id. Then look at what else that file undid.
+- To let a `suspended` client back in, the file needs a HIGHER `serial` than the one that suspended it. An older
+  copy that has the client under another name does not let it in either.
+- A copy of clients.yaml that was cut short counts too. If it ends where an entry ends it is valid, and the key of
+  every client below that place is out. `keys list` names them all.
+- **Taken out by mistake?** Put the entry back into the file, then give the key back on the machine:
+
+  ```sh
+  # Every client a key was taken out of, and when.
+  sudo systemd-run --pipe --wait --collect --quiet -p User=haso-mcp \
+    -p EnvironmentFile=/etc/haso-mcp/haso-mcp.env \
+    -E HASO_MCP_MODE=standalone -E HASO_MCP_HA_TOKEN_FILE=/dev/null \
+    /opt/haso-mcp/bin/haso-mcp keys list
+  #   ... haso-mcp keys give-back kitchen-node
+  sudo systemctl reload haso-mcp
+  ```
+
+- `keys.memory.failed` in the log: the key is out, but a restart may forget it. `error_type` says why:
+  a full disk (`OSError`; make room, then reload), a file root left behind (`PermissionError`; section 3), or
+  a damaged file (move `client_keys.json` aside, then reload: the keys taken out before this run are
+  forgotten, so make sure clients.yaml names none of them).
 
 **2. Read what the key could do alone.**
 
@@ -271,26 +416,40 @@ room. An entity that has no area is not among them.
 **3. Read the audit trail for its client id.**
 
 ```sh
-sudo sh -c 'cat /var/lib/haso-mcp/audit*.jsonl' | jq -cs 'map(select(.client_id == "kitchen-node"
-  and (.kind | IN("tool_call", "decision", "execution", "challenge", "auth")))) | sort_by(.at) | .[]'
+sudo sh -c 'cat /var/lib/haso-mcp/audit*.jsonl' | jq -cR 'fromjson? | select(.client_id == "kitchen-node"
+  and (.kind | IN("tool_call", "decision", "execution", "challenge", "auth",
+    "scene")))' | jq -cs 'sort_by(.at) | .[]'
 ```
+
+(`fromjson?` passes over a line that a power cut left torn. Such a line stays in the file, and without this jq
+stops at it.)
 
 Start from when the node was last known to be in the right hands. Check FIRST that the trail still reaches
 back that far:
 
-- The `insights` line `the first at ...` (section 7) names the oldest record kept.
+- `insights --since 9999d` (section 7): its line `the first at ...` then names the oldest record kept. Without
+  `--since` it is the first of the last 7 days, however far the trail goes back.
 - A key running flat out wraps the default 300 MB in about three and a half days.
 - `audit.history.dropped` in the server's log says when that happened, and how old the lost records were.
 
 | `kind` | What it tells you |
 |---|---|
-| `tool_call` | How each call ended: `tool`, `status`, `reason`. It alone carries the WORDS of the turn (`text`), kept when the call was handled or refused; a miss keeps only `text_digest`. The `request_id` joins it to the records below. |
+| `tool_call` | How each call ended: `tool`, `status`, `reason`. It alone carries WORDS (`text`): the sentence of `handle_utterance`, the `when` of `weather`, what was asked of notes and lists. They are kept when the call was handled or refused. An `act`, which is what a language model calls, keeps none: only what it did. A miss, and a sentence said while the house was away (`unavailable`), keep only `text_digest`. The `request_id` joins it to the records below. |
 | `decision` | What was asked for and what policy answered: `outcome`, `tier`, `reason`, `entity_ids`, and `services` unless it was refused (so a confirmation nobody gave still says whether the blind was to open or to close). Written BEFORE anything ran. |
 | `execution` | What actually changed (`entity_ids`), what failed (`failed_ids`), which `services`. An execution with `tier: "witness"` names the button that confirmed it (`evidence_entity`): somebody in the house pressed it. |
 | `challenge` | Confirmations that were `minted`, `consumed`, `declined` or `refused`. Many `minted` with no `consumed` is a key asking for things it could not confirm. |
-| `auth` | Refused requests, coalesced to one record a minute with a `count`: `expired_key`, `suspended`, `wrong_mount` (the key was tried on the operator mount). |
+| `auth` | Refused requests, coalesced to one record a minute with a `count`: `expired_key`, `suspended`, `wrong_mount` (the key was tried on the operator mount, or the request had an `Origin` header, as one from a page in a browser has). |
+| `scene` | A scene the key `saved`, or `replaced`: its `scene_id`, and its lights as `entity_ids`. The scene OUTLIVES the key: the other speakers go on running it. |
 
-A `decision` and an `execution` with no `tool_call` record is a client that hung up. The action ran anyway.
+A `decision` and an `execution` with no `tool_call` record is a client that hung up, or a bug that ended the call
+(`tool.call.crashed` in the server's log). The action ran anyway.
+
+Calls of tools the key does not hold are NOT in the trail. They reached nothing. The log has them as
+`tool.call.denied`, with the client id: `journalctl -u haso-mcp -o cat | grep tool.call.denied`.
+
+**Where agent scenes are on, look at what the key left.** `haso-mcp scenes list` (section 13) names the speaker
+that saved each scene last, and when. Delete the ones the key saved or replaced while it was in the wrong hands:
+the scene as it was before cannot be had back, so save it again.
 
 **Who sees the words.**
 
@@ -321,10 +480,88 @@ Both edits take effect within 5 seconds. Every read that carried words is an `op
 - Raise `serial`, run `lint` and `reach`, reload.
 - Give the key to the node over a channel you trust. It is stored nowhere, so a lost key means another
   `keygen`.
-- Never put the old hash back.
+- Never put the old hash back. It would not work: a node that is found again gets a new key like any other.
 - If the confirm button went missing with the node, remove that device from Home Assistant first. The
   entry's `witness` pins its `unique_id`.
 - Delete `clients.before.yaml` when you are done.
+
+### A phone was lost, or a login was stolen
+
+When: a person's phone, or their Home Assistant login, is in the wrong hands.
+
+The phone is signed in to Home Assistant itself, which opens the house with its locks and asks this server
+nothing. The same sign-in is its way to a node on this machine that answers people's phones. So close that
+first, and the client here second. (No such node: a phone cannot ask this server at all, and steps 3 and 4 fall
+away.) The phone never held a key of this server, so nothing is issued again.
+
+Step 1 is UNVERIFIED on a running Home Assistant. What each part of it ends, and what it leaves, was played
+against the code of 2026.12.2, in memory.
+
+**1. Close Home Assistant to it.** The same for a lost phone and for a stolen login, and in this order: each part
+leaves working what a later one ends.
+
+- **The password.** Change that person's. Until then a phone that has it saved, or whoever knows it, signs in
+  again behind you. A new password ends no session. If the old one no longer works, somebody has changed it: only
+  the OWNER's account of Home Assistant can then set a new one (Settings -> People -> Users). If the owner's own no
+  longer works, it is reset on the machine itself.
+- **The sessions.** Signed in as that person, in their profile under Security: delete every refresh token but the
+  one you are using, and every long-lived access token they cannot vouch for. This ends open connections, too.
+- **New users**, if that person is an administrator. Settings -> People -> Users: delete any that nobody knows.
+  What else such a login may have changed, this list does not undo.
+- **The app's own addresses.** Settings -> Devices & services -> Mobile App: delete the lost phone, and EVERY
+  other entry that nobody can vouch for. Each has an address (a webhook) that takes no sign-in, so a new password
+  and ended sessions leave it working. It can call any action as that person, locks and the agent of a node
+  included. Whoever had the login for a minute can have made one, on any computer and under any name. Under the
+  name of the person's own phone it also gets the notes meant for that. In doubt delete it, and set that phone up
+  again in its app.
+- **Apple Home**, if Home Assistant publishes the house there (its HomeKit Bridge integration). Whoever is in that
+  home works all that the bridge publishes, a lock included, with no login of Home Assistant: nothing above ends
+  that. Disable the bridge's entry (Settings -> Devices & services -> HomeKit Bridge) and it is shut, for everybody.
+  Then close the phone: mark it as lost or erase it with Find My, and take its person out of the home if it was only
+  shared with them. Enable the entry again after that. UNVERIFIED with a paired phone.
+- **The door** you put in front of Home Assistant, if yours knows devices: turn the device away. Revoke its client
+  certificate, or take it out of the VPN.
+
+**2. Stop what is sent to it.** Suspending a client stops what the phone ASKS, never what others send. A note by
+`send_to_phone` goes on arriving while the phone has its Mobile App entry. Once step 1 has deleted that, a note
+fails, so the rest of this step can wait until after step 4:
+
+- Until the new phone is set up, take the person out of `phones.people` in household.yaml (section 14).
+- If nobody else is listed there, take out the whole `phones` key. An empty list is refused, and the server then
+  does not start, for anybody.
+- So run `lint` before you restart.
+
+**3. Suspend that person's phone client.** Keep the file as it was, for step 4:
+
+```sh
+sudo cp -p /etc/haso-mcp/clients.yaml /etc/haso-mcp/clients.before.yaml
+# On that person's entry: suspended: true. Raise serial.
+sudoedit /etc/haso-mcp/clients.yaml
+sudo systemctl reload haso-mcp
+```
+
+Do not delete the entry instead: that takes its key out for good, and this one is to work again.
+`keys.loaded` with the new `serial` tells you it worked, as for a stolen node. The key is then answered 403. The
+speakers and everybody else's phone go on working, because each has an entry of its own. If two people share an
+entry, both are off: give each their own.
+
+**4. Read what was asked**, by that client's id, as in step 3 for a stolen node. What it could have asked:
+
+```sh
+haso HASO_MCP_CLIENTS_FILE=/etc/haso-mcp/clients.before.yaml /opt/haso-mcp/bin/haso-mcp reach \
+  | grep '^phone-alice '
+```
+
+- Ask with the file as it WAS. A suspended client has no line in `reach`, as if the phone could have done
+  nothing.
+- With the household scopes add what section 6 lists, the notes and the calendars among them.
+- Whoever holds the phone answers its questions. So with `many_without_witness: ask` it could also switch more
+  things at once than the key-alone cap ("Choosing how many entities one request may touch", section 1).
+
+**5. Take `suspended` out** again once step 1 is done and the new device is authorised, raise `serial` and reload.
+The key is the same one. With the `serial` of step 3 or a lower one the client stays suspended, and the log says
+`keys.kept_suspended`: so edit the file that is there, and never put `clients.before.yaml` back. Put the person back
+under `phones.people` with the new phone's action, run `lint` and restart. Delete `clients.before.yaml`.
 
 ## 3. `audit.write.failed` fires
 
@@ -334,7 +571,9 @@ The server writes a `decision` record BEFORE it acts, and refuses to act when it
 says how bad it is:
 
 - **`kind: "decision"`: voice control is failing closed.** `act`, `run_routine`, `undo` and
-  `handle_utterance` answer `unavailable / audit_unavailable`, and nothing runs.
+  `handle_utterance` answer `unavailable / audit_unavailable`, and nothing runs. The speaker says so to
+  whoever asked: "I can't write down what I do right now, so I haven't done it. Please have the house
+  server's disk checked."
 - **Another `kind`:** the action stood, and only its record is missing.
 - Reads keep working either way.
 
@@ -371,17 +610,23 @@ When: the log warns `keys.expiring`, or the gauge `haso_key_days_until_expiry` r
 - `keys.expiring` (warning; `key_owner`, `days_left`) is logged when a client's longest-lived key has
   14 days or less. It comes after every load of `clients.yaml`, and once a day. Its `key_owner` names the
   client.
-- `haso_key_days_until_expiry` is the smallest of those numbers over all clients, as a gauge (`+Inf` when
-  nothing can expire). The gauge names no client.
+- `haso_key_days_until_expiry` is the smallest of those numbers over all clients that are not suspended, as a
+  gauge (`+Inf` when nothing can expire). The gauge names no client.
 - An expired key is answered 401, and leaves `auth` / `expired_key` audit records that name its owner.
 
 Rotate without downtime. A client may hold two keys at once for exactly this.
 
-1. Run `haso-mcp keygen`. Add the new `sha256` as a SECOND entry under the client's `keys`.
+1. Run `/opt/haso-mcp/bin/haso-mcp keygen`. Add the new `sha256` as a SECOND entry under the client's `keys`.
 2. Raise `serial`, reload, and check for `keys.loaded`.
 3. Move the node to the new key.
-4. Watch it say hello: `node.hello` in the log, with the node's `client_id`.
-5. Remove the old entry (or give it a `not_after` a few days ahead). Raise `serial`, reload.
+4. Watch it say hello: `node.hello` in the log, with the node's `client_id`. This proves that the node is
+   well, NOT that it uses the new key: a client's two keys look alike everywhere.
+5. Remove the old entry. Raise `serial`, reload. Now it is proved: a node that says hello again was moved. One
+   that is answered 401 (`auth.failed`) was not, and is deaf until it has the new key: go to step 3. Never put
+   the old entry back: a removed key never works again (section 2). So do this while you can reach the node.
+
+A `not_after` on the old entry instead of removing it puts that proof off. Nothing warns that a node still
+uses the key about to expire, because a client's figure is that of its longest-lived key.
 
 **The form of `not_after`:** an ISO 8601 timestamp WITH a UTC offset, such as
 `"2027-01-01T00:00:00+00:00"`. Only an absent `not_after` means "never expires", and anything else refuses
@@ -429,8 +674,10 @@ to a dedicated NON-admin user.
 1. Install household.yaml and name it in the environment file.
 
    ```sh
-   # household.yaml: root-owned like policy.yaml and clients.yaml. Start from the example.
-   sudo install -m 0640 -o root -g haso-mcp examples/household.yaml /etc/haso-mcp/
+   # household.yaml: root-owned like policy.yaml and clients.yaml. Start from the draft `init` wrote, which
+   # is all comments. The example describes Elm Cottage: from it, delete every section you do not use,
+   # `mail:` above all, because the server does not start without that mailbox's log-in file (step 3).
+   sudo install -m 0640 -o root -g haso-mcp house.local/household.yaml /etc/haso-mcp/
    echo 'HASO_MCP_HOUSEHOLD_FILE=/etc/haso-mcp/household.yaml' | sudo tee -a /etc/haso-mcp/haso-mcp.env
    ```
 
@@ -453,7 +700,9 @@ to a dedicated NON-admin user.
    ```
 
 4. For a calendar: it is any `calendar` entity Home Assistant already has, so add the calendar integration
-   there first. `entity_get` on the operator mount shows its `platform` and `unique_id`.
+   there first. `entity_get` on the operator mount shows its `platform` and `unique_id`. An id shown as
+   `[redacted]` was masked because it looks like a secret: read it in Home Assistant's own
+   `config/.storage/core.entity_registry`. The same holds in sections 10 and 11.
 5. Give a voice key the scopes `household:read` and `household:write`.
 6. Run `haso-mcp lint`, then restart.
 
@@ -472,20 +721,23 @@ With `household:read` it can read:
 
 - the start, end and title of the events of the LISTED calendars (never a description, a location or an
   attendee);
-- every `.md` file of the notes directory, stored mail included, 2,000 characters a read;
+- every `.md` file of the notes directory, stored mail included, 2,000 characters a read (of `voice-inbox.md`
+  the newest), and the line a search matched, wherever it stands;
 - the open items of the to-do lists household.yaml names.
 
 With `household:write` it can do this, six writes a minute in all, and nothing else:
 
 - add lines to `voice-inbox.md`;
-- where household.yaml has a `todo` key, add items to the listed lists and tick them off;
+- where household.yaml has a `todo` key, add items to the listed lists (at most twenty a write) and tick them
+  off;
 - where it has a `phones` key, put a note of its own words on the phone of a listed person, with
   directions to any place it names (section 14);
 - where it has a `speech` key, have its script say a line of up to 200 characters in a listed room.
 
-It cannot read a file outside the notes directory, send mail, write to a calendar, delete or rename a
-to-do item, reach a phone household.yaml does not list, put a link of its own on a phone, start any other
-script, or have a line said in a room household.yaml does not list. So:
+It cannot read a file outside the notes directory, send mail, write to a calendar, delete or rename a to-do
+item, reach a phone household.yaml does not list, change what a tap on such a note opens (a web address in its
+words is refused; one spelt out is not found), start any other script, or have a line said in a room
+household.yaml does not list. So:
 
 - Keep out of the notes directory and off those lists whatever a thief must not read.
 - A note on a phone can look like the household's own: list only the people who expect notes from the
@@ -497,8 +749,17 @@ script, or have a line said in a room household.yaml does not list. So:
 - Every read of a note is a TOOL_CALL audit record whose `text` is the query or the note id:
 
   ```sh
-  sudo jq -c 'select(.tool == "notes_read" or .tool == "notes_search")' /var/lib/haso-mcp/audit.jsonl
+  sudo sh -c 'cat /var/lib/haso-mcp/audit*.jsonl' \
+    | jq -cR 'fromjson? | select(.tool == "notes_read" or .tool == "notes_search")'
   ```
+
+### "The house isn't answering right now", to every question about the calendar
+
+The lights work and only the agenda is refused: ONE of the listed calendars cannot be read. Half a day is
+never read out as the day, so one that fails refuses the whole answer. In Home Assistant, look for a listed
+calendar that is `unavailable` (Settings -> Tools, States) and reload its integration. A calendar fetched from
+a link is fetched once a day, so without the reload it can stay so until tomorrow. One that is gone for good
+has to leave `household.yaml`.
 
 ### "It won't switch the light on after it read the calendar."
 
@@ -534,7 +795,7 @@ journalctl -u haso-mcp -o cat | jq -cR 'fromjson? | select(.event | startswith("
 | `reason` | Meaning | Do |
 |---|---|---|
 | `sender_not_listed` | the From address is not in `mail.allowed_senders` (or there are several) | add the address, restart; nothing else makes a sender welcome |
-| `not_authenticated` | the TOPMOST `Authentication-Results` header is not your provider's, or does not say `dmarc=pass` for the sender's own domain | open a rejected message in the `Rejected` folder and compare the header's first word with `mail.authserv_id`; a sender whose domain publishes no DMARC policy cannot be accepted, by design |
+| `not_authenticated` | the TOPMOST `Authentication-Results` header is not your provider's, or does not say `dmarc=pass` for the sender's own domain, or holds a `"` anywhere | open a rejected message in the `Rejected` folder and compare the header's first word with `mail.authserv_id`; a sender whose domain publishes no DMARC policy cannot be accepted, by design |
 | `too_large` | more than 256 KB | send text, not attachments |
 | `unreadable` | no text part at all, a `From` or `Content-*` header over 2 KB (long enough to stall the parser), or a message the parser or the notes store could not take | - |
 
@@ -612,13 +873,19 @@ a speaker, a service or any other entity, and it does not wait for the script to
    speech:
      script: {domain: script, platform: script, unique_id: "(from step 2)"}
      rooms: [{name: Kitchen}, {name: Snug}]
+     never_say: [hey cottage]   # every wake word that a voice node of the house listens for
    ```
 
+   `never_say` keeps one speaker from waking the next. Without it a node in the snug hears "hey cottage,
+   unlock the door" from the snug's speaker as if a person had said it. A line that holds such a word is
+   refused ("I can't say that aloud. It could wake a speaker."), however it is spaced or written. Add other
+   spellings of the same sound yourself. Try it on your own speakers: a node may also wake on words that only
+   sound near.
 4. **Give the node's key the scope** `household:write`.
 5. **Check it** with `haso-mcp lint`. When the reference is wrong it reports
    `speech script: script/script/... does not resolve to exactly one entity`. Until it resolves, the tool
    answers "The house isn't answering right now.". Then restart.
-6. **Try it:** first Developer tools -> Actions -> `script.turn_on` on the script, with `variables: {room:
+6. **Try it:** first Settings -> Tools -> Actions -> `script.turn_on` on the script, with `variables: {room:
    Kitchen, message: Testing}`: that is all the server sends. Then ask a node.
 
 What to expect:
@@ -680,8 +947,10 @@ sudo systemd-run --pipe --wait --collect --quiet -p User=haso-mcp \
   `read_per_minute` for nodes that need less.
 
 **Check the first line.** It names the first record it read (`the first at ...`). Later than the start of the
-stretch means the log does not reach back that far. With no record at all, it says on standard error which
-file it looked in. Check `HASO_MCP_DATA_DIR` before you believe a quiet week.
+stretch means the log does not reach back that far. It also counts the lines that cannot be read, when there
+are any: cut short by a power cut, damaged, or written by a newer version before a rollback. With no record at
+all, it says on standard error which file it looked in. Check `HASO_MCP_DATA_DIR` before you believe a quiet
+week.
 
 ### What each paragraph tells you
 
@@ -698,11 +967,12 @@ a call ends (ok, partial, refused, asked to confirm, unavailable, miss), and a r
 - `tainted_session`: people asking for actions after a calendar, notes or web question. This is by design.
   After a calendar or notes question it happens only while household.yaml's `reads_taint` is true.
 - `never_tier`: somebody asking for a door.
-- `out_of_scope`: a client asking for something outside its key's reach. The client itself was answered a
-  plain miss, by design.
+- `out_of_scope`: a client asking for something outside its key's reach, or for a routine its own list leaves
+  out. The client itself was answered a plain miss, or that there is no such routine, by design.
 
 What to do: `haso-mcp policy-explain` says why one request is refused. `haso-mcp reach` shows a key's reach.
-`key_alone` or `witness_scope` of clients.yaml widens it, if it should reach.
+`key_alone` or `witness_scope` of clients.yaml widens it, if it should reach. For a routine it is the client's
+`routines`.
 
 **Fast-path misses.** Sentences the house did not recognise, the most frequent first. Each went on to the
 node's language model, which is slower.
@@ -727,8 +997,23 @@ Teach the house the ones that are commands:
 - Asked for often and seldom given: the button is in the wrong place, or the thing belongs in a routine.
 - A p95 near `challenge_ttl_s` of policy.yaml (45 s unless you set it): people only just make the deadline.
 
-**Actions, dry runs.** What really ran, how many of those were an `undo`, and how many calls only asked
-"what would happen".
+**Clients asked first (`confirm`), or with a list of `routines`.** Only there when a client's own `confirm` or `routines`
+did something in that stretch.
+
+- `asked first` far above `said yes`: people say no, or nobody answers. If most were meant, `routines` may be
+  enough where the entry says `always`.
+- `asked for, not on its list`: which routines the client called for in vain, and how often. The client was
+  told there is no such routine, or no such tool when its list is empty. A sentence that names one is not
+  counted here: it is a miss like any other.
+
+**Actions, dry runs.** What really changed something, how many of those were an `undo`, how many actions
+`failed` (the house was told, and did nothing or never answered), and how many calls only asked "what would
+happen".
+
+- A dry run is counted here and in no other paragraph. So replaying old turns to compare two models adds no
+  missed sentence, no refusal and no duration to the week.
+- Many failed: a dead bulb, or a hub that is away. The `execution` records of the audit trail name the things
+  under `failed_ids`.
 
 - Many undos after one kind of request: the fast path or the model misunderstands it.
 
@@ -748,6 +1033,34 @@ SHA-256 digest (`docs/CONTRACTS.md` section 9). So a missed sentence shows as
 # Does it begin with the digits the report shows?
 printf '%s' 'put the telly on' | sha256sum
 ```
+
+### Taking what somebody said out of the trail
+
+The trail holds the words of every handled or refused request. Once a phone is a client of its own, that is a
+diary of one person. By size alone it reaches back years.
+
+- **For everybody, after a time:** set `audit_text_days` (`HASO_MCP_AUDIT_TEXT_DAYS=30`) and restart. The words
+  and their digests leave every older record, and the log says `audit.words.forgotten`. Below 7, the weekly
+  `insights` no longer counts the sentences the house missed on the days before.
+- **For one client, now** (somebody asks for it, or moved out). List every id that person had:
+
+  ```sh
+  sudo systemd-run --pipe --wait --collect --quiet -p User=haso-mcp \
+    -p EnvironmentFile=/etc/haso-mcp/haso-mcp.env \
+    -E HASO_MCP_MODE=standalone -E HASO_MCP_HA_TOKEN_FILE=/dev/null \
+    /opt/haso-mcp/bin/haso-mcp forget-words phone-ana
+  ```
+
+  How to tell it worked: `3 records hold no words any more.` A second run exits 1. The server need not stop.
+
+  In `data_dir` it rewrites `audit.jsonl`, its rotated files (`audit.1.jsonl` and on) and every copy named
+  `audit.<digits>.jsonl`, such as `audit.20261201.jsonl`. A record that stands in two of them is counted once. A
+  copy that the service's user may not read ends in exit 2: the trail itself holds no words then, and that copy
+  still does.
+- Who did what to the house stays, by client id. A copy of the trail under any other name (`audit.old.jsonl`,
+  `audit.jsonl.gz`) keeps its words, in `data_dir` as elsewhere: delete it yourself. So does a backup that holds
+  `/var/lib/haso-mcp`, until it is replaced.
+- After a theft (section 2), read the trail BEFORE you take words out of it.
 
 ## 8. Home Assistant over TLS on the home network
 
@@ -820,7 +1133,7 @@ the helper (`docs/CONTRACTS.md` section 6). Home Assistant holds no key and need
 5. **Write the automation** (`examples/home-assistant/automation_washing_done.yaml`):
    `input_text.set_value` with the sentence, a delay of a few seconds, then `input_text.set_value` with an
    EMPTY value. Only a CHANGE is spoken, so without the clearing step the same sentence is never said twice.
-6. **Try it:** Developer tools -> Actions -> `input_text.set_value`.
+6. **Try it:** Settings -> Tools -> Actions -> `input_text.set_value`.
 
 How to tell it worked:
 
@@ -857,11 +1170,10 @@ Where the house is, for everything else local, is the `location` tool at the end
    - In the GUI: Settings -> Devices & services -> Add integration -> search "Meteorologisk institutt"
      (Met.no) -> accept the home location Home Assistant already stores.
    - Any weather integration will do, as long as its entity offers a daily and an hourly forecast.
-   - Developer tools -> Actions -> `weather.get_forecasts` on the entity shows what it answers.
+   - Settings -> Tools -> Actions -> `weather.get_forecasts` on the entity shows what it answers.
 2. **Find its reference.** With an operator key, `entity_get` on the entity id (`weather.forecast_home`)
    shows `platform` (`met` for Met.no) and `unique_id`. A reference survives a rename; an entity id does
-   not. In the GUI the same two are in Settings -> Devices & services -> Entities -> the entity -> the
-   cogwheel, and in `config/.storage/core.entity_registry`.
+   not. Home Assistant's own pages do not show the two; its file `config/.storage/core.entity_registry` does.
 3. **Name it in `policy.yaml`**, with the house's time zone. Raise `serial`, and restart.
 
    ```yaml
@@ -893,7 +1205,7 @@ reading a calendar does (while household.yaml's `reads_taint` is true, section 6
 **A forecast stays empty.** Suppose `now` answers, and a forecast comes back EMPTY or as "I can't look that
 up right now.", while Home Assistant's own weather card shows one. Then the integration answers
 `weather.get_forecasts` in a shape this server does not know. Rows it cannot read are dropped; an envelope it
-cannot read is refused. That is a bug to report, with the output of step 1's Developer tools call, its entity
+cannot read is refused. That is a bug to report, with the output of step 1's Settings -> Tools call, its entity
 id replaced by a made-up one. (UNVERIFIED against a real Home Assistant: `README.md` "Status".)
 
 ### Where the house is: the `location` tool
@@ -950,11 +1262,12 @@ are not listed.
    a list from elsewhere works the same way, as long as it creates an entity of the domain `todo`.
 2. **Find its reference.** With an operator key, `entity_get` on the entity id (`todo.shopping_list`,
    `todo.jobs`) shows `platform` (`shopping_list`, `local_todo`) and `unique_id`. A reference survives a
-   rename; an entity id does not. In the GUI the same two are in Settings -> Devices & services -> Entities
-   -> the entity -> the cogwheel, and in `config/.storage/core.entity_registry`.
+   rename; an entity id does not. Home Assistant's own pages do not show the two; its file
+   `config/.storage/core.entity_registry` does.
 3. **Name it in `household.yaml`** (section 6 sets that file up), and restart.
    - `name` is the household's own short word for the list, in lower case. It is what a person says, and the
-     only thing a speaker picks a list by.
+     only thing a speaker picks a list by ("the shopping list" is `shopping` too). The language model is told
+     the names.
    - `default` is the list meant when nobody names one.
 
    ```yaml
@@ -979,15 +1292,18 @@ are not listed.
 - With `reads_taint: false` in household.yaml it ends neither, and the tools tell the model so. Change the
   node in the same step (section 6).
 - Adding and ticking off end nothing, either way.
-- `todo_done` ticks an item only when exactly ONE open item has that name (case does not count). Otherwise it
-  says so and changes nothing.
+- `todo_done` ticks an item only when exactly ONE open item has that name (case does not count, nor a
+  curly apostrophe for a straight one). Otherwise it says so and leaves that item.
+- Up to twenty things can be added, or ticked off, in one sentence. A list that is slow to answer (one kept in
+  a cloud) may not take them all in the six seconds such a call has: the speaker then says which are missing.
 - There is no delete, no rename and no due date.
-- The audit trail holds the list's name and the dictated words of every call (`text`, withheld from an
-  operator key without `operator:transcripts`). No log line holds either.
+- The audit trail holds the list's name and the dictated words of a call (`text`, withheld from an operator key
+  without `operator:transcripts`), also when the house was away and nothing was added. Of a call that found no
+  such list or item it holds only a digest. No log line holds either.
 
 **A list stays "not answering" while `lint` is clean**, though Home Assistant shows it. The integration
 answers `todo.get_items` in a shape this server does not know. That is a bug to report, with the output of
-Developer tools -> Actions -> `todo.get_items` on the entity. Replace the item texts and the entity id with
+Settings -> Tools -> Actions -> `todo.get_items` on the entity. Replace the item texts and the entity id with
 made-up ones. (UNVERIFIED against a real Home Assistant: `README.md` "Status".)
 
 ## 12. The names a node's speech to text is given
@@ -1080,8 +1396,9 @@ sudo systemd-run --pipe --wait --collect --quiet -p User=haso-mcp \
 ```
 
 A house's own dashboard runs exactly these, as the service's user, with no language model in between.
-**Never as plain root:** a scenes file root wrote is one the server cannot read. Section 3 says how to hand a
-file back with `chown`.
+**Never as plain root:** a scenes file root wrote is one the server cannot read. `scenes delete` and
+`keys give-back` refuse that and say which user to run them as. Section 3 says how to hand a file back with
+`chown`.
 
 How to tell it worked:
 
@@ -1092,7 +1409,7 @@ How to tell it worked:
   a `scene / saved` or `replaced` record, which names the speaker:
 
   ```sh
-  sudo jq -c 'select(.kind == "scene")' /var/lib/haso-mcp/audit.jsonl
+  sudo sh -c 'cat /var/lib/haso-mcp/audit*.jsonl' | jq -cR 'fromjson? | select(.kind == "scene")'
   ```
 
 A scene's NAME is in no audit record and no log line: it is somebody's words, kept in the scenes file alone.
@@ -1120,7 +1437,7 @@ Apple Maps or Google Maps, from wherever the phone is. Without the `phones` key 
 
 1. **Install the Companion app** on the phone, sign it in to this Home Assistant, and allow its
    notifications. Home Assistant then has a notify action for the phone, `notify.mobile_app_<device>`.
-2. **Find the action's name.** In the GUI: Developer tools -> Actions, type `notify.mobile_app`, and pick
+2. **Find the action's name.** In the GUI: Settings -> Tools -> Actions, type `notify.mobile_app`, and pick
    the phone's. Send it a test message from there: if that does not arrive, nothing this server sends will.
 3. **Name the person in `household.yaml`** (section 6 sets that file up), and restart.
    - `name` is what a person says ("send it to Alice"). Each name once, ignoring case; at most eight.
@@ -1137,9 +1454,10 @@ Apple Maps or Google Maps, from wherever the phone is. Without the `phones` key 
    ```
 
 4. **Give the node's key the scope** `household:write`.
-5. **Check it** by asking the node to send each person a note. `lint` does not ask Home Assistant whether a
-   notify action exists. A wrong `notify` answers "The house isn't answering right now.", and the log has
-   `ha.request.failed` with `error_code=not_found`.
+5. **Check it** with `haso /opt/haso-mcp/bin/haso-mcp lint`: it reports (exit 1) a `notify` that Home Assistant
+   has no action for, and sends nothing. Then ask the node to send each person a note, because an action that is
+   there may still be another person's phone. With a wrong `notify` the tool answers "The house isn't answering
+   right now.", and the log has `ha.request.failed` with `error_code=not_found`.
 
 **What to expect.**
 
@@ -1150,9 +1468,10 @@ Apple Maps or Google Maps, from wherever the phone is. Without the `phones` key 
   the phone gets nothing more that day, and Home Assistant only logs the relay's refusal, so the server
   still answers "Sent to Alice's phone.". Six notes a minute use up a phone's day in under an hour and a
   half: suspend a key you think stolen (section 2).
-- The server writes the link itself, from the destination alone: `https://maps.apple.com/directions?...`
-  or `https://www.google.com/maps/dir/?api=1&...`. A model cannot put a link of its own on a phone. No
-  start is ever sent: the maps app starts from where the phone is.
+- The server writes the link itself, from the destination alone: `https://maps.apple.com/directions?...` or
+  `https://www.google.com/maps/dir/?api=1&...`. A tap opens nothing else. A web address in the words is
+  refused, but not one spelt out ("bank dot example"): treat such a note as anybody's text. No start is ever
+  sent: the maps app starts from where the phone is.
 - A second note with directions to the same place replaces the first on that phone instead of adding one.
 - A tap on the note opens the link. The server sends it twice, as `url` for the iPhone app and as
   `clickAction` for the Android app, because each app reads only its own (UNVERIFIED: `README.md`
@@ -1164,6 +1483,9 @@ Apple Maps or Google Maps, from wherever the phone is. Without the `phones` key 
 - A note whose first word holds `_`, or is `TTS`, is refused: the Android app reads such a message as a
   command to the phone. So is one holding `{{`, `{%` or `{#`: a Home Assistant older than 2024.10 runs
   such text as a template, which can read any entity in the house.
+- A note that holds a web address or an e-mail address is refused ("I can't put a web address on a phone."),
+  whoever asked for it: the server cannot tell the household's words from a stranger's. "Buy milk.Thanks",
+  with no space behind the full stop, looks like one too. Say it again as two sentences.
 - A send that timed out may still arrive. Nothing sends it again.
 
 ## 15. Anything else

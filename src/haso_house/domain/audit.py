@@ -12,7 +12,7 @@ from typing import Any, cast
 from haso_house.domain.actions import Tier
 from haso_house.domain.calls import EntryPoint, Mount
 from haso_house.domain.challenges import EvidenceKind
-from haso_house.domain.clients import ClientKind
+from haso_house.domain.clients import ClientConfirm, ClientKind
 from haso_house.domain.decisions import DecisionOutcome
 from haso_house.domain.envelope import EnvelopeStatus, ReasonCode
 from haso_house.domain.errors import InvalidValueError
@@ -25,6 +25,7 @@ from haso_house.domain.ids import (
     OutboxItemId,
     PolicyHash,
     RequestId,
+    RoutineId,
     SceneId,
     SessionId,
 )
@@ -90,6 +91,11 @@ class AuditRecord:
             a SCENE record: how many lights the scene holds.
         scene_id: The agent scene a SCENE record, or the DECISION of a scene's run, is about:
             its id, never its name, which is somebody's words.
+        confirm: The `confirm` of the client's entry that has the request asked about first: on a
+            DECISION on the key alone, both when it is asked and when a yes let it run, and on
+            a CHALLENGE that was minted for it, or consumed by a yes.
+        routine: On a DECISION that refused a routine policy.yaml declares and the client's own
+            list leaves out (`out_of_scope`): its id. An id nobody declared is never recorded.
         text: The utterance, stored only when `audit_text` says so; `text_digest` always is.
     """
 
@@ -124,6 +130,8 @@ class AuditRecord:
     evidence_entity: EntityId | None = None
     item_id: OutboxItemId | None = None
     scene_id: SceneId | None = None
+    confirm: ClientConfirm | None = None
+    routine: RoutineId | None = None
     priority: OutboxPriority | None = None
     tainted: bool | None = None
     wake_word: bool | None = None
@@ -141,10 +149,15 @@ class AuditRecord:
 
     @classmethod
     def from_wire(cls, wire: Mapping[str, JsonValue]) -> AuditRecord:
-        """Parse one audit log line; unknown keys are ignored, so an old build reads a new log.
+        """Parse one audit log line, so that an old build reads a new log.
+
+        An unknown key is ignored, and a word this build does not know leaves its field unset:
+        who did what, and when, is still told. `kind` and `status` are what a record IS; without
+        them it could be counted as something it is not.
 
         Raises:
-            InvalidValueError: `at` or `kind` is missing, or a value has the wrong shape.
+            InvalidValueError: `at` or `kind` is missing, a value has the wrong shape, or this
+                build knows no such `kind` or `status`.
         """
         try:
             # Each reader has checked and converted its value, which a type checker cannot see.
@@ -201,6 +214,12 @@ def _member[E: StrEnum](enum: type[E]) -> Callable[[JsonValue], E]:
     return lambda value: enum(_text(value))
 
 
+def _known_member[E: StrEnum](enum: type[E]) -> Callable[[JsonValue], E | None]:
+    """As `_member`, and None for a word a newer build wrote."""
+    words = {member.value: member for member in enum}
+    return lambda value: words.get(_text(value))
+
+
 _ENUMS: Mapping[str, type[StrEnum]] = {
     "kind": AuditKind,
     "event": AuditEvent,
@@ -213,14 +232,16 @@ _ENUMS: Mapping[str, type[StrEnum]] = {
     "tier": Tier,
     "evidence_kind": EvidenceKind,
     "priority": OutboxPriority,
+    "confirm": ClientConfirm,
 }
+_WHAT_IT_IS = ("kind", "status")
 _LISTS = ("entity_ids", "failed_ids", "services")
 _FLAGS = ("tainted", "wake_word", "dry_run", "replayed")
 
 
 def _reader_for(name: str) -> Callable[[JsonValue], object]:
     if name in _ENUMS:
-        return _member(_ENUMS[name])
+        return (_member if name in _WHAT_IT_IS else _known_member)(_ENUMS[name])
     if name in _LISTS:
         return _texts
     if name in _FLAGS:
@@ -235,10 +256,29 @@ _READERS: Mapping[str, Callable[[JsonValue], object]] = {
 """How to read each field back from its wire form; identifiers are plain strings on the wire."""
 
 
-def audit_text(text: str, status: EnvelopeStatus) -> tuple[str | None, str]:
-    """Apply the utterance retention rule: return `(text to store, digest)`.
+_TEXT_KEPT = frozenset(
+    {
+        EnvelopeStatus.OK,
+        EnvelopeStatus.PARTIAL,
+        EnvelopeStatus.REFUSED,
+        EnvelopeStatus.NEEDS_CONFIRMATION,
+    }
+)
+"""The calls whose words are kept, whatever the tool: the house handled them, or refused to."""
 
-    The text is dropped for a `miss`, whose words went on to a language model.
+_A_SENTENCE = frozenset({EntryPoint.HANDLE_UTTERANCE, EntryPoint.RUN_ROUTINE})
+"""The tools whose `text` is a whole sentence, which a node offers the house BEFORE its language
+model: `run_routine` has a text only when a sentence named the routine."""
+
+
+def audit_text(text: str, status: EnvelopeStatus, tool: EntryPoint) -> tuple[str | None, str]:
+    """Apply the retention rule for what a person said: return `(text to store, digest)`.
+
+    The text is dropped for a `miss`, whose words went on to a language model, and for a SENTENCE
+    answered `unavailable`: with the house away that is the answer to any sentence, and it went
+    on too. A note or a list item that could not be saved stands nowhere else, so its words stay.
+    It never raises: a text no encoding can write must not cost the record of its call.
     """
-    digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
-    return (None if status is EnvelopeStatus.MISS else text), digest
+    digest = hashlib.sha256(text.encode("utf-8", "surrogatepass")).hexdigest()
+    lost = status is EnvelopeStatus.UNAVAILABLE and tool not in _A_SENTENCE
+    return (text if lost or status in _TEXT_KEPT else None), digest

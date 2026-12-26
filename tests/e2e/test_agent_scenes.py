@@ -478,6 +478,30 @@ async def test_the_trail_names_a_scene_by_its_id_and_never_by_what_it_was_called
         assert "starlight" not in lines.casefold()
 
 
+async def test_a_scene_that_could_not_be_run_leaves_no_trace_of_its_name_either() -> None:
+    async with open_cottage(lounge_as_left) as cottage:
+        await save(cottage, "Starlight Supper", key=KITCHEN_NODE_KEY)
+
+        # Another room's scene is not this speaker's to run, so the sentence goes on as any does.
+        elsewhere = await cottage.call(
+            LOUNGE_NODE_KEY, "handle_utterance", said("starlight supper", "turn-15")
+        )
+        cottage.link.disconnect()
+        await cottage.clock.settle()
+        away = await cottage.call(
+            KITCHEN_NODE_KEY, "handle_utterance", said("starlight supper", "turn-16")
+        )
+
+        assert elsewhere.outcome == ("miss", "not_recognised")
+        assert away.outcome == ("unavailable", "house_not_synced")
+        calls = [
+            (record.text, record.text_digest)
+            for record in cottage.records(AuditKind.TOOL_CALL)
+            if record.tool == "handle_utterance"
+        ]
+        assert calls == [(None, None)] * 2, "a digest of a name can be guessed"
+
+
 async def test_with_no_agent_scenes_in_policy_neither_tool_exists() -> None:
     async with open_cottage(policy=replace(elm_policy(), max_agent_scenes=None)) as cottage:
         listed = await cottage.rpc(LOUNGE_NODE_KEY, "tools/list", {})

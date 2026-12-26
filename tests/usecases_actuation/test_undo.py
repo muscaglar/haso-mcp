@@ -15,11 +15,15 @@ import pytest
 from haso_house.domain import (
     ActionKind,
     ActRequest,
+    CallStatus,
+    DecisionId,
     EntityAction,
     EntityId,
+    EntityOutcome,
     EntityState,
     EntryPoint,
     EnvelopeStatus,
+    ExecutionReport,
     HouseService,
     IdempotencyKey,
     JsonObject,
@@ -29,7 +33,15 @@ from haso_house.domain import (
     UndoRequest,
 )
 from haso_house.ports import IdempotencyConflictError
-from haso_house.testing import Elm, lounge_node, make_state
+from haso_house.testing import (
+    Elm,
+    FakeClock,
+    RecordingTelemetry,
+    actuation_ref,
+    lounge_node,
+    make_state,
+)
+from haso_house.usecases.undo import UNDO_WINDOW_S, UndoMemory
 from tests.usecases_actuation.rig import FIRST, Rig, answered, ctx, final, routine, turn_on
 
 CEILING, HALLWAY, SPEAKER = Elm.kitchen_ceiling, Elm.hallway_ceiling, Elm.kitchen_speaker
@@ -92,6 +104,13 @@ async def test_undo_proposes_the_inverse_for_exactly_what_the_action_changed() -
             HouseService.LIGHT_TURN_ON,
             (ActionKind.SET_BRIGHTNESS, [CEILING], 50),
             id="a brightness of 128 in 255 is asked back as 50 per cent",
+        ),
+        pytest.param(
+            make_state(CEILING, "on", brightness=1),
+            _request(ActionKind.SET_BRIGHTNESS, CEILING, value=80),
+            HouseService.LIGHT_TURN_ON,
+            (ActionKind.SET_BRIGHTNESS, [CEILING], 1),
+            id="a night light at its lowest level is not switched off",
         ),
         pytest.param(
             make_state(CEILING, "off"),
@@ -352,3 +371,22 @@ async def test_an_answer_the_executor_replayed_does_not_change_what_undo_puts_ba
     assert again.detail["replayed"] is True
     assert _put_to_policy(rig) == (ActionKind.TURN_OFF, [CEILING], None)
     assert envelope.say == "Undone."
+
+
+async def test_a_run_that_outlived_what_is_remembered_of_it_and_changed_nothing_just_ends() -> None:
+    # Its own entry has expired, and the client's place is empty: what it asked for since was
+    # taken back, for it reached nothing.
+    clock, client_id, ref = FakeClock(), lounge_node().client_id, actuation_ref("turn-1")
+    memory = UndoMemory(clock, RecordingTelemetry())
+    slow, dropped, key = DecisionId("slow"), DecisionId("dropped"), IdempotencyKey("undo-1")
+    memory.begin(client_id, ref, slow)
+    await clock.advance(UNDO_WINDOW_S)
+    assert memory.last(client_id, key) is None
+    memory.begin(client_id, ref, dropped)
+    memory.drop(client_id, dropped)
+    done = EntityOutcome(CEILING, HouseService.LIGHT_TURN_ON, CallStatus.EXECUTED)
+    report = ExecutionReport(slow, (done,), clock.now(), clock.now())
+
+    memory.after_run(client_id, ref, report, {}, dispatched=clock.monotonic())
+
+    assert memory.last(client_id, key) is None

@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum, StrEnum
 from types import MappingProxyType
+from typing import ClassVar
 
 from haso_house.domain.errors import InvalidValueError
 from haso_house.domain.ids import (
@@ -227,10 +228,22 @@ class EntityOutcome:
     `error_code` is a short stable code when not EXECUTED, never free text from a third party.
     """
 
+    LOST_AFTER_SENDING: ClassVar[str] = "house_unavailable"
+    """The error code of an UNAVAILABLE call whose connection was lost: its outcome is not known.
+
+    The other one, `house_not_synced`, is raised before anything is sent."""
+
     entity_id: EntityId
     service: HouseService
     status: CallStatus
     error_code: str | None = None
+
+    @property
+    def may_have_changed(self) -> bool:
+        """Whether the call was accepted, or was sent and never answered: the device may act yet."""
+        if self.status is CallStatus.UNAVAILABLE:
+            return self.error_code == self.LOST_AFTER_SENDING
+        return self.status in (CallStatus.EXECUTED, CallStatus.TIMED_OUT)
 
 
 @dataclass(frozen=True, slots=True)
@@ -259,6 +272,12 @@ class ExecutionReport:
         """Entities with at least one call that was not accepted, in order, without duplicates."""
         failed = (o.entity_id for o in self.outcomes if o.status is not CallStatus.EXECUTED)
         return tuple(dict.fromkeys(failed))
+
+    @property
+    def touched_ids(self) -> tuple[EntityId, ...]:
+        """Entities that changed, or MAY have: a call that ran out of time is often carried out."""
+        touched = (o.entity_id for o in self.outcomes if o.may_have_changed)
+        return tuple(dict.fromkeys(touched))
 
     @property
     def is_complete(self) -> bool:

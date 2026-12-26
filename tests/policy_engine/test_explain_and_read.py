@@ -4,8 +4,12 @@ from __future__ import annotations
 
 import dataclasses
 import typing
+from dataclasses import replace
+
+import pytest
 
 from haso_house.domain import (
+    PRIVATE_LABEL,
     ActionKind,
     ApprovalMinter,
     ApprovalSeal,
@@ -15,10 +19,12 @@ from haso_house.domain import (
     Client,
     ConfirmationKind,
     DecisionOutcome,
+    Entity,
     EntityAction,
     EntityId,
     EntityVerdict,
     HouseService,
+    LabelId,
     LightLook,
     PolicyExplanation,
     ReasonCode,
@@ -270,6 +276,48 @@ def test_a_never_entity_is_not_readable_even_inside_the_clients_scope() -> None:
     ]
     assert Elm.front_door not in ids
     assert Elm.door_release not in ids
+
+
+def test_a_setting_that_a_device_brought_into_a_room_is_read_only_where_it_is_named() -> None:
+    # Home Assistant asks for an area whenever a device is new. One tap, and every setting of a
+    # panel or a phone, a line somebody asked it to remember included, stands in that room.
+    line = make_entity("text.panel_memory_1", area="kitchen", entity_category="config")
+    battery = make_entity("sensor.panel_battery", area="kitchen", entity_category="diagnostic")
+    bench, both = Bench.build(extra=[line, battery]), (line, battery)
+    node, labelled = kitchen_node(), replace(line, labels=frozenset({LabelId("haso_witness")}))
+    pinned = replace(node, key_alone=replace(node.key_alone, shared=frozenset({line.ref})))
+
+    assert bench.engine.readable(node, both, bench.snapshot) == (battery,)
+    assert bench.engine.readable(pinned, both, bench.snapshot) == both
+    assert bench.engine.readable(node, [labelled], bench.snapshot) == (labelled,)
+
+
+SAID = make_entity("sensor.last_heard", area="kitchen", platform="mqtt", labels=(PRIVATE_LABEL,))
+ADDRESS = make_entity("sensor.ana_phone_address", area="kitchen", platform="mobile_app")
+WHEREABOUTS = make_entity("sensor.ana_phone_area", area="kitchen", platform="bermuda")
+
+
+@pytest.mark.parametrize("private", [SAID, ADDRESS, WHEREABOUTS], ids=lambda e: e.ref.platform)
+def test_what_tells_of_a_person_is_read_only_where_the_entry_names_it(private: Entity) -> None:
+    # It stands in the kitchen, as a phone does that lies there: the last sentence somebody said,
+    # a street address, the room a phone is in. The room is no reason to read any of it aloud.
+    bench, node = Bench.build(extra=[private]), kitchen_node()
+    pinned = replace(node, key_alone=replace(node.key_alone, shared=frozenset({private.ref})))
+    labels = frozenset({*node.witness_scope.labels, PRIVATE_LABEL})
+    listing = replace(node, witness_scope=replace(node.witness_scope, labels=labels))
+
+    assert bench.engine.readable(node, [private], bench.snapshot) == ()
+    assert bench.engine.readable(listing, [private], bench.snapshot) == ()
+    assert bench.engine.readable(pinned, [private], bench.snapshot) == (private,)
+
+
+def test_a_private_label_changes_nothing_of_who_may_act() -> None:
+    lamp = make_entity("light.kitchen_reading_lamp", area="kitchen", labels=(PRIVATE_LABEL,))
+    bench = Bench.build(extra=[lamp])
+
+    decision = bench.evaluate(propose(kitchen_node(), bench.act(K.TURN_ON, lamp.entity_id)))
+
+    assert approved(decision).action.entity_ids == (lamp.entity_id,)
 
 
 def test_a_client_with_no_reach_reads_nothing() -> None:

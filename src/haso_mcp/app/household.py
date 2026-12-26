@@ -10,8 +10,10 @@ import os
 import stat
 from collections.abc import Callable, Coroutine
 from dataclasses import dataclass
+from datetime import tzinfo
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import yaml
 from mcp.server import Server
@@ -19,13 +21,17 @@ from mcp.server import Server
 from haso_house import ha, household
 from haso_house.domain import SpokenForms
 from haso_house.ports import (
+    AuditSink,
     CallGuard,
+    ChallengeLedger,
     ClientDirectory,
     Clock,
     ConfigSource,
+    ConfirmedWords,
     HaLink,
     HouseView,
     IdSource,
+    RateLimiter,
     TaintLedger,
     Telemetry,
 )
@@ -40,6 +46,11 @@ class HouseholdDeps:
     link: HaLink
     house: HouseView
     guard: CallGuard
+    challenges: ChallengeLedger
+    limiter: RateLimiter
+    audit: AuditSink
+    answers: ConfirmedWords
+    undo: household.LastAction
     taint: TaintLedger
     clients: ClientDirectory
     clock: Clock
@@ -71,8 +82,10 @@ def wire_household(
         ConfigError: The file, the notes directory or the mail credentials cannot be used.
     """
     try:
-        config = household.parse_household(load_yaml(path.read_bytes()))
-        return _wired(config, deps, mailbox)
+        raw = path.read_bytes()
+        if not raw.strip():  # a copy that failed, or a full disk: no owner's way to say "nothing"
+            raise household.HouseholdConfigError("household.yaml: the file is empty")
+        return _wired(household.parse_household(load_yaml(raw)), deps, mailbox)
     except household.HouseholdConfigError as error:
         failure = ConfigError(ConfigSource.HOUSEHOLD_FILE, str(error))
     except OSError as error:  # a typo in the path, a directory, another user's: no YAML fault
@@ -91,8 +104,18 @@ def _wired(
 ) -> Household:
     clock, telemetry = deps.clock, deps.telemetry
     reads_taint = config.reads_taint  # the desk does it, and the descriptions say so
+    # The house's ONE book of questions: a client has one open question, whichever mount asked it.
+    asking = household.AskFirst(
+        deps.guard, deps.challenges, deps.limiter, deps.audit, deps.answers, clock, telemetry
+    )
     desk = household.HouseholdDesk(
-        deps.guard, deps.taint, clock, telemetry, reads_taint=reads_taint
+        deps.guard,
+        deps.taint,
+        clock,
+        telemetry,
+        reads_taint=reads_taint,
+        asking=asking,
+        last_action=deps.undo,
     )
     agenda = notes = store = todo = phones = None
     notes_shared = False
@@ -111,7 +134,7 @@ def _wired(
         # say so.
         notes_shared = bool(directory.stat().st_mode & (stat.S_IWGRP | stat.S_IWOTH))
         store = household.MarkdownNotes(directory)
-        notes = household.NotesService(desk, store)
+        notes = household.NotesService(desk, store, _written_zone(config, deps.spoken))
     if config.todo is not None:
         lists = ha.TodoHa(deps.link, deps.house, config.todo.refs)
         todo = household.TodoService(desk, lists, config.todo)
@@ -134,8 +157,25 @@ def _wired(
         telemetry,
         reads_taint=reads_taint,
         people=() if config.phones is None else config.phones.names,
+        lists=() if config.todo is None else _default_first(config.todo),
     )
     return Household(config, server, tuple(services), notes_shared)
+
+
+def _written_zone(config: household.HouseholdConfig, spoken: SpokenForms) -> tzinfo | None:
+    """The zone the owner WROTE for the household, else the one policy.yaml says times in, if any.
+
+    `calendar.timezone` left out is UTC by default, which nobody chose.
+    """
+    calendar = config.calendar
+    if calendar is not None and "timezone" in calendar.model_fields_set:
+        return ZoneInfo(calendar.timezone)
+    return spoken.zone
+
+
+def _default_first(todo: household.TodoConfig) -> tuple[str, ...]:
+    """The names of the to-do lists as the tools' descriptions give them."""
+    return tuple(sorted(todo.names, key=lambda name: name != todo.default_name))
 
 
 def _speech(

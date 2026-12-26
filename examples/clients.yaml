@@ -9,7 +9,8 @@
 # Entities are named by {domain, platform, unique_id}, never by entity id, so a rename in
 # Home Assistant changes nothing. `haso-mcp lint` lists every reference that does not resolve to
 # exactly one entity of YOUR house; the operator tool `entity_get` shows an entity's platform and
-# unique id.
+# unique id (or `[redacted]` for one that looks like a secret: read that one in Home Assistant's own
+# config/.storage/core.entity_registry).
 #
 # The server re-reads this file every 5 seconds and on SIGHUP. Raise `serial` with every edit: it
 # is what the `keys.loaded` log line and the audit record of a reload show.
@@ -18,15 +19,12 @@ clients:
   # A voice node in the kitchen.
   - id: kitchen-node            # the principal: appears in every audit record
     kind: voice                 # voice | operator: which mount the key works on
-    # The two household scopes open /household/mcp (calendar, notes, to-do lists), served only with a
-    # household.yaml: docs/CONTRACTS.md sections 3.3 and 12. Leave them out and the key sees no tool there.
+    # Two household scopes open /household/mcp, served only with a household.yaml. household:read:
+    # calendars, notes (mail included), to-do lists. household:write: adds to notes and lists, puts a
+    # note on a listed phone, has a sentence spoken in a listed room. No button is asked for either.
+    # docs/CONTRACTS.md sections 3.3 and 12. Leave them out and the key sees no tool there.
     scopes: [house:act, house:read, household:read, household:write, node:self]
     area: kitchen               # the caller's room ALWAYS comes from here, never from an argument
-    keys:                       # at most two: two at once is how a key is rotated
-      - sha256: "1111111111111111111111111111111111111111111111111111111111111111"
-      - sha256: "2222222222222222222222222222222222222222222222222222222222222222"
-      # - sha256: "..."
-      #   not_after: "2027-01-01T00:00:00+00:00"   # ISO 8601 WITH a UTC offset; absent = never
     key_alone:                  # reach with the key alone: keep it small, `haso-mcp reach` lists it
       areas: [kitchen]
       shared:
@@ -53,30 +51,47 @@ clients:
     # Rate limits, per client. Optional, any subset; these are the defaults, and 0 closes a bucket.
     # (How many ENTITIES one call may touch is another thing: `limits` in policy.yaml.)
     # limits:
-    #   act_per_minute: 30              # act, run_routine, undo, handle_utterance
-    #   read_per_minute: 60             # find, query, weather, the household reads, the context
+    #   act_per_minute: 30              # act, run_routine, undo, handle_utterance, run_scene, save_scene
+    #   read_per_minute: 60             # find, query, weather, location, the household reads, the context
     #   self_per_minute: 12             # node_hello, outbox_ack, the outbox
     #   announce_per_minute: 12         # what the helpers of `announce_from` may queue for it
     #   household_write_per_minute: 6   # notes_append, todo_add, todo_done, send_to_phone, say_in_room
     #   challenge_mints_per_10_min: 6   # confirmations asked for and never given
     #   operator_per_minute: 60         # every tool of an `operator` client
+    # `keys:` is the LAST line of every entry in this file. A copy that a full disk cuts short then
+    # holds a client without a key, which opens nothing, and not a key without its limits.
+    keys:                       # at most two: two at once is how a key is rotated
+      - sha256: "1111111111111111111111111111111111111111111111111111111111111111"
+      - sha256: "2222222222222222222222222222222222222222222222222222222222222222"
+      # On ONE line with its end: ISO 8601 WITH a UTC offset, and absent means never.
+      # - {sha256: "...", not_after: "2027-01-01T00:00:00+00:00"}
 
   # A second node with no witness: it can never do more than its key alone allows.
   - id: lounge-node
     kind: voice
     scopes: [house:act, house:read, node:self]
     area: lounge
-    keys:
-      - sha256: "3333333333333333333333333333333333333333333333333333333333333333"
     key_alone:
       areas: [lounge]
     announce_from:                # the same helper: a whole-house announcement
       - entity: {domain: input_text, platform: input_text, unique_id: elm-house-notice}
+    # Two optional keys that only ever take away. Leave them out and policy.yaml decides alone.
+    # `confirm` has this client asked first, in words that name the action, the thing and the room
+    # ("Shall I turn off the lights in the Lounge?"): `routines` before every routine, `always`
+    # before everything it has the house do, a line for a list or a note to a phone included. It
+    # stops a request nobody meant, not a stolen key: whoever holds the key can say yes.
+    # `routines` is the ONLY routines there are for this client, by their id in policy.yaml, or
+    # the word `none`; any other is answered as one nobody declared. docs/CONTRACTS.md section 7.
+    # confirm: routines
+    # routines: [goodnight]
+    keys:
+      - sha256: "3333333333333333333333333333333333333333333333333333333333333333"
 
   # Scoping by TYPE and by ALL areas: `areas` also takes the one word `all` (every area the house
   # has; an entity with NO area is never covered), and `domains` narrows a scope to those entity
   # types. Pins under `shared`, `labels` and the key-alone routines of policy.yaml are not
-  # narrowed. Everything else still applies on top: NEVER, clamps, the entity caps of policy.yaml.
+  # narrowed (`routines` narrows those). Everything else still applies on top: NEVER, clamps, the
+  # entity caps of policy.yaml.
   # A Home Assistant GROUP light is judged and counted as its MEMBERS. An integration's own room or
   # zone light is ONE target, whatever its members are: keep a wide one out of reach with the
   # label `haso_witness`. `haso-mcp reach` lists the result, and `haso-mcp lint` warns of
@@ -85,13 +100,13 @@ clients:
   #   kind: voice
   #   scopes: [house:act, house:read, node:self]
   #   area: hallway
-  #   keys:
-  #     - sha256: "7777777777777777777777777777777777777777777777777777777777777777"
   #   key_alone:
   #     areas: all
   #     domains: [light]
   #     max_entities: 4           # optional: LOWERS, for this client, the policy's
   #                               # `limits.key_alone_max_entities`; a higher value is refused
+  #   keys:
+  #     - sha256: "7777777777777777777777777777777777777777777777777777777777777777"
 
   # A diagnostic client for /operator/mcp: read-only, no area, no reach.
   # `operator:read` is all a laptop or a coding assistant needs: `audit_tail` then shows what ran,
@@ -107,11 +122,11 @@ clients:
 
   # `suspended: true` refuses everything while keeping the entry and its audit trail.
   - id: retired-node
+    suspended: true
     kind: voice
     scopes: [house:act, house:read, node:self]
     area: study
-    keys:
-      - sha256: "6666666666666666666666666666666666666666666666666666666666666666"
     key_alone:
       areas: [study]
-    suspended: true
+    keys:
+      - sha256: "6666666666666666666666666666666666666666666666666666666666666666"

@@ -45,10 +45,12 @@ from haso_house.domain import (
     JsonValue,
     ListingKind,
     QueryKind,
+    TodoItemRequest,
     TravelMode,
     WeatherWhen,
     frozen_object,
 )
+from haso_mcp.argument_fields import MAX_LANGUAGE_LENGTH
 
 _ENTITY_ID_PATTERN = r"^[a-z0-9_]+\.[a-z0-9_]+$"
 _AREA_MEANING = (
@@ -112,7 +114,11 @@ def _entity_ids(most: int, **keywords: JsonValue) -> dict[str, JsonValue]:
 _TEXT: JsonObject = {"type": "string"}
 _KEY: JsonObject = {"type": "string", "minLength": 1, "maxLength": MAX_IDEMPOTENCY_KEY_LENGTH}
 _UTTERANCE: JsonObject = {"type": "string", "minLength": 1, "maxLength": MAX_UTTERANCE_LENGTH}
-_LANGUAGE: JsonObject = {"type": "string", "default": DEFAULT_LANGUAGE}
+_LANGUAGE: JsonObject = {
+    "type": "string",
+    "maxLength": MAX_LANGUAGE_LENGTH,
+    "default": DEFAULT_LANGUAGE,
+}
 _DRY_RUN: JsonObject = {
     "type": "boolean",
     "default": False,
@@ -157,7 +163,15 @@ _TODO_LIST: JsonObject = {
     **_words(MAX_TODO_LIST_NAME_LENGTH),
     "description": "the household's own name for one of its lists; absent means the default list",
 }
-_TODO_ITEM = _closed({"item": _words(MAX_TODO_ITEM_LENGTH), "list": _TODO_LIST}, "item")
+_TODO_ALSO: JsonObject = {
+    "type": "array",
+    "items": _words(MAX_TODO_ITEM_LENGTH),
+    "maxItems": TodoItemRequest.MOST_AT_ONCE - 1,
+    "description": "everything else the person named in the same breath, one entry each",
+}
+_TODO_ITEM = _closed(
+    {"item": _words(MAX_TODO_ITEM_LENGTH), "also": _TODO_ALSO, "list": _TODO_LIST}, "item"
+)
 _E = EntryPoint
 
 _SCHEMAS: Mapping[EntryPoint, JsonObject] = {

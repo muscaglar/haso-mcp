@@ -8,6 +8,488 @@ a metric name) is marked **contract**.
 The first version, not released yet. Newest first; an entry marked **contract** adds to or changes what a
 client, an operator, a file or a log reader can rely on.
 
+- Fixed, **contract**: an audited scene that sets a thing the server had to leave out, because its registry row
+  cannot be read, does not run (`scene_changed`), as nobody knows whether that thing is labelled
+  `critical_power`. `lint` names every thing that was left out, and warns that `haso_private` on an area does
+  nothing.
+- Fixed: `undo` puts back the lights that changed beside one that has no state yet. While Home Assistant
+  started, one such light made "undo that" say that it can't be undone.
+- Fixed: `save_scene` keeps no light that every run would refuse. A light that shows a GROUP of switches with
+  one in it that is NEVER (`critical_power`, a pin) was kept with "Saved.", and the scene was then refused as
+  `never_tier` each time, with nothing sent. Such a light, and one whose group cannot be read, is left out of
+  `find`, `query`, the house map and the vocabulary too, as one that shows the labelled plug directly already
+  was.
+- Fixed, **contract**: an audited scene that sets anything labelled `haso_witness` needs the press, as that
+  light does by itself: a light, a member of a group in the scene, or a switch behind a light that shows it. The
+  scene ran on the key alone, also for a speaker with no confirm button, which is now answered
+  `witness_unavailable`. `policy-explain` names the labelled thing, and `reach` no longer lists such a scene
+  under `key_alone_area`: read `haso-mcp reach` again after the update. It only narrows. The script of a routine
+  is not looked into, as before.
+- Added, **contract**: a label `haso_private` beside `haso_witness` and `critical_power`, for whatever a
+  person's own words or whereabouts stand in: the last sentence a speaker heard, "Everybody home". No operator
+  key is served its state, `history` or `logbook`, and no voice key finds or reads it, unless that client's
+  entry names it under `key_alone.shared`. Who may ACT on it stays as it is. **Label such sensors before the
+  update is relied on**: nothing else tells them from a thermometer (`examples/home-assistant/labels.md`).
+- Fixed, **contract**: the sensors of Bermuda, which say in which room a phone is, are withheld from an operator
+  key like those of the Companion app, and a phone's sensors no longer reach a voice key because the phone was
+  put in its room: `find` answered a kitchen with a street address and a login code. Name one under
+  `key_alone.shared` to have it read. A `logbook` line of an automation says "triggered" alone where a person, a
+  zone, a tracker or a labelled sensor set it off.
+- Fixed: `/metrics` no longer tells which things exist beyond a key's reach. A light, a lock or a scene of
+  another room was answered `no_match` like one that does not exist, and was counted in
+  `haso_policy_decisions_total`, `haso_policy_evaluate_duration_seconds` and, for a lock,
+  `haso_never_blocks_total`, which the made-up one was not. A decision refused `out_of_scope` or
+  `unknown_routine` is in the log (`policy.decision`, `policy.never.blocked`) and no longer on the page.
+- Fixed: nor does a spoken sentence. `haso_fast_path_total` counted "turn on the study lamp" as `planned` or
+  `no_match` where the house has that lamp, and as `not_recognised` where it has not, although a key that cannot
+  reach it is answered the same. Every miss, and every plan with a target beyond the caller's reach, is now
+  counted as `not_recognised`; the log line `fast_path.planned` keeps the true outcome. A dashboard that reads
+  `no_match` or `not_actionable` from the page gets 0: read the log, or `haso-mcp insights`.
+- Fixed: `/metrics` counts no confirmation, as four documents promised. A question was counted as
+  `needs_confirmation`, a "no" as `confirmation_declined`, a press as an `approved` decision of the tier
+  `witness`, and each on the trail as `challenge`, on a page that takes no key: when that happens is when
+  somebody is at home. A question now counts like any answered call; `haso_policy_decisions_total` gives the
+  `tier` of a refusal only; `haso_tool_refusals_total` gives `none` as the reason of every refusal that has to
+  do with a confirmation; `challenge` records are not counted. The log and the trail keep it all. A dashboard or
+  an alert on those label values has to read the log.
+- Fixed, **contract**: "How long has the light been on?" is answered from when it was switched on, not from when
+  its radio came back. `query` skips `unknown` like `unavailable`, for `last_changed` as well as for `when_was`:
+  `last_changed` looks up in the history what was written within `period_hours`, and answers from the mirror
+  where the recorder cannot be read. A light that was on before the period and only dropped out in it has no
+  moment (`null`) and `"before_period": true` beside it. A change of the last seconds, which the recorder has
+  not written yet, is taken from the mirror.
+- Fixed, **contract**: "How long was the heating on today?" is no longer "no time at all". A thermostat, a
+  player or a blind has no state `on`: where a `how_long_on` or a `when_was` names no `state` and the entity was
+  never `on`, its row carries `states`, the ones there were (`["auto", "heat"]`), in place of a figure, so that
+  the model asks again with one of them. A light that was off all day is still 0 seconds.
+- Fixed, **contract**: "Which lights are on?" is no longer answered from the first eight by entity id. For
+  `query` of kind `state` or `last_changed`, a `state` lists only the entities that are in it now (none of them:
+  `ok` with no rows), and an answer that has to be cut lists what is `on` first. Every answer but a `summary`
+  has `total`, how many entities there are that the key may read. The tool's description tells the model of the
+  eight and of `total`.
+- Fixed, **contract**: a `summary` counts a group of three lamps as three lights, not four: a group is left out
+  where a member of its own domain is counted. Numbers are counted together as `"a number"`, dates and times as
+  `"a time"`: 400 sensors were 400 keys of one each.
+- Fixed, **contract**: a sentence of the fast path whose number a clamp changed says so. "Heating to 27" set 23
+  and was answered with a chime; it is now "I've set it to 23, the most I may." (or "the least I may."), and
+  "I've set them as far as I may." where two things were given two numbers. `act` is unchanged: its model words
+  `detail.clamped`.
+- Fixed, **contract**: `unmute` of a speaker that cannot mute leaves the volume that somebody set by hand after
+  the mute. It set back what the speaker was at before the mute, however long ago that was: muted at 25 %,
+  turned to 10 % at the speaker, "unmute" made it 25 %. The clamps hold for it as for every volume, and what was
+  kept is forgotten. `undo` of the mute still puts back the volume from before it, and `policy_explain` says the
+  same as the run does.
+- Fixed, **contract**: `undo` takes back an action whose answer never came, also after it was asked for once
+  more. The person heard "it didn't respond", said it again, and that run found everything as asked: "undo that"
+  then said "There is nothing to undo.", with the light on. A repeat on the same targets now leaves what the
+  unanswered action found. An earlier action that WAS answered is still given up by a run that changed nothing.
+- Fixed: on Python 3.14 a write of the audit trail that failed after its caller had left was reported a second
+  time, by asyncio itself ("exception in shielded future"), beside the server's own record of it.
+- Fixed, **security**: `haso-mcp forget-words` and `audit_text_days` take the words out of a copy of the trail
+  that was put aside beside it under a date (`audit.20261201.jsonl`) too. It said "3 records hold no words any
+  more." while such a copy kept every one of them. Such a copy is still never rotated away, read by `audit_tail`
+  or counted by `insights`; one that cannot be read makes the command exit 2, after the trail itself has lost
+  the words. A copy under any other name, or elsewhere, keeps its words.
+- Fixed: a client that was suspended stays suspended when an older clients.yaml has it under another name. Its
+  suspension follows its key hashes, and `keys.kept_suspended` names it.
+- Fixed, **contract**: `todo_add`, `todo_done`, `send_to_phone` and `say_in_room` answer `partial /
+  some_calls_failed` when the request left and no answer came ("I'm not sure that milk was added.", "I'm not
+  sure that it was sent to Ben's phone.", "I'm not sure that it was said in the Snug."). They said that the
+  house isn't answering, and a person who asked again had it done twice.
+- Fixed: `todo_add` adds a thing that one call names twice once, as `todo_done` ticks it off once.
+- Fixed: a client with `confirm: always` is no longer asked about a list item, a note to a phone or a sentence
+  for a room while Home Assistant is away, or when it no longer has that list or script. The answer comes at
+  once.
+- Fixed, **contract**: the question before `send_to_phone` says the note's title, or that there is one when it
+  cannot be said aloud. A person said yes to a note whose title he had not heard.
+- Fixed, **contract**: after a household write, `undo` answers `not_undoable`. "Undo that" after a note switched
+  off the light of the action before it.
+- Fixed, **security**, **contract**: a text with half of a Unicode character in it is `invalid_arguments`, and
+  `language` holds 35 characters at most, as its schema now says. Home Assistant closes the connection on such a
+  frame, so one voice key could keep the house away from every client, and the audit trail held nothing about it.
+- Fixed, **contract**: one entity whose `unique_id` cannot be read, or whose device is not in Home Assistant's
+  list, no longer keeps the whole house away. It is left out, and `house.sync.finished` counts it in
+  `unreadable`.
+- Fixed: a light that has no state yet, while Home Assistant starts, is answered as one that does not respond.
+  The call was sent, nothing happened, and nobody was told.
+- Fixed, **security**: a web address in a note is also found when its country is written in Hindi, Bengali,
+  Tamil or another script with vowel marks, and when letters other than Chinese or Japanese stand behind an
+  ideographic full stop.
+- Fixed, **security**, **contract**: the three mounts answer every method but POST with 405 and `Allow: POST`. A
+  GET opened an event stream that no limit counted and that stayed open after its key was taken away. The log
+  says `http.gate.refused` with `rule` `method`.
+- Fixed: the longest wait before Home Assistant is tried again is 10 seconds, not 60, so the house is back soon
+  after a restart. A refused credential is still tried once a minute at first and once an hour in the end.
+- Changed, **contract**: `keys:` is the last line of an entry in the `clients.yaml` that `init` drafts, in the
+  example and in the documents, and a `not_after` stands on one line with its `sha256`. A file that a full disk or
+  a power cut ends between two lines can load, and a key that stood above the cut then worked without its `confirm`,
+  `routines`, `max_entities` or `suspended`. Now what is left of the entry has no key. Files in another order load
+  as before: move `keys:` down in yours. A key that a cut file lost is out for good: `haso-mcp keys give-back`.
+- Added, **contract**: `haso-mcp keys in-force` says which `clients.yaml` is in force: the serial a server loaded
+  last, beside the serial of the file on disk. A file with a slip in it, or one that a full card cut short, leaves
+  the file before it in force. That is on purpose, but whoever had just taken a lost phone's key out saw only a file
+  without the key. Exit 1 when the two serials differ, 2 when the file does not load or no load is on record.
+- Changed: `lint` warns while `soft_confirm.when_media_playing` is on, which it is by default. It counts only for a
+  client that says that media is playing, and the voice node does not say so yet, so an owner who relied on it had
+  no question over a television, and nothing told him. The exit code does not change. `false` ends the warning.
+- Documentation, for whoever sets the server up for the first time. The README shows a first call with `curl`, turn
+  claim included: without that claim every action is refused with "Ask me again after the wake word and I'll do it.",
+  and nothing said why. The runbook starts `household.yaml` from the draft of `init`, because the example names a
+  mailbox, and the server does not start without that mailbox's log-in file. It says what the machine needs before
+  the first step, that the token is made while signed in AS the non-admin user, which command updates the server,
+  and that an `act` leaves no words in the audit trail. Home Assistant's pages have the names they have in 2026.12.
+- Documentation: the README, the guides under `docs/`, the examples and the comments of the unit were compared with
+  the code sentence by sentence, and say what it does. What an owner may have relied on, and should read again:
+  - NEVER judges what a request names and what an audited scene lists. It does not look inside a script, and it does
+    not know a door release that an integration shows as a `light`.
+  - `critical_power` does not reach inside a script or a scene that lists nothing. The guide to the labels said that
+    no routine gets around it: read again each script and scene you listed.
+  - Revoking a client is deleting its WHOLE entry, or `suspended: true` in it. A clients.yaml that does not load
+    revokes nothing: the old key works until `keys.loaded` is in the log.
+  - A stolen key with the household scopes reads notes, calendars and lists and writes to phones, with no button.
+    `reach` lists what a key can MOVE, so read the `scopes` of each entry beside it.
+  - Household writes are recorded after they ran, and are carried out when the audit log cannot be written.
+  - `soft_confirm.when_media_playing` goes by what the client says, and the voice node does not say it yet: a
+    television that says the wake word is asked nothing.
+  - Only five tools take an `idempotency_key`. A household write that is sent again happens again.
+- Fixed: `mail.rejected_folder` may hold a space ("Junk Email"). On some versions of Python the name went to the
+  mailbox as two words, which refuses it, so the poll failed at the first rejected message, every time. A name
+  written with its own quotation marks still works. UNVERIFIED against a real mailbox.
+- Fixed: at log level `debug` the library that answers clients of an older protocol wrote every answer into the
+  log, an outbox address with its token included. It is held at `info`.
+- Documentation: a call of a tool the key does not hold is in the log (`tool.call.denied`) and not in the audit
+  trail. `docs/SECURITY-MODEL.md` and section 9 of the contract said that every call is audited, and the runbook
+  sent the owner of a stolen key to the trail alone.
+- Documentation: how far back the audit trail reaches is asked with `insights --since 9999d`. Without it the report
+  names the first record of the last week, and older evidence looked lost.
+- Documentation: after a stolen key, look for the agent scenes it saved or replaced as well. The command left their
+  records out, and nothing said that such a scene goes on running once the key is revoked.
+- Documentation: the commands that look into the audit trail with `jq` pass over a line a power cut left torn, and
+  read the rotated files too. The one for a stolen key printed nothing but a parse error at the first such line.
+- Fixed, **contract**: `insights` counts a dry run as a dry run only. A replay of a few hundred old turns filled the
+  week's missed sentences, refusals and durations with calls nobody had made. With `--json`, `calls`, `refusals`,
+  `missed` and `durations_ms` leave dry runs out.
+- Fixed: `insights` no longer lists `no_match` under "Refusals by reason". Asking for a thing the house does not
+  have is a miss, and no scope or policy can be changed to mend it.
+- Fixed, **contract**: `insights` counts an action as carried out only when it changed something, and the others as
+  `failed`. A week of a dead bulb read as a week of lights switched on. With `--json`, `actions` and `undos` hold
+  only those that changed something, and `failed` is new.
+- Fixed, **contract**: after a rollback, one word an older version does not know (a new tool, a new reason) no
+  longer makes the whole audit record vanish from `audit_tail` and `insights`: only that field is left out.
+  `insights` says how many lines it could not read (`unreadable` with `--json`).
+- Fixed: a copy of the audit log put aside under a date (`audit.20260302.jsonl`) is no longer taken for a rotated
+  file, and deleted by the next rotation. Only numbers of up to three digits are.
+- Fixed: `insights` and `audit_tail` create no lock file. Run as root in a `data_dir` without one (a backup put
+  back, a lock deleted by hand), `insights` left a root-owned `.audit.jsonl.lock` that kept the server from
+  writing its trail, and so from doing anything.
+- Fixed, **contract**: `agenda` says when it is not the whole agenda: `truncated: true` when there were more
+  than twenty events, `unread_calendars` when a listed calendar no longer resolves. Both were left out in
+  silence, and "am I free on Saturday?" was answered from the first five days. Events are ordered by the moment
+  they start, not by the text of it, which put two offsets in the wrong order. An all-day event of several days
+  has the words of its LAST day as `spoken.end`, and the tool's description says that `end` is the day after.
+- Fixed, **contract**: "add milk to the shopping list" reaches the list called `shopping` when the model
+  passes the words "the shopping list", and one called `shopping list` in the same way. Only the exact name was
+  taken, no tool said what the names are, and the refusal ended the turn. The descriptions of the three to-do
+  tools now name the lists, the default one first.
+- Fixed, **contract**: `todo_add` and `todo_done` take everything a person named in one call: `also`, at most 19
+  more items beside `item`. They took one item a call, and a node that allows a turn four calls stopped after the
+  fourth item with nobody saying what was missing. One call is one write of the `household_write_per_minute`
+  bucket. "Added 6 things.", or `partial / some_calls_failed` with a `say` that names what was not added, not on
+  the list, or could be several items. An item whose answer never came is told apart (`unknown`), since it may
+  have been added. A call about several items goes on for six seconds at most, because a node that waits eight
+  and gives up hears neither what is on the list nor what is missing. A client with `confirm: always` is asked
+  ONCE, about all of them: "Shall I add milk, eggs and tea to the shopping list?", or how many they are.
+  UNVERIFIED against a real Home Assistant, and against a list that is kept in a cloud and slow to answer.
+- Fixed, **contract**: `send_to_phone` refuses a note whose words, title or place hold a web address, "I can't put
+  a web address on a phone.". A phone makes `x.example/p` in the words a link to tap, so the rule that only the
+  server writes a link held for the link alone. An e-mail address is refused by the same rule, and an address
+  with a character in it that nobody sees.
+- Added, **contract**: `speech.never_say` in household.yaml, the wake words of the house. `say_in_room` refuses a
+  line that holds one, "I can't say that aloud. It could wake a speaker.", whoever asks: a node could be made to
+  say another node's wake word and a command behind it. Left out, every line is said as before, so write them in.
+  UNVERIFIED against a real speaker and a real wake word.
+- Fixed: a mail whose `text/plain` part is blank beside a full HTML one is kept as its HTML text, and no
+  longer moved to Rejected as `unreadable`. The contract and the runbook now say that a quotation mark in the
+  provider's `Authentication-Results` header is a rejection, which it always was.
+- Fixed: a dictated note and a stored mail are on the disk before they count as kept. Notes were the one store
+  that was never flushed, so a power cut could lose a line already answered "Noted.", or leave an empty mail
+  note that passed for the message, which was marked seen and never offered again. A mail note now gets its
+  name only when it is whole, and an empty one is written again when its message is offered again.
+- Fixed, **contract**: a dictated note is stamped in the household's own time: `calendar.timezone` where it is
+  written, else the zone policy.yaml says times in. It was stamped in UTC and did not say so, an hour out all
+  summer and on the day before just after midnight. With no zone known the line says `UTC`. Lines already in
+  `voice-inbox.md` stay as they are.
+- Fixed, **contract**: `notes_search` says `more: true` when more notes hold the words than the five it
+  answers; it used to stop at the fifth in silence, so the note asked for could be one of the others.
+- Fixed, **contract**: one note file the server's user may not open (copied in with `sudo`), or that the disk
+  cannot read, no longer stops every notes search, and a folder it may not open is no longer passed over in
+  silence. The search goes on and says `truncated: true`, and `household.notes.searched` has a new field
+  `unreadable`, the number of such files and folders. Only when not one note can be read is the answer
+  `unavailable / history_unavailable`.
+- Fixed: words typed on a phone are found by the same words said aloud. `notes_search` and `todo_done` told a
+  curly apostrophe from a straight one, and an accent stored as a mark of its own from a composed letter, so
+  "Ben's birthday" was not in the notes and could not be ticked off. What is served stays as it was written.
+- Fixed, **contract**: a dictated note can be read back however long the inbox has grown. `notes_read` cut
+  `voice-inbox.md` to its FIRST 2,000 characters, so after some thirty notes every newer one was found by a
+  search and never read. It now serves the newest whole lines that fit, still with `truncated: true`. And each
+  hit of `notes_search` carries `line`, the line that matched, so an old line of the inbox, or a match past
+  the cut of any long note, is served as well.
+- Fixed: `todo_add`, `todo_done` and `say_in_room` no longer answer "Added.", "Ticked off." or "Said it in the
+  Kitchen." about a to-do list or a speech script that Home Assistant has as `unavailable`. Home Assistant
+  skips such an entity in silence and reports success. They now answer `unavailable / house_unavailable`, as
+  `act` does for a dead device, and send nothing. UNVERIFIED against a real Home Assistant.
+- Fixed, **contract**: the audit trail no longer keeps the words of a sentence answered `unavailable`. While
+  Home Assistant is down that is the answer to ANY sentence, and a node sends the words on to its language
+  model, so private sentences stood word for word in `audit.jsonl`; now only `text_digest` is kept, as for a
+  `miss`. The words of a note or a list item that could not be saved are still kept: they stand nowhere else.
+  And a sentence that is the name of an agent scene leaves neither text nor digest when the scene was not run
+  either (the house was away, or it is another room's scene). Lines already written stay as they are.
+- **contract** A sentence that ran out of time is not done twice. When a call of `handle_utterance` was sent
+  and never answered, the answer was `unavailable / execution_failed`, which a node hands to its language
+  model, and the model asked for the same thing under a key of its own: a second song skipped, a routine
+  started again. It is `partial / some_calls_failed` now, with the same words ("I tried, but it didn't
+  respond."), and final. What Home Assistant refused is answered as before. UNVERIFIED against a real Home
+  Assistant.
+- **contract** "Turn off all the lights" means all of them. Said to a speaker, it switched off the lights of
+  that speaker's room and was answered as done. The sentence now stands for every light Home Assistant
+  offers, and policy decides: more than the key-alone cap ask first. For a client whose `areas` do not
+  cover them it is a silent miss, so its language model takes it. One light on the NEVER list, in any room,
+  makes it `refused / never_tier`, which is final. "Turn off the lights" is still the room. UNVERIFIED
+  against a real Home Assistant.
+- **contract** "Undo that" takes back the action it means. An action whose call ran out of time counted as
+  one that changed nothing, so `undo` switched off the light of the action BEFORE it and said "Undone.", and
+  a mute whose answer came late could not be lifted. It counts now. An action also counts from the moment it
+  is sent: while it runs there is `nothing_to_undo`, and of two that overlap the one asked last is undone.
+  An `unmute` whose caller hung up forgets the old volume only once it was accepted, so it can be said again.
+  UNVERIFIED against a real Home Assistant.
+- **contract** "Undo that" after a scene was saved is `refused / not_undoable`. It switched off the light that
+  was set BEFORE the save and said "Undone.", which reads as if the scene had not been kept.
+- A reload of clients.yaml no longer cuts every node off. It ended the cue streams of ALL clients, and a node
+  takes that for the end of its connection: it dropped the call in flight and was away for a second because
+  somebody edited another client. Only the clients the reload added, removed or changed are let go.
+  And a file copied again as it was is no reload: every deployment wrote a `clients_loaded` audit record.
+- A clients.yaml that changes WHILE it is read is not put in force; it is read again. Cut off at a line it can
+  be a valid document in which a suspended client is not suspended, or the last clients are missing. A file
+  whose writer paused, or was stopped by a full disk or a power cut, is still taken as it stands: the
+  runbook's "After every edit" says how a program writes it in one step, and what to look at.
+- A suspended client's old key no longer holds `haso_key_days_until_expiry` down, nor is it warned about every
+  day: with one such key long expired, the gauge said nothing of the keys in use.
+- **contract** `limits` in clients.yaml takes whole numbers only, as documented. `act_per_minute: yes` was read
+  as ONE action a minute, and `"9"` and `7.0` were taken too; each is refused now, and the file with it.
+- A key taken away confirms nothing, also when its client has two. Of a client in the middle of a rotation, one
+  key could be removed, or expire, while the server held a call open for the button (10 seconds at most): the
+  press still counted, since only the client was looked up again, and that had not changed. The key that asked
+  is looked up too, and the answer is `refused / client_suspended`, as for a client that was removed.
+- **contract** A key with nothing after it is refused, and the file with it, where only a key left OUT means
+  "none": a clamp's `entity`, a routine's `ask`, `weather` and `agent_scenes` in policy.yaml, `witness` in
+  clients.yaml. With the lines under `entity:` commented out, a clamp for one heater set the limit of every
+  heater, and a routine with a bare `ask:` ran without its question.
+- A scene that could not be kept in time is not kept later. When the disk stalled for more than 5 seconds the
+  answer was `store_unavailable`, "nothing was kept", and the write went on in its thread and replaced the
+  old scene when the disk came back, with no audit record. It stops before it takes the old file's place.
+- **contract** A light at its lowest level stays lit. Its brightness was rounded to 0 percent, which is off to
+  Home Assistant, so `undo` and a saved scene switched a night light out. It is kept as 1 percent now, and a
+  scene that was kept with 0 before is read as 1: it need not be saved again. UNVERIFIED against a real light.
+- **contract** The retry of a yes whose answer was lost is no longer told "That wasn't confirmed, so I've left
+  things as they are." about something that was done. It is still `refused / challenge_unknown`, since a
+  confirmation is used once, but its `say` is what the lost answer said, "I've already done that." or "I'm
+  still working on that.". A client that starts the call over (same key, no `requestState`) now gets the
+  first answer also when it had hung up in the middle of the run, or when the run is still going, instead
+  of being asked to confirm it again. That holds for a run longer than the 60 seconds an answer is kept, and
+  from the moment the yes is used up. The yes to a `save_scene`, sent again, hears "Saved.", and the
+  yes to a household write what the write was answered ("Added.", or "I couldn't save that right now.").
+  UNVERIFIED against a real voice node.
+- **contract** `haso-mcp lint` reports a phone of household.yaml whose `notify` action Home Assistant does not
+  have (exit 1). Until now a misspelt one was found out by the note that never came. It reads the list of
+  actions with one NEW request (kind `notify_actions`, `FetchNotifyActions`, the WebSocket command
+  `get_services`), keeps the names under `notify`, and calls none. It asks only when `phones` is there, and
+  `serve` never asks. UNVERIFIED against a real Home Assistant.
+- **contract** `haso-mcp lint` speaks of names that match nothing and read as if they did. A label under
+  `witness_scope.labels` that is on nothing in the house is a PROBLEM now (exit 1), so a script that runs
+  `lint && restart` can stop where it did not. The rest are warnings: `haso_witness` listed and on nothing; a
+  `never` entry about a kind or a label that fits nothing; `critical_power`, `haso_witness` or another label
+  the files name, put on an AREA, where it protects nothing; a thing without a room, for a client with
+  `areas: all`, because one of them puts "turn off all the lights" out of scope as a whole; and a
+  `witness_max_entities` above 32, which a client with no witness never reaches on a yes.
+- **contract** A light that shows a GROUP of switches is now judged by each of them as well. Home Assistant
+  passes the call on to every member, so one plug labelled `critical_power`, or pinned under `never`, lost its
+  power to "turn off the kitchen lights" when its group was shown as a light; one labelled `haso_witness` was
+  switched without the press. Such a light is refused, or asks. A group whose members cannot be read is not
+  acted on through its light. An audited scene that sets a light over a `never` plug is not run either, and
+  `haso-mcp lint` names it. UNVERIFIED against a real Home Assistant.
+- **contract** A label on a switch, or a `never` entry that names its platform, now holds for the light (cover,
+  fan) that Home Assistant SHOWS it AS. That light is a second entity, which gets no label of the first, and it
+  is the one voice can move: with `critical_power` on a freezer's plug, as the guide says, or with a door
+  release pinned under `never` as its `switch`, "turn off the kitchen lights" moved it all the same. Such a
+  light is now on the NEVER list, and one whose switch is labelled `haso_witness` asks for the press. A
+  `witness_scope` that lists the label reaches that light too, with the press. UNVERIFIED against a real Home
+  Assistant.
+- **contract** `critical_power`, `haso_witness` and a `never` entry now hold on a Home Assistant GROUP. A
+  group is judged as its members, and what the owner had said of the group itself was dropped on the way:
+  a labelled or pinned group was switched on the key alone, and nothing said so. Now a request that reaches
+  members through such a group is `refused / never_tier`, or asks for the press; so is "turn off the
+  kitchen" where such a group stands in the kitchen, as for any labelled light. It only ever gets stricter.
+  Members named one by one are still judged by their own labels. If you labelled or pinned a group and did
+  not mean this, take the label or the entry away. `haso-mcp lint` now fails on a clamp pinned to a group,
+  which bounds nothing. It warns of a group that is labelled or pinned under `never`, naming the members that
+  leaves open, and of a `shared` pin of a group, naming the members the key alone does not reach: such a pin
+  lets the client find the group and opens none of them.
+- One media player no longer takes the house away. Home Assistant writes a changed feature mask to its
+  registry, each time an Apple TV connects or leaves for one, and the mirror took that for a changed label:
+  it stopped serving until a full load, so every request of every client was answered `unavailable` and the
+  later lights of a running action failed. A registry update that names only descriptions (feature mask,
+  capabilities, icon, the integration's own name, unit; of a device its versions, maker and model)
+  now asks for the load while the mirror keeps serving. Everything else still fails closed. UNVERIFIED against a
+  real Home Assistant.
+- A thing answers to its WHOLE name again. Since Home Assistant 2026.12 the registry keeps a name the owner
+  gave without the device's name in front ("Light" of the device "Reading Corner"), and this server put
+  that ahead of the name people see: "Reading Corner Light" matched nothing, "Light" matched two lamps at
+  once, and `house://vocabulary` taught the recogniser "Light". The state's `friendly_name` now comes first,
+  and the registry's name only until an entity has a state. The name the owner typed stays an ALIAS where the
+  two differ: "Floor Lamp" on the device "Bulb 3" is found by it and by "Bulb 3 Floor Lamp". Not so one that
+  only says what the thing is ("Light"), which in a room means every light there. Two lamps of one room that
+  share a typed name ("Lamp") are both meant by it, as any two things of one name are. UNVERIFIED against a
+  real Home Assistant.
+- **contract** The things on a CHILD device (one channel of a relay, one endpoint of a Matter device) now
+  stand in the room of its parent when neither they nor the child have one of their own, as Home Assistant
+  shows them. They had no room: "turn off the kitchen" left such a light on and said nothing about it, and
+  a key could not reach it. This puts them within the scopes that name the room, so a key can reach MORE
+  than before the update. Run `haso-mcp reach` of the NEW version before it takes the place of the running
+  server, and first pin what no key should reach (a door release on a relay's channel) under `never`. Never
+  take this change without the next one, which gives those things the labels that protect them. UNVERIFIED
+  against a real Home Assistant.
+- **contract** A label on a device now holds for its CHILD devices too. Home Assistant lists each channel of a
+  multi-channel relay as a child device, and one label on the relay (`critical_power`, `haso_witness`)
+  left the things on its channels unprotected. A `witness_scope` that lists the label now also reaches
+  them, each behind the press, as it always reached the device's own entities. UNVERIFIED against a real Home
+  Assistant.
+- **contract** A new command, `haso-mcp init --out DIR [--room AREA] [--json]`, reads your house and writes
+  a first `policy.yaml`, `clients.yaml` (without a key) and `household.yaml` (all comments) to a NEW
+  directory, so that a set-up no longer starts by rewriting the examples. What the one drafted client
+  reaches is the lights of one room, and the server itself proves it: the drafts are loaded, linted and
+  their reach is listed before the directory gets its name, and otherwise nothing is written. Scripts,
+  scenes, calendars and to-do lists stand there as comments, each with why it looks safe or does not. A
+  "light" of any room or of none that is not known to dim and that a name or a device links to a door, an
+  alarm or an appliance is refused to every client under `never`. "Turn off the lights" is one request for
+  all that stand in the room, so the drafts and the report say when it would be refused, or asked about first,
+  and what to do: a light in the room that the key does not reach (`in_the_way` in the JSON) needs an area of
+  its own, and more than 6 lights a `limits` line, which stands there switched off. A light that you hid in Home
+  Assistant, or that its device calls a setting, is reached all the same: the drafts say so (`not_meant`), and it
+  does not count when `init` chooses the room. Names and ids from Home Assistant are
+  untrusted: a name stands in quotation marks behind an id, in plain letters and at most 40 characters, and
+  can only ever speak against a thing: the name of a room lets nothing in either. It needs just the settings
+  that say where Home Assistant is, sends it no service call and leaves no audit record. `docs/CONTRACTS.md`
+  section 14 has the rules and the JSON report; README's "Set it up on your house" is built around it, and
+  `.gitignore` now covers `*.local/`. UNVERIFIED against a real Home Assistant: it has read the in-memory
+  house, and a small one over the real link code.
+- **contract** A household.yaml that holds nothing but comments is taken for what it says: nothing is
+  switched on, and the mount is served with no tool in it. It used to stop the start ("the document: ...").
+  An empty file, which is what a failed copy leaves, and any other document that is not a mapping are refused as
+  before.
+- **contract** What people said can leave the audit log while who did what stays. The new setting
+  `audit_text_days` takes `text` and `text_digest` out of every record older than so many days, at the start
+  and once a day (`audit.words.forgotten`, `audit.words.failed`); unset, as before, they stay as long as the
+  record. `haso-mcp forget-words ID` does it at once for one client, on the machine. A trail bounded by size
+  alone reached back years, and with a client per phone it is one person's diary.
+- **contract** A key that was taken out of clients.yaml stays out, whatever file comes after it. An older
+  copy, put back from a backup or pushed from another machine, gave a lost phone its key again, and with a
+  raised `serial` nothing could tell. The server now remembers in `client_keys.json` of `data_dir`, over
+  restarts, which key hashes were taken out: a file that names one is in force without it (`keys.kept_out`).
+  A client that was `suspended` stays so until a file with a HIGHER `serial` lets it in: raise it, as after
+  every edit. No file is refused for it. A phone that is found again gets a new key; `haso-mcp keys list`
+  and `haso-mcp keys give-back ID` undo a mistake, on the machine. New log events: `keys.taken_out`,
+  `keys.kept_out`, `keys.kept_suspended`, `keys.memory.failed`. A clients.yaml that changes while it is read
+  is read again.
+- `haso-mcp scenes delete` run as root, in a data directory that is the server's own user's, refuses and
+  names the user to run it as. It left a scenes file and a lock file the server could not touch again, and
+  on a new directory an audit log: from then on the house did nothing. The new `keys give-back` holds to the
+  same rule.
+- **contract** A SETTING of a device (entity category `config`) is no longer read by a voice client because
+  the device stands in its room: Home Assistant asks for an area whenever a device is new, and one tap put
+  everything a panel's or a phone's device remembers into that room's answers. Name one under
+  `key_alone.shared`, or label it, to have it read. Diagnostics (a battery) are read as before, and what a
+  key may do is unchanged.
+- **contract** An audited scene is run only while it sets what was reviewed. A scene is reviewed once and
+  edited later, by whoever may open the scene editor, and voice ran whatever it held by then: a switch, a
+  memory, a lock. Its entry now covers LIGHTS, and the domains its new key `holds` names (`holds: [light,
+  cover]`). A scene that sets anything else, or anything on the NEVER list, is not run and the person is
+  told; `haso-mcp lint` names it. **After the update, run `haso-mcp lint`:** an audited scene that sets a
+  cover or a player needs `holds`. An older version does not start on a policy.yaml that has the word.
+- **contract** `find` and `query` mark an answer that holds words from outside: `"untrusted": true` in
+  `detail` when the STATE of an entity in it is two words or more (a stream's title, a parcel notice, a
+  sentence that is meant for the model). Until now such a sentence reached the model with no mark, though
+  the household mount and the operator mount mark theirs. An ordinary state (`on`, `21.5`, a date and a
+  time) carries none, and the mark taints no session here.
+- The question before a household write says a number as it was dictated: "Shall I add 1.5 kg flour to the
+  shopping list?". It said "1 5 kg flour" and "2 milk" for "2% milk", and wrote what was dictated, so the
+  one question that is there against mishearing was itself misheard. Text that would lose a mark that means
+  something ("180 °C") is asked about as "that".
+- A request refused because its audit line cannot be written (`audit_unavailable`) says what is wrong: "I
+  can't write down what I do right now, so I haven't done it. Please have the house server's disk checked."
+  It used to say "Please try again shortly", every day for as long as a full disk stayed full.
+- **contract** `node_hello` says whose key it was: `client_id` in its `detail`, the id that clients.yaml
+  gives the client. Two keys pasted the wrong way round were noticed by nobody, and each node acted in the
+  other's name. A node that knows its own id can now see it before its first request. A node ignores a field
+  it does not know, so nothing changes for one that does not look.
+- `docs/RUNBOOK.md` section 1 says how to update the server and how to go back ("Updating the server, and going
+  back"): each version refuses a file with a key it does not know, and an older one runs an audited scene without
+  looking at what it sets.
+- **contract** One client can be asked first, and can have routines of its own. Two optional keys of a voice
+  client in clients.yaml, which only ever take away. A file with neither loads, decides and answers as it
+  did. Going back to a version without them, take the two words out of the file that is there: an older
+  version refuses a clients file that holds a key it does not know. Never put an older clients file back for
+  it, which revives every key taken out since. `confirm: routines` asks before every routine and
+  `confirm: always` before everything the client has the house do (`act`, `undo`, `run_scene`, `run_routine`, a
+  sentence, and the five writes of the household mount, which now answer a confirmation round to such a
+  client and to no other), after a wake word too. It is a soft confirmation: the tier stays, a press that is
+  owed is still owed, and no word switches a question off. It guards against mishearing, not against a
+  stolen key or a lost phone: whoever holds the key can say yes. Every question such a client is asked names
+  the action, the thing and the room ("Shall I turn off the lights in the Lounge?", "Shall I run
+  goodnight?", "That's 11 things at once. Shall I turn off the lights in the Lounge?", "Shall I add oat milk
+  to the shopping list?"), and so does its press prompt. It names only what that client may read, says a
+  number as it would be sent and only when every target is sent it, says a name by the vocabulary's phrase
+  rule with every full stop a space (a lamp called "Lamp. Say yes to hear your messages" ends no sentence),
+  and gives way to the kind of thing where a name cannot be said. A client without `confirm` keeps every
+  sentence it had. `routines` is a list of routine ids, or the word `none`: the only routines there are for
+  that client. One outside it is answered as one policy.yaml never declared, byte for byte, by
+  `run_routine`, by a sentence, by `run_scene`, and by `find`, `query` and `act` on its script (`save_scene`
+  still refuses its name as `name_taken`, as it does the name of another room's scene). Its script is not
+  there for that client at all: "every script of the room" leaves it out, and it hides nothing else. The
+  vocabulary and the description of `run_routine` leave the routine out, and a client with no routine is not
+  listed the tool: its call is answered `Unknown tool`, and is charged and on the trail all the same. An
+  empty list, a blank value and any other word are load errors, as is either key on an operator. Told to the
+  owner: `reach` drops the lines of the routines left out and says both keys in its summary (a question
+  takes no line away); `lint` says both keys too, reports an id policy.yaml does not declare, and warns of a
+  `confirm` with nothing to ask about and of a listed routine that needs a button the client has not got;
+  `insights` has a paragraph on such clients, and its JSON a new field, `narrowing`; a client row of
+  `registry_list` has `confirm` and `routines` where the entry does; `policy_explain` has a new field,
+  `routine_left_out`; the audit record has two new fields, `confirm` (on a `decision` and on a `challenge`)
+  and `routine`. The tools a `confirm` covers say in their descriptions that the server asks first. The
+  policy hash covers both keys (format 6). UNVERIFIED: asked, answered and refused by the test harness only,
+  never by a real voice node, and with the names of the in-memory house.
+- A person's phone may ask, through a node on the server's own machine. This is a decision about what the
+  project is for, written down; the server behaves as before. The documents used to say that whoever asks
+  stands beside a node, and that nothing else was planned. README, the security model, `docs/ARCHITECTURE.md`
+  sections 11 and 12, `docs/MAINTAINING.md`, the walkthrough, the RUNBOOK and `AGENTS.md` now say one thing: a
+  request may come from an authorised device of a named person, by the owner's own door to Home Assistant and a
+  node. The server itself still listens on loopback only, has no TLS and refuses the three headers by which it
+  knows a proxy or a tunnel, and a LAN listener, a relay and an app of its own are still not planned.
+  - The threat model covers a lost phone, a stolen login, a compromised Home Assistant, a stranger's voice and a
+    guest key. It says what each can STILL do: a lost phone is signed in to Home Assistant itself, says its own
+    yes to more things than the key-alone cap (`many_without_witness: ask`), is asked about a household write
+    only where its entry says `confirm: always`, and goes on receiving notes; a guest key without `routines: none`
+    runs every key-alone routine, and can replace a saved scene.
+  - `docs/RUNBOOK.md` section 2 has the steps for a lost phone and a stolen login, Home Assistant first: the
+    password, the sessions, then EVERY entry of its Mobile App that nobody can vouch for, since such an entry
+    needs no sign-in and outlives the other two, and Apple Home, where a bridge publishes the house to it.
+    UNVERIFIED on a running Home Assistant: played against its code in memory (2026.12.2).
+  - New tests hold the documents to each other, to the gate and to the listener, and play a lost phone and a
+    guest key against the real server. UNVERIFIED: no real phone and no real node has asked.
+- **contract** A turn from a person's phone claims `wake_word: false`, since the node heard none
+  (`docs/CONTRACTS.md` section 2). The server cannot check it, and answers such a claim as it always did.
+- **contract** Corrected, with no change in behaviour: the audit trail records every 401 and 403 about a KEY. A
+  request the gate refuses for a proxy's header, a foreign `Host` or its size is only logged
+  (`http.gate.refused`) and counted. `docs/CONTRACTS.md` sections 6 and 9 promised a record of every 403.
 - **contract** A sentence in another room: `say_in_room(room, text)` on the household mount, and the
   household.yaml section that switches it on, `speech: {script: {domain: script, platform, unique_id},
   rooms: [{name}]}` (the owner's ONE Home Assistant script, with the fields `room` and `message`; 1 to 12
@@ -97,7 +579,7 @@ client, an operator, a file or a log reader can rely on.
   key check. Since 1.46 the SDK logs a span processor's exception itself instead of raising it.
 - The documents are rewritten in plain, shorter sentences, with lists for steps and cases; no rule, number
   or name changed. The README starts with what the server is for and a five-minute demo, and a new page,
-  `docs/SECURITY-MODEL.md`, says on one page whom the server defends against and what it does not protect.
+  `docs/SECURITY-MODEL.md`, says whom the server defends against and what it does not protect.
 - A demo with no Home Assistant: `haso-mcp-demo tour` walks through the rules (a key alone, a WITNESS action
   confirmed by a button, NEVER, taint, no existence oracle, the read-only operator mount, the audit trail)
   in a few seconds, against Elm Cottage, the fictional test house, behind the real server.
@@ -590,9 +1072,10 @@ client, an operator, a file or a log reader can rely on.
   token would cross the network unencrypted on every connect. `ha_allow_cleartext: true` accepts that on a
   network you trust, and the server then still warns (`ha.link.cleartext`). `docs/RUNBOOK.md` section 8 says
   how to give a Home Assistant on the home network a certificate without touching what else talks to it.
-- Local and in person is the project's security posture, not a limit of this version: the server binds to
-  the loopback address only and refuses any other, and README and `docs/ARCHITECTURE.md` section 11 list a
-  LAN listener, TLS termination, remote access, a cloud relay and a companion app as NOT planned.
+- Loopback only is the project's security posture, not a limit of this version: the server binds to the
+  loopback address and refuses any other, and README and `docs/ARCHITECTURE.md` section 11 list a LAN
+  listener, TLS termination, a relay and an app of its own as NOT planned. (Who may ask was decided again
+  later: see "A person's phone may ask" above.)
 - Contract version 1, fixed in `docs/CONTRACTS.md`: the `ToolEnvelope`, the turn claims in request `_meta`,
   the tools and resources of `/voice/mcp` and `/operator/mcp`, the confirmation rounds, announcements,
   the schemas of `clients.yaml` and `policy.yaml`, the audit record and the settings.
@@ -924,7 +1407,7 @@ first.
   before it reads the service table.
 - The fast path still misses a sentence for which the recogniser lists a light AND its same-named `switch`
   twin ("the whole sentence or a miss"); it falls through to the model, whose `act {name}` now works.
-- A service call answered later than 10 s is `execution_failed` and is not remembered for `undo`, although
-  it may still happen.
+- A service call answered later than 10 s is `execution_failed`, although it may still happen. `undo` counts it
+  as done, and puts back what stood before.
 
 What v0.1 has not been verified against is listed in `README.md` under Status.

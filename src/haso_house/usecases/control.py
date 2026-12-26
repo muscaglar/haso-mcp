@@ -191,10 +191,14 @@ class FastPathService:
                 return nothing_there(ctx.tool)  # WHY it missed stays in the planner's telemetry
             # No `named_ids`: the person described the targets, so a refusal must not name them.
             work = EntityAction(plan.kind, plan.entities, plan.value, plan.unit, look=plan.look)
-            return Proposed(work, {"intent": plan.intent})
+            return Proposed(work, {"intent": plan.intent}, sentence=True)
 
+        # The name of a scene, though it was not run: the house is not synced, or the scene is
+        # another room's. It is somebody's words all the same, and the trail never holds it.
+        a_scene = scenes is not None and scenes.book.named(request.text) is not None
+        text = None if a_scene else request.text
         return await self._pipeline.decide_and_act(
-            ctx, ref, propose, confirmation, text=request.text, dry_run=request.dry_run
+            ctx, ref, propose, confirmation, text=text, dry_run=request.dry_run
         )
 
     async def _run_routine(
@@ -215,7 +219,7 @@ class FastPathService:
         async def propose(snapshot: HouseSnapshot) -> Proposed | ToolEnvelope:
             del snapshot  # as for `run_routine`: the policy engine looks the script up itself
             report_named_plan(self._telemetry, FastPathOutcome.ROUTINE)
-            return _routine_run(routine.routine_id, routine.say)
+            return replace(_routine_run(routine.routine_id, routine.say), sentence=True)
 
         return await self._pipeline.decide_and_act(
             ctx, ref, propose, confirmation, text=request.text, dry_run=request.dry_run

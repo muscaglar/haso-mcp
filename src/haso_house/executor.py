@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import functools
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 
 from haso_house.domain import (
@@ -147,6 +148,20 @@ class Executor:
             raise IdempotencyConflictError("the idempotency key was used with other arguments")
         return await self._replay(action, earlier)
 
+    def when_ended(
+        self, action: ApprovedAction, tell: Callable[[ExecutionReport | None], None]
+    ) -> None:
+        """Have `tell` called with the report of the run `action` began, once that run ends.
+
+        For a caller that hangs up: it is told at the very end of a run already over, and None
+        when there is no such run, or one that a shutdown cut short.
+        """
+        earlier = self._replays.lookup(action)
+        if earlier is None:
+            tell(None)
+            return
+        earlier.run.add_done_callback(lambda run: tell(_report_of(run)))
+
     async def aclose(self) -> None:
         """Refuse new work, then wait for the runs still in flight.
 
@@ -264,13 +279,18 @@ class Executor:
         )
 
 
+def _report_of(run: asyncio.Task[ExecutionReport]) -> ExecutionReport | None:
+    """The report of a run that ended; None when it was cancelled, or is a bug that raised."""
+    return None if run.cancelled() or run.exception() is not None else run.result()
+
+
 _FIXED_CODES: tuple[tuple[tuple[type[Exception], ...], CallStatus, str], ...] = (
     ((TimeoutError, HaRequestTimeoutError), CallStatus.TIMED_OUT, "timeout"),
     # The facade turned away a call that breaks `ServiceCall`'s own invariants (a bug, or
     # tampering) and reported it as blocked, so both layers' block counters agree.
     ((InvalidValueError,), CallStatus.BLOCKED, "malformed_call"),
     ((HouseNotSyncedError,), CallStatus.UNAVAILABLE, "house_not_synced"),
-    ((HouseUnavailableError,), CallStatus.UNAVAILABLE, "house_unavailable"),
+    ((HouseUnavailableError,), CallStatus.UNAVAILABLE, EntityOutcome.LOST_AFTER_SENDING),
 )
 
 

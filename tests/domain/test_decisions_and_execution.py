@@ -24,8 +24,12 @@ _EXECUTION_NAMES = tuple(spec.name for spec in fields(ActuationRef))
 @pytest.mark.parametrize(
     ("classes", "forbidden"),
     [
-        # Speaker identity is a personalisation hint: no decision, claim or context can carry it.
-        ((*_POLICY_INPUT, TurnClaims, CallContext), ("speaker", "identity", "voice")),
+        # A voice can be imitated and a phone can say it is a speaker, so neither who spoke nor
+        # where a turn began reaches a decision: what tells callers apart is their key.
+        (
+            (*_POLICY_INPUT, TurnClaims, CallContext),
+            ("speaker", "identity", "voice", "device", "phone", "origin"),
+        ),
         # The key and the digest travel in an ActuationRef, so `policy_explain` and the reach
         # generator can ask the engine the same question without inventing a key.
         (_POLICY_INPUT, _EXECUTION_NAMES),
@@ -34,7 +38,12 @@ _EXECUTION_NAMES = tuple(spec.name for spec in fields(ActuationRef))
         # An explanation describes a decision; it holds no approval and nothing executable.
         ((PolicyExplanation, EntityVerdict), ("action", "approval", "seal")),
     ],
-    ids=["no speaker", "nothing about execution", "no key material", "nothing executable"],
+    ids=[
+        "no speaker and no place",
+        "nothing about execution",
+        "no key material",
+        "nothing executable",
+    ],
 )
 def test_a_value_has_no_field_for_what_it_must_never_carry(
     classes: tuple[type, ...], forbidden: tuple[str, ...]

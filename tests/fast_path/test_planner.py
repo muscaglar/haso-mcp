@@ -217,6 +217,34 @@ async def test_a_sentence_that_named_a_place_is_not_pulled_back_to_the_callers_r
     assert entity_ids(plan) == [LOUNGE_CEILING, Elm.kitchen_ceiling]
 
 
+async def test_all_the_lights_is_every_light_and_not_those_of_the_callers_room() -> None:
+    # Home Assistant fills `domain` and nothing else for "... everywhere", as it does for "all".
+    rig = build_rig()
+    lights = (Elm.kitchen_ceiling, LOUNGE_CEILING, BEDROOM_LAMP)
+    rig.teach("turn off all the lights", heard("HassTurnOff", *lights, domain="light"))
+
+    plan = planned(await rig.plan("turn off all the lights"))
+
+    assert entity_ids(plan) == list(lights)
+
+
+async def test_all_the_lights_is_not_planned_when_one_of_them_is_not_known_here() -> None:
+    # Home Assistant offers a light this server cannot see. Switching the others is not "all".
+    rig = build_rig()
+    lights = (Elm.kitchen_ceiling, NOT_SYNCED_YET)
+    rig.teach("turn off all the lights", heard("HassTurnOff", *lights, domain="light"))
+
+    assert missed(await rig.plan("turn off all the lights")).reason is ReasonCode.NO_MATCH
+
+
+async def test_a_kind_of_device_with_a_name_is_still_the_one_in_the_callers_room() -> None:
+    rig = build_rig()
+    both = (Elm.kitchen_ceiling, LOUNGE_CEILING)
+    rig.teach("ceiling off", heard("HassTurnOff", *both, domain="light", name="Ceiling"))
+
+    assert entity_ids(planned(await rig.plan("ceiling off"))) == [Elm.kitchen_ceiling]
+
+
 async def test_a_rejected_candidate_in_the_callers_room_does_not_hide_a_target_elsewhere() -> None:
     rig = build_rig()
     shutter = make_entity("cover.kitchen_shutter", area="kitchen")

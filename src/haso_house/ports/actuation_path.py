@@ -1,12 +1,14 @@
 """Ports of the actuation path, in the order a request meets them.
 
 Mirror, resolver, policy, executor and the fast path's planner; then the confirmation path: the
-challenge ledger, the inbox evidence arrives through, and the witness sources that produce it.
+challenge ledger, what became of what was confirmed, the inbox evidence arrives through, and the
+witness sources that produce it.
 """
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
+from contextlib import AbstractContextManager
 from typing import ClassVar, Protocol
 
 from haso_house.domain import (
@@ -40,6 +42,7 @@ from haso_house.domain import (
     Resolution,
     StateChanged,
     TargetSelector,
+    ToolEnvelope,
 )
 from haso_house.ports.ha import HouseError
 
@@ -168,6 +171,15 @@ class ActionRunner(Protocol):
         """
         ...
 
+    def when_ended(
+        self, action: ApprovedAction, tell: Callable[[ExecutionReport | None], None]
+    ) -> None:
+        """Have `tell` called, once, when the run that `execute(action)` began has ended.
+
+        For a caller that is cancelled while the run goes on. None: that run left no report.
+        """
+        ...
+
 
 class UtterancePlanner(Protocol):
     """The fast path's front half (`haso_house.fast_path`): a sentence to a concrete plan."""
@@ -284,6 +296,26 @@ class ChallengeLedger(Protocol):
 
     def take_press_again(self, challenge_id: ChallengeId) -> bool:
         """Whether the round that ends now says "Press once more.". True ONCE per challenge."""
+        ...
+
+
+class ConfirmedWords(Protocol):
+    """What became of a call somebody said yes to (`haso_house.usecases.AnswerMemory`).
+
+    For the same yes sent again, because its answer was lost: "I've left things as they are" would
+    be untrue of a call that was carried out. In words only, and for one replay window.
+    """
+
+    def underway(self, client_id: ClientId, ref: ActuationRef) -> AbstractContextManager[None]:
+        """Hold this from the moment the yes is used up until `keep_words`."""
+        ...
+
+    def keep_words(self, client_id: ClientId, ref: ActuationRef, answer: ToolEnvelope) -> None:
+        """Keep what the call was answered."""
+        ...
+
+    def told(self, client_id: ClientId, ref: ActuationRef) -> str | None:
+        """What to say to the very same call now; None: nothing ran that anybody remembers."""
         ...
 
 

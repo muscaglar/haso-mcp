@@ -20,7 +20,7 @@ This section states the one assumption the whole design follows from. What the s
 The assumption: a client can be wrong or hostile.
 
 - **Wrong** means a prompt-injected model.
-- **Hostile** means a stolen key.
+- **Hostile** means a stolen key, or a phone in the wrong hands.
 
 The server bounds the harm either can do.
 
@@ -98,9 +98,16 @@ src/haso_house/
     services.py           HouseService: THE frozen table of (domain, service); ACTUATABLE_DOMAINS, SCOPE_DOMAINS;
                           SERVICE_DATA (a colour is three whole numbers, frozen once checked); ServiceCall;
                           CallStatus, EntityOutcome, ExecutionReport
+    phrases.py            `spoken_phrase`, THE rule for a name a person hears (the vocabulary, a scene's name),
+                          and `spoken_name`, for a name inside a question the server asks
+                                                                  [tests/usecases_reads_node, tests/policy_engine]
     policy.py             NeverRule, the built-in NEVER list, NEVER_SERVICE_DOMAINS; PolicyDocument, clamps,
                           routines, RoutineNames (the ONE rule for which routine a sentence names), the colour
-                          opt-in, KEY_ALONE_SERVICES, AuditedTargets
+                          opt-in, KEY_ALONE_SERVICES
+    audited.py            AuditedTargets: the scripts and scenes the owner reviewed, and whether a scene still
+                          sets only what was reviewed                      [tests/policy_engine, tests/ha_facades]
+    withheld.py           what a client's own `routines` takes out of the house for it: `withheld_scripts`, and
+                          `house_known_to`, which every lookup for a client looks in    [tests/policy_engine, tests/e2e]
     challenges.py         server-observed evidence and proofs; Challenge, ConfirmedChallenge; confirmation rounds
     decisions.py          ApprovedAction, ActuationRef, ApprovalSeal, ApprovalMinter: only a policy engine can mint;
                           ProposedAction (EntityAction | RoutineRun | SceneRun: an `act` per light of a scene),
@@ -171,6 +178,7 @@ src/haso_house/
                           lists                                                 [tests/ha_facades]
     speech.py             SpeechHa: start the ONE speech script household.yaml names, for a room it lists
                                                                                   [tests/ha_facades]
+    notify_actions.py     NotifyActionsHa: the names under `notify`, read for `lint` alone [tests/ha_facades]
   executor.py             ApprovedAction -> per-entity calls, 11 s backstop, shielded, audited [tests/executor]
   house_model.py          registry mirror, resync, no snapshot before first sync  [tests/house_model_resolver]
   resolver.py             TargetResolver: never truncates; a description means what the action acts on; a name
@@ -183,10 +191,13 @@ src/haso_house/
                           clamp bounds, a colour the owner did not open; a mute of a player that cannot
                           mute, as a volume (pure) [tests/policy_engine]
     wording.py            the confirmation prompt; a refusal worded by its cause  [tests/policy_engine]
+    questions.py          the question of a client with a `confirm`: the action, the thing and the room, in
+                          names it may read (pure)                                [tests/policy_engine]
     engine.py             tiers, decisions, the only minter; scope first, then size [tests/policy_engine]
     checks.py             the engine's pure checks of one target and one proof: `reach_of` (which scope
                           reaches it), `witness_rule`, `proof_is_enough`          [tests/policy_engine]
     document.py reach.py  policy.yaml parser; key-alone reach generator           [tests/policy_document_reach]
+    sections.py           what may stand under each key of policy.yaml, each judged by itself [tests/policy_document_reach]
     problems.py           how a policy.yaml that cannot load is told: a path and a fixed phrase, never
                           the file's words                                        [tests/policy_document_reach]
   fast_path/              from a sentence to a plan, executing nothing; `from haso_house.fast_path import X`
@@ -194,18 +205,23 @@ src/haso_house/
     planner.py            FastPathPlanner: recognise WITHOUT executing, narrow, settle where [tests/fast_path]
   challenges.py witness.py  ChallengeBook; WitnessWatcher, EntityEdgeWitness      [tests/challenges_witness]
   taint.py ratelimit.py   SessionTaint mirror; token buckets                      [tests/admission_limits]
-  audit.py                JSONL audit log with rotation; the offline read of it; NoAuditLog [tests/audit_log]
+  audit.py                JSONL audit log with rotation; the offline read of it; NoAuditLog; `forget_words`,
+                          the one thing that changes a written line                        [tests/audit_log]
+  audit_words.py          a line of the log without what a person said in it              [tests/audit_log]
   insights.py             audit records -> the owner's weekly report, as text and JSON (pure) [tests/audit_log]
   outbox.py               Outbox + JSONL store                                    [tests/outbox]
   scene_store.py          the agent scenes file, written whole under a lock; the commands' offline read and
                           delete                                                  [tests/agent_scenes]
   keys/                   who may call; `from haso_house.keys import X`           [tests/keys]
     document.py registry.py   the clients.yaml parser; YamlKeySource, KeyRegistry, the expiry report, keygen
+    memory.py             KeyMemory: what an earlier clients.yaml took away stays away, over restarts
   usecases/               application services; `from haso_house.usecases import X`
     admission.py          the CallGuard: admit, charge and conclude               [tests/admission_limits]
     actuation.py control.py   the one actuation path (a dry run stops on it); act, run_routine, undo,
                           handle_utterance, which makes a sentence that names a routine that routine's
                           run_routine, and plans one that names a scene as its run [tests/usecases_actuation]
+    call_records.py       what the trail keeps of one call on that path: its decision, its questions and
+                          presses (pure)                                          [tests/usecases_actuation]
     named_plans.py        how the fast path reports a sentence that names a routine or scene whole, never
                           WHICH one                                               [tests/usecases_actuation]
     agent_scenes.py       AgentScenes, the scenes in force (read in the background, never by a request), who
@@ -218,6 +234,8 @@ src/haso_house/
     muting.py             MutedVolumes: what `unmute` sets back on a player that cannot mute, the volume
                           before this server muted it; 64, in memory  [tests/usecases_actuation, tests/e2e]
     reads.py              find, query and the four context documents              [tests/usecases_reads_node]
+    read_rows.py          the rows of `find` and `query`, pure: what each says of one entity, and when
+                                                                                  [tests/usecases_reads_node]
     vocabulary.py         house://vocabulary: the names a key may say, most likely first, for a node's
                           speech to text, in the order of the CALLER's own runs [tests/usecases_reads_node, tests/e2e]
     weather.py            weather: the mirror's state and one bounded forecast read [tests/usecases_reads_node]
@@ -236,6 +254,8 @@ src/haso_house/
     phones.py             PhoneService: `send_to_phone` over `PhoneHa`, which has no port of its own either
     speech.py             SpeechConfig (household.yaml's `speech`); SpeechService: `say_in_room` over
                           `SpeechHa`, a household write that keeps neither the room nor the words
+    asking.py             AskFirst: the question before a write, for a client with `confirm: always`; and
+                          what each question says
     config.py testing.py  the household.yaml model and the credentials file; a fake of each port
 src/haso_mcp/
   envelope.py             ToolEnvelope <-> MCP structured content                 [tests/mcp_plumbing]
@@ -252,9 +272,9 @@ src/haso_mcp/
   voice_server.py         the server for /voice/mcp                               [tests/mcp_servers]
   operator_server.py      the server for /operator/mcp, a SEPARATE object         [tests/mcp_servers]
   household_server.py     the server for /household/mcp, a THIRD object; serves only the tools whose source
-                          household.yaml configures                               [tests/e2e]
+                          household.yaml configures; a write may answer a confirmation round [tests/e2e]
   gate.py                 PreAuthGate: pure ASGI, ahead of all SDK parsing        [tests/http_gate]
-  auth_journal.py         every 401 and 403: classified, logged, audited, once    [tests/http_gate]
+  auth_journal.py         every 401 and 403 about a key: logged, audited, once    [tests/http_gate]
   routes.py               /healthz, /metrics; neither takes a key, so /metrics names no client and
                           counts no confirmation                                  [tests/routes_config]
   config/models.py loader.py   settings for standalone | supervisor               [tests/routes_config]
@@ -274,10 +294,23 @@ src/haso_mcp/
   app/location.py         its location corner: built only when policy.yaml has a `location` key [tests/e2e]
   app/vocabulary.py       its vocabulary corner: the policy's routines and scenes, the audit trail [tests/app]
   app/scenes.py           its agent scenes corner: built only when policy.yaml says `agent_scenes` [tests/e2e]
-  app/cli.py              serve, keygen, policy-explain, reach, lint, insights, scenes [tests/cli]
+  app/cli.py              serve, init, keygen, policy-explain, reach, lint, insights, keys, scenes,
+                          forget-words                                                    [tests/cli]
+  app/mirroring.py        one full picture of the house for a command that reads it and ends, and what is
+                          said when Home Assistant refuses the token or does not answer [tests/cli]
   app/lint.py             what `lint` checks: HouseLint over one snapshot, LintReport; a finding never
                           quotes a key, a hash or a token                         [tests/cli]
+  app/lint_reach.py       what it warns of although every name resolves: what opens or protects less
+                          than it seems to                                        [tests/cli]
   app/scene_commands.py   `scenes list` and `scenes delete`, offline, as the server's user [tests/cli]
+  app/words.py            `audit_text_days`: old words leave the audit log once a day        [tests/app]
+  app/word_commands.py    `forget-words`: one client's words leave it at once                [tests/cli]
+  app/key_commands.py     `keys`: which clients.yaml is in force; a key taken out by mistake [tests/cli]
+  app/house_survey.py     what `init` makes of a house (pure): the room, the lights that may be something else,
+                          what looks safe and why; `shown`, the one way a name leaves [tests/cli]
+  app/draft_files.py      the three drafts as text (pure): every value quoted, every name in a comment [tests/cli]
+  app/init_command.py     `init`: reads the house, writes the drafts beside DIR, has the server load, lint and
+                          list the reach of them, and only then gives them their name [tests/cli]
 src/haso_demo/            `haso-mcp-demo`: Elm Cottage behind the real server; nothing in the server
                           imports it, and it may use the test doubles             [tests/demo]
   cli.py                  the command: `tour` (the rules in a few seconds), `serve` (on 127.0.0.1)
@@ -313,7 +346,7 @@ This section shows which code may import which. Imports point inwards. `import-l
         |
    argument_fields                                                          haso_mcp
   ------+---------------------------------------------------------------------------
-   haso_house.usecases | household  use cases depend on PORTS only, never on a core module  haso_house
+   haso_house.usecases | household  usecases: PORTS only; household: also haso_house.ha         haso_house
         |
    ha | policy | fast_path | telemetry | house_model | resolver | executor |
    challenges | witness | taint | outbox | ratelimit | audit | insights | keys | scene_store
@@ -336,6 +369,8 @@ The `layers` contract alone would be decorative. Further contracts in `pyproject
     module.
   - The composition root hands each use case the role it needs.
   - So a voice use case cannot reach `OperatorHa` or `WitnessHa`: it cannot import `haso_house.ha` at all.
+  - `haso_house.household` may import `haso_house.ha`, for the narrow facade of each of its sources
+    (`HouseholdHa`, `TodoHa`, `PhoneHa`, `SpeechHa`).
 - **The adapter sees ports only** (`adapter-sees-ports-only`). Outside `haso_mcp.app`, `haso_mcp` imports
   `haso_house.domain` and `haso_house.ports` and nothing else.
 - **Packages are imported whole** (`packages-are-imported-whole`).
@@ -349,9 +384,8 @@ The `layers` contract alone would be decorative. Further contracts in `pyproject
 - **Vendor libraries stay in their adapter** (`vendor-libraries-stay-in-their-adapter`).
   - `websockets` only in `haso_house.ha`.
   - structlog, OpenTelemetry and Prometheus only in `haso_house.telemetry`.
-  - `mcp` and `starlette` only in `haso_mcp`.
-- **The core is transport-agnostic** (`core-is-transport-agnostic`): `haso_house` imports neither the MCP
-  SDK nor a web framework.
+- **The core is transport-agnostic** (`core-is-transport-agnostic`): `haso_house` imports neither the MCP SDK
+  nor a web framework. `haso_mcp` imports both, and the demo uses starlette's types.
 - **Test doubles stay out of production** (`test-doubles-stay-out-of-production`): nothing in `haso_house`
   or `haso_mcp` imports `haso_house.testing` or the household fakes. Only the tests and the demo do.
 - **Nothing imports the demo** (`nothing-imports-the-demo`): `haso_house` and `haso_mcp` never import
@@ -380,16 +414,19 @@ This section follows one call through every stage, in order. A kitchen node call
 1. **Gate.** `PreAuthGate` is pure ASGI and runs ahead of every byte of SDK parsing. It:
    - applies the body-size cap;
    - refuses any request carrying `CF-Connecting-IP`, `Cf-Ray` or `X-Forwarded-For`, because the server
-     is never meant to sit behind a proxy;
+     is never meant to sit behind a proxy: the way in for a person's devices ends at Home Assistant
+     (section 11);
    - pins `Host`;
+   - takes only a POST on a mount;
    - checks the bearer key once, with `ClientDirectory.authenticate`.
 
    It checks the key for two purposes only:
    - **Back-off.** Its back-off turns away requests WITHOUT a valid key. Every client of a one-machine
      deployment shares `127.0.0.1`. A back-off that also hit valid keys would let one revoked node lock
      the house out.
-   - **One journal.** It is the single place that classifies, logs and audits every 401 and 403
-     (`auth_journal`).
+   - **One journal.** It is the single place that classifies, logs and audits every 401 and 403 about a key
+     (`auth_journal`). What the gate itself refused, a proxied request's 403 included, is a log event and a
+     counter (`http.gate.refused`), and no audit record.
 2. **Auth.** The SDK's bearer backend calls `StaticKeyVerifier`, which calls the same
    `ClientDirectory.authenticate`.
    - The key is hashed and compared in constant time with every stored hash.
@@ -425,7 +462,9 @@ This section follows one call through every stage, in order. A kitchen node call
    - **Dry run.** A dry run asks with `peek` instead, which reads that view and leaves it as it was. A
      replay of recorded sessions must not push the live ones out of the bounded mirror.
 
-   THEN, for a first round that is no dry run, `AnswerMemory.recall` (`usecases/answers.py`) runs:
+   THEN, for a first round that is no dry run, `AnswerMemory.given` (`usecases/answers.py`) runs:
+   - The very same call, while it is still under way, is waited for and answered with what it came to,
+     however long its run takes. A confirmed call is under way from the moment its yes is used up.
    - A call carried out in the last 60 seconds, with the same client, idempotency key and argument
      digest, is answered with its first answer, marked `replayed`.
    - Steps 6 to 9 then do not happen: nothing is resolved, put to policy, asked or run. The trail gets the
@@ -453,19 +492,20 @@ This section follows one call through every stage, in order. A kitchen node call
      decision reads.
 
    On resolved ids, the engine applies these rules in order:
-   1. the client's scopes;
+   1. the client's scopes, and its own list of routines (`Client.may_run`): a routine outside it is out of
+      scope, as an entity is, and is answered as a routine nobody declared;
    2. the size limit: more than `limits.witness_max_entities` of policy.yaml (12 by default) is refused;
    3. the NEVER list;
    4. the clamps: a number is brought inside the owner's bounds BEFORE a service is planned with it;
    5. the frozen service table;
-   6. the audited scenes and scripts;
+   6. the audited scenes and scripts, and whether a scene still sets only what was reviewed;
    7. the blast-radius tier: more than `limits.key_alone_max_entities` (6 by default) is WITNESS. A
       client's own `key_alone.max_entities` can lower that number for it, never raise it;
    8. labels and services that always need a witness;
    9. a missing clamp (WITNESS);
    10. a colour policy.yaml did not open to the key alone (WITNESS);
    11. the taint rule;
-   12. the soft-confirmation triggers.
+   12. the soft-confirmation triggers: policy.yaml's, a routine's own question, and the client's `confirm`.
 
    **Why scope comes first, then size.** A refusal must never depend on something the caller could not
    already see. Counted first, a group of twelve lights beside one more id would tell whether that id
@@ -473,7 +513,10 @@ This section follows one call through every stage, in order. A kitchen node call
 
    **What is counted** is what Home Assistant would act on. A group light is its members, each once. So a
    group named beside its own bulbs adds nothing. Scope, NEVER, labels and clamps are still judged on
-   every member.
+   every member. A label or a NEVER pin on the group ITSELF is judged too (`group_verdict` in
+   `policy/rules.py`), for every request that goes through the group: it can only raise the tier. So is
+   what stands on the members of a switch GROUP that a light shows (`verdict_behind`). The lowest layer is
+   told only what is called, so it can check neither a second time.
 
    **Lights.** A `set_light` is planned light by light (`policy/planning.py`). Each light is sent only
    what its `supported_color_modes` can take. The missing-clamp and colour rules (9 and 10) judge what it
@@ -498,7 +541,9 @@ This section follows one call through every stage, in order. A kitchen node call
    of these must hold:
    - the COUNT alone raised the tier (every target by itself is key-alone);
    - the client has NO witness set up;
-   - the owner's `limits.many_without_witness` says `ask` (the default).
+   - the owner's `limits.many_without_witness` says `ask` (the default);
+   - the request touches at most 32 entities, the most a key-alone approval can hold, whatever
+     `witness_max_entities` says.
 
    The call is then a KEY_ALONE action that owes a SOFT confirmation saying how many. It goes through the
    soft-confirmation machinery as it is. So the rule "a client's own yes never opens the WITNESS tier"
@@ -527,8 +572,8 @@ This section follows one call through every stage, in order. A kitchen node call
 9. **Executor.** `ActionRunner.execute`:
    - refuses an action its `ApprovalSeal` does not cover;
    - answers a repeated (client, idempotency key, digest) from its cache. This is the LAST guard against
-     a second run. It also joins a run still in flight, and covers a call whose caller hung up, which the
-     answer memory of step 5 never saw;
+     a second run. It also joins a run still in flight, and covers whatever the answer memory of step 5
+     has lost;
    - refuses a reused key with other arguments;
    - otherwise calls `ServiceCaller.call_service` once per entity, at most four at a time.
 
@@ -546,7 +591,8 @@ This section follows one call through every stage, in order. A kitchen node call
 
    **Ownership.** The run is a task the executor OWNS: its `aclose` drains it at shutdown. It is shielded
    from the client's cancellation. It writes the EXECUTION audit record itself, so the record exists even
-   when the client has hung up.
+   when the client has hung up. It then tells the use case what the run came to (`when_ended`), so that the
+   answer and what `undo` puts back are kept as if the client had waited.
 10. **VoiceHa, the frozen service table.** `VoiceHa.call_service` looks every target up in the current
     snapshot. It re-checks, on its own, the NEVER list and (for a script or a scene) the owner's audited
     list. Only then does it build the one actuating request, `CallService`:
@@ -582,8 +628,14 @@ SDK makes after unsealing.
 
 The two kinds of confirmation:
 
-- **Soft** (KEY_ALONE tier, asked when the turn had no wake word or media is playing, and before every run
-  of a routine with its own question, `ask` in policy.yaml, in the owner's words).
+- **Soft** (KEY_ALONE tier).
+  - It is asked:
+    - when the turn had no wake word, or the client says that media is playing (`soft_confirm` can turn each
+      off);
+    - before every run of a routine with its own question, `ask` in policy.yaml, in the owner's words;
+    - before whatever the `confirm` of a client's entry covers, in words that name what a yes would do;
+    - for a count above the key-alone cap, when no witness is set up (section 5, step 7);
+    - before every save of an agent scene (section 14).
   - The round carries a yes/no form. The client asks the person (a spoken code word, a knob press) and
     retries with the answer.
   - This defeats a television talking to the node. It does not defeat a compromised node.
@@ -610,10 +662,11 @@ the witness hands the ledger a `DebouncedPress`, never an `Evidence`. The challe
 held round ends. That one round says "Press once more.", once in the life of the challenge.
 
 **One open challenge per client.** A client's newest request normally replaces its open challenge. A live
-WITNESS challenge is the exception: only a request of the SAME session replaces it. A person may be walking
-to the button for THAT question. Any other request of that client, from another session or with no usable
-claim, is refused `challenge_mint_limited` until the button is pressed or the challenge expires. So a second
-holder of the same key cannot swap its own request in for the press.
+WITNESS challenge is the exception: only a request of the SAME session replaces it. A person may be walking to
+the button for THAT question. Any other request of that client THAT NEEDS A CONFIRMATION, from another session
+or with no usable claim, is refused `challenge_mint_limited` until the button is pressed or the challenge
+expires. Requests that need none still run. So a second holder of the same key cannot swap its own request in
+for the press.
 
 **Nobody but the witness module can make evidence, and nobody but the ledger can hand it on.**
 
@@ -634,8 +687,8 @@ holder of the same key cannot swap its own request in for the press.
 **The retry.** A retry is free of the rate limit only while it IS the retry of a pending challenge. When
 the ledger refuses the id, `CallGuard.charge` takes the token after all. After the long-poll, the use case:
 
-1. looks the client up again, before consuming, so a key revoked while its owner walked to the button
-   confirms nothing;
+1. looks up the client again, and the key that asked, before consuming. So a key revoked while its owner
+   walked to the button confirms nothing, also where the client has a second key that is still good;
 2. consumes the challenge (single use);
 3. takes a NEW snapshot, resolves, and evaluates again with the proof;
 4. refuses with `policy_changed` if the entity ids or the policy hash differ from what the challenge was
@@ -643,7 +696,7 @@ the ledger refuses the id, `CallGuard.charge` takes the token after all. After t
 
 So a label added or an entity moved in the meantime cancels the action.
 
-## 7. One HaLink, nine facades, and why enforcement sits at the bottom
+## 7. One HaLink, ten facades, and why enforcement sits at the bottom
 
 This section explains why the last line of defence is structural, and what each facade may do. A facade is
 a narrow view of the one Home Assistant connection, built for one kind of caller.
@@ -662,7 +715,9 @@ line of defence is structural, and it sits in the lowest layer:
                                                         FetchLocation, NotifyPhone,
                                                         StartSpeechScript; TodoHa three:
                                                         GetTodoItems, AddTodoItem,
-                                                        CompleteTodoItem
+                                                        CompleteTodoItem;
+                                                        NotifyActionsHa, for `lint`:
+                                                        FetchNotifyActions
   SentenceRecogniser
   RecorderReader
 ```
@@ -715,6 +770,9 @@ witness watcher sees events but cannot call a service. Operator code has no actu
     condition of a fixed vocabulary, numbers inside their ranges, a time the server wrote.
   - There is no text field, so a forecast cannot carry a sentence to a client's language model. The read
     does not taint.
+- **`NotifyActionsHa`** (`ha/notify_actions.py`) can build ONE request, `FetchNotifyActions`: the list of Home
+  Assistant's actions, read with `get_services`, of which the decoder keeps the names under `notify`. It calls
+  none of them. Only `haso-mcp lint` builds it, when household.yaml lists phones; `serve` never asks.
 - **`LocationHa`** can build ONE request, `FetchLocation`: Home Assistant's own core configuration, read
   with the WebSocket command `get_config`.
   - It takes nothing from anybody, not even a kind. It is not a service call.
@@ -735,9 +793,11 @@ below change anything: `TodoHa` writes to-do lists, `PhoneHa` a note to a phone.
   item) an item the facade itself read. Any other list reference is refused before the mirror is asked.
 - The entity is found by reference on the mirror. Domain, service and the one writable status,
   `completed`, are literals of the codec.
-- None of it is `CallService`, is in the frozen table (nineteen pairs, as before) or passes the executor,
-  the policy engine or a confirmation. A shopping list is not the house. The household mount keeps its own
-  narrow path, as the calendar read does.
+- None of it is `CallService`, is in the frozen table (nineteen pairs, as before) or passes the executor or
+  the policy engine. A shopping list is not the house. The household mount keeps its own narrow path, as the
+  calendar read does.
+- No tier asks about it. A client whose own `confirm` is `always` is asked before each household write, by
+  `HouseholdDesk.write` and `AskFirst`, through the one book of challenges.
 - An item's summary is somebody else's text. The decoder keeps one printable line and the uid, which never
   leaves the server. The read taints (unless household.yaml says `reads_taint: false`), and the two writes
   are refused once tainted.
@@ -790,8 +850,10 @@ listens for changes. A meta-test stops it, and everything else outside `haso_hou
 
 ## 8. The fast path
 
-This section explains how a node acts on a plain sentence without a language model. `handle_utterance`
-does it. It is harness-only: never declared to a model, never fed model output.
+This section explains how a node acts on a plain sentence without a language model. `handle_utterance` does
+it. It is for the client's own code. The server LISTS it like any other tool and cannot tell who wrote the
+sentence. So the CLIENT must leave it, `node_hello` and `outbox_ack` out of what it declares to its model, and
+pass it only what speech to text heard.
 
 1. **Gate, auth, visibility and turn claims**, exactly as `act`.
 2. **A routine or a scene named WHOLE is not recognised at all.**
@@ -808,9 +870,10 @@ does it. It is harness-only: never declared to a model, never fed model output.
 3. **Recognition comes FIRST.** In `UtterancePlanner.plan`, the recogniser asks Home Assistant what the
    sentence WOULD do, without executing it.
    - The reply's targets are CANDIDATES: the matcher filters by name, area and domain only.
-   - Home Assistant matches a sentence that names no area ("turn on the lights") only when it is told
-     which device heard it. So the planner passes the device of the client's `anchor` entity. A client
-     without an anchor misses such sentences, silently, and its language model calls `act` instead.
+   - Home Assistant matches a sentence that names no area ("turn on the lights") only when it is told which
+     device heard it. So the planner passes the device of the client's `anchor` entity, as long as that entity
+     stands in the client's own `area` in Home Assistant. Without an anchor, or with one that was moved to
+     another room, the client misses such sentences, silently, and its language model calls `act` instead.
    - Home Assistant knows a name only as it is written. So an English sentence it did NOT recognise (not a
      trigger either) is asked ONCE more with its words made singular (`singular_sentence`). "turn off the
      lounge lamps" becomes "turn off the lounge lamp", unless a name the singular would lose is said
@@ -826,9 +889,12 @@ does it. It is harness-only: never declared to a model, never fed model output.
      `set_brightness`.
    - Sentence triggers, timers and intents with no house target are `not_actionable`.
    - Nothing recognised is `not_recognised`.
-   - These are `no_match`: nothing left after filtering; a target of a domain the table does not plan;
-     targets that are neither in the caller's room nor in one single other area. A plan is the whole of
-     what the sentence meant, or there is no plan.
+   - A sentence that names a kind of thing, and no name, area or floor ("turn off all the lights"), means the
+     whole house: every candidate is kept, in whatever room.
+   - These are `no_match`: nothing left after filtering; a target of a domain the table does not plan; for a
+     sentence that means the whole house, one thing Home Assistant names and the snapshot does not have; for
+     any other, targets that are neither in the caller's room nor in one single other area. A plan is the
+     whole of what the sentence meant, or there is no plan.
    - Those are the PLANNER's outcomes (`fast_path.planned`, `policy_explain`). On the wire every miss is
      the same silent `miss / not_recognised`, in a tainted session too. So the reason cannot tell a name
      that exists from one that does not. The client falls through to its model.
@@ -861,29 +927,39 @@ The container starts these tasks in dependency order. It owns and supervises the
 The start order:
 
 1. Telemetry.
-2. `HaLink.run`: connect, authenticate, resubscribe, reconnect with bounded back-off.
-3. `HouseModel.run`: resync on every `LinkUp` and registry change, once the registries have been quiet for
+2. Load clients.yaml and the outbox. A failure here ends the start-up, and nothing has been started.
+3. `HaLink.run`: connect, authenticate, resubscribe, reconnect with bounded back-off.
+4. `HouseModel.run`: resync on every `LinkUp` and registry change, once the registries have been quiet for
    0.5 s (5 s at most).
    - A state change that brings a new name, feature mask or device class asks for the same load, while the
      mirror KEEPS serving. The first real states after a restart of Home Assistant do that.
+   - So does a registry update that names only fields no permission is read from (`describes_only`): a
+     player's feature mask, which Home Assistant writes to the registry each time an Apple TV connects, or a
+     device's firmware version. A label, an area, a device class, or an update that does not say what
+     changed, stops the serving at once.
    - A failed load is retried with a back-off of 2 s, doubling to 60 s.
-4. `WitnessWatcher.run`.
-5. `AnnouncementPull.run`: queues what a listed text helper says. It only ever reads.
-6. `Vocabulary.run`: counts each client's executions in the audit trail for `house://vocabulary`, at once
+5. `WitnessWatcher.run`.
+6. `AnnouncementPull.run`: queues what a listed text helper says. It only ever reads.
+7. `Vocabulary.run`: counts each client's executions in the audit trail for `house://vocabulary`, at once
    and every 600 s. So no read of it waits for the trail.
-7. The clients-file watcher: `KeyRegistry.reload_if_changed` every `clients_reload_s`, and on SIGHUP. This
+8. `AgentScenes.run`, only when policy.yaml has `agent_scenes`: re-reads the scenes file every 5 s.
+9. The clients-file watcher: `KeyRegistry.reload_if_changed` every `clients_reload_s`, and on SIGHUP. This
    is what makes revocation take seconds.
-8. `mail-ingest` (`MailIngest.run`), only when household.yaml has a `mail` section. Neither a message nor a
+10. `mail-ingest` (`MailIngest.run`), only when household.yaml has a `mail` section. Neither a message nor a
    mailbox error can end it.
-9. The HTTP server.
+11. `OldWords.run` (`audit-words`), only when `audit_text_days` is set: takes old words out of the audit log.
+12. The HTTP server.
 
 Shutdown runs in this order:
 
 1. Close the outbox cue's listen streams and stop the HTTP server.
-2. `await Executor.aclose()`, while the link, the mirror and the audit sink are STILL running. It refuses
-   new work and drains the runs it shielded from their callers, at most 35 s each. A run drained after they
-   stopped would turn every remaining entity into `house_unavailable` and lose its record.
+2. `await Executor.aclose()`, while the link, the mirror and the audit sink are STILL running. It refuses new
+   work and drains the runs it shielded from their callers. Each takes at most 35 s at the default cap of 12
+   entities, and about three minutes at the hard cap of 64, plus the wait for an earlier run on the same
+   entity. An owner who raises `witness_max_entities` should set the unit's `TimeoutStopSec` to match. A run
+   drained after they stopped would turn every remaining entity into `house_unavailable` and lose its record.
 3. Only then, cancel the background tasks in reverse order.
+4. Write the refusals and auth failures still being tallied to the audit trail.
 
 Rules for every component:
 
@@ -904,11 +980,18 @@ This section compares the two ways to run the server. One code base serves both.
 | Credential | a long-lived token read from a systemd credential FILE | the Supervisor token from the environment |
 | Chosen by | `mode: standalone` | `mode: supervisor` |
 
-- Only `haso_house.ha.link` and `haso_mcp.config` know the difference.
+- Only `haso_house.ha` (the link, and the Supervisor's address in `ha/commands/frames.py`) and
+  `haso_mcp.config` know the difference; the start-up code passes the setting on.
+- The unit has run on one machine, once. The add-on manifest has never been installed, and no add-on image is
+  published (`README.md`, Status). In the add-on, loopback is the CONTAINER's own, so a client must share its
+  network namespace.
 - The server runs on Linux and macOS (the audit log takes a `flock`).
 - In both modes the server binds to the loopback address only.
+- `supervisor` mode rests on something that is to go. The Supervisor's source (2026.12) announces the end of its
+  API over TCP, and with it of the token in the environment. It gives no date. Without that token this mode does
+  not start.
 - When the server and a voice node share one machine, they run as separate Unix users. The node
-  authenticates with its own scoped key, exactly as a remote client would.
+  authenticates with its own scoped key: sharing a machine is worth nothing to it.
 - No Home Assistant credential ever reaches a client.
 
 Once per process, the link says how privileged its credential is:
@@ -937,14 +1020,31 @@ This section lists what v0.1 contains, what will never be built, and what is def
 - the JSONL audit log with rotation;
 - revocation within seconds: a changed clients.yaml is picked up by a poll and on SIGHUP;
 - structured logging, tracing and metrics;
-- the `keygen`, `policy-explain`, `reach`, `lint` and `insights` commands;
-- both deployment modes.
+- the `serve`, `init`, `keygen`, `policy-explain`, `reach`, `lint` and `insights` commands, and `keys`,
+  `scenes` and `forget-words` for the files of the data directory;
+- both deployment modes, the add-on's packaging untried.
 
-**NOT planned.** Being local and in person is the security posture of this project, not a stage. So these
-will not be built: a LAN or internet listener, TLS termination, remote access, a cloud relay, a companion
-app. A request is made by a person in the room, to a node on the same machine as this server.
+**NOT planned.** Being local is the security posture of this project, not a stage. A request may come from an
+authorised device of a named person, through a node on the server's own machine. The server itself listens on
+loopback only, has no TLS, and refuses a request that carries one of the three headers by which it knows a
+proxy or a tunnel.
 
-What followed from that is closed:
+So these will not be built: a LAN or internet listener, TLS termination, trust in a proxy's headers, a relay,
+an app of its own, a turn claim that says where a turn began or whose voice it was.
+
+How a request gets here from a phone, and what each step decides:
+
+| Step | Decides | To this server |
+|---|---|---|
+| the owner's door in front of Home Assistant (a tunnel or a VPN) | which DEVICES are authorised, where it is a door that asks: with a client certificate for each, for example | unseen, and not checked. It must never lead here: the gate refuses the three headers it knows such a door by |
+| Home Assistant | which PERSON is signed in, and which node gets the words | it holds no key of this server and never calls it |
+| the node on this machine | which KEY speaks for that person | a voice client like any other |
+| this server | what that key may do | the only step it can vouch for |
+
+So what tells one person's devices from another's, or a phone from a speaker, is the KEY alone. Each has an
+entry of its own in clients.yaml: its own scopes and rate limits, and one line that stops it alone.
+
+What followed from being local is closed:
 
 - A Home Assistant on ANOTHER machine could not reach the old `/hooks/announce` route. So the route is gone,
   and announcements are PULLED.
@@ -961,8 +1061,9 @@ What followed from that is closed:
 3. on the household mount: calendar writes, notify beyond the listed phones' push, and deleting, renaming
    or dating a to-do item;
 4. a per-person hint from the node (speaker identity) for household reads. It may only choose among the
-   calendars household.yaml already lists, and never widens what a key can read. It is parsed into its own
-   type: never a field of `TurnClaims` or of any other input of the policy engine (section 12);
+   calendars household.yaml already lists, and never widens what a key can read: a recording can imitate a
+   voice. It is parsed into its own type: never a field of `TurnClaims` or of any other input of the policy
+   engine (section 12);
 5. phone-approval and Zigbee-remote witnesses (new `WitnessSource`s);
 6. speech relay routes;
 7. the fleet arbiter for multi-room wake;
@@ -978,38 +1079,57 @@ What followed from that is closed:
 ## 12. Threat model, in brief
 
 This section lists who might attack the server, what they hold, and what stops each of them. The table
-gives the short answer. The longer rows are explained below it.
+gives the short answer. The longer rows are explained below it. `docs/SECURITY-MODEL.md` is the same model,
+shorter: a test keeps the two to the same adversaries.
 
 | Adversary | What they have | What stops them |
 |---|---|---|
-| **A manipulated model** on an honest node (prompt injection through a web page, a calendar entry, an announcement) | tool calls, in a session the node marks tainted | The node refuses tainted actuation. The server mirrors the taint and refuses too. Claims can only raise a tier. The fast path never sees model output. Reach is bounded by scope, whatever the model asks for. |
+| **A manipulated model** on an honest node (prompt injection through a web page, a calendar entry, an announcement) | tool calls, in a session the node marks tainted | The node refuses tainted actuation. The server mirrors the taint and refuses too. A claim never lowers a tier. Two claims do loosen something else: `wake_word: true` takes away the soft question and, on the fast path, the refusal for taint, and a `transcript` that holds the number lets a value go up to the clamp's `stated_max`. An honest node never gives the fast path model output; the server cannot check that. Reach is bounded by scope, whatever the model asks for. |
 | **A compromised node or a stolen key** | a valid key; its taint claims and soft "yes" answers are worthless | KEY_ALONE bounds it to a small, reversible reach. WITNESS needs a button the key cannot press. NEVER is refused twice. It cannot probe what exists or fill the audit log. Revocation takes seconds. See below. |
-| **A network attacker** without a key | packets | Loopback binding, by design. The pre-auth gate runs before SDK parsing: it drops oversized and proxied requests, pins `Host`, and backs off requests without a valid key (never the valid ones). Keys are compared in constant time; only hashes are stored. Every 401 and 403 is audited. `/healthz` and `/metrics` take no key, so `/metrics` names no client and counts no confirmation. |
-| **Text that arrives through the household mount** (a calendar invitation, a note, an email) | words in the model's context | Everything the mount returns says `untrusted: true`. A successful read taints the session in the SERVER's mirror. Mail is accepted only from listed, vouched-for senders. The mount's few writes are narrow. See below. |
+| **A lost phone** | an authorised device, signed in: whatever its owner may ask, notes included. It answers its own questions | Here: the key of ONE person, bounded as any key is. NEVER is refused, and without a button a yes opens nothing of WITNESS but what only the NUMBER put there. `suspended: true` on that person's entry ends it within seconds and silences nobody else. In Home Assistant itself, locks included: nothing of this server. Its sign-in, its Mobile App entry and the device are revoked there and at the owner's door, FIRST. See below. |
+| **A stolen login** of Home Assistant, on a device nobody authorised | a name and a password, and with them a phone registered as their own | From outside, a door that authorises devices, if the owner has one: this server neither asks for it nor checks it, and sees no login. Behind another door, and on the home network, it is worth a lost phone, Home Assistant itself included. It is over only when its sessions and every Mobile App entry it left are deleted too. See below. |
+| **A compromised Home Assistant** | the house, every state and name this server reads, and the words of every device whose requests it carries | It holds no key of this server. The policy, the key hashes and the audit trail are the server's own files. Announcements are tainted unless the owner said otherwise. It can lie about a state or a button press, and ask a node as any of its people: a residual risk, below. |
+| **A stranger's voice** | the microphone of a node | The turn is worth the key the node calls with. A node may choose a NARROWER key for a voice it does not know. No claim and no voice widens one. A witness for anything that matters. |
+| **A guest key** | a valid key, used for people nobody vouches for | Its entry of clients.yaml: no household scope, few `domains`, `routines: none`, no `witness`. Out of scope looks like absent. Not bounded by its areas and domains: without that `routines`, every key-alone routine (in its `reach` list); and a scene a resident kept, which `save_scene` can replace. See below. |
+| **A network attacker** without a key | packets | Loopback binding, by design. The pre-auth gate runs before SDK parsing: it drops oversized and proxied requests and any method but POST on a mount, pins `Host`, and backs off requests without a valid key (never the valid ones). Keys are compared in constant time; only hashes are stored. Every 401 and 403 about a key is audited; what the gate turned away for a header, a `Host`, its method or its size is only logged (`http.gate.refused`). `/healthz` and `/metrics` take no key, so `/metrics` names no client and counts no confirmation. |
+| **Text that arrives through the household mount** (a calendar invitation, a note, an email) | words in the model's context | Every read that returns somebody else's text says `untrusted: true`. A successful read taints the session in the SERVER's mirror. Mail is accepted only from listed, vouched-for senders. The mount's few writes are narrow. See below. |
 | **A manipulated operator agent** | an operator key | A separate, read-only mount with no executor. Results are allow-listed and redacted. Sensitive histories and what people said are withheld. See below. |
 | **Forged confirmation** | the ability to fire events into Home Assistant, or a bug in this server | Evidence must be LOCAL-origin, a debounced edge from `off`, on a `binary_sensor` pinned by domain, platform and unique id (never MQTT, template or group). It must come after the mint and be confirmed against live state. Only the witness module can construct it. Only the ledger hands it on. The engine and the approval each check it again. |
-| **A television, a visitor, a replayed clip** | sound in the room | A soft confirmation when there was no wake word or media is playing. A witness for anything that matters. |
+| **A television, a replayed clip** | sound in the room | A soft confirmation when there was no wake word, or when the node says that media is playing (the voice node does not say so yet). A witness for anything that matters. |
 | **A bug in this server** | everything | The frozen service table with a property test. The independent NEVER re-check. The facade split. Unforgeable approvals. A small dependency set. No language model, no fetch tool, no tool that edits keys or policy. An audit trail. This is the code that deserves the most review. |
 
 **A compromised node or a stolen key**, in detail.
 
-- **KEY_ALONE** bounds it to:
-  - its own room plus a named shared set;
-  - six entities a request. The owner's `limits` can make that up to 32. A speaker with no witness may
-    answer its own "shall I go ahead?" for up to `witness_max_entities`: the same entities in fewer
-    requests, never more of them;
+- **KEY_ALONE** bounds what it can do TO THE HOUSE to:
+  - the areas its `key_alone` lists (normally its own room; `areas: all` is the whole house) plus a named
+    shared set;
+  - the routines policy.yaml marks `key_alone: true`, whatever the room, unless the client's own `routines`
+    leaves them out. Each is a script that does whatever its owner wrote, so mark only one you would let a
+    thief run;
+  - six entities a request. The owner's `limits` can make that up to 32. A speaker with no witness may answer
+    its own "shall I go ahead?" for up to `witness_max_entities`, never more than 32: the same entities in
+    fewer requests, never more of them;
   - reversible services;
-  - values inside a CONFIGURED clamp (a light's colour temperature among them);
+  - values inside a CONFIGURED clamp (a light's colour temperature among them), up to its `stated_max` where
+    there is one, because the key's holder writes the transcript;
   - a light's colour only where policy.yaml opens colours;
   - a rate limit that stale confirmation states and malformed calls cannot get around.
-- The generated `key_alone_reach` list is exactly what such a key can do. Reviewing it is the acceptance
-  test.
+- The generated `key_alone_reach` list is everything such a key can MOVE without a button. It does not list
+  what the key may read, the household tools (`household:read`, `household:write`) or the scenes it can save.
+  Reviewing the list TOGETHER WITH the `scopes` of the client's entry is the acceptance test.
+- A client's own `routines` takes routines off that list. Its `confirm` takes nothing off: the thief says yes.
 - **WITNESS** needs evidence the server observes itself, on a button the key cannot press. The evidence is
   bound to one request, single use, with a deadline.
 - **NEVER** is refused twice and is mostly unrepresentable.
-- It cannot probe what exists: out of scope looks like absent.
+- It cannot probe what exists: out of scope looks like absent. One exception: `save_scene` answers
+  `name_taken` for a scene of another room, so a key can learn that a scene of that NAME exists, and nothing
+  more.
 - It cannot fill the audit log to switch the house off (rotation, coalescing).
-- Revocation is deleting one line of clients.yaml. It takes seconds, pending confirmations included.
+- Revocation is deleting the client's WHOLE entry from clients.yaml, or adding the one line `suspended: true`
+  to it. It takes seconds, pending confirmations included, once `keys.loaded` is logged. A file that does not
+  parse revokes nothing: the previous one stays in force, as `keys.load.failed` in the log and `haso-mcp keys
+  in-force` say. Steps: `docs/RUNBOOK.md` section 2. It lasts: an older clients.yaml put back later does not
+  revive the key (`keys/memory.py`).
 - **Agent scenes** (section 14):
   - A scene adds no reach. Its run is `act` on each of its lights, so a key runs no scene it could not run
     light by light.
@@ -1018,11 +1138,70 @@ gives the short answer. The longer rows are explained below it.
   - It reads the names of the scenes whose lights it may read. It replaces only those (or one with no
     light left), and deletes none. The owner lists and deletes them from the command line.
 
+**A lost phone**, in detail.
+
+- It is its owner in up to three places, and this server guards one of them. In **Home Assistant itself** the phone
+  can do what that login can do, locks included, from wherever the phone still gets in. In **Apple Home**, where
+  Home Assistant's HomeKit Bridge publishes the house to it, it works what the bridge publishes, with no login that
+  could be ended. So the order is: those doors first, then the entry here (`docs/RUNBOOK.md` section 2).
+- It may not have to be unlocked for that: a phone can offer its assistant and shortcuts on the lock screen
+  (read in what the makers publish, not tried on a phone).
+- It is no stolen key. The node holds the key and the phone never did, so suspending the entry is enough here,
+  and the same key works again once the device was turned away, by a file with a higher `serial`.
+- What it could do here is what `reach` prints for that client (a SUSPENDED client prints no line, so ask with
+  the file as it was), plus the household scopes of its entry: the notes, the calendars, the lists, a note on a
+  listed phone, a sentence in a listed room (section 14 of `docs/RUNBOOK.md`, and section 6).
+- A question ("Shall I go ahead?") is answered by whoever holds the phone. It guards against a mishearing, not
+  against a thief.
+  - A turn from a phone began with no wake word, and a node says so. With `soft_confirm.when_no_wake_word`, the
+    default, every key-alone action from it is asked about first. Without it, only a routine with its own `ask`, and
+    what the `confirm` of the phone's own entry covers: `routines`, or `always`.
+  - The household's writes (a note, a list item, a note on a phone, a sentence in a room) are asked about with
+    `confirm: always`, and never without it.
+  - What needs a button for what it IS stays shut. More things than the key-alone cap do not:
+    `limits.many_without_witness: ask`, the default, takes that phone's own yes for up to `witness_max_entities`,
+    and `refuse` does not.
+- A suspended client asks nothing, but what OTHERS send with `send_to_phone` still reaches the phone while
+  household.yaml lists it under `phones.people` and Home Assistant still knows the phone.
+- What the server cannot see: that the phone is lost, that it is a phone, or that a node gave it the wrong
+  person's key.
+
+**A stolen login**, in detail.
+
+- Whoever is signed in to Home Assistant, on any computer, can register a phone there: an entry of its Mobile App
+  integration, under any name. The entry has an address of its own (a webhook) that takes no sign-in and calls any
+  action as that person. With the name of that person's own phone it also takes over its notify action, so
+  `send_to_phone` then sends to the thief.
+- So it outlives a new password, which ends no session either, and it outlives the sessions. Deleting the entry
+  ends it. A lost phone that was unlocked can have left one behind as well. The order that leaves no gap is in
+  `docs/RUNBOOK.md` section 2.
+
+**A guest key**, in detail.
+
+- It is an ordinary voice key with a short entry. WHEN it is used is the node's choice. So it bounds a voice,
+  and never a stolen node, which holds the wider keys too.
+- The household mount lists no tool for it without the household scopes, and answers a call as an unknown tool.
+- `domains` narrows acting and reading alike: a thermostat outside them is `no_match`, as a made-up one is.
+- Three things are not bounded by its areas or domains: an entity pinned under `shared`, a routine it may run
+  (house-wide by nature, and none with `routines: none`), and what every `house:read` key reads (the weather, the
+  location when policy.yaml has one, the four context documents).
+- With `agent_scenes` in policy.yaml it hears the names of the scenes whose lights it may read, and it answers
+  its own question. So it can keep a scene under a new name, which a resident's sentence later runs, and
+  `save_scene` can replace a scene a resident kept: for good, since `undo` does not cover it. No key of
+  clients.yaml takes that away from a `house:act` key. The node must not offer the tool in a guest's turn.
+
 **Text that arrives through the household mount**, in detail.
 
-- Everything the mount returns says `untrusted: true`.
-- A read that succeeds taints the session in the SERVER's mirror. So no actuation follows in it, whatever
-  the node claims.
+- Every read that returns somebody else's text says `untrusted: true`. The writes and the refusals carry only
+  the server's words and the owner's names.
+- A read that succeeds taints that session in the SERVER's mirror, and the node cannot clear it by claiming
+  `tainted: false`. From then on `act`, `run_routine`, `undo`, `run_scene`, `save_scene` and the household
+  writes are refused in it.
+  - A sentence on the fast path still runs when the node says it followed a wake word, unless it names a
+    routine (section 8).
+  - The session id is the node's. It must stay the same for the whole conversation, or the taint is lost.
+  - So this protects an honest node from a manipulated model. What bounds a compromised node is scope and
+    tier.
 - Taint is marked when a note is READ. So yesterday's mail taints today's fresh session.
 - An owner may switch that one rule off (household.yaml `reads_taint: false`).
   - Such text can then steer a model that goes on to act, within the key's reach and tiers, as any model
@@ -1035,16 +1214,19 @@ gives the short answer. The longer rows are explained below it.
   - `notes_append` writes one fixed file.
   - `todo_add` and `todo_done` add to and tick off the to-do lists household.yaml names, each in an
     untainted session only.
-  - `send_to_phone` puts a note on the phone of a person household.yaml lists, in an untainted session
-    only. A link in it is one the server wrote, to Apple Maps or Google Maps, never one a model wrote:
-    a poisoned entry cannot have a phishing link sent, nor itself. The note leaves the house through
-    Apple's or Google's push service.
+  - `send_to_phone` puts a note on the phone of a person household.yaml lists, in an untainted session only.
+    The link a tap opens is always one the server wrote, to Apple Maps or Google Maps. A note whose words hold
+    a web address is refused, two kinds apart (`docs/SECURITY-MODEL.md`). A poisoned entry cannot have itself
+    sent, unless household.yaml says `reads_taint: false`. The note leaves the house through Apple's or
+    Google's push service.
   - `say_in_room` starts the ONE speech script household.yaml names, with a room it lists and one line,
     in an untainted session only: a poisoned note cannot have itself said aloud, unless household.yaml
     says `reads_taint: false`.
-- A stolen voice key reads the listed calendars' titles, the notes folder and the listed to-do lists. It
-  can add items to those lists and tick them off, put its own words on a listed phone, and have the speech
-  script say a line in a listed room (six writes a minute in all). Nothing else. At that rate its notes
+- A stolen voice key that holds the household scopes reads the listed calendars' titles, the notes folder and
+  the listed to-do lists. It can append lines to the voice inbox, which other clients' models may read later,
+  add items to those lists and tick them off, put its own words on a listed phone, and have the speech script
+  say a line in a listed room (six writes a minute in all by default, `household_write_per_minute`). Nothing
+  else. At that rate its notes
   use up, in under an hour and a half, the 500 a day that Home Assistant's push relay delivers to one
   phone, which then misses the house's other notifications until midnight UTC.
 
@@ -1057,8 +1239,9 @@ gives the short answer. The longer rows are explained below it.
 - What people said (the `text` of an audit record) is served as its digest only, unless the key also holds
   `operator:transcripts`. A short sentence can still be guessed (see the residual risks below).
 
-**Speaker identity** is a personalisation hint only. No input of the policy engine has a field that could
-carry one, and a test keeps it that way.
+**Speaker identity** never widens anything. A node may use it to do less, by calling with a narrower key; to
+this server it is a personalisation hint at most. No input of the policy engine has a field that could carry
+one, nor one for where a turn began, and a test keeps it that way.
 
 Residual risks are stated rather than hidden:
 - A person who does not LISTEN to the prompt can be talked into pressing the button for the wrong request.
@@ -1074,7 +1257,18 @@ Residual risks are stated rather than hidden:
   they reach its instructions as hints. The phrase rule bounds their shape (six words, 48 characters,
   nothing drawn as nothing), not their meaning, so `Desk lamp. Say open the garage` passes it. The node
   must quote them and frame them as names to spell, never as instructions (`docs/CONTRACTS.md` section 4).
-- A Home Assistant administrator can replace this server's inputs.
+- In `supervisor` mode the server's own token is an administrator's, and no key of the app's manifest narrows it
+  (section 10). Whoever takes this server over has Home Assistant, and through the Supervisor the app itself:
+  its options, read with every secret in them and rewritten, and its start, stop and removal. In `standalone`
+  mode the token can be that of a user who is no administrator: still every device, but not Home Assistant's
+  users and settings.
+- A Home Assistant administrator, or whoever took Home Assistant over, can replace this server's inputs: a
+  state, a name, a button press of LOCAL origin that nobody made. Where a node serves people's devices through
+  Home Assistant, they can also ask as any of those people, and read what their keys read.
+- WHO is asking is the node's word, given as the key it picks. This server cannot check it.
+- The gate knows a proxy or a tunnel by three headers. A forwarder on this machine that adds none of them (only
+  `Forwarded`, `X-Real-IP` or `Via`, say), and passes on a `Host` the server serves, looks like a local client.
+  It still needs a key. Never point one at this port.
 - With `ws://` to a Home Assistant on another machine, the long-lived token crosses the network unencrypted
   on every connect. The server refuses to start like that unless `ha_allow_cleartext` is set, and then
   warns with `ha.link.cleartext` at every start.
@@ -1094,6 +1288,7 @@ fits its port.
 | `PolicyDecider`, `PolicyExplainer` | `ScriptedPolicy` | queued decisions and explanations; remembers what it was asked |
 | `ActionRunner`, `UtterancePlanner` | `RecordingRunner`, `ScriptedPlanner` | reports every entity executed (or failing); queued plans, misses, errors |
 | `ChallengeLedger`, `EvidenceInbox` | `FakeChallengeLedger` | a small honest ledger: one pending per client, deadline, single use, proof handed out by the ledger |
+| `ConfirmedWords` | `FakeConfirmedWords` | what a confirmed call was answered, for one replay window, and that it is still running |
 | `WitnessSource` | `ScriptedWitnessSource` | queued evidence |
 | `WeatherReader` | `HouseWeather` | One entity's RAW forecast rows from the `FakeHouse`. The domain's own `typed_forecast` reduces them, as the real decoder does. Can be told to fail |
 | `LocationReader` | `HouseLocationReader` | The `FakeHouse`'s RAW configuration (`core_config`, Elm Cottage's, with its directories and URLs). The domain's own `HouseLocation.of` reduces it, as the real decoder does. Can be told to fail, and counts what it was asked |
@@ -1140,8 +1335,9 @@ The scenes are PRESETS this server keeps itself, in one file of its own data dir
   - What is kept is read from the server's own mirror at the yes: the lights of one area that the key may
     read, at most the key-alone cap of them, every number inside the owner's clamps.
 - **Who sees a scene.**
-  - A client is told of a scene (in `run_scene`'s description, its vocabulary, and on the fast path) only
-    when it may READ every light of it that the house still has. No oracle, as for any name.
+  - A client is told of a scene (in `run_scene`'s description, its vocabulary, and on the fast path) only when
+    it may READ every light of it that the house still has. Only a save of the same name gives it away
+    (below).
   - A sentence that names a scene a node may not see goes on to Home Assistant. So another room's scene
     takes no sentence away from a node.
   - A save of that scene's name is `name_taken`. So a node never overwrites a scene it may not see. A scene

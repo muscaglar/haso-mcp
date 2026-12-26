@@ -16,6 +16,7 @@ from haso_house.domain import (
     AreaId,
     ClampKind,
     Client,
+    ClientConfirm,
     ClientId,
     ClientKind,
     ClientLimits,
@@ -29,6 +30,7 @@ from haso_house.domain import (
     LabelId,
     ManyWithoutWitness,
     NumericClamp,
+    RoutineId,
     Scope,
     ServiceCall,
     Tier,
@@ -314,7 +316,7 @@ def test_the_hash_of_a_known_decision_is_pinned() -> None:
 
     digest = policy_hash(7, client, (speaker, THERMOSTAT), Tier.WITNESS, calls, DEFAULTS)
 
-    pinned = (5, "23c4f1a0b98f72d0aae8d2c685024f8f5fd1141471998563e9220c89658acca8")
+    pinned = (6, "b7d5794978297878cc43c99ba1dd12d05382ec79255df6ec04defe2ffa1a8e90")
     assert (_FORMAT, digest) == pinned
 
 
@@ -384,6 +386,11 @@ WHAT_A_DECISION_DEPENDS_ON: dict[str, dict[str, Any]] = {
     "client: area": changed_client(area=AreaId("study")),
     "client: id": changed_client(client_id=ClientId("study-node")),
     "client: suspended": changed_client(suspended=True),
+    "client: asked first before a routine": changed_client(confirm=ClientConfirm.ROUTINES),
+    "client: its own list of routines": changed_client(
+        routines=frozenset({RoutineId("goodnight")})
+    ),
+    "client: no routine at all": changed_client(routines=frozenset[RoutineId]()),
     # the calls that would run
     "calls: service": {"calls": (LIGHTS_OFF,)},
     "calls: targets": lights_on(CEILING),
@@ -391,6 +398,14 @@ WHAT_A_DECISION_DEPENDS_ON: dict[str, dict[str, Any]] = {
     "calls: repeated": {"calls": (*LIGHTS_ON, *LIGHTS_ON)},
     "calls: none": {"calls": ()},
 }
+
+
+def test_the_hash_tells_the_two_words_of_confirm_apart() -> None:
+    before_a_routine, always = (
+        lights_hash(client=replace(NODE, confirm=confirm)) for confirm in ClientConfirm
+    )
+
+    assert before_a_routine != always
 
 
 @pytest.mark.parametrize("changed", WHAT_A_DECISION_DEPENDS_ON)

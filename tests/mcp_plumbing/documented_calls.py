@@ -113,8 +113,8 @@ DOCUMENTED: Mapping[EntryPoint, Arguments] = {
     EntryPoint.NOTES_READ: {"note_id": "house/boiler.md"},
     EntryPoint.NOTES_APPEND: {"text": "buy oat milk"},
     EntryPoint.TODO_LIST: {"list": "shopping"},
-    EntryPoint.TODO_ADD: {"item": "oat milk", "list": "shopping"},
-    EntryPoint.TODO_DONE: {"item": "oat milk", "list": "shopping"},
+    EntryPoint.TODO_ADD: {"item": "oat milk", "also": ["eggs", "tea"], "list": "shopping"},
+    EntryPoint.TODO_DONE: {"item": "oat milk", "also": ["eggs"], "list": "shopping"},
     EntryPoint.SEND_TO_PHONE: {
         "person": "alice",
         "text": "Dinner is at seven.",
@@ -210,6 +210,20 @@ def broken_variants(example: Arguments) -> Iterator[tuple[str, Arguments]]:
                 f"{'.'.join(str(step) for step in path) or 'arguments'} plus an unknown key",
                 extra,
             )
+
+
+def half_character_variants(example: Arguments) -> Iterator[tuple[str, Arguments]]:
+    """The call with half of a Unicode character at the end of ONE of its texts, at any depth.
+
+    JSON can write one ("\\ud800"), and Python reads it; no text that is sent on may hold it.
+    """
+    for path in _paths(example):
+        text = _at(example, path)
+        if isinstance(text, str):
+            for half in ("\ud800", "\udfff"):
+                broken = copy.deepcopy(example)
+                _replace(broken, path, text + half)
+                yield ".".join(str(step) for step in path), broken
 
 
 def _paths(node: object, prefix: tuple[object, ...] = ()) -> list[tuple[object, ...]]:

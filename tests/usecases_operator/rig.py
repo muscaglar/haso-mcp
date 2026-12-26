@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from haso_house.domain import (
     Area,
     CallContext,
+    ClientsDocument,
     Entity,
     EntityId,
     EntryPoint,
@@ -163,13 +164,13 @@ class Bench:
         self.view.replace(snapshot_of(self.house, self.clock))
 
 
-def bench(*, synced: bool = True) -> Bench:
+def bench(*, synced: bool = True, clients: ClientsDocument | None = None) -> Bench:
     """Wire both services over the furnished house, and Elm Cottage's routines to `explainer`."""
     clock = FakeClock()
     house = furnished(clock)
     link = FakeHaLink(house, clock)
     view = StaticHouseView(snapshot_of(house, clock) if synced else None)
-    clients = StaticClientDirectory(elm_clients(), clock)
+    directory = StaticClientDirectory(clients or elm_clients(), clock)
     audit = InMemoryAuditSink()
     guard = RecordingCallGuard()
     telemetry = RecordingTelemetry()
@@ -177,13 +178,13 @@ def bench(*, synced: bool = True) -> Bench:
     planner = ScriptedPlanner()
     ids = SequentialIdSource()
     diagnostics = UncheckedHa(link)
-    operator = OperatorService(guard, view, clients, diagnostics, audit, clock, telemetry)
+    operator = OperatorService(guard, view, directory, diagnostics, audit, clock, telemetry)
     explainer = ExplainService(
-        guard, view, clients, SimpleLookup(), planner, policy, ids, telemetry, clock,
+        guard, view, directory, SimpleLookup(), planner, policy, ids, telemetry, clock,
         routines=elm_policy().routines,
     )  # fmt: skip
     return Bench(
-        clock, house, link, view, clients, audit, guard, telemetry, policy, planner, ids,
+        clock, house, link, view, directory, audit, guard, telemetry, policy, planner, ids,
         operator, explainer,
     )  # fmt: skip
 

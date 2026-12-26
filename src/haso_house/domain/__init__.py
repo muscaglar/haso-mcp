@@ -51,6 +51,7 @@ from haso_house.domain.agent_scenes import (
     without,
 )
 from haso_house.domain.audit import AuditEvent, AuditKind, AuditRecord, audit_text
+from haso_house.domain.audited import AuditedTargets
 from haso_house.domain.calls import (
     ENTRY_POINTS,
     MOUNT_CLIENT_KINDS,
@@ -96,6 +97,7 @@ from haso_house.domain.clients import (
     REFUSED_WITNESS_PLATFORMS,
     AnnounceSource,
     Client,
+    ClientConfirm,
     ClientEntry,
     ClientKind,
     ClientLimits,
@@ -137,6 +139,7 @@ from haso_house.domain.decisions import (
 )
 from haso_house.domain.entities import (
     GROUP_PLATFORM,
+    PRIVATE_LABEL,
     UNAVAILABLE_STATES,
     Area,
     Entity,
@@ -177,6 +180,7 @@ from haso_house.domain.ha_messages import (
     FetchHistory,
     FetchLocation,
     FetchLogbook,
+    FetchNotifyActions,
     FetchRegistries,
     FetchState,
     FetchStates,
@@ -256,6 +260,7 @@ from haso_house.domain.lights import (
     LookPart,
     color_named,
     kelvin_named,
+    lit_percent,
     parts_taken,
     rgb_of,
 )
@@ -292,6 +297,7 @@ from haso_house.domain.phones import (
     TravelMode,
     phone_push,
 )
+from haso_house.domain.phrases import as_drawn, spoken_name, spoken_phrase
 from haso_house.domain.policy import (
     BUILT_IN_NEVER,
     CLAMPED_KEY_ALONE_SERVICES,
@@ -304,7 +310,6 @@ from haso_house.domain.policy import (
     MAX_ROUTINES,
     NEVER_SERVICE_DOMAINS,
     WITNESS_LABEL,
-    AuditedTargets,
     EntityLimits,
     ManyWithoutWitness,
     NeverRule,
@@ -386,6 +391,7 @@ from haso_house.domain.weather import (
     WeatherWhen,
     typed_forecast,
 )
+from haso_house.domain.withheld import house_known_to, withheld_scripts
 
 __all__ = [
     # errors
@@ -397,18 +403,18 @@ __all__ = [
     "OutboxItemId", "PolicyHash", "RequestId", "RoutineId", "SceneId", "SessionId",
     "entity_domain", "frozen_object", "parse_entity_id",
     # entities and the snapshot
-    "GROUP_PLATFORM", "UNAVAILABLE_STATES", "Area", "Entity", "EntityRef", "EntityState",
-    "HouseSnapshot",
+    "GROUP_PLATFORM", "PRIVATE_LABEL", "UNAVAILABLE_STATES", "Area", "Entity", "EntityRef",
+    "EntityState", "HouseSnapshot", "house_known_to", "withheld_scripts",
     "folded", "may_mean_more", "mutes_by_volume", "singular_key", "singular_sentence",
     # clients, scopes and keys
     "ANNOUNCE_DOMAIN", "KIND_SCOPES", "MAX_KEYS_PER_CLIENT",
-    "REFUSED_WITNESS_PLATFORMS", "AnnounceSource", "Client", "ClientEntry",
+    "REFUSED_WITNESS_PLATFORMS", "AnnounceSource", "Client", "ClientConfirm", "ClientEntry",
     "ClientKind", "ClientLimits", "ClientsDocument", "KeyAloneScope",
     "KeyCheck", "KeyCredential", "KeyStatus", "Scope", "WitnessScope", "covers", "key_hash",
     # entry points, turn claims and the call context
     "ENTRY_POINTS", "MOUNT_CLIENT_KINDS", "TURN_META_KEY", "CallContext",
     "EntryPoint", "EntryPointSpec", "Mount", "RateBucket", "TaintCause", "TurnClaims",
-    "door_refusal", "serves", "tools_of",
+    "door_refusal", "outcome_of", "serves", "tools_of",
     # the envelope, reason codes and wording
     "CONTRACT_MIN", "CONTRACT_VERSION", "DEFAULT_SAY", "ENVELOPE_META_KEY", "NO_WITNESS_SET_UP",
     "REASON_STATUS", "EnvelopeStatus", "ReasonCode", "ToolEnvelope", "say_for",
@@ -418,11 +424,10 @@ __all__ = [
     "DEFAULT_WITNESS_MAX_ENTITIES", "HARD_KEY_ALONE_MAX_ENTITIES", "HARD_WITNESS_MAX_ENTITIES",
     "MAX_IDEMPOTENCY_KEY_LENGTH", "MAX_UTTERANCE_LENGTH", "ActRequest", "ActionKind",
     "FastPathMiss", "FastPathPlan", "Recognition", "RecognitionSource", "RoutineRequest",
-    "TargetSelector", "Tier", "UndoRequest", "UtteranceRequest", "args_digest",
-    "strictest",
+    "TargetSelector", "Tier", "UndoRequest", "UtteranceRequest", "args_digest", "strictest",
     # how a light should look: brightness, colour temperature, colour
     "COLOR_MODES", "COLOR_NAMES", "WARMTH", "LightLook", "LookPart",
-    "color_named", "kelvin_named", "parts_taken", "rgb_of",
+    "color_named", "kelvin_named", "left_out_detail", "lit_percent", "parts_taken", "rgb_of",
     # the frozen service table and execution reports
     "ACTUATABLE_DOMAINS", "HVAC_MODES", "SCOPE_DOMAINS", "SERVICE_DATA", "TARGET_KEYS",
     "CallStatus", "DataField", "EntityOutcome", "ExecutionReport", "HouseService", "ServiceCall",
@@ -432,8 +437,7 @@ __all__ = [
     "NEVER_SERVICE_DOMAINS", "WITNESS_LABEL", "AuditedTargets", "EntityLimits",
     "ManyWithoutWitness", "NeverRule", "NeverRules", "NumericClamp", "PolicyDocument", "Routine",
     "RoutineNames", "SoftConfirmPolicy", "is_one_line", "is_routine_phrase",
-    "is_routine_question", "routine_key",
-    "CLAMPED_BY", "ClampKind", "clamp_for",
+    "is_routine_question", "routine_key", "CLAMPED_BY", "ClampKind", "clamp_for",
     # evidence, challenges and confirmation rounds
     "DEFAULT_CHALLENGE_TTL_S", "EVIDENCE_CLOCK_TOLERANCE_S", "LONG_POLL_S",
     "MAX_CHALLENGE_ROUNDS", "MAX_CHALLENGE_TTL_S", "PRESS_ONCE_MORE", "STATE_SEAL_TTL_S",
@@ -443,9 +447,8 @@ __all__ = [
     # approvals and decisions
     "NOTHING_LEFT_OUT", "REPLAY_WINDOW_S", "ActuationRef", "ApprovalMinter", "ApprovalSeal",
     "Approved", "ApprovedAction", "Decision", "DecisionOutcome", "EntityAction", "EntityVerdict",
-    "LeftOut", "NeedsConfirmation", "left_out_detail",
-    "PolicyExplanation", "ProposedAction", "ProposedWork", "ReachEntry", "Refused",
-    "RoutineRun", "SceneRun", "ValueAdjustment", "VerdictRule", "outcome_of",
+    "LeftOut", "NeedsConfirmation", "PolicyExplanation", "ProposedAction", "ProposedWork",
+    "ReachEntry", "Refused", "RoutineRun", "SceneRun", "ValueAdjustment", "VerdictRule",
     # find, query and operator diagnostics
     "ATTRIBUTE_ALLOW_LIST", "DEFAULT_PERIOD_HOURS", "DEFAULT_RECORDER_ROWS", "DEFAULT_ROWS",
     "MAX_FIND_LIMIT", "MAX_HISTORY_ENTITIES", "MAX_HISTORY_HOURS", "MAX_LISTING_LIMIT",
@@ -457,17 +460,16 @@ __all__ = [
     "TailRequest",
     # requests and events of the Home Assistant link
     "AddTodoItem", "CallService", "CompleteTodoItem", "FetchHistory", "FetchLocation",
-    "FetchLogbook", "FetchRegistries", "FetchState", "FetchStates", "FetchStatistics",
-    "FetchSystemLog", "GetCalendarEvents", "GetTodoItems", "GetWeatherForecast", "HaRequest",
-    "HaRequestKind", "HouseEvent", "HouseRegistries", "LinkDown", "LinkDownReason", "LinkUp",
-    "NotifyPhone", "RecogniseSentence", "RegistryChanged", "RegistryKind", "StateChanged",
+    "FetchLogbook", "FetchNotifyActions", "FetchRegistries", "FetchState", "FetchStates",
+    "FetchStatistics", "FetchSystemLog", "GetCalendarEvents", "GetTodoItems", "GetWeatherForecast",
+    "HaRequest", "HaRequestKind", "HouseEvent", "HouseRegistries", "LinkDown", "LinkDownReason",
+    "LinkUp", "NotifyPhone", "RecogniseSentence", "RegistryChanged", "RegistryKind", "StateChanged",
     # the household mount: agenda, notes and to-do lists
     "MAX_AGENDA_EVENTS", "MAX_EVENT_SUMMARY_LENGTH", "MAX_NOTE_APPEND_LENGTH",
     "MAX_NOTE_BODY_LENGTH", "MAX_NOTE_HITS", "MAX_NOTE_ID_LENGTH", "MAX_NOTE_QUERY_LENGTH",
     "MAX_TODO_ITEMS", "MAX_TODO_ITEM_LENGTH", "MAX_TODO_LISTS", "MAX_TODO_LIST_NAME_LENGTH",
-    "TODO_DOMAIN", "AgendaRange", "AgendaWindow", "CalendarEvent", "Note", "NoteHit",
-    "NoteSource", "NotesSearchRequest", "TodoItem", "TodoItemRequest", "open_todo_items",
-    "printable_line",
+    "TODO_DOMAIN", "AgendaRange", "AgendaWindow", "CalendarEvent", "Note", "NoteHit", "NoteSource",
+    "NotesSearchRequest", "TodoItem", "TodoItemRequest", "open_todo_items", "printable_line",
     # a note to a phone: its texts, the maps app and the travel mode of its link, the push
     "NOTIFY_ACTION_PATTERN", "PHONE_TEXT_LENGTHS", "MapsApp", "PhoneMessageRequest", "PhonePush",
     "TravelMode", "phone_push",
@@ -479,9 +481,9 @@ __all__ = [
     # the weather read: the only shape a provider's data can take
     "WEATHER_DOMAIN", "ForecastEntry", "ForecastKind", "WeatherConfig", "WeatherNow",
     "WeatherRequest", "WeatherUnits", "WeatherWhen", "typed_forecast",
-    # spoken forms: the words a model reads out beside a reading, a duration or a time
+    # spoken forms: the words a model reads out beside a reading, a duration or a time; a name
     "NO_SPOKEN_LANGUAGE", "SPOKEN_OFF", "WORDINGS", "SpokenConfig", "SpokenForms",
-    "SpokenLanguage", "Wording", "with_spoken",
+    "SpokenLanguage", "Wording", "as_drawn", "spoken_name", "spoken_phrase", "with_spoken",
     # where the house is: the owner's rounding and words, and typed fields only
     "DEFAULT_LOCATION_DECIMALS", "MAX_LOCATION_DECIMALS",
     "MAX_PLACE_LENGTH", "HouseLocation", "LocationConfig", "is_place",

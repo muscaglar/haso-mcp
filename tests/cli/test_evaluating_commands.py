@@ -18,6 +18,7 @@ from haso_house.domain import (
     EntityId,
     EntityLimits,
     EntityRef,
+    FetchNotifyActions,
     KeyAloneScope,
     ManyWithoutWitness,
     NeverRule,
@@ -32,7 +33,7 @@ from haso_house.domain import (
     WitnessScope,
 )
 from haso_house.ports import HouseEventListener, HouseUnavailableError, Unsubscribe
-from haso_house.testing import KITCHEN_SPEAKER, FakeHaLink, make_entity
+from haso_house.testing import KITCHEN_SPEAKER, Elm, FakeHaLink, make_entity
 from haso_mcp.app import cli
 from tests.cli.conftest import CommandLine
 
@@ -301,8 +302,10 @@ async def test_a_clean_house_still_gets_an_answer_and_a_warning_for_a_cover_of_n
 
     ended = await haso("lint")
 
-    *warned, summary = ended.out.splitlines()
+    *warned, label, media, summary = ended.out.splitlines()
     assert ended.code == cli.EXIT_OK
+    assert label.startswith("warning: the label haso_witness, ")  # the cottage has not used it yet
+    assert media.startswith("warning: soft_confirm.when_media_playing ")  # nor does any node say so
     assert [line.split(": ")[:2] for line in warned] == [["warning", name] for name in warnings]
     assert all("treated as NEVER until you give it one" in line for line in warned)
     assert summary == (
@@ -361,6 +364,26 @@ async def test_lint_names_the_file_and_the_entry_of_everything_the_house_does_no
     ]
     hashes = [key.sha256 for entry in haso.clients.entries for key in entry.keys]
     assert not [sha256 for sha256 in hashes if sha256 in ended.out]
+
+
+async def test_lint_names_an_audited_scene_that_sets_more_than_it_was_reviewed_for(
+    haso: CommandLine,
+) -> None:
+    sets = [Elm.kitchen_ceiling, Elm.lounge_blind, Elm.front_door]
+    haso.house.set_state(EntityId("scene.kitchen_cooking"), "unknown", entity_id=[*sets])
+    haso.house.set_state(EntityId("scene.lounge_movie"), "unknown", entity_id=None)
+
+    ended = await haso("lint")
+
+    errors, _ = _findings(ended.out)
+    policy = haso.root / "policy.yaml"
+    assert ended.code == cli.EXIT_FINDINGS
+    assert errors == [
+        f"{policy}: audited_scenes: scene.kitchen_cooking sets cover.lounge_blind, "
+        "lock.front_door, which its entry does not cover: take that out of the scene, or name "
+        "the domain under `holds` (nothing on the NEVER list can be named)",
+        f"{policy}: audited_scenes: scene.lounge_movie does not list what it sets",
+    ]
 
 
 @pytest.mark.parametrize(
@@ -534,6 +557,36 @@ async def test_lint_reports_a_listed_calendar_and_a_to_do_list_the_house_does_no
         f"{household}: calendar calendar/caldav/moved-away {unresolved}",
         f"{household}: todo list jobs: todo/local_todo/moved-away {unresolved}",
     ]
+
+
+async def test_lint_reports_a_phone_that_home_assistant_has_no_action_for_and_sends_nothing(
+    haso: CommandLine, tmp_path: Path
+) -> None:
+    household = tmp_path / "household.yaml"
+    household.write_text(
+        "phones:\n  people:\n"
+        "    - {name: Alice, notify: mobile_app_alice_phone}\n"
+        "    - {name: Ben, notify: mobile_app_bens_phone}\n"
+    )
+    haso.house.phones |= {"mobile_app_alice_phone": [], "mobile_app_ben_phone": []}
+
+    ended = await haso("lint", environ=haso.environ() | {"HASO_MCP_HOUSEHOLD_FILE": str(household)})
+
+    errors, summary = _findings(ended.out)
+    assert ended.code == cli.EXIT_FINDINGS
+    assert errors == [
+        f"{household}: phones Ben: Home Assistant has no action notify.mobile_app_bens_phone"
+    ]
+    assert summary.startswith("1 problem found: 4 clients, 22 references checked, ")
+    assert not any(haso.house.phones.values()), "a phone is never sent a note to find out"
+
+
+async def test_lint_does_not_ask_for_the_phones_of_a_house_that_lists_none(
+    haso: CommandLine,
+) -> None:
+    await haso("lint")
+
+    assert not [each for each in haso.link.asked if isinstance(each, FetchNotifyActions)]
 
 
 @pytest.mark.parametrize("furnished", [True, False], ids=["there", "set-up-again"])

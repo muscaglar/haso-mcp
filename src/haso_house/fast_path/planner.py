@@ -7,7 +7,8 @@ from __future__ import annotations
 
 import math
 import re
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator, Mapping, Sequence, Set
+from dataclasses import replace
 
 from haso_house.domain import (
     ActionKind,
@@ -22,9 +23,12 @@ from haso_house.domain import (
     ReasonCode,
     Recognition,
     RecognitionSource,
+    Routine,
     color_named,
+    covers,
     entity_domain,
     folded,
+    house_known_to,
     kelvin_named,
     may_mean_more,
     singular_key,
@@ -49,6 +53,9 @@ MAX_FAST_PATH_WORDS = 12
 _PLACE_SLOTS = frozenset({"area", "floor"})
 """The slots with which a sentence says WHERE. Without one, the caller's own room is preferred."""
 
+_WHOLE_HOUSE_UNLESS = _PLACE_SLOTS | {"name"}
+"""The slots without which a sentence that says a KIND of thing means every one in the house."""
+
 _STOCK_INTENT = re.compile(r"Hass[A-Za-z0-9_]*")
 """How Home Assistant names its own intents. Only such a name is ever written to the log."""
 
@@ -62,9 +69,17 @@ class FastPathPlanner:
     Holds no state between calls, and has no collaborator that could call a service.
     """
 
-    def __init__(self, recogniser: SentenceRecogniser, telemetry: Telemetry) -> None:
+    def __init__(
+        self,
+        recogniser: SentenceRecogniser,
+        telemetry: Telemetry,
+        *,
+        routines: Sequence[Routine] = (),
+    ) -> None:
+        """`routines` are policy.yaml's: no sentence means the script of one the client has not."""
         self._recogniser = recogniser
         self._telemetry = telemetry
+        self._routines = tuple(routines)
 
     async def plan(
         self, text: str, language: str, client: Client, snapshot: HouseSnapshot
@@ -79,16 +94,22 @@ class FastPathPlanner:
         Blank or over-long text is an `InvalidValueError`; house errors rise unchanged (see
         `UtterancePlanner.plan`), with no `fast_path.planned` event and no count.
         """
+        full, snapshot = snapshot, house_known_to(client, snapshot, self._routines)
+        gone = full.entities.keys() - snapshot.entities.keys()  # Home Assistant knows them still
         with self._telemetry.span(SpanName.FAST_PATH_PLAN) as span:
             device_id = _anchor_device(client, snapshot)
             retry, result = FastPathRetry.NOT_ASKED, None
             if len(text.split()) > MAX_FAST_PATH_WORDS:
                 recognition = Recognition(RecognitionSource.NONE)  # answered without asking
             else:
-                recognition = await self._recogniser.recognise(text, language, device_id)
+                recognition = _without(
+                    gone, await self._recogniser.recognise(text, language, device_id)
+                )
                 again = _singular_retry(recognition, text, language, snapshot)
                 if again is not None:
-                    second = await self._recogniser.recognise(again, language, device_id)
+                    second = _without(
+                        gone, await self._recogniser.recognise(again, language, device_id)
+                    )
                     retry = FastPathRetry.MISSED
                     planned = _plan_from(second, client, snapshot) if second.matched else None
                     if planned is not None and _retry_kept(second, planned, text, client, snapshot):
@@ -98,6 +119,15 @@ class FastPathPlanner:
             outcome = _outcome_of(result)
             span.set(outcome=outcome, source=recognition.source)
             self._report(recognition, result, outcome, retry)
+        # `/metrics` takes no key. Every miss is answered alike, a thing out of reach among them, so
+        # it is counted alike: which sentence is about a thing that exists is the log's to say.
+        reached = isinstance(result, FastPathPlan) and all(
+            covers(client.key_alone, entity, snapshot.areas)
+            or covers(client.witness_scope, entity, snapshot.areas)
+            for entity in result.entities
+        )
+        told = FastPathOutcome.PLANNED if reached else FastPathOutcome.NOT_RECOGNISED
+        self._telemetry.count(MetricName.FAST_PATH, outcome=told)
         return result
 
     def _report(
@@ -116,7 +146,14 @@ class FastPathPlanner:
             kept=len(result.entities) if isinstance(result, FastPathPlan) else 0,
             retry=retry,
         )
-        self._telemetry.count(MetricName.FAST_PATH, outcome=outcome)
+
+
+def _without(gone: Set[EntityId], recognition: Recognition) -> Recognition:
+    """What Home Assistant would have made of a sentence, had it not known the entities `gone`."""
+    if gone.isdisjoint(recognition.candidates):
+        return recognition
+    kept = tuple(each for each in recognition.candidates if each not in gone)
+    return replace(recognition, candidates=kept) if kept else Recognition(RecognitionSource.NONE)
 
 
 def _singular_retry(
@@ -269,9 +306,22 @@ def _targets(
         if (entity := snapshot.entity(entity_id)) is not None
     ]
     kept = narrow(row, known, snapshot)
+    if _is_whole_house(recognition.slots):
+        # Policy places every one of them, as for `act` with "*". One this server does not know
+        # would stay on while "all the lights" is answered as done: then it is not planned.
+        return kept if len(known) == len(recognition.candidates) else ()
     if _PLACE_SLOTS.isdisjoint(recognition.slots):
         return _where_meant(client.area, kept)
     return kept
+
+
+def _is_whole_house(slots: Mapping[str, str]) -> bool:
+    """Whether a sentence said EVERY one of a kind: "turn off all the lights", "... everywhere".
+
+    Home Assistant then fills `domain` alone. "Turn off the lights" is another sentence to it: that
+    one is recognised only in a room, whose `area` it fills.
+    """
+    return "domain" in slots and _WHOLE_HOUSE_UNLESS.isdisjoint(slots)
 
 
 def _where_meant(area: AreaId | None, entities: tuple[Entity, ...]) -> tuple[Entity, ...]:

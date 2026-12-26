@@ -121,6 +121,17 @@ async def test_a_dead_lamp_is_a_failed_target_and_undo_puts_back_only_what_chang
         assert alone.envelope["say"], "a lamp that stays dark is never a silent success"
 
 
+async def test_a_lamp_with_no_state_yet_does_not_keep_the_others_from_being_put_back() -> None:
+    # Home Assistant has started, and the integration of the lamp has not loaded yet.
+    async with open_cottage(lambda house: house.lose_state(TABLE)) as cottage:
+        both = await cottage.call(KITCHEN_NODE_KEY, "act", act("turn_on", ids=[LIGHT, TABLE]))
+        undone = await cottage.call(KITCHEN_NODE_KEY, "undo", {"idempotency_key": "undo-1"})
+
+        assert (both.detail["changed"], both.detail["failed"]) == ([LIGHT], [TABLE])
+        assert undone.outcome == ("ok", None)
+        assert cottage.state_of(LIGHT) == "off"
+
+
 def _two_sentences(house: FakeHouse) -> None:
     for text, light in (("kitchen light on", LIGHT), ("and the one over the table", TABLE)):
         heard = Recognition(RecognitionSource.BUILTIN, "HassTurnOn", candidates=(light,))

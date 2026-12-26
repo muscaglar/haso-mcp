@@ -53,6 +53,17 @@ async def test_a_sentence_understood_and_out_of_reach_is_a_refusal_not_one_to_te
     assert "add an alias" in render_text(with_a_true_miss)
 
 
+async def test_a_thing_the_house_does_not_have_was_refused_to_nobody() -> None:
+    async with open_cottage() as cottage:
+        answer = await cottage.call(
+            KITCHEN_NODE_KEY, "act", act("turn_on", "turn-1", ids=["light.no"])
+        )
+        report = _report(cottage)
+
+    assert answer.outcome == ("miss", "no_match")
+    assert report.refusals == {}, "no scope to widen, and nothing policy.yaml said no to"
+
+
 async def test_every_call_of_the_table_is_in_one_of_its_columns() -> None:
     async with open_cottage() as cottage:
         kitchen = act("turn_on", ids=[Elm.kitchen_ceiling])
@@ -126,7 +137,9 @@ async def test_an_evening_as_the_server_wrote_it_reads_back_from_the_disk_as_the
     witness = _paragraph(report.out, "Witness")
     assert witness[0].startswith("Witness: 1 asked for, 1 given; from the prompt to the press p50 ")
     assert witness[1:] == ["  act cover  1"]
-    assert _paragraph(report.out, "Actions") == ["Actions: 3 carried out (1 an undo); dry runs: 1"]
+    assert _paragraph(report.out, "Actions") == [
+        "Actions: 3 carried out (1 an undo); failed: 0; dry runs: 1"
+    ]
     misses = _paragraph(report.out, "Fast-path misses")
     assert misses[0].startswith("Fast-path misses: 1; different sentences: 1,")
     assert misses[1].startswith("  1x  (words not kept; sha256 "), "a miss leaves its digest only"

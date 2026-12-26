@@ -15,8 +15,10 @@ from haso_mcp.arguments import (
     parse_act,
     parse_entity_get,
     parse_find,
+    parse_handle_utterance,
     parse_history,
     parse_notes_search,
+    parse_policy_explain,
     parse_query,
     parse_registry_list,
     parse_tail,
@@ -93,6 +95,26 @@ def test_an_id_list_holds_as_many_ids_as_documented_and_not_one_more(tool: str) 
     assert len(parse(ids[:most])) == most
     with pytest.raises(InvalidValueError, match=rf"entity_ids must hold \d+ to {most} entity ids"):
         parse(ids)
+
+
+LANGUAGES: dict[str, Callable[[str], str]] = {
+    "handle_utterance": lambda tag: (
+        parse_handle_utterance(documented(E.HANDLE_UTTERANCE, language=tag)).language
+    ),
+    "policy_explain": lambda tag: (
+        parse_policy_explain(
+            {"client": "kitchen-node", "utterance": "lights off", "language": tag}
+        ).language
+    ),
+}
+
+
+@pytest.mark.parametrize("tool", list(LANGUAGES))
+def test_a_language_is_a_tag_and_no_text_of_any_length(tool: str) -> None:
+    # It goes to Home Assistant beside every sentence.
+    assert LANGUAGES[tool]("e" * 35) == "e" * 35
+    with pytest.raises(InvalidValueError, match=r"arguments\.language must be 0 to 35 characters"):
+        LANGUAGES[tool]("e" * 36)
 
 
 VOCABULARIES: dict[str, tuple[E, Callable[[dict[str, object]], object], str]] = {

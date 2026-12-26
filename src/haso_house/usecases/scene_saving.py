@@ -21,6 +21,7 @@ from haso_house.domain import (
     LIGHT_DOMAIN,
     MAX_SCENE_NAME_LENGTH,
     SAVED,
+    ActuationRef,
     AgentScene,
     Area,
     AuditEvent,
@@ -35,7 +36,9 @@ from haso_house.domain import (
     Entity,
     EntityId,
     EntryPoint,
+    EnvelopeStatus,
     HouseSnapshot,
+    IdempotencyKey,
     NumericClamp,
     PendingConfirmation,
     PolicyHash,
@@ -179,6 +182,9 @@ class SceneService(SceneRuns):
     ) -> ToolOutcome:
         """A later round: a yes keeps the lights as they are NOW; no answer asks once more."""
         deps, client = self._deps, ctx.client
+        # A save takes no idempotency key. Its question, asked once, stands for one, so that the
+        # same yes sent again can be told what became of the first.
+        question = ActuationRef(ctx.request_id, IdempotencyKey(challenge_id), request.digest)
         try:
             challenge = deps.challenges.retry(
                 challenge_id, client.client_id, ctx.tool, request.digest
@@ -194,12 +200,19 @@ class SceneService(SceneRuns):
             deps.challenges.consume(challenge_id)
         except ChallengeError as error:
             charged = deps.guard.charge(ctx)  # no retry after all: it pays like any call
-            if charged is None:
-                await self._record(ctx, AuditEvent.REFUSED, error.reason, challenge_id)
-            return charged or ToolEnvelope.because(error.reason)
-        deps.limiter.refund_mint(client)  # the cap counts questions nobody said yes to
-        await self._record(ctx, AuditEvent.CONSUMED, challenge_id=challenge_id)
-        return await self._keep(ctx, request, challenge.binding)
+            if charged is not None:
+                return charged
+            await self._record(ctx, AuditEvent.REFUSED, error.reason, challenge_id)
+            used_up = error.reason is ReasonCode.CHALLENGE_UNKNOWN
+            say = deps.answers.told(client.client_id, question) if used_up else None
+            return ToolEnvelope.because(error.reason, say=say)
+        with deps.answers.underway(client.client_id, question):
+            deps.limiter.refund_mint(client)  # the cap counts questions nobody said yes to
+            await self._record(ctx, AuditEvent.CONSUMED, challenge_id=challenge_id)
+            answer = await self._keep(ctx, request, challenge.binding)
+            if answer.status is EnvelopeStatus.OK:
+                deps.answers.keep_words(client.client_id, question, answer)
+            return answer
 
     async def _changed_while_asked(
         self, ctx: CallContext, challenge_id: ChallengeId
@@ -227,6 +240,7 @@ class SceneService(SceneRuns):
             return ToolEnvelope.because(ReasonCode.TOO_MANY_SCENES)
         except SceneStoreError:  # logged by the book
             return ToolEnvelope.because(ReasonCode.STORE_UNAVAILABLE)
+        self._deps.undo.not_undoable(ctx.client.client_id)  # "undo that" is no older light now
         scene, lights = draft.scene, len(draft.scene.lights)
         kept = scene if replaced is None else replace(scene, scene_id=replaced.scene_id)
         event = AuditEvent.SAVED if replaced is None else AuditEvent.REPLACED
@@ -272,7 +286,12 @@ class SceneService(SceneRuns):
         return _Draft(scene, replacing, question, ids)
 
     def _name(self, request: SaveSceneRequest) -> str | ToolEnvelope:
-        """The name as a phrase a person says, unless it is no such phrase or a routine's."""
+        """The name as a phrase a person says, unless it is no such phrase or a routine's.
+
+        ANY routine's, one the client's own list leaves out included: saved under its name, a
+        scene would be put to everybody else who runs that routine, in the owner's own words.
+        "Taken" is the answer for another room's scene too, so it does not say what has the name.
+        """
         name = spoken_phrase(request.name)
         if name is None or len(name) > MAX_SCENE_NAME_LENGTH or not is_scene_name(name):
             return ToolEnvelope.because(ReasonCode.INVALID_ARGUMENTS)

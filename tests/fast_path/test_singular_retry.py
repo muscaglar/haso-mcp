@@ -143,7 +143,7 @@ async def test_every_english_tag_is_asked_again(language: str) -> None:
     [
         pytest.param("turn on the kitchen ceiling", id="no plural"),
         pytest.param("what's the status of the glass", id="words that stay"),
-        pytest.param("turn on lee's tv2 and the bus", id="apostrophes, digits, short words"),
+        pytest.param("turn on ana's tv2 and the bus", id="apostrophes, digits, short words"),
     ],
 )
 async def test_a_sentence_with_no_word_to_change_is_not_asked_again(text: str) -> None:

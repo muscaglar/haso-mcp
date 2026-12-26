@@ -248,6 +248,43 @@ async def test_a_run_in_which_every_call_failed_leaves_the_last_action_to_undo()
     assert last.entity_ids == (Elm.kitchen_ceiling,)
 
 
+async def test_a_light_that_answered_too_late_is_put_back_with_the_others() -> None:
+    # One hub answered and one did not. "Undone." with one of the two lights still on is untrue.
+    rig = Rig()
+    both = (Elm.kitchen_ceiling, Elm.hallway_ceiling)
+    rig.approves(*both)
+    rig.runner.late = {Elm.hallway_ceiling}
+
+    partly = final(await rig.control.act(ctx(), turn_on(*both), FIRST))
+
+    assert partly.reason is ReasonCode.SOME_CALLS_FAILED
+    last = rig.deps.undo.last(kitchen_node().client_id, IdempotencyKey("undo-1"))
+    assert last is not None
+    assert last.entity_ids == both
+
+
+async def test_a_run_cut_short_by_a_shutdown_leaves_nobody_waiting_and_nothing_to_undo() -> None:
+    rig = Rig()
+    rig.approves(Elm.kitchen_ceiling)
+    rig.runner.gate = asyncio.Event()
+    light = turn_on(Elm.kitchen_ceiling)
+    call = asyncio.ensure_future(rig.control.act(ctx(), light, FIRST))
+    await rig.clock.settle()
+    call.cancel()
+    await asyncio.gather(call, return_exceptions=True)
+    rig.runner.gate = None
+    rig.approves(Elm.kitchen_ceiling)
+    again = asyncio.ensure_future(rig.control.act(ctx(), light, FIRST))
+    await rig.clock.settle()
+    assert not again.done(), "the same call waits for its own run"
+
+    ((_, tell),) = rig.runner.abandoned
+    tell(None)  # the run left no report
+
+    assert final(await asyncio.wait_for(again, 5.0)).status is EnvelopeStatus.OK
+    assert len(rig.runner.executed) == 2, "nothing is known of the first, so it is decided afresh"
+
+
 async def test_an_undo_marks_only_the_very_action_it_reversed() -> None:
     # An undo was still in the executor when the same client's NEXT action ended. The memory
     # holds that action now, and nobody has undone it.

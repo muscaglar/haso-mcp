@@ -6,10 +6,13 @@ file AND its double: where the double is kinder than the file, the tests that us
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import stat
+import threading
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -180,6 +183,43 @@ class _Flock:
         del descriptor
         assert operation == self.LOCK_EX
         self.order.append("lock")
+
+
+class _HeldElsewhere:
+    """`fcntl` while another process holds the lock file, until the test lets go of it."""
+
+    LOCK_EX = 2
+
+    def __init__(self) -> None:
+        self.asked, self.free = threading.Event(), threading.Event()
+
+    def flock(self, descriptor: int, operation: int) -> None:
+        del descriptor, operation
+        self.asked.set()
+        assert self.free.wait(10.0)
+
+
+async def test_a_save_nobody_waited_for_never_replaces_the_scene_that_was_kept(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The disk stalled, the person was told that nothing was kept, and then the disk came back.
+    path = tmp_path / SCENES_FILE
+    store = JsonSceneStore(path)
+    await store.save(scene(), most=3)
+    dark = replace(scene("date night", "sc-9"), lights=(SceneLight(LAMP, False),))
+    lock = _HeldElsewhere()
+    monkeypatch.setattr(scene_store, "fcntl", lock)
+
+    saving = asyncio.ensure_future(store.save(dark, most=3))
+    assert await asyncio.to_thread(lock.asked.wait, 10.0)
+    saving.cancel()  # what `wait_at_most` does after five seconds
+    await asyncio.gather(saving, return_exceptions=True)
+    lock.free.set()
+
+    assert await store.load() == (scene(),), "read by the same thread, so after the late write"
+    assert not (tmp_path / f".{SCENES_FILE}.tmp").exists()
+    kept, _ = await store.save(dark, most=3)
+    assert kept[0].lights == dark.lights, "the next save is a save"
 
 
 async def test_a_write_takes_the_lock_before_it_reads_the_file_again(
