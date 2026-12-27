@@ -236,6 +236,8 @@ FOUNTAIN = RoutineNames.of(
         ("Turn off the fountain, for the next 6 hours!", 360),
         ("TURN OFF THE FOUNTAIN FOR 6H", 360),
         ("turn off the foun tain for an hour and a half", 90),
+        ("Turn off the fountain for an hour and a half.", 90),  # as a transcriber ends a sentence
+        ("Turn off the fountain for two hours and a quarter, please.", 135),
         ("turn off the fountain for 1.5 hours", 90),  # never 15 hours
         ("turn off the fountain for 1\u00bd hours", 90),
         ("turn off the fountain \u2014 for an hour", 60),

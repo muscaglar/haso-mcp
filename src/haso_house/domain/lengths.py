@@ -38,6 +38,10 @@ _UNITS: Mapping[str, int] = MappingProxyType(
 
 _ARTICLES = ("a", "an")
 _HALF, _QUARTER = Fraction(1, 2), Fraction(1, 4)
+_PARTS: Mapping[str, Fraction] = MappingProxyType({"half": _HALF, "quarter": _QUARTER})
+"""What "and a" can add of one unit."""
+_LAST_WORDS = _UNITS.keys() | _PARTS.keys()
+"""The words that a length can end in, where a sentence has its full stop or a comma."""
 _TEENS = (
     "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven",
     "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen",
@@ -117,11 +121,11 @@ def _tokens(text: str) -> list[_Token]:
 
 
 def _word(word: str) -> str:
-    """`word`, without the punctuation after it when it is a unit: "6 hours." and "an hour,"."""
+    """`word`, less the punctuation after one that may be the last: "6 hours." and "a half."."""
     bare = word
     while bare and unicodedata.category(bare[-1])[0] == "P":
         bare = bare[:-1]
-    return bare if bare in _UNITS else word
+    return bare if bare in _LAST_WORDS else word
 
 
 def _after_next(tokens: Sequence[_Token]) -> int:
@@ -179,7 +183,7 @@ def _amount(tokens: Sequence[_Token], at: int) -> tuple[Fraction | None, int]:
 
 def _and_a_part(tokens: Sequence[_Token], at: int) -> tuple[Fraction, int]:
     """What "and a half" or "and a quarter" at `at` adds of one unit, and where it ends."""
-    for word, part in (("half", _HALF), ("quarter", _QUARTER)):
+    for word, part in _PARTS.items():
         if tokens[at : at + 3] == ["and", "a", word]:
             return part, at + 3
     return Fraction(0), at

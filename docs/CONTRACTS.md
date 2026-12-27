@@ -506,6 +506,8 @@ was said.
   as one character ("½ hour", "1½ hours"); one to ninety-nine in words; "a", "an", "half an", "a quarter of
   an", "three quarters of an" or "a couple of"; or a number with "and a half" or "and a quarter" before or
   after the unit ("an hour and a half"). "The next hour" is one hour.
+- Punctuation behind the unit or behind that half or quarter is left out: a transcriber ends a sentence with a
+  full stop.
 - It must come to a whole number of minutes, 1 or more.
 - Anything else names no routine, and is never a guess: "a few hours", "6-8 hours", "6", "1.33 hours",
   "another hour", "until six". The sentence goes on, in the end to the language model, which knows the time and
