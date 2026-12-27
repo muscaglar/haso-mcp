@@ -1,8 +1,9 @@
 """`RoutineNames` and `routine_key`: which routine a WHOLE sentence names, and how the two compare.
 
 A sentence names a routine by its id said as words or by one of its `phrases`, in any case, with
-any punctuation but `'`, and with or without spaces. Nothing else names one: a longer sentence, a
-client the door of `run_routine` turns away, or a name another routine is said by too.
+any punctuation but `'`, with or without spaces, and with the polite words a request is dressed in.
+Nothing else names one: a longer sentence, a client the door of `run_routine` turns away, or a name
+another routine is said by too.
 """
 
 from __future__ import annotations
@@ -44,8 +45,12 @@ def _routine(routine_id: str, *phrases: str) -> Routine:
 
 
 def _named(sentence: str, client: Client = KITCHEN) -> RoutineId | None:
-    routine = NAMES.named(sentence, client)
-    return None if routine is None else routine.routine_id
+    return _named_among(NAMES, sentence, client)
+
+
+def _named_among(names: RoutineNames, sentence: str, client: Client = KITCHEN) -> RoutineId | None:
+    found = names.named(sentence, client)
+    return None if found is None else found.routine.routine_id
 
 
 # ------------------------------------------------------------------------------------------------
@@ -126,7 +131,6 @@ def test_the_whole_sentence_names_a_routine_by_its_id_or_a_phrase(
     "sentence",
     [
         "good night everyone",
-        "please, good night",
         "goodnight lights",
         "time for bed soon",
         "were off to bed",  # the apostrophe is kept: an owner who wants both writes both
@@ -137,6 +141,70 @@ def test_the_whole_sentence_names_a_routine_by_its_id_or_a_phrase(
 )
 def test_a_sentence_that_holds_more_or_less_than_a_name_names_nothing(sentence: str) -> None:
     assert _named(sentence) is None
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        "please good night",
+        "Good night, please.",
+        "Can you, good night?",
+        "could you good night",
+        "Would you good night?",
+        "Please, can you good night",
+        "Could you please good night?",
+        "WOULD YOU, please - good night - please!",
+        "please time for bed",
+    ],
+)
+def test_polite_words_at_either_end_of_a_name_change_nothing(sentence: str) -> None:
+    assert _named(sentence) == "goodnight"
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        "please",
+        "can you",
+        "can you please",
+        "please could you, please",
+        "good, please, night",  # in the middle it is part of what was said
+        "can we good night",
+        "I want good night",
+        "good night for me",
+        "good night can you",
+        "please please good night",  # one, and not whatever a transcriber repeats
+        "please can you could you good night",
+        "canyou good night",
+    ],
+)
+def test_nothing_but_whole_polite_words_at_the_ends_is_left_out(sentence: str) -> None:
+    assert _named(sentence) is None
+
+
+def test_a_name_that_holds_polite_words_is_compared_as_it_was_declared() -> None:
+    names = RoutineNames.of([_routine("lamp", "can you see"), _routine("sea", "see please")])
+
+    assert _named_among(names, "Can you see?") == "lamp"
+    assert _named_among(names, "Please can you see?") is None  # left without both: "see"
+    assert _named_among(names, "see, please") == "sea"
+    assert _named_among(names, "see") is None
+
+
+def test_a_sentence_is_taken_as_it_was_said_before_its_polite_words_are_left_out() -> None:
+    names = RoutineNames.of([_routine("plain", "lamp"), _routine("polite", "please lamp")])
+
+    assert _named_among(names, "please lamp") == "polite"
+    assert _named_among(names, "lamp please") == "plain"
+
+
+def test_anybody_is_told_what_a_sentence_names_where_no_client_asks() -> None:
+    # What `save_scene` may not take, and what `policy_explain` says was left out.
+    found = NAMES.anybodys("Good night, please")
+
+    assert found is not None
+    assert found.routine.routine_id == "goodnight"
+    assert NAMES.anybodys("good evening") is None
 
 
 @pytest.mark.parametrize(

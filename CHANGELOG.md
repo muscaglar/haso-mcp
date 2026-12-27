@@ -8,6 +8,12 @@ a metric name) is marked **contract**.
 The first version, not released yet. Newest first; an entry marked **contract** adds to or changes what a
 client, an operator, a file or a log reader can rely on.
 
+- Changed, **contract**: a polite sentence names a routine too. "Good night, please" and "Can you turn off the
+  fountain?" went past the fast path, to Home Assistant's recogniser or the language model, where the same words
+  without the politeness ran the routine. A sentence that names no routine as it was said is compared once more
+  without "please", "can you", "could you" or "would you" at the front and "please" at the end. No other word is
+  left out, and no policy that loads today is refused. `save_scene` no longer takes such a name for a scene
+  (`name_taken`), and `policy-explain` tells the same story as the server.
 - Fixed, **contract**: an audited scene that sets a thing the server had to leave out, because its registry row
   cannot be read, does not run (`scene_changed`), as nobody knows whether that thing is labelled
   `critical_power`. `lint` names every thing that was left out, and warns that `haso_private` on an area does

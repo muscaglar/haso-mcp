@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from types import MappingProxyType
 
@@ -141,10 +141,19 @@ class Routine:
 
 
 @dataclass(frozen=True, slots=True)
+class NamedRoutine:
+    """The routine a sentence names."""
+
+    routine: Routine
+
+
+@dataclass(frozen=True, slots=True)
 class RoutineNames:
     """Which routine a sentence names WHOLE: by its id said as words, or by one of its phrases.
 
-    A sentence and a name are compared by `routine_key`, so "Goodnight." names `good_night`.
+    A sentence and a name are compared by `routine_key`, so "Goodnight." names `good_night`. A
+    sentence that names nothing as it was said is compared once more without its polite words
+    ("Good night, please"); a name is compared as it was declared.
     Build it with `RoutineNames.of`, which refuses a name two routines share; the plain
     constructor checks nothing.
     """
@@ -167,15 +176,53 @@ class RoutineNames:
                     )
         return cls(MappingProxyType(by_key))
 
-    def named(self, sentence: str, client: Client) -> Routine | None:
+    def named(self, sentence: str, client: Client) -> NamedRoutine | None:
         """The routine `sentence` names, when there is one for `client`; None otherwise.
 
         For a client the door of `run_routine` turns away, no sentence names a routine, and none
         names one outside its own list (`Client.may_run`): it goes on as any other sentence does.
         """
-        routine = self.by_key.get(routine_key(sentence))
-        if routine is None or not client.may_run(routine.routine_id):
-            return None
         if door_refusal(client, EntryPoint.RUN_ROUTINE) is not None:
             return None
-        return routine
+        meant = self._meanings(sentence)
+        return next((each for each in meant if client.may_run(each.routine.routine_id)), None)
+
+    def anybodys(self, sentence: str) -> NamedRoutine | None:
+        """The routine `sentence` names, whoever says it: what is taken, and what was left out."""
+        return next(self._meanings(sentence), None)
+
+    def _meanings(self, sentence: str) -> Iterator[NamedRoutine]:
+        """What `sentence` names, first as it was said and then without its polite words."""
+        for said in (sentence, _without_politeness(sentence)):
+            routine = self.by_key.get(routine_key(said))
+            if routine is not None:
+                yield NamedRoutine(routine)
+
+
+_PLEASE = ("please",)
+_ASKING = (("can", "you"), ("could", "you"), ("would", "you"))
+_POLITE_STARTS: tuple[tuple[str, ...], ...] = (
+    *(_PLEASE + asking for asking in _ASKING),
+    *(asking + _PLEASE for asking in _ASKING),
+    *_ASKING,
+    _PLEASE,
+)
+"""What a person may put before a request and mean the same by it; the longest come first."""
+
+
+def _without_politeness(sentence: str) -> str:
+    """`sentence` less the polite words at its two ends: whole words, whatever hangs on them.
+
+    Home Assistant's recogniser skips the same words. Were they not left out here, "good night"
+    would be a routine and "good night, please" another command, or none. Nothing in between is
+    touched, and no other word is dropped.
+    """
+    words = [word for word in sentence.split() if routine_key(word)]
+    said = tuple(routine_key(word) for word in words)
+    start = next((len(polite) for polite in _POLITE_STARTS if _begins(said, polite)), 0)
+    end = len(words) - (said[start:][-1:] == _PLEASE)
+    return " ".join(words[start:end])
+
+
+def _begins(words: Sequence[str], with_words: Sequence[str]) -> bool:
+    return words[: len(with_words)] == with_words

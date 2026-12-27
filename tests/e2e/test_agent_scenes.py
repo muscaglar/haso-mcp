@@ -177,7 +177,9 @@ async def test_a_session_tainted_while_the_person_thought_keeps_nothing() -> Non
         assert cottage.scene_store.scenes == ()
 
 
-@pytest.mark.parametrize("name", ["goodnight", "Good night", "time for bed", "Welcome home!"])
+@pytest.mark.parametrize(
+    "name", ["goodnight", "Good night", "time for bed", "Welcome home!", "good night please"]
+)
 async def test_a_name_a_routine_is_said_by_is_taken(name: str) -> None:
     async with open_cottage(lounge_as_left) as cottage:
         refused = await cottage.call(LOUNGE_NODE_KEY, "save_scene", {"name": name})

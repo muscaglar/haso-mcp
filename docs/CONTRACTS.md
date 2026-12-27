@@ -477,6 +477,18 @@ Both sides are compared after Unicode NFKC, case folding and `’` (U+2019) read
 punctuation mark and every space is left out. So "Goodnight." and "Good night!" name `good_night`, and "good
 night everyone" names nothing. `language` plays no part.
 
+A text that names nothing as it was said is compared once more without its polite words:
+
+- at the front "please", "can you", "could you" or "would you", or "please" with one of the others in
+  either order;
+- at the end "please".
+
+They are whole words, whatever punctuation hangs on them. So "Could you please, good night?" names
+`good_night`. "Please" alone names nothing, and neither does "good, please, night". No other word is left out
+("I want", "for me"). A name is compared as policy.yaml has it: a phrase that begins with "can you" is found by
+its own words. Home Assistant's recogniser skips the same words. The name of an agent scene is compared as it
+was said.
+
 From there the call IS that `run_routine` call:
 
 - It runs under this call's `idempotency_key` and the digest of its `text` and `language`. The same key with

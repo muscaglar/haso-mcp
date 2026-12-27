@@ -353,6 +353,7 @@ from haso_house.domain.routine_names import (
     MAX_ROUTINE_PHRASE_LENGTH,
     MAX_ROUTINE_PHRASES,
     MAX_ROUTINES,
+    NamedRoutine,
     Routine,
     RoutineNames,
     is_one_line,
@@ -434,8 +435,8 @@ __all__ = [
     "MAX_ROUTINES", "MAX_ROUTINE_ABOUT_LENGTH", "MAX_ROUTINE_PHRASES", "MAX_ROUTINE_PHRASE_LENGTH",
     "NEVER_SERVICE_DOMAINS", "WITNESS_LABEL", "AuditedTargets", "EntityLimits",
     "ManyWithoutWitness", "NeverRule", "NeverRules", "NumericClamp", "PolicyDocument", "Routine",
-    "RoutineNames", "SoftConfirmPolicy", "is_one_line", "is_routine_phrase", "is_routine_question",
-    "routine_key", "CLAMPED_BY", "ClampKind", "clamp_for",
+    "RoutineNames", "SoftConfirmPolicy", "is_one_line", "is_routine_phrase", "NamedRoutine",
+    "is_routine_question", "routine_key", "CLAMPED_BY", "ClampKind", "clamp_for",
     # evidence, challenges and confirmation rounds
     "DEFAULT_CHALLENGE_TTL_S", "EVIDENCE_CLOCK_TOLERANCE_S", "LONG_POLL_S", "MAX_CHALLENGE_ROUNDS",
     "MAX_CHALLENGE_TTL_S", "PRESS_ONCE_MORE", "STATE_SEAL_TTL_S", "Challenge", "ChallengeBinding",

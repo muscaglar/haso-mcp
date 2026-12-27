@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from dataclasses import replace
 
+import pytest
+
 from haso_house.domain import (
     ActionKind,
     ClientId,
@@ -178,14 +180,15 @@ async def test_a_sentence_that_names_a_routine_is_explained_as_that_routines_run
     assert "intent" not in detail
 
 
-async def test_a_routine_left_out_is_any_sentence_to_the_client_and_named_to_the_operator() -> None:
+@pytest.mark.parametrize("said", ["Time for bed!", "Can you, time for bed, please?"])
+async def test_a_routine_left_out_is_any_sentence_to_the_client_and_named_to_the_operator(
+    said: str,
+) -> None:
     # What the client would get, and beside it the reason nobody tells the client.
     rig = bench(clients=clients_document(client_entry(replace(kitchen_node(), routines=NONE))))
     rig.planner.outcomes.append(FastPathMiss(ReasonCode.NOT_RECOGNISED))
 
-    answer = await rig.explainer.explain(
-        rig.ctx(EXPLAIN), ExplainRequest(KITCHEN, utterance="Time for bed!")
-    )
+    answer = await rig.explainer.explain(rig.ctx(EXPLAIN), ExplainRequest(KITCHEN, utterance=said))
 
     assert rig.policy.explained == []
     assert (answer.status, answer.reason) == (EnvelopeStatus.MISS, ReasonCode.NOT_RECOGNISED)

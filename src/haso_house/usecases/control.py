@@ -174,7 +174,7 @@ class FastPathService:
         """Handle a sentence, or answer a silent `miss` so that the client falls through."""
         named = self._names.named(request.text, ctx.client)
         if named is not None:
-            return await self._run_routine(named, ctx, request, confirmation)
+            return await self._run_routine(named.routine, ctx, request, confirmation)
         scenes = self._scenes
         scene = None if scenes is None else scenes.spoken(request.text, ctx.client)
         if scenes is not None and scene is not None:  # before Home Assistant, as a routine is

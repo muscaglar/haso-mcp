@@ -36,8 +36,9 @@ clamps:
 # A sentence a node hears that names a routine WHOLE runs it at once, with no language model: its
 # id said as words ("good night" for `good_night`) or one of its `phrases` (optional, at most 8,
 # each one line of at most 60 characters). Case, spaces and every punctuation mark but an
-# apostrophe do not count, and no two routines may share a name. It is still `run_routine`: the
-# same tier, the same questions. At most 40 routines.
+# apostrophe do not count, nor do "please", "can you", "could you" and "would you" at the front or
+# "please" at the end, and no two routines may share a name. It is still `run_routine`: the same
+# tier, the same questions. At most 40 routines.
 #
 # `ask` (optional, one line of at most 100 characters, with a letter or a digit) is a question the
 # server asks before EVERY run, after a wake word too, in your words: write it as it should be

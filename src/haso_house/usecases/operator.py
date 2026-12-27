@@ -26,6 +26,7 @@ from haso_house.domain import (
     ListingKind,
     ListingRequest,
     LogbookEntry,
+    NamedRoutine,
     ProposedAction,
     ProposedWork,
     ReasonCode,
@@ -40,7 +41,6 @@ from haso_house.domain import (
     ToolEnvelope,
     TurnClaims,
     door_refusal,
-    routine_key,
 )
 from haso_house.ports import (
     AuditReadError,
@@ -333,18 +333,18 @@ class ExplainService:
         if client is None:
             return ToolEnvelope.because(ReasonCode.UNKNOWN_CLIENT)
         answer = await self._explain_for(client, request)
-        named = self._names.by_key.get(routine_key(request.utterance or ""))
-        if named is None or client.may_run(named.routine_id):
+        named = self._names.anybodys(request.utterance or "")
+        if named is None or client.may_run(named.routine.routine_id):
             return answer
         # The answer is what the client would get. WHY no routine ran, only the operator is told.
-        told: Row = {**(answer.detail or {}), "routine_left_out": named.routine_id}
+        told: Row = {**(answer.detail or {}), "routine_left_out": named.routine.routine_id}
         return replace(answer, detail=told)
 
     async def _explain_for(self, client: Client, request: ExplainRequest) -> ToolEnvelope:
         """Describe the decision on what `client` would ask for: an action, or a sentence."""
         # As on the fast path: a sentence that names a routine, whole, is its `run_routine`.
-        routine = self._names.named(request.utterance or "", client)
-        tool = _explained_as(request, routine)
+        named = self._names.named(request.utterance or "", client)
+        tool = _explained_as(request, named)
         # Without it, the explanation for a stolen and suspended node would read "approved".
         # A rate limit is a matter of the moment and left out.
         admission = door_refusal(client, tool)
@@ -352,7 +352,7 @@ class ExplainService:
         with self._telemetry.bound(decision_id=decision_id):
             try:
                 snapshot = self._house.snapshot()
-                asking = self._question(request, client, snapshot, admission, routine)
+                asking = self._question(request, client, snapshot, admission, named)
                 question = await wait_at_most(self._clock, asking, READ_LIMIT_S)
             except (HouseError, TimeoutError) as error:
                 return _unavailable(error, ReasonCode.HOUSE_UNAVAILABLE)
@@ -385,11 +385,11 @@ class ExplainService:
         client: Client,
         snapshot: HouseSnapshot,
         admission: ReasonCode | None,
-        routine: Routine | None,
+        named: NamedRoutine | None,
     ) -> _Question | ToolEnvelope:
         """Resolve the action, or plan the sentence WITHOUT executing it, as `client` would."""
-        if routine is not None:  # named whole: nothing is planned for it, on the fast path either
-            return RoutineRun(routine.routine_id), {}
+        if named is not None:  # named whole: nothing is planned for it, on the fast path either
+            return RoutineRun(named.routine.routine_id), {}
         refused = None if admission is None else admission.value
         action = request.action
         if action is None:
@@ -406,9 +406,9 @@ class ExplainService:
         if resolution.status is not ResolutionStatus.MATCHED:
             unresolved: Row = {"resolution": resolution.status.value, "admission": refused}
             return ToolEnvelope.because(ReasonCode.NO_MATCH, detail=unresolved)
-        named = frozenset(action.targets.entity_ids)
+        written = frozenset(action.targets.entity_ids)
         work = EntityAction(
-            action.kind, resolution.entities, action.value, action.unit, named, action.look
+            action.kind, resolution.entities, action.value, action.unit, written, action.look
         )
         return work, {}
 
@@ -430,8 +430,8 @@ class ExplainService:
         return work, {"intent": plan.intent}
 
 
-def _explained_as(request: ExplainRequest, routine: Routine | None) -> EntryPoint:
+def _explained_as(request: ExplainRequest, named: NamedRoutine | None) -> EntryPoint:
     """The tool whose call is explained: `run_routine` for a sentence that names a routine."""
-    if routine is not None:
+    if named is not None:
         return EntryPoint.RUN_ROUTINE
     return EntryPoint.HANDLE_UTTERANCE if request.action is None else EntryPoint.ACT

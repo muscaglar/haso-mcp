@@ -860,7 +860,8 @@ pass it only what speech to text heard.
 2. **A routine or a scene named WHOLE is not recognised at all.**
    - A sentence names a routine of policy.yaml when it is the routine's id said as words, or one of its
      `phrases`. They are compared by `routine_key`: case, punctuation other than `'`, and spaces aside
-     (`RoutineNames.named` in `domain/routine_names.py`).
+     (`RoutineNames.named` in `domain/routine_names.py`). A sentence that names nothing as it was said is
+     compared once more without "please", "can you" and the like at its ends.
    - For a client whose key opens `run_routine`, the call becomes that routine's `run_routine`, from
      `CallGuard.admit` to the audit trail. It runs under the sentence's idempotency key and digest.
    - So a script is still turned on by `run_routine` alone, as `ApprovedAction` insists. A witness routine

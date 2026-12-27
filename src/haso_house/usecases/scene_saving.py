@@ -54,7 +54,6 @@ from haso_house.domain import (
     ToolOutcome,
     args_digest,
     is_scene_name,
-    routine_key,
     save_question,
     say_too_many_lights,
     seen_light,
@@ -295,7 +294,7 @@ class SceneService(SceneRuns):
         name = spoken_phrase(request.name)
         if name is None or len(name) > MAX_SCENE_NAME_LENGTH or not is_scene_name(name):
             return ToolEnvelope.because(ReasonCode.INVALID_ARGUMENTS)
-        if routine_key(name) in self._routines.by_key:
+        if self._routines.anybodys(name) is not None:
             return ToolEnvelope.because(ReasonCode.NAME_TAKEN)
         return name
 
