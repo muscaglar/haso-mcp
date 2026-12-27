@@ -3126,8 +3126,8 @@ service) pairs of `HouseService`.
     and never a colour and a colour temperature in one call;
   - `volume_level`, `is_volume_muted`, `temperature`, `hvac_mode`, `position`;
   - `minutes` for `script.turn_on`, a whole number from 1 to 10080. It reaches Home Assistant as
-    `service_data: {"variables": {"minutes": 360}}`, as at the top level Home Assistant refuses it. UNVERIFIED:
-    never run against a real Home Assistant.
+    `service_data: {"variables": {"minutes": 360}}`, as at the top level Home Assistant refuses it. Tried by
+    hand against a running Home Assistant 2026.12.2 with made-up lamps; UNVERIFIED in a house.
 - `entity_id`, `area_id`, `device_id`, `label_id` and `floor_id` are never accepted as data, because Home
   Assistant would read them as a wider target.
 - Scripts and scenes are checked a second time, in the lowest layer, against the routines and audited scenes

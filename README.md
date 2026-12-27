@@ -355,9 +355,10 @@ in-memory doubles, never against the real thing.
 - **A routine's own question** (`ask` in `policy.yaml`). UNVERIFIED: asked and answered by the test
   harness only. No real voice node has spoken a routine's own question in place of "Shall I go ahead?",
   or before a press, and no real routine has run after it.
-- **A routine for a length of time** (`length` in `policy.yaml`). UNVERIFIED against a real Home Assistant: that
-  `script.turn_on` takes the minutes under `variables`, as its documentation says, and that a script reads them
-  there. The in-memory house has taken them, and no real script has.
+- **A routine for a length of time** (`length` in `policy.yaml`). A running Home Assistant 2026.12.2 with made-up
+  lamps took the minutes under `variables`, and its scripts read them there: tried by hand on 27 December 2026,
+  with this server over its WebSocket. No test repeats that. UNVERIFIED in a house: no real device has been
+  switched for a length of time, and no real voice node has spoken an end.
 - **A client's own `confirm` and `routines`** (`clients.yaml`). UNVERIFIED: asked, answered and refused by
   the test harness only. No real voice node has spoken a question that names the thing and the room, and
   the names in it have come from the in-memory house, never from a real one.

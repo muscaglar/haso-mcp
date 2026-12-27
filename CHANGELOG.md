@@ -18,8 +18,9 @@ client, an operator, a file or a log reader can rely on.
   `policy-explain` says what a sentence came to. A policy may hold 42 routines (it was 40), 4 of them with a
   `length`. A policy without the key, and a call without a length, are answered as before, word for word. An
   older haso-mcp does not know the key and refuses a policy that has it: update the server first, and take the
-  key out before going back. UNVERIFIED against a real Home Assistant: the script's `variables` have been taken
-  by the in-memory house only.
+  key out before going back. Two routines that one sentence with a length would name are refused at start-up.
+  A running Home Assistant 2026.12.2 with made-up lamps took the script's `variables`, tried by hand; UNVERIFIED
+  in a house.
 - Changed, **contract**: a polite sentence names a routine too. "Good night, please" and "Can you turn off the
   fountain?" went past the fast path, to Home Assistant's recogniser or the language model, where the same words
   without the politeness ran the routine. A sentence that names no routine as it was said is compared once more
