@@ -8,6 +8,18 @@ a metric name) is marked **contract**.
 The first version, not released yet. Newest first; an entry marked **contract** adds to or changes what a
 client, an operator, a file or a log reader can rely on.
 
+- Added, **contract**: a routine can take a length of time. "Turn off the fountain for six hours" runs it for
+  360 minutes, and the answer says until when, on the house's own clock. The owner says so with `length` on the
+  routine in policy.yaml (`min`, `max`, `say`, and `phrases` with `{length}` in them); a client says it with
+  `run_routine`'s new `for_minutes`, or in a sentence. The script gets one variable, `minutes`, and none when no
+  time was said. A length outside the limits, and one for a routine that takes none, is refused in words
+  before anything is asked (the new reason `length_not_allowed`), and every question names the length its yes is
+  for. `detail` and the audit record have `for_minutes`, `reach` prints the limits (`[15..1440 min]`), and
+  `policy-explain` says what a sentence came to. A policy may hold 42 routines (it was 40), 4 of them with a
+  `length`. A policy without the key, and a call without a length, are answered as before, word for word. An
+  older haso-mcp does not know the key and refuses a policy that has it: update the server first, and take the
+  key out before going back. UNVERIFIED against a real Home Assistant: the script's `variables` have been taken
+  by the in-memory house only.
 - Changed, **contract**: a polite sentence names a routine too. "Good night, please" and "Can you turn off the
   fountain?" went past the fast path, to Home Assistant's recogniser or the language model, where the same words
   without the politeness ran the routine. A sentence that names no routine as it was said is compared once more

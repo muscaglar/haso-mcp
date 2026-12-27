@@ -88,6 +88,8 @@ The tier is decided by the server on the entities a request resolves to, never o
 - A routine with its own question (`ask` in `policy.yaml`) asks it before every run, after a wake word
   too: "Restart Home Assistant? The house will be offline for a minute or two." A routine that needs the
   button says it before asking for the press.
+- A routine can take a length of time (`length` in `policy.yaml`): "turn off the fountain for six hours". Its
+  limits are the owner's, a time outside them is refused in words, and the answer says until when.
 - One client can be asked first more often than the rest: `confirm: routines` in `clients.yaml` before
   every routine, `confirm: always` before everything it has the house do, a household write included.
   Its questions name the action, the thing and the room: "Shall I turn off the lights in the Lounge?"
@@ -353,6 +355,9 @@ in-memory doubles, never against the real thing.
 - **A routine's own question** (`ask` in `policy.yaml`). UNVERIFIED: asked and answered by the test
   harness only. No real voice node has spoken a routine's own question in place of "Shall I go ahead?",
   or before a press, and no real routine has run after it.
+- **A routine for a length of time** (`length` in `policy.yaml`). UNVERIFIED against a real Home Assistant: that
+  `script.turn_on` takes the minutes under `variables`, as its documentation says, and that a script reads them
+  there. The in-memory house has taken them, and no real script has.
 - **A client's own `confirm` and `routines`** (`clients.yaml`). UNVERIFIED: asked, answered and refused by
   the test harness only. No real voice node has spoken a question that names the thing and the room, and
   the names in it have come from the in-memory house, never from a real one.

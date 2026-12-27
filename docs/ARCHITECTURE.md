@@ -198,7 +198,7 @@ src/haso_house/
                           names it may read (pure)                                [tests/policy_engine]
     engine.py             tiers, decisions, the only minter; scope first, then size [tests/policy_engine]
     checks.py             the engine's pure checks of one target and one proof: `reach_of` (which scope
-                          reaches it), `witness_rule`, `proof_is_enough`          [tests/policy_engine]
+                          reaches it), `witness_rule`, `confirmation_owed`, `proof_is_enough` [tests/policy_engine]
     document.py reach.py  policy.yaml parser; key-alone reach generator           [tests/policy_document_reach]
     sections.py           what may stand under each key of policy.yaml, each judged by itself [tests/policy_document_reach]
     problems.py           how a policy.yaml that cannot load is told: a path and a fixed phrase, never
@@ -501,7 +501,8 @@ This section follows one call through every stage, in order. A kitchen node call
    3. the NEVER list;
    4. the clamps: a number is brought inside the owner's bounds BEFORE a service is planned with it;
    5. the frozen service table;
-   6. the audited scenes and scripts, and whether a scene still sets only what was reviewed;
+   6. the audited scenes and scripts, and whether a scene still sets only what was reviewed. Then a routine's
+      length of time, if one was asked for: outside its limits is a refusal here, so nobody is asked about it;
    7. the blast-radius tier: more than `limits.key_alone_max_entities` (6 by default) is WITNESS. A
       client's own `key_alone.max_entities` can lower that number for it, never raise it;
    8. labels and services that always need a witness;
@@ -864,6 +865,9 @@ pass it only what speech to text heard.
      `phrases`. They are compared by `routine_key`: case, punctuation other than `'`, and spaces aside
      (`RoutineNames.named` in `domain/routine_names.py`). A sentence that names nothing as it was said is
      compared once more without "please", "can you" and the like at its ends.
+   - A routine that takes a length of time is also named by a sentence that holds one, "for six hours". The
+     length is read from the words as said (`minutes_of` in `domain/lengths.py`), never from the
+     `routine_key`, which drops the point of "1.5". What cannot be read for certain names nothing.
    - For a client whose key opens `run_routine`, the call becomes that routine's `run_routine`, from
      `CallGuard.admit` to the audit trail. It runs under the sentence's idempotency key and digest.
    - So a script is still turned on by `run_routine` alone, as `ApprovedAction` insists. A witness routine
