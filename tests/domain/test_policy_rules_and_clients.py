@@ -176,12 +176,12 @@ def test_what_a_routine_asks_holds_a_letter_or_a_digit(ask: str) -> None:
         asking(ask)
 
 
-def test_a_policy_document_holds_at_most_forty_routines() -> None:
+def test_a_policy_document_holds_at_most_forty_two_routines() -> None:
     routines = tuple(
-        Routine(RoutineId(f"routine_{number}"), GOODNIGHT_SCRIPT, "Done.") for number in range(41)
+        Routine(RoutineId(f"routine_{number}"), GOODNIGHT_SCRIPT, "Done.") for number in range(43)
     )
 
-    assert len(PolicyDocument(serial=1, routines=routines[:40]).routines) == 40
+    assert len(PolicyDocument(serial=1, routines=routines[:42]).routines) == 42
     with pytest.raises(InvalidValueError):
         PolicyDocument(serial=1, routines=routines)
 

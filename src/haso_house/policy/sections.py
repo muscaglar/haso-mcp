@@ -24,6 +24,7 @@ from haso_house.domain import (
     HARD_WITNESS_MAX_ENTITIES,
     MAX_LOCATION_DECIMALS,
     MAX_ROUTINE_ABOUT_LENGTH,
+    MAX_ROUTINE_MINUTES,
     MAX_ROUTINE_PHRASES,
     NEVER_SERVICE_DOMAINS,
     NO_SPOKEN_LANGUAGE,
@@ -40,13 +41,16 @@ from haso_house.domain import (
     NumericClamp,
     Routine,
     RoutineId,
+    RoutineLength,
     SpokenConfig,
     SpokenLanguage,
     WeatherConfig,
+    is_length_reply,
     is_one_line,
     is_place,
     is_routine_phrase,
     is_routine_question,
+    is_timed_phrase,
 )
 from haso_house.policy.problems import PolicyDocumentError
 from haso_house.ports import MAX_TOKEN_LENGTH
@@ -97,6 +101,10 @@ _Question = Annotated[_Text, _held_to(is_routine_question, "not_a_question")]
 """A routine's `ask`, which a person hears before every run: a `_Line` with a word in it."""
 _Phrase = Annotated[_Text, _held_to(is_routine_phrase, "not_a_phrase")]
 """A sentence that names a routine on the fast path, besides its id said as words."""
+_TimedPhrase = Annotated[_Phrase, _held_to(is_timed_phrase, "not_a_timed_phrase")]
+"""A sentence that names a routine AND says how long: `{length}` stands for the length."""
+_LengthReply = Annotated[_Text, _held_to(is_length_reply, "not_a_length_reply")]
+"""What is said after a run with a length: `{until}` and `{length}` are the only marks in it."""
 _Place = Annotated[_Text, _held_to(is_place, "not_a_place")]
 """The owner's words for where the house is: the `location` tool answers them as written."""
 
@@ -205,12 +213,39 @@ class ClampSection(Section):
         )
 
 
+class LengthSection(Section):
+    """The length of time one routine takes: its limits in minutes, how it is said, the reply."""
+
+    least: int = Field(alias="min")
+    most: int = Field(alias="max")
+    phrases: list[_TimedPhrase] = Field(default_factory=list[str])
+    say: _LengthReply
+
+    def to_length(self, path: str) -> RoutineLength:
+        """The length, within the longest any routine takes."""
+        for key, minutes in (("min", self.least), ("max", self.most)):
+            if not 1 <= minutes <= MAX_ROUTINE_MINUTES:
+                raise PolicyDocumentError(f"{path}.{key}", f"must be 1 to {MAX_ROUTINE_MINUTES}")
+        if self.most < self.least:
+            raise PolicyDocumentError(f"{path}.max", "must not be below min")
+        phrases = _few_phrases(self.phrases, path)
+        return RoutineLength(self.least, self.most, self.say, phrases)
+
+
+def _few_phrases(phrases: list[str], path: str) -> tuple[str, ...]:
+    if len(phrases) > MAX_ROUTINE_PHRASES:
+        most = f"must hold at most {MAX_ROUTINE_PHRASES} phrases"
+        raise PolicyDocumentError(f"{path}.phrases", most)
+    return tuple(phrases)
+
+
 class RoutineSection(Section):
     """One routine of `run_routine`: an audited script and the sentence that follows it.
 
     `about`, a line on what it does, is what the tool's description shows of it, beside the id.
     `phrases` are sentences that run it on the fast path, as its id said as words does. `ask` is
     a question asked before every run of it, by the rule of `about` and with a letter or a digit.
+    `length` is there for a routine that can be told how long.
     """
 
     routine_id: _Id = Field(alias="id")
@@ -220,12 +255,11 @@ class RoutineSection(Section):
     about: _Line | None = None
     phrases: list[_Phrase] = Field(default_factory=list[str])
     ask: Annotated[_Question | None, WRITTEN] = None
+    length: Annotated[LengthSection | None, WRITTEN] = None
 
     def to_routine(self, path: str) -> Routine:
         """The routine, with a script for its script."""
-        if len(self.phrases) > MAX_ROUTINE_PHRASES:
-            most = f"must hold at most {MAX_ROUTINE_PHRASES} phrases"
-            raise PolicyDocumentError(f"{path}.phrases", most)
+        phrases = _few_phrases(self.phrases, path)
         script = self.script.to_ref(f"{path}.script", _S.SCRIPT_TURN_ON.domain)
         return Routine(
             RoutineId(self.routine_id),
@@ -233,8 +267,9 @@ class RoutineSection(Section):
             self.say,
             self.key_alone,
             self.about,
-            tuple(self.phrases),
+            phrases,
             self.ask,
+            None if self.length is None else self.length.to_length(f"{path}.length"),
         )
 
 

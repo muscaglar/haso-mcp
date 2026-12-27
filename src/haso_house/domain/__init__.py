@@ -354,13 +354,19 @@ from haso_house.domain.routine_names import (
     MAX_ROUTINE_PHRASE_LENGTH,
     MAX_ROUTINE_PHRASES,
     MAX_ROUTINES,
+    MAX_TIMED_ROUTINES,
+    UNTIL_MARK,
     NamedRoutine,
     Routine,
+    RoutineLength,
     RoutineNames,
+    is_length_reply,
     is_one_line,
     is_routine_phrase,
     is_routine_question,
+    is_timed_phrase,
     routine_key,
+    shared_name,
 )
 from haso_house.domain.services import (
     ACTUATABLE_DOMAINS,
@@ -419,26 +425,25 @@ __all__ = [
     "outcome_of", "serves", "tools_of", "CONTRACT_MIN", "CONTRACT_VERSION", "DEFAULT_SAY",
     "ENVELOPE_META_KEY", "NO_WITNESS_SET_UP", "REASON_STATUS", "EnvelopeStatus", "ReasonCode",
     "ToolEnvelope", "say_for", "say_many_at_once", "say_too_many_from_here",
-    # tiers, actions and fast-path recognition
+    # tiers, actions and fast-path recognition; how a light should look
     "ALL_AREAS", "DEFAULT_KEY_ALONE_MAX_ENTITIES", "DEFAULT_LANGUAGE",
     "DEFAULT_WITNESS_MAX_ENTITIES", "HARD_KEY_ALONE_MAX_ENTITIES", "HARD_WITNESS_MAX_ENTITIES",
     "MAX_IDEMPOTENCY_KEY_LENGTH", "MAX_UTTERANCE_LENGTH", "ActRequest", "ActionKind",
     "FastPathMiss", "FastPathPlan", "Recognition", "RecognitionSource", "RoutineRequest",
     "TargetSelector", "Tier", "UndoRequest", "UtteranceRequest", "args_digest", "strictest",
-    # how a light should look: brightness, colour temperature, colour
     "COLOR_MODES", "COLOR_NAMES", "WARMTH", "LightLook", "LookPart", "color_named", "kelvin_named",
     "left_out_detail", "lit_percent", "parts_taken", "rgb_of",
-    # the frozen service table and execution reports
+    # the frozen service table and execution reports; the NEVER list and the policy document
     "ACTUATABLE_DOMAINS", "HVAC_MODES", "SCOPE_DOMAINS", "SERVICE_DATA", "TARGET_KEYS",
     "CallStatus", "DataField", "EntityOutcome", "ExecutionReport", "HouseService", "ServiceCall",
-    # the NEVER list and the policy document
     "BUILT_IN_NEVER", "CLAMPED_KEY_ALONE_SERVICES", "CRITICAL_LABEL", "KEY_ALONE_SERVICES",
     "MAX_ROUTINES", "MAX_ROUTINE_ABOUT_LENGTH", "MAX_ROUTINE_PHRASES", "MAX_ROUTINE_PHRASE_LENGTH",
     "NEVER_SERVICE_DOMAINS", "WITNESS_LABEL", "AuditedTargets", "EntityLimits",
     "ManyWithoutWitness", "NeverRule", "NeverRules", "NumericClamp", "PolicyDocument", "Routine",
     "RoutineNames", "SoftConfirmPolicy", "is_one_line", "is_routine_phrase", "NamedRoutine",
-    "MAX_ROUTINE_MINUTES", "minutes_of", "said_length", "is_routine_question", "routine_key",
-    "CLAMPED_BY", "ClampKind", "clamp_for",
+    "MAX_TIMED_ROUTINES", "UNTIL_MARK", "RoutineLength", "is_length_reply", "is_timed_phrase",
+    "shared_name", "MAX_ROUTINE_MINUTES", "minutes_of", "said_length", "is_routine_question",
+    "routine_key", "CLAMPED_BY", "ClampKind", "clamp_for",
     # evidence, challenges and confirmation rounds
     "DEFAULT_CHALLENGE_TTL_S", "EVIDENCE_CLOCK_TOLERANCE_S", "LONG_POLL_S", "MAX_CHALLENGE_ROUNDS",
     "MAX_CHALLENGE_TTL_S", "PRESS_ONCE_MORE", "STATE_SEAL_TTL_S", "Challenge", "ChallengeBinding",
@@ -450,7 +455,7 @@ __all__ = [
     "Approved", "ApprovedAction", "Decision", "DecisionOutcome", "EntityAction", "EntityVerdict",
     "LeftOut", "NeedsConfirmation", "PolicyExplanation", "ProposedAction", "ProposedWork",
     "ReachEntry", "Refused", "RoutineRun", "SceneRun", "ValueAdjustment", "VerdictRule",
-    # find, query and operator diagnostics
+    # find, query and operator diagnostics; requests and events of the Home Assistant link
     "ATTRIBUTE_ALLOW_LIST", "DEFAULT_PERIOD_HOURS", "DEFAULT_RECORDER_ROWS", "DEFAULT_ROWS",
     "MAX_FIND_LIMIT", "MAX_HISTORY_ENTITIES", "MAX_HISTORY_HOURS", "MAX_LISTING_LIMIT",
     "MAX_PERIOD_HOURS", "MAX_QUERY_ENTITIES", "MAX_RECORDER_ROWS", "MAX_TAIL_LIMIT",
@@ -458,13 +463,12 @@ __all__ = [
     "ExplainedAction", "FindRequest", "FindResult", "HistoryRequest", "ListingKind",
     "ListingRequest", "LogbookEntry", "NumericSummary", "QueryKind", "ReadQuery", "RecorderWindow",
     "Resolution", "ResolutionStatus", "StateSample", "SystemLogEntry", "SystemLogLevel",
-    "TailRequest",
-    # requests and events of the Home Assistant link
-    "AddTodoItem", "CallService", "CompleteTodoItem", "FetchHistory", "FetchLocation",
-    "FetchLogbook", "FetchNotifyActions", "FetchRegistries", "FetchState", "FetchStates",
-    "FetchStatistics", "FetchSystemLog", "GetCalendarEvents", "GetTodoItems", "GetWeatherForecast",
-    "HaRequest", "HaRequestKind", "HouseEvent", "HouseRegistries", "LinkDown", "LinkDownReason",
-    "LinkUp", "NotifyPhone", "RecogniseSentence", "RegistryChanged", "RegistryKind", "StateChanged",
+    "TailRequest", "AddTodoItem", "CallService", "CompleteTodoItem", "FetchHistory",
+    "FetchLocation", "FetchLogbook", "FetchNotifyActions", "FetchRegistries", "FetchState",
+    "FetchStates", "FetchStatistics", "FetchSystemLog", "GetCalendarEvents", "GetTodoItems",
+    "GetWeatherForecast", "HaRequest", "HaRequestKind", "HouseEvent", "HouseRegistries", "LinkDown",
+    "LinkDownReason", "LinkUp", "NotifyPhone", "RecogniseSentence", "RegistryChanged",
+    "RegistryKind", "StateChanged",
     # the household mount: agenda, notes and to-do lists
     "MAX_AGENDA_EVENTS", "MAX_EVENT_SUMMARY_LENGTH", "MAX_NOTE_APPEND_LENGTH",
     "MAX_NOTE_BODY_LENGTH", "MAX_NOTE_HITS", "MAX_NOTE_ID_LENGTH", "MAX_NOTE_QUERY_LENGTH",

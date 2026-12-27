@@ -19,7 +19,12 @@ from haso_house.domain.entities import Entity, EntityRef
 from haso_house.domain.errors import InvalidValueError
 from haso_house.domain.ids import LabelId, RoutineId
 from haso_house.domain.location import LocationConfig
-from haso_house.domain.routine_names import MAX_ROUTINES, Routine, RoutineNames
+from haso_house.domain.routine_names import (
+    MAX_ROUTINES,
+    MAX_TIMED_ROUTINES,
+    Routine,
+    RoutineNames,
+)
 from haso_house.domain.services import HouseService
 from haso_house.domain.spoken import SpokenConfig
 from haso_house.domain.weather import WeatherConfig
@@ -280,8 +285,9 @@ class PolicyDocument:
 
     Raises:
         InvalidValueError: `challenge_ttl_s` outside (0, `MAX_CHALLENGE_TTL_S`] seconds, more
-            than `MAX_ROUTINES` routines, two routines that share a name (`RoutineNames`), or a
-            `max_agent_scenes` outside 1..`HARD_MAX_AGENT_SCENES`.
+            than `MAX_ROUTINES` routines, more than `MAX_TIMED_ROUTINES` with a length, two that
+            share a name (`RoutineNames`), one that says `{until}` when there is no language or
+            time zone to say it in, or a `max_agent_scenes` outside 1..`HARD_MAX_AGENT_SCENES`.
     """
 
     serial: int
@@ -304,10 +310,26 @@ class PolicyDocument:
             raise InvalidValueError(f"challenge_ttl_s must be in (0, {MAX_CHALLENGE_TTL_S}]")
         if len(self.routines) > MAX_ROUTINES:
             raise InvalidValueError(f"at most {MAX_ROUTINES} routines")
+        lengths = [routine.length for routine in self.routines if routine.length is not None]
+        if len(lengths) > MAX_TIMED_ROUTINES:
+            raise InvalidValueError(f"at most {MAX_TIMED_ROUTINES} routines with a length")
+        if any(length.says_until for length in lengths) and not self.tells_time:
+            raise InvalidValueError("a length that says {until} needs a language and a time zone")
         scenes = self.max_agent_scenes
         if scenes is not None and not 1 <= scenes <= HARD_MAX_AGENT_SCENES:
             raise InvalidValueError(f"max_agent_scenes must be 1 to {HARD_MAX_AGENT_SCENES}")
         RoutineNames.of(self.routines)  # a sentence must never name two routines
+
+    @property
+    def timezone(self) -> str | None:
+        """The IANA zone a time is said in: `spoken`'s own, else the weather's; None without."""
+        weather = self.weather
+        return self.spoken.timezone or (None if weather is None else weather.timezone)
+
+    @property
+    def tells_time(self) -> bool:
+        """Whether a time can be said at all: in a language, and in the house's own zone."""
+        return self.spoken.language is not None and self.timezone is not None
 
     def routine(self, routine_id: RoutineId) -> Routine | None:
         """Return the routine with this id, or None when the document declares none."""

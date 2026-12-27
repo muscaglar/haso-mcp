@@ -18,12 +18,15 @@ from haso_house.domain import (
     DEFAULT_CHALLENGE_TTL_S,
     MAX_CHALLENGE_TTL_S,
     MAX_ROUTINES,
+    MAX_TIMED_ROUTINES,
+    NO_SPOKEN_LANGUAGE,
+    UNTIL_MARK,
     HouseService,
     InvalidValueError,
     PolicyDocument,
     Routine,
     SoftConfirmPolicy,
-    routine_key,
+    shared_name,
 )
 from haso_house.policy.problems import ROOT, PolicyDocumentError, first_problem
 from haso_house.policy.sections import (
@@ -31,6 +34,7 @@ from haso_house.policy.sections import (
     AgentScenesSection,
     ClampSection,
     ColorsSection,
+    LengthSection,
     LimitsSection,
     LocationSection,
     NeverSection,
@@ -120,6 +124,7 @@ class _PolicyFile(Section):
         if len(self.routines) > MAX_ROUTINES:
             # `run_routine` names every routine to a model: its description must stay bounded.
             raise PolicyDocumentError("routines", f"must hold at most {MAX_ROUTINES} routines")
+        self._refuse_lengths()
         _refuse_repeats("never", ".id", [rule.rule_id for rule in self.never])
         _refuse_repeats("clamps", ".id", [clamp.clamp_id for clamp in self.clamps])
         _refuse_repeats("routines", ".id", [routine.routine_id for routine in self.routines])
@@ -154,6 +159,26 @@ class _PolicyFile(Section):
             spoken=self.spoken.to_config("spoken"),
         )
 
+    def _refuse_lengths(self) -> None:
+        """Refuse a length too many, and an `{until}` this file gives no way to say.
+
+        A `weather.timezone` that is only the default is UTC, which nobody chose: an end said in
+        it would be hours off, so it does not count.
+        """
+        timed = [(i, r.length) for i, r in enumerate(self.routines) if r.length is not None]
+        if len(timed) > MAX_TIMED_ROUTINES:
+            most = f"must hold at most {MAX_TIMED_ROUTINES} routines with a length"
+            raise PolicyDocumentError("routines", most)
+        weather = self.weather
+        zoned = weather is not None and "timezone" in weather.model_fields_set
+        silent = self.spoken.language == NO_SPOKEN_LANGUAGE
+        for index, length in timed:
+            if UNTIL_MARK not in length.say or (not silent and (self.spoken.timezone or zoned)):
+                continue
+            need = "`spoken: {language: none}` words no time" if silent else "write spoken.timezone"
+            problem = f"holds {{until}}, which cannot be said: {need}"
+            raise PolicyDocumentError(f"routines[{index}].length.say", problem)
+
 
 _SECTIONS: Mapping[tuple[str, ...], type[Section]] = MappingProxyType(
     {
@@ -163,6 +188,7 @@ _SECTIONS: Mapping[tuple[str, ...], type[Section]] = MappingProxyType(
         ("clamps", "entity"): RefSection,
         ("routines",): RoutineSection,
         ("routines", "script"): RefSection,
+        ("routines", "length"): LengthSection,
         ("audited_scenes",): SceneSection,
         ("soft_confirm",): SoftConfirmSection,
         ("limits",): LimitsSection,
@@ -192,18 +218,8 @@ def _refuse_repeats(section: str, field: str, values: Sequence[object], what: st
 
 
 def _refuse_shared_names(routines: Sequence[Routine]) -> None:
-    """Refuse a name two routines are said by, held to each other as a sentence is to them.
-
-    A sentence that names one routine must not name another: `good_night` and a phrase
-    "Goodnight" are one name (`routine_key`). Within one routine a repeat is only redundant.
-    """
-    said: dict[str, tuple[int, str]] = {}
-    for index, routine in enumerate(routines):
-        fields = [".id", *(f".phrases[{n}]" for n in range(len(routine.phrases)))]
-        for field, name in zip(fields, routine.names, strict=True):
-            key = routine_key(name)
-            first, where = said.setdefault(key, (index, field))
-            if key and first != index:
-                earlier = f"routines[{first}]{where}"
-                problem = f"repeats {earlier}, once case, punctuation and spaces are left out"
-                raise PolicyDocumentError(f"routines[{index}]{field}", problem)
+    """Refuse a name two routines are said by, held to each other as a sentence is to them."""
+    shared = shared_name(routines)
+    if shared is not None:
+        problem = f"repeats {shared[1]}, once case, punctuation and spaces are left out"
+        raise PolicyDocumentError(shared[0], problem)

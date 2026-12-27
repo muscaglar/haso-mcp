@@ -23,8 +23,10 @@ from haso_house.domain import (
     PolicyDocument,
     Routine,
     RoutineId,
+    RoutineLength,
     RoutineNames,
     Scope,
+    SpokenConfig,
     routine_key,
 )
 from haso_house.testing import (
@@ -205,6 +207,157 @@ def test_anybody_is_told_what_a_sentence_names_where_no_client_asks() -> None:
     assert found is not None
     assert found.routine.routine_id == "goodnight"
     assert NAMES.anybodys("good evening") is None
+
+
+def _timed(routine_id: str, *phrases: str, plain: tuple[str, ...] = ()) -> Routine:
+    length = RoutineLength(15, 1440, "Done for {length}.", phrases)
+    return replace(_routine(routine_id, *plain), length=length)
+
+
+FOUNTAIN = RoutineNames.of(
+    [
+        _timed(
+            "fountain_off",
+            "turn off the fountain for {length}",
+            "for {length} no fountain",
+            plain=("turn off the fountain",),
+        ),
+        _routine("goodnight"),
+    ]
+)
+
+
+@pytest.mark.parametrize(
+    ("sentence", "minutes"),
+    [
+        ("Turn off the fountain", None),
+        ("fountain off", None),
+        ("Turn off the fountain for six hours.", 360),
+        ("Turn off the fountain, for the next 6 hours!", 360),
+        ("TURN OFF THE FOUNTAIN FOR 6H", 360),
+        ("turn off the foun tain for an hour and a half", 90),
+        ("turn off the fountain for 1.5 hours", 90),  # never 15 hours
+        ("turn off the fountain for 1\u00bd hours", 90),
+        ("turn off the fountain \u2014 for an hour", 60),
+        ("For half an hour, no fountain", 30),
+        ("Can you turn off the fountain for two hours, please?", 120),
+        ("Please turn off the fountain for a week and an hour", 10140),  # said: policy refuses it
+    ],
+)
+def test_a_sentence_with_a_length_in_it_names_the_routine_and_the_minutes(
+    sentence: str, minutes: int | None
+) -> None:
+    found = FOUNTAIN.named(sentence, KITCHEN)
+
+    assert found is not None
+    assert (found.routine.routine_id, found.minutes) == ("fountain_off", minutes)
+    assert FOUNTAIN.anybodys(sentence) == found
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        "turn off the fountain for",
+        "turn off the fountain for 6",
+        "turn off the fountain for a few hours",
+        "turn off the fountain for 6-8 hours",
+        "turn off the fountain for six hours or so",
+        "turn off the fountain for six hours in the garden",
+        "turn off the fountain six hours",
+        "turn off the big fountain for six hours",
+        "turn off the fountain for the evening",
+        "turn off the fountain for {length}",
+        "goodnight for six hours",  # that routine has no such phrase
+        "for six hours",
+        "six hours",
+    ],
+)
+def test_a_sentence_whose_length_is_not_whole_and_in_its_place_names_nothing(sentence: str) -> None:
+    assert FOUNTAIN.named(sentence, KITCHEN) is None
+
+
+def test_a_sentence_with_a_length_names_nothing_to_a_client_that_may_not_run_it() -> None:
+    said = "turn off the fountain for six hours"
+
+    assert (
+        FOUNTAIN.named(said, replace(KITCHEN, routines=frozenset({RoutineId("goodnight")}))) is None
+    )
+    assert FOUNTAIN.named(said, replace(KITCHEN, scopes=frozenset({Scope.HOUSE_READ}))) is None
+
+
+def test_a_routine_a_client_may_not_run_does_not_hide_the_one_it_may() -> None:
+    # "please lamp" is another routine's own words: to a client without that one, only politeness.
+    names = RoutineNames.of([_routine("plain", "lamp"), _routine("polite", "please lamp")])
+    guest = replace(KITCHEN, routines=frozenset({RoutineId("plain")}))
+
+    assert _named_among(names, "please lamp", guest) == "plain"
+
+
+@pytest.mark.parametrize(
+    ("least", "most", "limits"),
+    [
+        (15, 1440, "between fifteen minutes and a day"),
+        (60, 60, "an hour only"),
+        (1, 10080, "between one minute and seven days"),
+    ],
+)
+def test_the_limits_of_a_length_are_said_as_a_person_says_them(
+    least: int, most: int, limits: str
+) -> None:
+    length = RoutineLength(least, most, "Done.")
+
+    assert length.limits == limits
+    assert (length.allows(least), length.allows(most)) == (True, True)
+    assert (length.allows(least - 1), length.allows(most + 1)) == (False, False)
+
+
+@pytest.mark.parametrize(
+    ("say", "reply"),
+    [
+        ("Off until {until}.", "Off until noon."),
+        ("Off for {length}.", "Off for six hours."),
+        ("{length}, so until {until}, {until}.", "six hours, so until noon, noon."),
+        ("Off.", "Off."),
+    ],
+)
+def test_the_reply_of_a_length_says_how_long_or_until_when(say: str, reply: str) -> None:
+    length = RoutineLength(15, 1440, say)
+
+    assert length.reply(360, "noon") == reply
+    # With no words for the end nothing is said of it, rather than a sentence with a hole in it.
+    assert length.reply(360, None) == (None if "{until}" in say else reply)
+
+
+@pytest.mark.parametrize(
+    ("least", "most", "say", "phrases"),
+    [
+        (0, 10, "Done.", ()),
+        (10, 9, "Done.", ()),
+        (1, 10081, "Done.", ()),
+        (1, 10, "Done {soon}.", ()),
+        (1, 10, "", ()),
+        (1, 10, "Done.", ("off",)),
+        (1, 10, "Done.", ("off {length}",) * 9),
+    ],
+)
+def test_a_length_checks_itself(least: int, most: int, say: str, phrases: tuple[str, ...]) -> None:
+    with pytest.raises(InvalidValueError):
+        RoutineLength(least, most, say, phrases)
+
+
+def test_a_policy_document_holds_four_lengths_and_no_end_it_cannot_say() -> None:
+    timed = tuple(_timed(f"routine_{number}") for number in range(5))
+    until = replace(timed[0], length=RoutineLength(1, 10, "Until {until}."))
+    zoned = SpokenConfig(timezone="Europe/London")
+
+    PolicyDocument(serial=1, routines=timed[:4])
+    PolicyDocument(serial=1, routines=(until,), spoken=zoned)
+    with pytest.raises(InvalidValueError):
+        PolicyDocument(serial=1, routines=timed)
+    with pytest.raises(InvalidValueError):
+        PolicyDocument(serial=1, routines=(until,))
+    with pytest.raises(InvalidValueError):
+        PolicyDocument(serial=1, routines=(until,), spoken=replace(zoned, language=None))
 
 
 @pytest.mark.parametrize(

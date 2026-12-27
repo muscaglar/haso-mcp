@@ -336,14 +336,14 @@ def test_an_entity_id_is_never_accepted_where_a_reference_belongs(
     assert (error.path, error.problem) == (path, problem)
 
 
-def test_a_policy_names_at_most_forty_routines_because_a_model_is_told_each_one() -> None:
+def test_a_policy_names_at_most_forty_two_routines_because_a_model_is_told_each_one() -> None:
     script = {"domain": "script", "platform": "script", "unique_id": SECRET}
     routine = {"script": script, "say": SECRET, "about": SECRET}
-    forty = [{"id": f"routine_{number}", **routine} for number in range(40)]
+    most = [{"id": f"routine_{number}", **routine} for number in range(42)]
 
-    assert len(parse_policy(broken(("routines",), forty)).routines) == 40
-    error = refusal_of(broken(("routines",), [*forty, {"id": "one_more", **routine}]))
-    assert (error.path, error.problem) == ("routines", "must hold at most 40 routines")
+    assert len(parse_policy(broken(("routines",), most)).routines) == 42
+    error = refusal_of(broken(("routines",), [*most, {"id": "one_more", **routine}]))
+    assert (error.path, error.problem) == ("routines", "must hold at most 42 routines")
 
 
 @pytest.mark.parametrize("content", [None, [SECRET], SECRET], ids=["empty", "list", "text"])
@@ -458,7 +458,7 @@ SECTIONS = [
     pytest.param(
         ("routines", 0),
         "routines[0]",
-        "id, script, say, key_alone, about, phrases, ask",
+        "id, script, say, key_alone, about, phrases, ask, length",
         id="a routine",
     ),
     pytest.param(("routines", 0, "script"), "routines[0].script", REF_KEYS, id="a script"),
