@@ -30,6 +30,7 @@ from haso_house.domain import (
     MAX_PERIOD_HOURS,
     MAX_QUERY_ENTITIES,
     MAX_ROOM_NAME_LENGTH,
+    MAX_ROUTINE_MINUTES,
     MAX_SCENE_NAME_LENGTH,
     MAX_SPOKEN_TEXT_LENGTH,
     MAX_TAIL_LIMIT,
@@ -111,6 +112,15 @@ def _entity_ids(most: int, **keywords: JsonValue) -> dict[str, JsonValue]:
     return {"type": "array", **keywords, "maxItems": most, "items": items}
 
 
+_FOR_MINUTES: JsonObject = {
+    "type": "integer",
+    "minimum": 1,
+    "maximum": MAX_ROUTINE_MINUTES,
+    "description": (
+        "How long, in MINUTES (6 hours is 360), only for a routine marked [.. min] "
+        "and only when a length was said."
+    ),
+}
 _TEXT: JsonObject = {"type": "string"}
 _KEY: JsonObject = {"type": "string", "minLength": 1, "maxLength": MAX_IDEMPOTENCY_KEY_LENGTH}
 _UTTERANCE: JsonObject = {"type": "string", "minLength": 1, "maxLength": MAX_UTTERANCE_LENGTH}
@@ -189,6 +199,7 @@ _SCHEMAS: Mapping[EntryPoint, JsonObject] = {
     _E.RUN_ROUTINE: _closed(
         {
             "routine": {"type": "string", "description": "a routine id declared in policy.yaml"},
+            "for_minutes": _FOR_MINUTES,
             "idempotency_key": _KEY,
             "dry_run": _DRY_RUN,
         },

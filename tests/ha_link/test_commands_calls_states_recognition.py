@@ -47,6 +47,8 @@ def _values(spec: DataField) -> st.SearchStrategy[Any]:
     if spec.size:  # a colour: so many whole numbers inside the range
         level = st.integers(min_value=int(spec.low), max_value=int(spec.high))
         return st.lists(level, min_size=spec.size, max_size=spec.size)
+    if spec.whole:  # a script's minutes
+        return st.integers(min_value=int(spec.low), max_value=int(spec.high))
     return st.floats(min_value=spec.low, max_value=spec.high, allow_nan=False)
 
 
@@ -94,6 +96,9 @@ def test_every_actuating_frame_is_a_table_service_on_an_explicit_entity_list(
     assert all(entity_id.startswith(f"{call.service.domain}.") for entity_id in target["entity_id"])
     data: dict[str, Any] = frame.get("service_data", {})
     assert not TARGET_KEYS & set(data)
+    if call.service is HouseService.SCRIPT_TURN_ON and data:  # a length, as the script's variable
+        assert set(data) == {"variables"}
+        data = data["variables"]
     assert set(data) <= set(SERVICE_DATA[call.service])
     assert data == dict(call.data)
 
@@ -129,6 +134,23 @@ def test_the_frame_for_a_light_is_exactly_what_home_assistant_expects() -> None:
             "service_data": {"brightness_pct": 40},
         },
     )
+
+
+def test_a_routines_length_is_the_one_variable_of_its_script_and_no_length_is_no_data() -> None:
+    script = (EntityId("script.fountain_off"),)
+
+    (plain,) = encode(CallService(ServiceCall(HouseService.SCRIPT_TURN_ON, script)))
+    (timed,) = encode(
+        CallService(ServiceCall(HouseService.SCRIPT_TURN_ON, script, {"minutes": 360}))
+    )
+
+    assert plain == {
+        "type": "call_service",
+        "domain": "script",
+        "service": "turn_on",
+        "target": {"entity_id": ["script.fountain_off"]},
+    }
+    assert timed == {**plain, "service_data": {"variables": {"minutes": 360}}}
 
 
 def test_a_call_without_data_sends_no_data_and_its_reply_decodes_to_nothing() -> None:

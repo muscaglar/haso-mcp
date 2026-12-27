@@ -96,6 +96,8 @@ class AuditRecord:
             a CHALLENGE that was minted for it, or consumed by a yes.
         routine: On a DECISION that refused a routine policy.yaml declares and the client's own
             list leaves out (`out_of_scope`): its id. An id nobody declared is never recorded.
+        for_minutes: On the DECISION and EXECUTION of a routine asked for with a length of time:
+            that length, in minutes.
         text: The utterance, stored only when `audit_text` says so; `text_digest` always is.
     """
 
@@ -132,6 +134,7 @@ class AuditRecord:
     scene_id: SceneId | None = None
     confirm: ClientConfirm | None = None
     routine: RoutineId | None = None
+    for_minutes: int | None = None
     priority: OutboxPriority | None = None
     tainted: bool | None = None
     wake_word: bool | None = None
@@ -237,6 +240,7 @@ _ENUMS: Mapping[str, type[StrEnum]] = {
 _WHAT_IT_IS = ("kind", "status")
 _LISTS = ("entity_ids", "failed_ids", "services")
 _FLAGS = ("tainted", "wake_word", "dry_run", "replayed")
+_WHOLES = ("serial", "count", "duration_ms", "entity_count", "for_minutes")
 
 
 def _reader_for(name: str) -> Callable[[JsonValue], object]:
@@ -246,8 +250,9 @@ def _reader_for(name: str) -> Callable[[JsonValue], object]:
         return _texts
     if name in _FLAGS:
         return _flag
-    wholes = dict.fromkeys(("serial", "count", "duration_ms", "entity_count"), _whole)
-    return {"at": _instant, **wholes}.get(name, _text)
+    if name in _WHOLES:
+        return _whole
+    return _instant if name == "at" else _text
 
 
 _READERS: Mapping[str, Callable[[JsonValue], object]] = {

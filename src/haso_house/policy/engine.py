@@ -50,6 +50,7 @@ from haso_house.domain import (
     EntityVerdict,
     EntryPoint,
     HouseSnapshot,
+    JsonObject,
     LeftOut,
     LookPart,
     NeedsConfirmation,
@@ -60,10 +61,8 @@ from haso_house.domain import (
     ProposedWork,
     ReasonCode,
     Refused,
-    RoutineId,
     RoutineRun,
     ServiceCall,
-    SoftConfirmPolicy,
     Tier,
     TurnClaims,
     ValueAdjustment,
@@ -75,8 +74,9 @@ from haso_house.policy.checks import (
     AS_IF_ABSENT,
     REFUSALS,
     audit_rule,
+    confirmation_owed,
     may_read,
-    proof_is_enough,
+    objection_to,
     reach_of,
     said_beside,
     witness_rule,
@@ -92,7 +92,7 @@ from haso_house.policy.rules import (
     switched_behind,
     tier_for_count,
 )
-from haso_house.policy.wording import prompt_for, refused_say, unavailable_say
+from haso_house.policy.wording import length_refused, prompt_for, refused_say, unavailable_say
 from haso_house.ports import (
     Clock,
     LogEvent,
@@ -304,7 +304,7 @@ class PolicyEngine:
             )  # one policy.yaml HAS and the client does not is out of its scope: the true reason
             return _Stopped(_R.UNKNOWN_ROUTINE if unknown else _R.OUT_OF_SCOPE)
         if isinstance(work, RoutineRun):
-            judged = [self._judge_script(case.proposal.tool, work.routine, entities[0])]
+            judged = [self._judge_script(case.proposal.tool, work, entities[0])]
         else:  # a group in a scene's place stands for lights no part of it sets: out of scope
             judged = [self._judge(case, work.part_for(e.entity_id), e) for e in entities]
         verdicts = (*(target.verdict for target in judged), *case.beside)
@@ -320,26 +320,30 @@ class PolicyEngine:
             # Every target is a player that cannot mute, asked to `unmute`, whose volume nobody
             # remembers: there is nothing to send at all.
             refusal = _R.VOLUME_UNKNOWN
+        words = None if refusal is not None else self._length_refused(work)
+        if words is not None:  # of what may run at all, and before any question is asked
+            refusal = _R.LENGTH_NOT_ALLOWED
         if refusal is _R.NEVER_TIER:
             # ONLY ids the caller wrote out itself are named back: never a described target.
             named = frozenset[EntityId]() if isinstance(work, RoutineRun) else work.named_ids
             never = {v.entity_id for v in verdicts if v.tier is Tier.NEVER}
             return _Stopped(refusal, verdicts, Tier.NEVER, tuple(sorted(never & named)))
         if refusal is not None:
-            return _Stopped(refusal, verdicts, say=refused_say(seen))
+            return _Stopped(refusal, verdicts, say=words or refused_say(seen))
         count = len(entities)
         tiers = [v.tier for v in verdicts if v.tier is not None]
         alone = raised_by_count_alone(by_count, tiers)  # only the NUMBER asks for a witness
         many = alone and asked_not_refused(client, caps, count)  # then a yes stands in for it
         tier = strictest(Tier.KEY_ALONE if many else by_count, *tiers)
-        objection = _objection(case, tier)
+        objection = objection_to(case.proposal, case.snapshot, case.proof, tier, case.now)
         if objection is not None:
             say = unavailable_say(objection, client, caps, count, alone)
             return _Stopped(objection, verdicts, tier, say=say)
         adjustment = next((t.adjustment for t in judged if t.adjustment is not None), None)
         question = self._question(work)  # it ADDS a confirmation: it never lowers the tier
         asked = question is not None or client.asks_first(routine=isinstance(work, RoutineRun))
-        owed = _owed(case, tier, self._document.soft_confirm, many or asked)
+        always, soft = many or asked, self._document.soft_confirm
+        owed = confirmation_owed(case.proposal, case.proof, tier, soft, always)
         left = MappingProxyType({t.verdict.entity_id: t.left_out for t in judged if t.left_out})
         unknown = tuple(sorted(v.entity_id for v in verdicts if v.rule is _V.VOLUME_UNKNOWN))
         return _Allowed(
@@ -350,6 +354,12 @@ class PolicyEngine:
         """The owner's question before every run of a routine (`ask`), when `work` runs one."""
         routine = self._document.routine(work.routine) if isinstance(work, RoutineRun) else None
         return None if routine is None else routine.ask
+
+    def _length_refused(self, work: ProposedWork) -> str | None:
+        """Why a routine is not run for the length of time that was asked, in words."""
+        if not isinstance(work, RoutineRun) or work.minutes is None:
+            return None
+        return length_refused(self._document.routine(work.routine), work.minutes)
 
     def _judge(self, case: _Case, work: EntityAction | None, entity: Entity) -> _Target:
         """Steps 2 to 5, and the clamp, for one target of `act`, the fast path or a scene."""
@@ -376,7 +386,7 @@ class PolicyEngine:
         verdict = EntityVerdict(entity_id, tier, raised or reach, clamp=plan.clamp)
         return _Target(verdict, planned, plan.adjustment, plan.left_out)
 
-    def _judge_script(self, tool: EntryPoint, routine_id: RoutineId, script: Entity) -> _Target:
+    def _judge_script(self, tool: EntryPoint, run: RoutineRun, script: Entity) -> _Target:
         """Steps 3 to 5 for a routine's script: WITNESS unless the owner marked it key-alone."""
         entity_id, service = script.entity_id, routine_service()
         never = self._never.match(script)
@@ -387,12 +397,14 @@ class PolicyEngine:
             return _Target(EntityVerdict(entity_id, None, _V.UNDECLARED_SCRIPT))
         if tool is not EntryPoint.RUN_ROUTINE:  # a script is only ever turned on by run_routine
             return _Target(EntityVerdict(entity_id, None, _V.NOT_IN_SERVICE_TABLE))
-        routine = self._document.routine(routine_id)
+        routine = self._document.routine(run.routine)
         if routine is not None and routine.key_alone and WITNESS_LABEL not in script.labels:
             verdict = EntityVerdict(entity_id, Tier.KEY_ALONE, _V.KEY_ALONE_ROUTINE)
         else:
             verdict = EntityVerdict(entity_id, Tier.WITNESS, _V.WITNESS_SERVICE)
-        return _Target(verdict, PlannedService(service, {}))
+        # The minutes are data of the call, so a yes to six hours is bound to six hours.
+        data: JsonObject = {} if run.minutes is None else {"minutes": run.minutes}
+        return _Target(verdict, PlannedService(service, data))
 
     def _decide(self, case: _Case, ref: ActuationRef, found: _Stopped | _Allowed) -> Decision:
         """Turn what was found into a decision. The only place an approval is minted."""
@@ -454,39 +466,3 @@ def _calls(judged: Sequence[_Target]) -> tuple[ServiceCall, ...]:
         key = (planned.service, *planned.data.items())
         groups.setdefault(key, (planned, []))[1].append(entity_id)
     return tuple(ServiceCall(p.service, tuple(ids), p.data) for p, ids in groups.values())
-
-
-def _objection(case: _Case, tier: Tier) -> ReasonCode | None:
-    """Steps 6 and 8: why an otherwise allowed proposal is refused after all, if it is."""
-    proposal, claims = case.proposal, case.proposal.claims
-    # A claim can only RAISE what the server already holds.
-    tainted = proposal.session_tainted or claims.tainted
-    # Speech that followed a wake word reached the fast path with no model in between.
-    attended = proposal.tool is EntryPoint.HANDLE_UTTERANCE and claims.wake_word
-    if tainted and not attended:
-        return _R.TAINTED_SESSION
-    pin = proposal.client.witness_pin
-    if tier is Tier.WITNESS and (pin is None or case.snapshot.by_ref(pin) is None):
-        return _R.WITNESS_UNAVAILABLE
-    if case.proof is not None and not proof_is_enough(case.proof, proposal.client, tier, case.now):
-        return _R.CHALLENGE_MISMATCH
-    return None
-
-
-def _owed(
-    case: _Case, tier: Tier, soft: SoftConfirmPolicy, always: bool
-) -> ConfirmationKind | None:
-    """Step 8: which confirmation is still owed. A soft one is only ever asked for KEY_ALONE.
-
-    `always`: a yes is owed whatever the turn claims: the count alone asked for a witness the
-    client has not got, the routine asks its own question, or the client's `confirm` covers the
-    request. A WITNESS tier still owes the press.
-    """
-    if case.proof is not None:
-        return None
-    if tier is Tier.WITNESS:
-        return ConfirmationKind.WITNESS
-    claims = case.proposal.claims
-    unattended = soft.when_no_wake_word and not claims.wake_word
-    over_media = soft.when_media_playing and claims.media_playing
-    return ConfirmationKind.SOFT if unattended or over_media or always else None

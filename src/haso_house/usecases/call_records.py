@@ -65,13 +65,16 @@ def decision_record(base: AuditRecord, asked: ProposedAction, decision: Decision
 
     Of a scene's run it names the scene, by its id: the name is somebody's words. Of a routine
     that the client's own list leaves out it names the routine: no other field would say which.
+    The length of time a routine was asked for is kept whatever came of it.
     """
     work, client = asked.work, asked.client
     runs = work.routine if isinstance(work, RoutineRun) else None
     acted = isinstance(work, EntityAction | SceneRun)
     proposed = sorted(e.entity_id for e in work.entities) if acted else []
     scene = work.scene if isinstance(work, SceneRun) else None
-    record = replace(base, outcome=outcome_of(decision), entity_ids=tuple(proposed), scene_id=scene)
+    minutes = work.minutes if isinstance(work, RoutineRun) else None
+    record = replace(base, outcome=outcome_of(decision), entity_ids=tuple(proposed))
+    record = replace(record, scene_id=scene, for_minutes=minutes)
     if isinstance(decision, Refused):
         counted, reason = decision.counted, decision.reason
         left_out = runs if reason is ReasonCode.OUT_OF_SCOPE else None

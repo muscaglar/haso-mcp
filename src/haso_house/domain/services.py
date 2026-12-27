@@ -20,6 +20,7 @@ from haso_house.domain.ids import (
     frozen_object,
     parse_entity_id,
 )
+from haso_house.domain.lengths import MAX_ROUTINE_MINUTES
 
 # ------------------------------------------------------------------------------------------------
 # The frozen table of Home Assistant services this server is able to call, and one call of it.
@@ -88,7 +89,8 @@ class DataField:
 
     The ranges are sanity bounds for every house; the owner's tighter bounds are policy clamps.
     `low == high == 0` means the field is not a number. With `size`, the value is a list of that
-    many WHOLE numbers, each inside the range (a colour's red, green and blue).
+    many WHOLE numbers, each inside the range (a colour's red, green and blue). `whole` is ONE
+    such number (a script's minutes).
     """
 
     low: float = 0.0
@@ -97,6 +99,7 @@ class DataField:
     words: frozenset[str] = frozenset()
     required: bool = True
     size: int = 0
+    whole: bool = False
 
     def accepts(self, value: JsonValue) -> bool:
         """Whether `value` has this field's type and lies inside its range."""
@@ -106,7 +109,7 @@ class DataField:
             return isinstance(value, str) and value in self.words
         if self.size:
             return self._holds(value)
-        if isinstance(value, bool) or not isinstance(value, int | float):
+        if isinstance(value, bool) or not isinstance(value, int if self.whole else int | float):
             return False
         return self.low <= value <= self.high
 
@@ -132,6 +135,7 @@ _WITH_DATA: Mapping[HouseService, Mapping[str, DataField]] = {
     _S.CLIMATE_SET_TEMPERATURE: {"temperature": DataField(-30, 120)},
     _S.CLIMATE_SET_HVAC_MODE: {"hvac_mode": DataField(words=HVAC_MODES)},
     _S.COVER_SET_POSITION: {"position": DataField(0, 100)},
+    _S.SCRIPT_TURN_ON: {"minutes": DataField(1, MAX_ROUTINE_MINUTES, required=False, whole=True)},
 }
 
 SERVICE_DATA: Mapping[HouseService, Mapping[str, DataField]] = MappingProxyType(
@@ -139,7 +143,8 @@ SERVICE_DATA: Mapping[HouseService, Mapping[str, DataField]] = MappingProxyType(
 )
 """The ONLY data keys each service may carry, in Home Assistant's own field names.
 
-Complete: every `HouseService` has an entry, most of them empty.
+A script's `minutes` is no field of `script.turn_on`: the codec hands it to the script as its one
+variable. Complete: every `HouseService` has an entry, most of them empty.
 """
 
 

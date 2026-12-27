@@ -36,4 +36,5 @@ wall-panel light.study_ceiling light.turn_on key_alone_area
 wall-panel light.study_desk light.turn_off key_alone_area
 wall-panel light.study_desk light.turn_on key_alone_area
 wall-panel light.study_desk light.turn_on key_alone_area [2200..6500]
+wall-panel script.fountain_off script.turn_on key_alone_routine [15..1440 min] via fountain_off
 wall-panel script.goodnight script.turn_on key_alone_routine via goodnight

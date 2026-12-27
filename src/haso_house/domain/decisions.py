@@ -242,9 +242,14 @@ class EntityAction:
 
 @dataclass(frozen=True, slots=True)
 class RoutineRun:
-    """What `run_routine` proposes: one routine, whose script the engine looks up itself."""
+    """What `run_routine` proposes: one routine, whose script the engine looks up itself.
+
+    `minutes` is the length of time that was asked for, None when none was. Whether the routine
+    takes one, and within which limits, is the engine's to say.
+    """
 
     routine: RoutineId
+    minutes: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -465,6 +470,7 @@ class ReachEntry:
     """One line of the generated key-alone reach list: what a stolen key could do.
 
     `bounds` is the clamp as text (`16..21, 23 when stated`); always set for a clamped service.
+    Of a routine that takes a length of time it is the limits of that (`15..1440 min`).
     """
 
     client_id: ClientId

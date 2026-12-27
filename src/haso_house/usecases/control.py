@@ -10,8 +10,10 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 
 from haso_house.domain import (
+    SPOKEN_OFF,
     ActRequest,
     ActuationRef,
     CallContext,
@@ -20,6 +22,8 @@ from haso_house.domain import (
     EntryPoint,
     FastPathMiss,
     HouseSnapshot,
+    JsonValue,
+    NamedRoutine,
     ReasonCode,
     ResolutionStatus,
     Routine,
@@ -27,6 +31,7 @@ from haso_house.domain import (
     RoutineNames,
     RoutineRequest,
     RoutineRun,
+    SpokenForms,
     TargetSelector,
     ToolEnvelope,
     ToolOutcome,
@@ -35,6 +40,7 @@ from haso_house.domain import (
     args_digest,
 )
 from haso_house.ports import (
+    Clock,
     FastPathOutcome,
     TargetLookup,
     UtterancePlanner,
@@ -50,14 +56,24 @@ class ControlService:
     """Implements `ControlUseCase`: one action on resolved entities, or one declared routine."""
 
     def __init__(
-        self, deps: ActuationDeps, lookup: TargetLookup, *, routines: Iterable[Routine]
+        self,
+        deps: ActuationDeps,
+        lookup: TargetLookup,
+        *,
+        routines: Iterable[Routine],
+        spoken: SpokenForms = SPOKEN_OFF,
     ) -> None:
-        """Only `say` is read from `routines`; whether one exists or may run is for policy."""
+        """Only what is SAID is read from `routines`: if one exists or may run is for policy.
+
+        `spoken` words the end of a run for a length of time ("until ten past two").
+        """
         self._pipeline = ActuationPipeline(deps)
         self._undo = deps.undo
         self._limits = deps.limits
         self._lookup = lookup
-        self._sentences = {routine.routine_id: routine.say for routine in routines}
+        self._routines = {routine.routine_id: routine for routine in routines}
+        self._spoken = spoken
+        self._clock = deps.clock
 
     async def act(
         self, ctx: CallContext, request: ActRequest, confirmation: ConfirmationRound
@@ -99,13 +115,18 @@ class ControlService:
     async def run_routine(
         self, ctx: CallContext, request: RoutineRequest, confirmation: ConfirmationRound
     ) -> ToolOutcome:
-        """Run one routine declared in policy.yaml. A complete success says the routine's `say`."""
+        """Run one routine declared in policy.yaml. A complete success says the routine's `say`.
+
+        With `for_minutes` it says that of the routine's `length` instead.
+        """
         ctx = replace(ctx, tool=EntryPoint.RUN_ROUTINE)
         ref = ActuationRef(ctx.request_id, request.idempotency_key, request.digest)
 
         async def propose(snapshot: HouseSnapshot) -> Proposed | ToolEnvelope:
             del snapshot  # the policy engine resolves the routine's script on the snapshot itself
-            return _routine_run(request.routine, self._sentences.get(request.routine))
+            routine, minutes = self._routines.get(request.routine), request.for_minutes
+            say = None if routine is None else _reply(routine, minutes, self._spoken, self._clock)
+            return _routine_run(request.routine, minutes, say)
 
         return await self._pipeline.decide_and_act(
             ctx, ref, propose, confirmation, dry_run=request.dry_run
@@ -160,13 +181,19 @@ class FastPathService:
         *,
         routines: Iterable[Routine] = (),
         scenes: SceneRuns | None = None,
+        spoken: SpokenForms = SPOKEN_OFF,
     ) -> None:
-        """`routines` are policy.yaml's; `scenes` the agent scenes, None when policy keeps none."""
+        """`routines` are policy.yaml's; `scenes` the agent scenes, None when policy keeps none.
+
+        `spoken` words the end of a run for a length of time, as in `ControlService`.
+        """
         self._pipeline = ActuationPipeline(deps)
         self._planner = planner
         self._telemetry = deps.telemetry
         self._names = RoutineNames.of(routines)
         self._scenes = scenes
+        self._spoken = spoken
+        self._clock = deps.clock
 
     async def handle_utterance(
         self, ctx: CallContext, request: UtteranceRequest, confirmation: ConfirmationRound
@@ -174,7 +201,7 @@ class FastPathService:
         """Handle a sentence, or answer a silent `miss` so that the client falls through."""
         named = self._names.named(request.text, ctx.client)
         if named is not None:
-            return await self._run_routine(named.routine, ctx, request, confirmation)
+            return await self._run_routine(named, ctx, request, confirmation)
         scenes = self._scenes
         scene = None if scenes is None else scenes.spoken(request.text, ctx.client)
         if scenes is not None and scene is not None:  # before Home Assistant, as a routine is
@@ -203,12 +230,12 @@ class FastPathService:
 
     async def _run_routine(
         self,
-        routine: Routine,
+        named: NamedRoutine,
         ctx: CallContext,
         request: UtteranceRequest,
         confirmation: ConfirmationRound,
     ) -> ToolOutcome:
-        """The sentence named `routine`, whole: the call IS that routine's `run_routine`.
+        """The sentence named a routine, whole: the call IS that routine's `run_routine`.
 
         Admitted, decided, confirmed and audited as `run_routine`, the one tool that turns a
         script on. It keeps the sentence's idempotency key and digest, and its words for the trail.
@@ -219,13 +246,44 @@ class FastPathService:
         async def propose(snapshot: HouseSnapshot) -> Proposed | ToolEnvelope:
             del snapshot  # as for `run_routine`: the policy engine looks the script up itself
             report_named_plan(self._telemetry, FastPathOutcome.ROUTINE)
-            return replace(_routine_run(routine.routine_id, routine.say), sentence=True)
+            routine, minutes = named.routine, named.minutes
+            say = _reply(routine, minutes, self._spoken, self._clock)
+            return replace(_routine_run(routine.routine_id, minutes, say), sentence=True)
 
         return await self._pipeline.decide_and_act(
             ctx, ref, propose, confirmation, text=request.text, dry_run=request.dry_run
         )
 
 
-def _routine_run(routine: RoutineId, say: str | None) -> Proposed:
-    """What running `routine` proposes: the routine, named in `detail`, and its `say` once done."""
-    return Proposed(RoutineRun(routine), {"routine": routine}, say)
+def _routine_run(routine: RoutineId, minutes: int | None, say: str | None) -> Proposed:
+    """What running `routine` proposes: the routine, named in `detail`, and its `say` once done.
+
+    With a length of time `detail` says that too; without one it is what it always was.
+    """
+    detail: dict[str, JsonValue] = {"routine": routine}
+    if minutes is not None:
+        detail["for_minutes"] = minutes
+    return Proposed(RoutineRun(routine, minutes), detail, say)
+
+
+def _reply(routine: Routine, minutes: int | None, spoken: SpokenForms, clock: Clock) -> str | None:
+    """What is said once `routine` ran: its `say`, or for `minutes` that of its `length`.
+
+    Asked when the call is proposed on the snapshot it runs on, so an end is counted from the yes
+    and not from the question. None for minutes the routine does not take: policy refuses them.
+    """
+    if minutes is None:
+        return routine.say
+    length = routine.length
+    if length is None or not length.allows(minutes):
+        return None
+    now = clock.now()
+    return length.reply(minutes, spoken.until(_after(now, minutes), now))
+
+
+def _after(now: datetime, minutes: int) -> datetime:
+    """`minutes` of real time after `now`: counted in UTC, as Home Assistant's timers count.
+
+    A sum on the house's own clock is an hour off across the night the clocks change.
+    """
+    return now.astimezone(UTC) + timedelta(minutes=minutes)

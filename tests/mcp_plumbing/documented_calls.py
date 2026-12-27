@@ -73,7 +73,12 @@ DOCUMENTED: Mapping[EntryPoint, Arguments] = {
         "dry_run": True,
     },
     EntryPoint.ACT: {**_DIM_THE_KITCHEN, "idempotency_key": "turn-7", "dry_run": True},
-    EntryPoint.RUN_ROUTINE: {"routine": "goodnight", "idempotency_key": "turn-8", "dry_run": True},
+    EntryPoint.RUN_ROUTINE: {
+        "routine": "fountain_off",
+        "for_minutes": 360,
+        "idempotency_key": "turn-8",
+        "dry_run": True,
+    },
     EntryPoint.UNDO: {"idempotency_key": "turn-9"},
     EntryPoint.RUN_SCENE: {"scene": "date night", "idempotency_key": "turn-11", "dry_run": True},
     EntryPoint.SAVE_SCENE: {"name": "date night", "area": "lounge"},

@@ -28,6 +28,7 @@ from haso_house.domain import (
     MAX_PERIOD_HOURS,
     MAX_QUERY_ENTITIES,
     MAX_ROOM_NAME_LENGTH,
+    MAX_ROUTINE_MINUTES,
     MAX_SCENE_NAME_LENGTH,
     MAX_SPOKEN_TEXT_LENGTH,
     MAX_TAIL_LIMIT,
@@ -148,10 +149,16 @@ def parse_act(arguments: Mapping[str, object]) -> ActRequest:
 
 
 def parse_run_routine(arguments: Mapping[str, object]) -> RoutineRequest:
-    """Parse the arguments of `run_routine`. Whether the routine exists is policy's question."""
-    fields = Fields(arguments, _ROOT, "routine", "idempotency_key", "dry_run")
+    """Parse the arguments of `run_routine`. Whether the routine exists is policy's question.
+
+    So is whether it takes a length of time, and within which limits.
+    """
+    fields = Fields(arguments, _ROOT, "routine", "for_minutes", "idempotency_key", "dry_run")
     routine = RoutineId(fields.text("routine"))
-    return RoutineRequest(routine, _idempotency_key(fields), fields.flag("dry_run"))
+    # A length that cannot be read is refused, `null` too: it is never taken for none.
+    timed = fields.has("for_minutes")
+    minutes = fields.integer("for_minutes", 1, MAX_ROUTINE_MINUTES) if timed else None
+    return RoutineRequest(routine, _idempotency_key(fields), fields.flag("dry_run"), minutes)
 
 
 def parse_run_scene(arguments: Mapping[str, object]) -> RunSceneRequest:

@@ -214,6 +214,7 @@ class Container:
         pull = usecases.AnnouncementPull(
             core.feed, model, registry, limiter, outbox, self._cue, audit, clock, telemetry
         )
+        spoken = wire_spoken(policy)  # the words beside a read's values, and their time zone
         scenes = wire_scenes(policy, self._scene_store, settings.data_dir, deps, self._cue)
         vocabulary = wire_vocabulary(policy, audit, clock, scenes)
         # In dependency order; shutdown cancels them newest first.
@@ -225,13 +226,14 @@ class Container:
             *([] if scenes is None else [("agent-scenes", scenes.book.run)]),
             ("clients-watcher", self._watch_clients),
         ]
-        spoken = wire_spoken(policy)  # the words beside a read's values, and their time zone
         reads = wire_reads(
             guard, model, resolver, engine, voice_ha, clock, telemetry, settings, vocabulary, spoken
         )
         voice = VoiceServices(
-            control=usecases.ControlService(deps, resolver, routines=routines),
-            fast_path=usecases.FastPathService(deps, planner, routines=routines, scenes=scenes),
+            control=usecases.ControlService(deps, resolver, routines=routines, spoken=spoken),
+            fast_path=usecases.FastPathService(
+                deps, planner, routines=routines, scenes=scenes, spoken=spoken
+            ),
             reads=reads,
             node=announcements,
             guard=guard,

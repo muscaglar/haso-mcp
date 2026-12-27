@@ -52,6 +52,7 @@ from tests.policy_engine.bench import (
     light_group,
     more_kitchen_lights,
     propose,
+    refused,
     routine,
     unattended,
 )
@@ -377,7 +378,7 @@ def reach_of(client: Client, bench: Bench) -> dict[str, set[str]]:
                 for call in decision.action.calls:  # a group is called as its members
                     for called in call.entity_ids:
                         reach.setdefault(called, set()).add(call.service.dotted)
-    for routine_id in ("goodnight", "welcome_home"):
+    for routine_id in ("goodnight", "welcome_home", "fountain_off"):
         decision = bench.evaluate(propose(client, routine(routine_id)))
         if isinstance(decision, Approved):
             (call,) = decision.action.calls
@@ -392,7 +393,7 @@ def _looks(kind: ActionKind) -> tuple[LightLook | None, ...]:
     return (None,)
 
 
-def test_the_reach_of_the_kitchen_nodes_key_is_its_room_the_shared_light_and_goodnight() -> None:
+def test_the_reach_of_the_kitchen_nodes_key_is_its_room_the_shared_light_and_two_routines() -> None:
     assert reach_of(kitchen_node(), Bench.build()) == {
         "light.kitchen_ceiling": LIGHT,
         "light.kitchen_counter": LIGHT,
@@ -401,6 +402,7 @@ def test_the_reach_of_the_kitchen_nodes_key_is_its_room_the_shared_light_and_goo
         "scene.kitchen_cooking": {"scene.turn_on"},
         "media_player.kitchen_speaker": MEDIA,
         "script.goodnight": {"script.turn_on"},
+        "script.fountain_off": {"script.turn_on"},
     }
 
 
@@ -414,6 +416,7 @@ def test_the_reach_of_the_lounge_nodes_key_stops_at_the_blind_and_at_the_heating
         "media_player.lounge_tv": MEDIA,
         "climate.lounge_thermostat": {"climate.set_temperature"},
         "script.goodnight": {"script.turn_on"},
+        "script.fountain_off": {"script.turn_on"},
     }
 
 
@@ -445,6 +448,16 @@ def test_the_generated_reach_list_is_line_for_line_what_evaluate_approves_alone(
     for entry in entries:
         if entry.bounds is not None:  # the bounds printed are the ones `evaluate` applies
             client = clients[entry.client_id]
+            if entry.routine is not None:  # a routine that takes a length: both ends of it run
+                (low, high) = (int(each) for each in entry.bounds.removesuffix(" min").split(".."))
+                for minutes in (low, high):
+                    run = replace(routine(entry.routine), minutes=minutes)
+                    (call,) = approved(bench.evaluate(propose(client, run))).action.calls
+                    assert call.data == {"minutes": minutes}
+                for minutes in (low - 1, high + 1):
+                    run = replace(routine(entry.routine), minutes=minutes)
+                    refused(bench.evaluate(propose(client, run)))
+                continue
             if entry.bounds == ANY_COLOR:
                 red = bench.light(entry.entity_id, look=LightLook(color=(255, 0, 0)))
                 (call,) = approved(bench.evaluate(propose(client, red))).action.calls

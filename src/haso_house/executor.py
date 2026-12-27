@@ -315,6 +315,12 @@ def _dotted_services(action: ApprovedAction) -> tuple[str, ...]:
     return tuple(sorted({call.service.dotted for call in action.calls}))
 
 
+def _minutes_of(action: ApprovedAction) -> int | None:
+    """The length of time a routine's script was handed, None for every other call."""
+    sent = (call.data.get("minutes") for call in action.calls)
+    return next((minutes for minutes in sent if isinstance(minutes, int)), None)
+
+
 def _execution_record(action: ApprovedAction, report: ExecutionReport) -> AuditRecord:
     """The EXECUTION record: who, under which decision, changed what, and what did not change."""
     proof = action.proof
@@ -332,6 +338,7 @@ def _execution_record(action: ApprovedAction, report: ExecutionReport) -> AuditR
         failed_ids=report.failed_ids,
         services=_dotted_services(action),
         policy_hash=action.policy_hash,
+        for_minutes=_minutes_of(action),
         challenge_id=proof.challenge_id if isinstance(proof, SoftConfirmation) else None,
         evidence_kind=witnessed.kind if witnessed else None,
         evidence_entity=witnessed.entity_id if witnessed else None,

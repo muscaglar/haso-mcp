@@ -377,6 +377,8 @@ class ExplainService:
             detail = explanation_row(explanation, admission) | found
             if isinstance(work, RoutineRun):
                 detail["routine"] = work.routine
+                if work.minutes is not None:
+                    detail["for_minutes"] = work.minutes
             return ToolEnvelope.ok(detail=detail)
 
     async def _question(
@@ -389,7 +391,7 @@ class ExplainService:
     ) -> _Question | ToolEnvelope:
         """Resolve the action, or plan the sentence WITHOUT executing it, as `client` would."""
         if named is not None:  # named whole: nothing is planned for it, on the fast path either
-            return RoutineRun(named.routine.routine_id), {}
+            return RoutineRun(named.routine.routine_id, named.minutes), {}
         refused = None if admission is None else admission.value
         action = request.action
         if action is None:

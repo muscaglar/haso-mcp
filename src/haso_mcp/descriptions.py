@@ -263,11 +263,12 @@ def tool_descriptions(
 ) -> Mapping[EntryPoint, str]:
     """`TOOL_DESCRIPTIONS`, with `run_routine` naming `routines` and `run_scene` naming `scenes`.
 
-    A routine is named by its id and, when the owner wrote one, its `about` in brackets; nothing
-    else of it (the script, the tier, the sentence) is shown. With no routine, the tool is not
-    listed. The policy parser bounds the result: at most `MAX_ROUTINES` routines, ids of at most
-    64 characters, each `about` ONE line of at most `MAX_ROUTINE_ABOUT_LENGTH`. `scenes` are the
-    names of the agent scenes the caller may see, in quotes, since a person said them: at most
+    A routine is named by its id, the limits of its length in minutes when it takes one, and its
+    `about` in brackets when the owner wrote one; nothing else of it (the script, the tier, the
+    sentence) is shown. With no routine, the tool is not listed. The policy parser bounds the
+    result: at most `MAX_ROUTINES` routines, `MAX_TIMED_ROUTINES` of them with a length, ids of at
+    most 64 characters, each `about` ONE line of at most `MAX_ROUTINE_ABOUT_LENGTH`. `scenes` are
+    the names of the agent scenes the caller may see, in quotes, since a person said them: at most
     `HARD_MAX_AGENT_SCENES` of at most `MAX_SCENE_NAME_LENGTH` characters. `confirm` is the
     caller's own: each tool it covers says that the server asks first.
     """
@@ -286,8 +287,10 @@ def tool_descriptions(
 
 
 def _named(routine: Routine) -> str:
-    about = routine.about
-    return routine.routine_id if about is None else f"{routine.routine_id} ({about})"
+    """`fountain_off [15-1440 min] (the garden fountain off for a time)`."""
+    length, about = routine.length, routine.about
+    limits = "" if length is None else f" [{length.least}-{length.most} min]"
+    return f"{routine.routine_id}{limits}" + ("" if about is None else f" ({about})")
 
 
 def household_descriptions(

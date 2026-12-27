@@ -49,8 +49,9 @@ async def test_reach_shows_a_client_without_the_routines_its_list_leaves_out(
 
     golden = GOLDEN_REACH.read_text(encoding="utf-8").splitlines()
     gone = [line for line in golden if line not in ended.out.splitlines()]
-    assert gone, "goodnight is on the key alone in Elm Cottage, so the list has a line to lose"
-    assert all("lounge-node" in line and Elm.goodnight in line for line in gone)
+    lost = [f"lounge-node {script} " for script in (Elm.fountain_off, Elm.goodnight)]
+    assert [line for line in gone if line.startswith(tuple(lost))] == gone
+    assert len(gone) == len(lost), "the two routines that are on the key alone in Elm Cottage"
     assert [line for line in ended.out.splitlines() if line not in golden] == []
     (lounge,) = lines_of(ended.err, "lounge-node")
     assert lounge.endswith("(no witness is set up); its only routines: welcome_home")
@@ -88,7 +89,7 @@ async def test_lint_names_a_routine_of_a_list_that_policy_does_not_declare(
     assert [line for line in ended.out.splitlines() if not line.startswith("warning: ")] == [
         f"{clients}: client lounge-node: routines godnight is not a routine of policy.yaml",
         "client lounge-node: its only routines: godnight, goodnight",
-        "1 problem found: 4 clients, 22 references checked, 1 cover without a device class",
+        "1 problem found: 4 clients, 23 references checked, 1 cover without a device class",
     ]
 
 

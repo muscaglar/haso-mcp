@@ -31,6 +31,7 @@ class ReasonCode(StrEnum):
     INVALID_ARGUMENTS = "invalid_arguments"
     UNSUPPORTED_ACTION = "unsupported_action"
     UNKNOWN_ROUTINE = "unknown_routine"
+    LENGTH_NOT_ALLOWED = "length_not_allowed"
     IDEMPOTENCY_CONFLICT = "idempotency_conflict"
     CONTRACT_UNSUPPORTED = "contract_unsupported"
     OUTBOX_ITEM_UNKNOWN = "outbox_item_unknown"
@@ -89,6 +90,7 @@ DEFAULT_SAY: Mapping[ReasonCode, str] = MappingProxyType(
         ReasonCode.INVALID_ARGUMENTS: "I didn't understand that request.",
         ReasonCode.UNSUPPORTED_ACTION: "That isn't something that device can do.",
         ReasonCode.UNKNOWN_ROUTINE: "I don't know that routine.",
+        ReasonCode.LENGTH_NOT_ALLOWED: "I can't do that for a length of time.",
         ReasonCode.IDEMPOTENCY_CONFLICT: "I didn't understand that request.",
         ReasonCode.CONTRACT_UNSUPPORTED: "This speaker needs an update to use the house.",
         ReasonCode.OUTBOX_ITEM_UNKNOWN: "I couldn't find that message.",

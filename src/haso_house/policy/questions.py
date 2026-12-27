@@ -33,6 +33,7 @@ from haso_house.domain import (
     SceneRun,
     ServiceCall,
     rgb_of,
+    said_length,
     spoken_name,
 )
 
@@ -99,7 +100,7 @@ def what_to_do(
     `readable` ALL that the client may read.
     """
     if isinstance(work, RoutineRun):
-        return f"run {work.routine.replace('_', ' ')}"
+        return run_of(work)
     areas = snapshot.areas.values()
     rooms = {area.area_id: name for area in areas if (name := spoken_name(area.name)) is not None}
     what = _what(entities, readable, rooms)
@@ -110,6 +111,12 @@ def what_to_do(
         template = _NO_VALUE.get(work.kind, _CHANGE)
     value = _value(calls) if "{value}" in template else ""
     return (_CHANGE if value is None else template).format(what=what, value=value)
+
+
+def run_of(work: RoutineRun) -> str:
+    """What running a routine is called: "run fountain off", and "for six hours" where it was."""
+    run = f"run {work.routine.replace('_', ' ')}"
+    return run if work.minutes is None else f"{run} for {said_length(work.minutes)}"
 
 
 def _what(

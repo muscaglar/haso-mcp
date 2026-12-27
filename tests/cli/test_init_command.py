@@ -163,6 +163,7 @@ async def test_every_candidate_switched_on_as_the_draft_says_loads_and_is_what_i
     assert linted.code == cli.EXIT_OK, linted.out
     policy = policy_of((out / "policy.yaml").read_text())
     assert [(r.routine_id, r.script.unique_id, r.say, r.key_alone) for r in policy.routines] == [
+        ("fountain_off", "elm-fountain-off", "Done.", False),
         ("goodnight", "elm-goodnight", "Done.", False),
         ("restart_home_assistant", "elm-restart-home-assistant", "Done.", False),
         ("welcome_home", "elm-welcome-home", "Done.", False),
@@ -470,7 +471,7 @@ async def test_the_report_says_what_is_reached_what_is_kept_out_and_what_to_do_n
     assert told.startswith(f'Three drafts in {out}, for one room: hallway, called "Hallway"\n')
     assert "  hallway-node light.hallway_porch light.turn_on key_alone_area\n" in told
     assert '  light.front_door_release, called "Front Door Release": it is not known' in told
-    assert "3 scripts, 2 scenes, 0 calendars, 0 to-do lists" in told
+    assert "4 scripts, 2 scenes, 0 calendars, 0 to-do lists" in told
     assert "no problems found: 1 client" in told
     assert 'kitchen (called "Kitchen", 3)' in told and "hallway (called" not in told
     assert f"HASO_MCP_POLICY_FILE='{out}/policy.yaml'" in told, "it can be pasted into a shell"
@@ -566,6 +567,7 @@ async def test_the_same_report_as_json(haso: CommandLine) -> None:
     assert {line.split()[1] for line in report["reach"]} == LIGHTS["hallway"]
     assert [kept["entity_id"] for kept in report["kept_out"]] == ["light.front_door_release"]
     assert [(one["kind"], one["entity_id"], one["safe"]) for one in report["candidates"]] == [
+        ("routine", "script.fountain_off", False),
         ("routine", "script.goodnight", False),
         ("routine", "script.restart_home_assistant", False),
         ("routine", "script.welcome_home", False),

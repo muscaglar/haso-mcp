@@ -19,17 +19,21 @@ from haso_house.domain import (
     AreaId,
     AuditedTargets,
     Client,
+    ConfirmationKind,
     ConfirmationProof,
     Entity,
     EntityId,
     EntityVerdict,
+    EntryPoint,
     EventOrigin,
     HouseService,
     HouseSnapshot,
     NeverRules,
+    ProposedAction,
     ReasonCode,
     Routine,
     SoftConfirmation,
+    SoftConfirmPolicy,
     Tier,
     VerdictRule,
     covers,
@@ -200,6 +204,52 @@ def _is_shut(light: Entity, snapshot: HouseSnapshot, never: NeverRules) -> bool:
         return True
     said = (verdict_behind(never, each) for each in (*behind.groups, *behind.members))
     return any(verdict is not None and verdict.tier is Tier.NEVER for verdict in said)
+
+
+def objection_to(
+    proposal: ProposedAction,
+    snapshot: HouseSnapshot,
+    proof: ConfirmationProof | None,
+    tier: Tier,
+    now: datetime,
+) -> ReasonCode | None:
+    """Steps 6 and 8: why an otherwise allowed proposal is refused after all, if it is."""
+    claims = proposal.claims
+    # A claim can only RAISE what the server already holds.
+    tainted = proposal.session_tainted or claims.tainted
+    # Speech that followed a wake word reached the fast path with no model in between.
+    attended = proposal.tool is EntryPoint.HANDLE_UTTERANCE and claims.wake_word
+    if tainted and not attended:
+        return _R.TAINTED_SESSION
+    pin = proposal.client.witness_pin
+    if tier is Tier.WITNESS and (pin is None or snapshot.by_ref(pin) is None):
+        return _R.WITNESS_UNAVAILABLE
+    if proof is not None and not proof_is_enough(proof, proposal.client, tier, now):
+        return _R.CHALLENGE_MISMATCH
+    return None
+
+
+def confirmation_owed(
+    proposal: ProposedAction,
+    proof: ConfirmationProof | None,
+    tier: Tier,
+    soft: SoftConfirmPolicy,
+    always: bool,
+) -> ConfirmationKind | None:
+    """Step 8: which confirmation is still owed. A soft one is only ever asked for KEY_ALONE.
+
+    `always`: a yes is owed whatever the turn claims: the count alone asked for a witness the
+    client has not got, the routine asks its own question, or the client's `confirm` covers the
+    request. A WITNESS tier still owes the press.
+    """
+    if proof is not None:
+        return None
+    if tier is Tier.WITNESS:
+        return ConfirmationKind.WITNESS
+    claims = proposal.claims
+    unattended = soft.when_no_wake_word and not claims.wake_word
+    over_media = soft.when_media_playing and claims.media_playing
+    return ConfirmationKind.SOFT if unattended or over_media or always else None
 
 
 def proof_is_enough(proof: ConfirmationProof, client: Client, tier: Tier, now: datetime) -> bool:

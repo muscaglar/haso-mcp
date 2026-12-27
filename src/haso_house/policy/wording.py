@@ -23,12 +23,15 @@ from haso_house.domain import (
     ManyWithoutWitness,
     ProposedWork,
     ReasonCode,
+    Routine,
     RoutineRun,
     SceneRun,
     VerdictRule,
+    said_length,
     say_many_at_once,
     say_too_many_from_here,
 )
+from haso_house.policy.questions import run_of
 
 
 def prompt_for(
@@ -48,15 +51,22 @@ def prompt_for(
     the routine's own (`ask`). It IS the soft question, whatever else would have asked one, and
     it is said before the press prompt of a witness one, ended as a sentence (`_ended`). `named`:
     what a yes would do in full (`what_to_do`), for a client whose `confirm` has it asked so.
+    A run for a length of time says the length in every one of them: it is what the yes is for.
     """
+    minutes = work.minutes if isinstance(work, RoutineRun) else None
     if owed is not ConfirmationKind.WITNESS:
         if question is not None:
-            return question
+            if minutes is None:
+                return question
+            return f"{_ended(question)} It would be for {said_length(minutes)}."
         soft = DEFAULT_SAY[ReasonCode.SOFT_CONFIRMATION_REQUIRED]
-        soft = soft if named is None else f"Shall I {named}?"
+        if named is not None:
+            soft = f"Shall I {named}?"
+        elif minutes is not None:
+            soft = f"That's for {said_length(minutes)}. {soft}"
         return say_many_at_once(len(entities), soft) if many else soft
     if isinstance(work, RoutineRun):
-        press = f"Press the confirm button to run {work.routine.replace('_', ' ')}."
+        press = f"Press the confirm button to {run_of(work)}."
         return press if question is None else f"{_ended(question)} {press}"
     if named is not None:
         return f"Press the confirm button to {named}."
@@ -73,7 +83,7 @@ def prompt_for(
 
 
 def _ended(question: str) -> str:
-    """`question` as a sentence of its own, so that the press prompt after it is heard as another.
+    """`question` as a sentence of its own, so that what is said after it is heard as another.
 
     Spaces at its end go, and a question that ends in no punctuation mark (Unicode's categories
     P) is given a full stop: "Restart it now" is said "Restart it now. Press the confirm button
@@ -93,6 +103,14 @@ SCENE_CHANGED_SAY = (
 def refused_say(rules: Container[VerdictRule]) -> str | None:
     """The words of a refusal that `rules` cause; None is the reason's default sentence."""
     return SCENE_CHANGED_SAY if VerdictRule.SCENE_CHANGED in rules else None
+
+
+def length_refused(routine: Routine | None, minutes: int) -> str | None:
+    """Why `routine` does not run for `minutes`, in words that say its limits; None: it does."""
+    length = None if routine is None else routine.length
+    if length is None:
+        return DEFAULT_SAY[ReasonCode.LENGTH_NOT_ALLOWED]
+    return None if length.allows(minutes) else f"I can do that for {length.limits}."
 
 
 def unavailable_say(

@@ -65,9 +65,9 @@ async def test_reach_over_elm_cottage_is_the_reviewed_golden_list_summed_up_on_s
     assert ended.code == cli.EXIT_OK
     assert ended.out.encode("utf-8") == GOLDEN_REACH.read_bytes()  # the list, and nothing else
     assert ended.err.splitlines() == [  # counted by hand from the golden list; every client
-        "kitchen-node: with no witness it reaches 7 entities through 11 services, "
+        "kitchen-node: with no witness it reaches 8 entities through 11 services, "
         "at most 6 in one request (12 with a witness)",
-        "lounge-node: with no witness it reaches 8 entities through 12 services, "
+        "lounge-node: with no witness it reaches 9 entities through 12 services, "
         "at most 6 in one request; more is asked about, up to 12 after a yes "
         "(no witness is set up)",
         "laptop: with no witness it reaches 0 entities through 0 services",
@@ -309,7 +309,7 @@ async def test_a_clean_house_still_gets_an_answer_and_a_warning_for_a_cover_of_n
     assert [line.split(": ")[:2] for line in warned] == [["warning", name] for name in warnings]
     assert all("treated as NEVER until you give it one" in line for line in warned)
     assert summary == (
-        f"no problems found: 4 clients, 20 references checked, {covers} without a device class"
+        f"no problems found: 4 clients, 21 references checked, {covers} without a device class"
     )
 
 
@@ -435,7 +435,7 @@ async def test_lint_warns_of_an_anchor_the_fast_path_ignores_and_never_fails(
 
     about = [line for line in ended.out.splitlines() if " anchor " in line]
     assert ended.code == cli.EXIT_OK
-    assert ended.out.splitlines()[-1].startswith("no problems found: 4 clients, 20 references ")
+    assert ended.out.splitlines()[-1].startswith("no problems found: 4 clients, 21 references ")
     assert about == (
         []
         if why is None
@@ -551,7 +551,7 @@ async def test_lint_reports_a_listed_calendar_and_a_to_do_list_the_house_does_no
 
     errors, summary = _findings(ended.out)
     assert ended.code == cli.EXIT_FINDINGS
-    assert summary.startswith("2 problems found: 4 clients, 24 references checked, ")
+    assert summary.startswith("2 problems found: 4 clients, 25 references checked, ")
     unresolved = "does not resolve to exactly one entity"
     assert errors == [
         f"{household}: calendar calendar/caldav/moved-away {unresolved}",
@@ -577,7 +577,7 @@ async def test_lint_reports_a_phone_that_home_assistant_has_no_action_for_and_se
     assert errors == [
         f"{household}: phones Ben: Home Assistant has no action notify.mobile_app_bens_phone"
     ]
-    assert summary.startswith("1 problem found: 4 clients, 22 references checked, ")
+    assert summary.startswith("1 problem found: 4 clients, 23 references checked, ")
     assert not any(haso.house.phones.values()), "a phone is never sent a note to find out"
 
 
@@ -609,7 +609,7 @@ async def test_lint_reports_a_speech_script_the_house_does_not_have(
     unresolved = "script/script/elm-speak-in-room does not resolve to exactly one entity"
     assert errors == ([] if furnished else [f"{household}: speech script: {unresolved}"])
     assert ended.code == (cli.EXIT_OK if furnished else cli.EXIT_FINDINGS)
-    assert ", 21 references checked, " in summary, "the script is one more reference"
+    assert ", 22 references checked, " in summary, "the script is one more reference"
 
 
 @pytest.mark.parametrize(("mode", "warned"), [(0o700, False), (0o770, True)])

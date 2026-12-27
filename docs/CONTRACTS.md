@@ -62,7 +62,8 @@ ARGUMENTS of a call is `invalid_arguments`.
 **When there is a `say`.** Every `refused`, `unavailable` and `partial` envelope carries `say`. A few `ok`
 answers speak too:
 
-- `run_routine`: the routine's own sentence.
+- `run_routine`: the routine's own sentence, or, after a run with a length of time, the one of its `length`
+  (section 8).
 - A `handle_utterance` whose sentence named a routine (section 3.1).
 - An `act` or `handle_utterance` after which a light could not take all of a `set_light`: "Done, but 1 of
   those lights can't take the colour." (section 3.1).
@@ -106,6 +107,9 @@ own question is no template at all: it is the owner's line in policy.yaml (`ask`
 | `invalid_arguments` | `send_to_phone`, for a note that holds a web address (section 3.3) | "I can't put a web address on a phone." |
 | `invalid_arguments` | `say_in_room`, for a line that holds one of household.yaml's `speech.never_say` (section 3.3) | "I can't say that aloud. It could wake a speaker." It never repeats the word |
 | `invalid_arguments` | `say_in_room`, for a room household.yaml's `speech` does not list (section 3.3) | "I can only speak in the Kitchen or the Snug.", naming every room it lists, as it spells them |
+| `soft_confirmation_required` | any of the rows above about ONE routine, for a run with a length of time (`for_minutes`, section 3.1) | the length is said too: "That's for six hours. Shall I go ahead?"; "Shall I run fountain off for six hours?"; after the routine's own `ask`, "It would be for six hours." |
+| `length_not_allowed` | the length lies outside the routine's limits (`length`, section 8) | "I can do that for between fifteen minutes and a day."; where only one length is allowed, "I can do that for an hour only." |
+| `length_not_allowed` | the routine takes no length | "I can't do that for a length of time." |
 | `challenge_unknown` | the confirmation is used up, and by THIS call (same client, key and arguments; for a `save_scene` and a household write, the same question): it was carried out, that ended less than 60 seconds ago, and the answer was lost | what the lost answer said ("Saved.", for a scene; "Added.", for a list); "I've already done that." when it was silent |
 | `challenge_unknown` | the same, from the moment the yes is used up until its run has ended | "I'm still working on that." |
 
@@ -151,7 +155,7 @@ Each code belongs to exactly one status. A code may be added, never renamed or r
 | Status | Codes |
 |---|---|
 | `refused` (not allowed) | `scope_missing`, `client_suspended`, `rate_limited`, `tainted_session`, `never_tier`, `out_of_scope`, `too_many_targets`, `too_many_scenes` |
-| `refused` (unusable request) | `invalid_arguments`, `unsupported_action`, `unknown_routine`, `idempotency_conflict`, `contract_unsupported`, `outbox_item_unknown`, `unknown_client`, `nothing_to_undo`, `not_undoable`, `name_taken`, `volume_unknown` |
+| `refused` (unusable request) | `invalid_arguments`, `unsupported_action`, `unknown_routine`, `idempotency_conflict`, `contract_unsupported`, `outbox_item_unknown`, `unknown_client`, `nothing_to_undo`, `not_undoable`, `name_taken`, `volume_unknown`, `length_not_allowed` |
 | `refused` (confirmation failed) | `challenge_unknown`, `challenge_expired`, `challenge_mismatch`, `challenge_rounds_exceeded`, `challenge_mint_limited`, `confirmation_declined`, `confirmation_unsupported`, `policy_changed`, `witness_unavailable` |
 | `needs_confirmation` | `soft_confirmation_required`, `witness_required` |
 | `unavailable` | `house_unavailable`, `house_not_synced`, `execution_failed`, `history_unavailable`, `audit_unavailable`, `store_unavailable` |
@@ -329,7 +333,8 @@ What the answer holds:
 - `ok` carries `{"dry_run": true, "services": ["light.turn_on"], "would_change": [entity_id],
   "would_need"?: "soft" | "witness", "count"?: int, "clamped"?: {...}}`, plus `"intent"` on the fast path.
 - For `run_routine`, and for a sentence that names a routine, it carries `"routine"` and no `would_change`: a
-  routine's script is not the caller's to know.
+  routine's script is not the caller's to know. A run with a length carries `"for_minutes"` as well, and one
+  whose length is not allowed is `refused / length_not_allowed`, as the real call would be.
 - For a scene's run it carries `"scene"` beside `would_change`.
 
 Why it is safe:
@@ -464,11 +469,14 @@ this order:
 of policy.yaml WHOLE becomes that routine's `run_routine` call. This holds for a client whose key opens that
 tool. Any other client's sentence goes on as below, as every sentence does.
 
-A text names a routine in one of two ways:
+A text names a routine in one of three ways, looked for in this order:
 
 - by the routine's id said as words, every run of `_`, `.`, `+` and `-` a space (`good_night` is "good
   night");
-- by one of its `phrases` (section 8).
+- by one of its `phrases` (section 8);
+- by one of the phrases of its `length` (section 8), with a length of time where the phrase has `{length}`.
+  "Turn off the fountain for the next six hours" is then the call with `for_minutes` 360. How a length is said
+  is below.
 
 A routine outside the client's own list (`clients[].routines`, section 7) is named by no sentence of that
 client. The sentence goes on as below, as one that names nothing.
@@ -489,6 +497,22 @@ They are whole words, whatever punctuation hangs on them. So "Could you please, 
 its own words. Home Assistant's recogniser skips the same words. The name of an agent scene is compared as it
 was said.
 
+**A length of time in a sentence** is read from the words as they were said:
+
+    [the next | next] amount unit [[and] amount smaller-unit]
+
+- A unit is minute, min, hour, hr, h, day or week, or its plural. "6h" and "90min" are read as two words.
+- An amount is a number in digits, a point allowed ("1.5 hours"); a half, a quarter or three quarters written
+  as one character ("½ hour", "1½ hours"); one to ninety-nine in words; "a", "an", "half an", "a quarter of
+  an", "three quarters of an" or "a couple of"; or a number with "and a half" or "and a quarter" before or
+  after the unit ("an hour and a half"). "The next hour" is one hour.
+- It must come to a whole number of minutes, 1 or more.
+- Anything else names no routine, and is never a guess: "a few hours", "6-8 hours", "6", "1.33 hours",
+  "another hour", "until six". The sentence goes on, in the end to the language model, which knows the time and
+  the conversation.
+- The routine's limits are not looked at here. "Turn off the fountain for two weeks" names the routine, and is
+  `refused / length_not_allowed` with the limits in its `say`.
+
 From there the call IS that `run_routine` call:
 
 - It runs under this call's `idempotency_key` and the digest of its `text` and `language`. The same key with
@@ -501,7 +525,7 @@ From there the call IS that `run_routine` call:
 - It is confirmed as `run_routine` is: the client retries this same `handle_utterance` call, as section 5
   says.
 - It is answered as `run_routine` is. `say` is the routine's own sentence. `detail` is
-  `{"routine", "replayed"}`, with no `intent`. A dry run is as section 3 says.
+  `{"routine", "for_minutes"?, "replayed"}`, with no `intent`. A dry run is as section 3 says.
 - It is audited as `run_routine`, its `tool_call` record holding the sentence's `text` (section 9).
 - Home Assistant is not asked, and the 12-word limit below does not apply.
 
@@ -811,6 +835,7 @@ Reasons: `scope_missing`, `client_suspended`, `rate_limited`, `invalid_arguments
 ```json
 {"type": "object", "required": ["routine", "idempotency_key"], "additionalProperties": false,
  "properties": {"routine": {"type": "string", "description": "a routine id declared in policy.yaml"},
+                "for_minutes": {"type": "integer", "minimum": 1, "maximum": 10080, "description": "How long, in MINUTES (6 hours is 360), only for a routine marked [.. min] and only when a length was said."},
                 "idempotency_key": {"type": "string", "minLength": 1, "maxLength": 128},
                 "dry_run": {"type": "boolean", "default": false, "description": "answer what WOULD happen and run nothing; set by the harness, never by a model"}}}
 ```
@@ -821,8 +846,8 @@ Reasons: `scope_missing`, `client_suspended`, `rate_limited`, `invalid_arguments
 - On this mount, scripts are reachable ONLY this way. `act` never yields a script call. A sentence that names
   a routine reaches it as this call (`handle_utterance`, above). The one other script the server starts is
   the speech script household.yaml names, for `say_in_room` on the household mount (section 3.3).
-- `detail`: `{"routine": str, "replayed": bool}`. `say` is the routine's own sentence.
-- Reasons: as `act`, plus `unknown_routine`.
+- `detail`: `{"routine": str, "for_minutes"?: int, "replayed": bool}`. `say` is the routine's own sentence.
+- Reasons: as `act`, plus `unknown_routine` and `length_not_allowed`.
 - A routine the client's own list leaves out (`clients[].routines`, section 7) is `unknown_routine`, byte for
   byte as an id nobody declared.
 - Listed only when there is a routine for the caller (section 3.1).
@@ -839,16 +864,36 @@ EVERY run, after a wake word and with nothing playing too. It ADDS a confirmatio
 - A dry run answers `ok` with `detail.would_need` (`"soft"`, or `"witness"`), as for any confirmation that
   would be asked (section 3). Like every dry run it is silent: the question is not said.
 
+**A routine for a length of time.** `for_minutes` is how long, in whole minutes: "turn off the fountain for six
+hours" is 360. It is for a routine with a `length` in policy.yaml (section 8), which has its limits there.
+
+- It is always optional. Without it the routine does what it does by itself, and every answer is as above.
+- A value that is not a whole number from 1 to 10080 (a week) is `invalid_arguments`: 0, `null`, `"360"`, and
+  21600, which is six hours in SECONDS. A length that cannot be read is never taken for none. `360.0` is whole.
+- What may not run at all is answered first, as without a length: `unknown_routine` for an id nobody declared
+  and for one the client's list leaves out. A length never tells that a routine exists.
+- Then `refused / length_not_allowed`, before anything is asked: the length lies outside the routine's limits,
+  or the routine takes none. `say` tells which (section 1). It is never bent to fit, and the routine never
+  runs without the length that was asked for.
+- Then the taint rule and the confirmation, as for every run. Every question names the length (section 1), and
+  the yes or the press is for that length alone: it is part of the policy hash and of the arguments' digest.
+- The script is turned on with ONE variable, `minutes` (section 8).
+- `say` is the one of `length`, and `detail` has `for_minutes`. A `say` that tells until when counts from the
+  moment the routine runs, after a yes, in real minutes, and says the end on the house's own clock: "The
+  fountain is off until two o'clock in the afternoon."; "... until tomorrow at three minutes past midnight."
+  A repeat of the call says the first answer again.
+
 **The description lists the routines.** After the sentences every server publishes, the tool's description
 names every routine there is for the caller, in the order of policy.yaml: all that file declares, or those of
 the client's own list (`clients[].routines`, section 7). Each is its id and, when the owner wrote one, its
-`about` in brackets (section 8). For Elm Cottage it ends:
+`about` in brackets (section 8). One that takes a length of time has its limits after the id, in minutes. For
+Elm Cottage it ends:
 
-`Routines: goodnight (lights out in every room and the heating turned down); welcome_home; restart_home_assistant.`
+`Routines: goodnight (lights out in every room and the heating turned down); welcome_home; restart_home_assistant; fountain_off [15-1440 min] (the garden fountain off for the minutes given, or with none until the morning).`
 
 - Nothing else of a routine is shown: not its script, its tier, its `say` or its `ask`.
-- policy.yaml bounds the list: at most 40 routines, ids of at most 64 characters, an `about` of at most 100.
-  With the tool's input schema as compact JSON, it stays under 8,000 characters in all.
+- policy.yaml bounds the list: at most 42 routines, 4 of them with a length, ids of at most 64 characters, an
+  `about` of at most 100. With the tool's input schema as compact JSON, it stays under 8,000 characters in all.
 - policy.yaml is read at start-up. So the description changes with a restart, as the routines do. A client's
   own list is read with clients.yaml, and holds from the next `tools/list` (section 7).
 
@@ -1514,7 +1559,7 @@ it.
   call guard. Rate limits are not modelled.
 - For an utterance it also gives `intent`.
 - An utterance that names a routine whole gives `routine` instead. It is explained as that routine's
-  `run_routine` call (section 3.1). A key-alone routine with its own question (`ask`) is then
+  `run_routine` call (section 3.1), with `for_minutes` when a length of time was said. A key-alone routine with its own question (`ask`) is then
   `needs_confirmation`, with `confirmation: "soft"`, although the explanation assumes a wake word: it asks
   on every run. So is whatever the client's `confirm` covers (section 7).
 - An utterance that names a routine outside the client's own list (section 7) is explained as what it is for
@@ -1907,6 +1952,7 @@ Hallway
 goodnight
 welcome home
 restart home assistant
+fountain off
 Hallway Ceiling
 ```
 
@@ -2185,7 +2231,7 @@ Those of the household mount are in section 3.3.
 | two or three things | "Shall I turn off the Lounge Lamp and the Study Desk?" When one of them needs its room said and they are in several rooms, each has its room said: "... the Lounge Lamp in the Lounge and the Reading Light in the Study?" |
 | more | "Shall I turn off 5 lights in the Lounge and the Study?"; from four rooms on, "in 4 rooms" |
 | a number | as it would be SENT, inside the owner's bounds: "Shall I set the Lounge Thermostat to 21 degrees?" |
-| a routine | its own `ask` when it has one, else its id said as words: "Shall I run goodnight?" |
+| a routine | its own `ask` when it has one, else its id said as words: "Shall I run goodnight?" With a length of time, "Shall I run fountain off for six hours?"; after an `ask`, "It would be for six hours." |
 | an agent scene | its lights, never its name: "Shall I set the lights in the Lounge as they were saved?" |
 | `undo` | what it would do: "Shall I turn on the Lounge Lamp?" |
 
@@ -2218,7 +2264,8 @@ Those of the household mount are in section 3.3.
   Home Assistant? The house will be offline for a minute or two. Press the confirm button to run restart
   home assistant." Spaces at the end of the question go, and a question that ends in no punctuation mark
   (Unicode's categories P) is given a full stop, so that the press prompt is heard as a sentence of its
-  own: "Restart it now. Press the confirm button to run restart home assistant."
+  own: "Restart it now. Press the confirm button to run restart home assistant." A run with a length of time
+  says it here too: "Press the confirm button to run fountain off for six hours."
 
 The constant "Press the confirm button and I'll do it." remains only as the `DEFAULT_SAY` fallback.
 
@@ -2802,7 +2849,7 @@ Owners edit it. v0.1 loads it at start-up, so a change needs a restart.
 | `serial` | integer | increases with every edit; reported by `node_hello`, part of every policy hash |
 | `never[]` | `{id, domain?, device_classes?, label?, platform?, unique_id?}` | ADDITIONS to the NEVER list; every given criterion must hold; `unique_id` needs `platform`; pin one entity with all of `domain`, `platform` and `unique_id` |
 | `clamps[]` | `{id, action, min, max, stated_max?, entity?: {domain, platform, unique_id}}` | numeric bounds, in the unit of the number (percent for volume, kelvin for a colour temperature); `stated_max` applies when the server finds the number in the turn transcript. `action` names the number by the action that sets it: see below. WITHOUT a clamp, `set_volume`, `set_temperature` and a colour temperature need a witness |
-| `routines[]` | `{id, script: {domain, platform, unique_id}, say, key_alone?: false, about?, phrases?: [str], ask?}` | what `run_routine` offers, and the only scripts it can start. The server does not see what a script does: read each one before you list it. One more script can run: the one household.yaml names under `speech` (section 12). At most 40. `about`, `phrases` and `ask`: see below. `about` and `phrases` change nothing a request may do; `ask` only adds a question before every run |
+| `routines[]` | `{id, script: {domain, platform, unique_id}, say, key_alone?: false, about?, phrases?: [str], ask?, length?: {min, max, say, phrases?: [str]}}` | what `run_routine` offers, and the only scripts it can start. The server does not see what a script does: read each one before you list it. One more script can run: the one household.yaml names under `speech` (section 12). At most 42. `about`, `phrases`, `ask` and `length`: see below. `about` and `phrases` change nothing a request may do; `ask` only adds a question before every run |
 | `audited_scenes[]` | `{domain, platform, unique_id, holds?: [light]}` | scenes the owner has reviewed; any other scene is out of scope, and so is one that sets more than its review covers. `holds`: see "An audited scene" below |
 | `soft_confirm` | `{when_no_wake_word: true, when_media_playing: true}` | soft confirmation triggers. `when_media_playing` goes by the client's claim `media_playing` alone (section 2), which the voice node does not send yet: with it this key has no effect, and `haso-mcp lint` warns of that while the key is true, written or not (a third one is `limits.many_without_witness: ask`, a fourth a routine's `ask`; both below. A fifth is one client's own: `clients[].confirm`, section 7) |
 | `challenge_ttl_s` | number, at most 60 | seconds a person has to confirm (default 45) |
@@ -2920,6 +2967,22 @@ with NO witness set up is answered when ONLY the count of a call asks for one:
 - A yes is the CLIENT's answer. So it stops a misheard sentence and a television, not a stolen key
   (`docs/RUNBOOK.md`).
 
+**`routines[].length`: a routine for a length of time.** With it a person can say how long: "turn off the
+fountain for six hours".
+
+- ABSENT, the default: the routine takes none, and a request that names one is `length_not_allowed`.
+- `min` and `max` (required) are the shortest and the longest time, in whole minutes. They hold for every caller,
+  and `haso-mcp reach` prints them, so the longest is what a stolen key could ask for.
+- `say` (required) is said after a run WITH a length, in the place of the routine's own `say`. `{until}` in it is
+  the end on the house's clock ("two o'clock in the afternoon"), `{length}` the length ("six hours").
+- `phrases` (optional) are sentences that name the routine and hold a length where they have `{length}` (section
+  3.1).
+- A length is always optional for the caller. The script gets it as the variable `minutes`, a whole number, and
+  with none it gets no variable at all: `{{ minutes | default(0) | int(0) }}` in the script tells the two apart.
+  Reading the number and ending the time are the script's own work: the server starts it and keeps no timer.
+- The limits, the phrases and the `say` count through `serial`. The minutes of ONE run are part of its policy
+  hash, so a yes to six hours opens nothing else.
+
 **What the parser refuses.** The parser refuses a file that would load and then silently protect or bound
 nothing.
 
@@ -2938,7 +3001,7 @@ nothing.
   - a private-use, surrogate or unassigned code point.
 - A routine's `ask` also holds a letter or a digit. A client puts it to a person, and spaces or punctuation
   alone say nothing: a client may turn such a round away, and the routine could then never run.
-- More than 40 routines is a load error: every one is named to a model.
+- More than 42 routines is a load error: every one is named to a model. So are more than 4 with a `length`.
 - So is an `agent_scenes` whose `max_scenes` is not a whole number from 1 to 40, or that holds any other key.
 - Each of a routine's `phrases` is one line by the same rule, of 1 to 60 characters, holding a letter or a
   digit. A routine has at most 8.
@@ -2946,6 +3009,16 @@ nothing.
   of another, once compared as `handle_utterance` compares a sentence with it (section 3.1). One sentence
   would name both. So `good_night` beside a `goodnight` is refused, and so is a phrase "Good night!" of a
   second routine. Within one routine a repeat is only redundant.
+- A phrase of a `length` counts as a name too. Two routines may not have the same words around `{length}`, and
+  no phrase of one routine may be a sentence that a `length` phrase of another would take: "turn off the
+  fountain for an hour" beside "turn off the fountain for {length}". Nor may a routine's own plain phrase be one
+  that its `length` would take, as it would run without the length it says.
+- A routine's `length` has `min` and `max`, whole numbers with 1 <= `min` <= `max` <= 10080 (a week). It has at
+  most 8 `phrases`, each one line by the rule above with `{length}` in it exactly once and a letter or a digit
+  beside it. Its `say` holds `{until}` or `{length}`, or neither, and no other word in braces. Braces in a plain
+  phrase or in the routine's own `say` are plain text.
+- `{until}` needs a way to say a time: `spoken` not switched off, and a time zone written under `spoken` or
+  `weather`. Without one the file is refused.
 - In `never[]`, `domain`, `platform`, `label` and every device class are lower-case `a-z 0-9 _`, as Home
   Assistant writes them.
 - A clamp's `action` is `set_brightness`, `set_temperature`, `set_volume`, `set_position` or
@@ -3047,7 +3120,10 @@ service) pairs of `HouseService`.
 - Each pair takes only the data keys listed for it:
   - `brightness_pct`, `color_temp_kelvin` and `rgb_color` for `light.turn_on`: each light only what it takes,
     and never a colour and a colour temperature in one call;
-  - `volume_level`, `is_volume_muted`, `temperature`, `hvac_mode`, `position`.
+  - `volume_level`, `is_volume_muted`, `temperature`, `hvac_mode`, `position`;
+  - `minutes` for `script.turn_on`, a whole number from 1 to 10080. It reaches Home Assistant as
+    `service_data: {"variables": {"minutes": 360}}`, as at the top level Home Assistant refuses it. UNVERIFIED:
+    never run against a real Home Assistant.
 - `entity_id`, `area_id`, `device_id`, `label_id` and `floor_id` are never accepted as data, because Home
   Assistant would read them as a wider target.
 - Scripts and scenes are checked a second time, in the lowest layer, against the routines and audited scenes
@@ -3077,6 +3153,17 @@ routines:
     ask: "Restart Home Assistant? The house will be offline for a minute or two."
     script: {domain: script, platform: script, unique_id: elm-restart-home-assistant}
     say: "Restarting Home Assistant."
+  - id: fountain_off
+    about: the garden fountain off for the minutes given, or with none until the morning
+    phrases: [turn off the fountain]
+    length:
+      min: 15
+      max: 1440
+      phrases: ["turn off the fountain for {length}"]
+      say: "The fountain is off until {until}."
+    script: {domain: script, platform: script, unique_id: elm-fountain-off}
+    say: "The fountain is off until the morning."
+    key_alone: true
 audited_scenes:
   - {domain: scene, platform: homeassistant, unique_id: elm-kitchen-cooking}
   - {domain: scene, platform: homeassistant, unique_id: elm-lounge-movie}
@@ -3098,7 +3185,7 @@ This is `tests/fixtures/elm_policy.yaml`. A meta-test keeps it equal to the Elm 
 
 **Reviewing what a key can do alone.** `haso-mcp reach` generates `key_alone_reach`: every (client, entity,
 service) a key can use with NO witness. Key-alone routines are included, and each numeric service comes with
-the clamp that bounds it.
+the clamp that bounds it. A routine that takes a length of time comes with its limits (`[15..1440 min]`).
 
 - `set_light` is asked about part by part. A light whose colour temperature a key reaches alone has a
   `light.turn_on` line with that clamp (`[2200..6500]`). One whose colour it reaches has a line
@@ -3150,6 +3237,7 @@ attribution lives here. This section is for operators and for anyone who reads t
 | `scene_id` | string | `scene`, and the `decision` of an agent scene's run: the scene's id (section 13), never its name |
 | `confirm` | `routines` \| `always` | the `decision` on something the key alone may do that the client's `confirm` (section 7) has asked about first: when it is asked, and when the yes let it run. Also the `challenge / minted` of such a question, and the `challenge / consumed` of its yes: `haso-mcp insights` counts those, because a decision that wants a question may find that nobody can be asked (`challenge_mint_limited`) |
 | `routine` | string | the `decision` that refused, as `out_of_scope`, a routine policy.yaml declares and the client's own list leaves out (section 7): the routine's id. An id nobody declared is never recorded. A client left no routine at all leaves the same record, although it is answered `Unknown tool` |
+| `for_minutes` | integer | the `decision` and the `execution` of a routine's run with a length of time: how long, in whole minutes. On a `decision` that refused the length too |
 | `failed_ids` | string[] | `execution` |
 | `services` | string[] | dotted names from the frozen table: on an `execution`, and on a `decision` that was approved or that asked for a confirmation (a challenge nobody confirms leaves no other record of whether a cover was to open or to close). A refused `decision` has none |
 | `serial` | integer | `config`, `decision` |

@@ -87,6 +87,24 @@ def test_a_dry_run_that_is_not_a_json_boolean_is_refused(value: object) -> None:
         parse_run_routine(documented(E.RUN_ROUTINE, dry_run=value))
 
 
+@pytest.mark.parametrize("value", [1, 360, 360.0, 10080])
+def test_a_routines_length_is_a_whole_number_of_minutes(value: float) -> None:
+    request = parse_run_routine(documented(E.RUN_ROUTINE, for_minutes=value))
+
+    assert request.for_minutes == value
+    assert isinstance(request.for_minutes, int)
+    assert parse_run_routine(without(E.RUN_ROUTINE, "for_minutes")).for_minutes is None
+
+
+@pytest.mark.parametrize("value", [0, -15, 1.5, 21600, 10081, None, True, "360", [360]])
+def test_a_length_that_is_no_number_of_minutes_is_refused_and_never_read_as_no_length(
+    value: object,
+) -> None:
+    # 21600 is six hours in SECONDS: a caller that mixed the units up is told, and nothing runs.
+    with pytest.raises(InvalidValueError, match=r"^arguments\.for_minutes "):
+        parse_run_routine(documented(E.RUN_ROUTINE, for_minutes=value))
+
+
 def test_handle_utterance_reads_the_documented_shape_and_defaults_the_language() -> None:
     full = parse_handle_utterance(documented(E.HANDLE_UTTERANCE, language="de-DE"))
     short = parse_handle_utterance(without(E.HANDLE_UTTERANCE, "language"))

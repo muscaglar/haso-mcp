@@ -244,7 +244,10 @@ async def test_a_note_is_stamped_in_the_zone_the_owner_wrote_wherever_that_is(
     household = _household_file(tmp_path)
     household.write_text(household.read_text().replace("timezone: Europe/London", written))
     policy = replace(
-        elm_policy(), weather=None, spoken=SpokenConfig(SpokenLanguage.EN_GB, house_says)
+        elm_policy(),
+        weather=None,
+        spoken=SpokenConfig(SpokenLanguage.EN_GB, house_says),
+        routines=(),
     )
     async with open_cottage(
         _furnish, household_file=household, policy=policy, mailbox=ScriptedMailbox({})

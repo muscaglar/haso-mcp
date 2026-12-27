@@ -332,7 +332,7 @@ async def test_a_client_is_shown_and_runs_the_routines_of_its_list_and_no_other(
         )
         everywhere = {tool["name"]: tool["description"] for tool in kitchen.result["tools"]}
         assert "welcome_home" in everywhere["run_routine"], "a list is one client's own"
-        others = {"welcome home", "restart home assistant"}
+        others = {"welcome home", "restart home assistant", "fountain off"}
         assert words == [phrase for phrase in LOUNGE_HEARS if phrase not in others]
         assert done.envelope == ran("goodnight", "Good night.")
         assert refused.outcome == UNKNOWN

@@ -114,6 +114,10 @@ def _call_service(request: CallService) -> tuple[JsonObject, ...]:
         "target": {"entity_id": _explicit_ids(service, call.entity_ids)},
     }
     data = _allowed_data(service, call.data)
+    if data and service is HouseService.SCRIPT_TURN_ON:
+        # A routine's length: the script's own variable. As a key of its own Home Assistant
+        # would refuse the call.
+        data = {"variables": data}
     if data:
         frame["service_data"] = data
     return (frame,)

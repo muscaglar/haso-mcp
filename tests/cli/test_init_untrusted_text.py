@@ -228,8 +228,8 @@ def test_a_house_with_more_scripts_than_can_be_routines_lists_what_fits_and_coun
 
     text = _drafts(house)[POLICY_FILE]
 
-    assert len(policy_of(switched_on(text)).routines) == 40
-    assert "# 11 more are not listed here.\n" in text
+    assert len(policy_of(switched_on(text)).routines) == 42
+    assert "# 9 more are not listed here.\n" in text
 
 
 # ---------------------------------------------------------------------------- the whole command

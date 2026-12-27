@@ -32,7 +32,7 @@ def test_without_a_zone_of_its_own_the_weathers_zone_is_the_houses() -> None:
 
 
 def test_with_neither_zone_numbers_are_said_and_no_time_is() -> None:
-    policy = replace(elm_policy(), spoken=SpokenConfig(), weather=None)
+    policy = replace(elm_policy(), spoken=SpokenConfig(), weather=None, routines=())
 
     spoken = wire_spoken(policy)
 
@@ -40,6 +40,6 @@ def test_with_neither_zone_numbers_are_said_and_no_time_is() -> None:
 
 
 def test_language_none_switches_every_spoken_form_off() -> None:
-    policy = replace(elm_policy(), spoken=SpokenConfig(language=None))
+    policy = replace(elm_policy(), spoken=SpokenConfig(language=None), routines=())
 
     assert wire_spoken(policy) == SPOKEN_OFF

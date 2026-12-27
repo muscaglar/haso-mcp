@@ -182,6 +182,7 @@ def complete_record() -> AuditRecord:
         scene_id=SceneId("sc-1"),
         confirm=ClientConfirm.ALWAYS,
         routine=RoutineId("goodnight"),
+        for_minutes=360,
         priority=OutboxPriority.HIGH,
         tainted=False,
         wake_word=True,

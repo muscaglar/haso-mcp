@@ -38,7 +38,7 @@ clamps:
 # each one line of at most 60 characters). Case, spaces and every punctuation mark but an
 # apostrophe do not count, nor do "please", "can you", "could you" and "would you" at the front or
 # "please" at the end, and no two routines may share a name. It is still `run_routine`: the same
-# tier, the same questions. At most 40 routines.
+# tier, the same questions. At most 42 routines.
 #
 # `ask` (optional, one line of at most 100 characters, with a letter or a digit) is a question the
 # server asks before EVERY run, after a wake word too, in your words: write it as it should be
@@ -46,6 +46,15 @@ clamps:
 # `restart_home_assistant` below, says it before asking for the press, and a yes never stands in
 # for the press. The yes is the speaker's own answer: it stops a misheard sentence or a
 # television, not a stolen key.
+#
+# `length` (optional, on at most 4 routines) lets a person say for how long. `min` and `max` are the
+# shortest and the longest time, in whole minutes, at most 10080 (a week): anything outside is
+# refused in words, with nothing run. `phrases` (optional, at most 8) hold `{length}` where the
+# length is said: "for six hours", "for half an hour". `say` is said after a run with a length, in
+# place of the routine's own: `{until}` in it is the end on the house's clock, which needs a
+# `timezone` under `spoken` or `weather`, and `{length}` is the length. The script gets the variable
+# `minutes`, or no variable when none was said, so read it as `{{ minutes | default(0) | int(0) }}`.
+# How long a stolen key could ask for is `max`.
 routines:
   - id: goodnight
     about: lights out in every room and the heating turned down
@@ -60,6 +69,17 @@ routines:
     ask: "Restart Home Assistant? The house will be offline for a minute or two."
     script: {domain: script, platform: script, unique_id: elm-restart-home-assistant}
     say: "Restarting Home Assistant."
+  - id: fountain_off
+    about: the garden fountain off for the minutes given, or with none until the morning
+    phrases: [turn off the fountain]
+    length:
+      min: 15
+      max: 1440
+      phrases: ["turn off the fountain for {length}"]
+      say: "The fountain is off until {until}."
+    script: {domain: script, platform: script, unique_id: elm-fountain-off}
+    say: "The fountain is off until the morning."
+    key_alone: true
 
 # Scenes the owner has read. Any other scene is out of scope, because a scene can set anything.
 # One that somebody edits later to set more than lights is refused, unless its entry says what

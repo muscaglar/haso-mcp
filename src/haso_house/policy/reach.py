@@ -241,12 +241,14 @@ def _routine_entries(
         raise ReachError(
             f"{client.client_id} reaches routine {routine.routine_id}, whose script is not there"
         )
+    length = routine.length  # how long a stolen key could ask for
     for service in _services(client, f"routine {routine.routine_id}", explanation):
         yield ReachEntry(
             client.client_id,
             script.entity_id,
             service,
             VerdictRule.KEY_ALONE_ROUTINE,
+            bounds=None if length is None else f"{length.least}..{length.most} min",
             routine=routine.routine_id,
         )
 
