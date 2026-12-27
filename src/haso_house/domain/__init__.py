@@ -304,10 +304,6 @@ from haso_house.domain.policy import (
     CRITICAL_LABEL,
     HARD_MAX_AGENT_SCENES,
     KEY_ALONE_SERVICES,
-    MAX_ROUTINE_ABOUT_LENGTH,
-    MAX_ROUTINE_PHRASE_LENGTH,
-    MAX_ROUTINE_PHRASES,
-    MAX_ROUTINES,
     NEVER_SERVICE_DOMAINS,
     WITNESS_LABEL,
     EntityLimits,
@@ -315,13 +311,7 @@ from haso_house.domain.policy import (
     NeverRule,
     NeverRules,
     PolicyDocument,
-    Routine,
-    RoutineNames,
     SoftConfirmPolicy,
-    is_one_line,
-    is_routine_phrase,
-    is_routine_question,
-    routine_key,
 )
 from haso_house.domain.queries import (
     ATTRIBUTE_ALLOW_LIST,
@@ -357,6 +347,18 @@ from haso_house.domain.queries import (
     SystemLogEntry,
     SystemLogLevel,
     TailRequest,
+)
+from haso_house.domain.routine_names import (
+    MAX_ROUTINE_ABOUT_LENGTH,
+    MAX_ROUTINE_PHRASE_LENGTH,
+    MAX_ROUTINE_PHRASES,
+    MAX_ROUTINES,
+    Routine,
+    RoutineNames,
+    is_one_line,
+    is_routine_phrase,
+    is_routine_question,
+    routine_key,
 )
 from haso_house.domain.services import (
     ACTUATABLE_DOMAINS,
@@ -394,31 +396,27 @@ from haso_house.domain.weather import (
 from haso_house.domain.withheld import house_known_to, withheld_scripts
 
 __all__ = [
-    # errors
+    # errors, identifiers and JSON values
     "ForgedApprovalError", "HasoError", "InvalidValueError", "SceneLimitError",
-    "SealAlreadyClaimedError",
-    # identifiers and JSON values
-    "EMPTY_OBJECT", "AreaId", "ArgsDigest", "ChallengeId", "ClientId", "DecisionId", "EntityId",
-    "HaConnectionId", "IdempotencyKey", "JsonObject", "JsonValue", "KeyHash", "LabelId",
-    "OutboxItemId", "PolicyHash", "RequestId", "RoutineId", "SceneId", "SessionId",
-    "entity_domain", "frozen_object", "parse_entity_id",
+    "SealAlreadyClaimedError", "EMPTY_OBJECT", "AreaId", "ArgsDigest", "ChallengeId", "ClientId",
+    "DecisionId", "EntityId", "HaConnectionId", "IdempotencyKey", "JsonObject", "JsonValue",
+    "KeyHash", "LabelId", "OutboxItemId", "PolicyHash", "RequestId", "RoutineId", "SceneId",
+    "SessionId", "entity_domain", "frozen_object", "parse_entity_id",
     # entities and the snapshot
     "GROUP_PLATFORM", "PRIVATE_LABEL", "UNAVAILABLE_STATES", "Area", "Entity", "EntityRef",
-    "EntityState", "HouseSnapshot", "house_known_to", "withheld_scripts",
-    "folded", "may_mean_more", "mutes_by_volume", "singular_key", "singular_sentence",
+    "EntityState", "HouseSnapshot", "house_known_to", "withheld_scripts", "folded", "may_mean_more",
+    "mutes_by_volume", "singular_key", "singular_sentence",
     # clients, scopes and keys
-    "ANNOUNCE_DOMAIN", "KIND_SCOPES", "MAX_KEYS_PER_CLIENT",
-    "REFUSED_WITNESS_PLATFORMS", "AnnounceSource", "Client", "ClientConfirm", "ClientEntry",
-    "ClientKind", "ClientLimits", "ClientsDocument", "KeyAloneScope",
-    "KeyCheck", "KeyCredential", "KeyStatus", "Scope", "WitnessScope", "covers", "key_hash",
-    # entry points, turn claims and the call context
-    "ENTRY_POINTS", "MOUNT_CLIENT_KINDS", "TURN_META_KEY", "CallContext",
-    "EntryPoint", "EntryPointSpec", "Mount", "RateBucket", "TaintCause", "TurnClaims",
-    "door_refusal", "outcome_of", "serves", "tools_of",
-    # the envelope, reason codes and wording
-    "CONTRACT_MIN", "CONTRACT_VERSION", "DEFAULT_SAY", "ENVELOPE_META_KEY", "NO_WITNESS_SET_UP",
-    "REASON_STATUS", "EnvelopeStatus", "ReasonCode", "ToolEnvelope", "say_for",
-    "say_many_at_once", "say_too_many_from_here",
+    "ANNOUNCE_DOMAIN", "KIND_SCOPES", "MAX_KEYS_PER_CLIENT", "REFUSED_WITNESS_PLATFORMS",
+    "AnnounceSource", "Client", "ClientConfirm", "ClientEntry", "ClientKind", "ClientLimits",
+    "ClientsDocument", "KeyAloneScope", "KeyCheck", "KeyCredential", "KeyStatus", "Scope",
+    "WitnessScope", "covers", "key_hash",
+    # entry points, turn claims and the call context; the envelope, reason codes and wording
+    "ENTRY_POINTS", "MOUNT_CLIENT_KINDS", "TURN_META_KEY", "CallContext", "EntryPoint",
+    "EntryPointSpec", "Mount", "RateBucket", "TaintCause", "TurnClaims", "door_refusal",
+    "outcome_of", "serves", "tools_of", "CONTRACT_MIN", "CONTRACT_VERSION", "DEFAULT_SAY",
+    "ENVELOPE_META_KEY", "NO_WITNESS_SET_UP", "REASON_STATUS", "EnvelopeStatus", "ReasonCode",
+    "ToolEnvelope", "say_for", "say_many_at_once", "say_too_many_from_here",
     # tiers, actions and fast-path recognition
     "ALL_AREAS", "DEFAULT_KEY_ALONE_MAX_ENTITIES", "DEFAULT_LANGUAGE",
     "DEFAULT_WITNESS_MAX_ENTITIES", "HARD_KEY_ALONE_MAX_ENTITIES", "HARD_WITNESS_MAX_ENTITIES",
@@ -426,8 +424,8 @@ __all__ = [
     "FastPathMiss", "FastPathPlan", "Recognition", "RecognitionSource", "RoutineRequest",
     "TargetSelector", "Tier", "UndoRequest", "UtteranceRequest", "args_digest", "strictest",
     # how a light should look: brightness, colour temperature, colour
-    "COLOR_MODES", "COLOR_NAMES", "WARMTH", "LightLook", "LookPart",
-    "color_named", "kelvin_named", "left_out_detail", "lit_percent", "parts_taken", "rgb_of",
+    "COLOR_MODES", "COLOR_NAMES", "WARMTH", "LightLook", "LookPart", "color_named", "kelvin_named",
+    "left_out_detail", "lit_percent", "parts_taken", "rgb_of",
     # the frozen service table and execution reports
     "ACTUATABLE_DOMAINS", "HVAC_MODES", "SCOPE_DOMAINS", "SERVICE_DATA", "TARGET_KEYS",
     "CallStatus", "DataField", "EntityOutcome", "ExecutionReport", "HouseService", "ServiceCall",
@@ -436,14 +434,14 @@ __all__ = [
     "MAX_ROUTINES", "MAX_ROUTINE_ABOUT_LENGTH", "MAX_ROUTINE_PHRASES", "MAX_ROUTINE_PHRASE_LENGTH",
     "NEVER_SERVICE_DOMAINS", "WITNESS_LABEL", "AuditedTargets", "EntityLimits",
     "ManyWithoutWitness", "NeverRule", "NeverRules", "NumericClamp", "PolicyDocument", "Routine",
-    "RoutineNames", "SoftConfirmPolicy", "is_one_line", "is_routine_phrase",
-    "is_routine_question", "routine_key", "CLAMPED_BY", "ClampKind", "clamp_for",
+    "RoutineNames", "SoftConfirmPolicy", "is_one_line", "is_routine_phrase", "is_routine_question",
+    "routine_key", "CLAMPED_BY", "ClampKind", "clamp_for",
     # evidence, challenges and confirmation rounds
-    "DEFAULT_CHALLENGE_TTL_S", "EVIDENCE_CLOCK_TOLERANCE_S", "LONG_POLL_S",
-    "MAX_CHALLENGE_ROUNDS", "MAX_CHALLENGE_TTL_S", "PRESS_ONCE_MORE", "STATE_SEAL_TTL_S",
-    "Challenge", "ChallengeBinding", "ConfirmationKind", "ConfirmationProof",
-    "ConfirmationRound", "ConfirmedChallenge", "DebouncedPress", "EventOrigin", "Evidence",
-    "EvidenceKind", "PendingConfirmation", "SoftAnswer", "SoftConfirmation", "ToolOutcome",
+    "DEFAULT_CHALLENGE_TTL_S", "EVIDENCE_CLOCK_TOLERANCE_S", "LONG_POLL_S", "MAX_CHALLENGE_ROUNDS",
+    "MAX_CHALLENGE_TTL_S", "PRESS_ONCE_MORE", "STATE_SEAL_TTL_S", "Challenge", "ChallengeBinding",
+    "ConfirmationKind", "ConfirmationProof", "ConfirmationRound", "ConfirmedChallenge",
+    "DebouncedPress", "EventOrigin", "Evidence", "EvidenceKind", "PendingConfirmation",
+    "SoftAnswer", "SoftConfirmation", "ToolOutcome",
     # approvals and decisions
     "NOTHING_LEFT_OUT", "REPLAY_WINDOW_S", "ActuationRef", "ApprovalMinter", "ApprovalSeal",
     "Approved", "ApprovedAction", "Decision", "DecisionOutcome", "EntityAction", "EntityVerdict",
@@ -470,31 +468,26 @@ __all__ = [
     "MAX_TODO_ITEMS", "MAX_TODO_ITEM_LENGTH", "MAX_TODO_LISTS", "MAX_TODO_LIST_NAME_LENGTH",
     "TODO_DOMAIN", "AgendaRange", "AgendaWindow", "CalendarEvent", "Note", "NoteHit", "NoteSource",
     "NotesSearchRequest", "TodoItem", "TodoItemRequest", "open_todo_items", "printable_line",
-    # a note to a phone: its texts, the maps app and the travel mode of its link, the push
+    # a note to a phone, and speaking in another room: texts, a link's app and mode, the script
     "NOTIFY_ACTION_PATTERN", "PHONE_TEXT_LENGTHS", "MapsApp", "PhoneMessageRequest", "PhonePush",
-    "TravelMode", "phone_push",
+    "TravelMode", "phone_push", "MAX_ROOM_NAME_LENGTH", "MAX_SPOKEN_TEXT_LENGTH", "SCRIPT_DOMAIN",
+    "SayInRoomRequest", "StartSpeechScript", "spoken_line",
     # outbox, node handshake and resources
-    "MAX_ACK_ANSWER_LENGTH", "MAX_ANNOUNCEMENT_LENGTH",
-    "MAX_CONTRACT_NUMBER", "MAX_NODE_NAME_LENGTH", "MAX_OUTBOX_DEPTH",
-    "OUTBOX_URI_PREFIX", "AckResult", "AnnouncementDraft", "ContextDocument", "HelloReply",
-    "NodeManifest", "OutboxAck", "OutboxItem", "OutboxPriority",
-    # the weather read: the only shape a provider's data can take
+    "MAX_ACK_ANSWER_LENGTH", "MAX_ANNOUNCEMENT_LENGTH", "MAX_CONTRACT_NUMBER",
+    "MAX_NODE_NAME_LENGTH", "MAX_OUTBOX_DEPTH", "OUTBOX_URI_PREFIX", "AckResult",
+    "AnnouncementDraft", "ContextDocument", "HelloReply", "NodeManifest", "OutboxAck", "OutboxItem",
+    "OutboxPriority",
+    # the weather read and where the house is: typed fields only, the owner's rounding and words
     "WEATHER_DOMAIN", "ForecastEntry", "ForecastKind", "WeatherConfig", "WeatherNow",
-    "WeatherRequest", "WeatherUnits", "WeatherWhen", "typed_forecast",
+    "WeatherRequest", "WeatherUnits", "WeatherWhen", "typed_forecast", "DEFAULT_LOCATION_DECIMALS",
+    "MAX_LOCATION_DECIMALS", "MAX_PLACE_LENGTH", "HouseLocation", "LocationConfig", "is_place",
     # spoken forms: the words a model reads out beside a reading, a duration or a time; a name
-    "NO_SPOKEN_LANGUAGE", "SPOKEN_OFF", "WORDINGS", "SpokenConfig", "SpokenForms",
-    "SpokenLanguage", "Wording", "as_drawn", "spoken_name", "spoken_phrase", "with_spoken",
-    # where the house is: the owner's rounding and words, and typed fields only
-    "DEFAULT_LOCATION_DECIMALS", "MAX_LOCATION_DECIMALS",
-    "MAX_PLACE_LENGTH", "HouseLocation", "LocationConfig", "is_place",
-    # audit records
-    "AuditEvent", "AuditKind", "AuditRecord", "audit_text",
-    # agent scenes: the lights of one area as a voice node was told to keep them
-    "HARD_MAX_AGENT_SCENES", "LIGHT_DOMAIN", "MAX_SCENE_NAME_LENGTH", "SAVED",
-    "AgentScene", "RunSceneRequest", "SaveSceneRequest", "SceneLight", "is_scene_name",
-    "save_question", "saved_beside", "say_lights_gone", "say_too_many_lights", "scene_named",
-    "scenes_from_wire", "scenes_to_wire", "seen_light", "without",
-    # speaking in another room: the owner's one script, and the one clean line it is handed
-    "MAX_ROOM_NAME_LENGTH", "MAX_SPOKEN_TEXT_LENGTH", "SCRIPT_DOMAIN", "SayInRoomRequest",
-    "StartSpeechScript", "spoken_line",
+    "NO_SPOKEN_LANGUAGE", "SPOKEN_OFF", "WORDINGS", "SpokenConfig", "SpokenForms", "SpokenLanguage",
+    "Wording", "as_drawn", "spoken_name", "spoken_phrase", "with_spoken",
+    # audit records; agent scenes: the lights of one area as a voice node was told to keep them
+    "AuditEvent", "AuditKind", "AuditRecord", "audit_text", "HARD_MAX_AGENT_SCENES", "LIGHT_DOMAIN",
+    "MAX_SCENE_NAME_LENGTH", "SAVED", "AgentScene", "RunSceneRequest", "SaveSceneRequest",
+    "SceneLight", "is_scene_name", "save_question", "saved_beside", "say_lights_gone",
+    "say_too_many_lights", "scene_named", "scenes_from_wire", "scenes_to_wire", "seen_light",
+    "without",
 ]  # fmt: skip

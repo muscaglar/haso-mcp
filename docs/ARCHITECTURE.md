@@ -101,9 +101,10 @@ src/haso_house/
     phrases.py            `spoken_phrase`, THE rule for a name a person hears (the vocabulary, a scene's name),
                           and `spoken_name`, for a name inside a question the server asks
                                                                   [tests/usecases_reads_node, tests/policy_engine]
-    policy.py             NeverRule, the built-in NEVER list, NEVER_SERVICE_DOMAINS; PolicyDocument, clamps,
-                          routines, RoutineNames (the ONE rule for which routine a sentence names), the colour
-                          opt-in, KEY_ALONE_SERVICES
+    routine_names.py      Routine, and RoutineNames: the ONE rule for which routine a sentence names
+                                                                                                 [tests/domain]
+    policy.py             NeverRule, the built-in NEVER list, NEVER_SERVICE_DOMAINS; PolicyDocument, clamps, the
+                          routines, the colour opt-in, KEY_ALONE_SERVICES
     audited.py            AuditedTargets: the scripts and scenes the owner reviewed, and whether a scene still
                           sets only what was reviewed                      [tests/policy_engine, tests/ha_facades]
     withheld.py           what a client's own `routines` takes out of the house for it: `withheld_scripts`, and
@@ -859,7 +860,7 @@ pass it only what speech to text heard.
 2. **A routine or a scene named WHOLE is not recognised at all.**
    - A sentence names a routine of policy.yaml when it is the routine's id said as words, or one of its
      `phrases`. They are compared by `routine_key`: case, punctuation other than `'`, and spaces aside
-     (`RoutineNames.named` in `domain/policy.py`).
+     (`RoutineNames.named` in `domain/routine_names.py`).
    - For a client whose key opens `run_routine`, the call becomes that routine's `run_routine`, from
      `CallGuard.admit` to the audit trail. It runs under the sentence's idempotency key and digest.
    - So a script is still turned on by `run_routine` alone, as `ApprovedAction` insists. A witness routine

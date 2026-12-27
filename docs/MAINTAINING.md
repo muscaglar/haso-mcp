@@ -51,7 +51,7 @@ The other entry points share the first four stages. After that they differ:
 
 - **`handle_utterance`.** A sentence that names a routine of policy.yaml WHOLE becomes that routine's `run_routine`
   call, before admission. `FastPathService` in `src/haso_house/usecases/control.py` does this (`RoutineNames` in
-  `src/haso_house/domain/policy.py`; `fast_path.planned` with `outcome: routine`). Any other sentence goes to
+  `src/haso_house/domain/routine_names.py`; `fast_path.planned` with `outcome: routine`). Any other sentence goes to
   `src/haso_house/fast_path/planner.py` and `intent_table.py`. They recognise it WITHOUT executing anything
   (`fast_path.planned`, span `fast_path.plan`). The plan then takes the actuation path above.
 - **A call with `dry_run: true`** takes the same path. It stops in `_decide` of

@@ -14,7 +14,7 @@ from types import MappingProxyType
 
 from haso_house.domain.clients import Client
 from haso_house.domain.entities import EntityRef, HouseSnapshot
-from haso_house.domain.policy import Routine
+from haso_house.domain.routine_names import Routine
 from haso_house.domain.speech import SCRIPT_DOMAIN
 
 

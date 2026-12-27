@@ -36,7 +36,7 @@ from haso_house.domain.lights import (
     lit_percent,
     rgb_of,
 )
-from haso_house.domain.policy import is_one_line, routine_key
+from haso_house.domain.routine_names import is_one_line, routine_key
 from haso_house.domain.services import SERVICE_DATA, DataField, HouseService
 
 MAX_SCENE_NAME_LENGTH = 40
