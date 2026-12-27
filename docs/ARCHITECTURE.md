@@ -98,6 +98,8 @@ src/haso_house/
     services.py           HouseService: THE frozen table of (domain, service); ACTUATABLE_DOMAINS, SCOPE_DOMAINS;
                           SERVICE_DATA (a colour is three whole numbers, frozen once checked); ServiceCall;
                           CallStatus, EntityOutcome, ExecutionReport
+    lengths.py            how long "for the next six hours" is, in whole minutes: `minutes_of`, and a length said back
+                                                                                                 [tests/domain]
     phrases.py            `spoken_phrase`, THE rule for a name a person hears (the vocabulary, a scene's name),
                           and `spoken_name`, for a name inside a question the server asks
                                                                   [tests/usecases_reads_node, tests/policy_engine]

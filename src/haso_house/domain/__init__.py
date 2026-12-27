@@ -252,6 +252,7 @@ from haso_house.domain.ids import (
     frozen_object,
     parse_entity_id,
 )
+from haso_house.domain.lengths import MAX_ROUTINE_MINUTES, minutes_of, said_length
 from haso_house.domain.lights import (
     COLOR_MODES,
     COLOR_NAMES,
@@ -436,7 +437,8 @@ __all__ = [
     "NEVER_SERVICE_DOMAINS", "WITNESS_LABEL", "AuditedTargets", "EntityLimits",
     "ManyWithoutWitness", "NeverRule", "NeverRules", "NumericClamp", "PolicyDocument", "Routine",
     "RoutineNames", "SoftConfirmPolicy", "is_one_line", "is_routine_phrase", "NamedRoutine",
-    "is_routine_question", "routine_key", "CLAMPED_BY", "ClampKind", "clamp_for",
+    "MAX_ROUTINE_MINUTES", "minutes_of", "said_length", "is_routine_question", "routine_key",
+    "CLAMPED_BY", "ClampKind", "clamp_for",
     # evidence, challenges and confirmation rounds
     "DEFAULT_CHALLENGE_TTL_S", "EVIDENCE_CLOCK_TOLERANCE_S", "LONG_POLL_S", "MAX_CHALLENGE_ROUNDS",
     "MAX_CHALLENGE_TTL_S", "PRESS_ONCE_MORE", "STATE_SEAL_TTL_S", "Challenge", "ChallengeBinding",
