@@ -189,6 +189,18 @@ def test_at_most_four_routines_take_a_length_because_a_model_is_told_each_limit(
             "routines[0].length.phrases[0]",
         ),
         (
+            fountain(length=length()),
+            fountain("pump_off", length=length(phrases=["turn off the fountain for the {length}"])),
+            "routines[1].length.phrases[0]",
+            "routines[0].length.phrases[0]",
+        ),
+        (
+            fountain("pump_off", length=length(phrases=["turn off the fountain for a {length}"])),
+            fountain(length=length()),
+            "routines[1].length.phrases[0]",
+            "routines[0].length.phrases[0]",
+        ),
+        (
             fountain(length=length(phrases=["off for {length} and a half"])),
             fountain("pump_off", length=length(phrases=["off for {length}"])),
             "routines[1].length.phrases[0]",
@@ -200,9 +212,16 @@ def test_at_most_four_routines_take_a_length_because_a_model_is_told_each_limit(
             "routines[1].length.phrases[0]",
             "routines[1].phrases[0]",
         ),
+        (
+            fountain("pump_off"),
+            fountain(phrases=["please off for a day"], length=length(phrases=["off for {length}"])),
+            "routines[1].length.phrases[0]",
+            "routines[1].phrases[0]",
+        ),
     ],
     ids=["the same words", "a plain phrase of the later one", "an id", "a longer phrase",
-         "a half beside it", "its own plain phrase, which would drop the length"],
+         "the article of the next six hours", "the article of a half hour", "a half beside it",
+         "its own plain phrase, which would drop the length", "the same with a polite word"],
 )  # fmt: skip
 def test_no_sentence_means_two_things(
     first: dict[str, object], second: dict[str, object], path: str, earlier: str

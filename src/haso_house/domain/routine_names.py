@@ -342,7 +342,7 @@ def shared_name(routines: Sequence[Routine]) -> tuple[str, str] | None:
     Both as their places in policy.yaml (`routines[1].length.phrases[0]`), which quote nothing.
     Two routines share a name when a plain name or a timed phrase of one is said as one of the
     other. Within ONE routine a repeat is only redundant, but a plain phrase that its own timed
-    phrase takes is refused too: found first, it would drop the length that was said.
+    phrase takes is refused too, polite words or not: found first, it would drop the length said.
     """
     plain: dict[str, tuple[int, str]] = {}
     names: list[tuple[str, str]] = []
@@ -357,7 +357,8 @@ def shared_name(routines: Sequence[Routine]) -> tuple[str, str] | None:
     before: list[tuple[str, TimedName, str]] = []
     for where, timed, phrase in _timed_names(routines):
         for earlier, name in names:
-            if timed.minutes_in(name) is not None:
+            said = (name, _without_politeness(name))
+            if any(timed.minutes_in(each) is not None for each in said):
                 return where, earlier
         for earlier, other, text in before:
             if other.routine is not timed.routine and _overlap(timed, phrase, other, text):
@@ -376,8 +377,9 @@ def _timed_names(routines: Sequence[Routine]) -> list[tuple[str, TimedName, str]
     ]
 
 
-_SAMPLE_LENGTHS = ("an hour", "half an hour", "30 minutes", "two days")
-"""What two timed phrases are tried with: "for {length}" takes all "for the next {length}" does."""
+_SAMPLE_LENGTHS = ("an hour", "half an hour", "half hour", "30 minutes", "two days", "next hour")
+"""What two timed phrases are tried with. "For {length}" takes all that "for the next {length}"
+does; it meets "for the {length}" only in "the next hour", "for a {length}" in "a half hour"."""
 
 
 def _overlap(one: TimedName, text: str, other: TimedName, other_text: str) -> bool:

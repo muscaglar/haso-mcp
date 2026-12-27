@@ -3011,10 +3011,12 @@ nothing.
   of another, once compared as `handle_utterance` compares a sentence with it (section 3.1). One sentence
   would name both. So `good_night` beside a `goodnight` is refused, and so is a phrase "Good night!" of a
   second routine. Within one routine a repeat is only redundant.
-- A phrase of a `length` counts as a name too. Two routines may not have the same words around `{length}`, and
-  no phrase of one routine may be a sentence that a `length` phrase of another would take: "turn off the
-  fountain for an hour" beside "turn off the fountain for {length}". Nor may a routine's own plain phrase be one
-  that its `length` would take, as it would run without the length it says.
+- A phrase of a `length` counts as a name too. Two routines may not have `length` phrases that one sentence
+  fits: the same words around `{length}`, or "for {length}" beside "for the {length}", which both take "for the
+  next hour". No phrase of one routine may be a sentence that a `length` phrase of another would take: "turn off
+  the fountain for an hour" beside "turn off the fountain for {length}". Nor may a routine's own plain phrase be
+  one that its `length` would take, as it would run without the length it says. A polite word before or behind
+  such a plain phrase changes nothing.
 - A routine's `length` has `min` and `max`, whole numbers with 1 <= `min` <= `max` <= 10080 (a week). It has at
   most 8 `phrases`, each one line by the rule above with `{length}` in it exactly once and a letter or a digit
   beside it. Its `say` holds `{until}` or `{length}`, or neither, and no other word in braces. Braces in a plain
