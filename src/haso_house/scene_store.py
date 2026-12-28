@@ -14,6 +14,7 @@ import asyncio
 import fcntl
 import json
 import os
+import threading
 from collections.abc import Callable, Generator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
@@ -70,10 +71,18 @@ class JsonSceneStore:
     ) -> tuple[tuple[AgentScene, ...], AgentScene | None]:
         """Keep `scene` in place of the one of its name; return every scene, and the one replaced.
 
+        A caller that stops waiting was told, or tells, that nothing was kept. So the write it left
+        behind, which goes on in the thread, stops before it takes the place of the old file.
+
         Raises:
             SceneLimitError: It is new and `most` are kept already; nothing was written.
         """
-        return await self._on_worker(lambda: self._file.save(scene, most))
+        given_up = threading.Event()
+        try:
+            return await self._on_worker(lambda: self._file.save(scene, most, given_up))
+        except asyncio.CancelledError:
+            given_up.set()
+            raise
 
     async def delete(self, scene_id: SceneId) -> tuple[tuple[AgentScene, ...], AgentScene | None]:
         """Forget one scene; return every scene left, and the one forgotten (None: no such id)."""
@@ -145,11 +154,11 @@ class _SceneFile:
         return scenes_from_wire(cast("JsonValue", json.loads(data)))
 
     def save(
-        self, scene: AgentScene, most: int
+        self, scene: AgentScene, most: int, given_up: threading.Event
     ) -> tuple[tuple[AgentScene, ...], AgentScene | None]:
         with self._locked():
             kept, replaced = saved_beside(self.read(), scene, most)
-            self._write(kept)
+            self._write(kept, given_up)
         return kept, replaced
 
     def delete(self, scene_id: SceneId) -> tuple[tuple[AgentScene, ...], AgentScene | None]:
@@ -159,14 +168,22 @@ class _SceneFile:
                 self._write(kept)
         return kept, gone
 
-    def _write(self, scenes: tuple[AgentScene, ...]) -> None:
-        """Write the whole file, durably, in place of the old one: never half of it."""
+    def _write(
+        self, scenes: tuple[AgentScene, ...], given_up: threading.Event | None = None
+    ) -> None:
+        """Write the whole file, durably, in place of the old one: never half of it.
+
+        Once `given_up` is set the old file stays: nobody waits for this write any more.
+        """
         text = json.dumps(scenes_to_wire(scenes), ensure_ascii=False, indent=2) + "\n"
         descriptor = os.open(self._temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, _OWNER_ONLY)
         with os.fdopen(descriptor, "wb") as file:
             file.write(text.encode("utf-8"))
             file.flush()
             os.fsync(file.fileno())
+        if given_up is not None and given_up.is_set():
+            self._temporary.unlink()
+            raise TimeoutError("nobody waits for this write any more")
         self._temporary.replace(self.path)
         directory = os.open(self.path.parent, os.O_RDONLY)
         try:

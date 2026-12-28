@@ -27,8 +27,7 @@ from haso_mcp.config import Settings, read_owner_text
 
 def wire_spoken(policy: PolicyDocument) -> SpokenForms:
     """The spoken forms policy.yaml asks for, in the house's time zone when one is written."""
-    weather = policy.weather
-    named = policy.spoken.timezone or (None if weather is None else weather.timezone)
+    named = policy.timezone
     return SpokenForms.of(policy.spoken, None if named is None else ZoneInfo(named))
 
 

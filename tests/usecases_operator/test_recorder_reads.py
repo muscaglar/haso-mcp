@@ -8,6 +8,7 @@ from datetime import timedelta
 import pytest
 
 from haso_house.domain import (
+    PRIVATE_LABEL,
     EntityId,
     EntryPoint,
     EnvelopeStatus,
@@ -25,7 +26,7 @@ from haso_house.domain import (
     ToolEnvelope,
 )
 from haso_house.ports import HaRequestFailedError
-from haso_house.testing import ELM_EPOCH, FakeClock, make_state
+from haso_house.testing import ELM_EPOCH, FakeClock, make_entity, make_state
 from haso_house.usecases import OperatorService
 from tests.usecases_operator.rig import (
     ALARM,
@@ -50,6 +51,8 @@ HISTORY = EntryPoint.HISTORY
 LOGBOOK = EntryPoint.LOGBOOK
 SYSTEM_LOG = EntryPoint.SYSTEM_LOG
 NOTE = EntityId("sensor.kitchen_temperature")
+WHEREABOUTS = EntityId("sensor.ana_phone_area")
+SAID = EntityId("sensor.last_heard")
 
 
 def unavailable(answer: ToolEnvelope) -> ReasonCode | None:
@@ -103,15 +106,18 @@ async def test_a_reply_that_fills_the_cap_is_reported_as_truncated(tool: str) ->
 
 
 @pytest.mark.parametrize("tool", ["history", "logbook"])
-@pytest.mark.parametrize("entity_id", [ALARM, PHONE])
+@pytest.mark.parametrize("entity_id", [ALARM, PHONE, WHEREABOUTS, SAID])
 async def test_the_past_of_whatever_records_where_somebody_is_is_refused_by_the_use_case(
     tool: str, entity_id: EntityId
 ) -> None:
     # Whatever the request type let through: a week of `armed_away`, or of a phone's street
-    # address (a `sensor` of the Companion app), is a week of who was home. One domain and the
-    # one platform stand for the list, which `is_served` holds (test_redaction.py).
+    # address (a `sensor` of the Companion app), is a week of who was home. So is the room a phone
+    # was in. And a sensor the owner labelled holds what somebody said.
     rig = bench()
     rig.add_phone()
+    rig.house.add_entity(make_entity(WHEREABOUTS, platform="bermuda"), "Bedroom")
+    rig.house.add_entity(make_entity(SAID, platform="mqtt", labels=(PRIVATE_LABEL,)), "turn it on")
+    rig.resync()
     forged = HistoryRequest((PORCH,), period_hours=168)
     object.__setattr__(forged, "entity_ids", (PORCH, entity_id))
 
@@ -190,6 +196,45 @@ async def test_logbook_lines_are_masked_and_marked_as_untrusted() -> None:
         "entity_id": NOTE,
     }
     assert HEX_TOKEN not in wire_text(answer)
+
+
+class TriggeredReader(ChattyReader):
+    """The logbook of an automation, as Home Assistant writes down what set it off."""
+
+    def __init__(self, why: str) -> None:
+        self._why = why
+
+    async def logbook(self, window: RecorderWindow) -> tuple[LogbookEntry, ...]:
+        (asked,) = window.entity_ids
+        return (LogbookEntry(ELM_EPOCH, "Everything off", self._why, asked),)
+
+
+@pytest.mark.parametrize(
+    ("why", "told"),
+    [
+        ("triggered by numeric state of zone.home", "triggered"),
+        ("triggered by person.resident leaving Home", "triggered"),
+        ("triggered by state of sensor.phone_geocoded_location", "triggered"),
+        ("triggered by state of sensor.last_heard", "triggered"),
+        ("triggered by state of sensor.a_phone_long_gone", "triggered"),
+        ("triggered by state of light.hallway_porch", "triggered by state of light.hallway_porch"),
+        ("triggered by time pattern", "triggered by time pattern"),
+        ("reads example.com every hour", "reads example.com every hour"),
+    ],
+)
+async def test_a_logbook_line_does_not_say_that_people_left_by_what_set_an_automation_off(
+    why: str, told: str
+) -> None:
+    rig = bench()
+    rig.add_phone()
+    rig.house.add_entity(make_entity(SAID, platform="mqtt", labels=(PRIVATE_LABEL,)), "turn it on")
+    rig.resync()
+    operator = _operator_over(rig, TriggeredReader(why))
+    asked = HistoryRequest((EntityId("automation.morning_lights"),))
+
+    answer = await operator.logbook(rig.ctx(LOGBOOK), asked)
+
+    assert [row["message"] for row in rows_of(answer)] == [told]
 
 
 async def test_the_name_a_logbook_line_is_filed_under_is_masked_too() -> None:

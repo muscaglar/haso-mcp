@@ -21,6 +21,7 @@ from mcp.server.auth.provider import AccessToken
 from mcp.server.context import CallNext, HandlerResult, ServerRequestContext
 from mcp.shared.exceptions import MCPError
 from mcp.types import methods as spec
+from pydantic import Field
 
 from haso_house.domain import (
     TURN_META_KEY,
@@ -30,12 +31,14 @@ from haso_house.domain import (
     EntryPoint,
     EntryPointSpec,
     HasoError,
+    KeyHash,
     Mount,
     ReasonCode,
     RequestId,
     Scope,
     ToolEnvelope,
     TurnClaims,
+    key_hash,
     serves,
     tools_of,
 )
@@ -79,6 +82,15 @@ WITHHELD_KEY = "static-key-withheld"
 """What an `AccessToken` carries in place of the presented key, which nothing needs afterwards."""
 
 
+class ClientToken(AccessToken):
+    """The SDK's token, with the stored hash of the key that opened the door: never the key.
+
+    It is left out of the repr and of every dump, since the SDK keeps the token in the request.
+    """
+
+    key: KeyHash = Field(exclude=True, repr=False)
+
+
 class StaticKeyVerifier:
     """The SDK's `TokenVerifier` for one mount, over this server's own client keys."""
 
@@ -98,7 +110,9 @@ class StaticKeyVerifier:
         scopes = [scope.value for scope in Scope if client.has_scope(scope)]
         if serves(self._mount, client.kind) and not client.suspended:
             scopes.append(MOUNT_SCOPE[self._mount])
-        return AccessToken(token=WITHHELD_KEY, client_id=client.client_id, scopes=scopes)
+        return ClientToken(
+            token=WITHHELD_KEY, client_id=client.client_id, scopes=scopes, key=key_hash(token)
+        )
 
 
 def visible_tools(client: Client, mount: Mount) -> tuple[EntryPointSpec, ...]:
@@ -124,10 +138,13 @@ class MountDoor:
     served: frozenset[EntryPoint] | None = None
     """The tools this server object has a route for; None means all of the mount's catalogue."""
     descriptions: Mapping[EntryPoint, str] = TOOL_DESCRIPTIONS
-    """What `tools/list` says each tool is for; the voice server's names its policy's routines."""
+    """What `tools/list` says each tool is for, to everyone."""
     describe: Callable[[Client], Mapping[EntryPoint, str]] | None = None
-    """What `tools/list` says to ONE caller, where that differs by caller (the scenes it may see);
-    None: `descriptions`, for everyone."""
+    """What `tools/list` says to ONE caller, where that differs by caller (the routines there are
+    for it, the scenes it may see); None: `descriptions`, for everyone."""
+    offers: Callable[[Client, EntryPoint], bool] | None = None
+    """Whether a served tool does anything for ONE caller; one that cannot is neither listed nor
+    known to it (`run_routine`, where the caller's own list leaves it no routine). None: it does."""
 
     def server(self, name: str, call_tool: Any, **handlers: Any) -> Server[Any]:
         """Build the SDK server object of this mount, with this door's middleware outermost.
@@ -193,14 +210,37 @@ class MountDoor:
             raise MCPError(types.INVALID_PARAMS, "Unknown tool")
         return self.context(ctx, client, tool)
 
+    def not_offered(self, ctx: _Ctx, name: str) -> CallContext | None:
+        """The call to a tool this caller's key opens and which can do nothing for it (`offers`).
+
+        None for any other name. To the caller it is an unknown tool, as `open_call` answers it.
+        """
+        client, offers = self.caller(), self.offers
+        opened = () if client is None else self._opened(client)
+        tool = next((spec.name for spec in opened if spec.name.value == name), None)
+        if client is None or tool is None or offers is None or offers(client, tool):
+            return None
+        return self.context(ctx, client, tool)
+
+    def _opened(self, client: Client) -> tuple[EntryPointSpec, ...]:
+        """The tools of this server object that the client's key opens."""
+        served = self.served
+        opened = visible_tools(client, self.mount)
+        return tuple(spec for spec in opened if served is None or spec.name in served)
+
     def _visible(self, client: Client | None) -> tuple[EntryPointSpec, ...]:
-        specs = visible_tools(client, self.mount) if client is not None else ()
-        return tuple(s for s in specs if self.served is None or s.name in self.served)
+        """Those of them that do anything for it: what it is listed, and what it may call."""
+        if client is None:
+            return ()
+        offers, opened = self.offers, self._opened(client)
+        return tuple(spec for spec in opened if offers is None or offers(client, spec.name))
 
     def context(self, ctx: _Ctx, client: Client, tool: EntryPoint) -> CallContext:
         """The call as the use cases see it: the client from the key, the claims from `_meta`."""
         claims = TurnClaims.from_meta((ctx.meta or {}).get(TURN_META_KEY))
-        return CallContext(RequestId(self.ids.new_id()), client, tool, claims)
+        token = get_access_token()
+        key = token.key if isinstance(token, ClientToken) else None
+        return CallContext(RequestId(self.ids.new_id()), client, tool, claims, key)
 
     async def run_observed[AnswerT](
         self, call: CallContext, work: Callable[[], Awaitable[tuple[ToolEnvelope, AnswerT]]]

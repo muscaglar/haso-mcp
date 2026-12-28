@@ -26,6 +26,7 @@ from haso_house.domain import (
     ListingKind,
     ListingRequest,
     LogbookEntry,
+    NamedRoutine,
     ProposedAction,
     ProposedWork,
     ReasonCode,
@@ -140,7 +141,9 @@ class OperatorService:
         """Return the newest state changes of up to eight entities, marked as untrusted text."""
         read = self._diagnostics.history
         return await self._serve(
-            ctx, EntryPoint.HISTORY, lambda r: self._recorded(request, read, r.history_row)
+            ctx,
+            EntryPoint.HISTORY,
+            lambda r: self._recorded(request, read, lambda sample, _: r.history_row(sample)),
         )
 
     async def logbook(self, ctx: CallContext, request: HistoryRequest) -> ToolEnvelope:
@@ -240,7 +243,7 @@ class OperatorService:
         self,
         request: HistoryRequest,
         read: Callable[[RecorderWindow], Awaitable[tuple[ItemT, ...]]],
-        row: Callable[[ItemT], Row],
+        row: Callable[[ItemT, HouseSnapshot], Row],
     ) -> _Served:
         """Read the recorder for `history` and `logbook`: at most a week, the newest 2000 rows."""
         snapshot = self._house.snapshot()
@@ -257,7 +260,8 @@ class OperatorService:
         start = end - timedelta(hours=request.period_hours)
         found = await read(RecorderWindow(request.entity_ids, start, end, MAX_RECORDER_ROWS))
         served = {None, *request.entity_ids}
-        rows = await self._rows([item for item in found if item.entity_id in served], row)
+        kept = [item for item in found if item.entity_id in served]
+        rows = await self._rows(kept, lambda item: row(item, snapshot))
         # The recorder returns the NEWEST rows up to its cap, so a full reply may have lost some.
         # A state is as much somebody else's text as a logbook line is: both are marked.
         return {"rows": rows, "truncated": len(found) >= MAX_RECORDER_ROWS, "untrusted": True}
@@ -328,9 +332,19 @@ class ExplainService:
         client = self._clients.get(request.client_id)
         if client is None:
             return ToolEnvelope.because(ReasonCode.UNKNOWN_CLIENT)
+        answer = await self._explain_for(client, request)
+        named = self._names.anybodys(request.utterance or "")
+        if named is None or client.may_run(named.routine.routine_id):
+            return answer
+        # The answer is what the client would get. WHY no routine ran, only the operator is told.
+        told: Row = {**(answer.detail or {}), "routine_left_out": named.routine.routine_id}
+        return replace(answer, detail=told)
+
+    async def _explain_for(self, client: Client, request: ExplainRequest) -> ToolEnvelope:
+        """Describe the decision on what `client` would ask for: an action, or a sentence."""
         # As on the fast path: a sentence that names a routine, whole, is its `run_routine`.
-        routine = self._names.named(request.utterance or "", client)
-        tool = _explained_as(request, routine)
+        named = self._names.named(request.utterance or "", client)
+        tool = _explained_as(request, named)
         # Without it, the explanation for a stolen and suspended node would read "approved".
         # A rate limit is a matter of the moment and left out.
         admission = door_refusal(client, tool)
@@ -338,7 +352,7 @@ class ExplainService:
         with self._telemetry.bound(decision_id=decision_id):
             try:
                 snapshot = self._house.snapshot()
-                asking = self._question(request, client, snapshot, admission, routine)
+                asking = self._question(request, client, snapshot, admission, named)
                 question = await wait_at_most(self._clock, asking, READ_LIMIT_S)
             except (HouseError, TimeoutError) as error:
                 return _unavailable(error, ReasonCode.HOUSE_UNAVAILABLE)
@@ -351,7 +365,7 @@ class ExplainService:
             # A clean turn that began with a wake word: the answer shows the tier, not a taint.
             claims = TurnClaims.attended(request.utterance or "")
             muted = self._muted
-            volumes: Mapping[EntityId, float] = {} if muted is None else muted.remembered()
+            volumes: Mapping[EntityId, float] = {} if muted is None else muted.to_set_back(snapshot)
             proposal = ProposedAction(
                 decision_id, client, tool, claims, False, work, volumes_before_mute=volumes
             )
@@ -363,6 +377,8 @@ class ExplainService:
             detail = explanation_row(explanation, admission) | found
             if isinstance(work, RoutineRun):
                 detail["routine"] = work.routine
+                if work.minutes is not None:
+                    detail["for_minutes"] = work.minutes
             return ToolEnvelope.ok(detail=detail)
 
     async def _question(
@@ -371,24 +387,30 @@ class ExplainService:
         client: Client,
         snapshot: HouseSnapshot,
         admission: ReasonCode | None,
-        routine: Routine | None,
+        named: NamedRoutine | None,
     ) -> _Question | ToolEnvelope:
         """Resolve the action, or plan the sentence WITHOUT executing it, as `client` would."""
-        if routine is not None:  # named whole: nothing is planned for it, on the fast path either
-            return RoutineRun(routine.routine_id), {}
+        if named is not None:  # named whole: nothing is planned for it, on the fast path either
+            return RoutineRun(named.routine.routine_id, named.minutes), {}
         refused = None if admission is None else admission.value
         action = request.action
         if action is None:
             return await self._planned(request, client, snapshot, refused)
-        resolution = self._lookup.resolve(action.targets, client, snapshot, kind=action.kind)
+        targets, kind = action.targets, action.kind
+        resolution = self._lookup.resolve(targets, client, snapshot, kind=kind)
+        if resolution.status is not ResolutionStatus.MATCHED and client.routines is not None:
+            # Not there for the client may be the script of a routine its own list leaves out:
+            # looked up as for a client with no list, policy then gives the operator the reason.
+            everything = replace(client, routines=None)
+            resolution = self._lookup.resolve(targets, everything, snapshot, kind=kind)
         if resolution.status is ResolutionStatus.EMPTY_SELECTOR:
             return ToolEnvelope.because(ReasonCode.INVALID_ARGUMENTS)
         if resolution.status is not ResolutionStatus.MATCHED:
             unresolved: Row = {"resolution": resolution.status.value, "admission": refused}
             return ToolEnvelope.because(ReasonCode.NO_MATCH, detail=unresolved)
-        named = frozenset(action.targets.entity_ids)
+        written = frozenset(action.targets.entity_ids)
         work = EntityAction(
-            action.kind, resolution.entities, action.value, action.unit, named, action.look
+            action.kind, resolution.entities, action.value, action.unit, written, action.look
         )
         return work, {}
 
@@ -410,8 +432,8 @@ class ExplainService:
         return work, {"intent": plan.intent}
 
 
-def _explained_as(request: ExplainRequest, routine: Routine | None) -> EntryPoint:
+def _explained_as(request: ExplainRequest, named: NamedRoutine | None) -> EntryPoint:
     """The tool whose call is explained: `run_routine` for a sentence that names a routine."""
-    if routine is not None:
+    if named is not None:
         return EntryPoint.RUN_ROUTINE
     return EntryPoint.HANDLE_UTTERANCE if request.action is None else EntryPoint.ACT

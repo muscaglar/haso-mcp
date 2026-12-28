@@ -35,10 +35,11 @@ def _rig(script: EntityRef = SPEAK) -> tuple[VoiceRig, SpeechHa]:
     return rig, SpeechHa(rig.link, rig.view, script, ROOMS)
 
 
-def test_the_facade_offers_one_call_and_it_takes_no_script_service_or_entity() -> None:
+def test_the_facade_offers_a_look_and_one_call_that_takes_no_script_service_or_entity() -> None:
     public = {name for name, _ in inspect.getmembers(SpeechHa) if not name.startswith("_")}
 
-    assert public == {"speak"}
+    assert public == {"check", "speak"}
+    assert list(inspect.signature(SpeechHa.check).parameters) == ["self"]
     assert list(inspect.signature(SpeechHa.speak).parameters) == ["self", "room", "message"]
 
 
@@ -83,6 +84,8 @@ async def test_a_reference_that_names_no_one_script_is_unavailable_and_asks_noth
 
     with pytest.raises(HouseUnavailableError):
         await speech.speak("Kitchen", "Dinner is ready.")
+    with pytest.raises(HouseUnavailableError):
+        speech.check()
 
     assert rig.link.asked == [] and rig.house.script_runs == []
     assert rig.state(Elm.kitchen_ceiling) == "off"
@@ -109,5 +112,7 @@ async def test_a_reference_two_entities_carry_and_an_unsynced_mirror_start_nothi
     rig.view.replace(None)
     with pytest.raises(HouseNotSyncedError):
         await speech.speak("Kitchen", "Dinner is ready.")
+    with pytest.raises(HouseNotSyncedError):
+        speech.check()
 
     assert rig.link.asked == [] and rig.house.script_runs == []

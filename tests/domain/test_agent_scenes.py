@@ -179,6 +179,15 @@ def test_a_file_is_read_whole_or_not_at_all(wire: JsonValue) -> None:
         scenes_from_wire(wire)
 
 
+def test_a_night_light_kept_as_zero_by_an_early_version_is_read_as_lit() -> None:
+    lights: list[JsonValue] = [_light_wire(brightness=0.0, color_temp=2700.0)]
+
+    (kept,) = scenes_from_wire({"format": 1, "scenes": [_scene_wire(lights=lights)]})
+
+    (light,) = kept.lights
+    assert (light.on, light.look) == (True, LightLook(1.0, color_temp=2700.0)), "0 % is off"
+
+
 # ---------------------------------------------------------------- names, saving beside, deleting
 
 
@@ -249,6 +258,15 @@ def test_a_lit_light_keeps_its_brightness_and_the_colour_or_white_of_its_mode() 
         LAMP.ref, True, LightLook(30.0, color=(255, 140, 0))
     )
     assert seen_light(LAMP, white, ()) == SceneLight(LAMP.ref, True, LightLook(color_temp=2700.0))
+
+
+@pytest.mark.parametrize(
+    ("level", "percent"), [(1, 1.0), (2, 1.0), (3, 1.0), (4, 2.0), (255, 100.0)]
+)
+def test_a_lit_light_is_never_kept_as_dark(level: int, percent: float) -> None:
+    dim = make_state("light.lounge_lamp", "on", brightness=level, color_mode="brightness")
+
+    assert seen_light(LAMP, dim, ()) == SceneLight(LAMP.ref, True, LightLook(percent))
 
 
 def test_a_colour_that_is_no_colour_is_not_kept() -> None:

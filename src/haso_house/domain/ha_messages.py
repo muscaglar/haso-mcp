@@ -66,6 +66,7 @@ class HaRequestKind(StrEnum):
     TODO_COMPLETE = "todo_complete"
     LOCATION = "location"
     NOTIFY_PHONE = "notify_phone"
+    NOTIFY_ACTIONS = "notify_actions"
     SPEECH = "speech"
 
 
@@ -74,10 +75,12 @@ class HouseRegistries:
     """The registries, merged: the reply to `FetchRegistries`.
 
     Home Assistant's inheritance is already applied and disabled entities are left out.
+    `unreadable` are the entities that were left out because their row could not be read.
     """
 
     entities: tuple[Entity, ...]
     areas: tuple[Area, ...]
+    unreadable: frozenset[EntityId] = frozenset()
 
 
 class HaRequest[ReplyT]:
@@ -162,6 +165,17 @@ class FetchLocation(HaRequest[HouseLocation]):
     """
 
     kind: ClassVar[HaRequestKind] = HaRequestKind.LOCATION
+
+
+@dataclass(frozen=True, slots=True)
+class FetchNotifyActions(HaRequest[frozenset[str]]):
+    """Load the names of the actions under `notify`, one of which each phone's app registers.
+
+    A read of the list of actions, not a call of one. It takes nothing from anybody; only
+    `NotifyActionsHa` builds it, for `haso-mcp lint`, and only the names survive decoding.
+    """
+
+    kind: ClassVar[HaRequestKind] = HaRequestKind.NOTIFY_ACTIONS
 
 
 @dataclass(frozen=True, slots=True)
@@ -377,10 +391,15 @@ class StateChanged:
 
 @dataclass(frozen=True, slots=True)
 class RegistryChanged:
-    """An entry of a registry was created, updated or removed."""
+    """An entry of a registry was created, updated or removed.
+
+    `describes_only`: the update touched only how a thing is described (its feature mask, its
+    icon, a firmware version), which no permission is read from. False when that is not certain.
+    """
 
     registry: RegistryKind
     fired_at: datetime
+    describes_only: bool = False
 
 
 @dataclass(frozen=True, slots=True)

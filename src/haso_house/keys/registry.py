@@ -31,6 +31,7 @@ from haso_house.domain import (
     key_hash,
 )
 from haso_house.keys.document import parse_clients
+from haso_house.keys.memory import KeptOut, KeyMemory
 from haso_house.ports import (
     Clock,
     KeySource,
@@ -45,6 +46,7 @@ KEY_ENTROPY_BYTES = 32
 SOURCE_TIMEOUT_S = 10.0  # the longest the registry waits for its source
 EXPIRY_WARNING_DAYS = 14.0
 WARNING_REPEAT_S = 86_400.0  # between loads, an expiry warning is repeated once a day
+READS_AT_MOST = 3  # of a source that changes under the read, before the load is given up
 FAILURE_REPEAT_S = 3_600.0  # a poll that keeps failing in the same way says so once an hour
 
 
@@ -107,6 +109,7 @@ class _ExpiryReport:
     """Says how long the clients can still authenticate: one gauge, a warning per client.
 
     A client's figure is in days, to its LONGEST-lived key, and infinite when nothing can expire.
+    A suspended client has none: its keys open nothing, and would hold the gauge down for ever.
     The gauge is the SOONEST of them, so `/metrics`, which needs no key, names no client; the
     warning in the log says which client it is.
     """
@@ -121,7 +124,8 @@ class _ExpiryReport:
         now, tick = self._clock.now(), self._clock.monotonic()
         warn = loaded or tick - self._warned_at >= WARNING_REPEAT_S
         self._warned_at = tick if warn else self._warned_at
-        days = {entry.client.client_id: _days_left(entry, now) for entry in document.entries}
+        served = (entry for entry in document.entries if not entry.client.suspended)
+        days = {entry.client.client_id: _days_left(entry, now) for entry in served}
         soonest = min(days.values(), default=math.inf)
         self._telemetry.gauge(MetricName.KEY_DAYS_UNTIL_EXPIRY, soonest)
         for client_id, left in days.items():
@@ -143,6 +147,7 @@ class KeyRegistry:
     It runs no task of its own: the composition root calls `reload` and `reload_if_changed`.
     A failed load never takes a working document away. `key_alone_ceiling` is the policy's
     key-alone entity cap: a document in which a client states a HIGHER one fails its load.
+    `memory` keeps out what an earlier document took away; the default remembers no restart.
     """
 
     def __init__(
@@ -152,8 +157,10 @@ class KeyRegistry:
         telemetry: Telemetry,
         *,
         key_alone_ceiling: int = DEFAULT_KEY_ALONE_MAX_ENTITIES,
+        memory: KeyMemory | None = None,
     ) -> None:
         self._source = source
+        self._memory = memory or KeyMemory(clock)
         self._ceiling = key_alone_ceiling
         self._clock = clock
         self._telemetry = telemetry
@@ -162,7 +169,10 @@ class KeyRegistry:
         self._fingerprint: str | None = None
         self._last_failure: tuple[str, str | None] | None = None
         self._failure_said = -math.inf
-        self._install(ClientsDocument(0, ()))
+        self._document = ClientsDocument(0, ())
+        self.changed: frozenset[ClientId] = frozenset()
+        """The clients the last load added, removed or changed, a key of theirs included."""
+        self._install(self._document)
 
     def __repr__(self) -> str:
         return f"KeyRegistry(serial={self.serial}, clients={len(self._clients)})"
@@ -194,6 +204,14 @@ class KeyRegistry:
         """Return the client with this id as the CURRENT document has it, or None."""
         return self._clients.get(client_id)
 
+    def still_opens(self, client_id: ClientId, key: KeyHash) -> bool:
+        """Whether the key with this stored hash is this client's now: listed, and not expired."""
+        now = self._clock.now()
+        return any(
+            stored.sha256 == key and client.client_id == client_id and stored.is_valid_at(now)
+            for stored, client in self._credentials
+        )
+
     def everyone(self) -> tuple[Client, ...]:
         """Return every client, in document order."""
         return tuple(self._clients.values())
@@ -211,6 +229,9 @@ class KeyRegistry:
     async def reload_if_changed(self) -> bool:
         """Reload when the source's fingerprint changed; return whether a new document is in force.
 
+        A file that was written again as it was (every deployment copies it) is no new document,
+        unless it would give back what stays out: that is said at every load.
+
         Never raises: a failure is logged (a lasting one every `FAILURE_REPEAT_S`) and retried
         at the next poll.
         """
@@ -223,22 +244,58 @@ class KeyRegistry:
         async with self._loading:
             fingerprint = None
             try:
-                # Taken BEFORE the read, so that an edit landing during the read differs next time.
                 fingerprint = await self._ask(self._source.fingerprint())
                 if polled and fingerprint == self._fingerprint:
                     return False
-                document = await self._ask(self._source.load())
+                fingerprint, document = await self._read(fingerprint)
                 _refuse_raised_caps(document, self._ceiling)
             except Exception as error:  # whatever a source raises, the poll must outlive it
                 return self._failed(error, fingerprint, polled=polled)
-            self._install(document)
+            admitted = await self._memory.admit(document)
+            document = admitted.document
+            calm = self._fingerprint is not None and self._last_failure is None
             self._fingerprint, self._last_failure = fingerprint, None
+            # What stays out makes an older copy equal to the document in force; that is told all
+            # the same (`keys.kept_out`), and so is a memory that could not be read or written.
+            silent = not (admitted.refused or admitted.held or self._memory.failed)
+            if polled and calm and silent and document == self._document:
+                return False  # the file was written again as it was: nothing to put on record
+            self._install(document)
             clients = [entry.client for entry in document.entries]
             wide = sum(c.key_alone.all_areas or c.witness_scope.all_areas for c in clients)
             counts = {"clients": len(clients), "all_area_clients": wide}
             self._telemetry.event(LogEvent.KEYS_LOADED, serial=document.serial, **counts)
+            self._report(admitted)
             self._expiry.publish(document, loaded=True)
             return True
+
+    async def _read(self, before: str) -> tuple[str, ClientsDocument]:
+        """The document, read whole, with the fingerprint it had BEFORE and still had after.
+
+        A file caught in the middle of a save can be valid: without its last lines a suspended
+        client is not suspended, and the clients after them are gone.
+        """
+        for _ in range(READS_AT_MOST):
+            document = await self._ask(self._source.load())
+            after = await self._ask(self._source.fingerprint())
+            if after == before:
+                return before, document
+            before = after
+        raise KeySourceError("it went on changing while it was read")
+
+    def _report(self, admitted: KeptOut) -> None:
+        """Say which clients lost a key by this load, and what it could not give back."""
+        for event, clients in (
+            (LogEvent.KEYS_TAKEN_OUT, admitted.gone),
+            (LogEvent.KEYS_KEPT_OUT, admitted.refused),
+            (LogEvent.KEYS_KEPT_SUSPENDED, admitted.held),
+        ):
+            for client_id in clients:
+                self._telemetry.event(event, key_owner=client_id, serial=admitted.document.serial)
+        if self._memory.failed is not None:
+            operation, kind = self._memory.failed
+            event = LogEvent.KEYS_MEMORY_FAILED
+            self._telemetry.event(event, operation=operation, error_type=kind)
 
     def _failed(self, error: Exception, fingerprint: str | None, *, polled: bool) -> KeySourceError:
         """Log a failed load, a lasting one not at every poll, and word it as the port's error."""
@@ -255,6 +312,11 @@ class KeyRegistry:
         return wait_at_most(self._clock, work, SOURCE_TIMEOUT_S)
 
     def _install(self, document: ClientsDocument) -> None:
+        before, now = (
+            {entry.client.client_id: entry for entry in held.entries}
+            for held in (self._document, document)
+        )
+        self.changed = frozenset(i for i in before | now if before.get(i) != now.get(i))
         self._document = document
         self._clients = {entry.client.client_id: entry.client for entry in document.entries}
         self._credentials = [(key, e.client) for e in document.entries for key in e.keys]

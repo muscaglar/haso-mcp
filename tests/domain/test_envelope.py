@@ -20,6 +20,15 @@ def test_every_reason_has_wording_and_none_belongs_to_ok() -> None:
     assert EnvelopeStatus.OK not in REASON_STATUS.values()
 
 
+def test_a_refusal_for_want_of_an_audit_line_names_the_cause_and_promises_nothing() -> None:
+    """A full disk is full tomorrow too: "try again shortly" would be every answer of every day."""
+    said = ToolEnvelope.because(ReasonCode.AUDIT_UNAVAILABLE).say
+
+    assert said is not None
+    assert "can't write down" in said and "disk" in said
+    assert "shortly" not in said and "again" not in said
+
+
 def test_the_documented_reason_codes_and_their_statuses_are_exactly_the_ones_in_the_code() -> None:
     """A code is never renamed or moved: the table of docs/CONTRACTS.md pins the wire strings."""
     contracts = Path(__file__).resolve().parents[2] / "docs" / "CONTRACTS.md"

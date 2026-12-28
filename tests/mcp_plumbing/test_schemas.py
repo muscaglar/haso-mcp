@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+from dataclasses import replace
 from pathlib import Path
 from typing import Any, cast
 
@@ -11,9 +12,19 @@ from typing import Any, cast
 import jsonschema
 import pytest
 
-from haso_house.domain import MAX_ROUTINE_ABOUT_LENGTH, MAX_ROUTINES, EntryPoint, Mount, tools_of
+from haso_house.domain import (
+    MAX_ROUTINE_ABOUT_LENGTH,
+    MAX_ROUTINES,
+    MAX_TIMED_ROUTINES,
+    ClientConfirm,
+    EntryPoint,
+    Mount,
+    Routine,
+    tools_of,
+)
 from haso_house.policy import parse_policy
 from haso_house.ports import MAX_TOKEN_LENGTH
+from haso_house.testing import elm_policy
 from haso_mcp.descriptions import TOOL_DESCRIPTIONS, household_descriptions, tool_descriptions
 from haso_mcp.schemas import TOOL_SCHEMAS
 from tests.mcp_plumbing.documented_calls import CALLS
@@ -125,6 +136,7 @@ def test_the_longest_routine_list_a_policy_can_declare_still_fits_one_declaratio
     bound = int(promise[1].replace(",", ""))
     assert bound <= 8_192, "docs/CONTRACTS.md section 3.1 allows more than the known client keeps"
     script = {"domain": "script", "platform": "script", "unique_id": "elm-routine"}
+    taking_a_length = {"length": {"min": 10079, "max": 10080, "say": "{length}."}}
     longest = {
         "serial": 1,
         "routines": [
@@ -133,16 +145,34 @@ def test_the_longest_routine_list_a_policy_can_declare_still_fits_one_declaratio
                 "about": "y" * MAX_ROUTINE_ABOUT_LENGTH,
                 "script": script,
                 "say": "Done.",
+                **(taking_a_length if number < MAX_TIMED_ROUTINES else {}),
             }
             for number in range(MAX_ROUTINES)
         ],
     }
 
-    described = tool_descriptions(parse_policy(longest).routines)[EntryPoint.RUN_ROUTINE]
+    declared = parse_policy(longest).routines
+    described = tool_descriptions(declared, confirm=ClientConfirm.ALWAYS)[EntryPoint.RUN_ROUTINE]
     schema = json.dumps(published(EntryPoint.RUN_ROUTINE), separators=(",", ":"))
 
     assert described.count("y" * MAX_ROUTINE_ABOUT_LENGTH) == MAX_ROUTINES
+    assert described.count("[10079-10080 min]") == MAX_TIMED_ROUTINES
     assert len(described) + len(schema) < bound
+
+
+def test_a_routine_that_takes_a_length_is_listed_with_its_limits_and_any_other_as_before() -> None:
+    timed = replace(elm_policy().routines[-1], about=None)
+    plain = replace(timed, length=None)
+
+    def listed(routine: Routine) -> str:
+        described = tool_descriptions((routine,))[EntryPoint.RUN_ROUTINE]
+        return described.rpartition(" Routines: ")[2]
+
+    assert listed(plain) == "fountain_off."
+    assert listed(timed) == "fountain_off [15-1440 min]."
+    assert listed(replace(timed, about="the water off")) == (
+        "fountain_off [15-1440 min] (the water off)."
+    )
 
 
 AREA_CLAUSES = {

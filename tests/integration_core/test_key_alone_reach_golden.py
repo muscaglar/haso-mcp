@@ -89,13 +89,20 @@ async def test_the_reach_list_holds_what_its_reviewer_checked(core: Core) -> Non
 
     # Only the two live voice nodes have any reach: no operator, automation or suspended node.
     assert {entry.client_id for entry in entries} == {KITCHEN, LOUNGE}
-    # The goodnight routine is the ONLY script and the only reach with no room.
+    # The two key-alone routines are the ONLY scripts and the only reach with no room.
     # OPEN OWNER DECISION: a key-alone routine is house-wide today, so the LOUNGE key reaches it
     # too, although the lounge node is meant to reach nothing beyond its own room. If routines
-    # become scoped per client, the lounge line leaves the golden file and this set shrinks.
+    # become scoped per client, the lounge lines leave the golden file and this set shrinks.
     assert {(entry.client_id, entry.routine) for entry in routines} == {
         (KITCHEN, "goodnight"),
         (LOUNGE, "goodnight"),
+        (KITCHEN, "fountain_off"),
+        (LOUNGE, "fountain_off"),
+    }
+    # One of them takes a length of time, and the list says how long a stolen key could ask for.
+    assert {(entry.routine, entry.bounds) for entry in routines} == {
+        ("goodnight", None),
+        ("fountain_off", "15..1440 min"),
     }
     scripts = [entry for entry in entries if entry.service is HouseService.SCRIPT_TURN_ON]
     assert scripts == routines
@@ -134,11 +141,11 @@ async def test_the_reach_list_holds_what_its_reviewer_checked(core: Core) -> Non
     assert elsewhere == {(KITCHEN, Elm.hallway_ceiling)}
 
 
-async def test_a_key_for_all_areas_and_lights_reaches_every_light_and_the_key_alone_routine(
+async def test_a_key_for_all_areas_and_lights_reaches_every_light_and_the_key_alone_routines(
     core: Core,
 ) -> None:
     # The widest scope the file can spell for one domain. Reviewed like the list above. `domains`
-    # does not narrow `run_routine`: the house-wide goodnight line is part of what the key reaches.
+    # does not narrow `run_routine`: the house-wide routines are part of what the key reaches.
     entries = KeyAloneReach(core.engine, core.ids).generate(
         (WALL_PANEL,), core.policy, core.snapshot()
     )
@@ -148,7 +155,10 @@ async def test_a_key_for_all_areas_and_lights_reaches_every_light_and_the_key_al
     assert {entry.service for entry in in_a_room} == {_S.LIGHT_TURN_ON, _S.LIGHT_TURN_OFF}
     assert len({entry.entity_id for entry in in_a_room}) == 13  # the door release is not one
     assert Elm.door_release not in {entry.entity_id for entry in entries}
-    assert [entry.routine for entry in entries if entry.routine] == ["goodnight"]
+    assert [entry.routine for entry in entries if entry.routine] == [
+        "fountain_off",
+        "goodnight",
+    ]
 
 
 def _engine(core: Core, document: PolicyDocument) -> PolicyEngine:
@@ -181,6 +191,8 @@ async def test_a_key_alone_routine_that_asks_first_is_within_reach_as_any_other(
     assert {(entry.client_id, entry.routine) for entry in entries if entry.routine} == {
         (KITCHEN, "goodnight"),
         (LOUNGE, "goodnight"),
+        (KITCHEN, "fountain_off"),
+        (LOUNGE, "fountain_off"),
         (KITCHEN, "restart_home_assistant"),
         (LOUNGE, "restart_home_assistant"),
     }

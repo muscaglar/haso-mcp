@@ -110,6 +110,9 @@ def test_masks_that_lengthen_a_text_cannot_push_it_past_the_cap() -> None:
         (make_entity("zone.home"), False),
         (make_entity("alarm_control_panel.house"), False),
         (make_entity("sensor.phone_geocoded_location", platform="mobile_app"), False),
+        (make_entity("sensor.ana_phone_area", platform="bermuda"), False),
+        (make_entity("text.last_heard", platform="mqtt", labels=("haso_private",)), False),
+        (make_entity("text.shopping_note", platform="mqtt"), True),
         (make_entity("sensor.kitchen_temperature"), True),
         (make_entity("lock.front_door"), True),
         (None, True),  # a row about no entity: "Home Assistant started"

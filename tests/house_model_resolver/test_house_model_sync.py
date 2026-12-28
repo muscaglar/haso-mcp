@@ -102,6 +102,7 @@ async def test_a_finished_sync_is_reported_with_counts_and_never_with_names(
         "generation": 1,
         "entities": entities,
         "areas": 5,
+        "unreadable": 0,
         "duration_ms": 250.0,
     }
     (span,) = telemetry.spans_named(SpanName.HOUSE_SYNC)

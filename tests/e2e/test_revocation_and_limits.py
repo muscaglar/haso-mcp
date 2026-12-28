@@ -8,10 +8,19 @@ call, fills the audit log with one record a minute at most, and never delays a v
 from __future__ import annotations
 
 from dataclasses import replace
+from datetime import timedelta
 from typing import Any
 
+import pytest
+
 from haso_house.domain import AuditEvent, AuditKind, ReasonCode
-from haso_house.testing import KITCHEN_NODE_KEY, Elm, client_entry, kitchen_node
+from haso_house.testing import (
+    KITCHEN_NODE_KEY,
+    KITCHEN_NODE_NEXT_KEY,
+    Elm,
+    client_entry,
+    kitchen_node,
+)
 from tests.e2e.harness import LONG_POLL_S, Answer, Cottage, act, edited_clients, turn
 
 OPEN_BLIND = act("open", ids=[Elm.lounge_blind])
@@ -63,6 +72,48 @@ async def test_a_client_suspended_mid_confirmation_confirms_nothing(cottage: Cot
     assert ended.outcome == ("refused", "client_suspended")
     assert (await cottage.call(KITCHEN_NODE_KEY, "find", {})).http_status == 403
     assert cottage.state_of(Elm.lounge_blind) == "closed"
+
+
+@pytest.mark.parametrize("ends", ["taken out of the file", "expired during the wait"])
+async def test_one_of_two_keys_that_goes_mid_confirmation_confirms_nothing(
+    cottage: Cottage, ends: str
+) -> None:
+    # The client is the same as before, to the last detail: only the key that asked is gone.
+    kitchen = client_entry(kitchen_node(), KITCHEN_NODE_KEY, KITCHEN_NODE_NEXT_KEY)
+    old, new = kitchen.keys
+    if ends == "expired during the wait":
+        soon = replace(old, not_after=cottage.clock.now() + timedelta(seconds=8))
+        await cottage.edit_clients(
+            edited_clients("kitchen-node", replace(kitchen, keys=(soon, new)))
+        )
+    first = await cottage.call(KITCHEN_NODE_KEY, "act", OPEN_BLIND)
+    long_poll = cottage.begin(cottage.call(KITCHEN_NODE_KEY, "act", OPEN_BLIND, state=first.state))
+    await cottage.clock.settle()
+
+    left = edited_clients("kitchen-node", replace(kitchen, keys=(new,)), serial=5)
+    if ends == "taken out of the file":
+        await cottage.edit_clients(left)
+    else:
+        await cottage.clock.advance(5.0)
+    await cottage.press(Elm.kitchen_button)
+
+    ended = await cottage.finish(long_poll, after_s=LONG_POLL_S)
+    assert ended.outcome == ("refused", "client_suspended")
+    assert cottage.state_of(Elm.lounge_blind) == "closed"
+
+
+async def test_a_key_added_during_the_wait_stops_nobody(cottage: Cottage) -> None:
+    kitchen = client_entry(kitchen_node(), KITCHEN_NODE_KEY)
+    await cottage.edit_clients(edited_clients("kitchen-node", kitchen))
+    first = await cottage.call(KITCHEN_NODE_KEY, "act", OPEN_BLIND)
+    long_poll = cottage.begin(cottage.call(KITCHEN_NODE_KEY, "act", OPEN_BLIND, state=first.state))
+    await cottage.clock.settle()
+
+    both = client_entry(kitchen_node(), KITCHEN_NODE_KEY, KITCHEN_NODE_NEXT_KEY)
+    await cottage.edit_clients(edited_clients("kitchen-node", both, serial=5))
+    await cottage.press(Elm.kitchen_button)
+
+    assert (await cottage.finish(long_poll, after_s=LONG_POLL_S)).outcome == ("ok", None)
 
 
 # -------------------------------------------------------------------------------- rate limit

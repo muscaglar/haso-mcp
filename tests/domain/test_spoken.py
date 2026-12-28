@@ -241,6 +241,29 @@ def test_a_moment_and_today_are_both_of_the_houses_zone_not_of_utc() -> None:
     )
 
 
+@pytest.mark.parametrize(
+    ("hour", "after_hours", "words"),
+    [
+        (10, 6, "four o'clock in the afternoon"),
+        (18, 6, "midnight"),
+        (18, 7, "tomorrow at one o'clock in the morning"),
+        (10, 24, "tomorrow at ten o'clock in the morning"),
+        (10, 48, "Wednesday the ninth of December at ten o'clock in the morning"),
+    ],
+)
+def test_until_when_a_thing_lasts_names_the_day_only_when_it_is_another(
+    hour: int, after_hours: int, words: str
+) -> None:
+    now = datetime(2026, 12, 7, hour, 0, tzinfo=UTC)  # a Monday, and London keeps UTC
+
+    assert SPOKEN.until(now + timedelta(hours=after_hours), now) == words
+
+
+def test_until_when_is_not_said_without_a_language_or_a_zone() -> None:
+    assert SpokenForms.of(SpokenConfig(), None).until(NOW, NOW) is None
+    assert SPOKEN_OFF.until(NOW, NOW) is None
+
+
 def test_summer_time_moves_the_clock_that_is_read_out() -> None:
     summer = datetime(2026, 7, 1, 5, 58, tzinfo=UTC)
 

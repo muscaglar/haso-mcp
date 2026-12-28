@@ -152,6 +152,19 @@ async def test_a_list_nobody_configured_a_list_that_is_gone_and_a_house_that_is_
     assert _open(cottage) == ["Bread"]
 
 
+async def test_a_model_is_told_the_names_of_the_lists_with_the_default_first(
+    tmp_path: Path,
+) -> None:
+    household = tmp_path / "household.yaml"
+    household.write_text(YAML.replace("default: shopping", "default: jobs"))
+    async with open_cottage(_furnish, household_file=household) as cottage:
+        listed = await cottage.rpc(KITCHEN_NODE_KEY, "tools/list", {}, mount=HOUSEHOLD)
+
+    told = {tool["name"]: tool["description"] for tool in listed.result["tools"]}
+    named = ' Lists: "jobs"; "shopping". The first is meant when none is named.'
+    assert list(told) == TOOLS and all(each.endswith(named) for each in told.values())
+
+
 async def test_the_tools_need_the_household_scopes_and_stay_on_their_mount(
     cottage: Cottage,
 ) -> None:
@@ -181,6 +194,52 @@ async def test_without_the_todo_key_the_tools_are_not_listed_and_answer_as_unkno
 
     assert listed == ["notes_search", "notes_read", "notes_append"]
     assert called.message["error"]["message"] == "Unknown tool"
+    assert _open(cottage) == ["Bread"]
+
+
+async def test_six_things_in_one_call_cost_one_write_and_all_stand_on_the_list(
+    cottage: Cottage,
+) -> None:
+    also = ["eggs", "butter", "cheese", "apples", "tea"]
+
+    answers = [
+        await _todo(cottage, "todo_add", {"item": "milk", "also": also}, "s1") for _ in range(2)
+    ]
+
+    assert [answer.envelope["say"] for answer in answers] == ["Added 6 things."] * 2
+    assert _open(cottage) == ["Bread", *["milk", *also] * 2]
+
+
+async def test_a_slow_cloud_list_is_answered_and_audited_before_a_node_gives_up(
+    cottage: Cottage,
+) -> None:
+    things = [f"thing {number}" for number in range(1, 13)]
+    cottage.link.answer_late(AddTodoItem, 1.1)
+    asking = cottage.begin(
+        _todo(cottage, "todo_add", {"item": things[0], "also": things[1:]}, "s1")
+    )
+    await cottage.clock.settle()
+
+    answer = await cottage.finish(asking, after_s=7.9)  # a node waits for eight seconds
+
+    assert answer.outcome == ("partial", "some_calls_failed")
+    assert _open(cottage) == ["Bread", *things[:5]]
+    assert answer.detail == {"added": 5, "not_added": things[5:]}
+    assert all(missing in answer.envelope["say"] for missing in things[5:])
+    (record,) = cottage.records(AuditKind.TOOL_CALL)
+    assert (record.status, record.text) == ("partial", f"shopping: {'; '.join(things)}")
+
+
+async def test_five_things_are_ticked_off_by_one_call_that_costs_one_write(
+    cottage: Cottage,
+) -> None:
+    also = ["eggs", "butter", "cheese", "tea"]
+    await _todo(cottage, "todo_add", {"item": "milk", "also": also}, "s1")
+
+    ticked = await _todo(cottage, "todo_done", {"item": "milk", "also": [*also, "jam"]}, "s1")
+
+    assert ticked.outcome == ("partial", "some_calls_failed")
+    assert ticked.envelope["say"] == "I ticked off 5 of 6 things. I can't find jam on the list."
     assert _open(cottage) == ["Bread"]
 
 

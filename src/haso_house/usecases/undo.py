@@ -28,6 +28,7 @@ from haso_house.domain import (
     IdempotencyKey,
     LightLook,
     ProposedWork,
+    lit_percent,
     mutes_by_volume,
     rgb_of,
 )
@@ -42,11 +43,11 @@ UNDONE = "Undone."
 UNDONE_WITHIN_BOUNDS = "I put it back as far as I'm allowed to."
 """What `undo` says when a clamp kept the old value away: "Undone." would not be true."""
 
-_FULL_BRIGHTNESS = 255
 _PERCENT = 100
 _PLAIN_MODES = frozenset({"onoff", "brightness", "white"})
 _DEAD = "unavailable"
-"""Exactly this state: the device does not answer, so the call to it fails and changes nothing."""
+"""In exactly this state, or with none at all yet, a device does not answer: the call to it fails
+and changes nothing."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -89,7 +90,7 @@ def _level(attribute: str, kind: ActionKind, scale: float = 1.0) -> _Reader:
 def _brightness(state: EntityState) -> Restore | None:
     level = _number(state, "brightness")
     if state.state == "on" and level is not None:
-        return Restore(_K.SET_BRIGHTNESS, round(level * _PERCENT / _FULL_BRIGHTNESS))
+        return Restore(_K.SET_BRIGHTNESS, lit_percent(level))
     return Restore(_K.TURN_OFF) if state.state == "off" else None
 
 
@@ -102,7 +103,7 @@ def _look(state: EntityState) -> Restore | None:
     if state.state != "on":
         return Restore(_K.TURN_OFF) if state.state == "off" else None
     level = _number(state, "brightness")
-    brightness = None if level is None else float(round(level * _PERCENT / _FULL_BRIGHTNESS))
+    brightness = None if level is None else lit_percent(level)
     mode = state.attributes.get("color_mode")
     if mode in _PLAIN_MODES:  # a light that shows no colour and no white of its own
         return Restore(_K.TURN_ON) if brightness is None else Restore(_K.SET_BRIGHTNESS, brightness)
@@ -194,16 +195,18 @@ def prior_of(
     found: dict[EntityId, Restore] = {}
     for entity_id in entity_ids:
         state = snapshot.state(entity_id)
-        if state is not None and state.state == _DEAD:
+        if state is None or state.state == _DEAD:
             continue  # it will be a failed target, and must not make the others `not_undoable`
-        reader = _reader(work.kind, snapshot.entity(entity_id))
-        restore = None if state is None else reader(state)
+        restore = _reader(work.kind, snapshot.entity(entity_id))(state)
         if restore is None:
             return None
         if restore != asked:
             found[entity_id] = restore
     return found
 
+
+_NO_RUN = DecisionId("no-run")
+"""What a scene that was saved stands under: policy decided no run, so there is no id to match."""
 
 _NO_VOLUMES: Mapping[EntityId, float] = MappingProxyType({})
 
@@ -214,6 +217,8 @@ class Undoable:
 
     `volumes` are those a `mute` of players that cannot mute found, in percent: what its inverse,
     an `unmute`, sets back, as the undo of a `set_volume` sets back the volume it found.
+    `running`: it was sent to the house and has not ended, so nobody knows yet what it changed.
+    `unanswered`: every target of a run of which a call was never answered, else none.
     """
 
     decision_id: DecisionId
@@ -222,10 +227,17 @@ class Undoable:
     forget_at: float
     undone_by: IdempotencyKey | None = None
     volumes: Mapping[EntityId, float] = _NO_VOLUMES
+    running: bool = False
+    unanswered: frozenset[EntityId] = frozenset()
 
 
 class UndoMemory:
     """Each client's LAST executed action, for five minutes. In memory: a restart forgets it.
+
+    An action counts from the moment it is SENT, not from the moment it ends: while it runs there
+    is nothing to undo, for "undo that" means it and not the one before; and of two that overlap
+    the one asked last is the last, whichever ends first. One in which nothing can have changed
+    gives the place back to the one before.
 
     It logs what it made of every run (`undo.remembered`: an outcome and a count, never an entity
     id), so that the log of a client says why a later `undo` was refused.
@@ -234,7 +246,19 @@ class UndoMemory:
     def __init__(self, clock: Clock, telemetry: Telemetry) -> None:
         self._clock = clock
         self._telemetry = telemetry
-        self._last: dict[ClientId, Undoable] = {}
+        self._actions: dict[ClientId, tuple[Undoable, ...]] = {}
+        """Per client, in the order they were sent: at most one that ended, then those running."""
+
+    def begin(self, client_id: ClientId, ref: ActuationRef, decision_id: DecisionId) -> None:
+        """Make the action that is about to be sent the client's last. An `undo` is not one."""
+        if ref.undo_of is None:
+            forget_at = self._clock.monotonic() + UNDO_WINDOW_S
+            running = Undoable(decision_id, (), None, forget_at, running=True)
+            self._actions[client_id] = (*self._actions.get(client_id, ()), running)
+
+    def drop(self, client_id: ClientId, decision_id: DecisionId) -> None:
+        """Take back a `begin`: nothing was sent, or nothing can have changed."""
+        self._put(client_id, decision_id, None)
 
     def after_run(
         self,
@@ -246,28 +270,35 @@ class UndoMemory:
         dispatched: float,
         volumes: Mapping[EntityId, float] = _NO_VOLUMES,
     ) -> None:
-        """Make the run that just ended the client's last action; `prior` is `prior_of` it.
+        """File what the run that just ended changed; `prior` is `prior_of` it.
 
-        A replay, and a run in which no call was accepted, leave what was remembered: nothing
-        ran, and a replay's snapshot is no "before". `dispatched` is the monotonic time just
-        before the executor was asked, which is never later than its replay window began.
-        `volumes` are those the run's `mute` found, as `MutedVolumes.after_run` kept them.
+        A run in which nothing can have changed leaves what was remembered before it. One whose
+        call was never answered MAY have changed its target, so it counts: putting back a light
+        that never changed does no harm, and putting back the light before it does.
+        A person who heard "it didn't respond" says it once more, and that run finds everything as
+        asked: "undo that" then means what the unanswered one changed (`_said_again`).
+        `dispatched` is the monotonic time just before the executor was asked, which is never
+        later than its replay window began. `volumes` are those the run's `mute` found, as
+        `MutedVolumes.after_run` kept them.
         """
-        if report.replayed or not report.executed_ids:
-            if not report.replayed:
-                self.release(client_id, ref)  # no call was accepted: it is not undone
-            return
         if ref.undo_of is not None:
-            earlier = self._last.get(client_id)
-            if earlier is not None and earlier.decision_id == ref.undo_of:
-                # One level only: it is not undone twice. It is kept just for as long as the
-                # executor REPLAYS this key; after that the same key would run the inverse again.
-                forget_at = min(earlier.forget_at, dispatched + REPLAY_WINDOW_S)
-                undone = replace(earlier, undone_by=ref.idempotency_key, forget_at=forget_at)
-                self._last[client_id] = undone
-                self._say(UndoOutcome.UNDONE)
+            if not report.executed_ids:
+                self.release(client_id, ref)  # no call was accepted: it is not undone
+                return
+            for earlier in self._actions.get(client_id, ()):
+                if earlier.decision_id == ref.undo_of:
+                    # One level only: it is not undone twice. It is kept just for as long as the
+                    # executor REPLAYS this key; after that the key would run the inverse again.
+                    forget_at = min(earlier.forget_at, dispatched + REPLAY_WINDOW_S)
+                    undone = replace(earlier, undone_by=ref.idempotency_key, forget_at=forget_at)
+                    self._swap(client_id, earlier, undone)
+                    self._say(UndoOutcome.UNDONE)
             return
-        kept = {} if prior is None else {e: prior[e] for e in report.executed_ids if e in prior}
+        touched = report.touched_ids
+        if not touched:
+            self.drop(client_id, report.decision_id)
+            return
+        kept = {} if prior is None else {e: prior[e] for e in touched if e in prior}
         states = set(kept.values())
         if prior is None:
             outcome = UndoOutcome.NOT_UNDOABLE
@@ -275,21 +306,48 @@ class UndoMemory:
             outcome = UndoOutcome.REMEMBERED
         else:  # ONE inverse action or none: targets that were in different states have none
             outcome = UndoOutcome.MIXED_STATES if states else UndoOutcome.UNCHANGED
-        self._say(outcome, len(kept))
-        if outcome is UndoOutcome.UNCHANGED:
-            self._last.pop(client_id, None)  # every target was as asked: nothing to put back
-            return
         remembered = outcome is UndoOutcome.REMEMBERED
         restore, ids = (states.pop(), tuple(kept)) if remembered else (None, ())
-        forget_at = self._clock.monotonic() + UNDO_WINDOW_S
+        now = self._clock.monotonic()
+        # Every target was as asked: nothing to put back, and not the action before it either.
+        forget_at = now if outcome is UndoOutcome.UNCHANGED else now + UNDO_WINDOW_S
         found = MappingProxyType({e: v for e, v in volumes.items() if e in ids})
-        self._last[client_id] = Undoable(report.decision_id, ids, restore, forget_at, volumes=found)
+        targets, none = frozenset(touched), frozenset[EntityId]()
+        lost = none if targets.isdisjoint(report.failed_ids) else targets
+        ended = Undoable(
+            report.decision_id, ids, restore, forget_at, volumes=found, unanswered=lost
+        )
+        if outcome is UndoOutcome.UNCHANGED:
+            ended = self._said_again(client_id, targets, ended)
+        if self._put(client_id, report.decision_id, ended):
+            self._say(outcome, len(kept))
+
+    def _said_again(
+        self, client_id: ClientId, targets: frozenset[EntityId], repeat: Undoable
+    ) -> Undoable:
+        """What a run that found all its `targets` as asked leaves to undo: `repeat`, so nothing.
+
+        Unless the action before it was never answered and had the same targets: then that one,
+        until a repeat of it is answered. After an answered one there is nothing, as ever.
+        """
+        earlier = next(iter(self._actions.get(client_id, ())), repeat)
+        if earlier.undone_by is None and earlier.unanswered == targets:
+            return replace(earlier, unanswered=repeat.unanswered)
+        return repeat
+
+    def not_undoable(self, client_id: ClientId) -> None:
+        """Make something that was no run, and has no inverse, the client's last action."""
+        forget_at = self._clock.monotonic() + UNDO_WINDOW_S
+        self._actions[client_id] = (Undoable(_NO_RUN, (), None, forget_at),)
+        self._say(UndoOutcome.NOT_UNDOABLE)
 
     def last(self, client_id: ClientId, key: IdempotencyKey) -> Undoable | None:
         """What an `undo` under `key` reverses; None when there is nothing (left) to undo."""
-        entry = self._last.get(client_id)
+        entry = self._newest(client_id)
         if entry is None or self._clock.monotonic() >= entry.forget_at:
-            self._last.pop(client_id, None)
+            self._actions.pop(client_id, None)
+            return None
+        if entry.running:
             return None
         # One level only. The key that undid it may ask again: the executor replays its report.
         return entry if entry.undone_by in (None, key) else None
@@ -300,27 +358,45 @@ class UndoMemory:
         `last` is read before admission and policy, which await: two undos in flight both saw
         "not undone yet". This check and its mark have no await between them.
         """
-        entry = self._last.get(client_id)
+        entry = self._newest(client_id)
         if entry is None or entry.decision_id != ref.undo_of:
-            return False  # forgotten, or another action ran since `last` was read
+            return False  # forgotten, or another action was sent since `last` was read
         if entry.undone_by not in (None, ref.idempotency_key):
             return False
-        self._last[client_id] = replace(entry, undone_by=ref.idempotency_key)
+        self._swap(client_id, entry, replace(entry, undone_by=ref.idempotency_key))
         return True
+
+    def hung_up(self) -> None:
+        """Say that a caller hung up on its run: there is nothing to undo until that run ends."""
+        self._say(UndoOutcome.FORGOTTEN)
 
     def release(self, client_id: ClientId, ref: ActuationRef) -> None:
         """Give back a claim whose run changed nothing, so that another key may try."""
-        entry = self._last.get(client_id)
-        if entry is not None and (entry.decision_id, entry.undone_by) == (
-            ref.undo_of,
-            ref.idempotency_key,
-        ):
-            self._last[client_id] = replace(entry, undone_by=None)
+        for entry in self._actions.get(client_id, ()):
+            if (entry.decision_id, entry.undone_by) == (ref.undo_of, ref.idempotency_key):
+                self._swap(client_id, entry, replace(entry, undone_by=None))
 
-    def forget(self, client_id: ClientId) -> None:
-        """Drop what the client could undo: its call was abandoned while the run went on."""
-        self._last.pop(client_id, None)
-        self._say(UndoOutcome.FORGOTTEN)
+    def _newest(self, client_id: ClientId) -> Undoable | None:
+        return next(reversed(self._actions.get(client_id, ())), None)
+
+    def _put(self, client_id: ClientId, decision_id: DecisionId, ended: Undoable | None) -> bool:
+        """Put `ended` in the place of its own run, and drop what was sent before it.
+
+        None drops only the run. False: a newer action has ended already, so it is not the last.
+        """
+        actions = self._actions.get(client_id, ())
+        for place, entry in enumerate(actions):
+            if entry.running and entry.decision_id == decision_id:
+                after = actions[place + 1 :]
+                self._actions[client_id] = (
+                    (*actions[:place], *after) if ended is None else (ended, *after)
+                )
+                return True
+        return False
+
+    def _swap(self, client_id: ClientId, entry: Undoable, by: Undoable) -> None:
+        actions = self._actions[client_id]
+        self._actions[client_id] = tuple(by if held is entry else held for held in actions)
 
     def _say(self, outcome: UndoOutcome, entity_count: int = 0) -> None:
         self._telemetry.event(LogEvent.UNDO_REMEMBERED, outcome=outcome, entity_count=entity_count)

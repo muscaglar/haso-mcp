@@ -58,7 +58,7 @@ _NOT_OURS = frozenset(
 
 
 @cache
-def _tracked_text_files() -> tuple[Path, ...]:
+def tracked_text_files() -> tuple[Path, ...]:
     """Every text file git tracks, found once for all the rules.
 
     What is on one machine only (a coverage database, a local note, a file not added yet) is not
@@ -97,7 +97,7 @@ def test_no_secret_address_or_developers_path_is_committed(what: str) -> None:
     forbidden = re.compile(pattern)
     offenders = [
         f"{path.relative_to(REPO)}:{number}"
-        for path in _tracked_text_files()
+        for path in tracked_text_files()
         if path.suffix.endswith(suffix) and path != Path(__file__).resolve()
         for number, line in enumerate(_lines_of(path), 1)
         if forbidden.search(line)

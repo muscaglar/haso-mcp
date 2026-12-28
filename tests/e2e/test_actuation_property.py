@@ -55,6 +55,7 @@ from haso_house.testing import (
 from tests.e2e.harness import act, edited_clients, open_cottage, turn
 
 SENTENCE = "do the thing"
+COOKING = EntityId("scene.kitchen_cooking")
 UNAUDITED_SCENE = "scene.kitchen_party"
 UNAUDITED_SCRIPT = "script.open_everything"
 
@@ -285,6 +286,24 @@ def test_handle_utterance_only_ever_reaches_the_frozen_table(
 def test_the_property_goes_red_for_a_call_it_forbids(forbidden: ServiceCall, tool: str) -> None:
     with pytest.raises(AssertionError):
         assert_inside_the_frozen_table([forbidden], tool)
+
+
+async def test_an_audited_scene_that_was_edited_since_is_left_alone_and_the_person_is_told() -> (
+    None
+):
+    def edited(house: FakeHouse) -> None:
+        house.set_state(COOKING, "unknown", entity_id=[Elm.server_rack])
+
+    async with open_cottage(edited) as cottage:
+        run = act("turn_on", ids=[COOKING])
+        answer = await cottage.call(KITCHEN_NODE_KEY, "act", run)
+
+        assert answer.outcome == ("miss", "no_match")
+        assert answer.envelope["say"] == (
+            "That scene has changed since the owner looked it over, so I've left it alone. "
+            "Please ask them to look at it again."
+        )
+        assert cottage.link.service_calls == ()
 
 
 async def test_an_unaudited_scene_or_script_in_the_callers_own_room_never_runs() -> None:

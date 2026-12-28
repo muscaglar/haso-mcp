@@ -7,13 +7,15 @@ planner, a small honest challenge ledger and a scripted witness source.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Generator, Iterable, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import timedelta
 
 from haso_house.domain import (
     DEFAULT_CHALLENGE_TTL_S,
     MAX_CHALLENGE_ROUNDS,
+    REPLAY_WINDOW_S,
     ActionKind,
     ActuationRef,
     ApprovedAction,
@@ -42,6 +44,7 @@ from haso_house.domain import (
     FindRequest,
     FindResult,
     HouseSnapshot,
+    IdempotencyKey,
     PolicyExplanation,
     ProposedAction,
     Resolution,
@@ -49,6 +52,7 @@ from haso_house.domain import (
     SoftConfirmation,
     StateChanged,
     TargetSelector,
+    ToolEnvelope,
 )
 from haso_house.ports import (
     ChallengeBusyError,
@@ -215,16 +219,20 @@ class RecordingRunner:
     Attributes:
         executed: Every action it was given, in order.
         failing: Entity ids to report as FAILED instead.
+        late: Entity ids to report as TIMED_OUT instead: they may have changed all the same.
         error: When set, `execute` raises it (an `IdempotencyConflictError`, say).
         gate: When set, a run waits for it before it reports: a run its caller can abandon.
+        abandoned: What to tell of each run whose caller hung up, with its action, in order.
     """
 
     def __init__(self, clock: Clock, failing: Iterable[EntityId] = ()) -> None:
         self._clock = clock
         self.executed: list[ApprovedAction] = []
         self.failing: set[EntityId] = set(failing)
+        self.late: set[EntityId] = set()
         self.error: Exception | None = None
         self.gate: asyncio.Event | None = None
+        self.abandoned: list[tuple[ApprovedAction, Callable[[ExecutionReport | None], None]]] = []
 
     async def execute(self, action: ApprovedAction) -> ExecutionReport:
         """Remember the action and build the report a real run would have produced."""
@@ -233,13 +241,25 @@ class RecordingRunner:
         self.executed.append(action)
         if self.gate is not None:
             await self.gate.wait()
+        return self.report_of(action)
+
+    def when_ended(
+        self, action: ApprovedAction, tell: Callable[[ExecutionReport | None], None]
+    ) -> None:
+        """Keep `tell`: a test ends the abandoned run itself, with `tell(report_of(action))`."""
+        self.abandoned.append((action, tell))
+
+    def report_of(self, action: ApprovedAction) -> ExecutionReport:
+        """The report a run of `action` that ends now would leave."""
         now = self._clock.now()
+
+        def status(entity_id: EntityId) -> CallStatus:
+            if entity_id in self.late:
+                return CallStatus.TIMED_OUT
+            return CallStatus.FAILED if entity_id in self.failing else CallStatus.EXECUTED
+
         outcomes = tuple(
-            EntityOutcome(
-                entity_id,
-                call.service,
-                CallStatus.FAILED if entity_id in self.failing else CallStatus.EXECUTED,
-            )
+            EntityOutcome(entity_id, call.service, status(entity_id))
             for call in action.calls
             for entity_id in call.entity_ids
         )
@@ -397,6 +417,39 @@ class FakeChallengeLedger:
             self.cancel(challenge_id)
             raise ChallengeExpiredError("the deadline has passed")
         return challenge
+
+
+class FakeConfirmedWords:
+    """`ConfirmedWords` in two plain collections: the port's promises, unbounded."""
+
+    def __init__(self, clock: Clock) -> None:
+        self._clock = clock
+        self._running: set[tuple[ClientId, IdempotencyKey, ArgsDigest]] = set()
+        self._words: dict[tuple[ClientId, IdempotencyKey, ArgsDigest], tuple[str, float]] = {}
+
+    @contextmanager
+    def underway(self, client_id: ClientId, ref: ActuationRef) -> Generator[None]:
+        """Remember that it runs, however the block is left."""
+        call = (client_id, ref.idempotency_key, ref.args_digest)
+        self._running.add(call)
+        try:
+            yield
+        finally:
+            self._running.discard(call)
+
+    def keep_words(self, client_id: ClientId, ref: ActuationRef, answer: ToolEnvelope) -> None:
+        """Keep the words for one replay window from now."""
+        until = self._clock.monotonic() + REPLAY_WINDOW_S
+        call = (client_id, ref.idempotency_key, ref.args_digest)
+        self._words[call] = (answer.say or "I've already done that.", until)
+
+    def told(self, client_id: ClientId, ref: ActuationRef) -> str | None:
+        """That it is still running, or what it was answered."""
+        call = (client_id, ref.idempotency_key, ref.args_digest)
+        if call in self._running:
+            return "I'm still working on that."
+        words, until = self._words.get(call, (None, 0.0))
+        return words if self._clock.monotonic() < until else None
 
 
 class ScriptedWitnessSource:

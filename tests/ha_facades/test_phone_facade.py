@@ -12,7 +12,7 @@ import pytest
 
 from haso_house.domain import CallService, InvalidValueError, NotifyPhone, PhonePush
 from haso_house.ha import PhoneHa
-from haso_house.ports import HaRequestFailedError
+from haso_house.ports import HaRequestFailedError, HouseUnavailableError
 from tests.ha_facades.voice_rig import VoiceRig, voice_rig
 
 ALICE = "mobile_app_alice_phone"
@@ -25,12 +25,23 @@ def _rig() -> tuple[VoiceRig, PhoneHa]:
     return rig, PhoneHa(rig.link, [ALICE, "mobile_app_ben_phone"])
 
 
-def test_the_facade_offers_one_call_that_takes_a_listed_action_and_a_push() -> None:
+def test_the_facade_offers_a_look_and_one_call_that_takes_a_listed_action_and_a_push() -> None:
     public = {name for name, _ in inspect.getmembers(PhoneHa) if not name.startswith("_")}
 
     assert {
         name: list(inspect.signature(getattr(PhoneHa, name)).parameters) for name in public
-    } == {"send": ["self", "action", "push"]}
+    } == {"check": ["self"], "send": ["self", "action", "push"]}
+
+
+def test_the_look_sends_nothing_and_raises_while_there_is_no_connection() -> None:
+    rig, phones = _rig()
+
+    phones.check()
+    rig.link.disconnect()
+
+    with pytest.raises(HouseUnavailableError):
+        phones.check()
+    assert rig.link.asked == []
 
 
 async def test_it_sends_one_push_to_the_listed_phone_and_changes_no_state() -> None:

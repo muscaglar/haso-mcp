@@ -8,8 +8,10 @@ documentation says.
 
 from __future__ import annotations
 
-from haso_house.domain import HaRequestKind, NotifyPhone, PhonePush
-from haso_house.ha.commands import decode, encode
+import pytest
+
+from haso_house.domain import FetchNotifyActions, HaRequestKind, JsonValue, NotifyPhone, PhonePush
+from haso_house.ha.commands import HaDecodeError, decode, encode
 
 LINK = "https://maps.apple.com/directions?destination=Old%20Mill%2C%20Elm%20Lane&mode=walking"
 TAG = "haso-route-d50bf37d52b6"
@@ -45,3 +47,35 @@ def test_a_note_has_no_reply_to_read() -> None:
 
     assert decode(sent, [{"context": {"id": "01J"}}]) is None
     assert decode(sent, [None]) is None
+
+
+def test_the_phones_there_are_is_read_with_one_frame_that_names_nothing_and_calls_nothing() -> None:
+    (frame,) = encode(FetchNotifyActions())
+
+    assert frame == {"type": "get_services"}
+    assert FetchNotifyActions.kind is HaRequestKind.NOTIFY_ACTIONS
+
+
+@pytest.mark.parametrize(
+    ("reply", "names"),
+    [
+        (
+            {
+                "light": {"turn_on": {"name": "Turn on"}},
+                "notify": {"mobile_app_alice_phone": {"fields": {}}, "send_message": {}},
+            },
+            {"mobile_app_alice_phone", "send_message"},
+        ),
+        ({"light": {"turn_on": {}}}, set[str]()),  # a house with nothing to notify
+    ],
+)
+def test_of_every_action_of_the_house_only_the_names_under_notify_are_kept(
+    reply: JsonValue, names: set[str]
+) -> None:
+    assert decode(FetchNotifyActions(), [reply]) == names
+
+
+@pytest.mark.parametrize("reply", [None, [], {"notify": ["mobile_app_alice_phone"]}])
+def test_a_list_of_actions_of_another_shape_is_loud(reply: JsonValue) -> None:
+    with pytest.raises(HaDecodeError):
+        decode(FetchNotifyActions(), [reply])

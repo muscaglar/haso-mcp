@@ -28,7 +28,7 @@ UNKNOWN_RESOURCE = {"code": -32602, "message": "Unknown resource"}
 
 KITCHEN_HEARS = [
     "Kitchen", "Lounge", "living room", "Hallway", "goodnight", "welcome home",
-    "restart home assistant",
+    "restart home assistant", "fountain off",
     "Hallway Ceiling", "Hallway Porch", "Kitchen Ceiling", "Kitchen Counter", "Kitchen Table",
     "Lounge Ceiling", "Lounge Lamp", "Lounge Shelf", "Lounge Thermostat", "Lounge Blind",
     "Kitchen Speaker", "Lounge Speaker", "Lounge Tv", "Kitchen Cooking", "Lounge Movie",
@@ -44,6 +44,7 @@ text helper, which stand in no area; not the scripts, which are said as their ro
 
 LOUNGE_HEARS = [
     "Lounge", "living room", "goodnight", "welcome home", "restart home assistant",
+    "fountain off",
     "Lounge Ceiling", "Lounge Lamp", "Lounge Shelf", "Lounge Thermostat", "Lounge Blind",
     "Lounge Speaker", "Lounge Tv", "Lounge Movie", "Lounge Lamp Power", "Lounge Confirm Button",
 ]  # fmt: skip

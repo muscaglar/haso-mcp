@@ -23,6 +23,7 @@ from haso_house.domain import (
     AnnounceSource,
     AreaId,
     Client,
+    ClientConfirm,
     ClientEntry,
     ClientId,
     ClientKind,
@@ -35,6 +36,7 @@ from haso_house.domain import (
     KeyHash,
     LabelId,
     OutboxPriority,
+    RoutineId,
     Scope,
     WitnessScope,
     key_hash,
@@ -44,10 +46,12 @@ from haso_house.ports import (
 )
 
 _PLAIN_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,31}")
-_CLIENT_ID = re.compile(r"\S{1,64}")  # also a log token and a metric label, hence short, no spaces
+_LIMITS = frozenset(limit.name for limit in dataclasses.fields(ClientLimits))
+_CLIENT_ID = re.compile(r"\S{1,64}")  # also a log token, hence short, no spaces
 _KEY_MATERIAL = re.compile(r"[A-Za-z0-9_-]{43}")  # a generated key is 43 such characters, a hash 64
 _DOMAIN = re.compile(r"[a-z0-9_]+")  # as Home Assistant writes a domain
 _ALL = "all"  # the one word `areas` takes in place of a list
+_NONE = "none"  # the one word `routines` takes in place of a list
 _WORDING = {  # our words for the validator's commonest complaints; its own wording otherwise
     "missing": "is required",
     "extra_forbidden": "is not a known key",
@@ -109,6 +113,28 @@ def _cap(written: object) -> int:
     return written
 
 
+def _confirm(written: object) -> ClientConfirm:
+    """Read `confirm`. Only an ABSENT key leaves it to policy: no word here switches asking off."""
+    if isinstance(written, str) and written in ClientConfirm:
+        return ClientConfirm(written)
+    told = "must be the word routines or the word always (absent: policy.yaml alone decides)"
+    raise PydanticCustomError("not_a_confirm", told)
+
+
+def _routines(written: object) -> frozenset[RoutineId]:
+    """Read `routines`: a list of routine ids, or the word `none`. Only an ABSENT key means every.
+
+    A blank line or an empty list is refused: one owner means "none" by it and another "any".
+    """
+    if written == _NONE:
+        return frozenset()
+    names = _names(written)
+    if not names:
+        told = "must be a list of routine ids of policy.yaml, or the word none (absent: every one)"
+        raise PydanticCustomError("not_routines", told)
+    return frozenset(RoutineId(name) for name in names)
+
+
 def _kind(written: object) -> object:
     """Say what replaced the one kind that is gone, where the validator would only list the rest."""
     if written == "automation":
@@ -129,6 +155,26 @@ class _KeyShape(_Shape):
     sha256: str = Field(strict=True, pattern=r"^[0-9a-f]{64}$")
     # Absent means no expiry; a line left blank, or a number, is a slip and refused, not guessed at.
     not_after: Annotated[datetime | None, BeforeValidator(_instant)] = None
+
+
+def _pin(written: object) -> object:
+    """Refuse a `witness` with nothing after it: only an ABSENT key means there is no button."""
+    if written is None:
+        told = "has nothing after it: write its value, or leave the key out"
+        raise PydanticCustomError("bare_key", told)
+    return written
+
+
+def _limits(written: object) -> object:
+    """Refuse what pydantic would make a count of in a dataclass: `yes` is not one a minute."""
+    given = written
+    limits = cast("dict[object, object]", given) if isinstance(given, dict) else {}
+    for name, count in limits.items():
+        if name in _LIMITS and type(count) is not int:
+            raise PydanticCustomError(
+                "not_a_limit", "{name} must be a whole number", {"name": name}
+            )
+    return written
 
 
 class _WhereShape(_Shape):
@@ -181,11 +227,13 @@ class _ClientShape(_Shape):
     keys: Annotated[tuple[_KeyShape, ...], Field(max_length=MAX_KEYS_PER_CLIENT)] = ()
     key_alone: _KeyAloneShape = _KeyAloneShape()
     witness_scope: _WitnessShape = _WitnessShape()
-    witness: EntityRef | None = None
+    witness: Annotated[EntityRef | None, BeforeValidator(_pin)] = None
     anchor: EntityRef | None = None
     announce_from: tuple[_AnnounceShape, ...] = ()
-    limits: ClientLimits = ClientLimits()
+    limits: Annotated[ClientLimits, BeforeValidator(_limits)] = ClientLimits()
     suspended: Annotated[bool, Field(strict=True)] = False  # "no" is a mistake, not a false
+    confirm: Annotated[ClientConfirm | None, BeforeValidator(_confirm)] = None
+    routines: Annotated[frozenset[RoutineId] | None, BeforeValidator(_routines)] = None
 
     def entry(self) -> ClientEntry:
         """Build the domain's entry, which applies the domain's own rules (scopes, witness pin)."""
@@ -206,6 +254,8 @@ class _ClientShape(_Shape):
             ),
             limits=self.limits,
             suspended=self.suspended,
+            confirm=self.confirm,
+            routines=self.routines,
         )
         keys = tuple(KeyCredential(KeyHash(key.sha256), key.not_after) for key in self.keys)
         return ClientEntry(client, keys)

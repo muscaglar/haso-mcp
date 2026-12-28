@@ -9,7 +9,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
-from typing import cast
+from typing import ClassVar, cast
 
 from haso_house.domain.errors import InvalidValueError
 
@@ -85,16 +85,25 @@ class NotesSearchRequest:
 
 @dataclass(frozen=True, slots=True)
 class NoteHit:
-    """One search result: the opaque id `notes_read` takes, a title, and the provenance."""
+    """One search result: the opaque id `notes_read` takes, a title, and the provenance.
+
+    `line` is the line the words stand on, so that a match is served even where `notes_read` cuts
+    the note before it; empty when they span lines.
+    """
 
     note_id: str
     title: str
     source: NoteSource
+    line: str = ""
 
 
 @dataclass(frozen=True, slots=True)
 class Note:
-    """One note as it is served: its body cut to `MAX_NOTE_BODY_LENGTH`, and whether it was cut."""
+    """One note as it is served: its body cut to `MAX_NOTE_BODY_LENGTH`, and whether it was cut.
+
+    A cut body is the BEGINNING of the note, and of the voice inbox, which only ever grows, its
+    newest lines.
+    """
 
     note_id: str
     source: NoteSource
@@ -146,19 +155,32 @@ def open_todo_items(rows: Sequence[object]) -> tuple[TodoItem, ...]:
 
 @dataclass(frozen=True, slots=True)
 class TodoItemRequest:
-    """The arguments of `todo_add` and `todo_done`: ONE clean line, and which list by its name.
+    """The arguments of `todo_add` and `todo_done`: clean lines, and which list by its name.
 
     Clean what a client sent with `printable_line` first. `list_name` None: the default list.
+    `also` is what else was named in the same breath, each a line of its own.
 
     Raises:
-        InvalidValueError: An item that is not one printable line of 1 to `MAX_TODO_ITEM_LENGTH`.
+        InvalidValueError: An item that is not one printable line of 1 to `MAX_TODO_ITEM_LENGTH`,
+            or more than `MOST_AT_ONCE` of them.
     """
+
+    MOST_AT_ONCE: ClassVar[int] = 20
 
     item: str
     list_name: str | None = None
+    also: tuple[str, ...] = ()
+
+    @property
+    def items(self) -> tuple[str, ...]:
+        """Every item of the call, in the order it was said."""
+        return (self.item, *self.also)
 
     def __post_init__(self) -> None:
-        if self.item != printable_line(self.item) or not 0 < len(self.item) <= MAX_TODO_ITEM_LENGTH:
-            raise InvalidValueError(
-                f"item must be one printable line of 1 to {MAX_TODO_ITEM_LENGTH} characters"
-            )
+        for item in self.items:
+            if item != printable_line(item) or not 0 < len(item) <= MAX_TODO_ITEM_LENGTH:
+                raise InvalidValueError(
+                    f"item must be one printable line of 1 to {MAX_TODO_ITEM_LENGTH} characters"
+                )
+        if len(self.items) > self.MOST_AT_ONCE:
+            raise InvalidValueError(f"at most {self.MOST_AT_ONCE} items go into one call")

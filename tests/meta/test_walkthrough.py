@@ -34,6 +34,7 @@ from haso_house.policy import parse_policy
 from haso_house.ports import LogEvent, MetricName
 from haso_mcp.app import cli
 from haso_mcp.config import Settings
+from tests.cli.drafts import keys_that_open_more_when_cut
 from tests.meta.source_scan import REPO
 
 PAGE = REPO / "docs" / "walkthrough.html"
@@ -186,6 +187,10 @@ def _is_unknown(file: str, path: list[str]) -> bool:
 @pytest.mark.parametrize("file", sorted(_LOADERS))
 def test_every_example_file_the_page_prints_is_one_the_real_loader_accepts(file: str) -> None:
     assert _refusal(file, _example(file)) == ""
+
+
+def test_the_clients_file_the_page_prints_gives_no_key_more_when_it_is_cut_short() -> None:
+    assert keys_that_open_more_when_cut(READ.text["data-example", "clients"]) == []
 
 
 def test_every_key_the_page_names_is_one_the_real_loader_knows() -> None:

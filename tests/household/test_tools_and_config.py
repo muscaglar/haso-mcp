@@ -9,7 +9,7 @@ from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -66,6 +66,7 @@ from haso_house.testing import (
     kitchen_node,
     make_entity,
 )
+from tests.household.unasked import UnaskedNotes
 
 SESSION = (ClientId("kitchen-node"), SessionId("session-1"))
 WAIT_S = 5.0  # a real-time bound on a wait that needs none: a stuck one fails instead of hanging
@@ -83,7 +84,7 @@ class Rig:
             self.guard, self.taint, self.clock, self.telemetry, reads_taint=reads_taint
         )
         self.agenda = AgendaService(self.desk, self.calendar, "Europe/London", spoken=SPOKEN_OFF)
-        self.tools = NotesService(self.desk, self.notes)
+        self.tools = UnaskedNotes(self.desk, self.notes)
 
     def ctx(self, claims: TurnClaims | None = None) -> CallContext:
         # The adapter's tool is deliberately wrong: the use case fixes its own.
@@ -106,6 +107,7 @@ async def test_agenda_answers_untrusted_events_and_taints_the_session(rig: Rig) 
         "events": [
             {"start": DENTIST.start, "end": DENTIST.end, "all_day": False, "summary": "Dentist"}
         ],
+        "unread_calendars": 1,
     }
     assert answer.say is None, "third-party text is never server-authored speech"
     assert SESSION in rig.taint.tainted
@@ -173,6 +175,49 @@ async def test_an_events_start_and_end_are_said_in_the_calendars_zone_beside_the
     }
     # A calendar ends an all-day event on the day AFTER it: only its own day is said.
     assert all_day["spoken"] == {"start": "tomorrow"}
+
+    rig.calendar.found = (CalendarEvent("2026-03-02", "2026-03-05", True, "Lisbon"),)
+    away = await agenda.agenda(rig.ctx(), AgendaRange.WEEK)
+    detail = away.detail
+    # Of several days the LAST is said: home on the fifth, and not away on it.
+    assert detail["events"][0]["spoken"] == {
+        "start": "today",
+        "end": "Wednesday the fourth of March",
+    }
+
+
+async def test_an_agenda_that_was_cut_says_so_and_a_whole_one_says_nothing() -> None:
+    link, view, clock = _two_calendars()
+    rig = Rig(clock)
+    both = [FAMILY, EntityRef("calendar", "caldav", "elm-work")]
+
+    async def told(refs: list[EntityRef]) -> Any:
+        source = HaCalendarSource(HouseholdHa(link), view, refs)
+        agenda = AgendaService(rig.desk, source, "UTC", spoken=SPOKEN_OFF)
+        return (await agenda.agenda(rig.ctx(), AgendaRange.TODAY)).detail
+
+    cut, whole = await told(both), await told(both[1:])
+
+    assert (len(cut["events"]), cut["truncated"]) == (MAX_AGENDA_EVENTS, True)
+    assert set(whole) == {"untrusted", "range", "events"}
+
+
+async def test_events_are_put_in_order_by_the_moment_they_start_in_whatever_offset() -> None:
+    link, view, clock = _two_calendars()
+    # 00:45 and 01:10 UTC: as TEXT the later one comes first. A date is the start of its day.
+    earlier = CalendarEvent("2026-03-02T01:45:00+01:00", "", False, "earlier")
+    later = CalendarEvent("2026-03-02T01:10:00+00:00", "", False, "later")
+    all_day = CalendarEvent("2026-03-02", "2026-03-03", True, "all day")
+    link.house.calendars = {
+        EntityId("calendar.family"): [later, earlier],
+        EntityId("calendar.work"): [all_day],
+    }
+    both = [FAMILY, EntityRef("calendar", "caldav", "elm-work")]
+    today = agenda_window(AgendaRange.TODAY, clock.now(), ZoneInfo("UTC"))
+
+    agenda = await HaCalendarSource(HouseholdHa(link), view, both).events(today)
+
+    assert [event.summary for event in agenda.events] == ["all day", "earlier", "later"]
 
 
 def test_a_range_is_whole_days_of_the_households_time_zone() -> None:
@@ -322,7 +367,7 @@ async def test_a_notes_folder_that_vanished_is_unavailable_and_never_a_confident
     folder = tmp_path / "notes"
     folder.mkdir()
     (folder / "boiler.md").write_text("# Boiler\nService is due in May.\n")
-    tools = NotesService(rig.desk, MarkdownNotes(folder))
+    tools = UnaskedNotes(rig.desk, MarkdownNotes(folder))
     shutil.rmtree(folder)  # the stick was pulled, the share unmounted, the folder renamed
 
     searched = await tools.notes_search(rig.ctx(), NotesSearchRequest("boiler"))
@@ -343,7 +388,7 @@ async def test_a_notes_folder_that_hangs_is_unavailable_in_seconds_and_a_cut_sea
             release.wait(WAIT_S)
             return NoteSearch((), truncated=True)
 
-    tools = NotesService(rig.desk, SlowNotes())
+    tools = UnaskedNotes(rig.desk, SlowNotes())
     asking = asyncio.ensure_future(tools.notes_search(rig.ctx(), NotesSearchRequest("boiler")))
     await rig.clock.settle()
     await rig.clock.advance(NOTES_TIMEOUT_S)
@@ -357,7 +402,35 @@ async def test_a_notes_folder_that_hangs_is_unavailable_in_seconds_and_a_cut_sea
     assert (cut.reason, cut.detail) == (ReasonCode.NO_MATCH, {"truncated": True})
     assert len(rig.guard.concluded) == 2, "both were concluded, so both are audited"
     (searched,) = rig.telemetry.events_named(LogEvent.HOUSEHOLD_NOTES_SEARCHED)
-    assert searched.fields == {"items": 0, "truncated": True}
+    assert searched.fields == {"items": 0, "truncated": True, "unreadable": 0}
+
+
+async def test_a_note_is_stamped_with_the_households_time_and_day(tmp_path: Path) -> None:
+    # Half past midnight on the second of July in London is still the first in UTC.
+    clock = FakeClock(datetime(2026, 7, 1, 23, 30, tzinfo=UTC))
+    desk = HouseholdDesk(RecordingCallGuard(), RecordingTaintLedger(), clock, RecordingTelemetry())
+    store = MarkdownNotes(tmp_path)
+    ctx = call_context(kitchen_node(), EntryPoint.FIND)
+
+    await NotesService(desk, store, ZoneInfo("Europe/London")).notes_append(ctx, "ring the plumber")
+    await NotesService(desk, store).notes_append(ctx, "ring the plumber")
+
+    assert (tmp_path / "voice-inbox.md").read_text().splitlines() == [
+        "- 2026-07-02 00:30 ring the plumber",
+        "- 2026-07-01 23:30 UTC ring the plumber",  # no zone is known, and the line says so
+    ]
+
+
+async def test_a_search_that_matched_more_notes_than_it_answers_says_so(rig: Rig) -> None:
+    rig.notes.bodies = {f"n{number}.md": "the password" for number in range(6)}
+
+    six = await rig.tools.notes_search(rig.ctx(), NotesSearchRequest("password"))
+    del rig.notes.bodies["n5.md"]
+    five = await rig.tools.notes_search(rig.ctx(), NotesSearchRequest("password"))
+
+    assert six.detail is not None and five.detail is not None
+    assert (len(cast("list[object]", six.detail["notes"])), six.detail["more"]) == (5, True)
+    assert "more" not in five.detail and "truncated" not in six.detail
 
 
 # ------------------------------------------------------------- the calendar source, over the house
@@ -491,6 +564,11 @@ def test_every_source_is_optional_and_unknown_keys_are_errors() -> None:
         with pytest.raises(HouseholdConfigError, match=place) as caught:
             parse_household(broken)
         assert caught.value.__cause__ is None, "the validator's error holds the input"
+
+
+def test_a_document_with_nothing_but_comments_in_it_configures_nothing() -> None:
+    assert parse_household(None) == parse_household({})
+    assert parse_household(None).reads_taint is True
 
 
 @pytest.mark.parametrize("written", [False, True])

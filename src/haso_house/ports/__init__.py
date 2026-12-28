@@ -13,6 +13,7 @@ from haso_house.ports.actuation_path import (
     ChallengeMismatchError,
     ChallengeRoundsExceededError,
     ChallengeUnknownError,
+    ConfirmedWords,
     EvidenceInbox,
     HouseNotSyncedError,
     HouseView,
@@ -175,8 +176,9 @@ __all__ = [
     "ActionRunner", "ChallengeBusyError", "ChallengeError", "ChallengeExpiredError",
     "ChallengeLedger",
     "ChallengeMismatchError", "ChallengeRoundsExceededError", "ChallengeUnknownError",
-    "EvidenceInbox", "HouseNotSyncedError", "HouseView", "IdempotencyConflictError",
-    "PolicyDecider", "PolicyExplainer", "TargetLookup", "UtterancePlanner", "WitnessSource",
+    "ConfirmedWords", "EvidenceInbox", "HouseNotSyncedError", "HouseView",
+    "IdempotencyConflictError", "PolicyDecider", "PolicyExplainer", "TargetLookup",
+    "UtterancePlanner", "WitnessSource",
     # client state and admission
     "CallGuard", "ClientDirectory", "RateLimiter", "TaintLedger",
     # driving ports (one method per tool)

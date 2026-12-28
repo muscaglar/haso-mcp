@@ -95,7 +95,7 @@ async def test_the_token_is_in_no_log_field_span_metric_or_exception_whatever_ha
         ({"url": ""}, "address"),
         ({"connect_timeout_s": 0}, "timeouts"),
         ({"backoff_min_s": 0}, "timeouts"),
-        ({"backoff_min_s": 61}, "timeouts"),
+        ({"backoff_min_s": 11}, "timeouts"),
     ],
 )
 def test_unusable_settings_are_refused_without_repeating_the_token(

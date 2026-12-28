@@ -41,7 +41,7 @@ def test_the_plural_and_the_singular_meet(plural: str, singular: str) -> None:
 
 @pytest.mark.parametrize(
     "word",
-    ["status", "glass", "axis", "what's", "lee's", "tv2", "bus", "gas", "his", "tv"],
+    ["status", "glass", "axis", "what's", "ana's", "tv2", "bus", "gas", "his", "tv"],
 )
 def test_some_words_stay_as_they_are(word: str) -> None:
     assert singular_key(word) == word
@@ -87,7 +87,7 @@ def test_a_sentence_is_never_longer_and_making_it_again_changes_nothing(text: st
         ("  turn OFF  the LIGHTS,\tplease ", "  turn OFF  the LIGHT,\tplease "),
         ("open the BATTERIES' boxes", "open the BATTERY' box"),
         ('"Lamps" (blinds)', '"Lamp" (blind)'),
-        ("what's the status of lee's glass", "what's the status of lee's glass"),
+        ("what's the status of ana's glass", "what's the status of ana's glass"),
     ],
 )
 def test_a_sentence_keeps_its_letter_case_punctuation_and_spacing(said: str, asked: str) -> None:

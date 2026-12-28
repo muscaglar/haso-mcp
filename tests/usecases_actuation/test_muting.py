@@ -251,6 +251,19 @@ def test_only_a_player_whose_call_was_accepted_changes() -> None:
     assert said(telemetry) == [(_M.KEPT, 1)]  # the runs whose calls failed changed nothing
 
 
+def test_a_call_that_may_have_arrived_counts_for_a_mute_and_for_no_other_volume() -> None:
+    memory, _ = fresh()
+    mute, before = approved((SET, (SPEAKER,), 0.0)), house(lounge_speaker=0.25)
+    unmute, muted = approved((SET, (SPEAKER,), 0.25)), house(lounge_speaker=0.0)
+
+    kept = memory.after_run(work(_K.MUTE, SPEAKER), mute, before, (), (SPEAKER,))
+    memory.after_run(work(_K.UNMUTE, SPEAKER), unmute, muted, (), (SPEAKER,))
+    hung_up = memory.hung_up(work(_K.UNMUTE, SPEAKER), unmute, muted)
+
+    assert kept == memory.remembered() == {SPEAKER: 25.0}, "the player may be silent: keep it"
+    assert hung_up is None, "only its end tells"
+
+
 def test_a_player_that_can_mute_is_sent_volume_mute_and_nothing_is_kept() -> None:
     memory, _ = fresh()
     action = approved((MUTE, (Elm.kitchen_speaker,), True), (SET, (SPEAKER,), 0.0))

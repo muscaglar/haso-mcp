@@ -75,6 +75,8 @@ ASKS_FOR_SOMETHING_ELSE: dict[str, tuple[_Request, _Request]] = {
     "act: the name": (ACT, replace(ACT, targets=replace(ACT.targets, name="curtain"))),
     "utterance: the words": (SAID, replace(SAID, text="turn off the kitchen lights")),
     "utterance: the language": (SAID, replace(SAID, language="de-DE")),
+    "routine: how long": (replace(ROUTINE, for_minutes=360), replace(ROUTINE, for_minutes=720)),
+    "routine: any length at all": (ROUTINE, replace(ROUTINE, for_minutes=360)),
     "routine: which one": (ROUTINE, replace(ROUTINE, routine=RoutineId("welcome_home"))),
 }
 
@@ -84,6 +86,19 @@ def test_a_request_that_asks_for_something_else_has_another_digest(case: str) ->
     first, other = ASKS_FOR_SOMETHING_ELSE[case]
 
     assert first.digest != other.digest
+
+
+def test_a_run_with_no_length_has_the_digest_it_had_before_a_routine_could_take_one() -> None:
+    # A client that never sends a length keeps its answers and its rounds across the upgrade.
+    assert ROUTINE.digest == args_digest({"routine": "goodnight"})
+
+
+@pytest.mark.parametrize("minutes", [0, -1, 10081])
+def test_a_routines_length_is_one_minute_to_seven_days(minutes: int) -> None:
+    for allowed in (None, 1, 10080):
+        assert RoutineRequest(RoutineId("goodnight"), KEY, for_minutes=allowed)
+    with pytest.raises(InvalidValueError):
+        RoutineRequest(RoutineId("goodnight"), KEY, for_minutes=minutes)
 
 
 @pytest.mark.parametrize("key", ["", "k" * 129])

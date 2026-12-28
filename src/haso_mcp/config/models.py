@@ -29,6 +29,9 @@ MAX_AUDIT_MB = 1024
 MAX_AUDIT_KEEP_FILES = 100
 """The most rotated audit files that are kept, for the same reason."""
 
+MAX_AUDIT_TEXT_DAYS = 3650
+"""Ten years. Without the setting, what people said stays as long as the rest of its record."""
+
 _SUPERVISOR_IGNORES = frozenset({"ha_url", "ha_token_file"})
 _WEBSOCKET_SCHEMES = frozenset({"ws", "wss"})
 _HTTP_SCHEMES = frozenset({"http", "https"})
@@ -56,6 +59,7 @@ class Settings(BaseModel):
     data_dir: Path
     audit_max_mb: int = Field(default=50, ge=1, le=MAX_AUDIT_MB)
     audit_keep_files: int = Field(default=5, ge=0, le=MAX_AUDIT_KEEP_FILES)
+    audit_text_days: int | None = Field(default=None, ge=1, le=MAX_AUDIT_TEXT_DAYS)
     clients_reload_s: float = Field(default=5.0, gt=0, le=MAX_CLIENTS_RELOAD_S, allow_inf_nan=False)
     persona_file: Path | None = None
     quirks_file: Path | None = None

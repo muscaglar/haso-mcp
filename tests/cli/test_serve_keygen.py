@@ -102,12 +102,14 @@ async def test_a_hangup_signal_under_serve_reloads_the_clients_file(haso: Comman
 async def _on_disk(haso: CommandLine, written: str) -> None:
     """Wait, without moving time, for the worker threads of real file I/O to log `written`."""
     loop = asyncio.get_running_loop()
-    for _ in range(200):
-        if written in (haso.root / "audit.jsonl").read_text(encoding="utf-8"):
-            return
-        await haso.clock.settle()
-        await loop.run_in_executor(None, lambda: None)  # lets the other threads have their turn
-    raise AssertionError(f"audit.jsonl never held {written}")
+    trail = haso.root / "audit.jsonl"
+    try:
+        async with asyncio.timeout(20.0):  # a disk's own time: the key memory waits for its `fsync`
+            while written not in trail.read_text(encoding="utf-8"):
+                await haso.clock.settle()
+                await loop.run_in_executor(None, lambda: None)  # the other threads have their turn
+    except TimeoutError:
+        raise AssertionError(f"audit.jsonl never held {written}") from None
 
 
 async def test_the_first_day_serve_from_the_owners_files_and_a_key_deleted_from_them_is_revoked(

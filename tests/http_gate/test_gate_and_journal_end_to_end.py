@@ -1,4 +1,4 @@
-"""The gate and the journal together, over HTTP: every 401 and 403 ends up classified and audited.
+"""The gate and the journal over HTTP: every 401 and 403 about a key is classified and audited.
 
 The app behind the gate answers as the real mounts do, the keys are the published Elm Cottage
 test keys, and the assertions read the audit trail and the telemetry an operator would read.

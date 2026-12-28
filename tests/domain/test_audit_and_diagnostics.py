@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -32,6 +33,7 @@ from haso_house.domain import (
     RequestId,
     SessionId,
     Tier,
+    audit_text,
 )
 
 NOW = datetime(2026, 3, 2, 8, 0, tzinfo=UTC)
@@ -91,6 +93,22 @@ def test_a_malformed_line_is_an_invalid_value(line: dict[str, JsonValue]) -> Non
         AuditRecord.from_wire(line)
 
 
+def test_a_word_a_newer_build_wrote_costs_its_field_and_not_the_record() -> None:
+    # After a rollback: who did it, when and to what must not vanish with one unknown reason.
+    newer: dict[str, JsonValue] = {"tool": "dim_scene", "reason": "too_late_at_night"}
+
+    read = AuditRecord.from_wire({**FULL.to_wire(), **newer})
+
+    assert read == replace(FULL, tool=None, reason=None)
+
+
+@pytest.mark.parametrize("name", ["kind", "status"])
+def test_a_record_of_an_unknown_kind_or_ending_is_none(name: str) -> None:
+    # Read as unset, an unknown `status` would be a call in no column of the weekly table.
+    with pytest.raises(InvalidValueError):
+        AuditRecord.from_wire({**FULL.to_wire(), name: "gossip"})
+
+
 def test_the_documented_audit_kinds_and_event_words_are_exactly_the_ones_in_the_code() -> None:
     """Whoever reads the trail filters on these strings: docs/CONTRACTS.md section 9 pins them."""
     contracts = Path(__file__).resolve().parents[2] / "docs" / "CONTRACTS.md"
@@ -128,3 +146,12 @@ def test_policy_explain_refuses_a_sentence_nobody_could_have_said(utterance: str
     with pytest.raises(InvalidValueError):
         ExplainRequest(ClientId("kitchen-node"), utterance=utterance)
     assert ExplainRequest(ClientId("kitchen-node"), utterance="x" * 500).utterance
+
+
+def test_the_digest_of_a_text_nobody_can_write_down_is_a_digest_and_no_error() -> None:
+    """Half of a Unicode character: the record of the call comes before anything about its text."""
+    kept, digest = audit_text("lights \ud800", EnvelopeStatus.REFUSED, EntryPoint.HANDLE_UTTERANCE)
+    _, other = audit_text("lights \udfff", EnvelopeStatus.REFUSED, EntryPoint.HANDLE_UTTERANCE)
+
+    assert kept == "lights \ud800"
+    assert len(digest) == 64 and digest != other

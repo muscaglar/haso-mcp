@@ -1,8 +1,9 @@
 """The registry mirror: Home Assistant's registries and states as immutable snapshots.
 
 It fails closed: nothing is served from a link drop, a new connection or a registry change until
-registries and states were loaded in full over the current connection. A name or a feature mask
-that arrives with a STATE (Home Assistant has only just started) is loaded again while serving.
+registries and states were loaded in full over the current connection. What only DESCRIBES a thing
+is loaded again while serving: a name or a feature mask that arrives with a STATE (Home Assistant
+has only just started), or a registry update that touched nothing else.
 """
 
 from __future__ import annotations
@@ -147,7 +148,8 @@ class HouseModel:
                 self._on_state_changed(event)
             case RegistryChanged():
                 self._registry_changed_at = self._clock.monotonic()
-                self._stop_serving(UnsyncCause.REGISTRY_CHANGED)
+                if not event.describes_only:  # one that does comes each time a player connects
+                    self._stop_serving(UnsyncCause.REGISTRY_CHANGED)
                 self._load_wanted.set()
             case LinkUp():
                 # Normally a LinkDown came first. If it did not, the old picture goes all the same.
@@ -166,7 +168,7 @@ class HouseModel:
         loading_or_serving = self._during_load is not None or self._snapshot is not None
         if loading_or_serving and _describes_anew(event):
             # After a restart of Home Assistant a name or a feature mask arrives with the first
-            # real state, and no registry event follows. The mirror loads again as for a burst
+            # real state, and no registry event need follow. The mirror loads again as for a burst
             # of registry changes, but KEEPS SERVING: integrations trickle in for a minute.
             self._registry_changed_at = self._clock.monotonic()
             self._load_wanted.set()
@@ -279,6 +281,7 @@ class HouseModel:
             synced_at=self._clock.now(),
             connection_id=load.connection_id,
             generation=self._generation,
+            unreadable=load.registries.unreadable,
         )
         # A reply reaches this task a moment after the link read it, and the link may have
         # dispatched newer state changes in that moment. Replayed in order, they cannot be lost.
@@ -293,6 +296,7 @@ class HouseModel:
             generation=self._generation,
             entities=entities,
             areas=len(snapshot.areas),
+            unreadable=len(snapshot.unreadable),
             duration_ms=(self._synced_monotonic - started) * _MS_PER_SECOND,
         )
         self._telemetry.count(MetricName.HOUSE_SYNCS, result=SyncResult.OK)

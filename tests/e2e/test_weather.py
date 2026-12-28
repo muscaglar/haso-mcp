@@ -132,7 +132,7 @@ async def test_an_hour_of_today_is_said_as_the_time_it_is_in_the_house(cottage: 
 
 
 async def test_with_spoken_forms_switched_off_the_answer_is_as_it_always_was() -> None:
-    quiet = replace(elm_policy(), spoken=SpokenConfig(language=None))
+    quiet = replace(elm_policy(), spoken=SpokenConfig(language=None), routines=())
     async with open_cottage(policy=quiet) as cottage:
         answer = await cottage.call(KITCHEN_NODE_KEY, "weather", {"when": "tomorrow"})
 

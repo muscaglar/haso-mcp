@@ -106,10 +106,11 @@ class QueryKind(StrEnum):
     """What is it now? Answered from the mirror; no recorder access."""
 
     LAST_CHANGED = "last_changed"
-    """When did it last change? Answered from the mirror."""
+    """When did it last change? A dropout is no change, so what the mirror saw written within the
+    period is looked up in the history. Without a recorder the mirror's own moment stands."""
 
     WHEN_WAS = "when_was"
-    """When was it last in `state`? Needs history."""
+    """When did it last come into `state`? Needs history."""
 
     HOW_LONG_ON = "how_long_on"
     """For how long was it in `state` (default `on`) during the period? Needs history."""
@@ -125,7 +126,8 @@ class QueryKind(StrEnum):
 class ReadQuery:
     """The arguments of the `query` tool; `targets.name` is not used.
 
-    `state` is the state of interest for WHEN_WAS and HOW_LONG_ON.
+    `state` is the state of interest for WHEN_WAS and HOW_LONG_ON. For STATE and LAST_CHANGED it
+    narrows a description to the entities that are in it now.
 
     Raises:
         InvalidValueError: More than 8 ids, or a period outside 1..168 hours.
@@ -248,9 +250,11 @@ alarm panel's `armed_away` says nobody was).
 Their history, logbook and current state are not served, even to operators.
 """
 
-OCCUPANCY_PLATFORMS = frozenset({"mobile_app"})
+OCCUPANCY_PLATFORMS = frozenset({"mobile_app", "bermuda"})
 """Platforms whose entities are a person's trail under ANY domain: the Companion app's sensors
-hold a phone's street address, its Wi-Fi network and its last notification."""
+hold a phone's street address, its Wi-Fi network and its last notification, and Bermuda's the room
+a phone is in, by its Bluetooth. A sensor of any other platform that says as much wears the label
+`PRIVATE_LABEL`: nobody can tell it from a thermometer."""
 
 
 class ListingKind(StrEnum):

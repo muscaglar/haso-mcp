@@ -23,6 +23,7 @@ from haso_house.domain.ids import (
     JsonValue,
     RoutineId,
 )
+from haso_house.domain.lengths import MAX_ROUTINE_MINUTES
 from haso_house.domain.lights import LightLook
 
 # ------------------------------------------------------------------------------------------------
@@ -343,19 +344,30 @@ class ActRequest:
 
 @dataclass(frozen=True, slots=True)
 class RoutineRequest:
-    """The arguments of the `run_routine` tool: one routine declared in policy.yaml."""
+    """The arguments of the `run_routine` tool: one routine declared in policy.yaml.
+
+    `for_minutes` is how long, when a length was said; None is not zero and not "for ever".
+
+    Raises:
+        InvalidValueError: A bad idempotency key, or minutes outside 1..`MAX_ROUTINE_MINUTES`.
+    """
 
     routine: RoutineId
     idempotency_key: IdempotencyKey
     dry_run: bool = False
+    for_minutes: int | None = None
 
     def __post_init__(self) -> None:
         _checked_key(self.idempotency_key)
+        if self.for_minutes is not None and not 1 <= self.for_minutes <= MAX_ROUTINE_MINUTES:
+            raise InvalidValueError(f"for_minutes must be 1 to {MAX_ROUTINE_MINUTES}")
 
     @property
     def digest(self) -> ArgsDigest:
         """Digest of what is asked for: neither the idempotency key nor `dry_run` is part of it."""
-        return args_digest({"routine": self.routine})
+        if self.for_minutes is None:  # absent, so that no digest of an older call ever moved
+            return args_digest({"routine": self.routine})
+        return args_digest({"routine": self.routine, "for_minutes": self.for_minutes})
 
 
 @dataclass(frozen=True, slots=True)

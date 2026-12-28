@@ -218,6 +218,22 @@ async def test_with_home_assistant_down_the_server_lives_and_tools_answer_unavai
     assert cottage.link.service_calls == ()
 
 
+async def test_with_home_assistant_down_a_private_sentence_leaves_only_its_digest(
+    cottage: Cottage,
+) -> None:
+    # `unavailable` is then the answer to ANY sentence, and a node sends the words on to its model.
+    private = {"text": "what did the clinic say", "idempotency_key": "turn-3"}
+    cottage.link.disconnect()
+    await cottage.clock.settle()
+
+    answer = await cottage.call(KITCHEN_NODE_KEY, "handle_utterance", private)
+
+    assert answer.outcome == ("unavailable", "house_not_synced")
+    (record,) = cottage.records(AuditKind.TOOL_CALL)
+    assert (record.tool, record.text) == ("handle_utterance", None)
+    assert record.text_digest is not None
+
+
 async def test_after_a_reconnect_the_mirror_resyncs_before_anything_actuates(
     cottage: Cottage,
 ) -> None:

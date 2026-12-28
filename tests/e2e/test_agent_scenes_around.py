@@ -101,7 +101,7 @@ async def test_a_scenes_name_is_spelt_by_the_nodes_that_may_see_it_and_no_other(
 
         heard = lounge.result["contents"][0]["text"].split("\n")
         kitchen_heard = kitchen.result["contents"][0]["text"].split("\n")
-        last_routine = heard.index("restart home assistant")
+        last_routine = heard.index("fountain off")
         assert heard[last_routine + 1] == "date night", "after the routines"
         assert "cooking time" not in heard, "the kitchen's lights are not the lounge key's"
         assert {"date night", "cooking time"} <= set(kitchen_heard)

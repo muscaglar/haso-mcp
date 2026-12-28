@@ -9,7 +9,7 @@ import pytest
 import yaml
 
 from haso_house.domain import BUILT_IN_NEVER, InvalidValueError
-from haso_house.policy import document, parse_policy
+from haso_house.policy import parse_policy, sections
 from tests.policy_document_reach.policy_files import (
     REMOVED,
     SECRET,
@@ -77,6 +77,13 @@ CASES = [
         "audited_scenes[1].domain",
         "must be `scene`",
         id="an audited scene that is not a scene",
+    ),
+    pytest.param(
+        ("audited_scenes", 0, "holds"),
+        ["light", "lock"],
+        "audited_scenes[0].holds",
+        "names a domain no action may touch",
+        id="an audited scene that may set a lock",
     ),
     # the deadline
     pytest.param(
@@ -329,14 +336,14 @@ def test_an_entity_id_is_never_accepted_where_a_reference_belongs(
     assert (error.path, error.problem) == (path, problem)
 
 
-def test_a_policy_names_at_most_forty_routines_because_a_model_is_told_each_one() -> None:
+def test_a_policy_names_at_most_forty_two_routines_because_a_model_is_told_each_one() -> None:
     script = {"domain": "script", "platform": "script", "unique_id": SECRET}
     routine = {"script": script, "say": SECRET, "about": SECRET}
-    forty = [{"id": f"routine_{number}", **routine} for number in range(40)]
+    most = [{"id": f"routine_{number}", **routine} for number in range(42)]
 
-    assert len(parse_policy(broken(("routines",), forty)).routines) == 40
-    error = refusal_of(broken(("routines",), [*forty, {"id": "one_more", **routine}]))
-    assert (error.path, error.problem) == ("routines", "must hold at most 40 routines")
+    assert len(parse_policy(broken(("routines",), most)).routines) == 42
+    error = refusal_of(broken(("routines",), [*most, {"id": "one_more", **routine}]))
+    assert (error.path, error.problem) == ("routines", "must hold at most 42 routines")
 
 
 @pytest.mark.parametrize("content", [None, [SECRET], SECRET], ids=["empty", "list", "text"])
@@ -351,7 +358,7 @@ def test_a_rule_the_domain_model_gains_later_is_still_refused_without_quoting_th
     def refuse(*_: object) -> None:
         raise InvalidValueError(f"clamp {SECRET!r} breaks a rule nobody has written yet")
 
-    monkeypatch.setattr(document, "NumericClamp", refuse)
+    monkeypatch.setattr(sections, "NumericClamp", refuse)
 
     error = refusal_of(copy.deepcopy(valid_file()))
 
@@ -451,11 +458,13 @@ SECTIONS = [
     pytest.param(
         ("routines", 0),
         "routines[0]",
-        "id, script, say, key_alone, about, phrases, ask",
+        "id, script, say, key_alone, about, phrases, ask, length",
         id="a routine",
     ),
     pytest.param(("routines", 0, "script"), "routines[0].script", REF_KEYS, id="a script"),
-    pytest.param(("audited_scenes", 0), "audited_scenes[0]", REF_KEYS, id="an audited scene"),
+    pytest.param(
+        ("audited_scenes", 0), "audited_scenes[0]", f"{REF_KEYS}, holds", id="an audited scene"
+    ),
     pytest.param(
         ("soft_confirm",), "soft_confirm", "when_no_wake_word, when_media_playing", id="soft"
     ),

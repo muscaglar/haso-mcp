@@ -14,6 +14,7 @@ from haso_house.domain import (
     AnnounceSource,
     AreaId,
     Client,
+    ClientConfirm,
     ClientId,
     ClientKind,
     ClientLimits,
@@ -22,6 +23,7 @@ from haso_house.domain import (
     KeyAloneScope,
     LabelId,
     OutboxPriority,
+    RoutineId,
     Scope,
     WitnessScope,
     key_hash,
@@ -56,6 +58,7 @@ NOTICE = {"domain": "input_text", "platform": "input_text", "unique_id": "elm-ho
 COVERS = frozenset({"cover"})
 
 
+GOODNIGHT_AND_WELCOME = frozenset({RoutineId("goodnight"), RoutineId("welcome_home")})
 LAPTOP = {"id": "laptop", "kind": "operator"}
 NODE_SCOPES = frozenset({Scope.HOUSE_ACT, Scope.HOUSE_READ, Scope.NODE_SELF})
 
@@ -93,6 +96,26 @@ ACCEPTED: dict[str, tuple[dict[str, Any], ClientsDocument]] = {
         clients(voice(limits={"household_write_per_minute": 2})),
         clients_document(client_entry(node(limits=ClientLimits(household_write_per_minute=2)))),
     ),
+    "a client may be asked first before every routine": (
+        clients(voice(confirm="routines")),
+        clients_document(client_entry(node(confirm=ClientConfirm.ROUTINES))),
+    ),
+    "and before everything": (
+        clients(voice(confirm="always")),
+        clients_document(client_entry(node(confirm=ClientConfirm.ALWAYS))),
+    ),
+    "a list of routines is the only ones there are, trimmed and each once": (
+        clients(voice(routines=["goodnight", " welcome_home ", "goodnight"])),
+        clients_document(client_entry(node(routines=GOODNIGHT_AND_WELCOME))),
+    ),
+    "the word none is no routine at all": (
+        clients(voice(routines="none")),
+        clients_document(client_entry(node(routines=frozenset[RoutineId]()))),
+    ),
+    "none in a list is a routine of that name": (
+        clients(voice(routines=["none"])),
+        clients_document(client_entry(node(routines=frozenset({RoutineId("none")})))),
+    ),
 }
 
 
@@ -118,6 +141,39 @@ def test_a_listed_helper_is_tainted_and_normal_unless_the_file_says_otherwise() 
             EntityRef("input_text", "input_text", "elm-fixed-text"), OutboxPriority.HIGH, False
         ),
     )
+
+
+@pytest.mark.parametrize("written", [None, "", "never", "off", "no", False, True, "ALWAYS", []])
+def test_a_confirm_is_one_of_two_words_and_none_of_them_switches_a_question_off(
+    written: object,
+) -> None:
+    # A blank value must not come to mean "as policy decides": the owner began to write a rule.
+    said = refusal_of(clients(voice("kitchen-node", FIRST_HASH, confirm=written)))
+
+    assert "clients[0].confirm (client 'kitchen-node')" in said
+    assert "the word routines or the word always" in said
+
+
+@pytest.mark.parametrize(
+    "written",
+    [None, "", [], "all", "goodnight", "None", ["goodnight", ""], ["goodnight", 7], {"a": 1}],
+)
+def test_routines_are_a_list_or_the_word_none_and_nothing_that_can_be_read_two_ways(
+    written: object,
+) -> None:
+    # An empty list is "none" to one owner and "no rule" to another, so neither is guessed.
+    said = refusal_of(clients(voice("kitchen-node", FIRST_HASH, routines=written)))
+
+    assert "clients[0].routines (client 'kitchen-node')" in said
+    assert "a list of routine ids of policy.yaml, or the word none" in said
+
+
+@pytest.mark.parametrize("key", [{"confirm": "always"}, {"routines": "none"}])
+def test_the_narrowing_keys_belong_to_a_voice_client(key: dict[str, Any]) -> None:
+    said = refusal_of(clients(LAPTOP | key))
+
+    assert "clients[0] (client 'laptop')" in said
+    assert "only a voice client takes confirm and routines" in said
 
 
 # ------------------------------------------------------------------------------ key expiry
@@ -186,7 +242,7 @@ def test_the_limit_names_of_the_file_are_the_documented_ones() -> None:
     assert set(documented) == {spec.name for spec in dataclasses.fields(ClientLimits)}
 
 
-@pytest.mark.parametrize("limit", [-1, "many", None])
+@pytest.mark.parametrize("limit", [-1, "many", None, True, 7.0, "9"])
 def test_a_limit_that_is_not_a_count_is_refused(limit: object) -> None:
     said = refusal_of(clients(voice(limits={"act_per_minute": limit})))
 
@@ -414,6 +470,11 @@ REFUSED: dict[str, tuple[object, tuple[str, ...]]] = {
         clients(voice("kitchen-node", keys=[{"not_after": "2027-01-01T00:00:00Z"}])),
         ("clients[0].keys[0].sha256 (client 'kitchen-node')",),
     ),
+    # Read as "no button", many things at once would be asked of the speaker itself.
+    "a witness with nothing after it": (
+        clients(voice("kitchen-node", FIRST_HASH, witness=None)),
+        ("clients[0].witness (client 'kitchen-node'): has nothing after it",),
+    ),
     "a witness without domain": (
         clients(
             voice("kitchen-node", FIRST_HASH, witness={"platform": "esphome", "unique_id": "b"})
@@ -551,6 +612,9 @@ PASTED = str(key_hash("a-key-pasted-into-the-wrong-place"))
         voice(suspended=PASTED),
         voice(limits={"act_per_minute": PASTED}),
         voice(limits={PASTED: 3}),
+        voice(confirm=PASTED),
+        voice(routines=PASTED),
+        voice(routines={PASTED: PASTED}),
         voice(key_alone={"areas": PASTED}),
         voice(witness_scope={"domains": [PASTED]}),
         voice(witness={"domain": [PASTED], "platform": "esphome", "unique_id": "b"}),

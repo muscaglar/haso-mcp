@@ -15,6 +15,7 @@ from haso_mcp.config.models import (
     ENV_PREFIX,
     MAX_AUDIT_KEEP_FILES,
     MAX_AUDIT_MB,
+    MAX_AUDIT_TEXT_DAYS,
     MAX_BODY_BYTES_LIMIT,
     MAX_CLIENTS_RELOAD_S,
 )
@@ -245,6 +246,8 @@ def test_allowed_hosts_needs_at_least_one_real_value(hosts: object) -> None:
         ("audit_max_mb", MAX_AUDIT_MB + 1),
         ("audit_keep_files", -1),
         ("audit_keep_files", MAX_AUDIT_KEEP_FILES + 1),
+        ("audit_text_days", 0),
+        ("audit_text_days", MAX_AUDIT_TEXT_DAYS + 1),
         ("clients_reload_s", 0),
         ("clients_reload_s", MAX_CLIENTS_RELOAD_S + 1),
         ("clients_reload_s", float("inf")),

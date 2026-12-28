@@ -45,10 +45,15 @@ _PROBLEMS: Mapping[str, str] = MappingProxyType(
             f"must be one printable line of 1 to {MAX_ROUTINE_ABOUT_LENGTH} characters,"
             " with a letter or a digit"
         ),
+        "not_a_timed_phrase": (
+            "must hold {length} exactly once, a letter or a digit beside it, and no other brace"
+        ),
+        "not_a_length_reply": "must hold no brace but those of {until} and {length}",
         "not_a_place": (
             f"must be one printable line of 1 to {MAX_PLACE_LENGTH} characters,"
             " one space between words and none at either end"
         ),
+        "bare_key": "has nothing after it: write its value, or leave the key out",
         "bare_section": "must be a mapping: write `{}` to take the defaults, or leave the key out",
     }
 )

@@ -177,13 +177,35 @@ async def test_a_session_tainted_while_the_person_thought_keeps_nothing() -> Non
         assert cottage.scene_store.scenes == ()
 
 
-@pytest.mark.parametrize("name", ["goodnight", "Good night", "time for bed", "Welcome home!"])
+@pytest.mark.parametrize(
+    "name",
+    [
+        "goodnight",
+        "Good night",
+        "time for bed",
+        "Welcome home!",
+        "good night please",
+    ],
+)
 async def test_a_name_a_routine_is_said_by_is_taken(name: str) -> None:
     async with open_cottage(lounge_as_left) as cottage:
         refused = await cottage.call(LOUNGE_NODE_KEY, "save_scene", {"name": name})
 
         assert refused.outcome == ("refused", "name_taken")
         assert refused.envelope["say"] == "That name is taken. Choose another."
+
+
+async def test_a_name_that_a_routine_is_said_by_with_a_length_in_it_is_taken_too() -> None:
+    # Or "stop the fountain for an hour" would name a scene, and never reach the routine again.
+    policy = elm_policy()
+    fountain = policy.routines[-1]
+    assert fountain.length is not None
+    length = replace(fountain.length, phrases=("stop the fountain for {length}",))
+    routines = (*policy.routines[:-1], replace(fountain, length=length))
+    async with open_cottage(lounge_as_left, policy=replace(policy, routines=routines)) as cottage:
+        for taken in ("stop the fountain for two hours", "Stop the fountain for 90 minutes!"):
+            refused = await cottage.call(LOUNGE_NODE_KEY, "save_scene", {"name": taken})
+            assert refused.outcome == ("refused", "name_taken"), taken
 
 
 @pytest.mark.parametrize("name", ["!!!", "1234", "a b c d e f g", "\N{CRESCENT MOON}", "x" * 41])
@@ -476,6 +498,30 @@ async def test_the_trail_names_a_scene_by_its_id_and_never_by_what_it_was_called
         assert sorted(saved.entity_ids) == sorted([CEILING, LAMP, SHELF])
         lines = " ".join(str(record.to_wire()) for record in cottage.audit.records)
         assert "starlight" not in lines.casefold()
+
+
+async def test_a_scene_that_could_not_be_run_leaves_no_trace_of_its_name_either() -> None:
+    async with open_cottage(lounge_as_left) as cottage:
+        await save(cottage, "Starlight Supper", key=KITCHEN_NODE_KEY)
+
+        # Another room's scene is not this speaker's to run, so the sentence goes on as any does.
+        elsewhere = await cottage.call(
+            LOUNGE_NODE_KEY, "handle_utterance", said("starlight supper", "turn-15")
+        )
+        cottage.link.disconnect()
+        await cottage.clock.settle()
+        away = await cottage.call(
+            KITCHEN_NODE_KEY, "handle_utterance", said("starlight supper", "turn-16")
+        )
+
+        assert elsewhere.outcome == ("miss", "not_recognised")
+        assert away.outcome == ("unavailable", "house_not_synced")
+        calls = [
+            (record.text, record.text_digest)
+            for record in cottage.records(AuditKind.TOOL_CALL)
+            if record.tool == "handle_utterance"
+        ]
+        assert calls == [(None, None)] * 2, "a digest of a name can be guessed"
 
 
 async def test_with_no_agent_scenes_in_policy_neither_tool_exists() -> None:

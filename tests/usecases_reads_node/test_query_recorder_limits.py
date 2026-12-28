@@ -97,7 +97,8 @@ async def test_a_reply_of_exactly_max_rows_is_reported_as_truncated(rows: int, c
 
     assert envelope.detail is not None
     assert envelope.detail.get("truncated") is (True if cut else None)
-    assert set(envelope.detail) == ({"kind", "rows", "truncated"} if cut else {"kind", "rows"})
+    keys = {"kind", "rows", "total"}
+    assert set(envelope.detail) == (keys | {"truncated"} if cut else keys)
 
 
 async def test_a_recorder_failure_is_answered_history_unavailable() -> None:

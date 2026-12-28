@@ -14,7 +14,7 @@ from types import MappingProxyType
 from haso_house.domain.actions import HARD_KEY_ALONE_MAX_ENTITIES
 from haso_house.domain.entities import Entity, EntityRef
 from haso_house.domain.errors import InvalidValueError
-from haso_house.domain.ids import AreaId, ClientId, KeyHash, LabelId
+from haso_house.domain.ids import AreaId, ClientId, KeyHash, LabelId, RoutineId
 from haso_house.domain.outbox import OutboxPriority
 
 # ------------------------------------------------------------------------------------------------
@@ -178,6 +178,21 @@ class ClientLimits:
     household_write_per_minute: int = 6
 
 
+class ClientConfirm(StrEnum):
+    """What a client's `confirm` has asked first, on every request and whatever the turn claims.
+
+    It ADDS a soft confirmation and takes nothing away: a press that is owed is still owed. A
+    client answers a soft one itself, so it guards against a request nobody meant, never against
+    whoever holds the key.
+    """
+
+    ROUTINES = "routines"
+    """Every routine it runs."""
+
+    ALWAYS = "always"
+    """Everything it has the house do."""
+
+
 @dataclass(frozen=True, slots=True)
 class Client:
     """An authenticated caller. Contains no key material, so it is safe to log and audit.
@@ -188,12 +203,15 @@ class Client:
         anchor: Any entity of a device in the client's room; gives area-less sentences an area.
         announce_from: The text helpers whose new value this node speaks (voice only).
         suspended: True refuses every request while keeping the entry.
+        confirm: What it has asked first besides what policy asks; None: policy alone decides.
+        routines: The ONLY routines of policy.yaml there are for it; None: every one.
 
     Raises:
         InvalidValueError: A scope the kind may not hold, `operator:transcripts` without
             `operator:read`, a pin that is not a `WITNESS_PIN_DOMAIN` entity or is on a refused
-            platform, or an `announce_from` on a client that is not voice, with more than
-            `MAX_ANNOUNCE_SOURCES` entries, another domain than `ANNOUNCE_DOMAIN`, or a repeat.
+            platform, an `announce_from` on a client that is not voice, with more than
+            `MAX_ANNOUNCE_SOURCES` entries, another domain than `ANNOUNCE_DOMAIN`, or a repeat,
+            or a `confirm` or `routines` on a client that is not voice.
     """
 
     client_id: ClientId
@@ -207,6 +225,8 @@ class Client:
     announce_from: tuple[AnnounceSource, ...] = ()
     limits: ClientLimits = field(default_factory=ClientLimits)
     suspended: bool = False
+    confirm: ClientConfirm | None = None
+    routines: frozenset[RoutineId] | None = None
 
     def __post_init__(self) -> None:
         foreign = sorted(scope.value for scope in self.scopes - KIND_SCOPES[self.kind])
@@ -226,10 +246,32 @@ class Client:
         problem = _announce_problem(self.kind, self.announce_from)
         if problem is not None:
             raise InvalidValueError(problem)
+        narrowed = self.confirm is not None or self.routines is not None
+        if narrowed and self.kind is not ClientKind.VOICE:
+            raise InvalidValueError(
+                "only a voice client acts, so only a voice client takes confirm and routines"
+            )
 
     def has_scope(self, scope: Scope) -> bool:
         """Whether the client's key opens `scope`. A suspended client has no scopes."""
         return not self.suspended and scope in self.scopes
+
+    def may_run(self, routine: RoutineId) -> bool:
+        """Whether there is such a routine for this client, once policy.yaml declares it.
+
+        One outside its `routines` is answered, everywhere, as a name nobody declared.
+        """
+        return self.routines is None or routine in self.routines
+
+    def asks_first(self, *, routine: bool) -> bool:
+        """Whether its `confirm` has a request asked about first; `routine`: it runs one."""
+        if self.confirm is ClientConfirm.ROUTINES:
+            return routine
+        return self.confirm is ClientConfirm.ALWAYS
+
+    def own_rule(self, *, routine: bool = False) -> ClientConfirm | None:
+        """Its `confirm`, for the record of a request that it has asked about first; else None."""
+        return self.confirm if self.asks_first(routine=routine) else None
 
 
 def _announce_problem(kind: ClientKind, sources: Sequence[AnnounceSource]) -> str | None:

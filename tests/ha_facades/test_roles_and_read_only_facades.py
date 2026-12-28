@@ -15,6 +15,7 @@ from haso_house.domain import (
     CallService,
     EntityId,
     FetchLocation,
+    FetchNotifyActions,
     FetchState,
     FetchSystemLog,
     HaRequest,
@@ -23,7 +24,15 @@ from haso_house.domain import (
     ServiceCall,
     StateChanged,
 )
-from haso_house.ha import HouseholdHa, LocationHa, OperatorHa, VoiceHa, WeatherHa, WitnessHa
+from haso_house.ha import (
+    HouseholdHa,
+    LocationHa,
+    NotifyActionsHa,
+    OperatorHa,
+    VoiceHa,
+    WeatherHa,
+    WitnessHa,
+)
 from haso_house.ports import (
     HaRequestFailedError,
     HouseError,
@@ -51,6 +60,8 @@ def test_each_facade_offers_its_role_and_not_one_method_more() -> None:
     assert _public_members(WeatherHa) == {"forecast"}  # tests/ha_facades/test_weather_facade.py
     assert _public_members(LocationHa) == {"location"}
     assert list(inspect.signature(LocationHa.location).parameters) == ["self"], "nothing to aim"
+    assert _public_members(NotifyActionsHa) == {"names"}  # `lint` reads them; PhoneHa sends
+    assert list(inspect.signature(NotifyActionsHa.names).parameters) == ["self"]
 
 
 def _deaf_listener(event: StateChanged) -> None:
@@ -70,7 +81,9 @@ def _example_of(annotation: object, clock: FakeClock) -> object:
     raise AssertionError(f"give this test an example of {annotation!r}, then read what it proves")
 
 
-@pytest.mark.parametrize("facade", [OperatorHa, WitnessHa, HouseholdHa, LocationHa])
+@pytest.mark.parametrize(
+    "facade", [OperatorHa, WitnessHa, HouseholdHa, LocationHa, NotifyActionsHa]
+)
 async def test_whatever_a_read_only_facade_is_asked_nothing_actuates_and_the_house_is_unchanged(
     facade: Callable[[FakeHaLink], object],
 ) -> None:
@@ -105,6 +118,7 @@ _ASKS: dict[type[HaRequest[Any]], _Ask] = {
     FetchSystemLog: lambda rig: OperatorHa(rig.link).system_log(),
     FetchState: lambda rig: WitnessHa(rig.link).current_state(Elm.kitchen_button),
     FetchLocation: lambda rig: LocationHa(rig.link).location(),
+    FetchNotifyActions: lambda rig: NotifyActionsHa(rig.link).names(),
 }
 
 
@@ -120,6 +134,7 @@ _ASKS: dict[type[HaRequest[Any]], _Ask] = {
         (FetchSystemLog, "refused"),
         (FetchState, "down"),
         (FetchLocation, "refused"),
+        (FetchNotifyActions, "refused"),
     ],
 )
 async def test_a_link_failure_reaches_the_caller_unchanged_and_is_nobodys_alert(

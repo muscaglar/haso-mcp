@@ -38,11 +38,12 @@ def _rig() -> tuple[VoiceRig, TodoHa]:
     return rig, TodoHa(rig.link, rig.view, [SHOPPING])
 
 
-def test_the_facade_offers_three_calls_and_none_takes_a_domain_a_service_or_an_entity_id() -> None:
+def test_the_facade_offers_a_look_and_three_calls_and_none_takes_a_service_or_an_id() -> None:
     public = {name for name, _ in inspect.getmembers(TodoHa) if not name.startswith("_")}
     taken = {name: list(inspect.signature(getattr(TodoHa, name)).parameters) for name in public}
 
     assert taken == {
+        "check": ["self", "todo_list"],
         "open_items": ["self", "todo_list"],
         "add": ["self", "todo_list", "summary"],
         "complete": ["self", "todo_list", "item"],
@@ -97,5 +98,7 @@ async def test_a_list_that_is_not_configured_or_is_no_to_do_list_of_the_house_as
     for call in (todo.open_items(asked), todo.add(asked, "x"), todo.complete(asked, TodoItem("x"))):
         with pytest.raises(error):
             await call
+    with pytest.raises(error):
+        todo.check(asked)
 
     assert rig.link.asked == []

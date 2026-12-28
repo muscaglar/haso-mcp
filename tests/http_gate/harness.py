@@ -116,6 +116,7 @@ async def drive(
     headers: Sequence[tuple[bytes, bytes]] = ((b"host", HOST.encode()),),
     chunks: Sequence[bytes] = (b"",),
     peer: str | None = LOCAL_PEER,
+    method: str = "POST",
 ) -> Answer:
     """Send one hand-built request through `gate`; the body arrives as `chunks`."""
     pending = list(chunks)
@@ -134,7 +135,7 @@ async def drive(
         elif message["type"] == "http.response.body":
             result.body += message.get("body", b"")
 
-    await gate(http_scope(path, headers, peer), receive, send)
+    await gate(http_scope(path, headers, peer, method), receive, send)
     return result
 
 

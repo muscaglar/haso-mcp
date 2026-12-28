@@ -20,6 +20,7 @@ from tests.http_gate.conftest import GateFactory
 from tests.http_gate.harness import (
     HOST_HEADER,
     KEY_HEADER,
+    MOUNT_PATHS,
     SETTINGS,
     KeyedApp,
     ScriptedApp,
@@ -118,7 +119,27 @@ async def test_a_refusal_is_one_fixed_line_of_plain_text(gate: PreAuthGate) -> N
     assert answer.body == b"host not served\n"
 
 
-async def test_the_rules_are_applied_in_order_proxy_then_host_then_size(
+@pytest.mark.parametrize("path", list(MOUNT_PATHS))
+@pytest.mark.parametrize("method", ["GET", "HEAD", "DELETE", "OPTIONS", "post"])
+async def test_a_mount_takes_a_post_and_nothing_else(
+    gate: PreAuthGate, app: KeyedApp, telemetry: RecordingTelemetry, path: str, method: str
+) -> None:
+    # The SDK opens an event stream for a GET. Whose key it is makes no difference: none is read.
+    for headers in ([HOST_HEADER, KEY_HEADER], [HOST_HEADER]):
+        answer = await drive(gate, path, headers=headers, method=method)
+        assert (answer.status, answer.headers["allow"]) == (405, "POST")
+
+    assert app.calls == 0
+    assert refusals(telemetry) == [(MOUNT_PATHS[path], GateRule.METHOD)] * 2
+
+
+async def test_a_plain_route_is_asked_with_any_method(gate: PreAuthGate, app: KeyedApp) -> None:
+    await drive(gate, "/healthz", method="GET")
+
+    assert app.calls == 1
+
+
+async def test_the_rules_are_applied_in_order_proxy_then_host_then_method_then_size(
     gate: PreAuthGate, telemetry: RecordingTelemetry
 ) -> None:
     wrong_host, proxied, too_long = (
@@ -127,13 +148,15 @@ async def test_the_rules_are_applied_in_order_proxy_then_host_then_size(
         (b"content-length", b"x"),
     )
 
-    await drive(gate, headers=[wrong_host, too_long, proxied])
-    await drive(gate, headers=[wrong_host, too_long])
+    await drive(gate, headers=[wrong_host, too_long, proxied], method="GET")
+    await drive(gate, headers=[wrong_host, too_long], method="GET")
+    await drive(gate, headers=[HOST_HEADER, too_long], method="GET")
     await drive(gate, headers=[HOST_HEADER, too_long])
 
     assert [rule for _, rule in refusals(telemetry)] == [
         GateRule.PROXY_HEADER,
         GateRule.HOST_MISMATCH,
+        GateRule.METHOD,
         GateRule.BODY_TOO_LARGE,
     ]
 

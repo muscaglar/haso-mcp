@@ -74,6 +74,21 @@ async def test_one_never_target_among_honest_ones_stops_the_whole_call() -> None
     assert rig.state(Elm.kitchen_ceiling) == "off"
 
 
+async def test_a_light_that_shows_a_switch_pinned_under_never_is_refused_here_too() -> None:
+    pin = NeverRule("elm.gate", domain="switch", platform="zwave", unique_id="elm-gate")
+    switch = make_entity("switch.gate", platform="zwave", unique_id="elm-gate")
+    shown = replace(make_entity("light.gate", area="kitchen", platform="switch_as_x"), shows=switch)
+    policy = elm_policy()
+    rig = voice_rig(replace(policy, never=(*policy.never, pin)))
+    rig.house.add_entity(shown, "off")
+    rig.resync()
+
+    with pytest.raises(NeverTierError) as refused:
+        await rig.voice.call_service(ServiceCall(HouseService.LIGHT_TURN_ON, (shown.entity_id,)))
+
+    assert (refused.value.rule_id, rig.link.asked) == ("elm.gate", [])
+
+
 async def test_a_target_the_snapshot_does_not_know_cannot_be_checked_so_it_is_refused() -> None:
     rig = voice_rig()
     attic = EntityId("light.attic")
@@ -171,6 +186,20 @@ async def test_a_script_or_scene_nobody_reviewed_is_refused_and_nothing_is_sent(
     assert refused.value.entity_id == entity_id
     assert rig.link.asked == []
     assert rig.link.service_calls == ()
+
+
+async def test_an_audited_scene_edited_since_the_decision_is_refused_in_this_layer_too() -> None:
+    rig = voice_rig()
+    call = ServiceCall(HouseService.SCENE_TURN_ON, (KITCHEN_COOKING,))
+    await rig.voice.call_service(call)  # the control: as it was reviewed
+    rig.house.set_state(KITCHEN_COOKING, "unknown", entity_id=[Elm.front_door])
+    rig.resync()
+
+    with pytest.raises(UnauditedTargetError) as refused:
+        await rig.voice.call_service(call)
+
+    assert refused.value.rule_id == "scene_changed"
+    assert len(rig.sent) == 1
 
 
 async def test_a_routines_script_the_owner_also_pinned_as_never_does_not_run() -> None:

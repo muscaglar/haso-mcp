@@ -20,6 +20,7 @@ from haso_house.domain import (
     FetchHistory,
     FetchLocation,
     FetchLogbook,
+    FetchNotifyActions,
     FetchRegistries,
     FetchState,
     FetchStates,
@@ -113,6 +114,10 @@ def _call_service(request: CallService) -> tuple[JsonObject, ...]:
         "target": {"entity_id": _explicit_ids(service, call.entity_ids)},
     }
     data = _allowed_data(service, call.data)
+    if data and service is HouseService.SCRIPT_TURN_ON:
+        # A routine's length: the script's own variable. As a key of its own Home Assistant
+        # would refuse the call.
+        data = {"variables": data}
     if data:
         frame["service_data"] = data
     return (frame,)
@@ -292,6 +297,7 @@ _ENCODERS: Mapping[type[HaRequest[Any]], _Encoder] = MappingProxyType(
         FetchLogbook: _logbook,
         FetchSystemLog: lambda _: ({"type": "system_log/list"},),
         FetchLocation: lambda _: (_CORE_CONFIG,),
+        FetchNotifyActions: lambda _: ({"type": "get_services"},),
         RecogniseSentence: _recognise,
         GetCalendarEvents: _calendar,
         GetWeatherForecast: _weather,

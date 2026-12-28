@@ -38,12 +38,20 @@ type Unsubscribe = Callable[[], None]
 class HouseError(HasoError):
     """Base of everything that can go wrong between this server and Home Assistant."""
 
+    maybe_done: bool = False
+    """The request left and no answer came: what it asked for may have been done all the same."""
+
 
 class HouseUnavailableError(HouseError):
     """There is no authenticated connection, or it was lost before the reply arrived.
 
-    For `CallService` the outcome is then UNKNOWN; callers never retry an actuation on their own.
+    `maybe_done` tells the two apart. For `CallService` the outcome is UNKNOWN either way; callers
+    never retry an actuation on their own.
     """
+
+    def __init__(self, message: str, *, maybe_done: bool = False) -> None:
+        super().__init__(message)
+        self.maybe_done = maybe_done
 
 
 class HaRequestFailedError(HouseError):
@@ -61,6 +69,8 @@ class HaRequestFailedError(HouseError):
 
 class HaRequestTimeoutError(HouseError):
     """No reply arrived within the time the caller allowed. The outcome is unknown."""
+
+    maybe_done = True
 
 
 class HaLink(Protocol):
@@ -81,7 +91,8 @@ class HaLink(Protocol):
         it does not un-send a frame that already left.
 
         Raises:
-            HouseUnavailableError: Not connected, or the connection dropped mid-request.
+            HouseUnavailableError: Not connected, or the connection dropped mid-request, which
+                is `maybe_done`.
             HaRequestFailedError: Home Assistant answered with an error.
             HaRequestTimeoutError: No reply within `timeout_s`.
         """
@@ -103,7 +114,7 @@ class ActuationBlockedError(HouseError):
     """The actuation facade's own re-check refused a call the policy engine had approved.
 
     Never retried. `rule_id` is a NEVER rule id, or `unknown_target`, `unaudited_script`,
-    `unaudited_scene`.
+    `unaudited_scene`, `scene_changed`.
     """
 
     def __init__(self, entity_id: EntityId, rule_id: str) -> None:

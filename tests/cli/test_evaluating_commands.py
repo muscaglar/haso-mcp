@@ -18,6 +18,7 @@ from haso_house.domain import (
     EntityId,
     EntityLimits,
     EntityRef,
+    FetchNotifyActions,
     KeyAloneScope,
     ManyWithoutWitness,
     NeverRule,
@@ -32,7 +33,7 @@ from haso_house.domain import (
     WitnessScope,
 )
 from haso_house.ports import HouseEventListener, HouseUnavailableError, Unsubscribe
-from haso_house.testing import KITCHEN_SPEAKER, FakeHaLink, make_entity
+from haso_house.testing import KITCHEN_SPEAKER, Elm, FakeHaLink, make_entity
 from haso_mcp.app import cli
 from tests.cli.conftest import CommandLine
 
@@ -64,9 +65,9 @@ async def test_reach_over_elm_cottage_is_the_reviewed_golden_list_summed_up_on_s
     assert ended.code == cli.EXIT_OK
     assert ended.out.encode("utf-8") == GOLDEN_REACH.read_bytes()  # the list, and nothing else
     assert ended.err.splitlines() == [  # counted by hand from the golden list; every client
-        "kitchen-node: with no witness it reaches 7 entities through 11 services, "
+        "kitchen-node: with no witness it reaches 8 entities through 11 services, "
         "at most 6 in one request (12 with a witness)",
-        "lounge-node: with no witness it reaches 8 entities through 12 services, "
+        "lounge-node: with no witness it reaches 9 entities through 12 services, "
         "at most 6 in one request; more is asked about, up to 12 after a yes "
         "(no witness is set up)",
         "laptop: with no witness it reaches 0 entities through 0 services",
@@ -301,12 +302,14 @@ async def test_a_clean_house_still_gets_an_answer_and_a_warning_for_a_cover_of_n
 
     ended = await haso("lint")
 
-    *warned, summary = ended.out.splitlines()
+    *warned, label, media, summary = ended.out.splitlines()
     assert ended.code == cli.EXIT_OK
+    assert label.startswith("warning: the label haso_witness, ")  # the cottage has not used it yet
+    assert media.startswith("warning: soft_confirm.when_media_playing ")  # nor does any node say so
     assert [line.split(": ")[:2] for line in warned] == [["warning", name] for name in warnings]
     assert all("treated as NEVER until you give it one" in line for line in warned)
     assert summary == (
-        f"no problems found: 4 clients, 20 references checked, {covers} without a device class"
+        f"no problems found: 4 clients, 21 references checked, {covers} without a device class"
     )
 
 
@@ -363,6 +366,26 @@ async def test_lint_names_the_file_and_the_entry_of_everything_the_house_does_no
     assert not [sha256 for sha256 in hashes if sha256 in ended.out]
 
 
+async def test_lint_names_an_audited_scene_that_sets_more_than_it_was_reviewed_for(
+    haso: CommandLine,
+) -> None:
+    sets = [Elm.kitchen_ceiling, Elm.lounge_blind, Elm.front_door]
+    haso.house.set_state(EntityId("scene.kitchen_cooking"), "unknown", entity_id=[*sets])
+    haso.house.set_state(EntityId("scene.lounge_movie"), "unknown", entity_id=None)
+
+    ended = await haso("lint")
+
+    errors, _ = _findings(ended.out)
+    policy = haso.root / "policy.yaml"
+    assert ended.code == cli.EXIT_FINDINGS
+    assert errors == [
+        f"{policy}: audited_scenes: scene.kitchen_cooking sets cover.lounge_blind, "
+        "lock.front_door, which its entry does not cover: take that out of the scene, or name "
+        "the domain under `holds` (nothing on the NEVER list can be named)",
+        f"{policy}: audited_scenes: scene.lounge_movie does not list what it sets",
+    ]
+
+
 @pytest.mark.parametrize(
     ("key_alone", "warned"),
     [
@@ -412,7 +435,7 @@ async def test_lint_warns_of_an_anchor_the_fast_path_ignores_and_never_fails(
 
     about = [line for line in ended.out.splitlines() if " anchor " in line]
     assert ended.code == cli.EXIT_OK
-    assert ended.out.splitlines()[-1].startswith("no problems found: 4 clients, 20 references ")
+    assert ended.out.splitlines()[-1].startswith("no problems found: 4 clients, 21 references ")
     assert about == (
         []
         if why is None
@@ -528,12 +551,42 @@ async def test_lint_reports_a_listed_calendar_and_a_to_do_list_the_house_does_no
 
     errors, summary = _findings(ended.out)
     assert ended.code == cli.EXIT_FINDINGS
-    assert summary.startswith("2 problems found: 4 clients, 24 references checked, ")
+    assert summary.startswith("2 problems found: 4 clients, 25 references checked, ")
     unresolved = "does not resolve to exactly one entity"
     assert errors == [
         f"{household}: calendar calendar/caldav/moved-away {unresolved}",
         f"{household}: todo list jobs: todo/local_todo/moved-away {unresolved}",
     ]
+
+
+async def test_lint_reports_a_phone_that_home_assistant_has_no_action_for_and_sends_nothing(
+    haso: CommandLine, tmp_path: Path
+) -> None:
+    household = tmp_path / "household.yaml"
+    household.write_text(
+        "phones:\n  people:\n"
+        "    - {name: Alice, notify: mobile_app_alice_phone}\n"
+        "    - {name: Ben, notify: mobile_app_bens_phone}\n"
+    )
+    haso.house.phones |= {"mobile_app_alice_phone": [], "mobile_app_ben_phone": []}
+
+    ended = await haso("lint", environ=haso.environ() | {"HASO_MCP_HOUSEHOLD_FILE": str(household)})
+
+    errors, summary = _findings(ended.out)
+    assert ended.code == cli.EXIT_FINDINGS
+    assert errors == [
+        f"{household}: phones Ben: Home Assistant has no action notify.mobile_app_bens_phone"
+    ]
+    assert summary.startswith("1 problem found: 4 clients, 23 references checked, ")
+    assert not any(haso.house.phones.values()), "a phone is never sent a note to find out"
+
+
+async def test_lint_does_not_ask_for_the_phones_of_a_house_that_lists_none(
+    haso: CommandLine,
+) -> None:
+    await haso("lint")
+
+    assert not [each for each in haso.link.asked if isinstance(each, FetchNotifyActions)]
 
 
 @pytest.mark.parametrize("furnished", [True, False], ids=["there", "set-up-again"])
@@ -556,7 +609,7 @@ async def test_lint_reports_a_speech_script_the_house_does_not_have(
     unresolved = "script/script/elm-speak-in-room does not resolve to exactly one entity"
     assert errors == ([] if furnished else [f"{household}: speech script: {unresolved}"])
     assert ended.code == (cli.EXIT_OK if furnished else cli.EXIT_FINDINGS)
-    assert ", 21 references checked, " in summary, "the script is one more reference"
+    assert ", 22 references checked, " in summary, "the script is one more reference"
 
 
 @pytest.mark.parametrize(("mode", "warned"), [(0o700, False), (0o770, True)])

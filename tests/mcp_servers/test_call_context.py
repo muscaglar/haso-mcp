@@ -13,6 +13,7 @@ from haso_house.domain import (
     EntryPoint,
     Mount,
     TurnClaims,
+    key_hash,
     tools_of,
 )
 from haso_house.ports import SpanName
@@ -99,8 +100,10 @@ async def test_no_meta_field_can_set_the_callers_identity_or_area() -> None:
         kitchen_node(),
         EntryPoint.ACT,
         TurnClaims.from_meta(CLEAN_TURN),
+        key_hash(KITCHEN_NODE_KEY),
     )
     assert ctx == honest, "nothing in the context came from anything but the key and the claim"
+    assert honest.key is not None and honest.key not in repr(ctx), "no log ever shows a hash"
 
 
 @pytest.mark.parametrize("field", ["client", "area"])

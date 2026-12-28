@@ -81,11 +81,13 @@ async def test_a_lost_connection_comes_back_under_a_new_id_with_its_subscription
 
 
 async def test_the_back_off_doubles_on_virtual_time_up_to_its_bound(harness: Harness) -> None:
+    # Home Assistant is back a minute or two after a restart, and the house with it: whoever is
+    # refused at that moment hears "the house isn't answering" for ten seconds more, not sixty.
     harness.transport.refuse_connections(8)
 
     async with harness.running(wait_until_up=False):
         attempts_at: list[float] = []
-        for wait in (1, 2, 4, 8, 16, 32, 60, 60):
+        for wait in (1, 2, 4, 8, 10, 10, 10, 10):
             assert len(harness.transport.urls) == len(attempts_at) + 1
             attempts_at.append(harness.clock.monotonic())
             await harness.clock.advance(wait - 0.5)
@@ -93,8 +95,8 @@ async def test_the_back_off_doubles_on_virtual_time_up_to_its_bound(harness: Har
             await harness.clock.advance(0.5)
         await harness.until(lambda: harness.link.connection_id is not None)
 
-    assert waits(harness)[:8] == [1, 2, 4, 8, 16, 32, 60, 60]
-    assert attempts_at == [0, 1, 3, 7, 15, 31, 63, 123]
+    assert waits(harness)[:8] == [1, 2, 4, 8, 10, 10, 10, 10]
+    assert attempts_at == [0, 1, 3, 7, 15, 25, 35, 45]
     attempts = [
         e.fields["attempt"] for e in harness.telemetry.events_named(LogEvent.HA_LINK_CONNECTING)
     ]

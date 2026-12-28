@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
-from collections.abc import Callable, Coroutine
+from collections.abc import Callable, Coroutine, Iterable
 from pathlib import Path
 from typing import Any
 
@@ -16,7 +16,9 @@ from haso_house.domain import (
     AuditKind,
     AuditRecord,
     CallService,
+    ClientId,
     ClientsDocument,
+    key_hash,
 )
 from haso_house.executor import Executor
 from haso_house.house_model import HouseModel
@@ -43,6 +45,7 @@ from tests.app.harness import (
     send_hangup,
 )
 
+ELM_CLIENTS_FILE = Path(__file__).parents[1] / "fixtures" / "elm_clients.yaml"
 RELOAD_S = 5.0
 """The default `clients_reload_s`: how long a revocation may take."""
 
@@ -85,6 +88,29 @@ async def test_a_start_up_puts_the_configuration_on_record_and_says_it_is_servin
     ]
 
 
+async def test_a_key_an_earlier_run_saw_taken_out_is_refused_by_the_next_one(
+    tmp_path: Path,
+) -> None:
+    # The real files: clients.yaml, and what the server remembers of it in its `data_dir`.
+    clients_file = tmp_path / "clients.yaml"
+    whole = ELM_CLIENTS_FILE.read_text()
+    without = whole.replace("serial: 3", "serial: 4").replace(
+        str(key_hash(LOUNGE_NODE_KEY)), str(key_hash("the-lounge-has-a-new-key"))
+    )
+    answered: list[int] = []
+    for written in (whole, without, whole.replace("serial: 3", "serial: 5")):
+        clients_file.write_text(written)
+        elm = Elm()
+        overrides = dataclasses.replace(elm.overrides(), key_source=None)
+        running = await Running.start(elm, elm.container(tmp_path, overrides))
+        answered.append(await key_status(running, LOUNGE_NODE_KEY))
+        await running.stop()
+
+    assert answered == [200, 401, 401]
+    (kept_out,) = elm.telemetry.events_named(LogEvent.KEYS_KEPT_OUT)
+    assert kept_out.fields == {"key_owner": "lounge-node", "serial": 5}
+
+
 async def test_every_poll_revokes_what_was_deleted_and_a_quiet_one_does_nothing(
     running: Running, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -108,6 +134,24 @@ async def test_every_poll_revokes_what_was_deleted_and_a_quiet_one_does_nothing(
     await elm.clock.advance(RELOAD_S)
     assert await key_status(running, LOUNGE_NODE_KEY) == 401, "the watcher polls on, for ever"
     assert config_records(elm)[-1] == (AuditEvent.CLIENTS_LOADED, 5)
+
+
+async def test_a_reload_lets_go_of_the_nodes_it_changed_and_of_no_other(
+    running: Running, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    elm, let_go = running.elm, list[list[str]]()
+
+    def end_streams(_: BusOutboxCue, nodes: Iterable[ClientId]) -> None:
+        let_go.append(sorted(nodes))
+
+    monkeypatch.setattr(BusOutboxCue, "end_streams", end_streams)
+
+    send_hangup()
+    await elm.clock.settle()
+    elm.key_source.replace(clients_without("kitchen-node", serial=4))
+    await elm.clock.advance(RELOAD_S)
+
+    assert let_go == [[], ["kitchen-node"]], "the lounge keeps its connection"
 
 
 async def test_the_poll_runs_as_often_as_the_settings_say(elm: Elm, tmp_path: Path) -> None:

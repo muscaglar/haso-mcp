@@ -12,10 +12,10 @@ import contextlib
 
 import pytest
 from mcp import Client
-from mcp.client.subscriptions import ResourceUpdated, Subscription
+from mcp.client.subscriptions import ResourceUpdated, Subscription, ToolsListChanged
 from mcp.shared.exceptions import MCPError
 
-from haso_house.domain import Mount, Scope
+from haso_house.domain import ClientId, Mount, Scope
 from haso_house.ports import LogEvent, MetricName
 from haso_house.testing import KITCHEN_NODE_KEY
 from haso_mcp.voice_server import MAX_STREAMS_PER_NODE
@@ -110,7 +110,7 @@ async def test_ending_the_streams_lets_a_node_go_gracefully_and_listen_again() -
     async with Client(mounts.voice) as client:
         with as_client("kitchen-node"):
             async with client.listen(resource_subscriptions=[OUTBOX_URI]) as stream:
-                mounts.cue.end_streams()
+                mounts.cue.end_streams([ClientId("kitchen-node")])
                 events = await asyncio.wait_for(_drain(stream), WAIT_S)
             async with client.listen(resource_subscriptions=[OUTBOX_URI]) as again:
                 await mounts.cue.cue(OUTBOX_URI)
@@ -118,6 +118,25 @@ async def test_ending_the_streams_lets_a_node_go_gracefully_and_listen_again() -
 
     assert events == []
     assert event == ResourceUpdated(uri=OUTBOX_URI)
+
+
+async def test_ending_one_nodes_streams_leaves_the_others_listening() -> None:
+    # A node takes the end of its stream for the end of its connection: it drops the call it has
+    # in flight, and is away for a second. Another client's edit is no reason for that.
+    mounts = Mounts()
+
+    async with Client(mounts.voice) as client, contextlib.AsyncExitStack() as streams:
+        with as_client("lounge-node"):
+            lounge = await streams.enter_async_context(client.listen(tools_list_changed=True))
+        with as_client("kitchen-node"):
+            kitchen = await streams.enter_async_context(client.listen(tools_list_changed=True))
+        mounts.cue.end_streams([ClientId("kitchen-node"), ClientId("nobody")])
+        ended = await asyncio.wait_for(_drain(kitchen), WAIT_S)
+        await mounts.cue.tools_changed()
+        event = await asyncio.wait_for(anext(lounge), WAIT_S)
+
+    assert ended == []
+    assert event == ToolsListChanged()
 
 
 async def test_a_closed_cue_lets_every_node_go_and_serves_nobody_again() -> None:

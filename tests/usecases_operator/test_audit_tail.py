@@ -49,7 +49,9 @@ def _record(
         status=EnvelopeStatus.OK,
         entity_ids=(Elm.kitchen_ceiling,),
         text=text,
-        text_digest=None if text is None else audit_text(text, EnvelopeStatus.OK)[1],
+        text_digest=None
+        if text is None
+        else audit_text(text, EnvelopeStatus.OK, EntryPoint.HANDLE_UTTERANCE)[1],
         session_id=None if session_id is None else SessionId(session_id),
         request_id=RequestId(request_id),
     )

@@ -41,6 +41,23 @@ COALESCED_REASONS = frozenset(
 )
 """The refusals `admit` and `charge` give: free to earn, so their records are coalesced."""
 
+_OF_A_CONFIRMATION = frozenset(
+    {
+        ReasonCode.CHALLENGE_UNKNOWN,
+        ReasonCode.CHALLENGE_EXPIRED,
+        ReasonCode.CHALLENGE_MISMATCH,
+        ReasonCode.CHALLENGE_ROUNDS_EXCEEDED,
+        ReasonCode.CHALLENGE_MINT_LIMITED,
+        ReasonCode.CONFIRMATION_DECLINED,
+        ReasonCode.CONFIRMATION_UNSUPPORTED,
+        ReasonCode.POLICY_CHANGED,
+        ReasonCode.WITNESS_UNAVAILABLE,
+    }
+)
+"""The refusals `/metrics` gives no reason for. The page takes no key, and when somebody said no,
+or let a question go by, is when somebody was there. Those that ask nobody are among them, so that
+`none` is not another word for a no."""
+
 _MS_PER_S = 1000.0
 
 type _TallyKey = tuple[ClientId, RateBucket, ReasonCode]
@@ -110,14 +127,18 @@ class Admission:
     def _report(
         self, ctx: CallContext, envelope: ToolEnvelope, duration_s: float, *, dry_run: bool
     ) -> None:
-        """Count and log the call. Client, tool and request are bound context, not fields."""
-        kind = ctx.client.kind
-        self._telemetry.count(
-            MetricName.TOOL_CALLS, tool=ctx.tool, status=envelope.status, client_kind=kind
-        )
+        """Count and log the call. Client, tool and request are bound context, not fields.
+
+        The log line has the true status and reason. The page counts a question like an answer.
+        """
+        kind, status = ctx.client.kind, envelope.status
+        if status is EnvelopeStatus.NEEDS_CONFIRMATION:
+            status = EnvelopeStatus.OK
+        self._telemetry.count(MetricName.TOOL_CALLS, tool=ctx.tool, status=status, client_kind=kind)
         self._telemetry.observe(MetricName.TOOL_CALL_DURATION, duration_s, tool=ctx.tool)
-        if envelope.status is EnvelopeStatus.REFUSED:
-            self._telemetry.count(MetricName.TOOL_REFUSALS, tool=ctx.tool, reason=envelope.reason)
+        if status is EnvelopeStatus.REFUSED:
+            reason = None if envelope.reason in _OF_A_CONFIRMATION else envelope.reason
+            self._telemetry.count(MetricName.TOOL_REFUSALS, tool=ctx.tool, reason=reason)
         self._telemetry.event(
             LogEvent.TOOL_CALL_FINISHED,
             status=envelope.status,
@@ -156,7 +177,9 @@ class Admission:
         dry_run: bool,
     ) -> AuditRecord:
         """Build the TOOL_CALL record. `tainted` is the server's view, exactly as it was given."""
-        stored_text, digest = (None, None) if text is None else audit_text(text, envelope.status)
+        stored_text = digest = None
+        if text is not None:
+            stored_text, digest = audit_text(text, envelope.status, ctx.tool)
         return AuditRecord(
             at=self._clock.now(),
             kind=AuditKind.TOOL_CALL,

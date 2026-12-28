@@ -1,4 +1,4 @@
-"""The auth journal: ONE classification of every 401 and 403, and an audit trail no flood fills.
+"""The auth journal: ONE classification of a 401 or 403 about a key, and a trail no flood fills.
 
 `classify` decides which of the five reasons an answer stands for; `AuthJournal` gives every
 failure a log line and a count, and coalesces the audit records.

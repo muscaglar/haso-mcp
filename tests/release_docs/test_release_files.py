@@ -11,6 +11,7 @@ import io
 import json
 import re
 from collections.abc import Callable
+from datetime import timedelta
 from pathlib import Path
 from typing import Any, cast
 
@@ -22,6 +23,7 @@ from haso_house.domain import (
     ENTRY_POINTS,
     WITNESS_LABEL,
     AnnouncementDraft,
+    AuditKind,
     KeyAloneScope,
     Mount,
 )
@@ -42,6 +44,7 @@ from haso_house.testing import (
 from haso_mcp.app import cli
 from haso_mcp.app.container import Overrides
 from haso_mcp.config import Settings, load_settings
+from tests.cli.drafts import keys_that_open_more_when_cut
 
 REPO = next(p for p in Path(__file__).resolve().parents if (p / "pyproject.toml").is_file())
 EXAMPLES = REPO / "examples"
@@ -61,6 +64,8 @@ is not listed here (`hassio_api`, `host_network`, `privileged`, `ports`, ...) wo
 _REPO_PATH = re.compile(
     r"`((?:src|tests|docs|deploy|examples)/[\w./-]*|(?:README|CHANGELOG)\.md|LICENSE|pyproject\.toml)`"
 )
+
+_YAML_BLOCK = re.compile(r"^```yaml\n(.*?)^```", re.MULTILINE | re.DOTALL)
 
 
 def _yaml(path: Path) -> dict[str, Any]:
@@ -111,14 +116,37 @@ def test_every_example_key_hash_is_a_placeholder_nobody_holds_the_key_of() -> No
     assert all(len(set(sha256)) == 1 for sha256 in hashes), "one repeated digit: plainly no key's"
 
 
-def test_the_commented_wall_panel_loads_as_written_once_it_is_uncommented() -> None:
-    # The one example of `areas: all`, `domains` and `max_entities` that a stranger will copy.
+def _wall_panel() -> str:
+    """The one entry the example keeps switched off, as a list of clients with that one in it."""
     lines = (EXAMPLES / "clients.yaml").read_text(encoding="utf-8").splitlines()
     first = lines.index("  # - id: wall-panel")
     last = next(at for at in range(first, len(lines)) if not lines[at].startswith("  #"))
-    written = "\n".join(line.replace("  # ", "  ", 1) for line in lines[first:last])
+    return "\n".join(line.replace("  # ", "  ", 1) for line in lines[first:last])
 
-    (entry,) = parse_clients({"serial": 1, "clients": yaml.safe_load(written)}).entries
+
+def test_an_example_that_is_cut_short_gives_no_key_more_than_the_whole_file_does() -> None:
+    # Whoever copies an entry copies the place of `keys:` with it. Written last, a file that a full
+    # disk cut short holds an entry without its key, and not a key without its limits.
+    whole = (EXAMPLES / "clients.yaml").read_text(encoding="utf-8")
+
+    for text in (whole, f"serial: 1\nclients:\n{_wall_panel()}\n"):
+        assert keys_that_open_more_when_cut(text) == []
+
+
+def test_every_client_the_contract_shows_ends_with_its_keys() -> None:
+    contract = (REPO / "docs/CONTRACTS.md").read_text(encoding="utf-8")
+    blocks = [block for block in _YAML_BLOCK.findall(contract) if "\n    keys:" in block]
+    clients: list[dict[str, Any]] = []
+    for block in blocks:
+        clients += yaml.safe_load(block[block.index("  - id:") :])
+
+    assert len(clients) > len(blocks), "some blocks show a whole file, with more than one client"
+    assert [each["id"] for each in clients if [*each][-1] != "keys"] == []
+
+
+def test_the_commented_wall_panel_loads_as_written_once_it_is_uncommented() -> None:
+    # The one example of `areas: all`, `domains` and `max_entities` that a stranger will copy.
+    (entry,) = parse_clients({"serial": 1, "clients": yaml.safe_load(_wall_panel())}).entries
 
     assert entry.client.key_alone == KeyAloneScope(
         all_areas=True, domains=frozenset({"light"}), max_entities=4
@@ -320,3 +348,45 @@ def test_the_example_household_file_is_valid_and_is_the_one_the_contract_prints(
 
     assert config.calendar is not None and config.notes is not None and config.mail is not None
     assert yaml.safe_load(printed) == example
+
+
+def _trail_commands() -> list[str]:
+    """Every documented shell command that reads the audit files with jq, continued lines joined."""
+    commands: list[str] = []
+    for guide in GUIDES:
+        blocks = (REPO / guide).read_text(encoding="utf-8").split("```sh\n")[1:]
+        for block in blocks:
+            joined = re.sub(r"\\?\n\s+", " ", block.split("```", 1)[0])
+            commands += [line for line in joined.splitlines() if "/audit" in line and "jq" in line]
+    return commands
+
+
+def test_a_documented_look_into_the_trail_survives_a_torn_line_and_reads_every_file() -> None:
+    # A power cut leaves half a line in the file for good, and jq stops at the first of them. What
+    # was rotated away from `audit.jsonl` is part of the trail too.
+    commands = _trail_commands()
+
+    assert len(commands) >= 4
+    for command in commands:
+        assert "audit*.jsonl" in command and "jq -cR 'fromjson? | " in command, command
+
+
+def test_the_look_after_a_stolen_key_shows_every_kind_of_record_the_key_can_leave() -> None:
+    section = (REPO / "docs" / "RUNBOOK.md").read_text(encoding="utf-8").split("\n## 2. ", 1)[1]
+    kinds = re.search(r"\.kind \| IN\(([^)]*)\)", section)
+    table = section.split("| `kind` | What it tells you |", 1)[1].split("\n\n", 1)[0]
+
+    assert kinds is not None
+    shown = set(re.findall(r'"(\w+)"', kinds.group(1)))
+    # An announcement is somebody else's, and `config` is the server's own.
+    assert shown == {kind.value for kind in AuditKind} - {"announcement", "config"}
+    assert set(re.findall(r"^\| `(\w+)` \|", table, re.MULTILINE)) == shown
+
+
+def test_the_oldest_record_is_looked_for_beyond_the_reports_seven_days() -> None:
+    section = (REPO / "docs" / "RUNBOOK.md").read_text(encoding="utf-8").split("\n## 2. ", 1)[1]
+    check = section.split("still reaches\nback that far:", 1)[1].split("\n\n", 2)[1]
+
+    span = re.search(r"`insights (--since \w+)`", check)
+    assert span is not None
+    assert cli.parse(["insights", *span.group(1).split()]).since > timedelta(days=365)

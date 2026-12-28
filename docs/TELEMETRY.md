@@ -58,7 +58,7 @@ and into tasks started from there. They are never passed again as a field or an 
 | `client_kind` | `auth.py` | Same place: `voice` or `operator`. |
 | `tool` | `auth.py` | By `MountDoor`'s outermost middleware for a `tools/call` that names a catalogued tool, so a refusal before any handler (`confirmation.state.rejected`) names it too; never a name a client invented. With `request_id` for a resource read. |
 | `decision_id` | `usecases/actuation.py`, `usecases/operator.py` | Around everything one policy evaluation causes, including execution. |
-| `challenge_id` | `challenges.py`, `usecases/actuation.py` | By the challenge book around its own `challenge.minted` and `challenge.expired` (the id exists only then); by the use case around the minted audit record and every retry round of that challenge; by the book again around its verdict on a press it judged against a pending WITNESS challenge (`witness.evidence.accepted`, and `witness.evidence.rejected` with `outside_window`), because the watcher knows whose press it was and never which challenge it answers. |
+| `challenge_id` | `challenges.py`, `usecases/actuation.py`, `household/asking.py` | By the challenge book around its own `challenge.minted` and `challenge.expired` (the id exists only then); by the use case around the minted audit record and every retry round of that challenge; by the book again around its verdict on a press it judged against a pending WITNESS challenge (`witness.evidence.accepted`, and `witness.evidence.rejected` with `outside_window`), because the watcher knows whose press it was and never which challenge it answers. |
 | `ha_connection_id` | `ha/link.py` | Around each connection's receive loop AND inside every `ask()`: a request runs in its caller's task, which never saw the connection being made. |
 
 `challenge.expired` and `outbox.expired` are housekeeping lines. They are written outside any request's context, so
@@ -81,7 +81,7 @@ has exactly one level; if two are needed, there are two events. "Emitted by" nam
 | `server.service.crashed` | error | `error_type`, `task`, `where` | `app/container.py` | A background service ended on its own (`task` is its task name, `error_type` the exception's class, or `Returned`; `where` is the code location it rose from, absent when it returned). The app is shut down and `run()` raises, so the process supervisor restarts the server. |
 | `config.loaded` | info | `clients_serial`, `mode`, `policy_serial` | `app/container.py` | Settings, policy.yaml and clients.yaml were validated. |
 | `config.invalid` | error | `error_type`, `source` | `config/loader.py` | A configuration source failed validation; the process exits. |
-| `http.gate.refused` | warning | `mount`, `rule` | `gate.py` | The pre-authentication gate turned a request away, or closed a connection that is not HTTP (`not_http`). |
+| `http.gate.refused` | warning | `mount`, `rule` | `gate.py` | The pre-authentication gate turned a request away (`method`: anything but a POST on a mount), or closed a connection that is not HTTP (`not_http`). |
 | `auth.failed` | warning | `failure`, `mount` | `auth_journal.py` | A request was answered 401 or 403; `failure` says which of the five reasons. |
 | `http.request.rejected` | warning | `http_status`, `mount` | `gate.py` | The application answered 4xx and it was no authentication failure: a protocol refusal of the MCP SDK (400 for a body or an `MCP-Protocol-Version` it cannot read, 405, 406) or a path nobody serves (404). Never beside `auth.failed` or `http.gate.refused`, never for a 5xx (each has its own line). |
 | `auth.backoff` | warning | `mount`, `seconds` | `gate.py` | Repeated requests without a valid key from one peer started a back-off. |
@@ -89,7 +89,7 @@ has exactly one level; if two are needed, there are two events. "Emitted by" nam
 | `tool.call.crashed` | error | `error_type`, `where` | `auth.py` | An exception escaped a use case: a bug. `where` is the code location it rose from. |
 | `tool.call.abandoned` | info | - | `auth.py` | The call was cancelled before it was answered: the caller hung up, or the server is stopping. No `tool.call.finished` and no `tool_call` audit record follow (`docs/CONTRACTS.md` section 9). |
 | `tool.call.denied` | warning | `mount` | `auth.py` | A key called a tool its scopes do not open; answered "unknown tool". |
-| `confirmation.requested` | info | `kind` | `voice_server.py` | A confirmation round was sent to the client. |
+| `confirmation.requested` | info | `kind` | `voice_server.py`, `household_server.py` | A confirmation round was sent to the client. |
 | `confirmation.state.rejected` | warning | `cause` | `confirmation.py` | An echoed confirmation state was rejected before any use case ran. |
 | `ha.link.connecting` | debug | `attempt`, `mode` | `ha/link.py` | A connection attempt started. |
 | `ha.link.up` | info | `attempt`, `ha_version` | `ha/link.py` | Authenticated and resubscribed. |
@@ -97,13 +97,13 @@ has exactly one level; if two are needed, there are two events. "Emitted by" nam
 | `ha.link.closed` | info | - | `ha/link.py` | The link was stopped by the server (shutdown, or a command such as `lint` has its answer); nothing is retried. It is the link's last line wherever the stop landed: connected, still connecting, or waiting to retry after an `ha.link.down`. |
 | `ha.link.auth_rejected` | error | `mode` | `ha/link.py` | Home Assistant refused the credential. |
 | `ha.link.cleartext` | warning | - | `app/container.py` | Once at start-up, only where `ha_allow_cleartext` let it start: `ha_url` is `ws://` to a host other than this machine, so the long-lived token crosses the network unencrypted on every connect. |
-| `ha.credential.admin` | warning | `is_admin`, `is_owner` | `ha/link.py` | Once per process, `standalone` mode: Home Assistant says the token belongs to an administrator (or the owner), so this server is the only thing between a client and the whole house. Use a dedicated NON-admin user (`README.md`); only the operator tool `system_log` needs more. The two booleans are all that is read of the answer, each by itself (a missing one reads as false): never the user's name or id. A Home Assistant that refuses or does not know the question, or an ordinary user, logs nothing. |
+| `ha.credential.admin` | warning | `is_admin`, `is_owner` | `ha/link.py` | Once per process, `standalone` mode: Home Assistant says the token belongs to an administrator (or the owner), so the token also reaches Home Assistant's users, settings and restart. Use a dedicated NON-admin user (`README.md`), which keeps the token away from those and limits no device; only the operator tool `system_log` needs more. The two booleans are all that is read of the answer, each by itself (a missing one reads as false): never the user's name or id. A Home Assistant that refuses or does not know the question, or an ordinary user, logs nothing. |
 | `ha.credential.supervisor` | info | - | `ha/link.py` | Once per process, `supervisor` mode: the Supervisor token is admin-equivalent by nature. Nothing is asked. |
 | `ha.request.failed` | warning | `error_code`, `request` | `ha/link.py` | Home Assistant answered a request with an error, or the codec refused it (`codec_refused_request`: nothing was sent) or could not read the reply (`undecodable_reply`). |
 | `ha.request.timed_out` | warning | `request`, `timeout_s` | `ha/link.py` | A request got no reply in the time its caller allowed. |
 | `ha.event.dropped` | warning | `error_type` | `ha/link.py` | An event frame could not be decoded, or a listener raised on it (`error_type` is then the exception's class). |
-| `ha.voice.blocked` | error | `rule_id`, `service` | `ha/facades.py` | The facade's own re-check fired: the engine let something through. `rule_id` is a NEVER rule id, or `unknown_target`, `unaudited_script`, `unaudited_scene`, `unaudited_target`, or `malformed_call` (a call that breaks its own invariants). |
-| `house.sync.finished` | info | `areas`, `duration_ms`, `entities`, `generation` | `house_model.py` | Registries and states were reloaded. |
+| `ha.voice.blocked` | error | `rule_id`, `service` | `ha/facades.py` | The facade's own re-check fired: the engine let something through. `rule_id` is a NEVER rule id, or `unknown_target`, `unaudited_script`, `unaudited_scene`, `scene_changed`, `unaudited_target`, or `malformed_call` (a call that breaks its own invariants). |
+| `house.sync.finished` | info | `areas`, `duration_ms`, `entities`, `generation`, `unreadable` | `house_model.py` | Registries and states were reloaded. `unreadable` counts the entities that were left out: Home Assistant gave no readable `unique_id` for them, or a device that is not in its list. |
 | `house.sync.failed` | error | `error_type` | `house_model.py` | A reload failed; the mirror stays unsynced. |
 | `house.sync.starved` | warning | `consecutive` | `house_model.py` | Three loads in a row were superseded: the registries change faster than a load completes. Said once per starvation; the count starts again after a load that was served or that failed by itself. |
 | `house.unsynced` | warning | `cause` | `house_model.py` | The mirror stopped serving snapshots. |
@@ -116,8 +116,8 @@ has exactly one level; if two are needed, there are two events. "Emitted by" nam
 | `executor.call.failed` | warning | `error_code`, `service`, `status` | `executor.py` | One entity's service call did not succeed. `error_code` `entity_unavailable`: the target's device is `unavailable`, so nothing was sent for it. |
 | `executor.idempotency.conflict` | warning | - | `executor.py`, `usecases/answers.py` | A key was reused with other arguments: found by the answer memory ahead of policy, or by the executor. |
 | `executor.forged_approval` | error | - | `executor.py` | An action not covered by the executor's seal was refused. |
-| `fast_path.planned` | info | `candidates`, `intent`, `kept`, `outcome`, `retry`, `source` | `fast_path/planner.py`, `usecases/control.py` | The fast path planned or missed a sentence. `retry` says whether Home Assistant was asked a second time, with the words of an English sentence it did not recognise made singular ("the lounge lamps" as "the lounge lamp"), and whether that second answer was the one planned from (`used`) or the first miss stood (`missed`: not recognised either, or its plan was not one the plural may mean, `docs/CONTRACTS.md` `handle_utterance`); `source`, `intent` and `candidates` are of the answer planned from. Outcome `routine`: the WHOLE sentence named a routine of policy.yaml, so the call is that routine's `run_routine` from here on (its metrics, its decision and its audit records say `run_routine`; the log context keeps the tool the node called), and Home Assistant was not asked: `source` `none`, no `intent`, `candidates` and `kept` 0, `retry` `not_asked`, and no `fast_path.plan` span. Which routine is not logged. Outcome `scene`: the WHOLE sentence named an agent scene the caller may see, and is planned as that scene's run, still as `handle_utterance`; Home Assistant was not asked, as for a routine. Which scene is not logged. Neither sentence is ever logged. |
-| `undo.remembered` | info | `entity_count`, `outcome` | `usecases/undo.py` | What the undo memory made of a run that just ended, which is what a later `undo` of that client answers from. `entity_count` is how many entities the run found in another state than the one asked for (0 where that is not known); never an id. `remembered`: an `undo` would put those back. `unchanged`: every target was as asked already, so there is `nothing_to_undo`. `not_undoable`: the action kind has no row in the undo table, or a target's state did not tell. `mixed_states`: the targets were in different states before, so no single inverse exists (`not_undoable` too). `undone`: the run was an `undo`, and the action it reversed cannot be undone again. `forgotten`: the caller hung up while its run went on, so there is `nothing_to_undo`. A replay and a run in which every call failed change nothing and log nothing. |
+| `fast_path.planned` | info | `candidates`, `intent`, `kept`, `outcome`, `retry`, `source` | `fast_path/planner.py`, `usecases/named_plans.py` | The fast path planned or missed a sentence. `retry` says whether Home Assistant was asked a second time, with the words of an English sentence it did not recognise made singular ("the lounge lamps" as "the lounge lamp"), and whether that second answer was the one planned from (`used`) or the first miss stood (`missed`: not recognised either, or its plan was not one the plural may mean, `docs/CONTRACTS.md` `handle_utterance`); `source`, `intent` and `candidates` are of the answer planned from. Outcome `routine`: the WHOLE sentence named a routine of policy.yaml, so the call is that routine's `run_routine` from here on (its metrics, its decision and its audit records say `run_routine`; the log context keeps the tool the node called), and Home Assistant was not asked: `source` `none`, no `intent`, `candidates` and `kept` 0, `retry` `not_asked`, and no `fast_path.plan` span. Which routine is not logged. Outcome `scene`: the WHOLE sentence named an agent scene the caller may see, and is planned as that scene's run, still as `handle_utterance`; Home Assistant was not asked, as for a routine. Which scene is not logged. Neither sentence is ever logged. |
+| `undo.remembered` | info | `entity_count`, `outcome` | `usecases/undo.py` | What the undo memory made of a run that just ended, which is what a later `undo` of that client answers from. `entity_count` is how many entities the run found in another state than the one asked for (0 where that is not known); never an id. `remembered`: an `undo` would put those back. `unchanged`: every target was as asked already, so there is `nothing_to_undo`, or, when it repeats an action that was never answered, what that one changed. `not_undoable`: the action kind has no row in the undo table, or a target's state did not tell; or a scene was saved, or something was written on the household mount, which is no run but has no inverse either. `mixed_states`: the targets were in different states before, so no single inverse exists (`not_undoable` too). `undone`: the run was an `undo`, and the action it reversed cannot be undone again. `forgotten`: the caller hung up while its run went on, so there is `nothing_to_undo` until that run ends, which logs a line of its own. A replay, a run in which nothing can have changed, and one that ended after a NEWER action of that client did, log nothing. |
 | `muting.remembered` | info | `entity_count`, `outcome` | `usecases/muting.py` | What the memory of volumes made of a run that sent a volume to players that cannot mute (`docs/CONTRACTS.md` section 3.1, `act`): what a later `unmute` of them sets back. One line per outcome the run had; `entity_count` is how many players had it, never an id. `kept`: a `mute` kept the volume each had just before. `already_muted`: a `mute` found them at 0 already, so the volume kept before stays. `no_volume`: a `mute` found no volume in the mirror (a player in standby says none), so none is kept and what was kept is forgotten. `forgotten`: another volume this server sent them (an `unmute`, a `set_volume`, an `undo`) forgot what was kept. `dropped`: 64 players were kept already, so the one muted longest ago was dropped. A replay, a dry run and a player that can mute log nothing; a restart forgets every volume and logs nothing. |
 | `challenge.minted` | info | `entity_count`, `kind`, `ttl_s` | `challenges.py` | A confirmation challenge was opened. |
 | `challenge.superseded` | info | `kind` | `challenges.py` | A newer request cancelled a pending challenge. |
@@ -141,19 +141,25 @@ has exactly one level; if two are needed, there are two events. "Emitted by" nam
 | `outbox.store.repaired` | warning | `lines`, `tidied` | `app/container.py` | At start-up the outbox file had `lines` unreadable lines, or could not be tidied (`tidied` false); the damaged original is kept beside it as `<name>.damaged`. Emitted once after the outbox has loaded, from what the store reports. |
 | `audit.write.failed` | error | `error_type`, `kind` | `audit.py` and every caller of `record_within` | An audit record could not be written. The sink reports a write that FAILED. A caller reports, once, a write it gave up on after its bounded wait (`error_type` `TimeoutError`; the record may still land, a worker thread cannot be cancelled) or an error the port does not declare (its class name); it never repeats the sink's own report. |
 | `audit.history.dropped` | warning | `age_s` | `audit.py` | Rotation deleted the oldest audit file. `age_s` is how long ago its newest record was written: how far back the trail still reaches. |
+| `audit.words.forgotten` | info | `lines` | `app/words.py` | `audit_text_days`: what was said was taken out of this many records that had become older than that. At the start and once a day, when there were any. |
+| `audit.words.failed` | error | `error_type` | `app/words.py` | The pass of `audit_text_days` could not read or rewrite the audit log: older words are still in it. It is tried again a day later, and at a restart. |
 | `keys.loaded` | info | `all_area_clients`, `clients`, `serial` | `keys/registry.py` | clients.yaml was (re)loaded. `all_area_clients` counts the clients whose `key_alone` or `witness_scope` says `areas: all`: above zero, read `haso-mcp reach`. |
 | `keys.load.failed` | error | `error_type` | `keys/registry.py` | A reload failed; the previous document stays in force, so revocations in the file on disk are NOT. On the 5-second poll an identical failure is logged at once and then once an hour; a different failure, a forced reload and a failure after a success always log. |
-| `keys.expiring` | warning | `days_left`, `key_owner` | `keys/registry.py` | A client's longest-lived key expires within 14 days, or already has. After every load, and at most once a day between loads. |
+| `keys.expiring` | warning | `days_left`, `key_owner` | `keys/registry.py` | The longest-lived key of a client that is not suspended expires within 14 days, or already has. After every load, and at most once a day between loads. |
+| `keys.taken_out` | info | `key_owner`, `serial` | `keys/registry.py` | A key of this client was in the last clients.yaml and is not in this one (`serial`). From now on no file gives it back. One line per client: it is how an owner sees that a revocation took effect. |
+| `keys.kept_out` | error | `key_owner`, `serial` | `keys/registry.py` | clients.yaml names, for this client, a key that an earlier file took out. The file is in force without it. It is an older copy put back, or a found phone given its old key. At every load while it lasts. |
+| `keys.kept_suspended` | error | `key_owner`, `serial` | `keys/registry.py` | clients.yaml no longer suspends this client, but its `serial` is not higher than that of the file that did. The client stays suspended. At every load while it lasts. |
+| `keys.memory.failed` | error | `error_type`, `operation` | `keys/registry.py` | `client_keys.json` in `data_dir` could not be read (`load`) or written (`put`). clients.yaml is in force all the same, by what this process saw; what it took out may be forgotten at the next restart. |
 | `node.hello` | info | `compatible`, `contract_max`, `contract_min`, `node_name`, `node_version` | `usecases/announcements.py` | A node said hello (also its 30 s heartbeat). |
 | `reads.answered` | debug | `entities`, `kind`, `source` | `usecases/reads.py` | A voice read was answered: `find`, `query`, or a read of `house://map/self` or `house://vocabulary`, whose `entities` is how many the key may read. Never a name or a line of either. |
 | `operator.read` | info | `redacted`, `rows`, `transcripts` | `usecases/operator.py` | An operator read was SERVED (status `ok`, `policy_explain` included). `rows` is the number of rows sent; `redacted` the number of values dropped, masked, cut or withheld, never the values. `transcripts` true: what somebody SAID (the `text` of an audit record) left the server in this result, which only `audit_tail` for a key with the scope `operator:transcripts` can do; the bound `client_id` says whose key. |
 | `household.agenda.read` | info | `items`, `unresolved` | `household/service.py` | `agenda` was served; `items` is the number of events, never a title. `unresolved` above 0: that many listed calendars name no entity any more (run `haso-mcp lint`); when NONE resolves the call is `unavailable / house_unavailable` instead. |
-| `household.notes.searched` | info | `items`, `truncated` | `household/service.py` | `notes_search` ran; `items` is the number of hits, never the query. `truncated` true: a scan cap (2,000 files, 20 MB) cut the search short, so the oldest stored mail was not looked at and a miss may be no miss. |
+| `household.notes.searched` | info | `items`, `truncated`, `unreadable` | `household/service.py` | `notes_search` ran; `items` is the number of hits, never the query. `truncated` true: a scan cap (2,000 files, 20 MB) cut the search short, so the oldest stored mail was not looked at, or some file or folder could not be opened; a miss may then be no miss. `unreadable` above 0: that many files and folders cannot be read, as a rule because they are another user's (copied in with `sudo`): `chown` them. Never which. |
 | `household.notes.read` | info | `source` | `household/service.py` | One note was served; `source` is its provenance (`voice`, `email`, `file`), never its id or body. |
 | `household.notes.appended` | info | - | `household/service.py` | One line was added to the voice inbox. The words are in the audit trail only. |
 | `household.todo.read` | info | `items`, `truncated` | `household/todo.py` | `todo_list` was served; `items` is the number of open items answered, never a summary or the list's name. `truncated` true: the list holds more than fifty open items and the rest was left out. |
 | `household.todo.added` | info | - | `household/todo.py` | One item was added to a to-do list. The list's name and the words are in the audit trail only. |
-| `household.todo.completed` | info | - | `household/todo.py` | `todo_done` found exactly one open item and marked it completed. No match and several matches change nothing and show as `tool.call.finished` with `status=miss`, `reason=no_match`. |
+| `household.todo.completed` | info | - | `household/todo.py` | `todo_done` found exactly one open item and marked it completed: one event an item. An item that none or several match changes nothing. When that is all of the call it shows as `tool.call.finished` with `status=miss`, `reason=no_match`, else with `status=partial`. |
 | `household.phone.sent` | info | - | `household/phones.py` | Home Assistant took one note for a listed person's phone. Never the words, the title, the destination, the link, the person or the phone's action, here or in the audit trail. A note that could not be sent shows as `tool.call.finished` with its `status` and `reason`, and an action Home Assistant does not know as `ha.request.failed` with `error_code=not_found`. |
 | `household.notes.shared_directory` | warning | - | `app/container.py` | Once at start-up of `serve`: the mode of `notes.directory` lets its group or others write. Whoever can write there can put text in front of the language model and change what was dictated. Never a reason to refuse the start (a shared folder may be meant), and never the path; `haso-mcp lint` says the same to a person. `chmod go-w` the directory unless it is meant. |
 | `household.mail.ingested` | info | - | `household/mail.py` | One message passed every acceptance rule and was stored as an untrusted note. |
@@ -258,6 +264,7 @@ The recording double refuses anything else.
 | `transcripts` | boolean |
 | `truncated` | boolean |
 | `ttl_s` | number |
+| `unreadable` | integer |
 | `unresolved` | integer |
 | `verdict` | `EvidenceVerdict` |
 | `version` | token |
@@ -290,14 +297,17 @@ These events deserve a page or a look when they appear.
 | `witness.source.failed` | A bug in a witness source: presses are being lost. |
 | `taint.claim.contradicted` | A client says its session is clean while the server knows it delivered untrusted text into it: a confused or a lying node. |
 | `confirmation.state.rejected` | A confirmation state was forged, swapped between tools or clients, or replayed after its seal expired. |
-| `auth.backoff`, `http.gate.refused`, `auth.failed` with `expired_key` or `suspended` | Probing from the network, or a revoked node that is still running. |
+| `auth.backoff`, `http.gate.refused`, `auth.failed` with `expired_key` or `suspended` | Something is probing the server, a tunnel or a proxy leads straight to it (`rule` `proxy_header`: it must lead to Home Assistant), or a revoked node is still running. |
 | `audit.write.failed` | Actuation may be failing closed (`audit_unavailable`): look at `kind` and `error_type`. |
 | `audit.history.dropped` with a small `age_s` | Days where you sized `audit_keep_files` for months: something is writing the history out, and with it what it did earlier. `haso-mcp insights` shows which client (`docs/RUNBOOK.md` section 7). |
 | `ha.link.auth_rejected` | The Home Assistant credential stopped working. |
 | `server.service.crashed` | A bug: a background service ended on its own and the server stopped to be restarted. |
 | `house.sync.starved` | Every tool answers `unavailable` while Home Assistant is up: something changes the registries faster than a load completes. |
 | `tool.call.crashed` | A bug. The client is answered `isError` over HTTP 200 and the call never reaches `haso_tool_calls_total`, so this is the only signal. |
+| `audit.words.failed` | What people said is kept longer than `audit_text_days` says. The cause is a disk that is full, or a file that is not the server's (`docs/RUNBOOK.md` section 3). |
 | `keys.load.failed` | A revocation written to clients.yaml is NOT in force. |
+| `keys.kept_out`, `keys.kept_suspended` | An older clients.yaml was put back or pushed over the newer one. What it would have revived stays out; look for what else it undid (`docs/RUNBOOK.md` section 2). |
+| `keys.memory.failed` | A key that is taken out now may come back with an older file after a restart. |
 | `outbox.store.failed` | Announcements are not durable, or are being lost. |
 | `scenes.store.failed` | Agent scenes cannot be saved, or a deletion on the command line is not taken in: look at the scenes file in `data_dir` (`docs/RUNBOOK.md` section 13). |
 
@@ -351,7 +361,7 @@ Counters end in `_total`. `/metrics` serves them in the Prometheus text format.
 | `haso_taint_raised_total` | counter | 1 | `cause` (TaintCause) | `taint.py` |
 | `haso_taint_contradictions_total` | counter | 1 | - | `taint.py` |
 | `haso_rate_limited_total` | counter | 1 | `bucket` (RateBucket), `client_kind` (ClientKind) | `ratelimit.py` |
-| `haso_fast_path_total` | counter | 1 | `outcome` (FastPathOutcome) | `fast_path/planner.py`, `usecases/control.py` |
+| `haso_fast_path_total` | counter | 1 | `outcome` (FastPathOutcome) | `fast_path/planner.py`, `usecases/named_plans.py` |
 | `haso_ha_link_up` | gauge | 1 | - | `ha/link.py` |
 | `haso_ha_reconnects_total` | counter | 1 | `cause` (LinkDownReason) | `ha/link.py` |
 | `haso_ha_requests_total` | counter | 1 | `request` (HaRequestKind), `result` (RequestResult) | `ha/link.py` |
@@ -387,9 +397,9 @@ reason, a product nobody sees in full.
 
 How two kinds of value are exported:
 
-- A `None` label value is exported as `none`. Examples: the tier of a request refused before it was placed in one;
-  `haso_http_requests_total{status_class="none"}`, which counts requests that ended without any answer, a caller that
-  hung up among them.
+- A `None` label value is exported as `none`. Examples: the tier of a request refused before it was placed in one,
+  and of one that was not refused; `haso_http_requests_total{status_class="none"}`, which counts requests that ended
+  without any answer, a caller that hung up among them.
 - A `HouseService` is exported as its dotted name (`light.turn_on`), the spelling of `services` and of the audit
   record.
 
@@ -398,6 +408,12 @@ How two kinds of value are exported:
 - `haso_tool_calls_total` counts dry runs like any other call: they are admitted, charged and answered.
   `haso_policy_decisions_total{dry_run="true"}` says how many of the decisions ran nothing.
   `haso_executor_calls_total` counts only what really reached the house.
+- A decision that its caller hears as "there is no such thing" (`out_of_scope`, `unknown_routine`) is logged and is
+  not on the page: `haso_policy_decisions_total`, `haso_policy_evaluate_duration_seconds` and
+  `haso_never_blocks_total` leave it out. What does not exist is never decided about, so a count here would tell a
+  key which things exist beyond its reach, and which of them are locks.
+- `haso_fast_path_total` counts every miss, and every plan with a target beyond the caller's reach, under
+  `not_recognised`, for the same reason: all of them are answered alike. `fast_path.planned` has the true `outcome`.
 - `haso_house_syncs_total{result="superseded"}` counts loads that the house or the connection overtook. They are
   dropped, and the load that follows reports `ok` or `failed`.
 - `haso_house_snapshot_age_seconds` is the age of the last COMPLETE load, served or not. It is written when a
@@ -406,7 +422,7 @@ How two kinds of value are exported:
 - `haso_house_entities == 0` is the unsynced signal.
 - `haso_key_days_until_expiry` is the days until the FIRST client loses access. For each client, take the days its
   longest-lived key has left; the gauge is the smallest of those. It is `+Inf` when no client has a key that can
-  expire.
+  expire. A suspended client does not count.
 - `haso_outbox_depth` counts the unexpired items waiting for every client together (at most 32 a client).
 - `haso_error_events_total` adds one for every `error`-level log line, whoever wrote it, under the event's name.
   `ErrorEvent` is exactly the `error` rows of section 3. Every series exists at zero from start-up, so
@@ -416,7 +432,21 @@ How two kinds of value are exported:
 
 **Not on `/metrics`, on purpose.** Confirmations and button presses are not counted. When they happen says when
 people are at home, and `/metrics` answers anyone on the machine. Their log events (`challenge.*`,
-`witness.evidence.*`) and the span `challenge.wait` say all of it, to whoever reads the log.
+`witness.evidence.*`) and the span `challenge.wait` say all of it, to whoever reads the log. So a call that ends in a
+question, a "no" or a press is counted like the calls beside it:
+
+- a question (`needs_confirmation`) is `ok` in `haso_tool_calls_total` and `approved` in `haso_policy_decisions_total`;
+- `haso_policy_decisions_total` gives the `tier` of a refusal only, and `none` with every `approved`: `witness` beside
+  one would be a press;
+- `haso_tool_refusals_total` gives the `reason` `none` to every refusal that has to do with a confirmation: a "no", one
+  that came late or not at all, one that did not fit, and the call that could not be asked about (no way to ask, no
+  button, too many questions open). The other reasons are given as they are;
+- a `challenge` record is written to the trail, and is in neither `haso_audit_records_total` nor
+  `haso_audit_write_duration_seconds`. One that could not be written is a failure like any other.
+
+What the page cannot hide is that a call took long: a retry waits up to ten seconds for the press, and
+`haso_tool_call_duration_seconds` has it. And `haso_confirmation_state_rejections_total` counts states that were refused
+unread, forged or too old: a fault or an attack, not an answer.
 
 ### Conditions no error event reports
 

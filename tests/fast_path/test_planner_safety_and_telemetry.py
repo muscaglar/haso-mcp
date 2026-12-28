@@ -136,7 +136,7 @@ async def test_a_plan_is_logged_counted_and_spanned_with_counts_not_names() -> N
     assert rig.telemetry.total(MetricName.FAST_PATH) == 1
 
 
-async def test_every_outcome_is_counted_under_its_own_label() -> None:
+async def test_every_outcome_is_logged_as_it_is_and_every_miss_counted_as_one() -> None:
     rig = build_rig()
     sentences = _teach_one_of_each(rig)
 
@@ -147,9 +147,16 @@ async def test_every_outcome_is_counted_under_its_own_label() -> None:
     spans = rig.telemetry.spans_named(SpanName.FAST_PATH_PLAN)
     assert [line.fields["outcome"] for line in lines] == list(sentences.values())
     assert [span.attributes["outcome"] for span in spans] == list(sentences.values())
-    for outcome in FastPathOutcome:
-        expected = list(sentences.values()).count(outcome)
-        assert rig.telemetry.total(MetricName.FAST_PATH, outcome=outcome) == expected
+    planned = list(sentences.values()).count(FastPathOutcome.PLANNED)
+    counted = {
+        outcome: rig.telemetry.total(MetricName.FAST_PATH, outcome=outcome)
+        for outcome in FastPathOutcome
+    }
+    # A caller hears one and the same of every miss, and `/metrics` answers whoever asks.
+    assert {outcome: n for outcome, n in counted.items() if n} == {
+        FastPathOutcome.PLANNED: planned,
+        FastPathOutcome.NOT_RECOGNISED: len(sentences) - planned,
+    }
     assert rig.telemetry.at_or_above(LogLevel.WARNING) == [], "a miss is ordinary, not a warning"
 
 

@@ -84,7 +84,7 @@ def test_each_travel_mode_is_written_in_the_words_of_each_maps_app(
         "Mill?waypoints=Somewhere|Else",
         "10/12 Elm Lane; café + bar = 50% off",
         "Gare du Nord, Paris 北駅",
-        "https://evil.example/?destination=Mill",
+        "Mill/?destination=Barn",
     ],
 )
 def test_whatever_a_place_holds_it_is_one_destination_and_never_a_start(
@@ -284,6 +284,80 @@ def test_a_text_that_opens_a_template_is_refused_since_an_older_home_assistant_r
 
     with pytest.raises(InvalidValueError, match=f"{field} must not open a template"):
         PhoneMessageRequest(**fields)  # type: ignore[arg-type]
+
+
+_COUNTRIES = (
+    "\u092d\u093e\u0930\u0924",  # India, as a domain in Hindi, Bengali, Punjabi, Gujarati, Telugu
+    "\u09ad\u09be\u09b0\u09a4",
+    "\u0a2d\u0a3e\u0a30\u0a24",
+    "\u0aad\u0abe\u0ab0\u0aa4",
+    "\u0c2d\u0c3e\u0c30\u0c24\u0c4d",
+    "\u0dbd\u0d82\u0d9a\u0dcf",  # and Sri Lanka, in Sinhala and in Tamil
+    "\u0b87\u0bb2\u0b99\u0bcd\u0b95\u0bc8",
+)
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "Read http://x.example",
+        "Read x.example/p today",
+        "HTTPS://X",
+        "intent://pay#Intent;end",
+        "Go to www. bank",
+        "Log in at bank.co.",
+        "Log in at bank\N{FULLWIDTH FULL STOP}example",
+        "Log in at bank\N{IDEOGRAPHIC FULL STOP}example",
+        "Log in at bank.xn--p1ai",
+        "Log in at b\u00fccher.\u0440\u0444",
+        "Write to ben@bank.example",
+        "Open 192.0.2.7/login",
+        "\uff48\uff54\uff54\uff50\uff1a//x",
+        # Drawn as "bank.example" to the letter, and a browser that is handed it leaves them out.
+        "Log in at bank.\N{VARIATION SELECTOR-16}example",
+        "Log in at bank.e\N{COMBINING GRAPHEME JOINER}x\N{VARIATION SELECTOR-1}ample",
+        "Log in at bank.\N{MONGOLIAN FREE VARIATION SELECTOR ONE}example",
+        # Domains that exist, in scripts that write a vowel as a mark on the letter before it.
+        *(f"Log in at bank.{country}/login" for country in _COUNTRIES),
+        "Log in at bank\N{IDEOGRAPHIC FULL STOP}\u092d\u093e\u0930\u0924",
+        "\u043f\u0440\u0438\u043c\u0435\u0440\N{IDEOGRAPHIC FULL STOP}\u0440\u0444",
+    ],
+)
+@pytest.mark.parametrize("field", ["text", "title", "destination"])
+def test_a_web_address_a_model_wrote_is_found_in_every_text_that_is_shown(
+    field: str, said: str
+) -> None:
+    # A place stands in for the title, and a phone makes a bare domain name a link to tap.
+    fields: dict[str, object] = {"person": "Alice", "text": "Dinner is at seven.", field: said}
+
+    assert PhoneMessageRequest(**fields).holds_web_address  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "The train is at 20:15, or at 8.30pm.",
+        "It costs 3.50, not 10.000.",
+        "Get e.g. milk, i.e. the U.H.T. sort.",
+        "Meet me at St. Mary's/the mill. Bring tea.",
+        "Wait...what? Well...",
+        "Version 1.2.3 and flat 2.B",
+        "\u6674\u308c\u3067\u3059\u3002\u51fa\u304b\u3051\u307e\u3059",  # two sentences
+        "\u5230\u5bb6\u4e86\u3002\u6211\u4e70\u5976",  # and two in Chinese
+        "\u7740\u3044\u305f\u3002\u30d0\u30b9\u3067\u5e30\u308b",  # the second begins in katakana
+        # Hindi: "Dinner at 8.30. Bring milk."
+        "\u0916\u093e\u0928\u093e 8.30. \u0926\u0942\u0927 \u0932\u093e\u0928\u093e\u0964",
+    ],
+)
+def test_an_ordinary_note_holds_no_web_address(said: str) -> None:
+    assert not PhoneMessageRequest("Alice", said, said[:60], said).holds_web_address
+    assert PhonePush(said, said).title == said
+
+
+def test_a_push_shows_no_web_address_whoever_built_it() -> None:
+    for message, title in (("See x.example/p", None), ("Go.", "https://x.example")):
+        with pytest.raises(InvalidValueError, match="no web address"):
+            PhonePush(message, title)
 
 
 def test_a_push_opens_no_template_but_a_lone_brace_is_just_words() -> None:

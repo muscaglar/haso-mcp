@@ -9,6 +9,7 @@ import pytest
 from haso_house.domain import (
     Area,
     AreaId,
+    ClientConfirm,
     EntityId,
     EntryPoint,
     EnvelopeStatus,
@@ -17,8 +18,15 @@ from haso_house.domain import (
     ListingKind,
     ListingRequest,
     ReasonCode,
+    RoutineId,
 )
-from haso_house.testing import Elm, make_entity
+from haso_house.testing import (
+    Elm,
+    client_entry,
+    clients_document,
+    make_entity,
+    voice_client,
+)
 from tests.usecases_operator.rig import (
     CAMERA,
     HEX_TOKEN,
@@ -271,6 +279,24 @@ async def test_a_client_row_shows_id_kind_scopes_area_and_suspended() -> None:
         "suspended": False,
     }
     assert rows[3]["suspended"] is True
+
+
+async def test_a_client_row_shows_what_narrows_the_client_only_where_its_entry_says_so() -> None:
+    narrowed = [
+        voice_client("a", confirm=ClientConfirm.ALWAYS),
+        voice_client("b", routines=[RoutineId("welcome_home"), RoutineId("goodnight")]),
+        voice_client("c", routines=[]),
+    ]
+    rig = bench(clients=clients_document(*(client_entry(client) for client in narrowed)))
+
+    answer = await rig.operator.registry_list(rig.ctx(LIST), ListingRequest(ListingKind.CLIENTS))
+
+    shown = [{k: row[k] for k in ("confirm", "routines") if k in row} for row in rows_of(answer)]
+    assert shown == [
+        {"confirm": "always"},
+        {"routines": ["goodnight", "welcome_home"]},
+        {"routines": []},
+    ]
 
 
 async def test_an_unsynced_house_is_unavailable_but_still_says_who_holds_a_key() -> None:

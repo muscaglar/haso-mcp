@@ -3,14 +3,14 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 from types import MappingProxyType
 from typing import cast
 
 from haso_house.domain.clients import Client, ClientKind, Scope
 from haso_house.domain.envelope import ReasonCode
-from haso_house.domain.ids import RequestId, SessionId
+from haso_house.domain.ids import KeyHash, RequestId, SessionId
 
 # ------------------------------------------------------------------------------------------------
 # The entry-point catalogue: everything a client can call, with its mount, scope and rate bucket.
@@ -321,3 +321,6 @@ class CallContext:
     client: Client
     tool: EntryPoint
     claims: TurnClaims
+    key: KeyHash | None = field(default=None, repr=False)
+    """The stored HASH of the key it came with, never the key: a call that waited asks whether that
+    key is still good. None where no key was checked, as in a command on the server itself."""

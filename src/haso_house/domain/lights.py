@@ -111,6 +111,14 @@ _CHANNELS = 3
 _LARGEST = 255
 
 
+def lit_percent(level: float) -> float:
+    """A LIT light's `brightness` (0 to 255) in whole percent: at least 1.
+
+    0 % is off to Home Assistant, so a night light at its lowest level must never be read as 0.
+    """
+    return float(max(1, round(level * 100 / _LARGEST)))
+
+
 def rgb_of(value: object) -> Rgb | None:
     """`value` as a colour: three whole numbers from 0 to 255, not all of them 0; None otherwise.
 

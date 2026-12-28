@@ -31,11 +31,13 @@ from haso_house.domain import (
     EntityRef,
     HaConnectionId,
     HouseSnapshot,
+    JsonValue,
     NeverRule,
     NumericClamp,
     PolicyDocument,
     Routine,
     RoutineId,
+    RoutineLength,
     SpokenConfig,
     SpokenLanguage,
 )
@@ -67,6 +69,8 @@ WELCOME_SCRIPT = EntityRef("script", "script", "elm-welcome-home")
 RESTART_SCRIPT = EntityRef("script", "script", "elm-restart-home-assistant")
 RESTART_QUESTION = "Restart Home Assistant? The house will be offline for a minute or two."
 """What the routine `restart_home_assistant` asks before every run: its `ask`."""
+FOUNTAIN_SCRIPT = EntityRef("script", "script", "elm-fountain-off")
+FOUNTAIN_ABOUT = "the garden fountain off for the minutes given, or with none until the morning"
 KITCHEN_COOKING_SCENE = EntityRef("scene", "homeassistant", "elm-kitchen-cooking")
 LOUNGE_MOVIE_SCENE = EntityRef("scene", "homeassistant", "elm-lounge-movie")
 HOUSE_NOTICE = EntityRef("input_text", "input_text", "elm-house-notice")
@@ -95,6 +99,7 @@ class Elm:
     kitchen_temperature = EntityId("sensor.kitchen_temperature")
     goodnight = EntityId("script.goodnight")
     restart_home_assistant = EntityId("script.restart_home_assistant")
+    fountain_off = EntityId("script.fountain_off")
     house_notice = EntityId("input_text.house_notice")
     weather = WEATHER_ENTITY
 
@@ -148,14 +153,19 @@ def elm_cottage(clock: Clock) -> FakeHouse:
 
 def _add_comfort(house: FakeHouse) -> None:
     add = house.add_entity
-    add(make_entity("scene.kitchen_cooking", area="kitchen", platform="homeassistant"), "unknown")
-    add(make_entity("scene.lounge_movie", area="lounge", platform="homeassistant"), "unknown")
+    for scene, room, sets in (
+        ("scene.kitchen_cooking", "kitchen", (Elm.kitchen_ceiling, Elm.kitchen_counter)),
+        ("scene.lounge_movie", "lounge", (Elm.lounge_lamp,)),
+    ):
+        entity = make_entity(scene, area=room, platform="homeassistant")
+        add(entity, "unknown", entity_id=list[JsonValue](sets))
     add(make_entity("script.goodnight", platform="script", unique_id=GOODNIGHT_SCRIPT.unique_id))
     add(make_entity("script.welcome_home", platform="script", unique_id=WELCOME_SCRIPT.unique_id))
     restart = make_entity(
         "script.restart_home_assistant", platform="script", unique_id=RESTART_SCRIPT.unique_id
     )
     add(restart)
+    add(make_entity("script.fountain_off", platform="script", unique_id=FOUNTAIN_SCRIPT.unique_id))
     add(
         make_entity(
             "media_player.kitchen_speaker",
@@ -325,10 +335,11 @@ def elm_clients() -> ClientsDocument:
 
 
 def elm_policy() -> PolicyDocument:
-    """The policy.yaml of Elm Cottage: a NEVER pin, three clamps, three routines, weather, location.
+    """The policy.yaml of Elm Cottage: a NEVER pin, three clamps, four routines, weather, location.
 
     The key-alone `goodnight` is also said as two phrases: "time for bed", "we're off to bed".
     `restart_home_assistant` needs the button, and asks its own question first (`ask`).
+    The key-alone `fountain_off` takes a length of time, 15 minutes to a day (`length`).
     A white is kept between 2200 and 6500 kelvin, and a key alone may give a light a colour.
     Voice nodes may keep up to 20 agent scenes, and its spoken forms are British English, said
     in London's time.
@@ -363,6 +374,20 @@ def elm_policy() -> PolicyDocument:
                 RESTART_SCRIPT,
                 "Restarting Home Assistant.",
                 ask=RESTART_QUESTION,
+            ),
+            Routine(
+                RoutineId("fountain_off"),
+                FOUNTAIN_SCRIPT,
+                "The fountain is off until the morning.",
+                key_alone=True,
+                about=FOUNTAIN_ABOUT,
+                phrases=("turn off the fountain",),
+                length=RoutineLength(
+                    15,
+                    1440,
+                    "The fountain is off until {until}.",
+                    ("turn off the fountain for {length}",),
+                ),
             ),
         ),
         audited_scenes=frozenset({KITCHEN_COOKING_SCENE, LOUNGE_MOVIE_SCENE}),

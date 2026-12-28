@@ -4,10 +4,10 @@ At home a room's lights are bulbs AND the groups made of those bulbs. Elm Cottag
 furnished that way here: nine bulbs, two groups that hold them between them, two more lamps.
 Thirteen entities resolve; eleven lights would be switched, and eleven is what is counted. That
 is over the default key-alone cap of six, and the lounge speaker has no confirm button. It ASKS
-("That's 11 things at once. Shall I go ahead?"), because only the count stands in the way and the
-person is at home; a yes runs it, on the key alone. An owner who says `refuse` gets a sentence a
-person can act on, one who raises the cap gets no question at all, and whatever ELSE asks for a
-witness (a label, a service) is never opened by a yes.
+("That's 11 things at once. Shall I go ahead?"), because only the count stands in the way; a yes
+runs it, on the key alone. An owner who says `refuse` gets a sentence a person can act on, one who
+raises the cap gets no question at all, and whatever ELSE asks for a witness (a label, a service)
+is never opened by a yes.
 """
 
 from __future__ import annotations
@@ -387,6 +387,7 @@ async def test_the_server_names_the_routines_of_its_policy_where_run_routine_is_
     described = {tool["name"]: tool["description"] for tool in listed.result["tools"]}
     assert described["run_routine"].endswith(
         " Routines: goodnight (lights out in every room and the heating turned down);"
-        " welcome_home; restart_home_assistant."
+        " welcome_home; restart_home_assistant; fountain_off [15-1440 min] (the garden fountain"
+        " off for the minutes given, or with none until the morning)."
     )
     assert "offline" not in described["run_routine"], "a routine's question is asked, not listed"

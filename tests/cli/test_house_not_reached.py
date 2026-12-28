@@ -12,6 +12,7 @@ import io
 from haso_house.domain import LinkDownReason
 from haso_house.testing import FakeHaLink
 from haso_mcp.app import cli
+from haso_mcp.app.mirroring import SYNC_LIMIT_S
 from tests.cli.conftest import CommandLine
 from tests.ha_link.scripted_transport import ScriptedTransport
 
@@ -38,7 +39,7 @@ async def test_an_address_nobody_answers_is_given_its_time_and_then_named_as_the
     haso.transport = home_assistant = ScriptedTransport()
     home_assistant.refuse_connections(1000)
 
-    ended = await haso("lint", passing_s=cli.SYNC_LIMIT_S + 1.0)
+    ended = await haso("lint", passing_s=SYNC_LIMIT_S + 1.0)
 
     assert (ended.code, ended.out) == (cli.EXIT_UNUSABLE, "")
     assert ended.err.startswith("haso-mcp: Home Assistant gave no complete picture of the house")

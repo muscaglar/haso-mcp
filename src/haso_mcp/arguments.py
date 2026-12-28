@@ -28,6 +28,7 @@ from haso_house.domain import (
     MAX_PERIOD_HOURS,
     MAX_QUERY_ENTITIES,
     MAX_ROOM_NAME_LENGTH,
+    MAX_ROUTINE_MINUTES,
     MAX_SCENE_NAME_LENGTH,
     MAX_SPOKEN_TEXT_LENGTH,
     MAX_TAIL_LIMIT,
@@ -72,7 +73,7 @@ from haso_house.domain import (
     printable_line,
     spoken_line,
 )
-from haso_mcp.argument_fields import Fields
+from haso_mcp.argument_fields import MAX_LANGUAGE_LENGTH, Fields
 
 _ROOT = "arguments"
 _ACTION_KEYS = ("action", "targets", "value", "unit", "light")
@@ -86,7 +87,7 @@ def _idempotency_key(fields: Fields) -> IdempotencyKey:
 
 
 def _language(fields: Fields) -> str:
-    return fields.optional_text("language") or DEFAULT_LANGUAGE
+    return fields.optional_text("language", most=MAX_LANGUAGE_LENGTH) or DEFAULT_LANGUAGE
 
 
 def _selector(fields: Fields, most: int) -> TargetSelector:
@@ -148,10 +149,16 @@ def parse_act(arguments: Mapping[str, object]) -> ActRequest:
 
 
 def parse_run_routine(arguments: Mapping[str, object]) -> RoutineRequest:
-    """Parse the arguments of `run_routine`. Whether the routine exists is policy's question."""
-    fields = Fields(arguments, _ROOT, "routine", "idempotency_key", "dry_run")
+    """Parse the arguments of `run_routine`. Whether the routine exists is policy's question.
+
+    So is whether it takes a length of time, and within which limits.
+    """
+    fields = Fields(arguments, _ROOT, "routine", "for_minutes", "idempotency_key", "dry_run")
     routine = RoutineId(fields.text("routine"))
-    return RoutineRequest(routine, _idempotency_key(fields), fields.flag("dry_run"))
+    # A length that cannot be read is refused, `null` too: it is never taken for none.
+    timed = fields.has("for_minutes")
+    minutes = fields.integer("for_minutes", 1, MAX_ROUTINE_MINUTES) if timed else None
+    return RoutineRequest(routine, _idempotency_key(fields), fields.flag("dry_run"), minutes)
 
 
 def parse_run_scene(arguments: Mapping[str, object]) -> RunSceneRequest:
@@ -310,12 +317,14 @@ def parse_todo_list(arguments: Mapping[str, object]) -> str | None:
 
 
 def parse_todo_item(arguments: Mapping[str, object]) -> TodoItemRequest:
-    """Parse the arguments of `todo_add` and `todo_done`: the item as one clean line, and a list."""
-    fields = Fields(arguments, _ROOT, "item", "list")
+    """Parse the arguments of `todo_add` and `todo_done`: the item, what else, and a list."""
+    fields = Fields(arguments, _ROOT, "item", "also", "list")
+    also = fields.texts("also", TodoItemRequest.MOST_AT_ONCE - 1, each=MAX_TODO_ITEM_LENGTH)
     item = printable_line(fields.text("item", least=1, most=MAX_TODO_ITEM_LENGTH))
-    if not item:  # line breaks and control characters went, and nothing was left
-        raise InvalidValueError(f"{_ROOT}.item must not be blank")
-    return TodoItemRequest(item, _todo_list_name(fields))
+    more = tuple(printable_line(each) for each in also)
+    if not all((item, *more)):  # line breaks and control characters went, and nothing was left
+        raise InvalidValueError(f"{_ROOT}.{'also' if item else 'item'} must not be blank")
+    return TodoItemRequest(item, _todo_list_name(fields), more)
 
 
 def parse_send_to_phone(arguments: Mapping[str, object]) -> PhoneMessageRequest:

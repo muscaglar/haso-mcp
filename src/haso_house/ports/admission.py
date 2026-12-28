@@ -13,6 +13,7 @@ from haso_house.domain import (
     Client,
     ClientId,
     KeyCheck,
+    KeyHash,
     RateBucket,
     SessionId,
     TaintCause,
@@ -38,6 +39,13 @@ class ClientDirectory(Protocol):
 
     def get(self, client_id: ClientId) -> Client | None:
         """Return the client with this id as the CURRENT document has it, or None."""
+        ...
+
+    def still_opens(self, client_id: ClientId, key: KeyHash) -> bool:
+        """Whether the key with this stored hash is this client's NOW: listed, and not expired.
+
+        For a call that waited: `get` alone cannot tell, since a `Client` does not hold its keys.
+        """
         ...
 
     def everyone(self) -> tuple[Client, ...]:

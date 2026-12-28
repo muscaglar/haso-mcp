@@ -62,6 +62,25 @@ def test_an_empty_file_leaves_everything_to_the_environment(tmp_path: Path) -> N
     assert load_settings(path, ELM_ENVIRONMENT).mode == "standalone"
 
 
+def test_a_default_stands_in_only_for_a_key_that_nobody_gave(tmp_path: Path) -> None:
+    path = _settings_file(tmp_path)
+    environ = {"HASO_MCP_CLIENTS_FILE": "/elsewhere/clients.yaml"}
+    unused = Path("/unused")
+    defaults = {"policy_file": unused, "clients_file": unused, "household_file": unused}
+
+    settings = load_settings(path, environ, defaults)
+
+    assert settings.policy_file == Path("/etc/haso-mcp/policy.yaml"), "the file gives it"
+    assert settings.clients_file == Path("/elsewhere/clients.yaml"), "the environment gives it"
+    assert settings.household_file == unused, "neither does"
+
+
+def test_without_a_default_a_key_that_nobody_gave_is_still_refused() -> None:
+    told = str(_refused(None, _environment_without("HASO_MCP_POLICY_FILE")))
+
+    assert "policy_file" in told.lower()
+
+
 def _elm_without(*keys: str, **changes: object) -> dict[str, object]:
     return {key: value for key, value in (ELM | changes).items() if key not in keys}
 

@@ -130,6 +130,11 @@ def test_no_service_lists_a_target_key_as_data() -> None:
         (HouseService.CLIMATE_SET_HVAC_MODE, "climate.lounge_thermostat", {"hvac_mode": "boil"}),
         (HouseService.CLIMATE_SET_HVAC_MODE, "climate.lounge_thermostat", {"hvac_mode": 3}),
         (HouseService.COVER_SET_POSITION, "cover.lounge_blind", {"position": -1}),
+        (HouseService.SCRIPT_TURN_ON, "script.fountain_off", {"minutes": 0}),
+        (HouseService.SCRIPT_TURN_ON, "script.fountain_off", {"minutes": 10081}),
+        (HouseService.SCRIPT_TURN_ON, "script.fountain_off", {"minutes": 90.5}),
+        (HouseService.SCRIPT_TURN_ON, "script.fountain_off", {"minutes": "360"}),
+        (HouseService.SCRIPT_TURN_ON, "script.fountain_off", {"variables": {"minutes": 360}}),
     ],
 )
 def test_data_outside_the_table_is_refused(
@@ -137,6 +142,13 @@ def test_data_outside_the_table_is_refused(
 ) -> None:
     with pytest.raises(InvalidValueError):
         ServiceCall(service, (EntityId(entity_id),), data)
+
+
+def test_a_script_is_called_with_nothing_or_with_whole_minutes_up_to_a_week() -> None:
+    script = (EntityId("script.fountain_off"),)
+
+    for data in ({}, {"minutes": 1}, {"minutes": 10080}):
+        assert dict(ServiceCall(HouseService.SCRIPT_TURN_ON, script, data).data) == data
 
 
 def test_service_data_is_frozen_and_detached_from_the_callers_dict() -> None:

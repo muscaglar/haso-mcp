@@ -26,9 +26,9 @@ can change nothing. It has no tool that acts, and no executor behind it (`docs/A
    ```
 
    Some clients call the type `streamable-http`, or work it out from `url` alone.
-   v0.1 listens on loopback only, so the client runs on the machine that runs haso-mcp (or reaches it
-   through an SSH tunnel: `ssh -L 8765:127.0.0.1:8765 the-server`). Keep the file that holds the key
-   readable by you alone, and out of any repository.
+   The server listens on loopback only, by design, so the client runs on the machine that runs haso-mcp,
+   or reaches it through SSH, which takes a login on that machine: `ssh -L 8765:127.0.0.1:8765 the-server`.
+   Keep the file that holds the key readable by you alone, and out of any repository.
 3. Ask. The tools are `registry_list`, `entity_get`, `history`, `logbook`, `system_log`, `audit_tail` and
    `policy_explain` (`docs/CONTRACTS.md` section 3.2):
 

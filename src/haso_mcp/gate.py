@@ -1,8 +1,8 @@
 """The pre-authentication gate: what every HTTP request passes before any SDK code sees it.
 
-It refuses proxy headers, foreign hosts and oversized bodies, and backs off peers that keep
-failing authentication, but only their requests without a valid key: clients on one machine
-share `127.0.0.1`, so one revoked node must not lock the others out.
+It refuses proxy headers, foreign hosts, any method but POST on a mount and oversized bodies, and
+backs off peers that keep failing authentication, but only their requests without a valid key:
+clients on one machine share `127.0.0.1`, so one revoked node must not lock the others out.
 """
 
 from __future__ import annotations
@@ -28,7 +28,8 @@ from haso_house.ports import (
 )
 
 FORBIDDEN_HEADERS = ("cf-connecting-ip", "cf-ray", "x-forwarded-for")
-"""Headers only a proxy or a tunnel adds. A request that carries one is refused outright."""
+"""Headers only a proxy or a tunnel adds. A request that carries one is refused outright: a person's
+device comes through a node on this machine, never through one of those."""
 
 _MOUNT_ROOTS = tuple((f"/{mount.value}", mount) for mount in Mount)  # as asgi.py mounts them
 _STATUS_CLASSES = {int(member.value[0]): member for member in StatusClass}  # 2: "2xx" .. 5: "5xx"
@@ -83,10 +84,16 @@ class _Refusal:
     status: HTTPStatus
     reason: str
     retry_after_s: int | None = None
+    allow: str | None = None
 
 
 _PROXIED = _Refusal(GateRule.PROXY_HEADER, HTTPStatus.FORBIDDEN, "proxied requests are refused")
 _WRONG_HOST = _Refusal(GateRule.HOST_MISMATCH, HTTPStatus.MISDIRECTED_REQUEST, "host not served")
+_ONLY_POST = _Refusal(
+    GateRule.METHOD, HTTPStatus.METHOD_NOT_ALLOWED, "every call is a POST", allow="POST"
+)
+"""The SDK would answer a GET on a mount with an event stream that nothing here writes to, that no
+limit counts, and that stays open when its key is taken away."""
 _TOO_LARGE = _Refusal(
     GateRule.BODY_TOO_LARGE, HTTPStatus.REQUEST_ENTITY_TOO_LARGE, "request body too large"
 )
@@ -97,6 +104,7 @@ class _RequestFacts:
     """What the gate reads from a request's scope, and nothing else. Lives for one request."""
 
     mount: Mount | None
+    method: str
     peer: str
     proxied: bool
     hosts: tuple[str, ...]
@@ -118,6 +126,7 @@ class _RequestFacts:
         has_key = credentials.lower().startswith(_BEARER)
         return cls(
             mount=next(mounts, None),
+            method=str(scope.get("method", "")),
             peer=str(client[0]) if client else "",
             proxied=any(name in headers for name in FORBIDDEN_HEADERS),
             hosts=tuple(host.lower() for host in headers.get("host", ())),
@@ -224,6 +233,8 @@ class _Exchange:
         headers = [(b"content-type", b"text/plain"), (b"content-length", b"%d" % len(body))]
         if refusal.retry_after_s is not None:
             headers.append((b"retry-after", b"%d" % refusal.retry_after_s))
+        if refusal.allow is not None:
+            headers.append((b"allow", refusal.allow.encode()))
         self.status = int(refusal.status)
         await self._send({"type": "http.response.start", "status": self.status, "headers": headers})
         await self._send({"type": "http.response.body", "body": body})
@@ -322,6 +333,8 @@ class PreAuthGate:
             return _PROXIED
         if len(request.hosts) != 1 or not self._host_allowed(request.hosts[0]):
             return _WRONG_HOST
+        if request.mount is not None and request.method != "POST":
+            return _ONLY_POST
         if not all(_fits(v, self._settings.max_body_bytes) for v in request.content_lengths):
             return _TOO_LARGE
         return None

@@ -340,6 +340,8 @@ mail:
             r"a key is written twice \(near line 2",
         ),
         (MAIL_WITHOUT_LOGIN, "mail credentials file cannot be read"),
+        ("", "the file is empty"),  # a copy that failed, not an owner who wants nothing
+        ("\n \n", "the file is empty"),
     ],
 )
 def test_a_household_file_that_cannot_be_served_stops_the_start(
@@ -352,6 +354,18 @@ def test_a_household_file_that_cannot_be_served_stops_the_start(
         elm.container(tmp_path, household_file=household)
 
     assert caught.value.source is ConfigSource.HOUSEHOLD_FILE and caught.value.__cause__ is None
+
+
+def test_a_household_file_of_comments_alone_starts_the_mount_with_nothing_in_it(
+    elm: Elm, tmp_path: Path
+) -> None:
+    household = tmp_path / "household.yaml"
+    household.write_text("# Nothing is switched on yet.\n#calendar:\n")
+
+    wired = elm.container(tmp_path, household_file=household).household
+
+    assert wired is not None
+    assert (wired.config.calendar, wired.config.todo, wired.services) == (None, None, ())
 
 
 def test_a_household_file_that_does_not_exist_is_said_to_be_missing_not_bad_yaml(

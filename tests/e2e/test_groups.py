@@ -34,6 +34,10 @@ def _furnish(house: FakeHouse) -> None:
             house.add_entity(entity, "unavailable")
         else:
             house.add_entity(entity, entity_id=[*members])
+    rack = make_entity(
+        "light.kitchen_rack", area="kitchen", platform="group", labels=("critical_power",)
+    )
+    house.add_entity(rack, entity_id=[*PAIR_MEMBERS])  # the label is on the GROUP alone
 
 
 def _sent(cottage: Cottage) -> list[tuple[str, EntityId]]:
@@ -70,6 +74,7 @@ async def test_a_group_in_the_key_alone_area_is_called_and_audited_as_its_member
         # Members beyond the key's reach make the group out of scope, before it is counted.
         ("light.kitchen_everything", ("miss", "no_match")),
         ("light.kitchen_and_door", ("refused", "never_tier")),
+        ("light.kitchen_rack", ("refused", "never_tier")),
         ("light.kitchen_and_lounge", ("needs_confirmation", "witness_required")),
         ("light.kitchen_and_gone", ("miss", "no_match")),  # a member the mirror does not know
         ("light.kitchen_unavailable", ("miss", "no_match")),  # no member list: fail closed

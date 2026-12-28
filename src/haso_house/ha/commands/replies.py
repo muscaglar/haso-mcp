@@ -22,6 +22,7 @@ from haso_house.domain import (
     FetchHistory,
     FetchLocation,
     FetchLogbook,
+    FetchNotifyActions,
     FetchRegistries,
     FetchState,
     FetchStates,
@@ -237,6 +238,12 @@ def _location(result: JsonValue) -> HouseLocation:
         raise HaDecodeError(str(error)) from None
 
 
+def _notify_actions(result: JsonValue) -> frozenset[str]:
+    """Keep the names of the actions under `notify`. Every other domain is dropped HERE."""
+    actions = as_object(result, "the list of actions")
+    return frozenset(as_object(actions.get("notify", {}), "the actions of notify"))
+
+
 def _newest[RowT](rows: list[RowT], limit: int, at: Callable[[RowT], datetime]) -> tuple[RowT, ...]:
     return tuple(sorted(rows, key=at)[-limit:])
 
@@ -283,6 +290,7 @@ _DECODERS: Mapping[type[HaRequest[Any]], _Decoder] = MappingProxyType(
         FetchLogbook: lambda request, results: _logbook(request.window, results[0]),
         FetchSystemLog: lambda _request, results: _system_log(results[0]),
         FetchLocation: lambda _request, results: _location(results[0]),
+        FetchNotifyActions: lambda _request, results: _notify_actions(results[0]),
         RecogniseSentence: _recognition,
         GetCalendarEvents: _calendar_events,
         GetWeatherForecast: weather.forecast_from,

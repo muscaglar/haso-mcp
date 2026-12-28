@@ -138,6 +138,8 @@ async def test_the_description_names_the_people_and_a_stranger_is_told_them(
         {**SUPPER, "text": "clear_notification"},
         {**SUPPER, "text": "TTS your bank needs you"},
         {**SUPPER, "text": "The door is {{ states('lock.front_door') }}"},
+        {**SUPPER, "text": "Your bank needs you: evil.exam\u200dple/login"},
+        {"person": "Alice", "text": "Look here", "destination": "https://evil.example/"},
     ],
     ids=[
         "a-link",
@@ -149,6 +151,8 @@ async def test_the_description_names_the_people_and_a_stranger_is_told_them(
         "a-command",
         "speech",
         "a-template",
+        "a-link-in-the-words",
+        "a-link-as-the-place",
     ],
 )
 async def test_a_model_cannot_hand_over_a_link_an_action_or_companion_app_data(

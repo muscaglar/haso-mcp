@@ -1,6 +1,7 @@
 """From what a person said to concrete entities: target resolution and entity search.
 
-Both are pure functions of a `HouseSnapshot` and apply no permission: policy runs afterwards.
+Both are pure functions of a `HouseSnapshot` and apply no permission: policy runs afterwards. What
+there is not for a client is another matter (`house_known_to`): it is not there to be found.
 
 A name is matched exactly first (in any case and spacing). Only when nothing matches so, the English
 singular or plural of a name matches too (`singular_key`, on both sides): "lounge lamps" finds
@@ -25,8 +26,10 @@ from haso_house.domain import (
     HouseSnapshot,
     Resolution,
     ResolutionStatus,
+    Routine,
     TargetSelector,
     folded,
+    house_known_to,
     may_mean_more,
     singular_key,
 )
@@ -63,9 +66,13 @@ _SCENE = "scene"
 class TargetResolver:
     """Resolves selectors and searches entities; implements the `TargetLookup` port."""
 
-    def __init__(self, clock: Clock, telemetry: Telemetry) -> None:
+    def __init__(
+        self, clock: Clock, telemetry: Telemetry, *, routines: Sequence[Routine] = ()
+    ) -> None:
+        """`routines` are policy.yaml's: a client that has not one of them has not its script."""
         self._clock = clock
         self._telemetry = telemetry
+        self._routines = tuple(routines)
 
     def resolve(
         self,
@@ -84,7 +91,8 @@ class TargetResolver:
         """
         started = self._clock.monotonic()
         with self._telemetry.span(SpanName.RESOLVER_RESOLVE) as span:
-            resolution = _resolve(selector, client, snapshot)
+            known = house_known_to(client, snapshot, self._routines)
+            resolution = _resolve(selector, client, known)
             if kind is not None:
                 resolution = _meant(resolution, selector, kind)
             span.set(status=resolution.status, matched=len(resolution.entities))

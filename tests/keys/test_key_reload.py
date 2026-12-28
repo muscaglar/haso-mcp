@@ -11,11 +11,13 @@ import pytest
 
 from haso_house.domain import (
     ClientEntry,
+    ClientId,
     ClientsDocument,
     KeyAloneScope,
     KeyCheck,
     KeyStatus,
     WitnessScope,
+    key_hash,
 )
 from haso_house.keys import KeyRegistry, YamlKeySource, generate_key
 from haso_house.ports import LogEvent, LogLevel, MetricName
@@ -97,6 +99,48 @@ async def test_after_a_reload_that_removed_a_client_its_key_is_unknown_and_it_is
     assert registry.get(KITCHEN) is None
     assert KITCHEN not in [client.client_id for client in registry.everyone()]
     assert registry.authenticate(LOUNGE_NODE_KEY).principal == lounge_node()
+
+
+async def test_a_load_tells_which_clients_it_changed_and_no_others(
+    clock: FakeClock, telemetry: RecordingTelemetry
+) -> None:
+    source = InMemoryKeySource(elm_clients())
+    registry = KeyRegistry(source, clock, telemetry)
+    await registry.reload()
+    assert len(registry.changed) == 4, "at first, everybody"
+
+    await registry.reload()
+    assert registry.changed == frozenset(), "a SIGHUP with nothing new"
+
+    kitchen, lounge, *others = elm_clients().entries
+    one_key_less = replace(kitchen, keys=kitchen.keys[1:])
+    source.replace(clients_document(one_key_less, lounge, *others[1:], serial=4))
+    await registry.reload()
+    assert registry.changed == {KITCHEN, others[0].client.client_id}, "a key less, an entry less"
+
+
+async def test_a_file_written_again_as_it_was_is_no_new_document_to_a_poll(
+    clock: FakeClock, telemetry: RecordingTelemetry
+) -> None:
+    source = InMemoryKeySource(elm_clients())
+    registry = KeyRegistry(source, clock, telemetry)
+    await registry.reload()
+
+    source.replace(elm_clients())
+    assert await registry.reload_if_changed() is False
+    assert source.loads == 2
+    assert await registry.reload_if_changed() is False
+    assert source.loads == 2, "its new fingerprint is known"
+    assert len(telemetry.events_named(LogEvent.KEYS_LOADED)) == 1
+
+    await registry.reload()  # a SIGHUP is always answered
+    assert len(telemetry.events_named(LogEvent.KEYS_LOADED)) == 2
+
+    source.failing = True
+    assert await registry.reload_if_changed() is False
+    source.failing = False
+    source.replace(elm_clients())  # a bad edit, taken back: the log says that it loads again
+    assert await registry.reload_if_changed() is True
 
 
 async def test_the_poll_reloads_only_when_the_fingerprint_changed_and_says_whether_it_did(
@@ -184,6 +228,29 @@ async def test_a_rotation_end_to_end_adds_the_next_key_then_retires_the_old_one(
     # Mid-rotation both keys are the kitchen node's; afterwards the old one is nobody's.
     assert during == [KeyCheck(KeyStatus.VALID, kitchen_node())] * 2
     assert after == [KeyCheck(KeyStatus.UNKNOWN), KeyCheck(KeyStatus.VALID, kitchen_node())]
+
+
+async def test_a_call_that_waited_can_ask_whether_its_own_key_is_still_good(
+    clock: FakeClock, telemetry: RecordingTelemetry
+) -> None:
+    ends = clock.now() + timedelta(days=1)
+    old = client_entry(kitchen_node(), "old-key", not_after=ends).keys
+    new = client_entry(kitchen_node(), "new-key").keys
+    both = clients_document(ClientEntry(kitchen_node(), old + new))
+    source = InMemoryKeySource(both)
+    registry = KeyRegistry(source, clock, telemetry)
+    await registry.reload()
+
+    def still(*keys: str, of: ClientId = KITCHEN) -> list[bool]:
+        return [registry.still_opens(of, key_hash(key)) for key in keys]
+
+    assert still("old-key", "new-key", "a-strangers-key") == [True, True, False]
+    assert still("new-key", of=ClientId("lounge-node")) == [False], "nobody else's key counts"
+    await clock.advance(86_400.0)
+    assert still("old-key", "new-key") == [False, True], "expired, and still in the file"
+    source.replace(clients_document(ClientEntry(kitchen_node(), old), serial=2))
+    await registry.reload_if_changed()
+    assert still("old-key", "new-key") == [False, False]
 
 
 def as_an_owner_writes_it(*keys: tuple[str, str | None]) -> str:
@@ -342,6 +409,17 @@ async def test_the_gauge_is_the_soonest_of_every_clients_longest_lived_key() -> 
 
     assert telemetry.last(DAYS_LEFT) == 40.0, "the kitchen has 200 days, the lounge 40"
     assert warnings_of(telemetry) == []
+
+
+async def test_a_suspended_clients_old_key_hides_no_other_and_is_not_warned_about() -> None:
+    retired = client_entry(
+        replace(lounge_node(), suspended=True), "lounge-key", not_after=ELM_EPOCH - in_days(100)
+    )
+
+    _, _, _, telemetry = await loaded(clients_document(kitchen_expiring_in(2), retired))
+
+    assert telemetry.last(DAYS_LEFT) == 2.0
+    assert warnings_of(telemetry) == [("kitchen-node", 2.0)]
 
 
 async def test_with_no_client_at_all_nothing_can_expire() -> None:

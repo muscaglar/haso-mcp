@@ -30,7 +30,7 @@ from haso_house.domain import (
     TurnClaims,
 )
 from haso_house.ha import PhoneHa
-from haso_house.household import HouseholdConfigError, HouseholdDesk, PhoneService, parse_household
+from haso_house.household import HouseholdConfigError, HouseholdDesk, parse_household
 from haso_house.ports import HaRequestFailedError, LogEvent
 from haso_house.testing import (
     FakeClock,
@@ -43,6 +43,7 @@ from haso_house.testing import (
     elm_cottage,
     kitchen_node,
 )
+from tests.household.unasked import UnaskedPhones
 
 SESSION = (ClientId("kitchen-node"), SessionId("session-1"))
 WAIT_S = 5.0  # a real-time bound on a wait that needs none: a stuck one fails instead of hanging
@@ -70,7 +71,7 @@ class Rig:
             self.guard, self.taint, self.clock, self.telemetry, reads_taint=reads_taint
         )
         actions = [person.notify for person in config.people]
-        self.phones = PhoneService(desk, PhoneHa(self.link, actions), config)
+        self.phones = UnaskedPhones(desk, PhoneHa(self.link, actions), config)
 
     def ctx(self, claims: TurnClaims | None = None) -> CallContext:
         # The adapter's tool is deliberately wrong: the use case fixes its own.
@@ -162,6 +163,25 @@ async def test_a_note_too_long_to_send_is_refused_whole_and_never_cut(rig: Rig) 
     assert rig.link.asked == [] and rig.sent() == 0
 
 
+@pytest.mark.parametrize(
+    "note",
+    [
+        PhoneMessageRequest("Alice", "Your bank needs you: bank.example/login"),
+        PhoneMessageRequest("Alice", WORDS, title="https://bank.example"),
+        PhoneMessageRequest("Alice", WORDS, destination="bank.example/login"),
+    ],
+    ids=["words", "title", "place"],
+)
+async def test_a_web_address_is_refused_and_the_speaker_is_told_why(
+    rig: Rig, note: PhoneMessageRequest
+) -> None:
+    answer = await rig.phones.send_to_phone(rig.ctx(), note)
+
+    assert (answer.status, answer.reason) == (EnvelopeStatus.REFUSED, ReasonCode.INVALID_ARGUMENTS)
+    assert answer.say == "I can't put a web address on a phone."
+    assert rig.link.asked == [] and rig.sent() == 0
+
+
 async def test_once_the_conversation_read_untrusted_content_nothing_is_sent(rig: Rig) -> None:
     rig.taint.taint_session(*SESSION, TaintCause.HOUSEHOLD_READ)
     claimed = replace(clean_claims("session-2"), tainted=True, sources=("web_search",))
@@ -212,15 +232,36 @@ async def test_a_phone_home_assistant_refuses_or_does_not_have_is_unavailable(ri
     assert rig.telemetry.events_named(LogEvent.HOUSEHOLD_PHONE_SENT) == []
 
 
-async def test_a_send_that_hangs_is_given_up_on_within_the_facades_limit(rig: Rig) -> None:
-    rig.link.hold(NotifyPhone)
+@pytest.mark.parametrize("drops", [False, True], ids=["late", "dropped"])
+async def test_a_note_whose_answer_never_came_may_be_on_the_phone_and_is_told_as_that(
+    rig: Rig, drops: bool
+) -> None:
+    # Told that the house isn't answering, a person or a model sends it again: two notes.
+    rig.link.answer_late(NotifyPhone, 30.0)
 
     sending = asyncio.ensure_future(rig.phones.send_to_phone(rig.ctx(), SUPPER))
-    await rig.clock.advance(10.0)
+    await rig.clock.advance(1.0)
+    if drops:
+        rig.link.disconnect()
+    else:
+        await rig.clock.advance(9.0)
     answer = await asyncio.wait_for(sending, WAIT_S)
 
-    assert answer.reason is ReasonCode.HOUSE_UNAVAILABLE
+    assert rig.sent() == 1
+    assert (answer.status, answer.reason) == ("partial", ReasonCode.SOME_CALLS_FAILED)
+    assert answer.say == "I'm not sure that it was sent to Alice's phone."
+    assert answer.detail is None
     assert rig.link.timeouts == [10.0]
+    assert rig.telemetry.events_named(LogEvent.HOUSEHOLD_PHONE_SENT) == [], "not known"
+    assert [c.text for c in rig.guard.concluded] == [None]
+
+
+async def test_a_note_that_never_left_was_not_sent(rig: Rig) -> None:
+    rig.link.disconnect()
+
+    answer = await rig.phones.send_to_phone(rig.ctx(), SUPPER)
+
+    assert (answer.reason, rig.sent()) == (ReasonCode.HOUSE_UNAVAILABLE, 0)
 
 
 async def test_nothing_of_a_note_reaches_a_log_a_span_a_metric_or_the_audit_trail(

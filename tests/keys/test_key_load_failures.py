@@ -274,26 +274,48 @@ async def test_a_failure_that_lasts_is_said_again_once_an_hour_and_not_never(
     assert failures() == 2
 
 
-async def test_an_edit_that_lands_while_the_file_is_being_read_is_seen_at_the_next_poll(
+class EditedWhileRead(ScriptedSource):
+    """The owner saves while the file is read, `edits_left` times: what was read is a half of it."""
+
+    def __init__(self, half: ClientsDocument, whole: ClientsDocument, edits_left: int = 1) -> None:
+        super().__init__(half)
+        self.whole, self.edits_left = whole, edits_left
+
+    async def load(self) -> ClientsDocument:
+        seen = await super().load()
+        if self.edits_left:
+            self.edits_left -= 1
+            self.edit(self.whole)
+        return seen
+
+
+async def test_a_file_that_changes_while_it_is_read_is_read_again_and_no_half_is_put_in_force(
     clock: FakeClock, telemetry: RecordingTelemetry
 ) -> None:
-    # The fingerprint is taken BEFORE the read. Taken after it, it would be the fingerprint of
-    # the edit, the old content would be in force, and every later poll would say "unchanged":
-    # the deleted client would keep its key until somebody touched the file again.
-    class EditedWhileRead(ScriptedSource):
-        async def load(self) -> ClientsDocument:
-            seen = await super().load()
-            if self.loads == 1:
-                self.edit(without_the_kitchen())  # the owner saves while the read is under way
-            return seen
-
-    registry = KeyRegistry(EditedWhileRead(elm_clients()), clock, telemetry)
+    # Cut off before `suspended: true`, the file is as valid as the whole one, and lets it in.
+    entry = client_entry(kitchen_node(), KITCHEN_NODE_KEY)
+    suspended = replace(entry, client=replace(entry.client, suspended=True))
+    source = EditedWhileRead(clients_document(entry), clients_document(suspended))
+    registry = KeyRegistry(source, clock, telemetry)
 
     assert await registry.reload_if_changed() is True
-    assert registry.authenticate(KITCHEN_NODE_KEY).status is KeyStatus.VALID
-    assert await registry.reload_if_changed() is True
-    assert registry.authenticate(KITCHEN_NODE_KEY).status is KeyStatus.UNKNOWN
-    assert await registry.reload_if_changed() is False
+
+    principal = registry.authenticate(KITCHEN_NODE_KEY).principal
+    assert principal is not None
+    assert principal.suspended
+    assert len(telemetry.events_named(LogEvent.KEYS_LOADED)) == 1
+    assert await registry.reload_if_changed() is False, "and it is the last edit that is in force"
+
+
+async def test_a_file_that_never_stops_changing_is_a_failed_load(
+    clock: FakeClock, telemetry: RecordingTelemetry
+) -> None:
+    source = EditedWhileRead(elm_clients(), elm_clients(), edits_left=99)
+
+    with pytest.raises(KeySourceError, match="went on changing"):
+        await KeyRegistry(source, clock, telemetry).reload()
+
+    assert source.loads == 3
 
 
 # ------------------------------------------------------------------------------ waits and ownership

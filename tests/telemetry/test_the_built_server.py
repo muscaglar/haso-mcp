@@ -21,6 +21,7 @@ from opentelemetry.sdk.trace import TracerProvider as SdkTracerProvider
 from opentelemetry.trace import TracerProvider
 from starlette.types import Message
 
+from haso_house.ports import LogLevel
 from haso_house.testing import (
     KITCHEN_NODE_KEY,
     Elm,
@@ -44,6 +45,7 @@ class ObservedCottage(Cottage):
     """Elm Cottage behind a server that was handed every double EXCEPT a telemetry."""
 
     otlp_endpoint: str | None = None
+    log_level: LogLevel = LogLevel.INFO
 
     def __post_init__(self) -> None:
         self.house = elm_cottage(self.clock)
@@ -56,6 +58,7 @@ class ObservedCottage(Cottage):
             clients_file=NOWHERE / "clients.yaml",
             data_dir=NOWHERE,
             otlp_endpoint=self.otlp_endpoint,
+            log_level=self.log_level,
         )
         overrides = Overrides(
             ha_link=self.link,
@@ -139,6 +142,27 @@ async def test_a_real_call_is_on_the_scraped_page_and_in_the_log_with_nothing_pe
     for personal in ("kitchen_ceiling", KITCHEN_NODE_KEY, stranger, TRANSCRIPT):
         assert personal not in page
         assert personal not in written
+
+
+async def test_no_outbox_address_is_in_the_log_at_debug_even_with_a_client_of_an_older_protocol(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Such a client is answered as an event stream, and the library that writes it logs each
+    # chunk at debug: an answer that is short enough passed the redaction whole.
+    asks = {
+        "Accept": "application/json, text/event-stream", "MCP-Protocol-Version": "2025-06-18"
+    }  # fmt: skip
+
+    async with _serving(ObservedCottage(log_level=LogLevel.DEBUG)) as cottage:
+        uri = await cottage.outbox_uri(KITCHEN_NODE_KEY)
+        read = {"jsonrpc": "2.0", "id": 1, "method": "resources/read", "params": {"uri": uri}}
+        async with cottage.http(KITCHEN_NODE_KEY) as http:
+            answer = await http.post("/voice/mcp", json=read, headers=asks)
+        written = capsys.readouterr().err
+
+    assert answer.headers["content-type"].startswith("text/event-stream") and uri in answer.text
+    assert '"level": "debug"' in written
+    assert uri.rsplit("/", 1)[1] not in written
 
 
 async def test_a_collector_that_is_down_is_counted_and_logged_by_the_server_and_costs_no_call(

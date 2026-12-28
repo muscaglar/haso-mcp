@@ -6,9 +6,10 @@ input schema and echoes arguments before a handler runs.
 
 from __future__ import annotations
 
+import contextlib
 import json
 from collections import Counter
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -113,12 +114,13 @@ class BusOutboxCue:
     every stream that asked for tool-list changes.
 
     The composition root owns the one cue: it calls `end_streams` after every reload of the
-    clients document, and `close` before the HTTP server stops, or open streams hold the shutdown.
+    clients document, for the clients it changed, and `close` before the HTTP server stops, or open
+    streams hold the shutdown.
     """
 
     def __init__(self) -> None:
         self._bus = InMemorySubscriptionBus()
-        self._streams = ListenHandler(self._bus)
+        self._streams: dict[ClientId, ListenHandler] = {}
         self._open: Counter[ClientId] = Counter()
         self._closed = False
 
@@ -143,18 +145,25 @@ class BusOutboxCue:
             raise MCPError(types.INTERNAL_ERROR, "Subscription limit reached")
         self._open[node] += 1
         try:
-            return await self._streams(ctx, params)
+            streams = self._streams.setdefault(node, ListenHandler(self._bus))
+            return await streams(ctx, params)
         finally:
             self._open[node] -= 1
 
-    def end_streams(self) -> None:
-        """End every open stream gracefully, so that a node listens again and is checked again."""
-        self._streams.close()
+    def end_streams(self, nodes: Iterable[ClientId]) -> None:
+        """End the open streams of `nodes` gracefully, so that each listens and is checked again.
+
+        Only of those whose entry changed: a node takes the end of its stream for the end of its
+        connection, and drops the call it has in flight.
+        """
+        for node in nodes:
+            if (streams := self._streams.pop(node, None)) is not None:
+                streams.close()
 
     def close(self) -> None:
         """End every open stream and serve no new one: the server is shutting down."""
         self._closed = True
-        self.end_streams()
+        self.end_streams(tuple(self._streams))
 
 
 def build_voice_server(
@@ -171,14 +180,21 @@ def build_voice_server(
 
     `cue` must be the cue the announcement pull was given; `state_keys` is the key ring of
     `state_security`, and a ring the SDK refuses raises `ValueError`. `routines` are those of
-    policy.yaml, in its order. With none, `run_routine` is not listed: a tool that can do nothing
-    is not, and a model that is not shown it does not call it with a routine it made up. With
-    some, its description names each one, so that no client has to. `run_scene` names the agent
-    scenes each caller may see, at every `tools/list`.
+    policy.yaml, in its order. A caller with none of them is not listed `run_routine`: a tool that
+    can do nothing is not, and a model that is not shown it does not call it with a routine it
+    made up. With some, its description names each one there is for the caller, so that no client
+    has to. `run_scene` names the agent scenes each caller may see. All of it is worked out at
+    every `tools/list`, from the caller's entry as clients.yaml has it then.
     """
-    routes = _routes(services)
-    served = frozenset(routes) - (frozenset() if routines else {EntryPoint.RUN_ROUTINE})
-    scenes = services.scenes
+    routes, scenes = _routes(services), services.scenes
+
+    def runs(client: Client) -> list[Routine]:
+        return [routine for routine in routines if client.may_run(routine.routine_id)]
+
+    def describe(client: Client) -> Mapping[EntryPoint, str]:
+        names = () if scenes is None else scenes.names_for(client)
+        return tool_descriptions(runs(client), names, client.confirm)
+
     door = MountDoor(
         MOUNT,
         services.clients,
@@ -186,11 +202,9 @@ def build_voice_server(
         clock,
         ids,
         telemetry,
-        served=served,
-        descriptions=tool_descriptions(routines),
-        describe=None
-        if scenes is None
-        else lambda client: tool_descriptions(routines, scenes.names_for(client)),
+        served=frozenset(routes),
+        describe=describe,
+        offers=lambda client, tool: tool is not EntryPoint.RUN_ROUTINE or bool(runs(client)),
     )
     mount = _VoiceMount(services, routes, door, cue)
     server = door.server(
@@ -265,6 +279,9 @@ class _VoiceMount:
     async def call_tool(self, ctx: _Ctx, params: types.CallToolRequestParams) -> _ToolAnswer:
         """Answer one tool call: an envelope, a confirmation round, or "unknown tool"."""
         started = self.door.clock.monotonic()
+        not_offered = self.door.not_offered(ctx, params.name)
+        if not_offered is not None and not_offered.client.routines is not None:
+            await self._leave_a_trail(not_offered, params.arguments or {}, started)
         call = self.door.open_call(ctx, params.name)
         # A state this server did not write rises from here to the state boundary, which reports
         # it and answers like a forged one. No use case runs.
@@ -286,6 +303,22 @@ class _VoiceMount:
             return await self.door.run_observed(call, work)
         except CrashedError:
             return crash_result()
+
+    async def _leave_a_trail(
+        self, call: CallContext, raw: Mapping[str, object], started: float
+    ) -> None:
+        """Take a call to `run_routine` that the caller's OWN list leaves nothing the usual way.
+
+        It is refused there, charged and written down as every routine outside a list is, so that
+        the owner reads of it. The caller is not told: its answer is "Unknown tool" all the same.
+        """
+
+        async def work() -> tuple[ToolEnvelope, None]:
+            outcome = await self._outcome(call, raw, ConfirmationRound(), started)
+            return outcome if isinstance(outcome, ToolEnvelope) else outcome.envelope, None
+
+        with contextlib.suppress(CrashedError):  # reported already
+            await self.door.run_observed(call, work)
 
     async def list_resources(self, ctx: _Ctx, params: object) -> types.ListResourcesResult:
         """List the context documents, for a key that may read them. No outbox is ever listed."""

@@ -1,4 +1,4 @@
-"""key_alone_reach: everything each key can do with NO witness, generated and rendered for review.
+"""key_alone_reach: every entity and routine each key can MOVE with NO witness, for review.
 
 The list is produced by ASKING a `PolicyExplainer`, never by re-implementing its rules, so a key
 the engine lets reach too far shows up as a line. What cannot be listed raises `ReachError`.
@@ -16,6 +16,7 @@ from haso_house.domain import (
     GROUP_PLATFORM,
     ActionKind,
     Client,
+    ClientConfirm,
     ConfirmationKind,
     DecisionId,
     DecisionOutcome,
@@ -164,6 +165,21 @@ def request_caps(client: Client, limits: EntityLimits) -> str:
     return f"{alone}; {more} (no witness is set up)"
 
 
+def own_rules(client: Client) -> str:
+    """What the client's own `confirm` and `routines` say, for its owner; empty without either.
+
+    A question takes nothing off the reach list: whoever holds the key can say yes to it.
+    """
+    said: list[str] = []
+    if client.confirm is not None:
+        what = "every routine" if client.confirm is ClientConfirm.ROUTINES else "everything"
+        said.append(f"it is asked first before {what}")
+    if client.routines is not None:
+        listed = ", ".join(sorted(client.routines))
+        said.append(f"its only routines: {listed}" if listed else "it has no routine")
+    return "; ".join(said)
+
+
 def _probes(kind: ActionKind, entity: Entity) -> tuple[EntityAction, ...]:
     """What `kind` is asked with on `entity`: one probe, or one per part of a look."""
     named = frozenset({entity.entity_id})
@@ -225,12 +241,14 @@ def _routine_entries(
         raise ReachError(
             f"{client.client_id} reaches routine {routine.routine_id}, whose script is not there"
         )
+    length = routine.length  # how long a stolen key could ask for
     for service in _services(client, f"routine {routine.routine_id}", explanation):
         yield ReachEntry(
             client.client_id,
             script.entity_id,
             service,
             VerdictRule.KEY_ALONE_ROUTINE,
+            bounds=None if length is None else f"{length.least}..{length.most} min",
             routine=routine.routine_id,
         )
 

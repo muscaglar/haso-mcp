@@ -119,6 +119,18 @@ def device_row(
     return {"id": device_id, "area_id": area_id, "labels": labels or [], "name": "A device"}
 
 
+def child_device_row(
+    device_id: str,
+    parent_device_id: str,
+    *,
+    area_id: str | None = None,
+    labels: list[str] | None = None,
+) -> Json:
+    """One row of a CHILD device (one channel of a relay), as Home Assistant 2026.12 lists it."""
+    row = device_row(device_id, area_id=area_id, labels=labels)
+    return {**row, "parent_device_id": parent_device_id}
+
+
 def area_row(area_id: str, name: str, aliases: list[str] | None = None) -> Json:
     """One row of the area registry list."""
     return {"area_id": area_id, "name": name, "aliases": aliases or [], "floor_id": None}

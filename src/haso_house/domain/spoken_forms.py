@@ -12,7 +12,7 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
-from datetime import date, datetime, time, tzinfo
+from datetime import date, datetime, time, timedelta, tzinfo
 from types import MappingProxyType
 
 from haso_house.domain.ids import JsonValue
@@ -91,6 +91,20 @@ class SpokenForms:
         today = now.astimezone(self.zone).date()
         said = self.wording.day(local.date(), today)
         return self.wording.moment(said, self.wording.time_of_day(local.time()))
+
+    def until(self, end: datetime, now: datetime) -> str | None:
+        """When something that runs from `now` ends, to follow "until"; both moments are zoned.
+
+        The time alone when that is today, or the midnight that ends today: "until midnight",
+        which "tomorrow at midnight" would put a day later. Else the day too.
+        """
+        if self.wording is None or self.zone is None:
+            return None
+        local, today = end.astimezone(self.zone), now.astimezone(self.zone).date()
+        last = local.replace(second=0, microsecond=0) - timedelta(minutes=1)
+        if last.date() == today:
+            return self.wording.time_of_day(local.time())
+        return self.moment(end, now)
 
     def day(self, at: date | None, now: datetime) -> str | None:
         """A day of the house's calendar; a datetime is taken as the day it is in the house."""

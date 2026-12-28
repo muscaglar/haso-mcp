@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import asyncio
 import io
+import os
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -125,3 +127,20 @@ def _is_a_service(task: asyncio.Task[object]) -> bool:
 @pytest.fixture
 def haso(tmp_path: Path) -> CommandLine:
     return CommandLine(tmp_path)
+
+
+@pytest.fixture
+def run_by_root(haso: CommandLine, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """The command is run by root, and the server's directory belongs to another user.
+
+    A test run by root owns its directory, so it is given away, and taken back at the end: where
+    root was denied its way past permissions, nobody could delete it any more.
+    """
+    real_root = os.geteuid() == 0
+    if real_root:
+        haso.root.chmod(0o777)
+        os.chown(haso.root, 65534, 65534)
+    monkeypatch.setattr(os, "geteuid", lambda: 0)
+    yield
+    if real_root:
+        os.chown(haso.root, 0, 0)

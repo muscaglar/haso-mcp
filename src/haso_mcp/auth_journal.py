@@ -1,4 +1,4 @@
-"""The auth journal: every 401 and 403, classified, logged, counted and audited in one place.
+"""The auth journal: every 401 and 403 about a key, classified, logged, counted and audited.
 
 Identical failures are coalesced into one audit record a window, so the trail survives a flood.
 """

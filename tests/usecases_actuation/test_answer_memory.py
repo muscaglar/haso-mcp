@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+
 from haso_house.domain import (
     ActuationRef,
     ArgsDigest,
@@ -109,6 +111,62 @@ async def test_answers_whose_window_is_over_do_not_take_the_place_of_live_ones()
 
     held = {key: memory.recall(KITCHEN, _ref(key), dry_run=False) is not None for key in ("b", "c")}
     assert held == {"b": True, "c": True}, "the expired one was dropped, not a live one"
+
+
+async def test_a_run_longer_than_the_window_is_answered_to_whoever_waits_for_it() -> None:
+    memory, clock, _ = _memory()
+    dispatched = clock.monotonic()
+    memory.begin(KITCHEN, _ref())
+    waiting = asyncio.ensure_future(memory.given(KITCHEN, _ref(), dry_run=False))
+    await clock.advance(64.0)
+    assert not waiting.done()
+
+    memory.keep(KITCHEN, _ref(), _report(clock), DONE, dispatched)
+    memory.over(KITCHEN, _ref())
+    answer = await asyncio.wait_for(waiting, 1.0)
+
+    assert answer is not None and answer.detail == {"changed": ["light.a"], "replayed": True}
+    assert memory.recall(KITCHEN, _ref(), dry_run=False) is None, "sixty seconds from the dispatch"
+    assert memory.told(KITCHEN, _ref()) == "Good night.", "sixty seconds from its end"
+    await clock.advance(60.0)
+    assert memory.told(KITCHEN, _ref()) is None
+
+
+async def test_only_the_call_that_began_ends_and_only_once_it_ended_as_often() -> None:
+    memory, clock, _ = _memory()
+    memory.begin(KITCHEN, _ref())  # its yes was used up
+    memory.begin(KITCHEN, _ref())  # its run began
+    memory.begin(KITCHEN, _ref(digest="digest-2"))  # the key again, for something else
+    waiting = asyncio.ensure_future(memory.given(KITCHEN, _ref(), dry_run=False))
+
+    memory.over(KITCHEN, _ref(digest="digest-2"))
+    memory.over(KITCHEN, _ref())
+
+    assert memory.told(KITCHEN, _ref()) == "I'm still working on that."
+    assert memory.told(KITCHEN, _ref(digest="digest-2")) is None
+    await clock.settle()
+    assert not waiting.done()
+    memory.over(KITCHEN, _ref())
+    assert await asyncio.wait_for(waiting, 1.0) is None, "nothing of it ran: evaluate it as usual"
+    assert memory.told(KITCHEN, _ref()) is None
+
+
+async def test_a_call_started_over_hears_that_its_own_run_failed_and_starts_no_other() -> None:
+    rig = Rig()
+    rig.approves(Elm.kitchen_ceiling)
+    rig.runner.failing.add(Elm.kitchen_ceiling)
+    rig.runner.gate = asyncio.Event()
+    first = asyncio.ensure_future(rig.control.act(ctx(), turn_on(Elm.kitchen_ceiling), FIRST))
+    await rig.clock.settle()
+    over = asyncio.ensure_future(rig.control.act(ctx(), turn_on(Elm.kitchen_ceiling), FIRST))
+    await rig.clock.settle()
+
+    rig.runner.gate.set()
+    failed, again = final(await first), final(await over)
+
+    assert failed.reason is again.reason is ReasonCode.EXECUTION_FAILED
+    assert again.detail == {"replayed": True}
+    assert len(rig.runner.executed) == 1
 
 
 async def test_the_path_asks_the_memory_after_admission_and_before_anything_else() -> None:

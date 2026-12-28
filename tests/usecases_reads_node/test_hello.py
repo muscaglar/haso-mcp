@@ -1,4 +1,4 @@
-"""`node_hello`: the contract range and the heartbeat. The answer's four fields: tests/e2e."""
+"""`node_hello`: the contract range and the heartbeat. The answer's five fields: tests/e2e."""
 
 from __future__ import annotations
 
